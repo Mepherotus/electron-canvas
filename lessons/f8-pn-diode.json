@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "presetId": "f8-pn-diode",
+  "title": "9. PN Junction & Diode (Depletion & Rectification)",
+  "subtitle": "Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 4,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wCrABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgDCQEMAAkBAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAwMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAgMJAQwACQEoAwkBDAAJAQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQMDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAIDCQEMAAkBKAMJAQwACQEBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUDAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQCAwkBDAAJASgDCQEMAAkBKAMJAf8A_wDEAA"
+  },
+  "layers": 85,
+  "probes": [
+    {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_diode",
+      "ax": 50,
+      "ay": 26,
+      "bx": 20,
+      "by": 26
+    },
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_diode",
+      "x0": 18,
+      "y0": 6,
+      "x1": 18,
+      "y1": 14
+    }
+  ],
+  "guidance": "Observe the Silicon semiconductor bar at the top, doped with sparse pink P-type Acceptor ions on the left (creating mobile valence holes) and sparse cyan N-type Donor ions on the right (donating mobile free electrons). In Forward Bias (+ on P, − on N), the external voltage overcomes the built-in depletion barrier and drives continuous electron-hole recombination current. Click \"⇄ Flip Polarity (+ / −)\" (or set negative voltage) to switch to Reverse Bias: watch the carrier-free depletion zone widen across the Silicon junction and current drop to nearly zero! You can also click a contact with the ⚡ PSU tool to switch to AC mode and test AC Sine-Wave Half-Wave Rectification.",
+  "prediction": {
+    "prompt": "What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?",
+    "options": [
+      "Mobile electrons and holes are pulled away from the junction, widening the insulating depletion region and blocking steady current flow",
+      "Current flows equally well in the opposite direction just like a metal resistor",
+      "All covalent bonds in the semiconductor immediately break"
+    ],
+    "correctIndex": 0,
+    "explanation": "Under reverse bias, the positive terminal pulls free electrons in the N-region away from the junction while the negative terminal pulls holes in the P-region away. This widens the carrier-depleted barrier zone and blocks steady conduction, making the P-N junction a one-way valve (diode)."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showGateVoltageSlider": false,
+    "showTempSlider": true,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "donor",
+      "acceptor",
+      "silicon",
+      "metal",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "vacancies",
+      "electricField",
+      "voltageMap"
+    ]
+  },
+  "worldOverrides": {
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 4,
+    "c": 5
+  }
+}

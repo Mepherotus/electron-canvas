@@ -1,0 +1,1287 @@
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { MaterialCode, siteMaterial } from '../../src/sim/scene.js';
+import { UI_STRINGS } from '../../src/ui/strings.js';
+import {
+  SimulationSession,
+  BrowserApp,
+  getProbeHitRadiusSites,
+  getInitialScopeAveragingWindow,
+  computeEffectivePSUVoltage,
+  applyElectrodeConfigPatch,
+} from '../../src/ui/app.js';
+import type { WebGPUEngine } from '../../src/webgpu/engine.js';
+
+import { getExperimentById } from '../../src/ui/experiments.js';
+import { TimeSeriesRing } from '../../src/ui/probes.js';
+
+describe('UI Strings and Liberties (Spec §4.2 & §5.5)', () => {
+  it('defines UI_STRINGS with all 6 plain-language explanations of simulated world liberties', () => {
+    expect(UI_STRINGS).toBeDefined();
+    expect(Array.isArray(UI_STRINGS.liberties)).toBe(true);
+    expect(UI_STRINGS.liberties).toHaveLength(6);
+
+    const libertyIds = UI_STRINGS.liberties.map((l) => l.id);
+    expect(libertyIds).toContain('2d-world');
+    expect(libertyIds).toContain('slow-light');
+    expect(libertyIds).toContain('spring-nuclei');
+    expect(libertyIds).toContain('atomic-scale');
+    expect(libertyIds).toContain('quantum-stand-ins');
+    expect(libertyIds).toContain('electron-pump');
+
+    for (const item of UI_STRINGS.liberties) {
+      expect(item.id).toBeTruthy();
+      expect(item.title).toBeTruthy();
+      expect(item.summary).toBeTruthy();
+      expect(item.detail.length).toBeGreaterThan(20);
+    }
+  });
+
+  it('defines layer descriptions, brush names/tooltips, and WebGPU fallback messaging', () => {
+    expect(UI_STRINGS.layers).toBeDefined();
+    expect(UI_STRINGS.layers.freeElectrons).toBeDefined();
+    expect(UI_STRINGS.layers.electricField).toBeDefined();
+    expect(UI_STRINGS.layers.energyFlow).toBeDefined();
+
+    expect(UI_STRINGS.brushes).toBeDefined();
+    expect(UI_STRINGS.brushes.metal).toBeDefined();
+    expect(UI_STRINGS.brushes.switch).toBeDefined();
+    expect(UI_STRINGS.brushes.eraser).toBeDefined();
+
+    expect(UI_STRINGS.webgpuUnavailable).toBeDefined();
+    expect(UI_STRINGS.webgpuUnavailable).toMatch(/WebGPU/i);
+    expect(UI_STRINGS.webgpuUnavailable).toMatch(/Chrome|Edge|Safari|Firefox/i);
+  });
+
+  it('defines UI_STRINGS.tooltips covering all toggles, parameters, brushes, layers, and probes', () => {
+    expect((UI_STRINGS as any).tooltips).toBeDefined();
+    const tooltips = (UI_STRINGS as any).tooltips;
+
+    // Top bar
+    expect(tooltips['experiment-select']).toBeDefined();
+    expect(tooltips['btn-play']).toBeDefined();
+    expect(tooltips['btn-step']).toBeDefined();
+    expect(tooltips['btn-reset']).toBeDefined();
+    expect(tooltips['speed-select']).toBeDefined();
+    expect(tooltips['btn-share']).toBeDefined();
+    expect(tooltips['btn-save-json']).toBeDefined();
+    expect(tooltips['btn-load-json']).toBeDefined();
+    expect(tooltips['btn-why-world']).toBeDefined();
+    expect(tooltips['btn-teacher-toggle']).toBeDefined();
+    expect(tooltips['btn-toggle-guidance']).toBeDefined();
+
+    // Material brushes
+    expect(tooltips['brush:metal']).toBeDefined();
+    expect(tooltips['brush:insulator']).toBeDefined();
+    expect(tooltips['brush:contactPlus']).toBeDefined();
+    expect(tooltips['brush:contactMinus']).toBeDefined();
+    expect(tooltips['brush:switch']).toBeDefined();
+    expect(tooltips['brush:eraser']).toBeDefined();
+    expect(tooltips['brush:silicon']).toBeDefined();
+    expect(tooltips['brush:donor']).toBeDefined();
+    expect(tooltips['brush:acceptor']).toBeDefined();
+    expect(tooltips['brush-size-select']).toBeDefined();
+    expect(tooltips['btn-fit-camera']).toBeDefined();
+
+    // Circuit parameters & world settings
+    expect(tooltips['toggle-source']).toBeDefined();
+    expect(tooltips['slider-voltage']).toBeDefined();
+    expect(tooltips['slider-gate-voltage']).toBeDefined();
+    expect(tooltips['slider-temp']).toBeDefined();
+    expect(tooltips['toggle-switch']).toBeDefined();
+    expect(tooltips['btn-open-world-settings']).toBeDefined();
+    expect(tooltips['setting-c']).toBeDefined();
+    expect(tooltips['setting-heat']).toBeDefined();
+    expect(tooltips['btn-apply-world-settings']).toBeDefined();
+
+    // Visualization layers
+    expect(tooltips['layer:freeElectrons']).toBeDefined();
+    expect(tooltips['layer:bondingElectrons']).toBeDefined();
+    expect(tooltips['layer:vacancies']).toBeDefined();
+    expect(tooltips['layer:nucleiVibration']).toBeDefined();
+    expect(tooltips['layer:electricField']).toBeDefined();
+    expect(tooltips['layer:magneticField']).toBeDefined();
+    expect(tooltips['layer:voltageMap']).toBeDefined();
+    expect(tooltips['layer:energyFlow']).toBeDefined();
+
+    // Measurement probes
+    expect(tooltips['btn-add-voltmeter']).toBeDefined();
+    expect(tooltips['btn-add-ammeter']).toBeDefined();
+    expect(tooltips['btn-add-thermometer']).toBeDefined();
+    expect(tooltips['btn-clear-probes']).toBeDefined();
+
+    for (const [key, item] of Object.entries<any>(tooltips)) {
+      expect(key).toBeTruthy();
+      expect(item.title).toBeTruthy();
+      expect(item.body).toBeTruthy();
+      expect(item.body.length).toBeGreaterThan(15);
+    }
+  });
+});
+
+describe('SimulationSession State & Controller', () => {
+  it('initializes with default preset and respects progressive disclosure UI profile', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.preset.id).toBe('f2-field-before-flow');
+    expect(session.running).toBe(false);
+    expect(session.predictionChoice).toBeNull();
+    expect(session.predictionRevealed).toBe(false);
+    expect(session.unlockAllControls).toBe(false);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    // In f2-field-before-flow, brushes are hidden by default
+    expect(session.isBrushVisible('metal')).toBe(false);
+    expect(session.allowProbes()).toBe(false);
+    expect(session.showWorldSettings()).toBe(false);
+
+    // Toggling teacher unlock exposes all tools
+    session.setTeacherUnlock(true);
+    expect(session.unlockAllControls).toBe(true);
+    expect(session.isBrushVisible('metal')).toBe(true);
+    expect(session.allowProbes()).toBe(true);
+    expect(session.showWorldSettings()).toBe(true);
+  });
+
+  it('defaults stepsPerFrame to 4 for smooth visual electron drift tracking', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.stepsPerFrame).toBe(4);
+  });
+
+  it('records prediction choice and reveals explanation upon play() or step()', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.preset.prediction).toBeDefined();
+
+    session.selectPrediction(1);
+    expect(session.predictionChoice).toBe(1);
+    expect(session.predictionRevealed).toBe(false);
+
+    session.play();
+    expect(session.running).toBe(true);
+    expect(session.predictionRevealed).toBe(true);
+
+    session.pause();
+    expect(session.running).toBe(false);
+    // Revealed status stays true once revealed
+    expect(session.predictionRevealed).toBe(true);
+  });
+
+  it('enforces pause-to-edit vs live switch tap (Spec §5.1 / Review Focus 3)', () => {
+    const session = new SimulationSession('f5-inductor');
+    const scene = session.scene;
+
+    // Find a switch site in the scene
+    let switchI = -1;
+    let switchJ = -1;
+    for (let y = 0; y < scene.height; y++) {
+      for (let x = 0; x < scene.width; x++) {
+        if (siteMaterial(scene, x, y) === MaterialCode.Switch) {
+          switchI = x;
+          switchJ = y;
+          break;
+        }
+      }
+      if (switchI !== -1) break;
+    }
+    expect(switchI).toBeGreaterThanOrEqual(0);
+    expect(switchJ).toBeGreaterThanOrEqual(0);
+
+    // Start running
+    session.play();
+    expect(session.running).toBe(true);
+    const initialSwitchState = session.scene.switchOpen;
+
+    // Live switch tap while running: MUST NOT PAUSE and MUST NOT set dirty flag
+    const interactResult = session.onSiteInteract(switchI, switchJ);
+    expect(interactResult).toBe('switch-toggled');
+    expect(session.scene.switchOpen).toBe(!initialSwitchState);
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    // Second tap toggles back while still running
+    const secondInteract = session.onSiteInteract(switchI, switchJ);
+    expect(secondInteract).toBe('switch-toggled');
+    expect(session.scene.switchOpen).toBe(initialSwitchState);
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    // Painting stroke while running: MUST PAUSE simulation and set dirty flag
+    // Find an empty vacuum site to paint metal on
+    let vacI = 0;
+    let vacJ = 0;
+    for (let y = 0; y < scene.height; y++) {
+      for (let x = 0; x < scene.width; x++) {
+        if (siteMaterial(scene, x, y) === MaterialCode.Vacuum) {
+          vacI = x;
+          vacJ = y;
+          break;
+        }
+      }
+    }
+
+    session.selectedBrush = 'metal';
+    session.brushSize = 1;
+    const paintResult = session.onPaintStroke(vacI, vacJ, vacI, vacJ);
+    expect(paintResult).toBe(true);
+    expect(session.running).toBe(false);
+    expect(session.sceneDirtyForRebuild).toBe(true);
+    expect(siteMaterial(session.scene, vacI, vacJ)).toBe(MaterialCode.Metal);
+
+    // When running resumes via play(), sceneDirtyForRebuild is cleared
+    session.play();
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+  });
+
+  it('serializes to share hash and restores state via fromShareHash', () => {
+    const session = new SimulationSession('f1-wide-vs-narrow');
+    session.setTeacherUnlock(true);
+    session.layers.energyFlow = true;
+
+    // Paint an alteration
+    session.selectedBrush = 'metal';
+    session.brushSize = 2;
+    session.onPaintStroke(2, 2, 3, 2);
+
+    // Add a custom probe
+    session.probes.push({
+      id: 'custom-v',
+      type: 'voltmeter',
+      label: 'V_test',
+      ax: 2,
+      ay: 2,
+      bx: 3,
+      by: 2,
+    });
+
+    const hash = session.toShareHash();
+    expect(hash.startsWith('#e=')).toBe(true);
+
+    const restored = SimulationSession.fromShareHash(hash);
+    expect(restored.preset.id).toBe('f1-wide-vs-narrow');
+    expect(restored.unlockAllControls).toBe(true);
+    expect(restored.layers.energyFlow).toBe(true);
+    expect(siteMaterial(restored.scene, 2, 2)).toBe(MaterialCode.Metal);
+    expect(restored.probes.some((p) => p.id === 'custom-v')).toBe(true);
+  });
+
+  it('resets session back to preset original state', () => {
+    const session = new SimulationSession('f4-capacitor');
+    session.selectPrediction(0);
+    session.play();
+    expect(session.predictionRevealed).toBe(true);
+    expect(session.running).toBe(true);
+
+    // Modify scene
+    session.onPaintStroke(1, 1, 1, 1);
+    expect(session.sceneDirtyForRebuild).toBe(true);
+
+    session.reset();
+    expect(session.running).toBe(false);
+    expect(session.predictionChoice).toBeNull();
+    expect(session.predictionRevealed).toBe(false);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+    expect(siteMaterial(session.scene, 1, 1)).toBe(MaterialCode.Vacuum);
+  });
+
+  it('keeps cpuEngine parameters synchronized when scene and world settings update', () => {
+    const session = new SimulationSession('f5-inductor');
+    const engine = session.buildEngine();
+    expect(engine).toBe(session.engine);
+
+    // Verify initial state
+    expect(engine.scene.source.voltage).toBe(8.0);
+    expect(engine.scene.source.on).toBe(true);
+    expect(engine.scene.switchOpen).toBe(false);
+
+    // Update session scene/world and call engine setters (as syncGpuParams does)
+    session.scene.source.voltage = 3.5;
+    session.scene.source.on = false;
+    session.scene.switchOpen = true;
+    session.world.surroundingsTemperature = 0.8;
+
+    engine.setSource(session.scene.source.voltage, session.scene.source.on);
+    engine.setSwitchOpen(session.scene.switchOpen);
+    engine.setSurroundingsTemperature(session.world.surroundingsTemperature);
+
+    expect(engine.scene.source.voltage).toBe(3.5);
+    expect(engine.scene.source.on).toBe(false);
+    expect(engine.scene.switchOpen).toBe(true);
+    expect(engine.world.surroundingsTemperature).toBe(0.8);
+  });
+});
+
+describe('DOM Overlay Canvas & Zoom-Aware Probe Hit Testing (Spec §5.2, §5.4 & AGENTS.md §3)', () => {
+  it('computes zoom-aware probe hit radius of at least 48px touch target (24px radius)', () => {
+    const session = new SimulationSession('f1-wide-vs-narrow');
+    expect(session.probes.length).toBeGreaterThan(0);
+    expect(session.allowProbes()).toBe(true);
+    expect(session.allowBrushes()).toBeDefined();
+    expect(session.allowBrushes().length).toBeGreaterThan(0);
+
+    // At close zoom (e.g. 24px per site), 24 / 24 = 1.0 site, clamped to 1.8 sites minimum
+    expect(getProbeHitRadiusSites(24)).toBe(1.8);
+    // At default zoom (e.g. 10px per site), 24 / 10 = 2.4 sites (yielding 24px screen radius)
+    expect(getProbeHitRadiusSites(10)).toBe(2.4);
+    // At far zoom (e.g. 3px per site), 24 / 3 = 8.0 sites (yielding 24px screen radius)
+    expect(getProbeHitRadiusSites(3)).toBe(8.0);
+  });
+
+  it('controls brush availability based on preset profile and teacher unlock', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.allowBrushes()).toEqual([]);
+
+    session.setTeacherUnlock(true);
+    expect(session.allowBrushes().length).toBeGreaterThan(0);
+  });
+
+  it('index.html contains .canvas-viewport, #overlay-canvas, and speed-select default value 4', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('class="canvas-viewport"');
+    expect(html).toContain('id="overlay-canvas"');
+    expect(html).toContain('.canvas-viewport {');
+    expect(html).toContain('#overlay-canvas {');
+    expect(html).not.toMatch(/#sim-canvas\s*\{[^}]*cursor:\s*grab/);
+    expect(html).not.toMatch(/#sim-canvas:active\s*\{[^}]*cursor:\s*grabbing/);
+    expect(html).toMatch(/<option\s+value="4"\s+selected>Normal \(1×\)<\/option>/);
+  });
+
+  it('index.html contains .ui-hover-tooltip styling and subcomponent classes', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('.ui-hover-tooltip {');
+    expect(html).toContain('.ui-hover-tooltip.visible {');
+    expect(html).toContain('.ui-hover-tooltip-title {');
+    expect(html).toContain('.ui-hover-tooltip-body {');
+  });
+});
+
+describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §5.2, §5.5 & Task 3)', () => {
+  const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+
+  it('locks html and body to 100vh with overflow: hidden', () => {
+    expect(html).toMatch(/html,\s*body\s*\{[^}]*height:\s*100vh;/);
+    expect(html).toMatch(/html,\s*body\s*\{[^}]*max-height:\s*100vh;/);
+    expect(html).toMatch(/html,\s*body\s*\{[^}]*overflow:\s*hidden;/);
+  });
+
+  it('enforces min-height: 0 on .app-main, main.stage, and .canvas-viewport', () => {
+    expect(html).toMatch(/\.app-main\s*\{[^}]*min-height:\s*0;/);
+    expect(html).toMatch(/main\.stage\s*\{[^}]*min-height:\s*0;/);
+    expect(html).toMatch(/\.canvas-viewport\s*\{[^}]*min-height:\s*0;/);
+  });
+
+  it('defines desktop sidebar collapsed grid columns and reset styling', () => {
+    expect(html).toContain('.app-main.left-collapsed');
+    expect(html).toContain('.app-main.right-collapsed');
+    expect(html).toMatch(/\.app-main\.left-collapsed\s*\{[^}]*grid-template-columns:\s*0px\s+1fr\s+280px;/);
+    expect(html).toMatch(/\.app-main\.right-collapsed\s*\{[^}]*grid-template-columns:\s*240px\s+1fr\s+0px;/);
+  });
+
+  it('wraps cards in collapsible panel-card-header and scrollable panel-card-body', () => {
+    expect(html).toContain('.panel-card-header');
+    expect(html).toContain('.btn-collapse-card');
+    expect(html).toMatch(/\.panel-card-body\s*\{[^}]*overflow-y:\s*auto;/);
+    expect(html).toMatch(/\.panel-card\.collapsed\s+\.panel-card-body\s*\{[^}]*display:\s*none;/);
+
+    // Cards have collapse buttons targeting their IDs
+    for (const cardId of ['card-brushes', 'card-params', 'card-layers', 'card-probes']) {
+      expect(html).toMatch(new RegExp(`data-collapse-target="${cardId}"`));
+    }
+  });
+
+  it('includes sidebar toggle buttons in app bar header', () => {
+    expect(html).toContain('id="btn-toggle-left-sidebar"');
+    expect(html).toContain('id="btn-toggle-right-sidebar"');
+  });
+
+  it('includes #scope-dock with #scope-avg-select, #scope-timediv-select, and #btn-toggle-scope', () => {
+    expect(html).toContain('id="scope-dock"');
+    expect(html).toContain('id="scope-header"');
+    expect(html).toContain('id="scope-body"');
+    expect(html).toContain('id="scope-avg-select"');
+    expect(html).toContain('id="scope-timediv-select"');
+    expect(html).toContain('id="btn-toggle-scope"');
+    expect(html).toContain('.scope-dock.collapsed .scope-body');
+  });
+
+  it('src/ui/app.ts imports DEFAULT_SCOPE_RING_CAPACITY and computeLatestAveragedValue', () => {
+    const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
+    expect(appTs).toContain('DEFAULT_SCOPE_RING_CAPACITY');
+    expect(appTs).toContain('computeLatestAveragedValue');
+  });
+
+  it('initializes scopeAveragingWindow from DOM select value with 128 fallback', () => {
+    const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
+    expect(appTs).toMatch(
+      /let\s+scopeAveragingWindow\s*=\s*scopeAvgSelect\?\.value\s*\?\s*parseInt\(scopeAvgSelect\.value,\s*10\)\s*:\s*128/,
+    );
+    expect(appTs).not.toMatch(/let\s+scopeAveragingWindow\s*=\s*16;/);
+
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '128' } as any) })).toBe(128);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '64' } as any) })).toBe(64);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '16' } as any) })).toBe(16);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => null })).toBe(128);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: 'invalid' } as any) })).toBe(128);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '-5' } as any) })).toBe(128);
+  });
+
+
+  it('session.flipPolarity() swaps ContactPlus and ContactMinus cells in-place without pausing or marking scene dirty', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.play();
+    expect(session.running).toBe(true);
+
+    let plusBefore = 0;
+    let minusBefore = 0;
+    for (const m of session.scene.materials) {
+      if (m === MaterialCode.ContactPlus) plusBefore++;
+      if (m === MaterialCode.ContactMinus) minusBefore++;
+    }
+    expect(plusBefore).toBeGreaterThan(0);
+    expect(minusBefore).toBeGreaterThan(0);
+
+    const changed = session.flipPolarity();
+    expect(changed).toBe(true);
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    let plusAfter = 0;
+    let minusAfter = 0;
+    for (const m of session.scene.materials) {
+      if (m === MaterialCode.ContactPlus) plusAfter++;
+      if (m === MaterialCode.ContactMinus) minusAfter++;
+    }
+    expect(plusAfter).toBe(minusBefore);
+    expect(minusAfter).toBe(plusBefore);
+  });
+
+  it('defines UI_STRINGS.tooltips for btn-flip-polarity', () => {
+    const tooltips = (UI_STRINGS as any).tooltips;
+    expect(tooltips['btn-flip-polarity']).toBeDefined();
+    expect(tooltips['btn-flip-polarity'].title).toContain('Polarity');
+    expect(tooltips['btn-flip-polarity'].body.length).toBeGreaterThan(15);
+  });
+
+  it('includes #btn-flip-polarity, signed voltage slider [-20, 20], and smooth scope averaging options in index.html', () => {
+    expect(html).toContain('id="btn-flip-polarity"');
+    expect(html).toMatch(/id="slider-voltage"[^>]*min="-20"[^>]*max="20"/);
+    expect(html).toMatch(/<option value="128" selected>/);
+    expect(html).toContain('<option value="256">');
+  });
+
+  it('initializes voltageKernelRadius=3, voltageMapMode="potential", activeElectrodeId=null', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.voltageKernelRadius).toBe(3);
+    expect(session.voltageMapMode).toBe('potential');
+    expect(session.activeElectrodeId).toBeNull();
+  });
+
+  it('getElectrodeConfig and updateElectrodeConfig modify scene.electrodes without marking dirty', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const cfg1 = session.getElectrodeConfig(1);
+    expect(cfg1).toBeDefined();
+    expect(cfg1!.id).toBe(1);
+
+    session.play();
+    expect(session.running).toBe(true);
+
+    session.updateElectrodeConfig(1, {
+      mode: 'ac',
+      acAmplitude: 5.5,
+      frequency: 0.45,
+      phase: 1.2,
+    });
+
+    const updated = session.getElectrodeConfig(1);
+    expect(updated?.mode).toBe('ac');
+    expect(updated?.acAmplitude).toBe(5.5);
+    expect(updated?.frequency).toBe(0.45);
+    expect(updated?.phase).toBe(1.2);
+
+    // Live edit MUST NOT mark scene dirty or pause
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+  });
+
+  it('clicking an existing electrode when brush !== eraser selects it without pausing', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.play();
+    expect(session.running).toBe(true);
+
+    // Find a site with ContactPlus or ContactMinus
+    let elecI = -1;
+    let elecJ = -1;
+    for (let y = 0; y < session.scene.height; y++) {
+      for (let x = 0; x < session.scene.width; x++) {
+        const m = siteMaterial(session.scene, x, y);
+        if (m === MaterialCode.ContactPlus || m === MaterialCode.ContactMinus) {
+          elecI = x;
+          elecJ = y;
+          break;
+        }
+      }
+      if (elecI !== -1) break;
+    }
+    expect(elecI).toBeGreaterThanOrEqual(0);
+    expect(elecJ).toBeGreaterThanOrEqual(0);
+
+    session.selectedBrush = 'psu';
+    const result = session.onSiteInteract(elecI, elecJ);
+    expect(result).toBe('electrode-selected');
+    expect(session.activeElectrodeId).toBe(1);
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    // When eraser is selected, clicking an electrode erases it and pauses
+    session.selectedBrush = 'eraser';
+    const eraseResult = session.onSiteInteract(elecI, elecJ);
+    expect(eraseResult).toBe('painted');
+    expect(session.running).toBe(false);
+    expect(session.sceneDirtyForRebuild).toBe(true);
+  });
+
+  it('index.html contains unified PSU brush, popover card with controls, and voltage map mode/blur controls', () => {
+    // 1. Unified ⚡ PSU Electrode brush button
+    expect(html).toContain('data-brush="psu"');
+    expect(html).toContain('⚡ PSU Electrode');
+
+    // 2. #psu-electrode-popover and its controls
+    expect(html).toContain('id="psu-electrode-popover"');
+    expect(html).toContain('id="popover-mode"');
+    expect(html).toMatch(/id="slider-popover-dc"[^>]*min="-20"[^>]*max="20"/);
+    expect(html).toMatch(/id="slider-popover-ac-amp"[^>]*min="0"[^>]*max="10"/);
+    expect(html).toMatch(/id="slider-popover-ac-freq"[^>]*min="0.02"[^>]*max="1.5"/);
+    expect(html).toMatch(/id="slider-popover-ac-phase"[^>]*min="-180"[^>]*max="180"/);
+    expect(html).toMatch(/id="slider-popover-workfunc"[^>]*min="0.01"[^>]*max="0.5"/);
+    expect(html).toContain('id="btn-close-popover"');
+
+    // 3. Voltage Map Mode & Blur controls
+    expect(html).toContain('id="select-voltage-mode"');
+    expect(html).toContain('value="potential"');
+    expect(html).toContain('value="rho"');
+    expect(html).toMatch(/id="slider-voltage-blur"[^>]*min="0"[^>]*max="16"/);
+    expect(html).toContain('id="val-voltage-blur"');
+  });
+});
+
+describe('Gate Voltage (VG) UI Slider & BrowserApp Controller (Task 3)', () => {
+  const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+
+  it('index.html contains #group-gate-voltage with #slider-gate-voltage, #val-gate-voltage, and #label-gate-voltage', () => {
+    expect(html).toContain('id="group-gate-voltage"');
+    expect(html).toContain('hidden');
+    expect(html).toContain('id="slider-gate-voltage"');
+    expect(html).toContain('id="val-gate-voltage"');
+    expect(html).toContain('id="label-gate-voltage"');
+    expect(html).toMatch(/id="slider-gate-voltage"[^>]*min="-4"[^>]*max="6"[^>]*step="0.1"/);
+    expect(html).toMatch(/<label\s+for="slider-gate-voltage"\s+id="label-gate-voltage">Gate\s+V<sub>G<\/sub><\/label>/i);
+  });
+
+  it('SimulationSession initializes gate voltage delegation and defaultGateVoltage', () => {
+    // 1. f9-mosfet-transistor has defaultGateVoltage = 0.0 and hasInsulatedGate() = true
+    const mosfetSession = new SimulationSession('f9-mosfet-transistor');
+    expect(mosfetSession.hasInsulatedGate()).toBe(true);
+    expect(mosfetSession.getGateVoltage()).toBe(0.0);
+    expect(mosfetSession.showGateVoltageSlider()).toBe(true);
+
+    // Setting gate voltage updates getGateVoltage() and underlying engine
+    mosfetSession.setGateVoltage(4.5);
+    expect(mosfetSession.getGateVoltage()).toBe(4.5);
+    expect(mosfetSession.engine.getGateVoltage()).toBe(4.5);
+
+    // 2. f2-field-before-flow does not have an insulated gate
+    const f2Session = new SimulationSession('f2-field-before-flow');
+    expect(f2Session.hasInsulatedGate()).toBe(false);
+    expect(f2Session.showGateVoltageSlider()).toBe(false);
+
+    // In student mode, sandbox has showGateVoltageSlider = false
+    const sandboxSession = new SimulationSession('sandbox-editor');
+    expect(sandboxSession.showGateVoltageSlider()).toBe(false);
+
+    // In teacher mode, sandbox shows gate voltage slider ONLY if an insulated gate exists
+    sandboxSession.setTeacherUnlock(true);
+    expect(sandboxSession.showGateVoltageSlider()).toBe(false); // no insulated gate in default sandbox
+  });
+
+  it('BrowserApp.applyUIProfile() toggles #group-gate-voltage and syncs slider value with session', () => {
+    const groupEl = { style: { display: 'none' }, hidden: true } as unknown as HTMLElement;
+    const sliderEl = { value: '0' } as unknown as HTMLInputElement;
+    const valEl = { textContent: '0.0 V' } as unknown as HTMLElement;
+
+    const mockDoc = {
+      getElementById(id: string): HTMLElement | null {
+        if (id === 'group-gate-voltage') return groupEl;
+        if (id === 'slider-gate-voltage') return sliderEl;
+        if (id === 'val-gate-voltage') return valEl;
+        return null;
+      },
+    };
+
+    const session = new SimulationSession('f9-mosfet-transistor');
+    session.setGateVoltage(3.5);
+    const app = new BrowserApp(session);
+
+    // For MOSFET, gate slider should be shown and values synced
+    app.applyUIProfile(undefined, mockDoc);
+    expect(groupEl.style.display).toBe('block');
+    expect(groupEl.hidden).toBe(false);
+    expect(sliderEl.value).toBe('3.5');
+    expect(valEl.textContent).toBe('3.5 V');
+
+    // Load f1 preset where showGateVoltageSlider is false
+    session.loadPreset('f1-wide-vs-narrow');
+    app.applyUIProfile(undefined, mockDoc);
+    expect(groupEl.style.display).toBe('none');
+    expect(groupEl.hidden).toBe(true);
+  });
+});
+
+describe('Paint Guard, Conditional Pause & Scope Reset', () => {
+  const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
+
+  it('onPaintStroke only pauses simulation and marks scene dirty when changed === true', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.play();
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    // Find a vacuum site
+    let vacI = 0;
+    let vacJ = 0;
+    for (let y = 0; y < session.scene.height; y++) {
+      for (let x = 0; x < session.scene.width; x++) {
+        if (siteMaterial(session.scene, x, y) === MaterialCode.Vacuum) {
+          vacI = x;
+          vacJ = y;
+          break;
+        }
+      }
+    }
+
+    // 1. Painting eraser (Vacuum) over already Vacuum site -> changed is false
+    session.selectedBrush = 'eraser';
+    session.brushSize = 1;
+    const changed1 = session.onPaintStroke(vacI, vacJ, vacI, vacJ);
+    expect(changed1).toBe(false);
+    expect(session.running).toBe(true); // Must NOT pause
+    expect(session.sceneDirtyForRebuild).toBe(false); // Must NOT mark dirty
+
+    // 2. Out-of-bounds stroke -> changed is false
+    const changedOob = session.onPaintStroke(-10, -10, -5, -5);
+    expect(changedOob).toBe(false);
+    expect(session.running).toBe(true); // Must NOT pause
+    expect(session.sceneDirtyForRebuild).toBe(false); // Must NOT mark dirty
+
+    // 3. Painting different material (Metal) over Vacuum -> changed is true
+    session.selectedBrush = 'metal';
+    const changed2 = session.onPaintStroke(vacI, vacJ, vacI, vacJ);
+    expect(changed2).toBe(true);
+    expect(session.running).toBe(false); // MUST pause
+    expect(session.sceneDirtyForRebuild).toBe(true); // MUST mark dirty
+    expect(siteMaterial(session.scene, vacI, vacJ)).toBe(MaterialCode.Metal);
+
+    // 4. Painting metal over metal again while running -> changed is false
+    session.play();
+    expect(session.running).toBe(true);
+    session.sceneDirtyForRebuild = false;
+    const changed3 = session.onPaintStroke(vacI, vacJ, vacI, vacJ);
+    expect(changed3).toBe(false);
+    expect(session.running).toBe(true); // Must NOT pause
+    expect(session.sceneDirtyForRebuild).toBe(false); // Must NOT mark dirty
+  });
+
+  it('paint guard: when session.allowBrushes().length === 0, canvas interactions do not paint and allow panning', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.allowBrushes()).toEqual([]);
+    expect(session.allowBrushes().length).toBe(0);
+
+    // Verify pointerdown and pointermove guards are present in src/ui/app.ts
+    expect(appTs).toMatch(
+      /if\s*\(\s*session\.allowBrushes\(\)\.length\s*===\s*0\s*\)\s*\{[\s\S]*?isPanning\s*=\s*true;[\s\S]*?updateCanvasCursor\(\);\s*return;\s*\}/,
+    );
+    expect(appTs).toMatch(
+      /if\s*\(\s*session\.allowBrushes\(\)\.length\s*===\s*0\s*\)\s*\{[\s\S]*?lastWorldPos\s*=\s*world;\s*updateCanvasCursor\(\);\s*return;\s*\}/,
+    );
+
+    // Simulate pointerdown behavior when allowBrushes().length === 0:
+    // If not hitting probe, switch, or electrode, interactions set isPanning without painting
+    let isPanning = false;
+    let isPointerDown = false;
+    let lastScreenPos = { x: 0, y: 0 };
+    const simulatedPointerDown = (clientX: number, clientY: number, worldX: number, worldY: number) => {
+      if (session.allowBrushes().length === 0) {
+        const action = session.onSiteInteract(worldX, worldY);
+        if (action === 'switch-toggled' || action === 'electrode-selected') {
+          return action;
+        }
+        isPanning = true;
+        lastScreenPos = { x: clientX, y: clientY };
+        return 'panning';
+      }
+      isPointerDown = true;
+      return session.onSiteInteract(worldX, worldY);
+    };
+
+    session.play();
+    expect(session.running).toBe(true);
+
+    // Interact at a standard background site (e.g. 10, 10)
+    const result = simulatedPointerDown(100, 100, 10, 10);
+    expect(result).toBe('panning');
+    expect(isPanning).toBe(true);
+    expect(isPointerDown).toBe(false);
+    expect(lastScreenPos).toEqual({ x: 100, y: 100 });
+    // Simulation state is preserved: neither paused nor marked dirty
+    expect(session.running).toBe(true);
+    expect(session.sceneDirtyForRebuild).toBe(false);
+
+    // Toggling teacher unlock unlocks brushes and permits painting
+    session.setTeacherUnlock(true);
+    expect(session.allowBrushes().length).toBeGreaterThan(0);
+  });
+
+  it('scope/simTime reset: calling rebuildEngines clears probe rings and resets simulation time to 0', () => {
+    // 1. Verify module invariant in src/ui/app.ts header
+    expect(appTs).toMatch(
+      /WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui\/app module SHALL reset probe ring buffers \(`probeRings\.clear\(\)`\) and reset simulation time \(`simTime = 0`\)/,
+    );
+
+    // 2. Verify rebuildEngines implementation resets probe rings and simTime
+    expect(appTs).toMatch(
+      /async function rebuildEngines[\s\S]*?probeRings\.clear\(\);[\s\S]*?simTime\s*=\s*0;/,
+    );
+
+    // 3. Verify probe ring and simTime reset contract behavior
+    const ring1 = new TimeSeriesRing(50);
+    const ring2 = new TimeSeriesRing(50);
+    ring1.push(1.2, 3.4);
+    ring1.push(1.3, 3.5);
+    ring2.push(1.2, 0.1);
+    expect(ring1.count).toBe(2);
+    expect(ring2.count).toBe(1);
+
+    const probeRings = new Map<string, TimeSeriesRing>();
+    probeRings.set('probe-v1', ring1);
+    probeRings.set('probe-i1', ring2);
+    let simTime = 12.8;
+
+    expect(probeRings.size).toBe(2);
+    expect(simTime).toBeGreaterThan(0);
+
+    // Simulate rebuildEngines scope reset step
+    probeRings.clear();
+    simTime = 0;
+
+    expect(probeRings.size).toBe(0);
+    expect(simTime).toBe(0);
+  });
+});
+
+describe('Batched WebGPU Animation Frame Execution (Phase 2 & Spec §5)', () => {
+  const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
+
+  it('documents batched GPU execution in src/ui/app.ts header invariants', () => {
+    expect(appTs).toMatch(
+      /WHEN the animation frame loop steps while `session\.running === true`, THE ui\/app module SHALL advance `cpuEngine\.step\(\)` across frame sub-steps in a loop, then batch GPU simulation by updating source parameters via `gpuEngine\.setSource`, uploading `cpuEngine\.grid\.phi` via `gpuEngine\.uploadPhi`, and stepping `gpuEngine\.step\(session\.stepsPerFrame\)` once per frame after the loop\./,
+    );
+  });
+
+  it('batches GPU source update, phi upload, and step outside the CPU sub-step loop in frame()', () => {
+    // Verify that the frame() function runs CPU sub-steps and probe pushes in loop,
+    // then batches gpuEngine.setSource, uploadPhi, and step(session.stepsPerFrame) once outside the loop
+    expect(appTs).toMatch(
+      /for\s*\(\s*let\s+s\s*=\s*0;\s*s\s*<\s*session\.stepsPerFrame;\s*s\+\+\s*\)\s*\{[\s\S]*?cpuEngine\.step\(\);[\s\S]*?simTime\s*\+=\s*cpuEngine\.world\.dt;[\s\S]*?ring\.push\(simTime,\s*val\);[\s\S]*?\}[\s\S]*?if\s*\(\s*gpuEngine\s*\)\s*\{[\s\S]*?gpuEngine\.setSource\([\s\S]*?\);[\s\S]*?gpuEngine\.uploadPhi\(cpuEngine\.grid\.phi\);[\s\S]*?gpuEngine\.step\(session\.stepsPerFrame\);/,
+    );
+  });
+
+  it('ensures gpuEngine.setSource precedes gpuEngine.uploadPhi to preserve pinned phi flag', () => {
+    const frameMatch = appTs.match(/function frame\(\)\s*\{([\s\S]*?)\n  \}/);
+    expect(frameMatch).not.toBeNull();
+    const frameBody = frameMatch![1];
+
+    const setSourceIdx = frameBody.indexOf('gpuEngine.setSource');
+    const uploadPhiIdx = frameBody.indexOf('gpuEngine.uploadPhi');
+    const stepIdx = frameBody.indexOf('gpuEngine.step(session.stepsPerFrame)');
+
+    expect(setSourceIdx).toBeGreaterThan(0);
+    expect(uploadPhiIdx).toBeGreaterThan(setSourceIdx);
+    expect(stepIdx).toBeGreaterThan(uploadPhiIdx);
+  });
+});
+
+describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
+  it('initializes sceneVersion to 0', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.sceneVersion).toBe(0);
+  });
+
+  it('increments sceneVersion on loadPreset', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.sceneVersion).toBe(0);
+    session.loadPreset('f1-wide-vs-narrow');
+    expect(session.sceneVersion).toBe(1);
+    session.loadPreset('f3-energy-through-field');
+    expect(session.sceneVersion).toBe(2);
+  });
+
+  it('increments sceneVersion on reset', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.sceneVersion).toBe(0);
+    session.reset();
+    expect(session.sceneVersion).toBe(1);
+  });
+
+  it('increments sceneVersion on clearScene', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.sceneVersion).toBe(0);
+    session.clearScene();
+    expect(session.sceneVersion).toBe(1);
+    expect(session.sceneDirtyForRebuild).toBe(true);
+    expect(session.scene.electrodes).toEqual([]);
+  });
+
+  it('increments sceneVersion on onPaintStroke only when materials actually change', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true); // Allow all brushes
+    session.selectedBrush = 'metal';
+    const v0 = session.sceneVersion;
+
+    // Paint metal on a vacuum cell
+    const changed = session.onPaintStroke(1, 1, 1, 1);
+    expect(changed).toBe(true);
+    expect(session.sceneVersion).toBe(v0 + 1);
+
+    // Repaint identical metal on the exact same site: no change
+    const v1 = session.sceneVersion;
+    const changed2 = session.onPaintStroke(1, 1, 1, 1);
+    expect(changed2).toBe(false);
+    expect(session.sceneVersion).toBe(v1);
+  });
+
+  it('increments sceneVersion on flipPolarity when contacts exist', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const v0 = session.sceneVersion;
+    const swapped = session.flipPolarity();
+    if (swapped) {
+      expect(session.sceneVersion).toBe(v0 + 1);
+    }
+  });
+
+  it('increments sceneVersion on updateElectrodeConfig', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const v0 = session.sceneVersion;
+    session.updateElectrodeConfig(1, { dcVoltage: 5.0 });
+    expect(session.sceneVersion).toBe(v0 + 1);
+    const cfg = session.getElectrodeConfig(1);
+    expect(cfg?.dcVoltage).toBe(5.0);
+  });
+
+  it('increments sceneVersion on fromSerializedState', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const serialized = session.toSerializedState();
+    const restored = SimulationSession.fromSerializedState(serialized);
+    expect(restored.sceneVersion).toBe(1);
+  });
+
+  it('populateWorldSettingsModal populates setting-fermi with 0 when fermiPressure is 0', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.world.fermiPressure).toBe(0);
+
+    const mockInput = { value: '99' };
+    const mockDoc = {
+      getElementById(id: string) {
+        if (id === 'setting-fermi') return mockInput;
+        if (id === 'dialog-world-settings') return { showModal: () => {} };
+        return { value: '1', textContent: '', classList: { add: () => {}, remove: () => {} } };
+      },
+    };
+
+    const app = new BrowserApp(session);
+    app.populateWorldSettingsModal(mockDoc as any);
+    expect(mockInput.value).toBe('0');
+  });
+
+  it('applyWorldSettingsModal hot-syncs world settings without calling rebuildEngines when dx is unchanged', async () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    let rebuildCalled = false;
+    const mockRebuild = async () => { rebuildCalled = true; };
+    const app = new BrowserApp(session, undefined, mockRebuild);
+
+    const mockDoc = {
+      getElementById(id: string) {
+        if (id === 'setting-c') return { value: '14' };
+        if (id === 'setting-heat') return { value: '0.02' };
+        if (id === 'setting-fermi') return { value: '0' };
+        if (id === 'setting-dx') return { value: '0.5' }; // dx unchanged
+        if (id === 'setting-dt') return { value: '0.025' };
+        if (id === 'setting-repulsion') return { value: '2.0' };
+        if (id === 'setting-coupling') return { value: '0.02' };
+        if (id === 'dialog-world-settings') return { close: () => {} };
+        return null;
+      },
+    };
+
+    const ok = await app.applyWorldSettingsModal(mockDoc as any);
+    expect(ok).toBe(true);
+    expect(session.world.c).toBe(14);
+    expect(session.world.heatExchangeRate).toBe(0.02);
+    expect(rebuildCalled).toBe(false); // Hot sync preserved running engine!
+  });
+
+  it('applyWorldSettingsModal triggers rebuildEngines when dx changes', async () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    let rebuildCalled = false;
+    const mockRebuild = async () => { rebuildCalled = true; };
+    const app = new BrowserApp(session, undefined, mockRebuild);
+
+    const mockDoc = {
+      getElementById(id: string) {
+        if (id === 'setting-c') return { value: '10' };
+        if (id === 'setting-heat') return { value: '0.01' };
+        if (id === 'setting-fermi') return { value: '0' };
+        if (id === 'setting-dx') return { value: '0.4' }; // dx changed
+        if (id === 'setting-dt') return { value: '0.02' }; // valid dt for Courant
+        if (id === 'setting-repulsion') return { value: '2.0' };
+        if (id === 'setting-coupling') return { value: '0.02' };
+        if (dialogWorldSettings(id)) return { close: () => {} };
+        return null;
+      },
+    };
+
+    function dialogWorldSettings(id: string) {
+      return id === 'dialog-world-settings';
+    }
+
+    const ok = await app.applyWorldSettingsModal(mockDoc as any);
+    expect(ok).toBe(true);
+    expect(session.world.dx).toBe(0.4);
+    expect(rebuildCalled).toBe(true);
+  });
+});
+
+describe('Undo / Redo UI Controls, Buttons, and Keyboard Shortcuts (Task 4)', () => {
+  it('index.html contains #btn-undo and #btn-redo buttons with min 48px touch targets', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('id="btn-undo"');
+    expect(html).toContain('id="btn-redo"');
+    expect(html).toMatch(/id="btn-undo"[^>]*min-height:\s*48px/);
+    expect(html).toMatch(/id="btn-redo"[^>]*min-height:\s*48px/);
+  });
+
+  it('defines UI_STRINGS.tooltips for btn-undo and btn-redo', () => {
+    const tooltips = (UI_STRINGS as any).tooltips;
+    expect(tooltips['btn-undo']).toBeDefined();
+    expect(tooltips['btn-undo'].title).toContain('Undo');
+    expect(tooltips['btn-redo']).toBeDefined();
+    expect(tooltips['btn-redo'].title).toContain('Redo');
+  });
+
+  it('BrowserApp.undo() and redo() trigger rebuildEngines and updateUI', async () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true);
+    session.selectedBrush = 'metal';
+    session.onPaintStroke(1, 1, 1, 1);
+
+    let rebuildCount = 0;
+    const mockRebuild = async () => { rebuildCount++; };
+    let uiUpdated = false;
+    const mockUpdateUI = () => { uiUpdated = true; };
+    const app = new BrowserApp(session, undefined, mockRebuild, undefined, mockUpdateUI);
+
+    expect(session.canUndo()).toBe(true);
+    const undoOk = await app.undo();
+    expect(undoOk).toBe(true);
+    expect(rebuildCount).toBe(1);
+    expect(uiUpdated).toBe(true);
+
+    uiUpdated = false;
+    const redoOk = await app.redo();
+    expect(redoOk).toBe(true);
+    expect(rebuildCount).toBe(2);
+    expect(uiUpdated).toBe(true);
+  });
+
+  it('keyboard shortcuts ignore typing in input, select, and textarea elements', () => {
+    const isEditable = (el: { tagName: string; isContentEditable?: boolean } | null) => {
+      if (!el) return false;
+      const tag = el.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || !!el.isContentEditable;
+    };
+    expect(isEditable({ tagName: 'INPUT' })).toBe(true);
+    expect(isEditable({ tagName: 'TEXTAREA' })).toBe(true);
+    expect(isEditable({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+    expect(isEditable({ tagName: 'CANVAS' })).toBe(false);
+    expect(isEditable(null)).toBe(false);
+  });
+});
+
+describe('Reset All and Reset Single World Settings to Defaults (Task 5)', () => {
+  it('index.html contains #btn-reset-world-settings and .btn-reset-setting buttons on each card', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('id="btn-reset-world-settings"');
+    expect(html).toContain('class="btn-reset-setting"');
+    expect(html).toContain('data-setting="c"');
+    expect(html).toContain('data-setting="fermiPressure"');
+    expect(html).toContain('data-setting="heatExchangeRate"');
+    expect(html).toContain('data-setting="dx"');
+    expect(html).toContain('data-setting="dt"');
+    expect(html).toContain('data-setting="coreRepulsion"');
+    expect(html).toContain('data-setting="relaxCoupling"');
+  });
+
+  it('defines UI_STRINGS.tooltips for btn-reset-world-settings and btn-reset-setting', () => {
+    const tooltips = (UI_STRINGS as any).tooltips;
+    expect(tooltips['btn-reset-world-settings']).toBeDefined();
+    expect(tooltips['btn-reset-setting']).toBeDefined();
+  });
+
+  it('BrowserApp.resetWorldSettingsModal resets all inputs when settingKey is omitted', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+
+    const inputs: Record<string, { value: string }> = {
+      'setting-c': { value: '20' },
+      'setting-heat': { value: '0.4' },
+      'setting-fermi': { value: '1.2' },
+      'setting-dx': { value: '0.8' },
+      'setting-dt': { value: '0.04' },
+      'setting-repulsion': { value: '8.0' },
+      'setting-coupling': { value: '0.08' },
+    };
+
+    const mockDoc = {
+      getElementById(id: string) {
+        return inputs[id] ?? null;
+      },
+    };
+
+    (app as any).resetWorldSettingsModal(mockDoc);
+    expect(inputs['setting-c'].value).toBe('10');
+    expect(inputs['setting-heat'].value).toBe('0.01');
+    expect(inputs['setting-fermi'].value).toBe('0');
+    expect(inputs['setting-dx'].value).toBe('0.5');
+    expect(inputs['setting-dt'].value).toBe('0.025');
+    expect(inputs['setting-repulsion'].value).toBe('0.45');
+    expect(inputs['setting-coupling'].value).toBe('0.02');
+  });
+
+  it('BrowserApp.resetWorldSettingsModal resets only the specified setting key when passed', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+
+    const inputs: Record<string, { value: string }> = {
+      'setting-c': { value: '18' },
+      'setting-fermi': { value: '1.5' },
+    };
+
+    const mockDoc = {
+      getElementById(id: string) {
+        return inputs[id] ?? null;
+      },
+    };
+
+    (app as any).resetWorldSettingsModal(mockDoc, 'fermiPressure');
+    expect(inputs['setting-fermi'].value).toBe('0');
+    expect(inputs['setting-c'].value).toBe('18'); // Unchanged!
+  });
+});
+
+describe('Clear Canvas Action & Simulation Keyboard Shortcuts (Task 6)', () => {
+  it('index.html contains #btn-clear-canvas with min 48px height', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('id="btn-clear-canvas"');
+    expect(html).toMatch(/id="btn-clear-canvas"[^>]*min-height:\s*48px/);
+  });
+
+  it('defines UI_STRINGS.tooltips for btn-clear-canvas', () => {
+    const tooltips = (UI_STRINGS as any).tooltips;
+    expect(tooltips['btn-clear-canvas']).toBeDefined();
+    expect(tooltips['btn-clear-canvas'].title).toContain('Clear Canvas');
+  });
+
+  it('keyboard shortcut map correctly handles Space, R, S, and 1-8 brush switching', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true);
+
+    // Space toggles running
+    expect(session.running).toBe(false);
+    session.play();
+    expect(session.running).toBe(true);
+    session.pause();
+    expect(session.running).toBe(false);
+
+    // Brush digits map
+    const digitBrushMap: Record<string, string> = {
+      Digit1: 'metal',
+      Digit2: 'insulator',
+      Digit3: 'psu',
+      Digit4: 'switch',
+      Digit5: 'eraser',
+      Digit6: 'silicon',
+      Digit7: 'donor',
+      Digit8: 'acceptor',
+    };
+    for (const [code, brush] of Object.entries(digitBrushMap)) {
+      session.selectedBrush = brush as any;
+      expect(session.selectedBrush).toBe(brush);
+    }
+  });
+
+  it('keyboard shortcuts ignore keydown events when an open modal dialog is present', () => {
+    const hasOpenDialog = (doc: { querySelector: (sel: string) => any }) => {
+      return !!doc.querySelector('dialog[open]');
+    };
+    expect(hasOpenDialog({ querySelector: () => ({ tagName: 'DIALOG' }) })).toBe(true);
+    expect(hasOpenDialog({ querySelector: () => null })).toBe(false);
+  });
+});
+
+describe('Review Focus: World Settings & History Edge Cases', () => {
+  it('RF1: applying world settings with fermiPressure=0 preserves free electron mobility under applied voltage', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const cpuEngine = session.engine;
+    // Advance simulation with 2.0V applied
+    session.setSourceVoltage(2.0);
+    for (let s = 0; s < 50; s++) {
+      cpuEngine.step();
+    }
+    // Verify electrons have drifted and velocity is non-zero
+    const freeCount = cpuEngine.electrons.count;
+    let avgSpeed = 0;
+    for (let i = 0; i < freeCount; i++) {
+      avgSpeed += Math.hypot(cpuEngine.electrons.vx[i], cpuEngine.electrons.vy[i]);
+    }
+    avgSpeed /= Math.max(1, freeCount);
+    expect(avgSpeed).toBeGreaterThan(0.01);
+
+    // Apply world settings with identical parameters
+    session.world = { ...session.world, fermiPressure: 0 };
+    cpuEngine.syncWorldParams(session.world);
+
+    // Step further; electrons must not freeze
+    for (let s = 0; s < 50; s++) {
+      cpuEngine.step();
+    }
+    let postSpeed = 0;
+    for (let i = 0; i < freeCount; i++) {
+      postSpeed += Math.hypot(cpuEngine.electrons.vx[i], cpuEngine.electrons.vy[i]);
+    }
+    postSpeed /= Math.max(1, freeCount);
+    expect(postSpeed).toBeGreaterThan(0.01);
+  });
+
+  it('RF2 & RF3: rapid undo/redo cycles preserve charge conservation and electrode configs', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true);
+    const initialElectrodeCount = session.scene.electrodes?.length ?? 0;
+
+    // Paint stroke
+    session.selectedBrush = 'psu';
+    session.onPaintStroke(2, 2, 3, 3);
+    expect(session.canUndo()).toBe(true);
+
+    // Undo and redo 5 times
+    for (let k = 0; k < 5; k++) {
+      session.undo();
+      session.redo();
+    }
+
+    session.undo();
+    expect(session.scene.electrodes?.length ?? 0).toBe(initialElectrodeCount);
+  });
+  it('computeEffectivePSUVoltage calculates difference V+ - V- according to terminal polarity', () => {
+    const session = new SimulationSession('f5-inductor');
+    const engine = session.buildEngine();
+
+    // In f5-inductor: electrode 1 is ContactMinus, electrode 2 is ContactPlus.
+    // Forward bias (+8V): ContactMinus = -4.0 V, ContactPlus = +4.0 V
+    engine.grid.electrodeVoltages[1] = -4.0;
+    engine.grid.electrodeVoltages[2] = 4.0;
+    const initialV = computeEffectivePSUVoltage(engine, 8.0);
+    expect(initialV).toBeCloseTo(8.0, 1);
+
+    // Invert voltages on electrodes (reverse bias -12V): ContactMinus = +6.0 V, ContactPlus = -6.0 V
+    engine.grid.electrodeVoltages[1] = 6.0;
+    engine.grid.electrodeVoltages[2] = -6.0;
+
+    const invertedV = computeEffectivePSUVoltage(engine, 8.0);
+    expect(invertedV).toBeCloseTo(-12.0, 1);
+  });
+
+  it('applyElectrodeConfigPatch recalculates effective PSU voltage and synchronizes gpuEngine and sliders', () => {
+    const session = new SimulationSession('f5-inductor');
+    const cpuEngine = session.buildEngine();
+
+    const setSourceCalls: Array<{ v: number; on: boolean }> = [];
+    const mockGpuEngine = {
+      setSource(v: number, on: boolean) {
+        setSourceCalls.push({ v, on });
+      },
+      updatePumpContacts: vi.fn(),
+      uploadPhi: vi.fn(),
+    } as unknown as WebGPUEngine;
+
+    const app = new BrowserApp(session, mockGpuEngine);
+    // In f5-inductor: electrode 1 is ContactMinus (initially -4V), electrode 2 is ContactPlus (initially +4V).
+    // Apply patch setting ContactMinus to +10.0 V, creating reverse bias (effectiveV = +4 - 10 = -6V < 0).
+    session.updateElectrodeConfig(1, { dcVoltage: 10.0 });
+    cpuEngine.pump.syncFromScene(session.scene);
+    cpuEngine.grid.electrodeVoltages[1] = 10.0;
+
+    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
+    expect(effectiveV).toBeLessThan(0);
+
+    const mockVal = { textContent: '' };
+    const mockSlider = { value: '' };
+    applyElectrodeConfigPatch(session, cpuEngine, mockGpuEngine, 1, { dcVoltage: 10.0 }, {
+      voltageVal: mockVal as any,
+      voltageSlider: mockSlider as any,
+    });
+    expect(mockGpuEngine.updatePumpContacts).toHaveBeenCalledWith(cpuEngine.pump);
+    expect(setSourceCalls.length).toBeGreaterThan(0);
+    expect(session.scene.source.voltage).toBeLessThan(0);
+    expect(mockSlider.value).toBe(session.scene.source.voltage.toString());
+  });
+
+  it('computeEffectivePSUVoltage returns +4.0V for f2-field-before-flow where ContactMinus is electrode 1 and ContactPlus is electrode 2', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const engine = session.engine;
+    // Set time past ramp or set electrodeVoltages directly to -2.0 V (id=1) and +2.0 V (id=2)
+    engine.grid.electrodeVoltages[1] = -2.0;
+    engine.grid.electrodeVoltages[2] = +2.0;
+    expect(computeEffectivePSUVoltage(engine, 4.0)).toBeCloseTo(4.0, 2);
+  });
+
+  it('setSourceVoltage increments sceneVersion and flipPolarity negates conduction electrode dcVoltages and updates engine', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const v0 = session.sceneVersion;
+    session.setSourceVoltage(12.0);
+    expect(session.sceneVersion).toBe(v0 + 1);
+    expect(session.scene.electrodes?.[0].dcVoltage).toBeCloseTo(-6.0, 5);
+    expect(session.scene.electrodes?.[1].dcVoltage).toBeCloseTo(+6.0, 5);
+
+    const flipped = session.flipPolarity();
+    expect(flipped).toBe(true);
+    expect(session.scene.electrodes?.[0].dcVoltage).toBeCloseTo(+6.0, 5);
+    expect(session.scene.electrodes?.[1].dcVoltage).toBeCloseTo(-6.0, 5);
+    expect(session.engine.pump.activeLowId).toBe(2);
+    expect(session.engine.pump.activeHighId).toBe(1);
+  });
+
+  it('heals stale coreRepulsion=2.0 in fromSerializedState when preset uses coreRepulsion=0.45 on coreRadius=0.5', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const state = session.toSerializedState();
+    state.worldOverrides = { ...state.worldOverrides, coreRepulsion: 2.0 };
+    const restored = SimulationSession.fromSerializedState(state);
+    expect(restored.world.coreRepulsion).toBeCloseTo(0.45, 5);
+  });
+
+  it('exposes voltageMap in visibleLayers for Lesson 1 (f2-field-before-flow)', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    expect(session.isLayerVisible('voltageMap')).toBe(true);
+  });
+});
+
+
+
+

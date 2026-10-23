@@ -1,0 +1,67 @@
+{
+  "id": "F7",
+  "title": "silicon-temperature",
+  "passed": true,
+  "criteria": "Strictly increasing mean free electron count with T in {0.3, 0.5, 0.8} (free_T03_mean < free_T05_mean < free_T08_mean) and free_T08_mean >= 1",
+  "measurements": {
+    "free_T03_mean": 5.726666666666667,
+    "free_T03_sd": 1.1428619047519843,
+    "freeInterior_T03_mean": 4.14,
+    "freeInterior_T03_sd": 0.6584831053261732,
+    "free_T05_mean": 6.853333333333334,
+    "free_T05_sd": 0.3354598833442436,
+    "freeInterior_T05_mean": 5.0200000000000005,
+    "freeInterior_T05_sd": 0.6302380502635492,
+    "free_T08_mean": 8.433333333333335,
+    "free_T08_sd": 0.6087144924620519,
+    "freeInterior_T08_mean": 5.8133333333333335,
+    "freeInterior_T08_sd": 0.44959240800232964
+  },
+  "world": {
+    "c": 10,
+    "dx": 0.5,
+    "dt": 0.025,
+    "epsilon0": 1,
+    "electronMass": 1,
+    "nucleusMass": 200,
+    "nucleusSpring": 20,
+    "coreRepulsion": 2,
+    "coreRadius": 0.3,
+    "latticeScattering": "full",
+    "surroundingsTemperature": 0.5,
+    "heatExchangeRate": 0.001,
+    "pumpRate": 1
+  },
+  "steps": 216000,
+  "particles": 3000,
+  "cells": 1200,
+  "wallSeconds": 572.8525544360001,
+  "stepsToPayoff": 24000,
+  "notes": [
+    "T=0.3: mean free = 5.73 ± 1.14, interior = 4.14 ± 0.66",
+    "T=0.5: mean free = 6.85 ± 0.34, interior = 5.02 ± 0.63",
+    "T=0.8: mean free = 8.43 ± 0.61, interior = 5.81 ± 0.45"
+  ],
+  "quick": false,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "scenarioSteps": 24000,
+  "stability": {
+    "ok": true,
+    "courant": 0.7071067811865476,
+    "plasma": 0,
+    "debyeRatio": 0,
+    "particleCfl": 0.17888543819998318,
+    "speedRatio": 0.12649110640673517,
+    "violations": [],
+    "warnings": [
+      "speed ratio warning: thermal speed v_th/c = 0.1265 > 0.1"
+    ]
+  },
+  "materialOverrides": {},
+  "engineCommit": "64577e7",
+  "engineDirty": false
+}

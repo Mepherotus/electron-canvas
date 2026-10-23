@@ -1,0 +1,80 @@
+{
+  "v": 1,
+  "presetId": "f7b-extrinsic-doping",
+  "title": "8. N-Type vs. P-Type Doping (Majority Carriers)",
+  "subtitle": "Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)",
+  "scene": {
+    "w": 32,
+    "h": 20,
+    "seed": 1,
+    "vSrc": 2,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "gwACBxYAAgYGAAIHAwEQBAMBAgYGAAIHAwEQBAMBAgYGAAIHAwEQBAMBAgYGAAIHFgACBgYAAgcWAAIGBgACBxYAAgYGAAIHFgACBgYAAgcDARAFAwECBgYAAgcDARAFAwECBgYAAgcDARAFAwECBgYAAgcWAAIGgwA"
+  },
+  "layers": 23,
+  "probes": [
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_n",
+      "x0": 16,
+      "y0": 4,
+      "x1": 16,
+      "y1": 8
+    },
+    {
+      "id": "a2",
+      "type": "ammeter",
+      "label": "I_p",
+      "x0": 16,
+      "y0": 11,
+      "x1": 16,
+      "y1": 15
+    }
+  ],
+  "guidance": "Compare current flow in an N-type semiconductor bar (top, doped with Donor ions) versus a P-type semiconductor bar (bottom, doped with Acceptor ions) connected across the same voltage source. Observe that Donor atoms contribute free conduction electrons, while Acceptor atoms contribute mobile bond vacancies (holes). Use the ammeters on the oscilloscope to compare their conductivities and observe how valence electron hopping shifts holes in the opposite direction.",
+  "prediction": {
+    "prompt": "In the bottom P-type semiconductor bar, positive \"holes\" carry electric current. How does current flow through the crystal without positive nuclei moving?",
+    "options": [
+      "Valence electrons hop into adjacent empty bond slots, shifting the empty slot (hole) in the opposite direction",
+      "Positive atomic nuclei break off their lattice springs and drift along the wire",
+      "Current is carried by positive ions pumped out of the battery contacts"
+    ],
+    "correctIndex": 0,
+    "explanation": "In P-type semiconductors, electrical conduction occurs through vacant valence bond slots (holes). When an adjacent valence electron hops into a vacancy, the vacancy shifts to the site the electron just left. Moving negatively charged electrons in one direction is mathematically and physically equivalent to positive holes moving in the opposite direction."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showGateVoltageSlider": false,
+    "showTempSlider": true,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "silicon",
+      "donor",
+      "acceptor",
+      "metal",
+      "eraser",
+      "psu"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "vacancies",
+      "electricField",
+      "voltageMap",
+      "nucleiVibration"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 4
+  }
+}

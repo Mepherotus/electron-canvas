@@ -1,0 +1,84 @@
+{
+  "v": 1,
+  "presetId": "f9-mosfet-transistor",
+  "title": "10. Field-Effect Transistor (N-Channel MOSFET)",
+  "subtitle": "Gate electrostatic field creates an electron inversion channel to control Source–Drain current",
+  "scene": {
+    "w": 32,
+    "h": 20,
+    "seed": 1,
+    "vSrc": 2,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "qwAKBhYACgYVAAwCFAAMAg4AAgcFBAoDBQQCBggAAgcFBAoDBQQCBggAAgcFBAoFBQQCBggAAgcFBAoFBQQCBggAAgcFBAoFBQQCBg8ACgWrAA"
+  },
+  "layers": 85,
+  "probes": [
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_drain",
+      "x0": 24,
+      "y0": 8,
+      "x1": 24,
+      "y1": 14
+    },
+    {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_gs",
+      "ax": 5,
+      "ay": 11,
+      "bx": 15,
+      "by": 5
+    }
+  ],
+  "guidance": "This 3-terminal N-channel MOSFET features an N+ Source (left), an N+ Drain (right), a P-type substrate channel, and a metallic Gate electrode separated by a dielectric SiO₂ insulator. At VG = 0 V, back-to-back PN junctions block current between Source and Drain. Raise the Gate VG slider to +4 V or +5 V: watch the gate electric field induce an electron inversion layer in the Silicon channel beneath the oxide, turning on Drain current while Gate leakage current remains strictly zero (IG = 0)!",
+  "prediction": {
+    "prompt": "What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?",
+    "options": [
+      "The Gate electric field penetrates the insulator and attracts a conducting inversion channel of electrons underneath the oxide, turning on Source–Drain current with zero Gate current",
+      "Conduction electrons jump through the oxide insulator like a spark gap to complete the circuit",
+      "The insulator melts from heat and welds the Gate to the Source"
+    ],
+    "correctIndex": 0,
+    "explanation": "In a field-effect transistor (MOSFET), the gate is electrically isolated by an insulating oxide layer. Applying a positive gate voltage creates an electrostatic field that penetrates the dielectric, repelling holes and attracting mobile electrons to form an n-type inversion channel between Source and Drain, without any gate leakage current."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showGateVoltageSlider": true,
+    "showTempSlider": true,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "silicon",
+      "donor",
+      "acceptor",
+      "insulator",
+      "metal",
+      "contactPlus",
+      "contactMinus",
+      "eraser",
+      "psu"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "vacancies",
+      "electricField",
+      "voltageMap",
+      "nucleiVibration"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 2
+  },
+  "defaultGateVoltage": 0
+}

@@ -1,0 +1,22 @@
+{
+  "name": "wgsl-tools-mcp",
+  "version": "1.0.0",
+  "description": "Local MCP server for WGSL shader parsing, reflection, and memory layout validation",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "wgsl-tools": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.6.0",
+    "wgsl_reflect": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,533 @@
+import { describe, it, expect } from 'vitest';
+import { MaterialCode, createScene, paintRect } from '../../src/sim/scene.js';
+import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
+import {
+  STORAGE_KEY,
+  encodeRleBase64Url,
+  decodeRleBase64Url,
+  encodeExperimentHash,
+  decodeExperimentHash,
+  saveStorageState,
+  loadStorageState,
+  serializeScene,
+  deserializeScene,
+  type SerializedExperimentState,
+} from '../../src/ui/share.js';
+import type { Probe, ThermometerProbe } from '../../src/ui/probes.js';
+
+describe('Experiment Share & Storage Codec', () => {
+  describe('encodeRleBase64Url & decodeRleBase64Url', () => {
+    it('round-trips an empty Uint8Array', () => {
+      const original = new Uint8Array(0);
+      const encoded = encodeRleBase64Url(original);
+      expect(encoded).toBe('');
+      const decoded = decodeRleBase64Url(encoded, 0);
+      expect(decoded).toEqual(original);
+    });
+
+    it('round-trips large uniform runs exceeding 255 bytes', () => {
+      const original = new Uint8Array(750);
+      original.fill(MaterialCode.Metal);
+      const encoded = encodeRleBase64Url(original);
+      expect(typeof encoded).toBe('string');
+      expect(encoded.length).toBeGreaterThan(0);
+      const decoded = decodeRleBase64Url(encoded, 750);
+      expect(decoded).toEqual(original);
+    });
+
+    it('round-trips alternating single-byte patterns', () => {
+      const original = new Uint8Array([0, 1, 0, 1, 2, 3, 4, 5, 0, 0, 1, 1]);
+      const encoded = encodeRleBase64Url(original);
+      const decoded = decodeRleBase64Url(encoded, original.length);
+      expect(decoded).toEqual(original);
+    });
+
+    it('round-trips materials for all 8 classroom presets losslessly', () => {
+      for (const preset of STAGE1_EXPERIMENTS) {
+        const scene = preset.buildScene();
+        const encoded = encodeRleBase64Url(scene.materials);
+        const decoded = decodeRleBase64Url(encoded, scene.materials.length);
+        expect(decoded).toEqual(scene.materials);
+      }
+    });
+
+    it('throws when expectedLength does not match decoded length', () => {
+      const original = new Uint8Array([1, 1, 1, 2, 2]);
+      const encoded = encodeRleBase64Url(original);
+      expect(() => decodeRleBase64Url(encoded, 4)).toThrow(/mismatch|underflow|overflow/i);
+      expect(() => decodeRleBase64Url(encoded, 6)).toThrow(/mismatch|underflow|overflow/i);
+    });
+
+    it('throws when given invalid base64url characters', () => {
+      expect(() => decodeRleBase64Url('invalid!@#$', 10)).toThrow();
+    });
+  });
+
+  describe('serializeScene & deserializeScene', () => {
+    it('accurately serializes and deserializes a Scene', () => {
+      const scene = createScene(40, 25, 42);
+      paintRect(scene, 5, 5, 20, 10, MaterialCode.Metal);
+      paintRect(scene, 20, 5, 22, 10, MaterialCode.Switch);
+      scene.source = { voltage: 3.5, on: true };
+      scene.switchOpen = true;
+      scene.fieldBoundary = 'conducting';
+
+      const serialized = serializeScene(scene);
+      expect(serialized.w).toBe(40);
+      expect(serialized.h).toBe(25);
+      expect(serialized.seed).toBe(42);
+      expect(serialized.vSrc).toBe(3.5);
+      expect(serialized.on).toBe(true);
+      expect(serialized.sw).toBe(true);
+      expect(serialized.fb).toBe('conducting');
+      expect(typeof serialized.m).toBe('string');
+
+      const restored = deserializeScene(serialized);
+      expect(restored.width).toBe(scene.width);
+      expect(restored.height).toBe(scene.height);
+      expect(restored.seed).toBe(scene.seed);
+      expect(restored.source.voltage).toBe(scene.source.voltage);
+      expect(restored.source.on).toBe(scene.source.on);
+      expect(restored.switchOpen).toBe(scene.switchOpen);
+      expect(restored.fieldBoundary).toBe(scene.fieldBoundary);
+      expect(restored.materials).toEqual(scene.materials);
+    });
+  });
+
+  describe('encodeExperimentHash & decodeExperimentHash', () => {
+    it('round-trips SerializedExperimentState for all 8 classroom presets', () => {
+      for (const preset of STAGE1_EXPERIMENTS) {
+        const scene = preset.buildScene();
+        const state: SerializedExperimentState = {
+          v: 1,
+          presetId: preset.id,
+          scene: serializeScene(scene),
+          layers: 0b10101010,
+          probes: preset.defaultProbes,
+          guidance: preset.guidance,
+        };
+
+        const hash = encodeExperimentHash(state);
+        expect(hash.startsWith('#e=')).toBe(true);
+
+        const decoded = decodeExperimentHash(hash);
+        expect(decoded).not.toBeNull();
+        expect(decoded).toEqual(state);
+      }
+    });
+
+    it('round-trips custom modifications including probes, unlockAll and painted edits', () => {
+      const scene = createScene(50, 30, 99);
+      paintRect(scene, 10, 10, 40, 20, MaterialCode.Metal);
+      const probes: Probe[] = [
+        { id: 'v1', type: 'voltmeter', label: 'V1', ax: 5, ay: 10, bx: 45, by: 10 },
+        { id: 'a1', type: 'ammeter', label: 'I1', x0: 25, y0: 10, x1: 25, y1: 20 },
+        { id: 't1', type: 'thermometer', label: 'T1', x: 25, y: 15, radius: 3 },
+      ];
+      const state: SerializedExperimentState = {
+        v: 1,
+        presetId: 'custom-experiment',
+        scene: serializeScene(scene),
+        layers: 255,
+        probes,
+        guidance: 'Custom teacher test note',
+        unlockAll: true,
+      };
+
+      const hash = encodeExperimentHash(state);
+      // Works with full URLs containing the hash
+      const fullUrl = `https://example.com/app/${hash}`;
+      const decodedFromUrl = decodeExperimentHash(fullUrl);
+      expect(decodedFromUrl).toEqual(state);
+
+      // Works with naked hash or e= prefix
+      const decodedNaked = decodeExperimentHash(hash.slice(1));
+      expect(decodedNaked).toEqual(state);
+    });
+
+    it('never throws on malformed input and returns null cleanly', () => {
+      expect(decodeExperimentHash('')).toBeNull();
+      expect(decodeExperimentHash('#')).toBeNull();
+      expect(decodeExperimentHash('#other=123')).toBeNull();
+      expect(decodeExperimentHash('#e=')).toBeNull();
+      expect(decodeExperimentHash('#e=!!!corrupted!!!')).toBeNull();
+      expect(decodeExperimentHash('#e=not_valid_base64url')).toBeNull();
+    });
+
+    it('returns null on invalid schema, wrong version, or corrupted scene data', () => {
+      // 1. Wrong version v !== 1
+      const wrongVersionState = {
+        v: 2,
+        presetId: 'f1-wide-vs-narrow',
+        scene: { w: 10, h: 10, seed: 1, vSrc: 1, on: true, sw: false, fb: 'absorbing', m: encodeRleBase64Url(new Uint8Array(100)) },
+        layers: 1,
+        probes: [],
+      };
+      const hashWrongVer = '#e=' + btoa(JSON.stringify(wrongVersionState)).replace(/\+/g, '-').replace(/\//g, '_');
+      expect(decodeExperimentHash(hashWrongVer)).toBeNull();
+
+      // 2. Negative or invalid dimensions
+      const negativeDimState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: { w: -10, h: 10, seed: 1, vSrc: 1, on: true, sw: false, fb: 'absorbing', m: '' },
+        layers: 1,
+        probes: [],
+      };
+      const hashNegDim = '#e=' + btoa(JSON.stringify(negativeDimState)).replace(/\+/g, '-').replace(/\//g, '_');
+      expect(decodeExperimentHash(hashNegDim)).toBeNull();
+
+      // 3. Huge dimensions (> 4096)
+      const hugeDimState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: { w: 100000, h: 100000, seed: 1, vSrc: 1, on: true, sw: false, fb: 'absorbing', m: '' },
+        layers: 1,
+        probes: [],
+      };
+      const hashHugeDim = '#e=' + btoa(JSON.stringify(hugeDimState)).replace(/\+/g, '-').replace(/\//g, '_');
+      expect(decodeExperimentHash(hashHugeDim)).toBeNull();
+
+      // 4. RLE length mismatch with w * h
+      const rleMismatchState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: {
+          w: 10,
+          h: 10,
+          seed: 1,
+          vSrc: 1,
+          on: true,
+          sw: false,
+          fb: 'absorbing',
+          m: encodeRleBase64Url(new Uint8Array(50)), // 50 !== 100
+        },
+        layers: 1,
+        probes: [],
+      };
+      const hashRleMismatch = '#e=' + btoa(JSON.stringify(rleMismatchState)).replace(/\+/g, '-').replace(/\//g, '_');
+      expect(decodeExperimentHash(hashRleMismatch)).toBeNull();
+
+      // 5. Invalid probes
+      const badProbeState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: {
+          w: 10,
+          h: 10,
+          seed: 1,
+          vSrc: 1,
+          on: true,
+          sw: false,
+          fb: 'absorbing',
+          m: encodeRleBase64Url(new Uint8Array(100)),
+        },
+        layers: 1,
+        probes: [{ id: 'bad', type: 'unknown_type' }],
+      };
+      const hashBadProbe = '#e=' + btoa(JSON.stringify(badProbeState)).replace(/\+/g, '-').replace(/\//g, '_');
+      expect(decodeExperimentHash(hashBadProbe)).toBeNull();
+    });
+  });
+
+  describe('saveStorageState & loadStorageState', () => {
+    it('uses the v2 storage key', () => {
+      expect(STORAGE_KEY).toBe('electron-canvas:experiment-state:v2');
+    });
+
+    it('saves and loads experiment state cleanly using storage interface', () => {
+      const store = new Map<string, string>();
+      const mockStorage = {
+        setItem(key: string, value: string) {
+          store.set(key, value);
+        },
+        getItem(key: string) {
+          return store.get(key) ?? null;
+        },
+      };
+
+      const scene = createScene(30, 20, 1);
+      const state: SerializedExperimentState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: serializeScene(scene),
+        layers: 15,
+        probes: [],
+      };
+
+      saveStorageState(state, mockStorage as any);
+      const loaded = loadStorageState(mockStorage as any);
+      expect(loaded).toEqual(state);
+    });
+
+    it('returns null when storage has no state or corrupt data', () => {
+      const emptyStorage = {
+        getItem() {
+          return null;
+        },
+        setItem() {},
+      };
+      expect(loadStorageState(emptyStorage)).toBeNull();
+
+      const corruptStorage = {
+        getItem() {
+          return 'not json';
+        },
+        setItem() {},
+      };
+      expect(loadStorageState(corruptStorage)).toBeNull();
+    });
+
+    it('handles undefined or missing storage safely without throwing', () => {
+      const state: SerializedExperimentState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: serializeScene(createScene(10, 10, 1)),
+        layers: 0,
+        probes: [],
+      };
+      expect(() => saveStorageState(state, undefined)).not.toThrow();
+      expect(loadStorageState(undefined)).toBeNull();
+    });
+
+    it('serializes and deserializes custom AC/DC electrode configs accurately', () => {
+      const scene = createScene(40, 20, 123);
+      paintRect(scene, 5, 5, 10, 10, MaterialCode.ContactPlus);
+      paintRect(scene, 25, 5, 30, 10, MaterialCode.ContactMinus);
+      scene.electrodes = [
+        {
+          id: 1,
+          label: 'PSU #1 (Anode)',
+          mode: 'ac',
+          dcVoltage: 1.0,
+          acAmplitude: 4.5,
+          frequency: 0.25,
+          phase: 1.57,
+          workFunction: 0.12,
+        },
+        {
+          id: 2,
+          label: 'PSU #2 (Cathode)',
+          mode: 'dc',
+          dcVoltage: -3.0,
+          acAmplitude: 0,
+          frequency: 0.15,
+          phase: 0,
+          workFunction: 0.08,
+        },
+      ];
+
+      const serialized = serializeScene(scene);
+      expect(serialized.electrodes).toBeDefined();
+      expect(serialized.electrodes).toHaveLength(2);
+      expect(serialized.electrodes![0].mode).toBe('ac');
+      expect(serialized.electrodes![0].acAmplitude).toBe(4.5);
+      expect(serialized.electrodes![1].dcVoltage).toBe(-3.0);
+
+      const deserialized = deserializeScene(serialized);
+      expect(deserialized.electrodes).toBeDefined();
+      expect(deserialized.electrodes).toEqual(scene.electrodes);
+
+      // Verify round-trip via URL hash
+      const expState: SerializedExperimentState = {
+        v: 1,
+        presetId: 'custom-psu-exp',
+        scene: serialized,
+        layers: 255,
+        probes: [],
+      };
+      const hash = encodeExperimentHash(expState);
+      const decoded = decodeExperimentHash(hash);
+      expect(decoded).not.toBeNull();
+      expect(decoded!.scene.electrodes).toEqual(scene.electrodes);
+    });
+
+    it('round-trips custom lesson authoring fields (title, guidance, prediction, uiProfile) via #e= and JSON', () => {
+      const scene = createScene(30, 20, 7);
+      const authorState: SerializedExperimentState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        title: 'Custom Wire Lab: Investigating Drift Resistance',
+        guidance: 'Observe electron velocities and probe the voltage drop across the narrow bottleneck.',
+        prediction: {
+          prompt: 'What happens to drift velocity when width drops from 6 to 3 sites?',
+          options: [
+            'Drift velocity doubles because current is constrained',
+            'Drift velocity halves because electrons collide more',
+            'Drift velocity stays completely unchanged',
+          ],
+          correctIndex: 0,
+          explanation: 'Conservation of current requires electrons to drift faster through narrower cross sections.',
+        },
+        uiProfile: {
+          showVoltageSlider: true,
+          showGateVoltageSlider: false,
+          showTempSlider: true,
+          showSwitchToggle: false,
+          showProbes: true,
+          allowedBrushes: ['metal', 'eraser'],
+          allowedLayers: ['freeElectrons', 'electricField', 'voltageMap'],
+        },
+        scene: serializeScene(scene),
+        layers: 0b00000101,
+        probes: [
+          { id: 'v1', type: 'voltmeter', label: 'V_test', ax: 5, ay: 10, bx: 25, by: 10 },
+        ],
+        unlockAll: false,
+      };
+
+      // 1. Round-trip through URL hash #e=
+      const hash = encodeExperimentHash(authorState);
+      expect(hash.startsWith('#e=')).toBe(true);
+      const decodedFromHash = decodeExperimentHash(hash);
+      expect(decodedFromHash).not.toBeNull();
+      expect(decodedFromHash).toEqual(authorState);
+
+      // 2. Round-trip through JSON storage / export
+      const store = new Map<string, string>();
+      const mockStorage = {
+        setItem(k: string, v: string) { store.set(k, v); },
+        getItem(k: string) { return store.get(k) ?? null; },
+      };
+      saveStorageState(authorState, mockStorage as any);
+      const loaded = loadStorageState(mockStorage as any);
+      expect(loaded).toEqual(authorState);
+    });
+
+    it('validates custom authoring metadata and rejects malformed values', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const baseState: SerializedExperimentState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+
+      function encodeAndDecode(obj: unknown): SerializedExperimentState | null {
+        return decodeExperimentHash(encodeExperimentHash(obj as SerializedExperimentState));
+      }
+
+      // Valid without optional fields
+      expect(encodeAndDecode(baseState)).not.toBeNull();
+
+      // Invalid title type
+      expect(encodeAndDecode({ ...baseState, title: 12345 })).toBeNull();
+
+      // Invalid prediction: not an object
+      expect(encodeAndDecode({ ...baseState, prediction: 'not an object' })).toBeNull();
+
+      // Invalid prediction: options length < 2
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          prediction: { prompt: 'Q', options: ['only one option'], correctIndex: 0, explanation: 'exp' },
+        }),
+      ).toBeNull();
+
+      // Invalid prediction: options not strings
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          prediction: { prompt: 'Q', options: ['opt 1', 123], correctIndex: 0, explanation: 'exp' },
+        }),
+      ).toBeNull();
+
+      // Invalid prediction: correctIndex out of range or not an integer
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          prediction: { prompt: 'Q', options: ['A', 'B'], correctIndex: 5, explanation: 'exp' },
+        }),
+      ).toBeNull();
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          prediction: { prompt: 'Q', options: ['A', 'B'], correctIndex: -1, explanation: 'exp' },
+        }),
+      ).toBeNull();
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          prediction: { prompt: 'Q', options: ['A', 'B'], correctIndex: 0.5, explanation: 'exp' },
+        }),
+      ).toBeNull();
+
+      // Invalid prediction: missing or non-string explanation
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          prediction: { prompt: 'Q', options: ['A', 'B'], correctIndex: 0, explanation: null },
+        }),
+      ).toBeNull();
+
+      // Invalid uiProfile: not an object
+      expect(encodeAndDecode({ ...baseState, uiProfile: 42 })).toBeNull();
+
+      // Invalid uiProfile: non-boolean toggle
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          uiProfile: { showVoltageSlider: 'yes' },
+        }),
+      ).toBeNull();
+
+      // Invalid uiProfile: allowedBrushes contains non-strings
+      expect(
+        encodeAndDecode({
+          ...baseState,
+          uiProfile: { allowedBrushes: [1, 2, 3] },
+        }),
+      ).toBeNull();
+    });
+
+    it('round-trips thermometer probe with rectangular extents rx and ry and rejects invalid extents', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const baseState: SerializedExperimentState = {
+        v: 1,
+        presetId: 'f1-wide-vs-narrow',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+      function encodeAndDecode(obj: unknown): SerializedExperimentState | null {
+        return decodeExperimentHash(encodeExperimentHash(obj as SerializedExperimentState));
+      }
+
+      const probeWithRxRy: Probe = {
+        id: 't1',
+        type: 'thermometer',
+        label: 'T_wire',
+        x: 35,
+        y: 26.5,
+        rx: 18,
+        ry: 2,
+      };
+      const validState: SerializedExperimentState = {
+        ...baseState,
+        probes: [probeWithRxRy],
+      };
+      const decoded = encodeAndDecode(validState);
+      expect(decoded).not.toBeNull();
+      expect(decoded!.probes).toHaveLength(1);
+      const probeOut = decoded!.probes[0] as ThermometerProbe;
+      expect(probeOut.rx).toBe(18);
+      expect(probeOut.ry).toBe(2);
+
+      // Rejects non-number rx
+      const invalidRxState = {
+        ...baseState,
+        probes: [{ ...probeWithRxRy, rx: '18' }],
+      };
+      expect(encodeAndDecode(invalidRxState as unknown as SerializedExperimentState)).toBeNull();
+
+      // Rejects non-number ry
+      const invalidRyState = {
+        ...baseState,
+        probes: [{ ...probeWithRxRy, ry: '2' }],
+      };
+      expect(encodeAndDecode(invalidRyState as unknown as SerializedExperimentState)).toBeNull();
+    });
+  });
+});
+

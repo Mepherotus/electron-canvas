@@ -1,0 +1,300 @@
+/**
+ * @module src/sim/psu.ts — Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, detects conduction boundary edges, and evaluates instantaneous DC/AC terminal waveforms.
+ * @scope Owns `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, and `evaluateElectrodeVoltage`.
+ * @anti-scope Must never mutate particle positions or field arrays directly; must never import UI, DOM, or WebGPU modules; must never discover more than 15 electrodes (`id` in `1..15`) to fit within fixed GPU uniform arrays.
+ * @invariants
+ * - THE psu module SHALL assign 1-based contiguous IDs (`1..15`) via 4-connected flood-fill of `Contact`, `ContactPlus`, and `ContactMinus` sites.
+ * - IF `scene.source.on === false`, THEN THE psu module SHALL return `0` from `evaluateElectrodeVoltage` regardless of configured DC or AC amplitudes.
+ * - WHEN `evaluateElectrodeVoltage` is called with `sourceOn === true`, THE psu module SHALL apply soft startup ramp `min(1.0, 0.35 + 0.65 * (time / 1.5))` to prevent turn-on electromagnetic shockwaves.
+ * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
+ */
+
+import {
+  type Scene,
+  type ElectrodeConfig,
+  MaterialCode,
+  siteMaterial,
+} from './scene.js';
+
+export interface BoundaryEdge {
+  i: number;
+  j: number;
+  nx: number;
+  ny: number;
+  nbrI: number;
+  nbrJ: number;
+}
+
+export interface DiscoveredElectrode {
+  config: ElectrodeConfig;
+  sites: Array<{ i: number; j: number }>;
+  boundaryEdges: BoundaryEdge[];
+  centroid: { x: number; y: number };
+  isPlusSeed: boolean;
+  readonly isInsulatedGate: boolean;
+}
+
+export interface ElectrodeDiscoveryResult {
+  electrodeIdOfSite: Int32Array;
+  electrodes: DiscoveredElectrode[];
+}
+
+export function isConductionNeighbor(m: MaterialCode, switchOpen: boolean): boolean {
+  if (
+    m === MaterialCode.Metal ||
+    m === MaterialCode.Silicon ||
+    m === MaterialCode.Donor ||
+    m === MaterialCode.Acceptor
+  ) {
+    return true;
+  }
+  if (m === MaterialCode.Switch && !switchOpen) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Discovers contiguous PSU electrodes in the scene using 4-connected flood-fill.
+ */
+export function discoverElectrodes(scene: Scene): ElectrodeDiscoveryResult {
+  const width = scene.width;
+  const height = scene.height;
+  const totalSites = width * height;
+  const electrodeIdOfSite = new Int32Array(totalSites);
+  const electrodes: DiscoveredElectrode[] = [];
+  const visited = new Uint8Array(totalSites);
+
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const;
+
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const idx = j * width + i;
+      if (visited[idx]) continue;
+
+      const m = siteMaterial(scene, i, j);
+      if (m !== MaterialCode.ContactPlus && m !== MaterialCode.ContactMinus) {
+        continue;
+      }
+
+      if (electrodes.length >= 15) {
+        break;
+      }
+
+      const id = electrodes.length + 1;
+      const isPlusSeed = m === MaterialCode.ContactPlus;
+      const sites: Array<{ i: number; j: number }> = [];
+
+      // 4-connected flood-fill of contiguous identical contact material
+      const queue: number[] = [idx];
+      visited[idx] = 1;
+
+      let sumX = 0;
+      let sumY = 0;
+
+      while (queue.length > 0) {
+        const curIdx = queue.shift()!;
+        const curI = curIdx % width;
+        const curJ = Math.floor(curIdx / width);
+
+        sites.push({ i: curI, j: curJ });
+        electrodeIdOfSite[curIdx] = id;
+        sumX += curI + 0.5;
+        sumY += curJ + 0.5;
+
+        for (const [di, dj] of dirs) {
+          const ni = curI + di;
+          const nj = curJ + dj;
+          if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
+            const nIdx = nj * width + ni;
+            if (!visited[nIdx] && siteMaterial(scene, ni, nj) === m) {
+              visited[nIdx] = 1;
+              queue.push(nIdx);
+            }
+          }
+        }
+      }
+
+      sites.sort((a, b) => a.j - b.j || a.i - b.i);
+
+      const centroid = {
+        x: sumX / sites.length,
+        y: sumY / sites.length,
+      };
+
+      // Detect boundary edges adjacent to conductors / semiconductors / closed switch,
+      // and track conductor vs insulator neighbors for insulated gate identification
+      const boundaryEdges: BoundaryEdge[] = [];
+      let hasConductionNeighbor = false;
+      let hasInsulatorNeighbor = false;
+
+      for (const site of sites) {
+        for (const [di, dj] of dirs) {
+          const nbrI = site.i + di;
+          const nbrJ = site.j + dj;
+          if (nbrI >= 0 && nbrI < width && nbrJ >= 0 && nbrJ < height) {
+            const nbrMat = siteMaterial(scene, nbrI, nbrJ);
+            if (isConductionNeighbor(nbrMat, scene.switchOpen)) {
+              hasConductionNeighbor = true;
+              boundaryEdges.push({
+                i: site.i,
+                j: site.j,
+                nx: di,
+                ny: dj,
+                nbrI,
+                nbrJ,
+              });
+            } else if (nbrMat === MaterialCode.Insulator) {
+              hasInsulatorNeighbor = true;
+            }
+          }
+        }
+      }
+
+      const isInsulatedGate = !hasConductionNeighbor && hasInsulatorNeighbor;
+
+      // If isolated (e.g. vacuum boundaries), record all outer perimeter edges in bounds
+      if (boundaryEdges.length === 0) {
+        for (const site of sites) {
+          for (const [di, dj] of dirs) {
+            const nbrI = site.i + di;
+            const nbrJ = site.j + dj;
+            if (nbrI >= 0 && nbrI < width && nbrJ >= 0 && nbrJ < height) {
+              const nbrMat = siteMaterial(scene, nbrI, nbrJ);
+              if (nbrMat !== m) {
+                boundaryEdges.push({
+                  i: site.i,
+                  j: site.j,
+                  nx: di,
+                  ny: dj,
+                  nbrI,
+                  nbrJ,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      electrodes.push({
+        config: {
+          id,
+          label: isInsulatedGate ? `Gate #${id}` : `PSU #${id}`,
+          mode: 'dc',
+          dcVoltage: 0,
+          acAmplitude: 0,
+          frequency: 0.15,
+          phase: 0,
+          workFunction: 0.08,
+        },
+        sites,
+        boundaryEdges,
+        centroid,
+        isPlusSeed,
+        isInsulatedGate,
+      });
+    }
+  }
+
+  // Identify conduction electrodes
+  const conductionElectrodes = electrodes.filter((e) => !e.isInsulatedGate);
+  const allConductionSameSeed =
+    conductionElectrodes.length >= 2 &&
+    (conductionElectrodes.every((e) => e.isPlusSeed) ||
+      conductionElectrodes.every((e) => !e.isPlusSeed));
+
+  if (allConductionSameSeed) {
+    // Normalizing first to ContactPlus (6)
+    conductionElectrodes[0].isPlusSeed = true;
+    for (const site of conductionElectrodes[0].sites) {
+      scene.materials[site.j * width + site.i] = MaterialCode.ContactPlus;
+    }
+
+    // Normalizing second to ContactMinus (7)
+    conductionElectrodes[1].isPlusSeed = false;
+    for (const site of conductionElectrodes[1].sites) {
+      scene.materials[site.j * width + site.i] = MaterialCode.ContactMinus;
+    }
+  }
+
+  // Assign or preserve electrode configurations
+  for (let k = 0; k < electrodes.length; k++) {
+    const e = electrodes[k];
+    const id = k + 1;
+    const existing = scene.electrodes?.find((cfg) => cfg.id === id);
+
+    if (existing) {
+      e.config = { ...existing };
+    } else {
+      e.config = {
+        id,
+        label: e.isInsulatedGate ? `Gate #${id}` : `PSU #${id}`,
+        mode: 'dc',
+        dcVoltage: (e.isPlusSeed
+          ? +0.5 * scene.source.voltage
+          : -0.5 * scene.source.voltage) || 0,
+        acAmplitude: 0,
+        frequency: 0.15,
+        phase: 0,
+        workFunction: 0.08,
+      };
+    }
+  }
+
+  scene.electrodes = electrodes.map((e) => e.config);
+  return { electrodeIdOfSite, electrodes };
+}
+
+/**
+ * Updates scene.electrodes when legacy scene.source.voltage is modified.
+ */
+export function syncElectrodesFromSourceVoltage(scene: Scene): void {
+  const result = discoverElectrodes(scene);
+  const conduction = result.electrodes.filter((e) => !e.isInsulatedGate);
+
+  if (conduction.length > 0) {
+    for (const e of conduction) {
+      if (e.config.mode === 'dc') {
+        e.config.dcVoltage = (e.isPlusSeed
+          ? +0.5 * scene.source.voltage
+          : -0.5 * scene.source.voltage) || 0;
+      }
+    }
+  } else {
+    for (const e of result.electrodes) {
+      if (e.config.mode === 'dc') {
+        e.config.dcVoltage = (e.isPlusSeed
+          ? +0.5 * scene.source.voltage
+          : -0.5 * scene.source.voltage) || 0;
+      }
+    }
+  }
+
+  scene.electrodes = result.electrodes.map((e) => e.config);
+}
+
+/**
+ * Evaluates the instantaneous terminal voltage of an electrode at a given simulation time.
+ */
+export function evaluateElectrodeVoltage(
+  cfg: ElectrodeConfig,
+  time: number,
+  sourceOn: boolean,
+  isInsulatedGate = false,
+): number {
+  if (!sourceOn) {
+    return 0;
+  }
+  const ramp = isInsulatedGate ? 1.0 : Math.min(1.0, 0.35 + 0.65 * (time / 1.5));
+  const vBase =
+    cfg.dcVoltage +
+    (cfg.mode === 'ac'
+      ? cfg.acAmplitude * Math.sin(2 * Math.PI * cfg.frequency * time + cfg.phase)
+      : 0);
+  return ramp * vBase;
+}

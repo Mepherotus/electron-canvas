@@ -1,0 +1,17 @@
+# ADR-0004: Distribute Battery Pumping via 16-Ribbon Sheet Currents
+- **Status:** Accepted
+- **Source Modules:** `src/sim/deposit.ts`, `src/webgpu/stages/deposit.ts`, `src/sim/pump.ts`
+
+## Context
+In a closed circuit, an electron pump transfers electrons from the positive contact across the battery interior to the negative contact. If an electron is moved non-locally without depositing current along its path, Gauss's law is violated; conversely, depositing the non-local move along a single line segment creates an intense, artificial current spike that radiates high-frequency cylindrical shockwaves across the Yee grid.
+
+## Decision
+Decompose non-local electron transfer current into a 16-ribbon sheet current distribution (`depositRibbonTransfer`). When an electron is transferred across contacts, its charge current is divided equally across 16 parallel horizontal ribbons spanning the vertical aperture between contacts. Each ribbon carries $q/16$ along an orthogonal 3-segment path ($x_0, y_0 \rightarrow x_0, y_m \rightarrow x_1, y_m \rightarrow x_1, y_1$), perfectly preserving charge continuity while spreading electromagnetic flux across a smooth spatial sheet.
+
+## Rejected Alternatives (Do Not Repeat)
+- Instantaneous particle teleportation without current deposition: Rejected because it leaves an uncompensated dipole charge defect, blasting massive electric field gradients across the domain.
+- Single line-segment diagonal deposition: Rejected because concentrated current in a single cell column excites resonant cylindrical shockwaves that drown out physical electromagnetic signals.
+
+## Consequences & Invariants
+- Any non-local electron pump move where $\Delta x^2 + \Delta y^2 > 2.25$ must invoke `depositRibbonTransfer` rather than single-segment deposition.
+- Both CPU and GPU engines must implement identical 16-ribbon aperture paths and weights.

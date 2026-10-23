@@ -1,0 +1,17 @@
+# ADR-0011: Combine First-Order Mur ABC with 4-Cell Outer Magnetic Sponge
+- **Status:** Accepted
+- **Source Modules:** `src/sim/field.ts`, `src/webgpu/stages/fields.ts`
+
+## Context
+Finite-difference time-domain (FDTD) grids reflect outgoing electromagnetic waves at the outer simulation boundary unless terminated with absorbing boundary conditions. Oblique-incident waves reflect back into the circuit, corrupting delicate inductive and capacitive measurements. However, full Perfectly Matched Layer (PML) boundary schemes require 10–16 auxiliary differential equation (ADE) field buffers across the domain boundary, exceeding mobile GPU memory ceilings.
+
+## Decision
+Terminate open domain edges using first-order Mur Absorbing Boundary Conditions (ABC) on tangential electric fields ($E_y$ at $x=0, x=W$ and $E_x$ at $y=0, y=H$), augmented with a 4-cell outer perimeter quadratic magnetic sponge. The sponge scales magnetic fields smoothly near boundaries: $s = (4 - \text{dist}) \cdot 0.25$, $B_z \leftarrow B_z \cdot \max(0, 1 - 0.5 s^2 \Delta t)$.
+
+## Rejected Alternatives (Do Not Repeat)
+- Perfectly Matched Layers (PML / CPML): Rejected because storing auxiliary polarization and dispersion buffers exceeds workgroup storage limits on mobile GPUs and complicates shader layouts.
+- Simple conducting Dirichlet walls ($\mathbf{E}_{\parallel} = 0$): Rejected because conducting outer walls act as metallic cavities, trapping all radiated radiation inside the canvas.
+
+## Consequences & Invariants
+- First-order Mur ABC and the 4-cell $B_z$ sponge require zero auxiliary buffer allocations.
+- Outer perimeter cells ($4$ grid cells from domain edges) are reserved for wave absorption and must not contain active circuit elements.

@@ -1,0 +1,63 @@
+{
+  "id": "F8",
+  "title": "vacancy-drift",
+  "passed": false,
+  "criteria": "Displacement along +E >= 3 sites for +E and <= -3 sites for -E (vacancies drift with the field, electrons against it)",
+  "measurements": {
+    "disp_plusE_mean": 2.266721668902098,
+    "disp_plusE_sd": 7.350880106388535,
+    "disp_minusE_mean": 1.9172645896240705,
+    "disp_minusE_sd": 1.9359755900620144,
+    "disp_zeroE_mean": -2.0655373037996476,
+    "disp_zeroE_sd": 2.714673865826575,
+    "significant": 0
+  },
+  "world": {
+    "c": 10,
+    "dx": 0.5,
+    "dt": 0.025,
+    "epsilon0": 1,
+    "electronMass": 1,
+    "nucleusMass": 200,
+    "nucleusSpring": 20,
+    "coreRepulsion": 2,
+    "coreRadius": 0.3,
+    "latticeScattering": "full",
+    "surroundingsTemperature": 0.9,
+    "heatExchangeRate": 0.001,
+    "pumpRate": 1
+  },
+  "steps": 396000,
+  "particles": 2996,
+  "cells": 1056,
+  "wallSeconds": 1040.139580778,
+  "stepsToPayoff": 40000,
+  "notes": [
+    "Under +E field: displacement = 2.27 ± 7.35 sites (target >= +3.0)",
+    "Under -E field: displacement = 1.92 ± 1.94 sites (target <= -3.0)",
+    "Under zero-E field: displacement = -2.07 ± 2.71 sites",
+    "Signal significance vs zero-field: not significant"
+  ],
+  "quick": false,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "scenarioSteps": 44000,
+  "stability": {
+    "ok": true,
+    "courant": 0.7071067811865476,
+    "plasma": 0,
+    "debyeRatio": 0,
+    "particleCfl": 0.18973665961010278,
+    "speedRatio": 0.1341640786499874,
+    "violations": [],
+    "warnings": [
+      "speed ratio warning: thermal speed v_th/c = 0.1342 > 0.1"
+    ]
+  },
+  "materialOverrides": {},
+  "engineCommit": "64577e7",
+  "engineDirty": false
+}

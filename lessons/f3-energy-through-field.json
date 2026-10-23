@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "presetId": "f3-energy-through-field",
+  "title": "3. Energy Travels Through the Field (Poynting Flow)",
+  "subtitle": "Energy flows through the surrounding electromagnetic field into the conductor",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 4,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wBkABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoAPAEKADwBCgA8AQoACgEoAAoBCgAKASgACgEKAAoBKAAKAf8A_wB9AA"
+  },
+  "layers": 185,
+  "probes": [
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_wire",
+      "x0": 35,
+      "y0": 25,
+      "x1": 35,
+      "y1": 28
+    },
+    {
+      "id": "t1",
+      "type": "thermometer",
+      "label": "T_wire",
+      "x": 35,
+      "y": 26.5,
+      "radius": 2
+    }
+  ],
+  "guidance": "Notice the Poynting vector energy flow layer. Energy leaves the battery and travels through the surrounding space, converging radially inward into the resistive wire where it dissipates as heat.",
+  "prediction": {
+    "prompt": "Where does electrical energy travel from the battery to the resistive wire?",
+    "options": [
+      "Inside the wire carried inside moving electrons like water in a pipe",
+      "Through the surrounding electromagnetic field outside the wire, then diving into the wire where it converts to heat",
+      "It stays inside the battery until the circuit heats up"
+    ],
+    "correctIndex": 1,
+    "explanation": "In electromagnetism, energy flux is given by the Poynting vector S = (E × B) / μ₀. Energy leaves the battery and travels predominantly through the electromagnetic field in the surrounding space, diving into conductor surfaces where resistance dissipates it."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "metal",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "electricField",
+      "magneticField",
+      "energyFlow",
+      "nucleiVibration"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8
+  }
+}

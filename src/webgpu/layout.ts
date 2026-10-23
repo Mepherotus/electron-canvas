@@ -1,0 +1,402 @@
+/**
+ * @module src/webgpu/layout.ts — Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 WebGPU buffer layouts.
+ * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`), `fieldLayout`, and binary packing/unpacking functions.
+ * @anti-scope Must never allocate WebGPU device objects (`GPUBuffer`, `GPUDevice`); must never import UI or DOM modules; must never define struct strides that are not exact multiples of 16 bytes.
+ * @invariants
+ * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
+ * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, or `packStepState` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
+ * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
+ */
+
+import { Electrons, Nuclei } from '../sim/particles.js';
+import type { BondTopology } from '../sim/bonds.js';
+import { MATERIALS, type MaterialCode } from '../sim/materials.js';
+
+export const ELECTRON_STRIDE = 32;
+export const NUCLEUS_STRIDE = 64;
+export const SPOT_STRIDE = 32;
+export const SIM_PARAMS_SIZE = 144;
+export const COUNTER_LINES_SIZE = 128;
+export const MATERIAL_TABLE_SIZE = 144;
+export const STEP_STATE_SIZE = 32;
+
+export interface FieldLayout {
+  nx: number;
+  ny: number;
+  nEx: number;
+  nEy: number;
+  nBz: number;
+  nRho: number;
+}
+
+export function fieldLayout(nx: number, ny: number): FieldLayout {
+  return {
+    nx,
+    ny,
+    nEx: nx * (ny + 1),
+    nEy: (nx + 1) * ny,
+    nBz: nx * ny,
+    nRho: (nx + 1) * (ny + 1),
+  };
+}
+
+export interface SimParamsValues {
+  sceneW: number;
+  sceneH: number;
+  nx: number;
+  ny: number;
+  electronCount: number;
+  nucleusCount: number;
+  spotCount: number;
+  seed: number;
+  dx: number;
+  dt: number;
+  c: number;
+  eps0: number;
+  electronMass: number;
+  nucleusSpring: number;
+  coreRepulsion: number;
+  coreRadius: number;
+  latticeMode: number;
+  boundary: number;
+  sourceOn: number;
+  switchOpen: number;
+  surroundingsT: number;
+  heatExchangeRate: number;
+  sourceVoltage: number;
+  pumpRate: number;
+  externalEx: number;
+  externalEy: number;
+  captureRadius: number;
+  counterCount: number;
+  minusCentroid: readonly [number, number] | [number, number];
+  plusCentroid: readonly [number, number] | [number, number];
+  minusSiteCount: number;
+  plusSiteCount: number;
+  usePinnedPhi?: number;
+  fermiPressure?: number;
+}
+
+export function packSimParams(v: SimParamsValues): ArrayBuffer {
+  const buf = new ArrayBuffer(SIM_PARAMS_SIZE);
+  const dv = new DataView(buf);
+  dv.setUint32(0, v.sceneW, true);
+  dv.setUint32(4, v.sceneH, true);
+  dv.setUint32(8, v.nx, true);
+  dv.setUint32(12, v.ny, true);
+  dv.setUint32(16, v.electronCount, true);
+  dv.setUint32(20, v.nucleusCount, true);
+  dv.setUint32(24, v.spotCount, true);
+  dv.setUint32(28, v.seed >>> 0, true);
+  dv.setFloat32(32, v.dx, true);
+  dv.setFloat32(36, v.dt, true);
+  dv.setFloat32(40, v.c, true);
+  dv.setFloat32(44, v.eps0, true);
+  dv.setFloat32(48, v.electronMass, true);
+  dv.setFloat32(52, v.nucleusSpring, true);
+  dv.setFloat32(56, v.coreRepulsion, true);
+  dv.setFloat32(60, v.coreRadius, true);
+  dv.setUint32(64, v.latticeMode, true);
+  dv.setUint32(68, v.boundary, true);
+  dv.setUint32(72, v.sourceOn, true);
+  dv.setUint32(76, v.switchOpen, true);
+  dv.setFloat32(80, v.surroundingsT, true);
+  dv.setFloat32(84, v.heatExchangeRate, true);
+  dv.setFloat32(88, v.sourceVoltage, true);
+  dv.setUint32(92, v.pumpRate, true);
+  dv.setFloat32(96, v.externalEx, true);
+  dv.setFloat32(100, v.externalEy, true);
+  dv.setUint32(104, v.captureRadius, true);
+  dv.setUint32(108, v.counterCount, true);
+  dv.setFloat32(112, v.minusCentroid[0], true);
+  dv.setFloat32(116, v.minusCentroid[1], true);
+  dv.setFloat32(120, v.plusCentroid[0], true);
+  dv.setFloat32(124, v.plusCentroid[1], true);
+  dv.setUint32(128, v.minusSiteCount, true);
+  dv.setUint32(132, v.plusSiteCount, true);
+  dv.setUint32(136, v.usePinnedPhi ?? 0, true); // _pad0 / usePinnedPhi
+  dv.setFloat32(140, v.fermiPressure ?? 0, true);
+  return buf;
+}
+
+export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
+  const dv = new DataView(b);
+  const usePinnedPhi = dv.getUint32(136, true);
+  const fermiPressure = dv.getFloat32(140, true);
+  const result: SimParamsValues = {
+    sceneW: dv.getUint32(0, true),
+    sceneH: dv.getUint32(4, true),
+    nx: dv.getUint32(8, true),
+    ny: dv.getUint32(12, true),
+    electronCount: dv.getUint32(16, true),
+    nucleusCount: dv.getUint32(20, true),
+    spotCount: dv.getUint32(24, true),
+    seed: dv.getUint32(28, true),
+    dx: dv.getFloat32(32, true),
+    dt: dv.getFloat32(36, true),
+    c: dv.getFloat32(40, true),
+    eps0: dv.getFloat32(44, true),
+    electronMass: dv.getFloat32(48, true),
+    nucleusSpring: dv.getFloat32(52, true),
+    coreRepulsion: dv.getFloat32(56, true),
+    coreRadius: dv.getFloat32(60, true),
+    latticeMode: dv.getUint32(64, true),
+    boundary: dv.getUint32(68, true),
+    sourceOn: dv.getUint32(72, true),
+    switchOpen: dv.getUint32(76, true),
+    surroundingsT: dv.getFloat32(80, true),
+    heatExchangeRate: dv.getFloat32(84, true),
+    sourceVoltage: dv.getFloat32(88, true),
+    pumpRate: dv.getUint32(92, true),
+    externalEx: dv.getFloat32(96, true),
+    externalEy: dv.getFloat32(100, true),
+    captureRadius: dv.getUint32(104, true),
+    counterCount: dv.getUint32(108, true),
+    minusCentroid: [dv.getFloat32(112, true), dv.getFloat32(116, true)],
+    plusCentroid: [dv.getFloat32(120, true), dv.getFloat32(124, true)],
+    minusSiteCount: dv.getUint32(128, true),
+    plusSiteCount: dv.getUint32(132, true),
+    fermiPressure,
+  };
+  if (usePinnedPhi !== 0) {
+    result.usePinnedPhi = usePinnedPhi;
+  }
+  return result;
+}
+
+export interface ElectronArrays {
+  x: Float32Array;
+  y: Float32Array;
+  vx: Float32Array;
+  vy: Float32Array;
+  oldX: Float32Array;
+  oldY: Float32Array;
+  bound: Uint32Array;
+  slot: Int32Array;
+}
+
+export function packElectrons(
+  e: Electrons,
+  oldX?: ArrayLike<number>,
+  oldY?: ArrayLike<number>,
+): ArrayBuffer {
+  const count = e.count;
+  const buf = new ArrayBuffer(count * ELECTRON_STRIDE);
+  const dv = new DataView(buf);
+  for (let i = 0; i < count; i++) {
+    const offset = i * ELECTRON_STRIDE;
+    dv.setFloat32(offset + 0, e.x[i], true);
+    dv.setFloat32(offset + 4, e.y[i], true);
+    dv.setFloat32(offset + 8, e.vx[i], true);
+    dv.setFloat32(offset + 12, e.vy[i], true);
+    dv.setFloat32(offset + 16, oldX !== undefined ? oldX[i] : e.x[i], true);
+    dv.setFloat32(offset + 20, oldY !== undefined ? oldY[i] : e.y[i], true);
+    dv.setUint32(offset + 24, e.bound[i], true);
+    dv.setInt32(offset + 28, e.slot[i], true);
+  }
+  return buf;
+}
+
+export function unpackElectrons(b: ArrayBuffer, count: number): ElectronArrays {
+  const x = new Float32Array(count);
+  const y = new Float32Array(count);
+  const vx = new Float32Array(count);
+  const vy = new Float32Array(count);
+  const oldX = new Float32Array(count);
+  const oldY = new Float32Array(count);
+  const bound = new Uint32Array(count);
+  const slot = new Int32Array(count);
+
+  const dv = new DataView(b);
+  for (let i = 0; i < count; i++) {
+    const offset = i * ELECTRON_STRIDE;
+    x[i] = dv.getFloat32(offset + 0, true);
+    y[i] = dv.getFloat32(offset + 4, true);
+    vx[i] = dv.getFloat32(offset + 8, true);
+    vy[i] = dv.getFloat32(offset + 12, true);
+    oldX[i] = dv.getFloat32(offset + 16, true);
+    oldY[i] = dv.getFloat32(offset + 20, true);
+    bound[i] = dv.getUint32(offset + 24, true);
+    slot[i] = dv.getInt32(offset + 28, true);
+  }
+
+  return { x, y, vx, vy, oldX, oldY, bound, slot };
+}
+
+export interface NucleusArrays {
+  x: Float32Array;
+  y: Float32Array;
+  vx: Float32Array;
+  vy: Float32Array;
+  siteX: Float32Array;
+  siteY: Float32Array;
+  oldX: Float32Array;
+  oldY: Float32Array;
+  charge: Float32Array;
+  mass: Float32Array;
+  siteIndex: Uint32Array;
+  contactShielded?: Uint32Array;
+  spots: Int32Array;
+}
+
+export function packNuclei(
+  n: Nuclei,
+  spotsOfNucleus: Int32Array,
+  oldX?: ArrayLike<number>,
+  oldY?: ArrayLike<number>,
+): ArrayBuffer {
+  const count = n.count;
+  const buf = new ArrayBuffer(count * NUCLEUS_STRIDE);
+  const dv = new DataView(buf);
+  const shielded = (n as any).contactShielded as Uint8Array | undefined;
+  for (let k = 0; k < count; k++) {
+    const offset = k * NUCLEUS_STRIDE;
+    dv.setFloat32(offset + 0, n.x[k], true);
+    dv.setFloat32(offset + 4, n.y[k], true);
+    dv.setFloat32(offset + 8, n.vx[k], true);
+    dv.setFloat32(offset + 12, n.vy[k], true);
+    dv.setFloat32(offset + 16, n.siteX[k], true);
+    dv.setFloat32(offset + 20, n.siteY[k], true);
+    dv.setFloat32(offset + 24, oldX !== undefined ? oldX[k] : n.x[k], true);
+    dv.setFloat32(offset + 28, oldY !== undefined ? oldY[k] : n.y[k], true);
+    dv.setFloat32(offset + 32, n.charge[k], true);
+    dv.setFloat32(offset + 36, n.mass[k], true);
+    dv.setUint32(offset + 40, n.site[k] >>> 0, true);
+    dv.setUint32(offset + 44, shielded && shielded[k] ? 1 : 0, true); // contactShielded
+    dv.setInt32(offset + 48, spotsOfNucleus[4 * k + 0], true);
+    dv.setInt32(offset + 52, spotsOfNucleus[4 * k + 1], true);
+    dv.setInt32(offset + 56, spotsOfNucleus[4 * k + 2], true);
+    dv.setInt32(offset + 60, spotsOfNucleus[4 * k + 3], true);
+  }
+  return buf;
+}
+
+export function unpackNuclei(b: ArrayBuffer, count: number): NucleusArrays {
+  const x = new Float32Array(count);
+  const y = new Float32Array(count);
+  const vx = new Float32Array(count);
+  const vy = new Float32Array(count);
+  const siteX = new Float32Array(count);
+  const siteY = new Float32Array(count);
+  const oldX = new Float32Array(count);
+  const oldY = new Float32Array(count);
+  const charge = new Float32Array(count);
+  const mass = new Float32Array(count);
+  const siteIndex = new Uint32Array(count);
+  const contactShielded = new Uint32Array(count);
+  const spots = new Int32Array(count * 4);
+
+  const dv = new DataView(b);
+  for (let k = 0; k < count; k++) {
+    const offset = k * NUCLEUS_STRIDE;
+    x[k] = dv.getFloat32(offset + 0, true);
+    y[k] = dv.getFloat32(offset + 4, true);
+    vx[k] = dv.getFloat32(offset + 8, true);
+    vy[k] = dv.getFloat32(offset + 12, true);
+    siteX[k] = dv.getFloat32(offset + 16, true);
+    siteY[k] = dv.getFloat32(offset + 20, true);
+    oldX[k] = dv.getFloat32(offset + 24, true);
+    oldY[k] = dv.getFloat32(offset + 28, true);
+    charge[k] = dv.getFloat32(offset + 32, true);
+    mass[k] = dv.getFloat32(offset + 36, true);
+    siteIndex[k] = dv.getUint32(offset + 40, true);
+    contactShielded[k] = dv.getUint32(offset + 44, true);
+    spots[4 * k + 0] = dv.getInt32(offset + 48, true);
+    spots[4 * k + 1] = dv.getInt32(offset + 52, true);
+    spots[4 * k + 2] = dv.getInt32(offset + 56, true);
+    spots[4 * k + 3] = dv.getInt32(offset + 60, true);
+  }
+
+  return { x, y, vx, vy, siteX, siteY, oldX, oldY, charge, mass, siteIndex, contactShielded, spots };
+}
+
+export function packSpots(t: BondTopology): ArrayBuffer {
+  const count = t.spotCount;
+  const buf = new ArrayBuffer(count * SPOT_STRIDE);
+  const dv = new DataView(buf);
+  for (let s = 0; s < count; s++) {
+    const offset = s * SPOT_STRIDE;
+    dv.setInt32(offset + 0, t.spotA[s], true);
+    dv.setInt32(offset + 4, t.spotB[s], true);
+    dv.setUint32(offset + 8, t.spotDir[s], true);
+    dv.setUint32(offset + 12, t.spotCapacity[s], true);
+    dv.setFloat32(offset + 16, t.spotStiffness[s], true);
+    dv.setFloat32(offset + 20, t.spotFreeingEnergy[s], true);
+    dv.setUint32(offset + 24, 0, true); // _pad0
+    dv.setUint32(offset + 28, 0, true); // _pad1
+  }
+  return buf;
+}
+
+export function packMaterialTable(): ArrayBuffer {
+  const buf = new ArrayBuffer(MATERIAL_TABLE_SIZE);
+  const dv = new DataView(buf);
+  for (let code = 0; code < 9; code++) {
+    const mat = MATERIALS[code as MaterialCode];
+    const offset = code * 16;
+    const energyOffset = mat?.energyOffset ?? 0;
+    const isBonded = (mat?.bondStiffness ?? 0) > 0 ? 1.0 : 0.0;
+    const hasNucleus = mat?.hasNucleus ? 1.0 : 0.0;
+
+    dv.setFloat32(offset + 0, energyOffset, true);
+    dv.setFloat32(offset + 4, isBonded, true);
+    dv.setFloat32(offset + 8, hasNucleus, true);
+    dv.setFloat32(offset + 12, 0.0, true);
+  }
+  return buf;
+}
+
+export function packCounterLines(
+  lines: ReadonlyArray<readonly [number, number, number, number]>,
+): ArrayBuffer {
+  if (lines.length > 8) {
+    throw new Error(`packCounterLines supports at most 8 lines, received ${lines.length}`);
+  }
+  const buf = new ArrayBuffer(COUNTER_LINES_SIZE);
+  const dv = new DataView(buf);
+  for (let i = 0; i < lines.length; i++) {
+    const offset = i * 16;
+    const line = lines[i];
+    dv.setFloat32(offset + 0, line[0], true);
+    dv.setFloat32(offset + 4, line[1], true);
+    dv.setFloat32(offset + 8, line[2], true);
+    dv.setFloat32(offset + 12, line[3], true);
+  }
+  return buf;
+}
+
+export interface StepStateValues {
+  step: number;
+  transfers: number;
+  lastTransferStep: number;
+  hasSmoothed: number;
+  smoothedVoltage: number;
+  lastVMeas: number;
+}
+
+export function packStepState(v: StepStateValues): ArrayBuffer {
+  const buf = new ArrayBuffer(STEP_STATE_SIZE);
+  const dv = new DataView(buf);
+  dv.setUint32(0, v.step, true);
+  dv.setUint32(4, v.transfers, true);
+  dv.setInt32(8, v.lastTransferStep, true);
+  dv.setUint32(12, v.hasSmoothed, true);
+  dv.setFloat32(16, v.smoothedVoltage, true);
+  dv.setFloat32(20, v.lastVMeas, true);
+  dv.setUint32(24, 0, true); // _pad0
+  dv.setUint32(28, 0, true); // _pad1
+  return buf;
+}
+
+export function unpackStepState(b: ArrayBuffer): StepStateValues {
+  const dv = new DataView(b);
+  return {
+    step: dv.getUint32(0, true),
+    transfers: dv.getUint32(4, true),
+    lastTransferStep: dv.getInt32(8, true),
+    hasSmoothed: dv.getUint32(12, true),
+    smoothedVoltage: dv.getFloat32(16, true),
+    lastVMeas: dv.getFloat32(20, true),
+  };
+}

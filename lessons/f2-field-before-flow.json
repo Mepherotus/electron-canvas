@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "presetId": "f2-field-before-flow",
+  "title": "1. Field Before Flow (First Lesson)",
+  "subtitle": "Electromagnetic waves propagate much faster than electron drift",
+  "scene": {
+    "w": 100,
+    "h": 32,
+    "seed": 1,
+    "vSrc": 4,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wD7ACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMAAgBSAAIAQwACAFIAAgBDAAIAUgACAEMAAgBSAAIAQwACAFIAAgBDAAIAUgACAEMAAgBSAAIAQwACAFIAAgBDABYAQwAWAEMAFgBDABYAf8A_wBgAA"
+  },
+  "layers": 17,
+  "probes": [],
+  "guidance": "Switch the voltage source on and observe how the electric field front propagates along the wire. Notice how electrons everywhere start drifting almost simultaneously, even though each electron moves slowly.",
+  "prediction": {
+    "prompt": "When the battery is switched on, which electrons in the circuit start moving first?",
+    "options": [
+      "Electrons nearest to the negative terminal push the ones ahead of them like dominos",
+      "Electrons begin drifting almost simultaneously all along the wire as the electromagnetic field front reaches them",
+      "Electrons at the positive terminal get sucked in first"
+    ],
+    "correctIndex": 1,
+    "explanation": "The electric field propagates through space at the speed of light. As the field arrives at each point in the wire, it exerts an immediate force on the local electrons. Electrons do not wait for a physical collision from behind."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": false,
+    "allowedBrushes": [],
+    "allowedLayers": [
+      "freeElectrons",
+      "electricField",
+      "voltageMap"
+    ]
+  },
+  "worldOverrides": {
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8,
+    "c": 5
+  }
+}

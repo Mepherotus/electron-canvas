@@ -1,0 +1,831 @@
+/**
+ * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
+ * @scope Owns `GpuBuffers`, `GpuSnapshot`, `GpuState` (`fromEngine`, `readBuffer`, `readSnapshot`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadScene`, `destroy`), and `applySnapshot`.
+ * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import UI DOM modules or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
+ * @invariants
+ * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
+ * - IF a particle, spot, or contact array has length 0, THEN THE state module SHALL allocate a minimum dummy buffer size (`>= 4` bytes or 1 stride) so WebGPU bind group creation never fails on 0-byte bindings.
+ * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
+ * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
+ */
+
+import type { Engine } from '../sim/engine.js';
+import type { ElectronPump } from '../sim/pump.js';
+import {
+  fieldLayout,
+  packSimParams,
+  unpackSimParams,
+  packCounterLines,
+  packMaterialTable,
+  packElectrons,
+  unpackElectrons,
+  packNuclei,
+  unpackNuclei,
+  packSpots,
+  packStepState,
+  unpackStepState,
+  ELECTRON_STRIDE,
+  NUCLEUS_STRIDE,
+  SPOT_STRIDE,
+  SIM_PARAMS_SIZE,
+  COUNTER_LINES_SIZE,
+  MATERIAL_TABLE_SIZE,
+  STEP_STATE_SIZE,
+  type FieldLayout,
+  type SimParamsValues,
+  type ElectronArrays,
+  type NucleusArrays,
+  type StepStateValues,
+} from './layout.js';
+
+export type CounterLine = readonly [number, number, number, number];
+
+export interface GpuBuffers {
+  params: GPUBuffer;
+  counterLines: GPUBuffer;
+  materials: GPUBuffer;
+  electrons: GPUBuffer;
+  nuclei: GPUBuffer;
+  spots: GPUBuffer;
+  sites: GPUBuffer;
+  slotOccupant: GPUBuffer;
+  claims: GPUBuffer;
+  bondChoice: GPUBuffer;
+  fieldEB: GPUBuffer;
+  fieldJ: GPUBuffer;
+  rho: GPUBuffer;
+  accum: GPUBuffer;
+  nucleusForce: GPUBuffer;
+  murPrev: GPUBuffer;
+  counterAcc: GPUBuffer;
+  minusSites: GPUBuffer;
+  stepState: GPUBuffer;
+  phi: GPUBuffer;
+  phiPrev: GPUBuffer;
+}
+
+export interface GpuSnapshot {
+  electrons: ElectronArrays;
+  nuclei: NucleusArrays;
+  slotOccupant: Int32Array;
+  ex: Float32Array;
+  ey: Float32Array;
+  bz: Float32Array;
+  jx: Float32Array;
+  jy: Float32Array;
+  rho: Float32Array;
+  stepState: StepStateValues;
+  counters: Int32Array;
+}
+
+export class GpuState {
+  static create(device: GPUDevice, engine: Engine): GpuState {
+    const totalSites = engine.scene.width * engine.scene.height;
+    const usePinned = (engine as unknown as { usePinnedPhi?: number }).usePinnedPhi === 1;
+    const lowSites =
+      usePinned && engine.pump.activeLowSites.length > 0
+        ? engine.pump.activeLowSites
+        : engine.pump.minusSites;
+    const highSites =
+      usePinned && engine.pump.activeHighSites.length > 0
+        ? engine.pump.activeHighSites
+        : engine.pump.plusSites;
+    const lowCentroid =
+      usePinned && engine.pump.activeLowSites.length > 0
+        ? engine.pump.activeLowCentroid
+        : engine.pump.minusCentroid;
+    const highCentroid =
+      usePinned && engine.pump.activeHighSites.length > 0
+        ? engine.pump.activeHighCentroid
+        : engine.pump.plusCentroid;
+
+    const counts = {
+      electrons: engine.electrons.count,
+      nuclei: engine.nuclei.count,
+      spots: engine.bonds.spotCount,
+      minusSites: lowSites.length,
+      sites: totalSites,
+    };
+
+    const layout = fieldLayout(engine.grid.nx, engine.grid.ny);
+
+    // Calculate capture radius: ceil(max over spots with stiffness > 0 of sqrt(2 * Ef / k) + 1.62)
+    let maxR = 0;
+    let hasStiff = false;
+    for (let s = 0; s < counts.spots; s++) {
+      const k = engine.bonds.spotStiffness[s];
+      if (k > 0) {
+        hasStiff = true;
+        const Ef = engine.bonds.spotFreeingEnergy[s];
+        const r = Math.sqrt((2 * Ef) / k);
+        if (r > maxR) {
+          maxR = r;
+        }
+      }
+    }
+    const captureRadius =
+      counts.spots > 0 && hasStiff ? Math.ceil(maxR + 1.62) : 0;
+
+    const counterCount = Math.min(8, engine.crossingCounters.length);
+
+    const params: SimParamsValues = {
+      sceneW: engine.scene.width,
+      sceneH: engine.scene.height,
+      nx: engine.grid.nx,
+      ny: engine.grid.ny,
+      electronCount: counts.electrons,
+      nucleusCount: counts.nuclei,
+      spotCount: counts.spots,
+      seed: engine.scene.seed >>> 0,
+      dx: engine.world.dx,
+      dt: engine.world.dt,
+      c: engine.world.c,
+      eps0: engine.world.epsilon0,
+      electronMass: engine.world.electronMass,
+      nucleusSpring: engine.world.nucleusSpring,
+      coreRepulsion: engine.world.coreRepulsion,
+      coreRadius: engine.world.coreRadius,
+      latticeMode: engine.world.latticeScattering === 'displacementOnly' ? 1 : 0,
+      boundary: engine.scene.fieldBoundary === 'conducting' ? 1 : 0,
+      sourceOn: engine.scene.source.on ? 1 : 0,
+      switchOpen: engine.scene.switchOpen ? 1 : 0,
+      surroundingsT: engine.world.surroundingsTemperature,
+      heatExchangeRate: engine.world.heatExchangeRate,
+      sourceVoltage: engine.scene.source.voltage,
+      pumpRate: Math.max(0, Math.floor(engine.world.pumpRate)),
+      externalEx: (engine as unknown as { externalEx?: number }).externalEx ?? 0,
+      externalEy: (engine as unknown as { externalEy?: number }).externalEy ?? 0,
+      captureRadius,
+      counterCount,
+      minusCentroid: [lowCentroid.x, lowCentroid.y],
+      plusCentroid: [highCentroid.x, highCentroid.y],
+      minusSiteCount: lowSites.length,
+      plusSiteCount: highSites.length,
+      fermiPressure: engine.world.fermiPressure ?? 0,
+    };
+
+    const uniformUsage =
+      GPUBufferUsage.UNIFORM |
+      GPUBufferUsage.COPY_DST |
+      GPUBufferUsage.COPY_SRC;
+    const storageUsage =
+      GPUBufferUsage.STORAGE |
+      GPUBufferUsage.COPY_SRC |
+      GPUBufferUsage.COPY_DST;
+
+    // Buffer sizes: every buffer size MUST be Math.max(16, count * stride)
+    const paramsBufSize = Math.max(16, SIM_PARAMS_SIZE);
+    const counterLinesBufSize = Math.max(16, COUNTER_LINES_SIZE);
+    const materialsBufSize = Math.max(16, MATERIAL_TABLE_SIZE);
+    const electronsBufSize = Math.max(ELECTRON_STRIDE, counts.electrons * ELECTRON_STRIDE);
+    const nucleiBufSize = Math.max(NUCLEUS_STRIDE, counts.nuclei * NUCLEUS_STRIDE);
+    const spotsBufSize = Math.max(SPOT_STRIDE, counts.spots * SPOT_STRIDE);
+    const sitesBufSize = Math.max(16, totalSites * 8); // vec2<i32> per site
+    const slotOccupantBufSize = Math.max(16, 2 * counts.spots * 4);
+    const claimsBufSize = Math.max(
+      16,
+      (2 * counts.spots + counts.nuclei) * 4,
+    );
+    const bondChoiceBufSize = Math.max(16, counts.electrons * 4);
+    const fieldEbBufSize = Math.max(
+      16,
+      (layout.nEx + layout.nEy + layout.nBz) * 4,
+    );
+    const fieldJBufSize = Math.max(16, (layout.nEx + layout.nEy) * 4);
+    const rhoBufSize = Math.max(16, layout.nRho * 4);
+    const accumBufSize = Math.max(
+      16,
+      (layout.nEx + layout.nEy + layout.nRho) * 4,
+    );
+    const nucleusForceBufSize = Math.max(16, 2 * counts.nuclei * 4);
+    const murPrevBufSize = Math.max(16, (4 * layout.ny + 4 * layout.nx) * 4);
+    const counterAccBufSize = Math.max(16, 8 * 4);
+    let totalAllContactSites = engine.pump.minusSites.length + engine.pump.plusSites.length;
+    for (const el of engine.pump.conductionElectrodes) {
+      totalAllContactSites = Math.max(totalAllContactSites, el.sites.length);
+    }
+    const minusSitesCapacity = Math.max(
+      1,
+      engine.pump.minusSites.length + engine.pump.plusSites.length + 16,
+      totalAllContactSites * 2,
+    );
+    const minusSitesBufSize = Math.max(16, minusSitesCapacity * 8);
+    const stepStateBufSize = Math.max(16, STEP_STATE_SIZE);
+    const phiBufSize = Math.max(16, layout.nRho * 4);
+
+    const buffers: GpuBuffers = {
+      params: device.createBuffer({
+        label: 'params',
+        size: paramsBufSize,
+        usage: uniformUsage,
+      }),
+      counterLines: device.createBuffer({
+        label: 'counterLines',
+        size: counterLinesBufSize,
+        usage: uniformUsage,
+      }),
+      materials: device.createBuffer({
+        label: 'materials',
+        size: materialsBufSize,
+        usage: uniformUsage,
+      }),
+      electrons: device.createBuffer({
+        label: 'electrons',
+        size: electronsBufSize,
+        usage: storageUsage,
+      }),
+      nuclei: device.createBuffer({
+        label: 'nuclei',
+        size: nucleiBufSize,
+        usage: storageUsage,
+      }),
+      spots: device.createBuffer({
+        label: 'spots',
+        size: spotsBufSize,
+        usage: storageUsage,
+      }),
+      sites: device.createBuffer({
+        label: 'sites',
+        size: sitesBufSize,
+        usage: storageUsage,
+      }),
+      slotOccupant: device.createBuffer({
+        label: 'slotOccupant',
+        size: slotOccupantBufSize,
+        usage: storageUsage,
+      }),
+      claims: device.createBuffer({
+        label: 'claims',
+        size: claimsBufSize,
+        usage: storageUsage,
+      }),
+      bondChoice: device.createBuffer({
+        label: 'bondChoice',
+        size: bondChoiceBufSize,
+        usage: storageUsage,
+      }),
+      fieldEB: device.createBuffer({
+        label: 'fieldEB',
+        size: fieldEbBufSize,
+        usage: storageUsage,
+      }),
+      fieldJ: device.createBuffer({
+        label: 'fieldJ',
+        size: fieldJBufSize,
+        usage: storageUsage,
+      }),
+      rho: device.createBuffer({
+        label: 'rho',
+        size: rhoBufSize,
+        usage: storageUsage,
+      }),
+      accum: device.createBuffer({
+        label: 'accum',
+        size: accumBufSize,
+        usage: storageUsage,
+      }),
+      nucleusForce: device.createBuffer({
+        label: 'nucleusForce',
+        size: nucleusForceBufSize,
+        usage: storageUsage,
+      }),
+      murPrev: device.createBuffer({
+        label: 'murPrev',
+        size: murPrevBufSize,
+        usage: storageUsage,
+      }),
+      counterAcc: device.createBuffer({
+        label: 'counterAcc',
+        size: counterAccBufSize,
+        usage: storageUsage,
+      }),
+      minusSites: device.createBuffer({
+        label: 'minusSites',
+        size: minusSitesBufSize,
+        usage: storageUsage,
+      }),
+      stepState: device.createBuffer({
+        label: 'stepState',
+        size: stepStateBufSize,
+        usage: storageUsage,
+      }),
+      phi: device.createBuffer({
+        label: 'phi',
+        size: phiBufSize,
+        usage: storageUsage,
+      }),
+      phiPrev: device.createBuffer({
+        label: 'phiPrev',
+        size: phiBufSize,
+        usage: storageUsage,
+      }),
+    };
+
+    // Upload initial contents
+    // 1. params
+    device.queue.writeBuffer(buffers.params, 0, packSimParams(params));
+
+    // 2. counterLines
+    const lines = engine.crossingCounters
+      .slice(0, 8)
+      .map((c) => [c.x0, c.y0, c.x1, c.y1] as const);
+    device.queue.writeBuffer(buffers.counterLines, 0, packCounterLines(lines));
+
+    // 3. materials
+    device.queue.writeBuffer(buffers.materials, 0, packMaterialTable());
+
+    // 4. electrons
+    if (counts.electrons > 0) {
+      device.queue.writeBuffer(
+        buffers.electrons,
+        0,
+        packElectrons(engine.electrons),
+      );
+    }
+
+    // 5. nuclei
+    if (counts.nuclei > 0) {
+      if (engine.world.coreRadius > 0.3001 && !(engine.nuclei as any).contactShielded) {
+        engine.pump?.syncContactShielded?.(engine);
+      }
+      device.queue.writeBuffer(
+        buffers.nuclei,
+        0,
+        packNuclei(engine.nuclei, engine.bonds.spotsOfNucleus),
+      );
+    }
+
+    // 6. spots
+    if (counts.spots > 0) {
+      device.queue.writeBuffer(buffers.spots, 0, packSpots(engine.bonds));
+    }
+
+    // 7. sites (MaterialCode, nucleus index from nuclei.site)
+    const siteToNucleus = new Int32Array(totalSites).fill(-1);
+    for (let k = 0; k < counts.nuclei; k++) {
+      siteToNucleus[engine.nuclei.site[k]] = k;
+    }
+    const sitesData = new Int32Array(Math.max(4, totalSites * 2));
+    for (let idx = 0; idx < totalSites; idx++) {
+      sitesData[2 * idx + 0] = engine.scene.materials[idx];
+      sitesData[2 * idx + 1] = siteToNucleus[idx];
+    }
+    device.queue.writeBuffer(
+      buffers.sites,
+      0,
+      sitesData.buffer,
+      0,
+      totalSites * 8,
+    );
+
+    // 8. slotOccupant
+    if (counts.spots > 0) {
+      device.queue.writeBuffer(
+        buffers.slotOccupant,
+        0,
+        engine.bonds.slotOccupant.buffer,
+        engine.bonds.slotOccupant.byteOffset,
+        2 * counts.spots * 4,
+      );
+    }
+
+    // 9. claims: initialized to 0xFFFFFFFF
+    const claimsElements = Math.ceil(claimsBufSize / 4);
+    const claimsData = new Uint32Array(claimsElements).fill(0xffffffff);
+    device.queue.writeBuffer(buffers.claims, 0, claimsData.buffer);
+
+    // 10. bondChoice: zero-filled scratch
+    const bondChoiceData = new Int32Array(Math.ceil(bondChoiceBufSize / 4));
+    device.queue.writeBuffer(buffers.bondChoice, 0, bondChoiceData.buffer);
+
+    // 11. fieldEB
+    const eb = new Float32Array(layout.nEx + layout.nEy + layout.nBz);
+    eb.set(engine.grid.ex, 0);
+    eb.set(engine.grid.ey, layout.nEx);
+    eb.set(engine.grid.bz, layout.nEx + layout.nEy);
+    device.queue.writeBuffer(buffers.fieldEB, 0, eb.buffer);
+
+    // 12. fieldJ
+    const j = new Float32Array(layout.nEx + layout.nEy);
+    j.set(engine.grid.jx, 0);
+    j.set(engine.grid.jy, layout.nEx);
+    device.queue.writeBuffer(buffers.fieldJ, 0, j.buffer);
+
+    // 13. rho
+    const rhoData = new Float32Array(layout.nRho);
+    rhoData.set(engine.grid.rho, 0);
+    device.queue.writeBuffer(buffers.rho, 0, rhoData.buffer);
+
+    // 13b. phi & phiPrev
+    if (layout.nRho > 0) {
+      const phiData = new Float32Array(layout.nRho);
+      phiData.set(engine.grid.phi, 0);
+      device.queue.writeBuffer(buffers.phi, 0, phiData.buffer);
+      device.queue.writeBuffer(buffers.phiPrev, 0, phiData.buffer);
+    }
+
+    // 14. accum: zero-filled scratch
+    const accumData = new Int32Array(Math.ceil(accumBufSize / 4));
+    device.queue.writeBuffer(buffers.accum, 0, accumData.buffer);
+
+    // 15. nucleusForce: zero-filled scratch
+    const nForceData = new Int32Array(Math.ceil(nucleusForceBufSize / 4));
+    device.queue.writeBuffer(buffers.nucleusForce, 0, nForceData.buffer);
+
+    // 16. murPrev: zero-filled scratch
+    const murPrevData = new Float32Array(Math.ceil(murPrevBufSize / 4));
+    device.queue.writeBuffer(buffers.murPrev, 0, murPrevData.buffer);
+
+    // 17. counterAcc: zero-filled scratch
+    const counterAccData = new Int32Array(8);
+    device.queue.writeBuffer(buffers.counterAcc, 0, counterAccData.buffer);
+
+    // 18. minusSites (packed: lowSites [0..minus-1], highSites [minus..total-1])
+    const totalContactSites = lowSites.length + highSites.length;
+    if (totalContactSites > 0) {
+      const contactSitesData = new Uint32Array(totalContactSites * 2);
+      for (let i = 0; i < lowSites.length; i++) {
+        contactSitesData[2 * i + 0] = lowSites[i].i;
+        contactSitesData[2 * i + 1] = lowSites[i].j;
+      }
+      for (let i = 0; i < highSites.length; i++) {
+        const dst = lowSites.length + i;
+        contactSitesData[2 * dst + 0] = highSites[i].i;
+        contactSitesData[2 * dst + 1] = highSites[i].j;
+      }
+      device.queue.writeBuffer(buffers.minusSites, 0, contactSitesData.buffer);
+    }
+
+    // 19. stepState
+    const pumpState = engine.pump.getState();
+    const stepStateVal: StepStateValues = {
+      step: engine.stepCount,
+      transfers: pumpState.transfers,
+      lastTransferStep: pumpState.lastTransferStep,
+      hasSmoothed: pumpState.hasSmoothed ? 1 : 0,
+      smoothedVoltage: pumpState.smoothedVoltage,
+      lastVMeas: 0,
+    };
+    device.queue.writeBuffer(
+      buffers.stepState,
+      0,
+      packStepState(stepStateVal),
+    );
+
+    // Bind Group 0
+    const group0Layout = device.createBindGroupLayout({
+      label: 'group0Layout',
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'uniform' },
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'uniform' },
+        },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'uniform' },
+        },
+      ],
+    });
+
+    const group0 = device.createBindGroup({
+      label: 'group0',
+      layout: group0Layout,
+      entries: [
+        { binding: 0, resource: { buffer: buffers.params } },
+        { binding: 1, resource: { buffer: buffers.counterLines } },
+        { binding: 2, resource: { buffer: buffers.materials } },
+      ],
+    });
+
+    return new GpuState(
+      device,
+      buffers,
+      layout,
+      counts,
+      params,
+      group0Layout,
+      group0,
+      siteToNucleus,
+    );
+  }
+
+  readonly device: GPUDevice;
+  readonly buffers: GpuBuffers;
+  readonly layout: FieldLayout;
+  readonly counts: {
+    electrons: number;
+    nuclei: number;
+    spots: number;
+    minusSites: number;
+    sites: number;
+  };
+  readonly params: SimParamsValues;
+  readonly group0Layout: GPUBindGroupLayout;
+  readonly group0: GPUBindGroup;
+  readonly siteToNucleus: Int32Array;
+  readonly phiStaging: Float32Array;
+
+  constructor(
+    device: GPUDevice,
+    buffers: GpuBuffers,
+    layout: FieldLayout,
+    counts: {
+      electrons: number;
+      nuclei: number;
+      spots: number;
+      minusSites: number;
+      sites: number;
+    },
+    params: SimParamsValues,
+    group0Layout: GPUBindGroupLayout,
+    group0: GPUBindGroup,
+    siteToNucleus: Int32Array,
+  ) {
+    this.device = device;
+    this.buffers = buffers;
+    this.layout = layout;
+    this.counts = counts;
+    this.params = params;
+    this.group0Layout = group0Layout;
+    this.group0 = group0;
+    this.siteToNucleus = siteToNucleus;
+    this.phiStaging = new Float32Array(layout.nRho);
+  }
+
+  updateSiteMaterials(materials: ArrayLike<number>): void {
+    const totalSites = this.counts.sites;
+    const sitesData = new Int32Array(Math.max(4, totalSites * 2));
+    for (let idx = 0; idx < totalSites; idx++) {
+      sitesData[2 * idx + 0] = materials[idx];
+      sitesData[2 * idx + 1] = this.siteToNucleus[idx];
+    }
+    this.device.queue.writeBuffer(
+      this.buffers.sites,
+      0,
+      sitesData.buffer,
+      0,
+      totalSites * 8,
+    );
+  }
+
+  uploadPhi(phi: ArrayLike<number>): void {
+    this.phiStaging.set(phi, 0);
+    this.device.queue.writeBuffer(this.buffers.phi, 0, this.phiStaging.buffer);
+    this.device.queue.writeBuffer(this.buffers.phiPrev, 0, this.phiStaging.buffer);
+  }
+
+  updatePumpContacts(pump: ElectronPump): void {
+    const usePinned = this.params.usePinnedPhi === 1;
+    const lowSites =
+      usePinned && pump.activeLowSites.length > 0
+        ? pump.activeLowSites
+        : pump.minusSites;
+    const highSites =
+      usePinned && pump.activeHighSites.length > 0
+        ? pump.activeHighSites
+        : pump.plusSites;
+    const lowCentroid =
+      usePinned && pump.activeLowSites.length > 0
+        ? pump.activeLowCentroid
+        : pump.minusCentroid;
+    const highCentroid =
+      usePinned && pump.activeHighSites.length > 0
+        ? pump.activeHighCentroid
+        : pump.plusCentroid;
+
+    this.params.minusCentroid = [lowCentroid.x, lowCentroid.y];
+    this.params.plusCentroid = [highCentroid.x, highCentroid.y];
+    this.params.minusSiteCount = lowSites.length;
+    this.params.plusSiteCount = highSites.length;
+    this.counts.minusSites = lowSites.length;
+    const totalContactSites = lowSites.length + highSites.length;
+    if (totalContactSites > 0 && totalContactSites * 8 <= this.buffers.minusSites.size) {
+      const contactSitesData = new Uint32Array(totalContactSites * 2);
+      for (let i = 0; i < lowSites.length; i++) {
+        contactSitesData[2 * i + 0] = lowSites[i].i;
+        contactSitesData[2 * i + 1] = lowSites[i].j;
+      }
+      for (let i = 0; i < highSites.length; i++) {
+        const dst = lowSites.length + i;
+        contactSitesData[2 * dst + 0] = highSites[i].i;
+        contactSitesData[2 * dst + 1] = highSites[i].j;
+      }
+      this.device.queue.writeBuffer(this.buffers.minusSites, 0, contactSitesData.buffer);
+    }
+    this.writeParams();
+  }
+
+  writeParams(): void {
+    const buf = packSimParams(this.params);
+    this.device.queue.writeBuffer(this.buffers.params, 0, buf);
+  }
+
+  uploadParticles(
+    engine: Engine,
+    old?: {
+      electronX: ArrayLike<number>;
+      electronY: ArrayLike<number>;
+      nucleusX: ArrayLike<number>;
+      nucleusY: ArrayLike<number>;
+    },
+  ): void {
+    if (this.counts.electrons > 0) {
+      const buf = packElectrons(
+        engine.electrons,
+        old?.electronX,
+        old?.electronY,
+      );
+      this.device.queue.writeBuffer(this.buffers.electrons, 0, buf);
+    }
+    if (this.counts.nuclei > 0) {
+      if (engine.world.coreRadius > 0.3001 && !(engine.nuclei as any).contactShielded) {
+        engine.pump?.syncContactShielded?.(engine);
+      }
+      const buf = packNuclei(
+        engine.nuclei,
+        engine.bonds.spotsOfNucleus,
+        old?.nucleusX,
+        old?.nucleusY,
+      );
+      this.device.queue.writeBuffer(this.buffers.nuclei, 0, buf);
+    }
+  }
+
+  runPass(encode: (pass: GPUComputePassEncoder) => void): void {
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    encode(pass);
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
+  }
+
+  clearBuffer(b: GPUBuffer): void {
+    const enc = this.device.createCommandEncoder();
+    enc.clearBuffer(b, 0, b.size);
+    this.device.queue.submit([enc.finish()]);
+  }
+
+  async readBuffer(b: GPUBuffer): Promise<ArrayBuffer> {
+    const staging = this.device.createBuffer({
+      size: b.size,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const enc = this.device.createCommandEncoder();
+    enc.copyBufferToBuffer(b, 0, staging, 0, b.size);
+    this.device.queue.submit([enc.finish()]);
+    await staging.mapAsync(GPUMapMode.READ);
+    const copy = staging.getMappedRange().slice(0);
+    staging.unmap();
+    staging.destroy();
+    return copy;
+  }
+
+  async readSnapshot(): Promise<GpuSnapshot> {
+    const electronBuf = await this.readBuffer(this.buffers.electrons);
+    const nucleusBuf = await this.readBuffer(this.buffers.nuclei);
+    const slotOccBuf = await this.readBuffer(this.buffers.slotOccupant);
+    const fieldEbBuf = await this.readBuffer(this.buffers.fieldEB);
+    const fieldJBuf = await this.readBuffer(this.buffers.fieldJ);
+    const rhoBuf = await this.readBuffer(this.buffers.rho);
+    const stepStateBuf = await this.readBuffer(this.buffers.stepState);
+    const counterBuf = await this.readBuffer(this.buffers.counterAcc);
+
+
+    const electrons = unpackElectrons(electronBuf, this.counts.electrons);
+    const nuclei = unpackNuclei(nucleusBuf, this.counts.nuclei);
+    const slotOccupant = new Int32Array(
+      slotOccBuf,
+      0,
+      2 * this.counts.spots,
+    ).slice();
+
+    const eb = new Float32Array(fieldEbBuf);
+    const ex = eb.slice(0, this.layout.nEx);
+    const ey = eb.slice(this.layout.nEx, this.layout.nEx + this.layout.nEy);
+    const bz = eb.slice(
+      this.layout.nEx + this.layout.nEy,
+      this.layout.nEx + this.layout.nEy + this.layout.nBz,
+    );
+
+    const j = new Float32Array(fieldJBuf);
+    const jx = j.slice(0, this.layout.nEx);
+    const jy = j.slice(this.layout.nEx, this.layout.nEx + this.layout.nEy);
+
+    const r = new Float32Array(rhoBuf);
+    const rho = r.slice(0, this.layout.nRho);
+
+    const stepState = unpackStepState(stepStateBuf);
+    const counters = new Int32Array(
+      counterBuf,
+      0,
+      this.params.counterCount,
+    ).slice();
+
+    return {
+      electrons,
+      nuclei,
+      slotOccupant,
+      ex,
+      ey,
+      bz,
+      jx,
+      jy,
+      rho,
+      stepState,
+      counters,
+    };
+  }
+
+  destroy(): void {
+    for (const buffer of Object.values(this.buffers)) {
+      buffer.destroy();
+    }
+  }
+}
+
+export function applySnapshot(s: GpuSnapshot, target: Engine): void {
+  if (s.electrons.x.length !== target.electrons.count) {
+    throw new Error(
+      `Electron count mismatch: snapshot has ${s.electrons.x.length}, target has ${target.electrons.count}`,
+    );
+  }
+  if (s.nuclei.x.length !== target.nuclei.count) {
+    throw new Error(
+      `Nucleus count mismatch: snapshot has ${s.nuclei.x.length}, target has ${target.nuclei.count}`,
+    );
+  }
+  if (s.slotOccupant.length !== target.bonds.slotOccupant.length) {
+    throw new Error(
+      `Slot count mismatch: snapshot has ${s.slotOccupant.length}, target has ${target.bonds.slotOccupant.length}`,
+    );
+  }
+  if (
+    s.ex.length !== target.grid.ex.length ||
+    s.ey.length !== target.grid.ey.length ||
+    s.bz.length !== target.grid.bz.length ||
+    s.jx.length !== target.grid.jx.length ||
+    s.jy.length !== target.grid.jy.length ||
+    s.rho.length !== target.grid.rho.length
+  ) {
+    throw new Error('Grid field dimension mismatch');
+  }
+  if (s.counters.length !== target.crossingCounters.length) {
+    throw new Error(
+      `Crossing counter count mismatch: snapshot has ${s.counters.length}, target has ${target.crossingCounters.length}`,
+    );
+  }
+
+  // Restore electron arrays
+  for (let i = 0; i < target.electrons.count; i++) {
+    target.electrons.x[i] = s.electrons.x[i];
+    target.electrons.y[i] = s.electrons.y[i];
+    target.electrons.vx[i] = s.electrons.vx[i];
+    target.electrons.vy[i] = s.electrons.vy[i];
+    target.electrons.bound[i] = s.electrons.bound[i];
+    target.electrons.slot[i] = s.electrons.slot[i];
+  }
+
+  // Restore nucleus arrays
+  for (let k = 0; k < target.nuclei.count; k++) {
+    target.nuclei.x[k] = s.nuclei.x[k];
+    target.nuclei.y[k] = s.nuclei.y[k];
+    target.nuclei.vx[k] = s.nuclei.vx[k];
+    target.nuclei.vy[k] = s.nuclei.vy[k];
+  }
+
+  // Restore slot occupant
+  target.bonds.slotOccupant.set(s.slotOccupant);
+
+  // Restore fields
+  target.grid.ex.set(s.ex);
+  target.grid.ey.set(s.ey);
+  target.grid.bz.set(s.bz);
+  target.grid.jx.set(s.jx);
+  target.grid.jy.set(s.jy);
+  target.grid.rho.set(s.rho);
+
+  // Restore crossing counters
+  for (let k = 0; k < target.crossingCounters.length; k++) {
+    target.crossingCounters[k].electronCount = s.counters[k];
+  }
+
+  // Restore pump state
+  target.pump.setState({
+    smoothedVoltage: s.stepState.smoothedVoltage,
+    hasSmoothed: s.stepState.hasSmoothed !== 0,
+    lastTransferStep: s.stepState.lastTransferStep,
+    transfers: s.stepState.transfers,
+  });
+
+  // Restore step count and simulation time
+  target.stepCount = s.stepState.step;
+  target.time = s.stepState.step * target.world.dt;
+}

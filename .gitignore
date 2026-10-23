@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+build/
+.vite/
+bench/dist/
+
+# Environment files
+.env.local
+.env.*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# Brainstorming mockups and local session state
+.superpowers/
+.server-info.json
+.playwright-mcp/
+
+# Isolated git worktrees
+.worktrees/
+
+# Feasibility quick mode results
+feasibility/results/quick/
+# ==========================================================
+# Ephemeral AI Agent Scratchpads & Local Session State
+# (Note: AGENTS.md, GEMINI.md, CLAUDE.md, and docs/ ARE tracked)
+# ==========================================================
+implementation_plan.md
+task.md
+walkthrough.md
+*.scratchpad.md
+.antigravity/
+.agent/
+.agents/skills/
+.agents/rules/
+.agents/agents/
+.agents/scratch/
+.gemini/
+.claude/
+.cursor/
+.windsurf/
+.aider*
+
+# Multi-agent orchestration leftovers (never commit)
+.agents/teamwork/
+ORIGINAL_REQUEST.md
+PROJECT.md
+TEST_INFRA.md
+TEST_READY.md

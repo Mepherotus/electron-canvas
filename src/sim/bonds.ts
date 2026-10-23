@@ -1,0 +1,849 @@
+/**
+ * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and electrons.
+ * @scope Owns `BondTopology`, `buildBonds`, `slotAnchor`, and `populate` initialization routines for `Scene` materials.
+ * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
+ * @invariants
+ * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
+ * - WHILE `world.coreRadius > 0.3001` (1-valence host-silicon mode), THE bonds module SHALL assign 1 on-site orbital spot (`spotDir = 4`) per Silicon/Donor/Acceptor site and create acceptor holes by transferring a neighboring silicon valence electron onto the acceptor ion.
+ * - WHEN `populate` initializes a scene, THE bonds module SHALL place reservoir electrons (`bound = 2`) on `ContactPlus` and `ContactMinus` sites for field-emission supply.
+ * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
+ */
+
+import {
+  type Scene,
+  siteMaterial,
+  MATERIALS,
+  isBonded,
+  MaterialCode,
+} from './scene.js';
+import { Electrons, Nuclei } from './particles.js';
+import type { WorldSettings } from './world.js';
+import { Rng } from './rng.js';
+
+export interface BondTopology {
+  spotCount: number;
+  spotA: Int32Array;
+  spotB: Int32Array; /* −1 dangling */
+  spotDir: Uint8Array; /* 0:+x 1:+y 2:−x 3:−y relative to A */
+  spotCapacity: Uint8Array;
+  spotStiffness: Float64Array;
+  spotFreeingEnergy: Float64Array;
+  slotOccupant: Int32Array; /* 2 per spot, −1 empty */
+  spotsOfNucleus: Int32Array; /* 4 per nucleus, −1 none */
+}
+
+/**
+ * Builds the bond topology for the given scene and nuclei.
+/**
+ * Distinguishes host Silicon vs. embedded static dopant ions.
+ * Isolated dopant atoms (sameNeighbors < 2) are dopant ions.
+ * Painted regions (sameNeighbors >= 2) have a 25% sparse sub-lattice
+ * (i % 2 === 0 && j % 2 === 0) of static dopant ions, while the other 75%
+ * of sites are host Silicon atoms, forming a 100% 4-connected percolating network.
+ */
+export function isDopantIon(
+  scene: Scene,
+  i: number,
+  j: number,
+  m: MaterialCode,
+): boolean {
+  if (m !== MaterialCode.Donor && m !== MaterialCode.Acceptor) {
+    return false;
+  }
+  let sameNeighbors = 0;
+  if (siteMaterial(scene, i + 1, j) === m) sameNeighbors++;
+  if (siteMaterial(scene, i - 1, j) === m) sameNeighbors++;
+  if (siteMaterial(scene, i, j + 1) === m) sameNeighbors++;
+  if (siteMaterial(scene, i, j - 1) === m) sameNeighbors++;
+  if (sameNeighbors < 2) {
+    return true;
+  }
+  return i % 2 === 0 && j % 2 === 0;
+}
+
+export function isHostSilicon(
+  scene: Scene,
+  i: number,
+  j: number,
+): boolean {
+  if (i < 0 || i >= scene.width || j < 0 || j >= scene.height) return false;
+  const m = siteMaterial(scene, i, j);
+  if (m === MaterialCode.Silicon) return true;
+  if ((m === MaterialCode.Donor || m === MaterialCode.Acceptor) && !isDopantIon(scene, i, j, m)) {
+    return true;
+  }
+  return false;
+}
+
+export function hasHostSiliconNeighbor8(
+  scene: Scene,
+  i: number,
+  j: number,
+): boolean {
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+  ];
+  for (const [di, dj] of dirs) {
+    if (isHostSilicon(scene, i + di, j + dj)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Builds the bond topology for the given scene and nuclei.
+ * When w.coreRadius > 0.3001, builds a 1-valence on-site orbital topology (dir = 4).
+ * Otherwise builds the legacy 4-valence shared/dangling topology.
+ */
+export function buildBondTopology(
+  scene: Scene,
+  nuclei: Nuclei,
+  w?: WorldSettings,
+): BondTopology {
+  const width = scene.width;
+  const height = scene.height;
+
+  // Map site index to nucleus index (-1 if none)
+  const nucleusAtSite = new Int32Array(width * height).fill(-1);
+  for (let k = 0; k < nuclei.count; k++) {
+    nucleusAtSite[nuclei.site[k]] = k;
+  }
+
+  if (w && w.coreRadius > 0.3001) {
+    let spotCount = 0;
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const mat = siteMaterial(scene, i, j);
+        if (isBonded(mat)) {
+          spotCount++;
+        }
+      }
+    }
+
+    const spotA = new Int32Array(spotCount);
+    const spotB = new Int32Array(spotCount).fill(-1);
+    const spotDir = new Uint8Array(spotCount);
+    const spotCapacity = new Uint8Array(spotCount);
+    const spotStiffness = new Float64Array(spotCount);
+    const spotFreeingEnergy = new Float64Array(spotCount);
+    const slotOccupant = new Int32Array(2 * spotCount).fill(-1);
+    const spotsOfNucleus = new Int32Array(4 * nuclei.count).fill(-1);
+    const siteToSpot = new Int32Array(width * height).fill(-1);
+
+    let currentSpot = 0;
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (!isBonded(m)) continue;
+
+        const k = nucleusAtSite[j * width + i];
+        const s = currentSpot++;
+        siteToSpot[j * width + i] = s;
+        spotA[s] = k;
+        spotB[s] = -1;
+        spotDir[s] = 4;
+        spotCapacity[s] = 1;
+
+        if (m === MaterialCode.Insulator) {
+          spotStiffness[s] = 4.0;
+          spotFreeingEnergy[s] = 5.0;
+        } else {
+          const dopant = isDopantIon(scene, i, j, m);
+          if (m === MaterialCode.Donor && dopant) {
+            spotStiffness[s] = 3.0;
+            spotFreeingEnergy[s] = 6.0;
+          } else if (m === MaterialCode.Acceptor && dopant) {
+            if (hasHostSiliconNeighbor8(scene, i, j)) {
+              spotStiffness[s] = 3.0;
+              spotFreeingEnergy[s] = 6.0;
+            } else {
+              spotStiffness[s] = 1.5;
+              spotFreeingEnergy[s] = 0.8;
+            }
+          } else {
+            // Host Silicon
+            spotStiffness[s] = 1.5;
+            spotFreeingEnergy[s] = 0.8;
+          }
+        }
+      }
+    }
+
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (!isBonded(m)) continue;
+        const k = nucleusAtSite[j * width + i];
+        const s = siteToSpot[j * width + i];
+        const dirs = [
+          [1, 0],
+          [0, 1],
+          [-1, 0],
+          [0, -1],
+        ] as const;
+        let hasNbr = false;
+        for (let dir = 0; dir < 4; dir++) {
+          const ni = i + dirs[dir][0];
+          const nj = j + dirs[dir][1];
+          if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
+            const nm = siteMaterial(scene, ni, nj);
+            if (isBonded(nm)) {
+              const sNbr = siteToSpot[nj * width + ni];
+              if (sNbr >= 0) {
+                spotsOfNucleus[k * 4 + dir] = sNbr;
+                hasNbr = true;
+              }
+            }
+          }
+        }
+        if (!hasNbr) {
+          spotsOfNucleus[k * 4 + 0] = s;
+        }
+      }
+    }
+
+    return {
+      spotCount,
+      spotA,
+      spotB,
+      spotDir,
+      spotCapacity,
+      spotStiffness,
+      spotFreeingEnergy,
+      slotOccupant,
+      spotsOfNucleus,
+    };
+  }
+
+  // Pass 1: count total unique spots
+  let spotCount = 0;
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const mat = siteMaterial(scene, i, j);
+      if (!isBonded(mat)) continue;
+
+      // Direction 0: +x (neighbor i + 1, j)
+      const matR = siteMaterial(scene, i + 1, j);
+      if (i + 1 < width && isBonded(matR)) {
+        spotCount++; // shared spot
+      } else {
+        spotCount++; // dangling spot
+      }
+
+      // Direction 1: +y (neighbor i, j + 1)
+      const matT = siteMaterial(scene, i, j + 1);
+      if (j + 1 < height && isBonded(matT)) {
+        spotCount++; // shared spot
+      } else {
+        spotCount++; // dangling spot
+      }
+
+      // Direction 2: -x (neighbor i - 1, j)
+      const matL = siteMaterial(scene, i - 1, j);
+      if (!(i > 0 && isBonded(matL))) {
+        spotCount++; // dangling spot
+      }
+
+      // Direction 3: -y (neighbor i, j - 1)
+      const matB = siteMaterial(scene, i, j - 1);
+      if (!(j > 0 && isBonded(matB))) {
+        spotCount++; // dangling spot
+      }
+    }
+  }
+
+  // Allocate bond topology arrays
+  const spotA = new Int32Array(spotCount);
+  const spotB = new Int32Array(spotCount);
+  const spotDir = new Uint8Array(spotCount);
+  const spotCapacity = new Uint8Array(spotCount);
+  const spotStiffness = new Float64Array(spotCount);
+  const spotFreeingEnergy = new Float64Array(spotCount);
+  const slotOccupant = new Int32Array(2 * spotCount).fill(-1);
+  const spotsOfNucleus = new Int32Array(4 * nuclei.count).fill(-1);
+
+  // Pass 2: populate bond topology
+  let currentSpot = 0;
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const matA = siteMaterial(scene, i, j);
+      if (!isBonded(matA)) continue;
+
+      const nA = nucleusAtSite[j * width + i];
+      const mA = MATERIALS[matA];
+
+      // Direction 0: +x
+      const matR = siteMaterial(scene, i + 1, j);
+      if (i + 1 < width && isBonded(matR)) {
+        const nB = nucleusAtSite[j * width + (i + 1)];
+        const mB = MATERIALS[matR];
+        const s = currentSpot++;
+        spotA[s] = nA;
+        spotB[s] = nB;
+        spotDir[s] = 0;
+        spotCapacity[s] = 2;
+        if (mB.freeingEnergy > mA.freeingEnergy) {
+          spotStiffness[s] = mB.bondStiffness;
+          spotFreeingEnergy[s] = mB.freeingEnergy;
+        } else {
+          spotStiffness[s] = mA.bondStiffness;
+          spotFreeingEnergy[s] = mA.freeingEnergy;
+        }
+        spotsOfNucleus[nA * 4 + 0] = s;
+        spotsOfNucleus[nB * 4 + 2] = s;
+      } else {
+        const s = currentSpot++;
+        spotA[s] = nA;
+        spotB[s] = -1;
+        spotDir[s] = 0;
+        spotCapacity[s] = 1;
+        spotStiffness[s] = mA.bondStiffness;
+        spotFreeingEnergy[s] = mA.freeingEnergy;
+        spotsOfNucleus[nA * 4 + 0] = s;
+      }
+
+      // Direction 1: +y
+      const matT = siteMaterial(scene, i, j + 1);
+      if (j + 1 < height && isBonded(matT)) {
+        const nB = nucleusAtSite[(j + 1) * width + i];
+        const mB = MATERIALS[matT];
+        const s = currentSpot++;
+        spotA[s] = nA;
+        spotB[s] = nB;
+        spotDir[s] = 1;
+        spotCapacity[s] = 2;
+        if (mB.freeingEnergy > mA.freeingEnergy) {
+          spotStiffness[s] = mB.bondStiffness;
+          spotFreeingEnergy[s] = mB.freeingEnergy;
+        } else {
+          spotStiffness[s] = mA.bondStiffness;
+          spotFreeingEnergy[s] = mA.freeingEnergy;
+        }
+        spotsOfNucleus[nA * 4 + 1] = s;
+        spotsOfNucleus[nB * 4 + 3] = s;
+      } else {
+        const s = currentSpot++;
+        spotA[s] = nA;
+        spotB[s] = -1;
+        spotDir[s] = 1;
+        spotCapacity[s] = 1;
+        spotStiffness[s] = mA.bondStiffness;
+        spotFreeingEnergy[s] = mA.freeingEnergy;
+        spotsOfNucleus[nA * 4 + 1] = s;
+      }
+
+      // Direction 2: -x
+      const matL = siteMaterial(scene, i - 1, j);
+      if (!(i > 0 && isBonded(matL))) {
+        const s = currentSpot++;
+        spotA[s] = nA;
+        spotB[s] = -1;
+        spotDir[s] = 2;
+        spotCapacity[s] = 1;
+        spotStiffness[s] = mA.bondStiffness;
+        spotFreeingEnergy[s] = mA.freeingEnergy;
+        spotsOfNucleus[nA * 4 + 2] = s;
+      }
+
+      // Direction 3: -y
+      const matB = siteMaterial(scene, i, j - 1);
+      if (!(j > 0 && isBonded(matB))) {
+        const s = currentSpot++;
+        spotA[s] = nA;
+        spotB[s] = -1;
+        spotDir[s] = 3;
+        spotCapacity[s] = 1;
+        spotStiffness[s] = mA.bondStiffness;
+        spotFreeingEnergy[s] = mA.freeingEnergy;
+        spotsOfNucleus[nA * 4 + 3] = s;
+      }
+    }
+  }
+
+  return {
+    spotCount,
+    spotA,
+    spotB,
+    spotDir,
+    spotCapacity,
+    spotStiffness,
+    spotFreeingEnergy,
+    slotOccupant,
+    spotsOfNucleus,
+  };
+}
+
+/**
+ * Computes position and velocity of a slot anchor.
+ * A shared spot has two slots at the midpoint of its two nuclei's current positions,
+ * offset ±0.12 perpendicular to the bond.
+ * A dangling spot has one slot at R_owner + 0.35·direction.
+ */
+export function slotAnchor(
+  t: BondTopology,
+  n: Nuclei,
+  slot: number,
+  out: { x: number; y: number; vx: number; vy: number },
+): void {
+  const spot = Math.floor(slot / 2);
+  const slotInSpot = slot % 2;
+  const nA = t.spotA[spot];
+  const nB = t.spotB[spot];
+  const dir = t.spotDir[spot];
+
+  if (nB >= 0) {
+    const midX = 0.5 * (n.x[nA] + n.x[nB]);
+    const midY = 0.5 * (n.y[nA] + n.y[nB]);
+    const midVx = 0.5 * (n.vx[nA] + n.vx[nB]);
+    const midVy = 0.5 * (n.vy[nA] + n.vy[nB]);
+
+    // Offset ±0.12 perpendicular to bond
+    if (dir === 0 || dir === 2) {
+      // Horizontal bond: perpendicular along y
+      out.x = midX;
+      out.y = midY + (slotInSpot === 0 ? 0.12 : -0.12);
+    } else {
+      // Vertical bond: perpendicular along x
+      out.x = midX + (slotInSpot === 0 ? -0.12 : 0.12);
+      out.y = midY;
+    }
+    out.vx = midVx;
+    out.vy = midVy;
+  } else {
+    let dx = 0;
+    let dy = 0;
+    if (dir === 0) dx = 1;
+    else if (dir === 1) dy = 1;
+    else if (dir === 2) dx = -1;
+    else if (dir === 3) dy = -1;
+
+    out.x = n.x[nA] + (dir === 4 ? 0 : 0.35 * dx);
+    out.y = n.y[nA] + (dir === 4 ? 0 : 0.35 * dy);
+    out.vx = n.vx[nA];
+    out.vy = n.vy[nA];
+  }
+}
+
+/**
+ * Returns list of empty slot indices:
+ * empty slots of capacity-2 spots plus empty slot 0 of dangling spots.
+ */
+export function vacancySlots(t: BondTopology): number[] {
+  const vacancies: number[] = [];
+  for (let s = 0; s < t.spotCount; s++) {
+    if (t.spotCapacity[s] === 2) {
+      if (t.slotOccupant[2 * s] === -1) {
+        vacancies.push(2 * s);
+      }
+      if (t.slotOccupant[2 * s + 1] === -1) {
+        vacancies.push(2 * s + 1);
+      }
+    } else if (t.spotCapacity[s] === 1) {
+      if (t.slotOccupant[2 * s] === -1) {
+        vacancies.push(2 * s);
+      }
+    }
+  }
+  return vacancies;
+}
+
+/**
+ * Populates nuclei, bond slots, and free electrons for the given scene and world settings.
+ */
+export function populate(
+  scene: Scene,
+  w: WorldSettings,
+  rng: Rng,
+): { nuclei: Nuclei; electrons: Electrons; bonds: BondTopology } {
+  const width = scene.width;
+  const height = scene.height;
+
+  const nuclei = new Nuclei(width * height);
+  const siteToNucleus = new Int32Array(width * height).fill(-1);
+
+  const dampedWall = w.coreRadius > 0.3001;
+
+  if (dampedWall) {
+    // 1. Create nuclei for dampedWall (1-valence silicon and embedded static dopants)
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (
+          m === MaterialCode.Silicon ||
+          m === MaterialCode.Donor ||
+          m === MaterialCode.Acceptor
+        ) {
+          let coreCharge = 1;
+          if (m === MaterialCode.Donor && isDopantIon(scene, i, j, m)) {
+            coreCharge = 2;
+          } else if (m === MaterialCode.Acceptor && isDopantIon(scene, i, j, m)) {
+            coreCharge = hasHostSiliconNeighbor8(scene, i, j) ? 0 : 1;
+          }
+          const k = nuclei.add(i, j, coreCharge, w.nucleusMass, width);
+          siteToNucleus[j * width + i] = k;
+        } else if (m === MaterialCode.Insulator) {
+          const k = nuclei.add(i, j, 1, w.nucleusMass, width);
+          siteToNucleus[j * width + i] = k;
+        } else {
+          const mat = MATERIALS[m];
+          if (mat.hasNucleus) {
+            const k = nuclei.add(i, j, mat.coreCharge, w.nucleusMass, width);
+            siteToNucleus[j * width + i] = k;
+          }
+        }
+      }
+    }
+  } else {
+    // 1. Legacy nuclei creation
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        const mat = MATERIALS[m];
+        if (mat.hasNucleus) {
+          const k = nuclei.add(i, j, mat.coreCharge, w.nucleusMass, width);
+          siteToNucleus[j * width + i] = k;
+        }
+      }
+    }
+  }
+
+  // 2. Assign initial Maxwellian velocities and equipartition harmonic displacements to nuclei
+  const T = w.surroundingsTemperature;
+  if (T > 0) {
+    for (let k = 0; k < nuclei.count; k++) {
+      const sigma = Math.sqrt(T / nuclei.mass[k]);
+      nuclei.vx[k] = rng.normal() * sigma;
+      nuclei.vy[k] = rng.normal() * sigma;
+    }
+    const kSpring = w.nucleusSpring;
+    if (kSpring > 0 && w.heatExchangeRate > 0) {
+      const sigmaPos = Math.sqrt(T / kSpring);
+      const displRng = new Rng((scene.seed ^ 0x9e3779b9) >>> 0);
+      for (let k = 0; k < nuclei.count; k++) {
+        const s = nuclei.site[k];
+        const si = s % width;
+        const sj = Math.floor(s / width);
+        const m = siteMaterial(scene, si, sj);
+        if (
+          m === MaterialCode.ContactPlus ||
+          m === MaterialCode.ContactMinus ||
+          m === MaterialCode.Switch ||
+          m === MaterialCode.Insulator
+        ) {
+          continue;
+        }
+        nuclei.x[k] = nuclei.siteX[k] + displRng.normal() * sigmaPos;
+        nuclei.y[k] = nuclei.siteY[k] + displRng.normal() * sigmaPos;
+      }
+    }
+  }
+
+  // 3. Build bond topology
+  const bonds = buildBondTopology(scene, nuclei, w);
+
+  // 4. Populate electrons: slots and free electrons
+  const electrons = new Electrons(width * height * 5);
+  const anc = { x: 0, y: 0, vx: 0, vy: 0 };
+  const sigmaE = T > 0 ? Math.sqrt(T / w.electronMass) : 0;
+
+  if (dampedWall) {
+    // Mark host Silicon sites that have their valence electron absorbed by an adjacent Acceptor ion
+    const absorbedByAcceptor = new Uint8Array(width * height);
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        const k = siteToNucleus[j * width + i];
+        if (
+          k >= 0 &&
+          m === MaterialCode.Acceptor &&
+          isDopantIon(scene, i, j, m) &&
+          nuclei.charge[k] === 0
+        ) {
+          const orthoDirs = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ];
+          const diagDirs = [
+            [1, 1],
+            [-1, 1],
+            [1, -1],
+            [-1, -1],
+          ];
+          let found = false;
+          for (const [di, dj] of orthoDirs) {
+            const ni = i + di;
+            const nj = j + dj;
+            if (isHostSilicon(scene, ni, nj) && absorbedByAcceptor[nj * width + ni] === 0) {
+              absorbedByAcceptor[nj * width + ni] = 1;
+              found = true;
+              break;
+            }
+          }
+          if (!found) {
+            for (const [di, dj] of diagDirs) {
+              const ni = i + di;
+              const nj = j + dj;
+              if (isHostSilicon(scene, ni, nj) && absorbedByAcceptor[nj * width + ni] === 0) {
+                absorbedByAcceptor[nj * width + ni] = 1;
+                found = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Process bonded sites
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (!isBonded(m)) continue;
+        const k = siteToNucleus[j * width + i];
+        let s = -1;
+        for (let sp = 0; sp < bonds.spotCount; sp++) {
+          if (bonds.spotA[sp] === k) {
+            s = sp;
+            break;
+          }
+        }
+        if (s < 0) continue;
+        const targetSlot = 2 * s;
+        slotAnchor(bonds, nuclei, targetSlot, anc);
+        const bvx = T > 0 ? anc.vx + rng.normal() * sigmaE * 0.5 : anc.vx;
+        const bvy = T > 0 ? anc.vy + rng.normal() * sigmaE * 0.5 : anc.vy;
+
+        if (m === MaterialCode.Insulator) {
+          const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
+          electrons.bound[eIdx] = 1;
+          electrons.slot[eIdx] = targetSlot;
+          bonds.slotOccupant[targetSlot] = eIdx;
+        } else if (isHostSilicon(scene, i, j)) {
+          if (absorbedByAcceptor[j * width + i] === 1) {
+            bonds.slotOccupant[targetSlot] = -1; // mobile hole
+          } else {
+            const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
+            electrons.bound[eIdx] = 1;
+            electrons.slot[eIdx] = targetSlot;
+            bonds.slotOccupant[targetSlot] = eIdx;
+          }
+        } else if (m === MaterialCode.Donor && isDopantIon(scene, i, j, m)) {
+          const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
+          electrons.bound[eIdx] = 1;
+          electrons.slot[eIdx] = targetSlot;
+          bonds.slotOccupant[targetSlot] = eIdx;
+
+          const posX = i + rng.next();
+          const posY = j + rng.next();
+          const vx = rng.normal() * sigmaE;
+          const vy = rng.normal() * sigmaE;
+          electrons.add(posX, posY, vx, vy);
+        } else if (m === MaterialCode.Acceptor && isDopantIon(scene, i, j, m)) {
+          if (nuclei.charge[k] === 0) {
+            const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
+            electrons.bound[eIdx] = 1;
+            electrons.slot[eIdx] = targetSlot;
+            bonds.slotOccupant[targetSlot] = eIdx;
+          } else {
+            bonds.slotOccupant[targetSlot] = -1;
+          }
+        }
+      }
+    }
+
+    // Process non-bonded sites with nuclei (metal, contacts, switch)
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (isBonded(m)) continue;
+
+        const mat = MATERIALS[m];
+        if (mat.hasNucleus && mat.valence > 0) {
+          for (let l = 0; l < mat.valence; l++) {
+            const posX = i + rng.next();
+            const posY = j + rng.next();
+            const vx = rng.normal() * sigmaE;
+            const vy = rng.normal() * sigmaE;
+            electrons.add(posX, posY, vx, vy);
+          }
+        }
+      }
+    }
+  } else {
+    // Process bonded sites
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (!isBonded(m)) continue;
+
+        const mat = MATERIALS[m];
+        const k = siteToNucleus[j * width + i];
+
+        // Collect existing spots for this site in +x, +y, -x, -y order
+        const existingSpots: number[] = [];
+        for (let dir = 0; dir < 4; dir++) {
+          const sp = bonds.spotsOfNucleus[k * 4 + dir];
+          if (sp >= 0) {
+            existingSpots.push(sp);
+          }
+        }
+
+        // Check for deficit (acceptor: valence 3 with 4 spots -> 1 deficit)
+        let spotsToContribute: number[] = existingSpots;
+        if (mat.valence < existingSpots.length) {
+          spotsToContribute = existingSpots.slice(1);
+        }
+
+        let contributedCount = 0;
+        for (const sp of spotsToContribute) {
+          let targetSlot = -1;
+          if (bonds.slotOccupant[2 * sp] === -1) {
+            targetSlot = 2 * sp;
+          } else if (
+            bonds.spotCapacity[sp] === 2 &&
+            bonds.slotOccupant[2 * sp + 1] === -1
+          ) {
+            targetSlot = 2 * sp + 1;
+          }
+
+          if (targetSlot >= 0) {
+            slotAnchor(bonds, nuclei, targetSlot, anc);
+            const bvx = anc.vx;
+            const bvy = anc.vy;
+            const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
+            electrons.bound[eIdx] = 1;
+            electrons.slot[eIdx] = targetSlot;
+            bonds.slotOccupant[targetSlot] = eIdx;
+            contributedCount++;
+          }
+        }
+
+        // Leftover valence electrons become free electrons in the site (e.g. donor)
+        const leftover = mat.valence - contributedCount;
+        for (let l = 0; l < leftover; l++) {
+          const posX = i + rng.next();
+          const posY = j + rng.next();
+          const vx = rng.normal() * sigmaE;
+          const vy = rng.normal() * sigmaE;
+          electrons.add(posX, posY, vx, vy);
+        }
+      }
+    }
+
+    // Process non-bonded sites with nuclei (metal, contacts, switch)
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (isBonded(m)) continue;
+
+        const mat = MATERIALS[m];
+        if (mat.hasNucleus && mat.valence > 0) {
+          for (let l = 0; l < mat.valence; l++) {
+            const posX = i + rng.next();
+            const posY = j + rng.next();
+            const vx = rng.normal() * sigmaE;
+            const vy = rng.normal() * sigmaE;
+            electrons.add(posX, posY, vx, vy);
+          }
+        }
+      }
+    }
+  }
+
+  if (dampedWall) {
+    let firstContactI = -1;
+    let firstContactJ = -1;
+    let fallbackContactI = -1;
+    let fallbackContactJ = -1;
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const;
+
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        const m = siteMaterial(scene, i, j);
+        if (m === MaterialCode.ContactPlus || m === MaterialCode.ContactMinus) {
+          if (fallbackContactI < 0) {
+            fallbackContactI = i;
+            fallbackContactJ = j;
+          }
+          let hasConductor = false;
+          for (const [di, dj] of dirs) {
+            const ni = i + di;
+            const nj = j + dj;
+            if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
+              const nm = siteMaterial(scene, ni, nj);
+              if (
+                nm === MaterialCode.Metal ||
+                nm === MaterialCode.Silicon ||
+                nm === MaterialCode.Donor ||
+                nm === MaterialCode.Acceptor
+              ) {
+                hasConductor = true;
+                break;
+              }
+            }
+          }
+          if (hasConductor) {
+            firstContactI = i;
+            firstContactJ = j;
+            break;
+          }
+        }
+      }
+      if (firstContactI >= 0) break;
+    }
+
+    const chosenI = firstContactI >= 0 ? firstContactI : fallbackContactI;
+    const chosenJ = firstContactJ >= 0 ? firstContactJ : fallbackContactJ;
+
+    if (chosenI >= 0) {
+      for (let r = 0; r < 64; r++) {
+        const eIdx = electrons.add(chosenI + 0.5, chosenJ + 0.5, 0, 0);
+        electrons.bound[eIdx] = 2;
+        electrons.slot[eIdx] = -1;
+      }
+    }
+  }
+
+  // Trim electrons arrays to exact count
+  electrons.x = electrons.x.slice(0, electrons.count);
+  electrons.y = electrons.y.slice(0, electrons.count);
+  electrons.vx = electrons.vx.slice(0, electrons.count);
+  electrons.vy = electrons.vy.slice(0, electrons.count);
+  electrons.bound = electrons.bound.slice(0, electrons.count);
+  electrons.slot = electrons.slot.slice(0, electrons.count);
+
+  // Trim nuclei arrays to exact count
+  nuclei.x = nuclei.x.slice(0, nuclei.count);
+  nuclei.y = nuclei.y.slice(0, nuclei.count);
+  nuclei.vx = nuclei.vx.slice(0, nuclei.count);
+  nuclei.vy = nuclei.vy.slice(0, nuclei.count);
+  nuclei.siteX = nuclei.siteX.slice(0, nuclei.count);
+  nuclei.siteY = nuclei.siteY.slice(0, nuclei.count);
+  nuclei.charge = nuclei.charge.slice(0, nuclei.count);
+  nuclei.mass = nuclei.mass.slice(0, nuclei.count);
+  nuclei.site = nuclei.site.slice(0, nuclei.count);
+
+  return { nuclei, electrons, bonds };
+}
+
+export {
+  bondForces,
+  applyFreeing,
+  applyCapture,
+  applyHopping,
+} from './bondDynamics.js';

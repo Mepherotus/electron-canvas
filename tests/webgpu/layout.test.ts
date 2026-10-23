@@ -1,0 +1,508 @@
+import { describe, it, expect } from 'vitest';
+import {
+  ELECTRON_STRIDE,
+  NUCLEUS_STRIDE,
+  SPOT_STRIDE,
+  SIM_PARAMS_SIZE,
+  COUNTER_LINES_SIZE,
+  MATERIAL_TABLE_SIZE,
+  STEP_STATE_SIZE,
+  type SimParamsValues,
+  packSimParams,
+  unpackSimParams,
+  packElectrons,
+  unpackElectrons,
+  packNuclei,
+  unpackNuclei,
+  packSpots,
+  packMaterialTable,
+  packCounterLines,
+  type StepStateValues,
+  packStepState,
+  unpackStepState,
+  fieldLayout,
+} from '../../src/webgpu/layout.js';
+import { Electrons, Nuclei } from '../../src/sim/particles.js';
+import { type BondTopology } from '../../src/sim/bonds.js';
+import { MATERIALS, MaterialCode } from '../../src/sim/materials.js';
+import { withMaterialOverrides } from '../../feasibility/materialOverrides.js';
+
+describe('Layout constants & sizes', () => {
+  it('has struct strides and sizes that divide by 16 bytes', () => {
+    expect(ELECTRON_STRIDE).toBe(32);
+    expect(NUCLEUS_STRIDE).toBe(64);
+    expect(SPOT_STRIDE).toBe(32);
+    expect(SIM_PARAMS_SIZE).toBe(144);
+    expect(COUNTER_LINES_SIZE).toBe(128);
+    expect(MATERIAL_TABLE_SIZE).toBe(144);
+    expect(STEP_STATE_SIZE).toBe(32);
+
+    expect(ELECTRON_STRIDE % 16).toBe(0);
+    expect(NUCLEUS_STRIDE % 16).toBe(0);
+    expect(SPOT_STRIDE % 16).toBe(0);
+    expect(SIM_PARAMS_SIZE % 16).toBe(0);
+    expect(COUNTER_LINES_SIZE % 16).toBe(0);
+    expect(MATERIAL_TABLE_SIZE % 16).toBe(0);
+    expect(STEP_STATE_SIZE % 16).toBe(0);
+  });
+});
+
+describe('fieldLayout', () => {
+  it('computes field buffer sizes matching Yee grid conventions', () => {
+    const layout = fieldLayout(4, 3);
+    expect(layout).toEqual({
+      nx: 4,
+      ny: 3,
+      nEx: 16,
+      nEy: 15,
+      nBz: 12,
+      nRho: 20,
+    });
+  });
+
+  it('computes field sizes for larger grid', () => {
+    const layout = fieldLayout(60, 40);
+    expect(layout.nEx).toBe(60 * 41);
+    expect(layout.nEy).toBe(61 * 40);
+    expect(layout.nBz).toBe(60 * 40);
+    expect(layout.nRho).toBe(61 * 41);
+  });
+});
+
+describe('SimParams packing', () => {
+  const sampleParams: SimParamsValues = {
+    sceneW: 64,
+    sceneH: 48,
+    nx: 64,
+    ny: 48,
+    electronCount: 500,
+    nucleusCount: 300,
+    spotCount: 600,
+    seed: 12345678,
+    dx: 1.0,
+    dt: 0.05,
+    c: 10.0,
+    eps0: 1.0,
+    electronMass: 1.0,
+    nucleusSpring: 10.0,
+    coreRepulsion: 5.0,
+    coreRadius: 0.5,
+    latticeMode: 0,
+    boundary: 1,
+    sourceOn: 1,
+    switchOpen: 0,
+    surroundingsT: 0.25,
+    heatExchangeRate: 0.01,
+    sourceVoltage: 1.5,
+    pumpRate: 2,
+    externalEx: 0.1,
+    externalEy: -0.2,
+    captureRadius: 3,
+    counterCount: 2,
+    minusCentroid: [10.5, 20.5],
+    plusCentroid: [50.5, 20.5],
+    minusSiteCount: 16,
+    plusSiteCount: 16,
+  };
+
+  it('packs SimParams with exact byte offsets matching WGSL std430', () => {
+    const buf = packSimParams(sampleParams);
+    expect(buf.byteLength).toBe(SIM_PARAMS_SIZE);
+
+    const u32 = new Uint32Array(buf);
+    const f32 = new Float32Array(buf);
+
+    expect(u32[0]).toBe(64); // sceneW at offset 0
+    expect(u32[1]).toBe(48); // sceneH at offset 4
+    expect(u32[2]).toBe(64); // nx at offset 8
+    expect(u32[3]).toBe(48); // ny at offset 12
+    expect(u32[4]).toBe(500); // electronCount at offset 16
+    expect(u32[5]).toBe(300); // nucleusCount at offset 20
+    expect(u32[6]).toBe(600); // spotCount at offset 24
+    expect(u32[7]).toBe(12345678); // seed at offset 28
+
+    expect(f32[8]).toBeCloseTo(1.0); // dx at offset 32
+    expect(f32[9]).toBeCloseTo(0.05); // dt at offset 36
+    expect(f32[10]).toBeCloseTo(10.0); // c at offset 40
+    expect(f32[11]).toBeCloseTo(1.0); // eps0 at offset 44
+    expect(f32[12]).toBeCloseTo(1.0); // electronMass at offset 48
+    expect(f32[13]).toBeCloseTo(10.0); // nucleusSpring at offset 52
+    expect(f32[14]).toBeCloseTo(5.0); // coreRepulsion at offset 56
+    expect(f32[15]).toBeCloseTo(0.5); // coreRadius at offset 60
+
+    expect(u32[16]).toBe(0); // latticeMode at offset 64
+    expect(u32[17]).toBe(1); // boundary at offset 68
+    expect(u32[18]).toBe(1); // sourceOn at offset 72
+    expect(u32[19]).toBe(0); // switchOpen at offset 76
+
+    expect(f32[20]).toBeCloseTo(0.25); // surroundingsT at offset 80
+    expect(f32[21]).toBeCloseTo(0.01); // heatExchangeRate at offset 84
+    expect(f32[22]).toBeCloseTo(1.5); // sourceVoltage at offset 88
+    expect(u32[23]).toBe(2); // pumpRate at offset 92
+
+    expect(f32[24]).toBeCloseTo(0.1); // externalEx at offset 96
+    expect(f32[25]).toBeCloseTo(-0.2); // externalEy at offset 100
+    expect(u32[26]).toBe(3); // captureRadius at offset 104
+    expect(u32[27]).toBe(2); // counterCount at offset 108
+
+    expect(f32[28]).toBeCloseTo(10.5); // minusCentroid.x at offset 112
+    expect(f32[29]).toBeCloseTo(20.5); // minusCentroid.y at offset 116
+    expect(f32[30]).toBeCloseTo(50.5); // plusCentroid.x at offset 120
+    expect(f32[31]).toBeCloseTo(20.5); // plusCentroid.y at offset 124
+
+    expect(u32[32]).toBe(16); // minusSiteCount at offset 128
+    expect(u32[33]).toBe(16); // plusSiteCount at offset 132
+    expect(u32[34]).toBe(0); // _pad0 at offset 136
+    expect(f32[35]).toBeCloseTo(0); // fermiPressure at offset 140
+  });
+
+  it('roundtrips packSimParams -> unpackSimParams with f32 precision', () => {
+    const buf = packSimParams(sampleParams);
+    const unpacked = unpackSimParams(buf);
+
+    expect(unpacked.sceneW).toBe(sampleParams.sceneW);
+    expect(unpacked.sceneH).toBe(sampleParams.sceneH);
+    expect(unpacked.nx).toBe(sampleParams.nx);
+    expect(unpacked.ny).toBe(sampleParams.ny);
+    expect(unpacked.electronCount).toBe(sampleParams.electronCount);
+    expect(unpacked.nucleusCount).toBe(sampleParams.nucleusCount);
+    expect(unpacked.spotCount).toBe(sampleParams.spotCount);
+    expect(unpacked.seed).toBe(sampleParams.seed);
+    expect(unpacked.dx).toBe(Math.fround(sampleParams.dx));
+    expect(unpacked.dt).toBe(Math.fround(sampleParams.dt));
+    expect(unpacked.c).toBe(Math.fround(sampleParams.c));
+    expect(unpacked.eps0).toBe(Math.fround(sampleParams.eps0));
+    expect(unpacked.electronMass).toBe(Math.fround(sampleParams.electronMass));
+    expect(unpacked.nucleusSpring).toBe(Math.fround(sampleParams.nucleusSpring));
+    expect(unpacked.coreRepulsion).toBe(Math.fround(sampleParams.coreRepulsion));
+    expect(unpacked.coreRadius).toBe(Math.fround(sampleParams.coreRadius));
+    expect(unpacked.latticeMode).toBe(sampleParams.latticeMode);
+    expect(unpacked.boundary).toBe(sampleParams.boundary);
+    expect(unpacked.sourceOn).toBe(sampleParams.sourceOn);
+    expect(unpacked.switchOpen).toBe(sampleParams.switchOpen);
+    expect(unpacked.surroundingsT).toBe(Math.fround(sampleParams.surroundingsT));
+    expect(unpacked.heatExchangeRate).toBe(Math.fround(sampleParams.heatExchangeRate));
+    expect(unpacked.sourceVoltage).toBe(Math.fround(sampleParams.sourceVoltage));
+    expect(unpacked.pumpRate).toBe(sampleParams.pumpRate);
+    expect(unpacked.externalEx).toBe(Math.fround(sampleParams.externalEx));
+    expect(unpacked.externalEy).toBe(Math.fround(sampleParams.externalEy));
+    expect(unpacked.captureRadius).toBe(sampleParams.captureRadius);
+    expect(unpacked.counterCount).toBe(sampleParams.counterCount);
+    expect(unpacked.minusCentroid[0]).toBe(Math.fround(sampleParams.minusCentroid[0]));
+    expect(unpacked.minusCentroid[1]).toBe(Math.fround(sampleParams.minusCentroid[1]));
+    expect(unpacked.plusCentroid[0]).toBe(Math.fround(sampleParams.plusCentroid[0]));
+    expect(unpacked.plusCentroid[1]).toBe(Math.fround(sampleParams.plusCentroid[1]));
+    expect(unpacked.minusSiteCount).toBe(sampleParams.minusSiteCount);
+    expect(unpacked.plusSiteCount).toBe(sampleParams.plusSiteCount);
+    expect(unpacked.usePinnedPhi).toBeUndefined();
+  });
+
+  it('packs and unpacks usePinnedPhi when set', () => {
+    const withPinned = { ...sampleParams, usePinnedPhi: 1 };
+    const buf = packSimParams(withPinned);
+    const u32 = new Uint32Array(buf);
+    expect(u32[34]).toBe(1); // usePinnedPhi at offset 136
+
+    const unpacked = unpackSimParams(buf);
+    expect(unpacked.usePinnedPhi).toBe(1);
+  });
+});
+
+describe('Electrons packing & unpacking', () => {
+  it('packs electrons with exact byte offsets and defaults oldPos to pos', () => {
+    const e = new Electrons(3);
+    e.add(10.5, 20.25, 0.5, -0.5);
+    e.add(15.75, 25.5, 1.25, -1.25);
+    e.add(30.0, 40.0, 0.0, 2.0);
+
+    e.bound[2] = 1;
+    e.slot[2] = 42;
+
+    const buf = packElectrons(e);
+    expect(buf.byteLength).toBe(3 * ELECTRON_STRIDE);
+
+    const dv = new DataView(buf);
+
+    // x[1] at byte 32 + 0
+    expect(dv.getFloat32(32 + 0, true)).toBeCloseTo(15.75);
+    // vy[2] at 64 + 12
+    expect(dv.getFloat32(64 + 12, true)).toBeCloseTo(2.0);
+    // bound[2] at 64 + 24 (u32)
+    expect(dv.getUint32(64 + 24, true)).toBe(1);
+    // slot[0] = -1 at 28 (i32)
+    expect(dv.getInt32(28, true)).toBe(-1);
+    // slot[2] = 42 at 64 + 28 (i32)
+    expect(dv.getInt32(64 + 28, true)).toBe(42);
+
+    // oldPos defaults to current pos
+    expect(dv.getFloat32(32 + 16, true)).toBeCloseTo(15.75);
+    expect(dv.getFloat32(32 + 20, true)).toBeCloseTo(25.5);
+  });
+
+  it('honours explicit oldX and oldY arrays', () => {
+    const e = new Electrons(1);
+    e.add(10, 20, 1, 2);
+
+    const oldX = [9.5];
+    const oldY = [19.0];
+    const buf = packElectrons(e, oldX, oldY);
+    const dv = new DataView(buf);
+
+    expect(dv.getFloat32(16, true)).toBeCloseTo(9.5);
+    expect(dv.getFloat32(20, true)).toBeCloseTo(19.0);
+  });
+
+  it('unpacks electrons buffer to ElectronArrays', () => {
+    const e = new Electrons(2);
+    e.add(1.0, 2.0, 3.0, 4.0);
+    e.add(5.0, 6.0, 7.0, 8.0);
+    e.bound[1] = 1;
+    e.slot[1] = 10;
+
+    const buf = packElectrons(e, [0.5, 4.5], [1.5, 5.5]);
+    const unpacked = unpackElectrons(buf, 2);
+
+    expect(unpacked.x[0]).toBeCloseTo(1.0);
+    expect(unpacked.y[0]).toBeCloseTo(2.0);
+    expect(unpacked.vx[0]).toBeCloseTo(3.0);
+    expect(unpacked.vy[0]).toBeCloseTo(4.0);
+    expect(unpacked.oldX[0]).toBeCloseTo(0.5);
+    expect(unpacked.oldY[0]).toBeCloseTo(1.5);
+    expect(unpacked.bound[0]).toBe(0);
+    expect(unpacked.slot[0]).toBe(-1);
+
+    expect(unpacked.x[1]).toBeCloseTo(5.0);
+    expect(unpacked.y[1]).toBeCloseTo(6.0);
+    expect(unpacked.vx[1]).toBeCloseTo(7.0);
+    expect(unpacked.vy[1]).toBeCloseTo(8.0);
+    expect(unpacked.oldX[1]).toBeCloseTo(4.5);
+    expect(unpacked.oldY[1]).toBeCloseTo(5.5);
+    expect(unpacked.bound[1]).toBe(1);
+    expect(unpacked.slot[1]).toBe(10);
+  });
+});
+
+describe('Nuclei packing & unpacking', () => {
+  it('packs nuclei with exact byte offsets matching WGSL std430', () => {
+    const n = new Nuclei(2);
+    n.add(5, 10, 4.0, 100.0, 64);
+    n.add(6, 10, 5.0, 120.0, 64);
+
+    const spotsOfNucleus = new Int32Array(4 * 2);
+    spotsOfNucleus.set([0, 1, -1, -1, 2, 3, 4, 7]);
+
+    const buf = packNuclei(n, spotsOfNucleus);
+    expect(buf.byteLength).toBe(2 * NUCLEUS_STRIDE);
+
+    const dv = new DataView(buf);
+
+    // Nucleus 0: pos=(5.5, 10.5), vel=(0, 0), site=(5.5, 10.5), oldPos=(5.5, 10.5)
+    expect(dv.getFloat32(0, true)).toBeCloseTo(5.5);
+    expect(dv.getFloat32(4, true)).toBeCloseTo(10.5);
+    expect(dv.getFloat32(16, true)).toBeCloseTo(5.5);
+    expect(dv.getFloat32(20, true)).toBeCloseTo(10.5);
+    expect(dv.getFloat32(32, true)).toBeCloseTo(4.0);
+    expect(dv.getFloat32(36, true)).toBeCloseTo(100.0);
+    expect(dv.getUint32(40, true)).toBe(10 * 64 + 5);
+    expect(dv.getUint32(44, true)).toBe(0); // _pad
+    expect(dv.getInt32(48, true)).toBe(0);
+    expect(dv.getInt32(52, true)).toBe(1);
+    expect(dv.getInt32(56, true)).toBe(-1);
+    expect(dv.getInt32(60, true)).toBe(-1);
+
+    // Nucleus 1: offset 64
+    // charge[1] at 64 + 32
+    expect(dv.getFloat32(64 + 32, true)).toBeCloseTo(5.0);
+    // spots[4*1+3] at 64 + 60
+    expect(dv.getInt32(64 + 60, true)).toBe(7);
+  });
+
+  it('unpacks nuclei buffer to NucleusArrays', () => {
+    const n = new Nuclei(1);
+    n.add(2, 3, 4.0, 50.0, 10);
+    n.vx[0] = 0.1;
+    n.vy[0] = -0.2;
+
+    const spots = new Int32Array([10, 11, 12, 13]);
+    const buf = packNuclei(n, spots, [2.4], [3.4]);
+    const unpacked = unpackNuclei(buf, 1);
+
+    expect(unpacked.x[0]).toBeCloseTo(2.5);
+    expect(unpacked.y[0]).toBeCloseTo(3.5);
+    expect(unpacked.vx[0]).toBeCloseTo(0.1);
+    expect(unpacked.vy[0]).toBeCloseTo(-0.2);
+    expect(unpacked.siteX[0]).toBeCloseTo(2.5);
+    expect(unpacked.siteY[0]).toBeCloseTo(3.5);
+    expect(unpacked.oldX[0]).toBeCloseTo(2.4);
+    expect(unpacked.oldY[0]).toBeCloseTo(3.4);
+    expect(unpacked.charge[0]).toBeCloseTo(4.0);
+    expect(unpacked.mass[0]).toBeCloseTo(50.0);
+    expect(unpacked.siteIndex[0]).toBe(3 * 10 + 2);
+    expect(unpacked.contactShielded?.[0]).toBe(0);
+    expect(Array.from(unpacked.spots)).toEqual([10, 11, 12, 13]);
+  });
+
+  it('packs and unpacks contactShielded flag for electrode nuclei', () => {
+    const n = new Nuclei(2);
+    n.add(5, 10, 4.0, 100.0, 64);
+    n.add(6, 10, 4.0, 100.0, 64);
+    (n as any).contactShielded = new Uint8Array([1, 0]);
+
+    const spotsOfNucleus = new Int32Array(4 * 2);
+    const buf = packNuclei(n, spotsOfNucleus);
+    const dv = new DataView(buf);
+    expect(dv.getUint32(44, true)).toBe(1);
+    expect(dv.getUint32(64 + 44, true)).toBe(0);
+
+    const unpacked = unpackNuclei(buf, 2);
+    expect(unpacked.contactShielded?.[0]).toBe(1);
+    expect(unpacked.contactShielded?.[1]).toBe(0);
+  });
+});
+
+describe('Spots packing', () => {
+  it('packs Spot array with exact byte offsets', () => {
+    const t: BondTopology = {
+      spotCount: 2,
+      spotA: new Int32Array([0, 1]),
+      spotB: new Int32Array([1, -1]),
+      spotDir: new Uint8Array([0, 2]),
+      spotCapacity: new Uint8Array([2, 1]),
+      spotStiffness: new Float64Array([2.5, 4.0]),
+      spotFreeingEnergy: new Float64Array([1.5, 5.0]),
+      slotOccupant: new Int32Array(4).fill(-1),
+      spotsOfNucleus: new Int32Array(8).fill(-1),
+    };
+
+    const buf = packSpots(t);
+    expect(buf.byteLength).toBe(2 * SPOT_STRIDE);
+
+    const dv = new DataView(buf);
+    // Spot 0
+    expect(dv.getInt32(0, true)).toBe(0);
+    expect(dv.getInt32(4, true)).toBe(1);
+    expect(dv.getUint32(8, true)).toBe(0);
+    expect(dv.getUint32(12, true)).toBe(2);
+    expect(dv.getFloat32(16, true)).toBeCloseTo(2.5);
+    expect(dv.getFloat32(20, true)).toBeCloseTo(1.5);
+    expect(dv.getUint32(24, true)).toBe(0); // _pad0
+    expect(dv.getUint32(28, true)).toBe(0); // _pad1
+
+    // Spot 1
+    expect(dv.getInt32(32 + 0, true)).toBe(1);
+    expect(dv.getInt32(32 + 4, true)).toBe(-1);
+    expect(dv.getUint32(32 + 8, true)).toBe(2);
+    expect(dv.getUint32(32 + 12, true)).toBe(1);
+    expect(dv.getFloat32(32 + 16, true)).toBeCloseTo(4.0);
+    expect(dv.getFloat32(32 + 20, true)).toBeCloseTo(5.0);
+  });
+});
+
+describe('MaterialTable packing', () => {
+  it('packs all 9 materials into 144 bytes', () => {
+    const buf = packMaterialTable();
+    expect(buf.byteLength).toBe(MATERIAL_TABLE_SIZE);
+
+    const f32 = new Float32Array(buf);
+    // Each material takes 4 f32s (16 bytes)
+    for (let code = 0; code < 9; code++) {
+      const mat = MATERIALS[code as MaterialCode];
+      const offset = code * 4;
+      expect(f32[offset + 0]).toBeCloseTo(mat.energyOffset);
+      expect(f32[offset + 1]).toBe(mat.bondStiffness > 0 ? 1 : 0);
+      expect(f32[offset + 2]).toBe(mat.hasNucleus ? 1 : 0);
+      expect(f32[offset + 3]).toBe(0);
+    }
+  });
+
+  it('reflects withMaterialOverrides dynamically at call time', () => {
+    const originalBuf = packMaterialTable();
+    const origF32 = new Float32Array(originalBuf);
+    expect(origF32[MaterialCode.Silicon * 4 + 0]).toBeCloseTo(MATERIALS[MaterialCode.Silicon].energyOffset);
+
+    withMaterialOverrides({ Silicon: { energyOffset: 99.0 } }, () => {
+      const overriddenBuf = packMaterialTable();
+      const overriddenF32 = new Float32Array(overriddenBuf);
+      expect(overriddenF32[MaterialCode.Silicon * 4 + 0]).toBeCloseTo(99.0);
+    });
+
+    // Check restored
+    const restoredBuf = packMaterialTable();
+    const restoredF32 = new Float32Array(restoredBuf);
+    expect(restoredF32[MaterialCode.Silicon * 4 + 0]).toBeCloseTo(MATERIALS[MaterialCode.Silicon].energyOffset);
+  });
+});
+
+describe('CounterLines packing', () => {
+  it('packs up to 8 counter lines into 128 bytes', () => {
+    const lines = [
+      [10, 20, 30, 40],
+      [15, 25, 35, 45],
+    ] as const;
+
+    const buf = packCounterLines(lines);
+    expect(buf.byteLength).toBe(COUNTER_LINES_SIZE);
+
+    const f32 = new Float32Array(buf);
+    // Line 0
+    expect(f32[0]).toBeCloseTo(10);
+    expect(f32[1]).toBeCloseTo(20);
+    expect(f32[2]).toBeCloseTo(30);
+    expect(f32[3]).toBeCloseTo(40);
+
+    // Line 1
+    expect(f32[4]).toBeCloseTo(15);
+    expect(f32[5]).toBeCloseTo(25);
+    expect(f32[6]).toBeCloseTo(35);
+    expect(f32[7]).toBeCloseTo(45);
+
+    // Line 2 (empty padding)
+    expect(f32[8]).toBe(0);
+    expect(f32[9]).toBe(0);
+    expect(f32[10]).toBe(0);
+    expect(f32[11]).toBe(0);
+  });
+
+  it('throws if more than 8 lines are provided', () => {
+    const nineLines = Array.from({ length: 9 }, (_, i) => [i, i, i + 1, i + 1] as const);
+    expect(() => packCounterLines(nineLines)).toThrow();
+  });
+});
+
+describe('StepState packing & unpacking', () => {
+  const sampleState: StepStateValues = {
+    step: 1000,
+    transfers: 42,
+    lastTransferStep: -999,
+    hasSmoothed: 1,
+    smoothedVoltage: 1.45,
+    lastVMeas: 1.52,
+  };
+
+  it('packs StepState into 32 bytes with signed lastTransferStep', () => {
+    const buf = packStepState(sampleState);
+    expect(buf.byteLength).toBe(STEP_STATE_SIZE);
+
+    const dv = new DataView(buf);
+    expect(dv.getUint32(0, true)).toBe(1000);
+    expect(dv.getUint32(4, true)).toBe(42);
+    expect(dv.getInt32(8, true)).toBe(-999);
+    expect(dv.getUint32(12, true)).toBe(1);
+    expect(dv.getFloat32(16, true)).toBeCloseTo(1.45);
+    expect(dv.getFloat32(20, true)).toBeCloseTo(1.52);
+    expect(dv.getUint32(24, true)).toBe(0);
+    expect(dv.getUint32(28, true)).toBe(0);
+  });
+
+  it('roundtrips packStepState -> unpackStepState', () => {
+    const buf = packStepState(sampleState);
+    const unpacked = unpackStepState(buf);
+
+    expect(unpacked.step).toBe(1000);
+    expect(unpacked.transfers).toBe(42);
+    expect(unpacked.lastTransferStep).toBe(-999);
+    expect(unpacked.hasSmoothed).toBe(1);
+    expect(unpacked.smoothedVoltage).toBe(Math.fround(1.45));
+    expect(unpacked.lastVMeas).toBe(Math.fround(1.52));
+  });
+});

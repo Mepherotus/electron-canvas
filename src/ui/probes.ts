@@ -1,0 +1,769 @@
+/**
+ * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), EMA signal smoothing, and real-time oscilloscope time plot.
+ * @scope
+ * - `ProbeType`, `ProbeItem`, and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
+ * - `sampleProbeRaw` and `updateProbes` with exponential moving average (EMA) temporal filtering and ring-buffer history (`PROBE_HISTORY_LEN = 240`).
+ * - `renderProbeMarkers` and `renderOscilloscope` 2D HUD rendering and pointer hit-testing/dragging (`hitTestProbe`).
+ * @anti-scope
+ * - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
+ * - Must never issue GPU buffer readbacks directly; relies on the CPU `World` state stepped by `app.ts`.
+ * @invariants
+ * - THE probes module SHALL sample ammeter current using `measureCurrent` Gaussian spatial band averaging combined with temporal EMA smoothing (`PROBE_EMA_ALPHA = 0.08`) to filter discrete PIC shot noise.
+ * - WHEN rendering interactive probe handles on the canvas THE probes module SHALL enforce a minimum touch hit-test radius (`PROBE_HIT_RADIUS_PX = 24`, 48px diameter) for mobile accessibility.
+ * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference between the positive and reference (`refX`, `refY`) grid coordinates.
+ * - WHEN evaluating voltmeter or ammeter probe integration THE probes module SHALL scale line sample counts dynamically to `Math.max(8, Math.ceil(2 * segmentLength))` based on Euclidean segment length.
+ * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
+ */
+
+import type { Engine } from '../sim/engine.js';
+import {
+  voltageBetween,
+  lineCurrent,
+  regionTemperature,
+  type Rect,
+} from '../sim/diagnostics.js';
+
+export type ProbeType = 'voltmeter' | 'ammeter' | 'thermometer';
+
+export interface VoltmeterProbe {
+  id: string;
+  type: 'voltmeter';
+  label: string;
+  ax: number;
+  ay: number; // reference (-) lead in world sites
+  bx: number;
+  by: number; // measurement (+) lead in world sites
+}
+
+export interface AmmeterProbe {
+  id: string;
+  type: 'ammeter';
+  label: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number; // axis-aligned segment in world sites
+}
+
+export interface ThermometerProbe {
+  id: string;
+  type: 'thermometer';
+  label: string;
+  x: number;
+  y: number; // center of sampling box
+  radius?: number; // legacy fallback (default 2 sites)
+  rx?: number; // half-width in world sites
+  ry?: number; // half-height in world sites
+}
+
+export type Probe = VoltmeterProbe | AmmeterProbe | ThermometerProbe;
+
+export const DEFAULT_SCOPE_RING_CAPACITY = 4096;
+export const SCOPE_DIVISIONS = 10;
+
+export const DEFAULT_UNIT_MIN_SPANS: Readonly<Record<string, number>> = {
+  V: 2.0,
+  A: 0.5,
+  '°': 0.2,
+  K: 0.2,
+};
+export const DEFAULT_MIN_SPAN = 1.0;
+
+export interface OscilloscopeOptions {
+  /** Moving average window size in samples (e.g., 1 = Off, 4 = Light, 16 = Medium, 64 = Heavy). */
+  averagingWindow?: number;
+  /** Simulation time units per horizontal division (10 divisions total). If <= 0 or omitted, auto-fits full buffer time span. */
+  timePerDiv?: number;
+  /** Optional per-unit minimum vertical span overrides. */
+  unitMinSpans?: Record<string, number>;
+}
+
+/**
+ * Bounded ring buffer holding recent time-series samples for oscilloscope visualization.
+ */
+export class TimeSeriesRing {
+  readonly capacity: number;
+  private readonly _times: Float64Array;
+  private readonly _values: Float64Array;
+  private _head: number = 0;
+  private _count: number = 0;
+
+  constructor(capacity: number = 300) {
+    this.capacity = Math.max(1, capacity);
+    this._times = new Float64Array(this.capacity);
+    this._values = new Float64Array(this.capacity);
+  }
+
+  push(time: number, value: number): void {
+    this._times[this._head] = time;
+    this._values[this._head] = value;
+    this._head = (this._head + 1) % this.capacity;
+    if (this._count < this.capacity) {
+      this._count++;
+    }
+  }
+
+  get count(): number {
+    return this._count;
+  }
+
+  latestAverage(windowSize: number = 1): number {
+    if (this._count === 0) {
+      return 0;
+    }
+    const w = Math.max(1, Math.round(windowSize || 1));
+    const k = Math.min(this._count, w);
+    let sum = 0;
+    for (let i = 0; i < k; i++) {
+      const idx = (this._head - 1 - i + this.capacity) % this.capacity;
+      sum += this._values[idx];
+    }
+    return sum / k;
+  }
+
+  clear(): void {
+    this._head = 0;
+    this._count = 0;
+  }
+
+  values(): {
+    times: Float64Array;
+    values: Float64Array;
+    count: number;
+    latest: number;
+    min: number;
+    max: number;
+  } {
+    const count = this._count;
+    const times = new Float64Array(count);
+    const values = new Float64Array(count);
+
+    if (count === 0) {
+      return {
+        times,
+        values,
+        count: 0,
+        latest: 0,
+        min: 0,
+        max: 0,
+      };
+    }
+
+    const start = this._count === this.capacity ? this._head : 0;
+    let min = Infinity;
+    let max = -Infinity;
+    let latest = 0;
+
+    for (let i = 0; i < count; i++) {
+      const idx = (start + i) % this.capacity;
+      const t = this._times[idx];
+      const v = this._values[idx];
+      times[i] = t;
+      values[i] = v;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      if (i === count - 1) {
+        latest = v;
+      }
+    }
+
+    return {
+      times,
+      values,
+      count,
+      latest,
+      min,
+      max,
+    };
+  }
+}
+
+/**
+ * Computes a causal trailing moving average series using a running sum in O(N) time.
+ */
+export function computeAveragedSeries(
+  values: Float64Array,
+  windowSize: number,
+): Float64Array {
+  const n = values.length;
+  const w = Math.max(1, Math.round(windowSize || 1));
+  const out = new Float64Array(n);
+  if (n === 0) return out;
+  if (w <= 1) {
+    out.set(values);
+    return out;
+  }
+  let runningSum = 0;
+  for (let i = 0; i < n; i++) {
+    runningSum += values[i];
+    if (i >= w) {
+      runningSum -= values[i - w];
+      out[i] = runningSum / w;
+    } else {
+      out[i] = runningSum / (i + 1);
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes the mean of the latest `w` samples in a time series ring buffer without heap allocation.
+ */
+export function computeLatestAveragedValue(
+  ring: TimeSeriesRing,
+  windowSize: number,
+): number {
+  return ring.latestAverage(windowSize);
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+/**
+ * Evaluates the instant physical value measured by the probe.
+ */
+export function evaluateProbe(probe: Probe, engine: Engine): number {
+  switch (probe.type) {
+    case 'voltmeter': {
+      const segmentLength = Math.hypot(probe.bx - probe.ax, probe.by - probe.ay);
+      const samples = Math.max(8, Math.ceil(2 * segmentLength));
+      return voltageBetween(engine.grid, probe.ax, probe.ay, probe.bx, probe.by, samples);
+    }
+
+    case 'ammeter': {
+      // Evaluates directed lineCurrent along the segment normal, matching the HUD sense arrow
+      let { x0, y0, x1, y1 } = probe;
+      if (x0 !== x1 && y0 !== y1) {
+        if (Math.abs(x1 - x0) >= Math.abs(y1 - y0)) {
+          y1 = y0;
+        } else {
+          x1 = x0;
+        }
+      }
+      const segmentLength = Math.hypot(x1 - x0, y1 - y0);
+      const samples = Math.max(8, Math.ceil(2 * segmentLength));
+      const offsets = [-2, -1, 0, 1, 2];
+      const weights = [0.1, 0.2, 0.4, 0.2, 0.1];
+      const isVertical = x0 === x1;
+      let sum = 0;
+      let wSum = 0;
+      for (let k = 0; k < offsets.length; k++) {
+        const off = offsets[k];
+        const w = weights[k];
+        if (isVertical) {
+          const sx = clamp(x0 + off, 0, engine.scene.width);
+          sum += w * lineCurrent(engine.grid, sx, y0, sx, y1, samples);
+          wSum += w;
+        } else {
+          const sy = clamp(y0 + off, 0, engine.scene.height);
+          sum += w * lineCurrent(engine.grid, x0, sy, x1, sy, samples);
+          wSum += w;
+        }
+      }
+      return wSum > 0 ? sum / wSum : 0;
+    }
+
+    case 'thermometer': {
+      const rx = probe.rx ?? probe.radius ?? 2;
+      const ry = probe.ry ?? probe.radius ?? 2;
+      const rect: Rect = {
+        x0: probe.x - rx,
+        y0: probe.y - ry,
+        x1: probe.x + rx,
+        y1: probe.y + ry,
+      };
+      return regionTemperature(engine.nuclei, rect);
+    }
+  }
+}
+
+/**
+ * Tests if (worldX, worldY) is within hitRadiusSites of any handle across probes.
+ * Returns the closest matching handle, or null if none hit.
+ */
+export function hitTestProbeHandle(
+  probes: readonly Probe[],
+  worldX: number,
+  worldY: number,
+  hitRadiusSites: number,
+): { probeId: string; handle: 'a' | 'b' | 'center' } | null {
+  let bestMatch: { probeId: string; handle: 'a' | 'b' | 'center' } | null = null;
+  let bestDist = hitRadiusSites;
+
+  function check(probeId: string, handle: 'a' | 'b' | 'center', hx: number, hy: number) {
+    const dist = Math.hypot(worldX - hx, worldY - hy);
+    if (dist <= hitRadiusSites && (bestMatch === null || dist < bestDist)) {
+      bestDist = dist;
+      bestMatch = { probeId, handle };
+    }
+  }
+
+  for (const probe of probes) {
+    switch (probe.type) {
+      case 'voltmeter':
+        check(probe.id, 'a', probe.ax, probe.ay);
+        check(probe.id, 'b', probe.bx, probe.by);
+        check(probe.id, 'center', (probe.ax + probe.bx) / 2, (probe.ay + probe.by) / 2);
+        break;
+
+      case 'ammeter':
+        check(probe.id, 'a', probe.x0, probe.y0);
+        check(probe.id, 'b', probe.x1, probe.y1);
+        check(probe.id, 'center', (probe.x0 + probe.x1) / 2, (probe.y0 + probe.y1) / 2);
+        break;
+
+      case 'thermometer':
+        check(probe.id, 'center', probe.x, probe.y);
+        break;
+    }
+  }
+
+  return bestMatch;
+}
+
+/**
+ * Moves or translates a probe handle in world coordinates, clamping within scene bounds.
+ */
+export function moveProbeHandle(
+  probe: Probe,
+  handle: 'a' | 'b' | 'center',
+  worldX: number,
+  worldY: number,
+  sceneW: number,
+  sceneH: number,
+): void {
+  const clampedX = clamp(worldX, 0, sceneW);
+  const clampedY = clamp(worldY, 0, sceneH);
+
+  switch (probe.type) {
+    case 'voltmeter': {
+      if (handle === 'a') {
+        probe.ax = clampedX;
+        probe.ay = clampedY;
+      } else if (handle === 'b') {
+        probe.bx = clampedX;
+        probe.by = clampedY;
+      } else if (handle === 'center') {
+        const cx = (probe.ax + probe.bx) / 2;
+        const cy = (probe.ay + probe.by) / 2;
+        let dx = worldX - cx;
+        let dy = worldY - cy;
+
+        const minX = Math.min(probe.ax, probe.bx);
+        const maxX = Math.max(probe.ax, probe.bx);
+        const minY = Math.min(probe.ay, probe.by);
+        const maxY = Math.max(probe.ay, probe.by);
+
+        if (maxX - minX <= sceneW) {
+          dx = Math.max(-minX, Math.min(sceneW - maxX, dx));
+        }
+        if (maxY - minY <= sceneH) {
+          dy = Math.max(-minY, Math.min(sceneH - maxY, dy));
+        }
+
+        probe.ax = clamp(probe.ax + dx, 0, sceneW);
+        probe.bx = clamp(probe.bx + dx, 0, sceneW);
+        probe.ay = clamp(probe.ay + dy, 0, sceneH);
+        probe.by = clamp(probe.by + dy, 0, sceneH);
+      }
+      break;
+    }
+
+    case 'ammeter': {
+      if (handle === 'center') {
+        const cx = (probe.x0 + probe.x1) / 2;
+        const cy = (probe.y0 + probe.y1) / 2;
+        let dx = worldX - cx;
+        let dy = worldY - cy;
+
+        const minX = Math.min(probe.x0, probe.x1);
+        const maxX = Math.max(probe.x0, probe.x1);
+        const minY = Math.min(probe.y0, probe.y1);
+        const maxY = Math.max(probe.y0, probe.y1);
+
+        if (maxX - minX <= sceneW) {
+          dx = Math.max(-minX, Math.min(sceneW - maxX, dx));
+        }
+        if (maxY - minY <= sceneH) {
+          dy = Math.max(-minY, Math.min(sceneH - maxY, dy));
+        }
+
+        probe.x0 = clamp(probe.x0 + dx, 0, sceneW);
+        probe.x1 = clamp(probe.x1 + dx, 0, sceneW);
+        probe.y0 = clamp(probe.y0 + dy, 0, sceneH);
+        probe.y1 = clamp(probe.y1 + dy, 0, sceneH);
+      } else if (handle === 'a') {
+        const anchorX = probe.x1;
+        const anchorY = probe.y1;
+        const dx = clampedX - anchorX;
+        const dy = clampedY - anchorY;
+
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          // Horizontal
+          probe.y0 = anchorY;
+          if (Math.abs(dx) < 1) {
+            if (dx >= 0) {
+              probe.x0 = anchorX + 1 <= sceneW ? anchorX + 1 : anchorX - 1;
+            } else {
+              probe.x0 = anchorX - 1 >= 0 ? anchorX - 1 : anchorX + 1;
+            }
+          } else {
+            probe.x0 = clampedX;
+          }
+        } else {
+          // Vertical
+          probe.x0 = anchorX;
+          if (Math.abs(dy) < 1) {
+            if (dy >= 0) {
+              probe.y0 = anchorY + 1 <= sceneH ? anchorY + 1 : anchorY - 1;
+            } else {
+              probe.y0 = anchorY - 1 >= 0 ? anchorY - 1 : anchorY + 1;
+            }
+          } else {
+            probe.y0 = clampedY;
+          }
+        }
+      } else if (handle === 'b') {
+        const anchorX = probe.x0;
+        const anchorY = probe.y0;
+        const dx = clampedX - anchorX;
+        const dy = clampedY - anchorY;
+
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          // Horizontal
+          probe.y1 = anchorY;
+          if (Math.abs(dx) < 1) {
+            if (dx >= 0) {
+              probe.x1 = anchorX + 1 <= sceneW ? anchorX + 1 : anchorX - 1;
+            } else {
+              probe.x1 = anchorX - 1 >= 0 ? anchorX - 1 : anchorX + 1;
+            }
+          } else {
+            probe.x1 = clampedX;
+          }
+        } else {
+          // Vertical
+          probe.x1 = anchorX;
+          if (Math.abs(dy) < 1) {
+            if (dy >= 0) {
+              probe.y1 = anchorY + 1 <= sceneH ? anchorY + 1 : anchorY - 1;
+            } else {
+              probe.y1 = anchorY - 1 >= 0 ? anchorY - 1 : anchorY + 1;
+            }
+          } else {
+            probe.y1 = clampedY;
+          }
+        }
+      }
+      break;
+    }
+
+    case 'thermometer': {
+      if (handle === 'center') {
+        probe.x = clampedX;
+        probe.y = clampedY;
+      }
+      break;
+    }
+  }
+}
+
+function formatDivScale(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return '--';
+  if (val >= 100) return val.toFixed(0);
+  if (val >= 10) return val.toFixed(1);
+  if (val >= 1) return val.toFixed(1);
+  const s2 = val.toFixed(2);
+  return s2.endsWith('0') ? val.toFixed(1) : s2;
+}
+
+/**
+ * Renders the oscilloscope time plot onto a 2D canvas context.
+ */
+export function renderOscilloscope(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  series: ReadonlyArray<{ label: string; color: string; unit: string; ring: TimeSeriesRing }>,
+  options?: OscilloscopeOptions,
+): void {
+  // Clear and fill dark slate background
+  ctx.fillStyle = '#0B1020';
+  ctx.fillRect(0, 0, width, height);
+
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  const topMargin = 22;
+  const bottomMargin = 8;
+  const leftMargin = 8;
+  const rightMargin = 8;
+  const plotW = Math.max(1, width - leftMargin - rightMargin);
+  const plotH = Math.max(1, height - topMargin - bottomMargin);
+
+  const avgWindow = Math.max(1, Math.round(options?.averagingWindow ?? 1));
+  const timePerDiv = options?.timePerDiv && options.timePerDiv > 0 ? options.timePerDiv : 0;
+
+  // Pre-extract series data and smoothed values
+  const seriesData = series.map((s) => {
+    const raw = s.ring.values();
+    const smoothedValues = computeAveragedSeries(raw.values, avgWindow);
+    const latestSmoothed = raw.count > 0 ? smoothedValues[raw.count - 1] : 0;
+    return {
+      series: s,
+      raw,
+      smoothedValues,
+      latestSmoothed,
+    };
+  });
+
+  // Determine global time window across series
+  let globalTMin = Infinity;
+  let globalTMax = -Infinity;
+  let hasTimeData = false;
+
+  for (const { raw } of seriesData) {
+    if (raw.count > 0) {
+      hasTimeData = true;
+      const firstT = raw.times[0];
+      const lastT = raw.times[raw.count - 1];
+      if (firstT < globalTMin) globalTMin = firstT;
+      if (lastT > globalTMax) globalTMax = lastT;
+    }
+  }
+
+  let tStart: number;
+  let tEnd: number;
+  let tSpan: number;
+
+  if (timePerDiv > 0) {
+    const windowSpan = SCOPE_DIVISIONS * timePerDiv;
+    tEnd = hasTimeData ? Math.max(globalTMin + windowSpan, globalTMax) : windowSpan;
+    tStart = tEnd - windowSpan;
+    tSpan = windowSpan;
+  } else {
+    tStart = hasTimeData ? globalTMin : 0;
+    tEnd = hasTimeData ? globalTMax : 0;
+    tSpan = hasTimeData ? globalTMax - globalTMin : 0;
+  }
+
+  // 1. Group series data by physical unit
+  const unitGroups = new Map<string, typeof seriesData>();
+  for (const item of seriesData) {
+    const u = item.series.unit || '';
+    let grp = unitGroups.get(u);
+    if (!grp) {
+      grp = [];
+      unitGroups.set(u, grp);
+    }
+    grp.push(item);
+  }
+
+  // 2. Compute independent [min, max] per unit group across visible samples
+  interface UnitScale {
+    unit: string;
+    min: number;
+    max: number;
+    hasData: boolean;
+    zeroFrac: number;
+  }
+  const unitScales = new Map<string, UnitScale>();
+
+  for (const [unit, groupItems] of unitGroups.entries()) {
+    let uMin = Infinity;
+    let uMax = -Infinity;
+    let uHasData = false;
+
+    for (const { raw, smoothedValues } of groupItems) {
+      for (let i = 0; i < raw.count; i++) {
+        const t = raw.times[i];
+        if (timePerDiv > 0 && (t < tStart || t > tEnd)) {
+          continue;
+        }
+        uHasData = true;
+        const v = smoothedValues[i];
+        if (v < uMin) uMin = v;
+        if (v > uMax) uMax = v;
+      }
+    }
+
+    if (!uHasData) {
+      uMin = -1;
+      uMax = 1;
+    } else {
+      uMin = Math.min(uMin, 0);
+      uMax = Math.max(uMax, 0);
+      const rawSpan = uMax - uMin;
+      const minSpan =
+        options?.unitMinSpans?.[unit] ??
+        DEFAULT_UNIT_MIN_SPANS[unit] ??
+        DEFAULT_MIN_SPAN;
+      if (rawSpan < minSpan) {
+        const extra = (minSpan - rawSpan) * 0.5;
+        uMin -= extra;
+        uMax += extra;
+      } else {
+        const pad = rawSpan * 0.1;
+        uMin -= pad;
+        uMax += pad;
+      }
+    }
+
+    const span = Math.max(1e-9, uMax - uMin);
+    const zeroFrac = (0 - uMin) / span;
+    unitScales.set(unit, {
+      unit,
+      min: uMin,
+      max: uMax,
+      hasData: uHasData,
+      zeroFrac,
+    });
+  }
+
+  // 3. Align zero reference across unit groups with zero crossings (min <= 0 && max >= 0)
+  const allGroups = Array.from(unitScales.values());
+  const activeCrossingGroups = allGroups.filter((g) => g.hasData && g.min <= 0 && g.max >= 0 && g.max > g.min);
+  const crossingGroups = activeCrossingGroups.length > 0
+    ? activeCrossingGroups
+    : allGroups.filter((g) => g.min <= 0 && g.max >= 0 && g.max > g.min);
+
+  let commonZeroFrac: number | null = null;
+  if (crossingGroups.length > 0) {
+    if (crossingGroups.length === 1) {
+      commonZeroFrac = crossingGroups[0].zeroFrac;
+    } else {
+      const zMin = Math.min(...crossingGroups.map((g) => g.zeroFrac));
+      const zMax = Math.max(...crossingGroups.map((g) => g.zeroFrac));
+      if (zMin < 0.45 && zMax > 0.55) {
+        commonZeroFrac = 0.5;
+      } else if (zMax <= 0.55) {
+        commonZeroFrac = zMax;
+      } else {
+        commonZeroFrac = zMin;
+      }
+    }
+
+    if (commonZeroFrac > 0 && commonZeroFrac < 1) {
+      const Z = commonZeroFrac;
+      for (const g of crossingGroups) {
+        const sMin = -g.min / Z;
+        const sMax = g.max / (1 - Z);
+        const span = Math.max(sMin, sMax);
+        g.min = -Z * span;
+        g.max = (1 - Z) * span;
+        g.zeroFrac = Z;
+      }
+    }
+  }
+
+  // Subtle horizontal gridlines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    const gy = topMargin + (plotH * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(leftMargin, gy);
+    ctx.lineTo(leftMargin + plotW, gy);
+    ctx.stroke();
+  }
+
+  // Vertical division gridlines (10 divisions)
+  for (let d = 1; d < SCOPE_DIVISIONS; d++) {
+    const gx = leftMargin + (plotW * d) / SCOPE_DIVISIONS;
+    ctx.beginPath();
+    ctx.moveTo(gx, topMargin);
+    ctx.lineTo(gx, topMargin + plotH);
+    ctx.stroke();
+  }
+
+  // Zero line if commonZeroFrac is established
+  if (commonZeroFrac !== null && commonZeroFrac > 0 && commonZeroFrac < 1) {
+    const zeroY = topMargin + plotH * (1 - commonZeroFrac);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(leftMargin, zeroY);
+    ctx.lineTo(leftMargin + plotW, zeroY);
+    ctx.stroke();
+  }
+
+  // Plot series aligned to shared global time axis and per-unit vertical scale
+  for (const { series: s, raw, smoothedValues } of seriesData) {
+    if (raw.count === 0) continue;
+
+    const scale = unitScales.get(s.unit || '');
+    const gMin = scale ? scale.min : -1;
+    const gMax = scale ? scale.max : 1;
+    const gSpan = Math.max(1e-9, gMax - gMin);
+
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+
+    let started = false;
+    for (let i = 0; i < raw.count; i++) {
+      const t = raw.times[i];
+      if (timePerDiv > 0 && t < tStart) {
+        continue;
+      }
+      const v = smoothedValues[i];
+      const x = tSpan > 0
+        ? leftMargin + ((t - tStart) / tSpan) * plotW
+        : leftMargin + plotW;
+      const y = topMargin + plotH * (1 - (v - gMin) / gSpan);
+
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    if (started) {
+      ctx.stroke();
+    }
+  }
+
+  // Compact legend/readout showing `label: latest unit (scale/div)`
+  ctx.font = '11px sans-serif';
+  let lx = leftMargin;
+  const ly = 15;
+
+  for (const { series: s, raw, latestSmoothed } of seriesData) {
+    let valStr = '--';
+    if (raw.count > 0) {
+      valStr = Number.isFinite(latestSmoothed) ? latestSmoothed.toFixed(2) : '--';
+    }
+    const unitScale = unitScales.get(s.unit || '');
+    const scaleSpan = unitScale ? Math.max(1e-9, unitScale.max - unitScale.min) : 4.0;
+    const divScale = scaleSpan / 4;
+    const divScaleStr = formatDivScale(divScale);
+    const text = s.unit
+      ? `${s.label}: ${valStr} ${s.unit} (${divScaleStr} ${s.unit}/div)`
+      : `${s.label}: ${valStr} (${divScaleStr}/div)`;
+    ctx.fillStyle = s.color;
+    ctx.fillText(text, lx, ly);
+    const textWidth = ctx.measureText ? (ctx.measureText(text)?.width || 70) : 70;
+    lx += textWidth + 14;
+  }
+
+  // Draw compact right-aligned info label if configured
+  if (options?.timePerDiv !== undefined || (options?.averagingWindow !== undefined && options.averagingWindow > 1)) {
+    const infoParts: string[] = [];
+    if (timePerDiv > 0) {
+      infoParts.push(`${timePerDiv} t/div`);
+    }
+    if (avgWindow > 1) {
+      infoParts.push(`Avg ${avgWindow}×`);
+    }
+    if (infoParts.length > 0) {
+      const infoText = infoParts.join(' | ');
+      ctx.fillStyle = '#94A3B8';
+      const textW = ctx.measureText ? (ctx.measureText(infoText)?.width || 60) : 60;
+      ctx.fillText(infoText, width - rightMargin - textW, ly);
+    }
+  }
+}

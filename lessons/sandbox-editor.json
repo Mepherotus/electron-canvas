@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "presetId": "sandbox-editor",
+  "title": "11. Open Sandbox Editor (Teacher / Authoring Mode)",
+  "subtitle": "Full unconstrained editor with all materials, layers, probes, and world settings",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 1,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wCrABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAf8A_wDEAA"
+  },
+  "layers": 31,
+  "probes": [],
+  "guidance": "Design, build, and test your own electronic circuits and semiconductor structures from scratch. Use all brush tools, probe handles, and adjustable physical parameters.",
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showGateVoltageSlider": false,
+    "showTempSlider": true,
+    "showSwitchToggle": true,
+    "showWorldSettings": true,
+    "showProbes": true,
+    "allowedBrushes": [
+      "metal",
+      "insulator",
+      "contactPlus",
+      "contactMinus",
+      "switch",
+      "eraser",
+      "silicon",
+      "donor",
+      "acceptor",
+      "psu"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "vacancies",
+      "nucleiVibration",
+      "electricField",
+      "magneticField",
+      "voltageMap",
+      "energyFlow"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8
+  }
+}

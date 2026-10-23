@@ -1,0 +1,54 @@
+# Electron Canvas
+> Interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamic physics simulation running on WebGPU with dual CPU fallback. Covers Stage 1 basic circuits, Stage 2 semiconductors (intrinsic, extrinsic N/P doping, PN junction diode), Stage 3 MOSFET transistors, and teacher lesson authoring.
+
+## Core Documentation
+- [Architecture Overview](docs/architecture.md): System topology, Mermaid data-flow graph, module boundaries, curriculum presets, and teacher authoring.
+- [Agent Manifest](AGENTS.md): Build commands, module map, and global code invariants.
+
+## Curated Curriculum Presets (`src/ui/experiments.ts`)
+The simulation provides 11 curated classroom presets across Stages 1–3 and an authoring sandbox:
+- **Stage 1: Basic Circuits & Electrodynamics**
+  - `f2-field-before-flow`: Electric Field Propagation Before Charge Drift (Maxwell wave propagation at light speed precedes electron drift).
+  - `f1-wide-vs-narrow`: Wire Geometry & Resistance (Wide vs. Narrow) (emergent geometric Ohm's law $R \propto L/A$).
+  - `f3-energy-through-field`: Poynting Vector & Energy Transport ($\mathbf{S} = \mathbf{E} \times \mathbf{B} / \mu_0$ flows through space, not wire bulk).
+  - `f4-capacitor`: Capacitor Charging & Displacement Current (Maxwell displacement current $\varepsilon_0 \partial \mathbf{E}/\partial t$ across dielectric gap).
+  - `f5-inductor`: Inductor & Magnetic Induction (magnetic energy in loops and Faraday inductive kick back-EMF).
+  - `f6-metal-temperature`: Metallic Conduction & Temperature Coefficient (Joule heating and positive temperature coefficient).
+- **Stage 2: Semiconductors & Doping**
+  - `f7-silicon-temperature`: Intrinsic Silicon & Temperature (Thermistor) (valence ionization across bandgap, negative temperature coefficient).
+  - `f7b-extrinsic-doping`: N-Type vs. P-Type Doping (Majority Carriers) (donor electron conduction vs. acceptor valence bond vacancy hopping).
+  - `f8-pn-diode`: PN Junction & Diode (Depletion & Rectification) (built-in barrier, depletion zone, forward bias, reverse blocking, AC half-wave rectification).
+- **Stage 3: Transistors**
+  - `f9-mosfet-transistor`: Field-Effect Transistor (N-Channel MOSFET) (insulated Gate field $E_y$ induces channel electron inversion layer; $I_G = 0$).
+- **Sandbox & Authoring**
+  - `sandbox-editor`: Open Sandbox Editor (Teacher / Authoring Mode) (all 10 brushes unlocked, custom electrode layout, and lesson authoring modal).
+
+## Key Architecture & Physics Features
+- **Holes as Valence Bond Vacancies**: Holes are strictly empty bond slots in the valence band (`slotOccupant[slot] == -1`, ADR-0005). Conduction emerges from electron hops into empty slots in the opposite direction; zero positive mobile particles.
+- **Capacitive Insulated Gate Electrodes**: The 4-connected electrode discovery BFS (`src/sim/psu.ts`) marks electrode islands bordering `Insulator` and zero conduction neighbors with `isInsulatedGate = true`. The `ElectronPump` (`src/sim/pump.ts`) excludes insulated gates from particle pumping so $I_G = 0$ while Gate Voltage ($V_G$) electrostatically modulates the channel.
+- **GPU Pinned Electrode Potential Synchronization (`usePinnedPhi`)**: CPU-computed per-electrode potentials (DC, AC waveforms, and Gate voltages) are uploaded to the GPU `phi` buffer. In `src/webgpu/stages/fields.ts` (`relaxPhi`), when `usePinnedPhi == 1u` (`params._pad0`), electrode nodes preserve their uploaded pinned Dirichlet potentials across all 12 Jacobi relaxation sweeps.
+- **2DEG Fermi Degeneracy Pressure Force**: In curved conductors (such as spiral inductors and wire turns), magnetic deflection and nuclear attraction induce 1D boundary condensation. Emergent degeneracy pressure $\mathbf{F}_{\text{deg}} = +K_{\text{deg}} (-\rho) \nabla\rho$ ($K_{\text{deg}} = 0.30$) in CPU and WebGPU push stages preserves finite cross-sectional beam width without damping Maxwell $\mathbf{E}$ fields or erasing Faraday induction.
+- **Dual-Axis DSO Oscilloscope & Directed Ammeter Probes**: Decouples Voltage and Current vertical scales with aligned common zero reference and 128-sample moving-average noise filtering. Ammeter flux line integrals follow directed segment normal convention $\hat{\mathbf{n}} = ((y_1 - y_0)/L, -(x_1 - x_0)/L)$ strictly matching the HUD sense arrow.
+- **Perceptual Poynting Vector Field Tone Mapping**: Fragment shader applies sublinear power-law tone mapping ($\gamma \approx 0.35$) with Dirichlet PSU contact pad masking to visualize energy transport $\mathbf{S} = \mathbf{E} \times \mathbf{B} / \mu_0$ from power supplies through surrounding space into circuit loads across wide dynamic ranges.
+- **Teacher Lesson Authoring UI (`#dialog-author-lesson`)**: Unlocked via `#btn-edit-lesson` in Teacher Mode (`src/ui/app.ts`, `index.html`). Enables authoring custom lesson titles, guidance markdown, 3-option prediction questions, and student UI control profiles (`showVoltageSlider`, `showGateVoltageSlider`, `showTempSlider`, `showSwitchToggle`, `showProbes`).
+- **Extended `#e=` Lossless Sharing Payload**: `SerializedExperimentState` (`src/ui/share.ts`) encodes grid materials/doping via RLE + base64url, electrode configurations, active layers, probes, and optional custom `title`, `guidance`, `prediction`, and `uiProfile` overrides.
+
+## Architecture Decision Records (ADRs)
+- [ADR-0001: Adopt 2D Maxwell Yee-Grid FDTD with Slowed Light Speed](docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md): Slowed light speed Yee grid resolves waves; rejected pure Poisson.
+- [ADR-0002: Run Dual-Engine Lockstep for Probes and Zero-Readback Rendering](docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md): Zero-readback GPU rendering with CPU lockstep; rejected blocking buffer readbacks.
+- [ADR-0003: Preserve Exact Discrete Charge Continuity via Esirkepov Deposition](docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md): Esirkepov current deposition eliminates Poisson divergence; rejected naive particle weighting.
+- [ADR-0004: Distribute Battery Pumping via 16-Ribbon Sheet Currents](docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md): Sheet-current electron pumping prevents space-charge; rejected Dirichlet boundary electrodes.
+- [ADR-0005: Model Holes as Valence Bond Vacancies Rather Than Autonomous Particles](docs/adr/0005-non-particle-holes-as-bond-vacancies.md): Holes emerge from electron hops into empty bonds; rejected pseudo-particles.
+- [ADR-0006: Eliminate Space-Charge Stall via Relaxed Potential and Contact Injection](docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md): Relaxed potential contact injection maintains continuous flow; rejected rigid voltage clamping.
+- [ADR-0007: Scale Float Accumulation into Fixed-Point Integer Atomics in WGSL](docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md): Fixed-point i32 atomics enable concurrent accumulation; rejected spinlocks and mutexes.
+- [ADR-0008: Arbitrate Concurrent GPU Bond Claims via Deterministic AtomicMin](docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md): AtomicMin arbitrates race conditions in bond claims; rejected nondeterministic overwrites.
+- [ADR-0009: Match Core Pseudopotential to Grid Coulomb Wells for Delocalization](docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md): Matched pseudopotentials enable conduction electron delocalization; rejected artificial Drude damping.
+- [ADR-0010: Apply Inelastic Wall Restitution and Optical Phonon Drag for Boundary Damping](docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md): Inelastic walls and optical phonons damp boundary sloshing; rejected reflective boundaries.
+- [ADR-0011: Combine First-Order Mur ABC with 4-Cell Outer Magnetic Sponge](docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md): Mur absorbing boundaries and perimeter sponge dissipate EM waves; rejected PML.
+- [ADR-0012: Pin Headless Dawn Instance Lifetime and Sequence Staging Readbacks](docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md): Module-scoped Dawn GPU instance pinning prevents segfaults; rejected parallel mapAsync.
+- [ADR-0013: Average Ammeter Current across 5-Slice Gaussian Spatial Band](docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md): Gaussian spatial averaging suppresses PIC shot noise; rejected single-line flux.
+- [ADR-0014: Clamp High-DPI Canvas and Enforce Viewport-Locked Relative Packaging](docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md): Canvas clamped to 2x DPR with relative paths; rejected uncapped scaling.
+- [ADR-0015: Provide 1-Second Stationary Hover Tooltips for Didactic Clarity](docs/adr/0015-stationary-hover-tooltips-for-didactic-clarity.md): Stationary 1-second hover delay prevents canvas occlusion; rejected instant tooltips.
+- [ADR-0016: Provide Resilient LAN Serving Protocol and Runtime State CLI](docs/adr/0016-lan-serving-protocol-and-runtime-state-cli.md): Dual local/LAN binding with port auto-fallback; rejected manual port configuration.
+
+- [Known inconsistencies & post-reset backlog](KNOWN-INCONSISTENCIES.md): READ before trusting ADRs/headers

@@ -1,0 +1,207 @@
+# Electron Canvas Architecture
+
+## 1. System Overview
+
+**Electron Canvas** is an interactive, first-principles 2D electromagnetic Particle-in-Cell (PIC) and semiconductor simulation built for physics education and research. It models emergent circuit phenomena—Ohm's law, wave propagation before charge drift, Poynting vector energy transport, capacitor displacement, inductor back-EMF, thermal ionization, extrinsic semiconductor doping (N-type majority electrons and P-type acceptor hole-hopping conduction without positive mobile particles), PN junction rectification, and field-effect transistor (MOSFET) gate-voltage modulation and channel inversion—without macroscopic lumped equations ($V=IR$, $V=L\frac{dI}{dt}$), Drude collision-rate knobs, or fictitious positive hole particles.
+
+The system runs a **dual-engine architecture**:
+1. **CPU Reference Engine (`src/sim/`)**: A bit-deterministic, highly validated reference implementation used for headless testing, ground-truth physics parity, Dirichlet potential relaxation, and instantaneous diagnostic probe line integrals.
+2. **WebGPU Compute & Zero-Readback Render Engine (`src/webgpu/`)**: A high-throughput WGSL compute pipeline that executes identical physics stages in GPU VRAM (>5,000 steps/s on integrated GPUs) and feeds a direct multi-pipeline render pass to the canvas swapchain without GPU-to-CPU readbacks during active stepping.
+
+---
+
+## 2. Module Topology & System Boundaries
+
+```
+                      ┌───────────────────────────────────────────────┐
+                      │              UI Layer (DOM / Canvas)          │
+                      │  src/ui/app.ts (Controller & Main Loop)       │
+                      │  src/ui/camera.ts (NDC & High-DPI Clamping)   │
+                      │  src/ui/experiments.ts (11 Curated Presets)   │
+                      │  src/ui/probes.ts (Oscilloscope & Gauges)     │
+                      │  src/ui/overlay.ts (Interactive 2D HUD)       │
+                      │  src/ui/painter.ts, tooltips.ts, share.ts     │
+                      │  #dialog-author-lesson (Teacher Authoring UI) │
+                      └──────────────┬────────────────┬───────────────┘
+                                     │                │
+                    Animation Step   │                │ WebGPU Canvas View
+                    (CPU Lockstep)   │                │ (Zero Readback)
+                                     ▼                ▼
+┌───────────────────────────────────────────┐   ┌────────────────────────────────────────────┐
+│         CPU Simulation (Reference)        │   │          GPU Simulation & Renderer         │
+│  src/sim/engine.ts (Engine Orchestrator)  │   │  src/webgpu/engine.ts (WebGPUEngine)       │
+│  src/sim/field.ts (Yee Grid Maxwell FDTD) │   │  src/webgpu/state.ts (GpuState Buffers)    │
+│  src/sim/deposit.ts (Esirkepov & Ribbons) │   │  src/webgpu/renderer.ts (CanvasRenderer)   │
+│  src/sim/forces.ts (Boris & Core Forces)  │   │                                            │
+│  src/sim/bonds.ts & bondDynamics.ts       │   │  WGSL Compute Stages (src/webgpu/stages/): │
+│  src/sim/psu.ts & pump.ts                 │───┼─►• halfB & advanceE (fields.ts)            │
+│  src/sim/poisson.ts (SOR Potential Solves)│   │  • push (push.ts + fixed-point atomic force)
+│  src/sim/thermostat.ts (Langevin)         │   │  • bondEvents (bonds.ts + atomicMin claim) │
+│  src/sim/diagnostics.ts (Physical Probes) │   │  • pump (pump.ts + tree reduction)         │
+└───────────────────────────────────────────┘   │  • deposit (deposit.ts + atomic i32 accum) │
+                                                │  • thermostat (thermostat.ts + pcg4d RNG)  │
+                                                └────────────────────────────────────────────┘
+```
+
+### Module Responsibilities:
+
+| Subsystem | Source Path | Primary Responsibilities | Concurrency & Memory Boundaries |
+| :--- | :--- | :--- | :--- |
+| **Sim (CPU)** | `src/sim/` | Maxwell Yee FDTD, Boris pusher with 2DEG Fermi degeneracy pressure (`fermiDegeneracyForce`), bond topology, Esirkepov deposition, Red-Black SOR Poisson relaxation (40 sweeps cold start, 6 warm-started sweeps per step with curl-preserving `phiPrev` coupling), multi-electrode flood-fill discovery & capacitive insulated Gate detection (`psu.ts`), non-stalling electron pump with insulated Gate exclusion (`pump.ts`), Langevin thermostat, directed segment normal ammeter line integrals, stability gates. | Pure synchronous TypeScript. Operates on flat `Float64Array`, `Int32Array`, and typed particle structs with zero per-step heap allocations. |
+| **WebGPU Compute** | `src/webgpu/stages/`, `src/webgpu/engine.ts` | Dispatches 6 compute shader stages mirroring CPU `Engine.step()`. Evaluates field equations, particle movement with 2DEG Fermi degeneracy pressure (`push.ts`), bond arbitration, atomic charge deposition. Synchronizes pinned multi-electrode potentials (`usePinnedPhi` via `_pad0` in `fields.ts`) during 6 warm-started Jacobi relaxation sweeps with curl-preserving `phiPrev` incremental gradient coupling. | Storage buffers in GPU VRAM (`electrons`, `nuclei`, `fieldEB`, `fieldJ`, `accum`, `claims`, `phi`, `phiPrev`; $\le 8$ per stage). 16-byte std430 alignment. No GPU-to-CPU readbacks during frame loop. |
+| **WebGPU Renderer** | `src/webgpu/renderer.ts` | Multi-pipeline render pass rendering background materials, smoothed voltage heatmaps, vector fields ($\mathbf{E}, \mathbf{S}$) with sublinear power-law tone mapping ($\gamma \approx 0.35$) and Dirichlet PSU contact pad masking, scalar fields ($B_z$), bond springs, and cometed particles. | Direct read-only storage buffer access to simulation VRAM in a single render pass targeting the canvas swapchain texture. |
+| **Interactive UI** | `src/ui/` | Viewport camera with pan/zoom, 10 interactive paint brushes with Teacher Unlock mode, sparse dopant brush (`dopantStride`), auto-insulated wire routing (`autoInsulate`), $\pm 20\text{ V}$ source voltage & Gate voltage ($V_G$) sliders, live switch toggle (`#btn-switch`), dual-axis DSO oscilloscope with decoupled V/A scaling and aligned zero reference, directed ammeter HUD overlay canvas, Teacher Lesson Authoring modal (`#dialog-author-lesson`), lossless `#e=` URL hash and JSON state serialization (`share.ts`), hover tooltips. | Manages DOM events, `<dialog>` prediction and authoring modals, and high-DPI scaling ($\text{DPR} \le 2.0$). Interacts with CPU engine for probe sampling. |
+| **Deployment Scripts** | `scripts/` | Local area network static HTTP server (`serve.js`), active interface scanner, automatic port retry, runtime metadata output (`server-info.js`). | Node.js standalone CLI utilities. Writes `.server-info.json` in workspace root. |
+
+---
+
+## 3. Data Flow & Execution Pipeline
+
+The browser rendering loop operates at 60 FPS. On each animation frame, the controller (`app.ts`) advances the simulation across $N$ sub-steps (default 4 sub-steps per frame), updates probe time-series, and renders the scene:
+
+```mermaid
+graph TD
+  subgraph HostLoop["Animation Frame Cycle (app.ts)"]
+    RAF["requestAnimationFrame"] --> StepCheck{"Running & Valid?"}
+    StepCheck -- Yes --> SubSteps["Execute Sub-Steps (default: 4)"]
+    StepCheck -- No / Paused --> RedrawOnly["Redraw Static View"]
+  end
+
+  subgraph CPUPipeline["CPU Simulation Sub-Step (Engine.step)"]
+    SubSteps --> CPUStep["CPU Engine.step()"]
+    CPUStep --> CPUPush["Boris Push & Core Forces"]
+    CPUPush --> CPUBond["Bond Freeing, Capture & Hopping"]
+    CPUBond --> CPUPump["Electron Pump & Transfer (excludes insulated Gate)"]
+    CPUPump --> CPUDeposit["Esirkepov Charge/Current Deposition"]
+    CPUDeposit --> CPUMaxwell["Yee Leapfrog Field Advance"]
+    CPUMaxwell --> CPUSOR["relaxDirichletPhi (SOR Sweeps)"]
+    CPUSOR --> CPUThermo["Langevin Thermostat"]
+  end
+
+  subgraph GPUUpload["Host-to-Device Synchronization"]
+    CPUSOR -.->|"queue.writeBuffer(buffers.phi)"| GPUBufferPhi["phi Storage Buffer"]
+    SubSteps -.->|"queue.writeBuffer(buffers.params)"| GPUBufferParams["SimParams Uniform Buffer (usePinnedPhi)"]
+  end
+
+  subgraph GPUPipeline["WebGPU Compute Sub-Step (WebGPUEngine.step)"]
+    GPUBufferParams --> GPUStepSequence["CommandEncoder.beginComputePass()"]
+    GPUStepSequence --> GPUStageFields1["Stage 1: halfB & relaxPhi (preserves pinned phi if usePinnedPhi=1)"]
+    GPUStageFields1 --> GPUStagePush["Stage 2: push (Boris + Atomic Reaction Forces)"]
+    GPUStagePush --> GPUStageBonds["Stage 3: bondEvents (atomicMin Claim Arbitration)"]
+    GPUStageBonds --> GPUStagePump["Stage 4: pump (Tree Reduction & Contact Transfer)"]
+    GPUStagePump --> GPUStageDeposit["Stage 5: deposit (Exact Fixed-Point Esirkepov)"]
+    GPUStageDeposit --> GPUStageFields2["Stage 6: advanceE + halfB (Update Ex, Ey, Bz)"]
+    GPUStageFields2 --> GPUStageThermo["Stage 7: thermostat (pcg4d RNG Thermalization)"]
+  end
+
+  subgraph Diagnostics["Diagnostics & HUD (Host)"]
+    CPUStep --> ProbeEval["evaluateProbe() (src/ui/probes.ts via src/sim/diagnostics.ts)"]
+    ProbeEval --> ScopeRing["TimeSeriesRing Ring-Buffer Append"]
+    ScopeRing --> ScopeCanvas["renderOscilloscope() on #scope-canvas"]
+    ProbeEval --> HUDCanvas["renderCanvasOverlay() on #overlay-canvas"]
+  end
+
+  subgraph GPURender["WebGPU Render Pass (CanvasRenderer)"]
+    GPUStageThermo -.->|"Zero Readback (VRAM)"| RenderPass["beginRenderPass(swapchainView)"]
+    GPUBufferPhi -.-> RenderPass
+    RenderPass --> LayerBg["Layer 1: Material Grid & Smoothed Potential"]
+    LayerBg --> LayerFields["Layer 2: Field Vectors (E, S, Bz)"]
+    LayerFields --> LayerBonds["Layer 3: Lattice Springs & Hole Rings"]
+    LayerBonds --> LayerParticles["Layer 4: Conduction Particles & Comet Tails"]
+  end
+
+  ScopeCanvas --> FinalComposition["Composite Screen Output"]
+  HUDCanvas --> FinalComposition
+  LayerParticles --> FinalComposition
+```
+
+---
+
+## 4. Subsystem Invariants & Core Constraints
+
+### 4.1 Numerical Stability Gate
+Every preset and custom scene configuration must satisfy all three criteria in `checkStability()` (`src/sim/world.ts`):
+1. **Light CFL Condition**: $c \cdot \Delta t \cdot \sqrt{2} / \Delta x \le 1.0$ (numerical wave speed does not exceed the grid).
+2. **Plasma Frequency Resolution**: $\omega_p \Delta t = \sqrt{n_0 / (\varepsilon_0 m_e)} \cdot \Delta t \le 0.2$ (resolves fast plasma oscillations).
+3. **Debye Length Resolution**: $\Delta x \le \lambda_D = \sqrt{\varepsilon_0 T / n_0}$ (eliminates non-physical grid self-heating; enforces $T \ge 0.25$ at standard density).
+
+### 4.2 Exact Discrete Charge Conservation
+- Deposition uses the **Esirkepov scheme** (`src/sim/deposit.ts`, `src/webgpu/stages/deposit.ts`), where charge $\rho$ is deposited at cell vertices and current $\mathbf{J}$ is deposited at staggered Yee faces using differences of 1D shape functions.
+- This ensures the discrete continuity equation $\partial \rho / \partial t + \nabla \cdot \mathbf{J} = 0$ holds identically.
+- On the GPU, coordinates are snapped to $1/256$ of a cell before current evaluation, allowing exact integer accumulation in `atomic<i32>` buffers with scale factor $2^{17}$.
+
+### 4.3 Emergent Solid-State Physics
+- **No Hole Particles**: Holes are strictly empty bond slots in the valence band (`slotOccupant[slot] == -1`). Apparent positive hole current emerges exclusively from bound electrons hopping between adjacent slots in the opposite direction (`src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, ADR-0005).
+- **Extrinsic Doping & Valence Hopping**: Donor atoms supply loosely bound conduction electrons ($Z = +1$, $E_{\text{bind}} = 0.05\text{ eV}$), producing majority electron drift. Acceptor atoms supply vacant valence bond slots ($Z = -1$, $E_{\text{bind}} = 0.05\text{ eV}$) that permit bound valence electrons to hop between adjacent atoms in the opposite direction. Apparent positive hole current emerges purely through valence electron vacancy transitions without introducing positive mobile particles.
+- **Emergent Field-Effect Gating & MOSFET Channel Inversion**: A capacitive Gate electrode is separated from the semiconductor channel by a dielectric `Insulator` ($\text{SiO}_2$). Applying a positive gate voltage ($V_G > 0$) sets up a transverse electric field $E_y$ across the oxide. The field penetrates into the channel, electrostatically bending the potential and attracting a conducting inversion layer of free electrons from the N+ Source/Drain reservoirs into the channel beneath the oxide. This modulates Source–Drain conduction current ($I_D$) while the Gate current remains identically zero ($I_G = 0$) because the Gate is insulated from the conduction lattice.
+- **Lattice-Coupled Resistance**: Electrical resistance emerges from electrons scattering off thermally vibrating nuclei tethered by harmonic springs via a smooth $3 \times 3$ Gaussian nuclear core potential (with no discontinuous step cutoffs). Energy is transferred directly into nuclear vibrations (phonons), producing authentic Joule heating.
+- **Inductive Back-EMF & Symmetric Open-Switch Barrier**: Magnetic induction emerges strictly from the self-consistent Biot-Savart $B_z$ generated by circuit currents in a hollow `Vacuum` coil core (outside equipotential PSU contact footprints) and the curl of electric fields via Faraday's law ($\nabla \times \mathbf{E} = -\partial_t \mathbf{B}$). Opening the switch (`MaterialCode.Switch`) imposes a symmetric $+6.0\text{ eV}$ interface barrier ($0\text{ eV}$ intra-switch), interrupting current cleanly and inducing a transient Faraday back-EMF voltage spike across the switch without lumped $V = L \frac{dI}{dt}$ equations or particle teleportation.
+
+### 4.4 Non-Stalling Power Supply (PSU) & Capacitive Insulated Gate
+- The circuit current source is an electron pump operating between $+$ and $-$ contacts, paired with pinned electrode potentials (`nodeElectrodeId >= 0`) during potential relaxation.
+- Space-charge screening at contacts is eliminated by evaluating effective terminal charge imbalance $q_{\text{accum}} / C_{\text{eff}}$, injecting electrons directionally into adjacent conductor sites using a preallocated `candidateBuffer` with $O(1)$ swap-and-pop removal, and relaxing the potential across the full domain via 40 cold-start sweeps and 6 warm-started Red-Black SOR sweeps per step (`relaxDirichletPhi`) with unclamped $\phi, \rho$ and curl-preserving incremental gradient coupling (`E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)`, $\alpha = 0.02$).
+- **Capacitive Insulated Gate Detection (`isInsulatedGate`)**: During 4-connected electrode discovery (`src/sim/psu.ts`), any electrode island that borders `Insulator` sites and has zero conduction/semiconductor neighbors (`Metal`, `Silicon`, `Donor`, `Acceptor`, closed `Switch`) is classified with `isInsulatedGate: true`.
+- **Electron Pump Exclusion**: In `ElectronPump.rebuild()` (`src/sim/pump.ts`), `minusSites` and `plusSites` filter out electrodes marked with `isInsulatedGate === true`. Free electrons are never transferred into or out of insulated gates, guaranteeing $I_G = 0$ while permitting electrostatic potential control ($V_G$).
+- **GPU Pinned Potential Synchronization (`usePinnedPhi`)**: On the GPU (`src/webgpu/stages/fields.ts`), Jacobi relaxation (`relaxPhi`) checks `params._pad0` (`usePinnedPhi`). When `usePinnedPhi == 1u` (set when `uploadPhi` copies CPU `grid.phi` containing per-electrode DC, AC sine waves, or Gate voltages), electrode nodes retain their pinned Dirichlet potentials across all 6 relaxation sweeps while `couplePhiToE` couples $-\nabla(\phi - \phi_{\text{prev}})$ into $\mathbf{E}$.
+
+### 4.5 2DEG Fermi Degeneracy Pressure Force
+- **Boundary Condensation in Curved Conductors**: In a purely classical Particle-in-Cell simulation, conduction electrons drifting through curved geometries (such as multi-turn spiral inductors or sharp wire bends) experience magnetic Lorentz forces ($\mathbf{v} \times \mathbf{B}$) and mutual Coulomb attraction toward positive grid nodes, collapsing into 1D boundary sheets along conductor edges.
+- **Physical Formulation**: In a two-dimensional electron gas (2DEG), the Pauli exclusion principle generates an emergent degeneracy pressure $P_{\text{deg}} \propto n_e^2$, yielding a force per unit charge $\mathbf{F}_{\text{deg}} = -\frac{1}{n_e} \nabla P_{\text{deg}} \propto -\nabla n_e$. For excess electron charge density $-\rho = \max(0, -\rho)$ where $\rho < 0$:
+  $$\mathbf{F}_{\text{deg}} = -K_{\text{deg}} \max(0, -\rho) \nabla(-\rho) = +K_{\text{deg}} (-\rho) \nabla\rho$$
+  where $K_{\text{deg}} = 0.60$ (`fermiPressure`).
+- **Curl-Preserving Electromagnetic Compatibility**: Unlike artificial damping of electric fields $\mathbf{E}$ (which would erase Faraday induction $\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$), the Fermi degeneracy pressure acts as an internal particle-level mechanical reaction force in the Boris push stage without altering the Maxwell Yee-grid fields or Poisson potential equation. Both the CPU reference engine (`src/sim/forces.ts`, `src/sim/engine.ts`) and the WebGPU compute push stage (`src/webgpu/stages/push.ts`) compute identical bilinear-interpolated $\rho$ and finite-difference $\nabla \rho$ forces prior to Boris velocity rotation, maintaining full cross-sectional wire width in multi-turn spiral inductors and ensuring statistical parity between CPU and GPU without boundary condensation.
+
+### 4.6 Diagnostics, Probes & Dual-Axis DSO Oscilloscope
+- **Dual-Axis DSO Auto-Ranging**: To display simultaneous voltage ($V$) and current ($I$) waveforms with vastly different dynamic ranges without mutual compression, the oscilloscope (`src/ui/probes.ts`) groups time-series by physical unit and calculates independent vertical scales $[V_{\min}, V_{\max}]$ and $[I_{\min}, I_{\max}]$ with unit-specific minimum spans (`DEFAULT_UNIT_MIN_SPANS`).
+- **Aligned Common Zero Reference**: For channels crossing zero, the vertical axes dynamically rescale around a unified common fractional zero level ($Z \in (0, 1)$), aligning zero volts and zero amperes along the identical horizontal grid division line. Dual-color vertical axis ticks and value readouts provide clear quantitative readings.
+- **Signal Averaging**: To filter out high-frequency thermal velocity fluctuations ($v_{\text{th}} \approx \sqrt{T / m}$) from discrete PIC particles without inducing phase distortion, the oscilloscope applies a default 128-sample moving-average window (`scopeAveragingWindow = 128`), suppressing thermal noise by $>10\times$.
+- **Directed Ammeter Normal Convention**: The line current diagnostic $\int \mathbf{J} \cdot \hat{\mathbf{n}} \, dl$ (`src/sim/diagnostics.ts`) uses a directed normal vector $\hat{\mathbf{n}} = \left(\frac{y_1 - y_0}{L}, -\frac{x_1 - x_0}{L}\right)$ strictly aligned with the ammeter probe segment endpoints $(x_0, y_0) \to (x_1, y_1)$ and its rendered on-canvas HUD sense arrow (`src/ui/overlay.ts`). For vertical segments, $y_1 > y_0$ measures current in the $+x$ normal direction; for horizontal segments, $x_1 > x_0$ measures current in the $-y$ normal direction (screen-space down). Conventional current flowing along the arrow yields positive measured current ($I > 0$).
+
+### 4.7 WebGPU Rendering Pipeline & Poynting Vector Field Tone Mapping
+- **Perceptual Power-Law Tone Mapping**: The Poynting vector $\mathbf{S} = \mathbf{E} \times \mathbf{B} / \mu_0$ spans several orders of magnitude between high-field battery terminals and distant radiated fringes. To present both localized battery energy extraction and circuit transmission without blinding saturation, the fragment shader (`src/webgpu/renderer.ts`) applies sublinear power-law tone mapping ($\gamma \approx 0.35$):
+  $$\text{visualMag} = \operatorname{clamp}\left( (50 \cdot \|\mathbf{S}\|)^{0.35}, 0, 1 \right) \cdot \text{mask}_{\text{PSU}}$$
+- **Dirichlet PSU Contact Pad Masking**: Equipotential Dirichlet PSU contacts enforce steep synthetic boundary potentials, creating localized field discontinuities. The Poynting shader attenuates energy flow inside contact pads (`matCode == 6 || matCode == 7`) using $\text{mask}_{\text{PSU}} = 0.15$, highlighting the authentic physical flow of electromagnetic energy from the source through outer vacuum space into resistive loads.
+
+---
+
+## 5. Curated Curriculum Presets & Teacher Lesson Authoring
+
+### 5.1 Curated Curriculum Presets (`src/ui/experiments.ts`)
+The application includes 11 curated classroom presets accessible via the experiment picker (`STAGE1_EXPERIMENTS`):
+
+| Preset ID | Title | Core Physical Principle |
+| :--- | :--- | :--- |
+| `f2-field-before-flow` | 1. Electric Field Propagation Before Charge Drift | Maxwell wave propagation at speed of light $c$ establishes surface charge gradients long before physical electron drift begins. |
+| `f1-wide-vs-narrow` | 2. Wire Geometry & Resistance (Wide vs. Narrow) | Emergent Ohm's law ($R \propto L/A$) from microscopic electron-lattice collisions in geometries of varying cross-section. |
+| `f3-energy-through-field` | 3. Poynting Vector & Energy Transport | Energy flows from battery to resistor through electromagnetic fields in the surrounding space ($\mathbf{S} = \mathbf{E} \times \mathbf{B} / \mu_0$), not inside wire bulk. |
+| `f4-capacitor` | 4. Capacitor Charging & Displacement Current | True Maxwell displacement current ($\varepsilon_0 \partial \mathbf{E} / \partial t$) completes the circuit across a dielectric insulator gap until full charge counter-EMF builds. |
+| `f5-inductor` | 5. Inductor & Magnetic Induction | Magnetic energy storage in coil loops; opening the switch induces massive inductive kick back-EMF via Faraday curl $\nabla \times \mathbf{E} = -\partial \mathbf{B} / \partial t$. |
+| `f6-metal-temperature` | 6. Metallic Conduction & Temperature Coefficient | Higher temperature increases lattice vibrational amplitude, raising electron scattering rates and exhibiting positive temperature coefficient of resistance ($\alpha > 0$). |
+| `f7-silicon-temperature` | 7. Intrinsic Silicon & Temperature (Thermistor) | Valence electrons thermally ionize across bandgap into conduction band at high temperatures, exhibiting negative temperature coefficient of resistance (NTC thermistor). |
+| `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | Visual comparison of N-type conduction (free donor electrons drifting through conduction band) vs. P-type conduction (bound valence electrons hopping into vacant acceptor bond slots). |
+| `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | Spontaneous diffusion creates built-in potential barrier and carrier depletion region; conducts under forward bias ($+V$), blocks under reverse bias ($-V$), rectifies AC sine waves. |
+| `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | Third-terminal capacitive insulated Gate electrode modulates channel inversion layer across gate oxide; controls Source–Drain current ($I_D$) with zero Gate current ($I_G = 0$). |
+| `sandbox-editor` | 11. Open Sandbox Editor (Teacher / Authoring Mode) | Unrestricted open canvas with all 10 material brushes (`ALL_BRUSHES`), custom electrode placement, and teacher lesson authoring modal. |
+
+### 5.2 Teacher Lesson Authoring UI (`#dialog-author-lesson`)
+When Teacher Unlock mode is toggled (`#btn-teacher-unlock`), instructors gain access to the lesson authoring dialog (`#dialog-author-lesson`, opened via `#btn-edit-lesson` in `index.html` and managed in `src/ui/app.ts`):
+- **Lesson Metadata**: Custom lesson title and markdown guidance text rendered in the student guidance banner.
+- **Interactive Prediction Challenge**: Configurable multiple-choice question (question prompt, 3 selectable option strings, 0-based correct answer index, didactic post-answer explanation). Can be selectively enabled or disabled (`customPrediction === null`).
+- **Student UI Profiles**: Checkbox overrides controlling which UI elements students can access when Student Mode is active (`showVoltageSlider`, `showGateVoltageSlider`, `showTempSlider`, `showSwitchToggle`, `showProbes`).
+- **Full Brush Palette**: Teacher Unlock mode provides access to all 10 material brushes (`ALL_BRUSHES`: `metal`, `silicon`, `donor`, `acceptor`, `insulator`, `contactPlus`, `contactMinus`, `switch`, `eraser`, `psu`).
+
+### 5.3 Lossless Lesson State Sharing (`#e=` URL & JSON)
+Experiment state serialization (`src/ui/share.ts`) provides full offline portability:
+- **Extended Serialized Schema (`SerializedExperimentState`)**:
+  - `presetId`: Base experiment preset identifier.
+  - `title?`: Custom authored lesson title.
+  - `scene`: Grid dimensions ($W \times H$), RNG seed, power supply parameters ($V_{\text{source}}$, on/off, switch, boundary), RLE-compressed Base64Url material and doping byte arrays, and electrode configuration array.
+  - `layers`: Bitmask of visible display layers.
+  - `probes`: Active diagnostic probes (voltmeters, ammeters, thermometers) with exact coordinates.
+  - `guidance?`: Authored lesson guidance markdown.
+  - `prediction?`: Authored `SerializedPredictionQuestion` or `null` if explicitly omitted.
+  - `uiProfile?`: Authored `SerializedUIProfileOverride` controlling student-facing controls.
+- **Transport Formats**:
+  - **URL Hash (`#e=...`)**: Base64Url-encoded compressed state string for one-click assignment links.
+  - **JSON Export / Import**: Lossless `.json` lesson files for curriculum repositories and offline distribution.
+  - **Local Persistence**: Automatic backup in browser `localStorage` (`STORAGE_KEY = 'electron-canvas:experiment-state:v2'`).

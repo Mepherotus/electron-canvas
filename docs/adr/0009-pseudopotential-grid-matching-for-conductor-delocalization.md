@@ -1,0 +1,17 @@
+# ADR-0009: Match Core Pseudopotential to Grid Coulomb Wells for Delocalization
+- **Status:** Accepted
+- **Source Modules:** `src/sim/world.ts`, `src/sim/forces.ts`, `src/ui/experiments.ts`
+
+## Context
+In early simulation builds, positive nuclei placed at site centers $(i+0.5, j+0.5)$ deposited positive charge onto the Yee grid at $\Delta x = 0.5$, producing an attractive electrostatic grid Coulomb well of depth $\approx 0.50\text{ V}$. Under `displacementOnly` scattering, subtracting the static core potential removed physical short-range core repulsion, trapping $57.9\%$ of conduction electrons permanently at rest in local lattice sites.
+
+## Decision
+Configure conductor circuit presets with `latticeScattering: 'full'` and grid-matched pseudopotential parameters (`coreRepulsion: 0.45`, `coreRadius: 0.50`). The soft repulsive core potential cancels the static Yee-grid Coulomb well of the nucleus, reducing single-site electron trapping from $57.9\%$ to $<0.6\%$ and enabling fluid, collective conduction drift around closed circuits under battery bias.
+
+## Rejected Alternatives (Do Not Repeat)
+- Artificial thermal agitation or velocity randomization: Rejected because it introduces non-physical heating and obscures true Fermi-Dirac conduction dynamics.
+- Fictitious collision-rate knobs (Drude models): Rejected because macroscopic collision knobs violate the fundamental first-principles mandate of the project.
+
+## Consequences & Invariants
+- Default circuit presets (`f1`, `f2`, `f3`, `f4`, `f5`, `sandbox`) must use `latticeScattering: 'full'` with grid-matched parameters ($U_0 = 0.45, \sigma = 0.50$).
+- Code modifications affecting core potential radii or grid cell spacing ($\Delta x$) must re-verify electron delocalization percentage ($>98\%$ mobile).

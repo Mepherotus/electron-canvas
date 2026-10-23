@@ -1,0 +1,234 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { getTestDevice, releaseTestDevice } from './helpers/device.js';
+import { mixedScene } from './helpers/scenes.js';
+import { Engine } from '../../src/sim/engine.js';
+import { WebGPUEngine } from '../../src/webgpu/engine.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
+
+let device: GPUDevice;
+
+beforeAll(async () => {
+  device = await getTestDevice();
+});
+
+afterAll(() => {
+  releaseTestDevice();
+});
+
+describe('ThermostatStage and finishStep', () => {
+  it('nuclei velocity variance matches Langevin thermal noise within +-10%', async () => {
+    const scene = createScene(44, 44, 1);
+    paintRect(scene, 2, 2, 42, 42, MaterialCode.Metal);
+    const cpu = new Engine(scene, {
+      heatExchangeRate: 0.05,
+      surroundingsTemperature: 0.5,
+    });
+    cpu.nuclei.vx.fill(0);
+    cpu.nuclei.vy.fill(0);
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      gpu.runStages(['thermostat']);
+      const snap = await gpu.readSnapshot();
+
+      expect(snap.nuclei.vx.length).toBe(1600);
+      const samples: number[] = [];
+      for (let i = 0; i < snap.nuclei.vx.length; i++) {
+        samples.push(snap.nuclei.vx[i]);
+        samples.push(snap.nuclei.vy[i]);
+      }
+      expect(samples.length).toBe(3200);
+
+      const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const variance =
+        samples.reduce((a, b) => a + (b - mean) ** 2, 0) / samples.length;
+
+      const expectedVar = (2 * 0.05 * 0.5 * 0.025) / 200; // 6.25e-6
+      expect(variance).toBeGreaterThanOrEqual(expectedVar * 0.9);
+      expect(variance).toBeLessThanOrEqual(expectedVar * 1.1);
+
+      const stdMean = Math.sqrt(variance / samples.length);
+      expect(Math.abs(mean)).toBeLessThan(4 * stdMean);
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('bound electrons velocity variance matches Langevin thermal noise within +-10%', async () => {
+    const scene = createScene(34, 34, 1);
+    paintRect(scene, 2, 2, 32, 32, MaterialCode.Silicon);
+    const cpu = new Engine(scene, {
+      heatExchangeRate: 0.05,
+      surroundingsTemperature: 0.5,
+    });
+
+    for (let i = 0; i < cpu.electrons.count; i++) {
+      if (cpu.electrons.bound[i] === 1) {
+        cpu.electrons.vx[i] = 0;
+        cpu.electrons.vy[i] = 0;
+      }
+    }
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      gpu.runStages(['thermostat']);
+      const snap = await gpu.readSnapshot();
+
+      const samples: number[] = [];
+      for (let i = 0; i < snap.electrons.x.length; i++) {
+        if (snap.electrons.bound[i] === 1) {
+          samples.push(snap.electrons.vx[i]);
+          samples.push(snap.electrons.vy[i]);
+        }
+      }
+      expect(samples.length).toBeGreaterThan(1000);
+
+      const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const variance =
+        samples.reduce((a, b) => a + (b - mean) ** 2, 0) / samples.length;
+
+      const expectedVar = (2 * 0.05 * 0.5 * 0.025) / 1; // 0.00125
+      expect(variance).toBeGreaterThanOrEqual(expectedVar * 0.9);
+      expect(variance).toBeLessThanOrEqual(expectedVar * 1.1);
+
+      const stdMean = Math.sqrt(variance / samples.length);
+      expect(Math.abs(mean)).toBeLessThan(4 * stdMean);
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('thermostat off leaves velocities unchanged bit for bit', async () => {
+    const scene = mixedScene();
+    const cpu = new Engine(scene, { heatExchangeRate: 0 });
+    const gpu = await WebGPUEngine.create(device, cpu);
+
+    try {
+      const before = await gpu.readSnapshot();
+      gpu.runStages(['thermostat']);
+      const after = await gpu.readSnapshot();
+
+      expect(Array.from(after.nuclei.vx)).toEqual(Array.from(before.nuclei.vx));
+      expect(Array.from(after.nuclei.vy)).toEqual(Array.from(before.nuclei.vy));
+      expect(Array.from(after.electrons.vx)).toEqual(Array.from(before.electrons.vx));
+      expect(Array.from(after.electrons.vy)).toEqual(Array.from(before.electrons.vy));
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('keys change with step; identical uploads yield identical results and finishStep increments step', async () => {
+    const scene = createScene(20, 20, 1);
+    paintRect(scene, 2, 2, 18, 18, MaterialCode.Metal);
+    const cpu = new Engine(scene, {
+      heatExchangeRate: 0.05,
+      surroundingsTemperature: 0.5,
+    });
+
+    const gpu1 = await WebGPUEngine.create(device, cpu);
+    const gpu2 = await WebGPUEngine.create(device, cpu);
+
+    try {
+      gpu1.runStages(['thermostat']);
+      gpu2.runStages(['thermostat']);
+
+      const snap1 = await gpu1.readSnapshot();
+      const snap2 = await gpu2.readSnapshot();
+
+      // Identical uploads and step -> identical velocities
+      expect(Array.from(snap1.nuclei.vx)).toEqual(Array.from(snap2.nuclei.vx));
+      expect(Array.from(snap1.nuclei.vy)).toEqual(Array.from(snap2.nuclei.vy));
+
+      // finishStep increments step
+      expect(snap1.stepState.step).toBe(0);
+      gpu1.runStages(['finishStep']);
+      const snapStep1 = await gpu1.readSnapshot();
+      expect(snapStep1.stepState.step).toBe(1);
+
+      // Now running thermostat on step 1 produces different numbers than step 0
+      gpu1.runStages(['thermostat']);
+      const snapAfterStep = await gpu1.readSnapshot();
+      expect(Array.from(snapAfterStep.nuclei.vx)).not.toEqual(
+        Array.from(snap1.nuclei.vx),
+      );
+    } finally {
+      gpu1.destroy();
+      gpu2.destroy();
+    }
+  });
+
+  it('leaves free electrons untouched regardless of coreRadius (heat bath restricted to nuclei & bound)', async () => {
+    const scene = createScene(10, 10, 1);
+    paintRect(scene, 2, 2, 8, 8, MaterialCode.Metal);
+
+    // 1. Delocalized world: coreRadius = 0.50 -> free electrons remain UNTOUCHED
+    const cpuDamped = new Engine(scene, {
+      coreRadius: 0.5,
+      heatExchangeRate: 2.0,
+      surroundingsTemperature: 0.25,
+    });
+    for (let i = 0; i < cpuDamped.electrons.count; i++) {
+      if (cpuDamped.electrons.bound[i] === 0) {
+        cpuDamped.electrons.vx[i] = 1.5;
+        cpuDamped.electrons.vy[i] = 0.0;
+        break;
+      }
+    }
+
+    const gpuDamped = await WebGPUEngine.create(device, cpuDamped);
+    try {
+      await gpuDamped.syncTo(cpuDamped);
+      cpuDamped.stageThermostat();
+      gpuDamped.runStages(['thermostat']);
+
+      const snapDamped = await gpuDamped.readSnapshot();
+      let freeIdx = -1;
+      for (let i = 0; i < cpuDamped.electrons.count; i++) {
+        if (cpuDamped.electrons.bound[i] === 0) {
+          freeIdx = i;
+          break;
+        }
+      }
+      expect(freeIdx).toBeGreaterThanOrEqual(0);
+      expect(cpuDamped.electrons.vx[freeIdx]).toBe(1.5);
+      expect(snapDamped.electrons.vx[freeIdx]).toBe(1.5);
+    } finally {
+      gpuDamped.destroy();
+    }
+
+    // 2. Standard world: coreRadius = 0.30 (DEFAULT_WORLD) -> free electrons UNTOUCHED
+    const cpuStandard = new Engine(scene, {
+      coreRadius: 0.3,
+      heatExchangeRate: 2.0,
+      surroundingsTemperature: 0.25,
+    });
+    for (let i = 0; i < cpuStandard.electrons.count; i++) {
+      if (cpuStandard.electrons.bound[i] === 0) {
+        cpuStandard.electrons.vx[i] = 1.5;
+        cpuStandard.electrons.vy[i] = 0.0;
+        break;
+      }
+    }
+
+    const gpuStandard = await WebGPUEngine.create(device, cpuStandard);
+    try {
+      await gpuStandard.syncTo(cpuStandard);
+      cpuStandard.stageThermostat();
+      gpuStandard.runStages(['thermostat']);
+
+      const snapStandard = await gpuStandard.readSnapshot();
+      let freeIdx = -1;
+      for (let i = 0; i < cpuStandard.electrons.count; i++) {
+        if (cpuStandard.electrons.bound[i] === 0) {
+          freeIdx = i;
+          break;
+        }
+      }
+      expect(freeIdx).toBeGreaterThanOrEqual(0);
+      expect(cpuStandard.electrons.vx[freeIdx]).toBe(1.5);
+      expect(snapStandard.electrons.vx[freeIdx]).toBe(1.5);
+    } finally {
+      gpuStandard.destroy();
+    }
+  });
+});

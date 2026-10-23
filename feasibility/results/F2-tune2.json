@@ -1,0 +1,69 @@
+{
+  "id": "F2",
+  "title": "field-before-flow",
+  "passed": false,
+  "criteria": "detected === 1 && nearNetDisplacementAtTFar <= 1.0 site && tFar <= 5*L/c",
+  "measurements": {
+    "tFar": 58.33333333333333,
+    "detected": 0,
+    "noiseSd": 0.05009626194878876,
+    "steadyDriftVx": 0.0092497842206712,
+    "nearNetDisplacementAtTFar": 0.9577653258601674,
+    "maxTFar": 66.66666666666667,
+    "nearDisplacementAtTFar": 0.9577653258601674,
+    "stepFar": 2000,
+    "nearNetDisplacement_s1": 0.6746540269631999,
+    "noiseSd_s1": 0.10893474436734403,
+    "nearNetDisplacement_s2": 1.1151133718977018,
+    "noiseSd_s2": 0.10440324081327385,
+    "nearNetDisplacement_s3": 1.0886255140410421,
+    "noiseSd_s3": 0.15526195730627057
+  },
+  "world": {
+    "c": 6,
+    "dx": 0.5,
+    "dt": 0.029166666666666664,
+    "epsilon0": 1,
+    "electronMass": 1,
+    "nucleusMass": 200,
+    "nucleusSpring": 20,
+    "coreRepulsion": 2,
+    "coreRadius": 0.3,
+    "latticeScattering": "full",
+    "surroundingsTemperature": 0.5,
+    "heatExchangeRate": 0.001,
+    "pumpRate": 1
+  },
+  "steps": 18600,
+  "particles": 1624,
+  "cells": 3200,
+  "wallSeconds": 28.577863054,
+  "stepsToPayoff": 2000,
+  "notes": [
+    "Arrival detected: NO (tFar = 58.333, max: 66.667)",
+    "Noise floor SD = 0.050096, steady drift vx = 0.009250",
+    "Near-battery electron net displacement at t_far = 0.9578 sites (limit: <= 1.0)"
+  ],
+  "quick": false,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "scenarioSteps": 6200,
+  "stability": {
+    "ok": true,
+    "courant": 0.4949747468305833,
+    "plasma": 0.029166666666666664,
+    "debyeRatio": 0.7071067811865475,
+    "particleCfl": 0.1649915822768611,
+    "speedRatio": 0.16666666666666666,
+    "violations": [],
+    "warnings": [
+      "speed ratio warning: thermal speed v_th/c = 0.1667 > 0.1"
+    ]
+  },
+  "materialOverrides": {},
+  "engineCommit": "64577e7",
+  "engineDirty": false
+}

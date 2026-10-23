@@ -1,0 +1,32 @@
+{
+  "name": "electron-canvas",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:gpu": "bash scripts/test-gpu.sh",
+    "debug:chrome": "bash scripts/headless_chrome_debug.sh",
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js",
+    "build:app": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js",
+    "serve": "node scripts/serve.js",
+    "serve:lan": "node scripts/serve.js --lan",
+    "server:info": "node scripts/server-info.js",
+    "server:status": "node scripts/server-info.js",
+    "feasibility": "tsx feasibility/run.ts",
+    "bench:node": "tsx bench/node.ts",
+    "bench:cpu": "tsx bench/cpu-step.ts",
+    "bench:serve": "esbuild bench=bench/browser.ts bench/browser.ts --bundle --format=esm --outdir=bench/dist --servedir=bench --serve=8123",
+    "export:lessons": "tsx scripts/export-lessons.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "@webgpu/types": "^0.1.74",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0",
+    "webgpu": "^0.6.2"
+  }
+}

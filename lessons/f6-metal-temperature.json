@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "presetId": "f6-metal-temperature",
+  "title": "6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)",
+  "subtitle": "Thermal energy accelerates classical conduction electrons across lattice potential barriers",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 3,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wBkABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoAPAEKADwBCgA8AQoACgEoAAoBCgAKASgACgEKAAoBKAAKAf8A_wB9AA"
+  },
+  "layers": 25,
+  "probes": [
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_metal",
+      "x0": 35,
+      "y0": 25,
+      "x1": 35,
+      "y1": 28
+    },
+    {
+      "id": "t1",
+      "type": "thermometer",
+      "label": "T_wire",
+      "x": 35,
+      "y": 26.5,
+      "rx": 18,
+      "ry": 2
+    }
+  ],
+  "guidance": "Use the temperature slider to heat up the surroundings. Observe how thermal kinetic energy allows classical electrons to traverse lattice potential corrugations faster, increasing total current flow.",
+  "prediction": {
+    "prompt": "When temperature increases in this classical particle simulation, what happens to the electric current flow?",
+    "options": [
+      "Current increases because thermal kinetic energy accelerates classical electrons across lattice potential barriers",
+      "Current decreases because vibrating lattice nuclei scatter conduction electrons more frequently",
+      "Current stays constant because electron density does not change"
+    ],
+    "correctIndex": 0,
+    "explanation": "In this classical particle-in-cell simulation, free electrons have classical thermal velocities (v ~ sqrt(T)). Higher temperature gives electrons more kinetic energy to overcome potential corrugations with smaller scattering deflection angles, increasing drift speed and current. (In real macroscopic metals, quantum degeneracy pins electron speed to the Fermi velocity, so only phonon scattering increases—causing resistance to rise in real wires)."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": true,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "metal",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "nucleiVibration",
+      "electricField"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8,
+    "heatExchangeRate": 0.02
+  }
+}

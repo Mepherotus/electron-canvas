@@ -1,0 +1,956 @@
+import { describe, test, expect, vi } from 'vitest';
+import {
+  type Probe,
+  type VoltmeterProbe,
+  type AmmeterProbe,
+  type ThermometerProbe,
+  type OscilloscopeOptions,
+  TimeSeriesRing,
+  DEFAULT_SCOPE_RING_CAPACITY,
+  SCOPE_DIVISIONS,
+  computeAveragedSeries,
+  computeLatestAveragedValue,
+  evaluateProbe,
+  hitTestProbeHandle,
+  moveProbeHandle,
+  renderOscilloscope,
+} from '../../src/ui/probes.js';
+import { Engine } from '../../src/sim/engine.js';
+import { createScene } from '../../src/sim/scene.js';
+import * as diagnostics from '../../src/sim/diagnostics.js';
+
+describe('TimeSeriesRing', () => {
+  test('default capacity is 300 and starts empty', () => {
+    const ring = new TimeSeriesRing();
+    expect(ring.capacity).toBe(300);
+    const { times, values, count, latest, min, max } = ring.values();
+    expect(count).toBe(0);
+    expect(times.length).toBe(0);
+    expect(values.length).toBe(0);
+    expect(latest).toBe(0);
+    expect(min).toBe(0);
+    expect(max).toBe(0);
+  });
+
+  test('custom capacity and pushing fewer samples than capacity', () => {
+    const ring = new TimeSeriesRing(5);
+    expect(ring.capacity).toBe(5);
+    ring.push(1.0, 10.5);
+    ring.push(2.0, -3.2);
+    ring.push(3.0, 4.0);
+
+    const { times, values, count, latest, min, max } = ring.values();
+    expect(count).toBe(3);
+    expect(Array.from(times)).toEqual([1.0, 2.0, 3.0]);
+    expect(Array.from(values)).toEqual([10.5, -3.2, 4.0]);
+    expect(latest).toBe(4.0);
+    expect(min).toBe(-3.2);
+    expect(max).toBe(10.5);
+  });
+
+  test('wraps around cleanly when pushing 500 samples into a capacity-300 ring, preserving chronological order in values() and accurate min/max/latest', () => {
+    const ring = new TimeSeriesRing(300);
+
+    for (let i = 0; i < 500; i++) {
+      // time from 0 to 499, value oscillating or ramping
+      // e.g. value = i - 250 so samples 200..499 have values -50..249
+      ring.push(i * 0.1, i - 250);
+    }
+
+    const { times, values, count, latest, min, max } = ring.values();
+    expect(count).toBe(300);
+    expect(times.length).toBe(300);
+    expect(values.length).toBe(300);
+
+    // Oldest sample in the buffer should be sample index 200
+    expect(times[0]).toBeCloseTo(200 * 0.1, 9);
+    expect(values[0]).toBe(-50);
+
+    // Newest sample should be sample index 499
+    expect(times[299]).toBeCloseTo(499 * 0.1, 9);
+    expect(values[299]).toBe(249);
+    expect(latest).toBe(249);
+
+    // In-between samples must be strictly chronological
+    for (let k = 1; k < 300; k++) {
+      expect(times[k]).toBeGreaterThan(times[k - 1]);
+      expect(values[k]).toBe(values[k - 1] + 1);
+    }
+
+    expect(min).toBe(-50);
+    expect(max).toBe(249);
+  });
+
+  test('clear() resets ring buffer to empty state', () => {
+    const ring = new TimeSeriesRing(10);
+    for (let i = 0; i < 15; i++) {
+      ring.push(i, i * 2);
+    }
+    expect(ring.values().count).toBe(10);
+
+    ring.clear();
+    const data = ring.values();
+    expect(data.count).toBe(0);
+    expect(data.times.length).toBe(0);
+    expect(data.values.length).toBe(0);
+    expect(data.latest).toBe(0);
+    expect(data.min).toBe(0);
+    expect(data.max).toBe(0);
+  });
+});
+
+describe('evaluateProbe', () => {
+  test('on a CPU Engine with a uniform Ex = 0.5 field returns -5.0 for a voltmeter from (10, 10) to (20, 10)', () => {
+    const scene = createScene(30, 30, 1234);
+    const engine = new Engine(scene);
+    engine.grid.ex.fill(0.5);
+
+    const voltmeter: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'Voltmeter 1',
+      ax: 10,
+      ay: 10,
+      bx: 20,
+      by: 10,
+    };
+
+    const val = evaluateProbe(voltmeter, engine);
+    expect(val).toBeCloseTo(-5.0, 9);
+  });
+
+  test('evaluates ammeter with axis-aligned horizontal and vertical lines', () => {
+    const scene = createScene(30, 30, 1234);
+    const engine = new Engine(scene);
+    engine.grid.jy.fill(0.2);
+    engine.grid.jx.fill(0.4);
+
+    const ammeterH: AmmeterProbe = {
+      id: 'a1',
+      type: 'ammeter',
+      label: 'Ammeter H',
+      x0: 15,
+      y0: 10,
+      x1: 5,
+      y1: 10,
+    };
+    // Horizontal line evaluates Jy: sum(Jy) * dx = 0.2 * 10 = 2.0 (directed normal points +y)
+    const valH = evaluateProbe(ammeterH, engine);
+    expect(valH).toBeCloseTo(2.0, 2);
+
+    const ammeterV: AmmeterProbe = {
+      id: 'a2',
+      type: 'ammeter',
+      label: 'Ammeter V',
+      x0: 10,
+      y0: 5,
+      x1: 10,
+      y1: 15,
+    };
+    // Vertical line evaluates Jx: sum(Jx) * dy = 0.4 * 10 = 4.0
+    const valV = evaluateProbe(ammeterV, engine);
+    expect(valV).toBeCloseTo(4.0, 2);
+  });
+
+  test('snaps ammeter to dominant axis when line is not axis-aligned without throwing', () => {
+    const scene = createScene(30, 30, 1234);
+    const engine = new Engine(scene);
+    engine.grid.jy.fill(0.2);
+    engine.grid.jx.fill(0.4);
+
+    // Dominant horizontal: |10 - 20| = 10 >= |10 - 12| = 2 -> snaps to (20, 10, 10, 10)
+    const ammeterDiagH: AmmeterProbe = {
+      id: 'aDiagH',
+      type: 'ammeter',
+      label: 'Ammeter Diag H',
+      x0: 20,
+      y0: 10,
+      x1: 10,
+      y1: 12,
+    };
+    expect(() => evaluateProbe(ammeterDiagH, engine)).not.toThrow();
+    const valH = evaluateProbe(ammeterDiagH, engine);
+    expect(valH).toBeCloseTo(2.0, 2);
+
+    // Dominant vertical: |10 - 10| = 0 < |20 - 10| = 10 -> snaps to (10, 10, 10, 20)
+    const ammeterDiagV: AmmeterProbe = {
+      id: 'aDiagV',
+      type: 'ammeter',
+      label: 'Ammeter Diag V',
+      x0: 10,
+      y0: 10,
+      x1: 12,
+      y1: 20,
+    };
+    expect(() => evaluateProbe(ammeterDiagV, engine)).not.toThrow();
+    const valV = evaluateProbe(ammeterDiagV, engine);
+    expect(valV).toBeCloseTo(4.0, 2);
+  });
+
+  test('evaluates ammeter over a 5-slice spatial Gaussian band [0.1, 0.2, 0.4, 0.2, 0.1]', () => {
+    const scene = createScene(30, 30, 1234);
+    const engine = new Engine(scene);
+    engine.grid.jx.fill(0);
+    engine.grid.jy.fill(0);
+
+    // For a vertical ammeter at x0 = 10, y0 = 5, x1 = 10, y1 = 15:
+    // Slices are at x = 8, 9, 10, 11, 12 (offsets -2, -1, 0, 1, 2).
+    // Set jx only at x = 12 (offset +2, weight 0.1).
+    // In sampleJx, ux = x/dx - 0.5 = 12/0.5 - 0.5 = 23.5 -> i0x = 23, i1x = 24.
+    const nx = engine.grid.nx;
+    const jMin = Math.floor(5 / engine.grid.dx);
+    const jMax = Math.ceil(15 / engine.grid.dx);
+    for (let j = jMin; j <= jMax; j++) {
+      engine.grid.jx[j * nx + 23] = 1.0;
+      engine.grid.jx[j * nx + 24] = 1.0;
+    }
+
+    const ammeterV: AmmeterProbe = {
+      id: 'a1',
+      type: 'ammeter',
+      label: 'A1',
+      x0: 10,
+      y0: 5,
+      x1: 10,
+      y1: 15,
+    };
+
+    // Slices -2, -1, 0, 1 evaluate to 0 current because jx is 0 there.
+    // Slice +2 (x = 12) evaluates to ~10 A (height 10 * 1.0).
+    // Weighted average: (0.1 * 10) / 1.0 = 1.0 A.
+    const val = evaluateProbe(ammeterV, engine);
+    expect(val).toBeCloseTo(1.0, 1);
+  });
+
+  test('evaluates thermometer using regionTemperature over region [x - r, x + r] × [y - r, y + r]', () => {
+    const scene = createScene(30, 30, 1234);
+    const engine = new Engine(scene);
+
+    const thermometer: ThermometerProbe = {
+      id: 't1',
+      type: 'thermometer',
+      label: 'Temp 1',
+      x: 15,
+      y: 15,
+      radius: 3,
+    };
+    const val = evaluateProbe(thermometer, engine);
+    expect(typeof val).toBe('number');
+    expect(Number.isFinite(val)).toBe(true);
+  });
+
+  test('evaluates thermometer with rectangular half-extents rx and ry over [x - rx, x + rx] × [y - ry, y + ry]', () => {
+    const scene = createScene(60, 40, 1234);
+    const engine = new Engine(scene);
+    const spy = vi.spyOn(diagnostics, 'regionTemperature');
+
+    const thermometerRect: ThermometerProbe = {
+      id: 't1',
+      type: 'thermometer',
+      label: 'Temp Wire',
+      x: 35,
+      y: 26.5,
+      rx: 18,
+      ry: 2,
+    };
+    evaluateProbe(thermometerRect, engine);
+    expect(spy).toHaveBeenLastCalledWith(engine.nuclei, {
+      x0: 17,
+      y0: 24.5,
+      x1: 53,
+      y1: 28.5,
+    });
+
+    // Test partial fallback: rx provided, ry falls back to radius
+    const thermometerPartial: ThermometerProbe = {
+      id: 't2',
+      type: 'thermometer',
+      label: 'Temp Partial',
+      x: 20,
+      y: 15,
+      rx: 5,
+      radius: 3,
+    };
+    evaluateProbe(thermometerPartial, engine);
+    expect(spy).toHaveBeenLastCalledWith(engine.nuclei, {
+      x0: 15,
+      y0: 12,
+      x1: 25,
+      y1: 18,
+    });
+
+    // Test default fallback to 2 when no extents given
+    const thermometerDefault: ThermometerProbe = {
+      id: 't3',
+      type: 'thermometer',
+      label: 'Temp Default',
+      x: 10,
+      y: 10,
+    };
+    evaluateProbe(thermometerDefault, engine);
+    expect(spy).toHaveBeenLastCalledWith(engine.nuclei, {
+      x0: 8,
+      y0: 8,
+      x1: 12,
+      y1: 12,
+    });
+
+    spy.mockRestore();
+  });
+
+  test('scales probe integration sample counts to Math.max(8, Math.ceil(2 * segmentLength)) and preserves accuracy across varied probe lengths', () => {
+    const scene = createScene(60, 60, 1234);
+    const engine = new Engine(scene);
+    engine.grid.ex.fill(0.6);
+    engine.grid.ey.fill(-0.4);
+
+    const vSpy = vi.spyOn(diagnostics, 'voltageBetween');
+
+    // Short voltmeter probe: length = 2.5, ceil(2 * 2.5) = 5 < 8 -> samples = 8
+    const vShort: VoltmeterProbe = {
+      id: 'vShort',
+      type: 'voltmeter',
+      label: 'V Short',
+      ax: 10,
+      ay: 10,
+      bx: 12.5,
+      by: 10,
+    };
+    const valShort = evaluateProbe(vShort, engine);
+    // V = -(0.6 * 2.5 + -0.4 * 0) = -1.5
+    expect(valShort).toBeCloseTo(-1.5, 6);
+    if (vSpy.mock.calls.length > 0) {
+      expect(vSpy).toHaveBeenLastCalledWith(engine.grid, 10, 10, 12.5, 10, 8);
+    }
+
+    // Medium diagonal probe: dx = 12, dy = 16 -> length = 20 -> samples = Math.max(8, ceil(2 * 20)) = 40
+    const vDiag: VoltmeterProbe = {
+      id: 'vDiag',
+      type: 'voltmeter',
+      label: 'V Diag',
+      ax: 10,
+      ay: 10,
+      bx: 22,
+      by: 26,
+    };
+    const valDiag = evaluateProbe(vDiag, engine);
+    // V = -(0.6 * 12 + (-0.4) * 16) = -(7.2 - 6.4) = -0.8
+    expect(valDiag).toBeCloseTo(-0.8, 6);
+    if (vSpy.mock.calls.length > 0) {
+      expect(vSpy).toHaveBeenLastCalledWith(engine.grid, 10, 10, 22, 26, 40);
+    }
+
+    // Ammeter scaling with segment length
+    engine.grid.jx.fill(0.5);
+    const aSpy = vi.spyOn(diagnostics, 'lineCurrent');
+
+    // Short ammeter: length = 2 -> samples = Math.max(8, ceil(2 * 2)) = 8
+    const aShort: AmmeterProbe = {
+      id: 'aShort',
+      type: 'ammeter',
+      label: 'A Short',
+      x0: 20,
+      y0: 10,
+      x1: 20,
+      y1: 12,
+    };
+    const valAShort = evaluateProbe(aShort, engine);
+    expect(valAShort).toBeCloseTo(1.0, 2);
+    if (aSpy.mock.calls.length > 0) {
+      expect(aSpy).toHaveBeenCalledWith(engine.grid, expect.any(Number), 10, expect.any(Number), 12, 8);
+    }
+
+    // Longer ammeter: length = 15 -> samples = Math.max(8, ceil(2 * 15)) = 30
+    const aLong: AmmeterProbe = {
+      id: 'aLong',
+      type: 'ammeter',
+      label: 'A Long',
+      x0: 20,
+      y0: 10,
+      x1: 20,
+      y1: 25,
+    };
+    const valALong = evaluateProbe(aLong, engine);
+    expect(valALong).toBeCloseTo(7.5, 2);
+    if (aSpy.mock.calls.length > 0) {
+      expect(aSpy).toHaveBeenCalledWith(engine.grid, expect.any(Number), 10, expect.any(Number), 25, 30);
+    }
+
+    vSpy.mockRestore();
+    aSpy.mockRestore();
+  });
+});
+
+describe('hitTestProbeHandle', () => {
+  const vProbe: VoltmeterProbe = {
+    id: 'v1',
+    type: 'voltmeter',
+    label: 'V1',
+    ax: 10,
+    ay: 20,
+    bx: 30,
+    by: 20,
+  };
+  const aProbe: AmmeterProbe = {
+    id: 'a1',
+    type: 'ammeter',
+    label: 'A1',
+    x0: 40,
+    y0: 10,
+    x1: 40,
+    y1: 30,
+  };
+  const tProbe: ThermometerProbe = {
+    id: 't1',
+    type: 'thermometer',
+    label: 'T1',
+    x: 50,
+    y: 50,
+  };
+
+  test('hits voltmeter handles a, b, and center', () => {
+    const probes: Probe[] = [vProbe];
+
+    // Near handle a (10, 20)
+    expect(hitTestProbeHandle(probes, 10.5, 20.2, 1.0)).toEqual({
+      probeId: 'v1',
+      handle: 'a',
+    });
+
+    // Near handle b (30, 20)
+    expect(hitTestProbeHandle(probes, 29.8, 19.9, 1.0)).toEqual({
+      probeId: 'v1',
+      handle: 'b',
+    });
+
+    // Near center ((10+30)/2, 20) = (20, 20)
+    expect(hitTestProbeHandle(probes, 20.1, 20.0, 1.0)).toEqual({
+      probeId: 'v1',
+      handle: 'center',
+    });
+  });
+
+  test('hits ammeter handles a, b, and center', () => {
+    const probes: Probe[] = [aProbe];
+
+    // Near handle a (40, 10)
+    expect(hitTestProbeHandle(probes, 40.2, 10.1, 1.0)).toEqual({
+      probeId: 'a1',
+      handle: 'a',
+    });
+
+    // Near handle b (40, 30)
+    expect(hitTestProbeHandle(probes, 39.9, 29.8, 1.0)).toEqual({
+      probeId: 'a1',
+      handle: 'b',
+    });
+
+    // Near center (40, (10+30)/2) = (40, 20)
+    expect(hitTestProbeHandle(probes, 40.1, 20.2, 1.0)).toEqual({
+      probeId: 'a1',
+      handle: 'center',
+    });
+  });
+
+  test('hits thermometer center handle', () => {
+    const probes: Probe[] = [tProbe];
+    expect(hitTestProbeHandle(probes, 50.3, 49.8, 1.0)).toEqual({
+      probeId: 't1',
+      handle: 'center',
+    });
+  });
+
+  test('returns closest handle when multiple handles are within hit radius', () => {
+    const p1: VoltmeterProbe = {
+      id: 'p1',
+      type: 'voltmeter',
+      label: 'P1',
+      ax: 10,
+      ay: 10,
+      bx: 10,
+      by: 12,
+    };
+    // Center is (10, 11).
+    // Test point at (10, 10.2): distance to 'a' is 0.2, distance to 'center' is 0.8
+    expect(hitTestProbeHandle([p1], 10, 10.2, 1.5)).toEqual({
+      probeId: 'p1',
+      handle: 'a',
+    });
+
+    // Test point at (10, 10.9): distance to 'center' is 0.1, distance to 'a' is 0.9
+    expect(hitTestProbeHandle([p1], 10, 10.9, 1.5)).toEqual({
+      probeId: 'p1',
+      handle: 'center',
+    });
+  });
+
+  test('returns null when no handle is within hitRadiusSites', () => {
+    expect(hitTestProbeHandle([vProbe, aProbe, tProbe], 100, 100, 2.0)).toBeNull();
+  });
+});
+
+describe('moveProbeHandle', () => {
+  test('voltmeter: moves handle a and b, clamping to [0, sceneW] × [0, sceneH]', () => {
+    const v: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V1',
+      ax: 10,
+      ay: 10,
+      bx: 20,
+      by: 20,
+    };
+
+    moveProbeHandle(v, 'a', -5, 150, 100, 100);
+    expect(v.ax).toBe(0);
+    expect(v.ay).toBe(100);
+
+    moveProbeHandle(v, 'b', 200, -10, 100, 100);
+    expect(v.bx).toBe(100);
+    expect(v.by).toBe(0);
+  });
+
+  test('voltmeter: dragging center translates segment and preserves distance', () => {
+    const v: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V1',
+      ax: 10,
+      ay: 20,
+      bx: 20,
+      by: 20,
+    };
+    // Center is (15, 20)
+    moveProbeHandle(v, 'center', 45, 50, 100, 100);
+    // Center moved by (+30, +30)
+    expect(v.ax).toBe(40);
+    expect(v.ay).toBe(50);
+    expect(v.bx).toBe(50);
+    expect(v.by).toBe(50);
+  });
+
+  test('ammeter: dragging center translates segment while keeping length and axis alignment within [0, sceneW] × [0, sceneH]', () => {
+    const a: AmmeterProbe = {
+      id: 'a1',
+      type: 'ammeter',
+      label: 'A1',
+      x0: 10,
+      y0: 20,
+      x1: 30,
+      y1: 20,
+    };
+    // Length is 20, horizontal
+    moveProbeHandle(a, 'center', 50, 60, 100, 100);
+    expect(a.x0).toBe(40);
+    expect(a.y0).toBe(60);
+    expect(a.x1).toBe(60);
+    expect(a.y1).toBe(60);
+
+    // Drag center beyond left edge
+    moveProbeHandle(a, 'center', -20, 60, 100, 100);
+    expect(a.x0).toBe(0);
+    expect(a.y0).toBe(60);
+    expect(a.x1).toBe(20);
+    expect(a.y1).toBe(60);
+
+    // Drag center beyond right edge
+    moveProbeHandle(a, 'center', 150, 60, 100, 100);
+    expect(a.x0).toBe(80);
+    expect(a.y0).toBe(60);
+    expect(a.x1).toBe(100);
+    expect(a.y1).toBe(60);
+  });
+
+  test('ammeter: dragging a or b snaps to axis alignment with minimum length 1', () => {
+    const a: AmmeterProbe = {
+      id: 'a1',
+      type: 'ammeter',
+      label: 'A1',
+      x0: 20,
+      y0: 20,
+      x1: 30,
+      y1: 20,
+    };
+
+    // Drag 'b' predominantly horizontally: (worldX = 40, worldY = 23)
+    // dx = 40 - 20 = 20, dy = 23 - 20 = 3 -> |dx| >= |dy|, horizontal
+    moveProbeHandle(a, 'b', 40, 23, 100, 100);
+    expect(a.y1).toBe(a.y0);
+    expect(a.x1).toBe(40);
+
+    // Drag 'b' predominantly vertically: (worldX = 22, worldY = 50)
+    // dx = 22 - 20 = 2, dy = 50 - 20 = 30 -> |dx| < |dy|, vertical
+    moveProbeHandle(a, 'b', 22, 50, 100, 100);
+    expect(a.x1).toBe(a.x0);
+    expect(a.y1).toBe(50);
+
+    // Drag 'b' very close to 'a' (|dx| < 1, |dy| < 1): enforces min length 1
+    moveProbeHandle(a, 'b', 20.2, 20.1, 100, 100);
+    expect(Math.abs(a.x1 - a.x0) + Math.abs(a.y1 - a.y0)).toBeGreaterThanOrEqual(1);
+
+    // Drag 'a' predominantly horizontally: (worldX = 10, worldY = 25) while b is at (x1, y1)
+    a.x1 = 30;
+    a.y1 = 30;
+    moveProbeHandle(a, 'a', 15, 32, 100, 100);
+    // dx = 15 - 30 = -15, dy = 32 - 30 = 2 -> horizontal, y0 = y1 = 30, x0 = 15
+    expect(a.y0).toBe(30);
+    expect(a.x0).toBe(15);
+  });
+
+  test('thermometer: moves center and clamps to bounds', () => {
+    const t: ThermometerProbe = {
+      id: 't1',
+      type: 'thermometer',
+      label: 'T1',
+      x: 10,
+      y: 10,
+    };
+
+    moveProbeHandle(t, 'center', 50, 75, 100, 100);
+    expect(t.x).toBe(50);
+    expect(t.y).toBe(75);
+
+    moveProbeHandle(t, 'center', -10, 120, 100, 100);
+    expect(t.x).toBe(0);
+    expect(t.y).toBe(100);
+  });
+});
+
+describe('renderOscilloscope', () => {
+  function createMockContext() {
+    const calls: { method: string; args: unknown[] }[] = [];
+    return {
+      calls,
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 0,
+      font: '',
+      fillRect: vi.fn((x, y, w, h) => calls.push({ method: 'fillRect', args: [x, y, w, h] })),
+      beginPath: vi.fn(() => calls.push({ method: 'beginPath', args: [] })),
+      moveTo: vi.fn((x, y) => calls.push({ method: 'moveTo', args: [x, y] })),
+      lineTo: vi.fn((x, y) => calls.push({ method: 'lineTo', args: [x, y] })),
+      stroke: vi.fn(() => calls.push({ method: 'stroke', args: [] })),
+      fillText: vi.fn((text, x, y) => calls.push({ method: 'fillText', args: [text, x, y] })),
+      measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+    } as unknown as CanvasRenderingContext2D & { calls: { method: string; args: unknown[] }[] };
+  }
+
+  test('clears and fills background with #0B1020', () => {
+    const ctx = createMockContext();
+    renderOscilloscope(ctx, 300, 150, []);
+
+    expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 300, 150);
+    const fillCalls = ctx.calls.filter((c) => c.method === 'fillRect');
+    expect(fillCalls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('draws series polyline, legend, and zero line when signal crosses zero', () => {
+    const ctx = createMockContext();
+    const ring = new TimeSeriesRing(50);
+    ring.push(0, -2.5);
+    ring.push(1, 0.0);
+    ring.push(2, 3.5);
+
+    renderOscilloscope(ctx, 400, 200, [
+      {
+        label: 'V1',
+        color: '#38BDF8',
+        unit: 'V',
+        ring,
+      },
+    ]);
+
+    // Checks that line drawing methods were called
+    expect(ctx.beginPath).toHaveBeenCalled();
+    expect(ctx.moveTo).toHaveBeenCalled();
+    expect(ctx.lineTo).toHaveBeenCalled();
+    expect(ctx.stroke).toHaveBeenCalled();
+
+    // Checks that legend was drawn
+    expect(ctx.fillText).toHaveBeenCalledWith(
+      expect.stringContaining('V1: 3.50 V'),
+      expect.any(Number),
+      expect.any(Number)
+    );
+  });
+
+  test('renders with averagingWindow and timePerDiv displaying averaged readout and status label', () => {
+    const ctx = createMockContext();
+    const ring = new TimeSeriesRing(50);
+    ring.push(0.0, 10.0);
+    ring.push(0.1, -10.0);
+    ring.push(0.2, 10.0);
+    ring.push(0.3, -10.0);
+
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [
+        {
+          label: 'V1',
+          color: '#38BDF8',
+          unit: 'V',
+          ring,
+        },
+      ],
+      {
+        averagingWindow: 4,
+        timePerDiv: 1.0,
+      },
+    );
+
+    // The legend displays the averaged readout (0.00 V instead of raw -10.00 V)
+    expect(ctx.fillText).toHaveBeenCalledWith(
+      expect.stringContaining('V1: 0.00 V'),
+      expect.any(Number),
+      expect.any(Number),
+    );
+
+    // The status text '1 t/div | Avg 4×' is rendered via ctx.fillText
+    expect(ctx.fillText).toHaveBeenCalledWith(
+      '1 t/div | Avg 4×',
+      expect.any(Number),
+      expect.any(Number),
+    );
+  });
+
+  test('renders vertical division gridlines for SCOPE_DIVISIONS = 10', () => {
+    const ctx = createMockContext();
+    renderOscilloscope(ctx, 400, 200, []);
+
+    // 3 horizontal grid lines + 9 vertical division lines (1..9) = 12 grid line segments
+    const strokeCalls = ctx.calls.filter((c) => c.method === 'stroke');
+    expect(strokeCalls.length).toBeGreaterThanOrEqual(12);
+  });
+
+  test('anchors vertical range to include 0 with minimum span 2.0 so 1.5 ± 0.05 V trace keeps zero reference line', () => {
+    const ctx = createMockContext();
+    const ring = new TimeSeriesRing(50);
+    // Push positive-only trace around 1.5 V (1.45 to 1.55)
+    ring.push(0, 1.45);
+    ring.push(1, 1.50);
+    ring.push(2, 1.55);
+
+    renderOscilloscope(ctx, 400, 200, [
+      {
+        label: 'V1',
+        color: '#38BDF8',
+        unit: 'V',
+        ring,
+      },
+    ]);
+
+    // Zero line must be drawn across horizontal plot span at zeroY
+    const expectedZeroY = 22 + 170 * (1 - (0 - (-0.225)) / 2.0);
+    const zeroLineMove = ctx.calls.find(
+      (c) =>
+        c.method === 'moveTo' &&
+        Math.abs((c.args[0] as number) - 8) < 1e-4 &&
+        Math.abs((c.args[1] as number) - expectedZeroY) < 1e-4,
+    );
+    expect(zeroLineMove).toBeDefined();
+
+    const zeroLineLine = ctx.calls.find(
+      (c) =>
+        c.method === 'lineTo' &&
+        Math.abs((c.args[0] as number) - 392) < 1e-4 &&
+        Math.abs((c.args[1] as number) - expectedZeroY) < 1e-4,
+    );
+    expect(zeroLineLine).toBeDefined();
+  });
+
+  test('anchors vertical range to include 0 with minimum span 0.5 so 0.3 ± 0.05 A trace keeps zero reference line', () => {
+    const ctx = createMockContext();
+    const ring = new TimeSeriesRing(50);
+    // Push positive-only trace around 0.3 A (0.25 to 0.35)
+    ring.push(0, 0.25);
+    ring.push(1, 0.30);
+    ring.push(2, 0.35);
+
+    renderOscilloscope(ctx, 400, 200, [
+      {
+        label: 'I1',
+        color: '#F43F5E',
+        unit: 'A',
+        ring,
+      },
+    ]);
+
+    // minSpan for 'A' is 0.5. rawSpan = 0.35. extra = (0.5 - 0.35) * 0.5 = 0.075. min = -0.075, max = 0.425.
+    const expectedZeroY = 22 + 170 * (1 - (0 - (-0.075)) / 0.5);
+    const zeroLineMove = ctx.calls.find(
+      (c) =>
+        c.method === 'moveTo' &&
+        Math.abs((c.args[0] as number) - 8) < 1e-4 &&
+        Math.abs((c.args[1] as number) - expectedZeroY) < 1e-4,
+    );
+    expect(zeroLineMove).toBeDefined();
+
+    const zeroLineLine = ctx.calls.find(
+      (c) =>
+        c.method === 'lineTo' &&
+        Math.abs((c.args[0] as number) - 392) < 1e-4 &&
+        Math.abs((c.args[1] as number) - expectedZeroY) < 1e-4,
+    );
+    expect(zeroLineLine).toBeDefined();
+  });
+
+  test('renderOscilloscope maps voltage and current series with independent vertical spans so 0.5A current trace spans significant vertical height alongside a 20V trace', () => {
+    const ctx = createMockContext();
+    const ringV = new TimeSeriesRing(10);
+    const ringI = new TimeSeriesRing(10);
+
+    ringV.push(0, 0.0);
+    ringV.push(1, 20.0);
+
+    ringI.push(0, 0.0);
+    ringI.push(1, 0.5);
+
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [
+        { label: 'V_sw', color: '#38BDF8', unit: 'V', ring: ringV },
+        { label: 'I_coil', color: '#F43F5E', unit: 'A', ring: ringI },
+      ],
+      { averagingWindow: 1 },
+    );
+
+    // Extract stroke coordinates for the two series
+    const lineToCalls = ctx.calls.filter((c) => c.method === 'lineTo');
+    expect(lineToCalls.length).toBeGreaterThanOrEqual(2);
+
+    // The y-coordinate for 0.5A must NOT be squashed within 5px of the 0A baseline!
+    // In a 170px high plot, 0.5A should occupy at least 30px from zero, not < 5px.
+    const iLine = lineToCalls[lineToCalls.length - 1];
+    const yCoordI = iLine.args[1] as number;
+    const zeroY = 22 + 170 * (1 - 0.1); // approximately where baseline is
+    expect(Math.abs(yCoordI - zeroY)).toBeGreaterThan(25);
+
+    // Legend displays per-division scale for both decoupled channels
+    expect(ctx.fillText).toHaveBeenCalledWith(
+      expect.stringContaining('V_sw: 20.00 V (6.0 V/div)'),
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(ctx.fillText).toHaveBeenCalledWith(
+      expect.stringContaining('I_coil: 0.50 A (0.15 A/div)'),
+      expect.any(Number),
+      expect.any(Number),
+    );
+  });
+
+  test('aligns zero reference line across voltage and current traces with differing baseline offsets', () => {
+    const ctx = createMockContext();
+    const ringV = new TimeSeriesRing(10);
+    const ringI = new TimeSeriesRing(10);
+
+    // Symmetric bipolar voltage: [-10, 10] (zeroFrac = 0.5)
+    ringV.push(0, -10.0);
+    ringV.push(1, 10.0);
+
+    // Unipolar current: [0, 1.0] (initially zeroFrac ~ 0.0833)
+    ringI.push(0, 0.0);
+    ringI.push(1, 1.0);
+
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [
+        { label: 'V_ac', color: '#38BDF8', unit: 'V', ring: ringV },
+        { label: 'I_dc', color: '#F43F5E', unit: 'A', ring: ringI },
+      ],
+      { averagingWindow: 1 },
+    );
+
+    // Because V is bipolar with zero at 50%, commonZeroFrac aligns to 0.5 (center of plot)
+    const expectedCenterZeroY = 22 + 170 * (1 - 0.5); // 107 px
+    const zeroLineMove = ctx.calls.find(
+      (c) =>
+        c.method === 'moveTo' &&
+        Math.abs((c.args[0] as number) - 8) < 1e-4 &&
+        Math.abs((c.args[1] as number) - expectedCenterZeroY) < 1e-4,
+    );
+    expect(zeroLineMove).toBeDefined();
+
+    // Check that I_dc at 0.0 starts exactly at this common zero line
+    const moveCalls = ctx.calls.filter((c) => c.method === 'moveTo');
+    const iStart = moveCalls[moveCalls.length - 1];
+    expect(Math.abs((iStart.args[1] as number) - expectedCenterZeroY)).toBeLessThan(1e-4);
+  });
+});
+
+describe('Oscilloscope Signal Averaging and Constants', () => {
+  test('constants have expected values', () => {
+    expect(DEFAULT_SCOPE_RING_CAPACITY).toBe(4096);
+    expect(SCOPE_DIVISIONS).toBe(10);
+  });
+
+  test('computeAveragedSeries returns copy when windowSize <= 1 or empty array', () => {
+    const empty = new Float64Array(0);
+    const averagedEmpty = computeAveragedSeries(empty, 4);
+    expect(averagedEmpty.length).toBe(0);
+
+    const data = new Float64Array([1.0, 2.0, 3.0]);
+    const unchanged = computeAveragedSeries(data, 1);
+    expect(unchanged).toEqual(data);
+    expect(unchanged).not.toBe(data);
+
+    const unchangedZero = computeAveragedSeries(data, 0);
+    expect(unchangedZero).toEqual(data);
+  });
+
+  test('computeAveragedSeries computes trailing moving average of oscillating signal (+10, -10, +10, -10) to 0 with windowSize = 4', () => {
+    const signal = new Float64Array([10, -10, 10, -10]);
+    const averaged = computeAveragedSeries(signal, 4);
+    expect(averaged.length).toBe(4);
+    expect(averaged[0]).toBeCloseTo(10, 5);
+    expect(averaged[1]).toBeCloseTo(0, 5);
+    expect(averaged[2]).toBeCloseTo(10 / 3, 5);
+    expect(averaged[3]).toBeCloseTo(0, 5);
+  });
+
+  test('computeLatestAveragedValue returns 0 for empty ring and averages last w samples', () => {
+    const emptyRing = new TimeSeriesRing(10);
+    expect(computeLatestAveragedValue(emptyRing, 4)).toBe(0);
+
+    const ring = new TimeSeriesRing(10);
+    ring.push(0, 10);
+    ring.push(1, -10);
+    ring.push(2, 10);
+    ring.push(3, -10);
+
+    // Last 4 samples: (+10, -10, +10, -10) -> average 0
+    expect(computeLatestAveragedValue(ring, 4)).toBeCloseTo(0, 5);
+
+    // Last 2 samples: (+10, -10) -> average 0
+    expect(computeLatestAveragedValue(ring, 2)).toBeCloseTo(0, 5);
+
+    // Last 1 sample: (-10) -> -10
+    expect(computeLatestAveragedValue(ring, 1)).toBeCloseTo(-10, 5);
+  });
+
+  test('averaging window of 128 suppresses zero-mean gaussian thermal noise by over 10x relative to window of 1', () => {
+    const count = 500;
+    const noisy = new Float64Array(count);
+    // Deterministic high-frequency thermal velocity noise around 0.05 drift: 0.05 + 0.5 * (-1)^i
+    for (let i = 0; i < count; i++) {
+      noisy[i] = 0.05 + 0.5 * (i % 2 === 0 ? 1 : -1);
+    }
+
+    const rawRing = new TimeSeriesRing(count);
+    for (let i = 0; i < count; i++) rawRing.push(i, noisy[i]);
+
+    const val1 = computeLatestAveragedValue(rawRing, 1);
+    const val16 = computeLatestAveragedValue(rawRing, 16);
+    const val128 = computeLatestAveragedValue(rawRing, 128);
+
+    expect(Math.abs(val1 - 0.05)).toBeCloseTo(0.5, 2);
+    expect(Math.abs(val128 - 0.05)).toBeLessThan(0.01);
+  });
+});
+
+

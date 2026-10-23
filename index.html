@@ -1,0 +1,1919 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Electron Canvas - Physical Semiconductor & Circuit Simulator</title>
+  <meta name="description" content="Interactive atomic Particle-in-Cell semiconductor and circuit simulation running in WebGPU." />
+  <style>
+    /* CSS Reset & Base */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-space: #0B1020;
+      --bg-panel: #131A2E;
+      --bg-card: #1C2640;
+      --bg-hover: #263354;
+      --border-color: rgba(255, 255, 255, 0.12);
+      --text-main: #F1F5F9;
+      --text-muted: #94A3B8;
+      --accent-cyan: #38BDF8;
+      --accent-emerald: #10B981;
+      --accent-rose: #F43F5E;
+      --accent-amber: #F59E0B;
+      --accent-purple: #A855F7;
+      --touch-min: 48px;
+    }
+
+    html, body {
+      background-color: var(--bg-space);
+      color: var(--text-main);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      height: 100vh;
+      max-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Top Navigation Bar */
+    header.app-bar {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: safe center;
+      gap: 12px;
+      padding: 8px 16px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-color);
+      z-index: 20;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--accent-cyan);
+    }
+
+    .header-center {
+      display: flex;
+      align-items: safe center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: safe center;
+      gap: 8px;
+    }
+
+    /* Controls & Buttons (min 48px touch target size) */
+    button, select, input[type="file"]::file-selector-button {
+      min-height: var(--touch-min);
+      min-width: var(--touch-min);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    button:hover, select:hover {
+      background: var(--bg-hover);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.btn-primary {
+      background: #0284C7;
+      border-color: #38BDF8;
+      color: #FFFFFF;
+    }
+
+    button.btn-primary[aria-pressed="true"] {
+      background: #D97706;
+      border-color: #F59E0B;
+    }
+
+    button.btn-secondary {
+      background: var(--bg-card);
+    }
+
+    button.btn-secondary.active {
+      border-color: var(--accent-cyan);
+      background: #0C4A6E;
+      color: #FFFFFF;
+      font-weight: 700;
+    }
+
+    select {
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      background-size: 16px;
+      padding-right: 32px;
+    }
+
+    /* 3-Column Desktop Layout (min-width: 900px) */
+    .app-main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 240px 1fr 280px;
+      gap: 0;
+      overflow: hidden;
+    }
+
+    .app-main.left-collapsed {
+      grid-template-columns: 0px 1fr 280px;
+    }
+
+    .app-main.right-collapsed {
+      grid-template-columns: 240px 1fr 0px;
+    }
+
+    .app-main.left-collapsed.right-collapsed {
+      grid-template-columns: 0px 1fr 0px;
+    }
+
+    .app-main.left-collapsed aside.sidebar-left,
+    .app-main.right-collapsed aside.sidebar-right {
+      padding: 0;
+      border: none;
+      overflow: hidden;
+    }
+
+    /* Left Sidebar: Brushes */
+    aside.sidebar-left {
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border-color);
+      padding: 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    /* Right Sidebar: Params, Layers, Probes */
+    aside.sidebar-right {
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border-color);
+      padding: 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    /* Center Stage */
+    main.stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-space);
+      overflow: hidden;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Canvas Elements: display: block to eliminate baseline gaps without clipping */
+    .canvas-viewport {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+    }
+
+    #sim-canvas {
+      display: block;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #overlay-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    /* Floating PSU Electrode Config Popover Card */
+    .psu-popover {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      z-index: 20;
+      width: 260px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 6px;
+    }
+
+    .popover-title {
+      font-weight: 700;
+      font-size: 0.88rem;
+      color: #F59E0B;
+    }
+
+    .btn-close-popover {
+      min-width: 28px;
+      min-height: 28px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      font-size: 0.85rem;
+      border-radius: 4px;
+    }
+
+    .popover-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Bottom Oscilloscope Dock */
+    .scope-dock {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border-color);
+      flex-shrink: 0;
+    }
+
+    .scope-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 12px;
+      min-height: 38px;
+      background: rgba(19, 26, 46, 0.95);
+      border-bottom: 1px solid var(--border-color);
+      user-select: none;
+    }
+
+    .scope-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      letter-spacing: 0.04em;
+    }
+
+    .scope-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .scope-ctrl-label {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .scope-controls select {
+      min-height: 30px;
+      height: 30px;
+      padding: 0 24px 0 8px;
+      font-size: 0.78rem;
+      border-radius: 6px;
+      background-size: 12px;
+    }
+
+    .scope-body {
+      display: flex;
+      height: 110px;
+      overflow: hidden;
+      background: #0B1020;
+    }
+
+    #scope-canvas {
+      display: block;
+      width: 100%;
+      height: 110px;
+      background: #0B1020;
+    }
+
+    .scope-dock.collapsed .scope-body {
+      display: none;
+    }
+
+    /* Guidance & Prediction Banner */
+    .guidance-banner {
+      position: absolute;
+      top: 12px;
+      left: 16px;
+      right: 16px;
+      z-index: 10;
+      background: rgba(19, 26, 46, 0.92);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 10px 14px;
+      max-width: 800px;
+      margin: 0 auto;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      transition: padding 0.15s ease-in-out, width 0.15s ease-in-out;
+    }
+
+    .guidance-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+
+    .guidance-title {
+      font-size: 0.84rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent-cyan);
+    }
+
+    .btn-toggle-guidance {
+      background: transparent;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-main);
+      font-size: 1.25rem;
+      line-height: 1;
+      width: 48px;
+      height: 48px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-toggle-guidance:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--accent-cyan);
+    }
+
+    .guidance-body {
+      margin-top: 8px;
+    }
+
+    .guidance-banner.minimized {
+      padding: 6px 12px;
+      width: fit-content;
+      max-width: 90%;
+    }
+
+    .guidance-banner.minimized .guidance-body {
+      display: none;
+    }
+
+    .guidance-banner p {
+      font-size: 0.9rem;
+      line-height: 1.4;
+      color: #E2E8F0;
+    }
+
+    .prediction-card {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .prediction-prompt {
+      font-weight: 600;
+      color: var(--accent-cyan);
+      margin-bottom: 8px;
+      font-size: 0.92rem;
+    }
+
+    .prediction-options {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .prediction-opt {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+      font-size: 0.86rem;
+      min-height: 36px;
+    }
+
+    .prediction-opt:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .prediction-opt input {
+      min-width: 20px;
+      min-height: 20px;
+    }
+
+    .prediction-explanation {
+      margin-top: 10px;
+      padding: 10px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: 6px;
+      font-size: 0.86rem;
+    }
+
+    .prediction-explanation .correct {
+      color: var(--accent-emerald);
+    }
+
+    .prediction-explanation .incorrect {
+      color: var(--accent-rose);
+    }
+
+    /* Cards in Sidebars */
+    .panel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      flex-shrink: 0;
+    }
+
+    .panel-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .btn-collapse-card {
+      min-width: 32px;
+      min-height: 32px;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      font-size: 1rem;
+      line-height: 1;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+    }
+
+    .panel-card-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 38vh;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .panel-card.collapsed .panel-card-body {
+      display: none;
+    }
+
+    .panel-card h3,
+    .panel-card-header h3 {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    /* Brushes Grid */
+    .brushes-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    button[data-brush] {
+      min-height: 48px;
+      min-width: 48px;
+      font-size: 0.82rem;
+      padding: 4px 8px;
+      text-align: center;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      background: var(--bg-panel);
+    }
+
+    button[data-brush].active {
+      border-color: var(--accent-cyan);
+      background: #0C4A6E;
+      color: #FFFFFF;
+      font-weight: 700;
+    }
+
+    /* Form Controls & Checkboxes (min 48px touch targets) */
+    .control-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .control-label-group {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    .control-val {
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      min-height: var(--touch-min);
+      height: var(--touch-min);
+      cursor: grab;
+      background: transparent;
+      touch-action: none;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 8px;
+      background: var(--bg-hover);
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+    }
+
+    input[type="range"]::-moz-range-track {
+      width: 100%;
+      height: 8px;
+      background: var(--bg-hover);
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      cursor: grab;
+      margin-top: -20px;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      cursor: grab;
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      cursor: grabbing;
+      background: #7DD3FC;
+    }
+
+    input[type="range"]:active::-moz-range-thumb {
+      cursor: grabbing;
+      background: #7DD3FC;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: var(--touch-min);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-row input[type="checkbox"] {
+      width: 24px;
+      height: 24px;
+      cursor: pointer;
+    }
+
+    .layer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: var(--touch-min);
+      padding: 0 4px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .layer-row:hover {
+      background: var(--bg-hover);
+    }
+
+    .layer-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+    }
+
+    .layer-badge {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+    }
+
+    /* Probes Buttons */
+    .probes-btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .probes-btn-group button {
+      flex: 1 1 calc(50% - 6px);
+      font-size: 0.8rem;
+    }
+
+    /* Dialog Modals */
+    dialog {
+      margin: auto;
+      max-width: 680px;
+      width: 90%;
+      background: var(--bg-panel);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+    }
+
+    dialog input[type="number"],
+    dialog input[type="text"] {
+      min-height: var(--touch-min);
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      font-size: 0.95rem;
+    }
+
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+    }
+
+    .dialog-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 12px;
+    }
+
+    .dialog-header h2 {
+      font-size: 1.25rem;
+      color: var(--accent-cyan);
+    }
+
+    .liberties-container {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 60vh;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+
+    .liberty-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .liberty-card h4 {
+      font-size: 0.98rem;
+      color: var(--accent-cyan);
+      margin-bottom: 4px;
+    }
+
+    .liberty-summary {
+      font-size: 0.88rem;
+      color: #E2E8F0;
+      margin-bottom: 6px;
+    }
+
+    .liberty-detail {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    /* World Settings Dialog & Educational Cards */
+    #dialog-world-settings {
+      max-width: 720px;
+      width: 92%;
+      padding: 20px 24px;
+    }
+
+    #world-settings-live-status {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border-color);
+      font-size: 0.82rem;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    #world-settings-live-status.status-stable {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: #34D399;
+    }
+
+    #world-settings-live-status.status-warning {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.4);
+      color: #FBBF24;
+    }
+
+    #world-settings-live-status.status-violation {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #F87171;
+    }
+
+    .status-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+    }
+
+    .status-metrics {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .status-metrics code {
+      font-family: monospace;
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .world-settings-scroll-container {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 65vh;
+      overflow-y: auto;
+      padding-right: 6px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .world-setting-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setting-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .setting-label {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .setting-symbol {
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: var(--accent-amber);
+      font-weight: 600;
+    }
+
+    .setting-input-wrapper {
+      flex: 0 0 170px;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .btn-reset-setting {
+      min-width: 44px;
+      min-height: var(--touch-min);
+      height: var(--touch-min);
+      padding: 0;
+      font-size: 1.1rem;
+      border-radius: 6px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .btn-reset-setting:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+      border-color: var(--accent-cyan);
+    }
+
+    .setting-input-wrapper input[type="number"] {
+      width: 100%;
+      min-height: var(--touch-min);
+      height: var(--touch-min);
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #0B1020;
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      font-size: 0.95rem;
+      font-family: monospace;
+      text-align: right;
+    }
+
+    .setting-description {
+      font-size: 0.85rem;
+      color: #E2E8F0;
+      line-height: 1.45;
+      margin: 0;
+    }
+
+    .setting-effects {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    .effect-item {
+      font-size: 0.80rem;
+      color: #CBD5E1;
+      line-height: 1.4;
+    }
+
+    .effect-cue {
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .effect-increase .effect-cue {
+      color: #38BDF8;
+    }
+
+    .effect-decrease .effect-cue {
+      color: #F472B6;
+    }
+
+    .setting-stability {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border-left: 3px solid var(--accent-amber);
+      padding-left: 10px;
+      margin-top: 2px;
+    }
+
+    .stability-badge {
+      font-size: 0.80rem;
+      color: #FCD34D;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .stability-badge code {
+      background: #0B1020;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.78rem;
+      border: 1px solid rgba(252, 211, 77, 0.3);
+      color: #FDE68A;
+    }
+
+    .stability-warning {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+      margin: 0;
+    }
+
+    @media (max-width: 600px) {
+      .setting-card-header {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .setting-input-wrapper {
+        flex: 1 1 100%;
+      }
+    }
+
+
+    /* WebGPU Fallback Screen */
+    .webgpu-fallback-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg-space);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      z-index: 100;
+    }
+
+    .fallback-box {
+      max-width: 540px;
+      background: var(--bg-panel);
+      border: 1px solid var(--accent-rose);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    }
+
+    .fallback-box h2 {
+      color: var(--accent-rose);
+      margin-bottom: 12px;
+    }
+
+    .fallback-box p {
+      line-height: 1.5;
+      color: #CBD5E1;
+      font-size: 0.94rem;
+    }
+
+    /* Mobile Bottom Tab Bar (max-width: 899px) */
+    .mobile-tab-bar {
+      display: none;
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 56px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border-color);
+      z-index: 30;
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .mobile-tab {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      font-weight: 600;
+      min-height: 48px;
+      min-width: 48px;
+    }
+
+    .mobile-tab.active {
+      color: var(--accent-cyan);
+    }
+
+    /* Responsive Mobile Media Query */
+    @media (max-width: 899px) {
+      .app-main {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        padding-bottom: 56px;
+      }
+
+      #btn-toggle-left-sidebar,
+      #btn-toggle-right-sidebar {
+        display: none;
+      }
+
+      aside.sidebar-left,
+      aside.sidebar-right {
+        display: none;
+        position: fixed;
+        bottom: 56px;
+        left: 0;
+        right: 0;
+        max-height: 65vh;
+        z-index: 25;
+        border-top: 1px solid var(--border-color);
+        box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6);
+      }
+
+      aside.sidebar-left.mobile-open,
+      aside.sidebar-right.mobile-open {
+        display: flex;
+      }
+
+      .mobile-tab-bar {
+        display: grid;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .header-actions button:not(#btn-why-world) {
+        display: none;
+      }
+
+      #btn-why-world {
+        min-height: 48px;
+        min-width: 48px;
+        padding: 0 10px;
+        font-size: 0.8rem;
+      }
+    }
+
+    /* 1-Second Stationary Hover Tooltip Card */
+    .ui-hover-tooltip {
+      position: fixed;
+      z-index: 200;
+      max-width: 280px;
+      padding: 10px 12px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--accent-cyan);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      color: var(--text-main);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      visibility: hidden;
+    }
+    .ui-hover-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+      visibility: visible;
+    }
+    .ui-hover-tooltip-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      margin-bottom: 4px;
+    }
+    .ui-hover-tooltip-body {
+      font-size: 0.78rem;
+      line-height: 1.4;
+      color: #E2E8F0;
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Application Bar -->
+  <header class="app-bar">
+    <div class="brand">
+      <button type="button" id="btn-toggle-left-sidebar" class="btn-secondary" aria-expanded="true" title="Show / Hide Left Panel">◧ Brushes</button>
+      <h1>Electron Canvas</h1>
+    </div>
+
+    <div class="header-center">
+      <select id="experiment-select" aria-label="Select Classroom Experiment Preset"></select>
+
+      <button id="btn-play" class="btn-primary" aria-pressed="false">Run</button>
+      <button id="btn-step" class="btn-secondary">Step</button>
+      <button id="btn-reset" class="btn-secondary">Reset</button>
+
+      <select id="speed-select" aria-label="Simulation Speed">
+        <option value="1">Slow (0.25×)</option>
+        <option value="2">Half (0.5×)</option>
+        <option value="4" selected>Normal (1×)</option>
+        <option value="12">Fast (3×)</option>
+        <option value="36">Turbo (9×)</option>
+      </select>
+    </div>
+
+    <div class="header-actions">
+      <button id="btn-share" class="btn-secondary" title="Copy shareable experiment link">Share Link</button>
+      <button id="btn-save-json" class="btn-secondary" title="Save experiment JSON file">Save JSON</button>
+      <button id="btn-load-json" class="btn-secondary" title="Load experiment JSON file">Load JSON</button>
+      <input type="file" id="file-load-json" accept=".json" style="display: none;" />
+      <button id="btn-why-world" class="btn-secondary" title="Explain the simulated world's 6 physical liberties">Why this world?</button>
+      <button id="btn-teacher-toggle" class="btn-secondary" title="Unlock all authoring tools and layers">Teacher Unlock</button>
+      <button type="button" id="btn-edit-lesson" class="btn-secondary" title="Customize lesson title, guidance, prediction prompt, and student controls" hidden>✏️ Edit Lesson</button>
+      <button type="button" id="btn-toggle-right-sidebar" class="btn-secondary" aria-expanded="true" title="Show / Hide Right Panel">◨ Controls</button>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Classroom Layout -->
+  <div class="app-main">
+    <!-- Left Sidebar: Brush Palette & Tools -->
+    <aside class="sidebar-left" id="panel-brushes">
+      <div class="panel-card" id="card-brushes">
+        <div class="panel-card-header">
+          <h3>Material Brushes</h3>
+          <button type="button" class="btn-collapse-card" data-collapse-target="card-brushes" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
+        </div>
+        <div class="panel-card-body">
+          <div class="brushes-grid">
+            <button data-brush="metal" class="active" title="Conductor with abundant free electrons">Metal</button>
+            <button data-brush="insulator" title="Dielectric insulator with bound valence electrons">Insulator</button>
+            <button data-brush="psu" title="Power supply unit electrode (configurable DC/AC waveform)">⚡ PSU Electrode</button>
+            <button data-brush="contactPlus" style="display: none;" title="+ Contact">+ Contact</button>
+            <button data-brush="contactMinus" style="display: none;" title="- Contact">- Contact</button>
+            <button data-brush="switch" title="Toggable conductive bridge (opens/closes current path)">Switch</button>
+            <button data-brush="eraser" title="Erases material back to vacuum">Eraser</button>
+            <button data-brush="silicon" title="Intrinsic semiconductor with bond slots">Silicon</button>
+            <button data-brush="donor" title="N-type donor dopant adding extra electrons">N-Dopant</button>
+            <button data-brush="acceptor" title="P-type acceptor dopant creating bond vacancies">P-Dopant</button>
+          </div>
+
+          <div class="control-row" style="margin-top: 8px;">
+            <div class="control-label-group"><span>Paint Mode</span></div>
+            <div class="btn-group" role="group" aria-label="Paint Mode" style="display: flex; gap: 4px; width: 100%;">
+              <button type="button" id="btn-paint-pen" class="btn-secondary active" style="flex: 1; min-height: 48px;" aria-pressed="true">Pen</button>
+              <button type="button" id="btn-paint-box" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-pressed="false">Box</button>
+            </div>
+          </div>
+
+          <div class="control-row" style="margin-top: 8px;">
+            <div class="control-label-group"><span>History</span></div>
+            <div class="btn-group" role="group" aria-label="History Actions" style="display: flex; gap: 4px; width: 100%;">
+              <button type="button" id="btn-undo" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-label="Undo canvas change (Ctrl+Z)" title="Undo (Ctrl+Z)" data-tooltip-key="btn-undo" disabled>↶ Undo</button>
+              <button type="button" id="btn-redo" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-label="Redo canvas change (Ctrl+Y)" title="Redo (Ctrl+Y)" data-tooltip-key="btn-redo" disabled>↷ Redo</button>
+            </div>
+          </div>
+
+          <button type="button" id="btn-clear-canvas" class="btn-secondary" style="margin-top: 8px; width: 100%; min-height: 48px;" title="Clear canvas to vacuum (undoable)" data-tooltip-key="btn-clear-canvas">🗑️ Clear Canvas</button>
+
+          <div class="control-row" style="margin-top: 8px;">
+            <div class="control-label-group">
+              <span>Brush Size</span>
+            </div>
+            <select id="brush-size-select" aria-label="Brush Size">
+              <option value="1">1 Site (Fine)</option>
+              <option value="2" selected>2 Sites (Medium)</option>
+              <option value="4">4 Sites (Thick)</option>
+              <option value="8">8 Sites (Block)</option>
+            </select>
+          </div>
+
+          <div class="control-row" id="group-dopant-stride" style="margin-top: 8px;">
+            <div class="control-label-group">
+              <span>Dopant Density</span>
+            </div>
+            <select id="select-dopant-stride" aria-label="Dopant Brush Density">
+              <option value="2" selected>Sparse 1:4</option>
+              <option value="3">Medium 1:9</option>
+              <option value="1">Dense 1:1</option>
+            </select>
+          </div>
+
+          <label class="toggle-row" for="chk-auto-insulate" style="margin-top: 8px; cursor: pointer;">
+            <span>Auto-Insulate Wire</span>
+            <input type="checkbox" id="chk-auto-insulate" aria-label="Auto-Insulate Wire" />
+          </label>
+
+          <button id="btn-fit-camera" class="btn-secondary" style="margin-top: 6px;">Fit View</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Stage: WebGPU Canvas, Guidance & Oscilloscope -->
+    <main class="stage">
+      <!-- Floating Guidance & Prediction Card -->
+      <div class="guidance-banner" id="guidance-banner">
+        <div class="guidance-header" id="guidance-header">
+          <span class="guidance-title">💡 Mission & Prediction</span>
+          <button id="btn-toggle-guidance" class="btn-toggle-guidance" aria-expanded="true" aria-label="Minimize question and guidance" title="Minimize question and guidance">
+            <span id="guidance-toggle-icon">−</span>
+          </button>
+        </div>
+        <div class="guidance-body" id="guidance-body">
+          <p id="guidance-text"></p>
+          <div class="prediction-card" id="prediction-card" style="display: none;">
+            <div class="prediction-prompt" id="prediction-prompt"></div>
+            <div class="prediction-options" id="prediction-options"></div>
+            <div class="prediction-explanation" id="prediction-explanation" style="display: none;">
+              <div id="prediction-explanation-text"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- WebGPU Physical Simulation Canvas & Interactive HUD Overlay -->
+      <div class="canvas-viewport">
+        <canvas id="sim-canvas"></canvas>
+        <canvas id="overlay-canvas" aria-hidden="true"></canvas>
+
+        <!-- Interactive Per-Electrode AC/DC Config Popover -->
+        <div id="psu-electrode-popover" class="psu-popover" style="display: none;">
+          <div class="popover-header">
+            <span id="popover-title" class="popover-title">⚡ PSU Electrode</span>
+            <button type="button" id="btn-close-popover" class="btn-close-popover btn-secondary" aria-label="Close electrode configuration">✕</button>
+          </div>
+          <div class="popover-body">
+            <div class="control-row">
+              <label for="popover-mode" style="font-size: 0.84rem; color: var(--text-muted);">Mode</label>
+              <select id="popover-mode">
+                <option value="dc" selected>DC Steady Voltage</option>
+                <option value="ac">AC Sinusoidal Wave</option>
+              </select>
+            </div>
+            <div class="control-row" id="group-popover-dc">
+              <div class="control-label-group">
+                <span>DC Voltage</span>
+                <span class="control-val" id="val-popover-dc">+0.0 V</span>
+              </div>
+              <input type="range" id="slider-popover-dc" min="-20" max="20" step="0.1" value="0.0" />
+            </div>
+            <div class="control-row" id="group-popover-ac-amp">
+              <div class="control-label-group">
+                <span>AC Amplitude</span>
+                <span class="control-val" id="val-popover-ac-amp">0.0 V</span>
+              </div>
+              <input type="range" id="slider-popover-ac-amp" min="0" max="10" step="0.1" value="0.0" />
+            </div>
+            <div class="control-row" id="group-popover-ac-freq">
+              <div class="control-label-group">
+                <span>AC Frequency</span>
+                <span class="control-val" id="val-popover-ac-freq">0.15 Hz</span>
+              </div>
+              <input type="range" id="slider-popover-ac-freq" min="0.02" max="1.5" step="0.01" value="0.15" />
+            </div>
+            <div class="control-row" id="group-popover-ac-phase">
+              <div class="control-label-group">
+                <span>Phase Angle</span>
+                <span class="control-val" id="val-popover-ac-phase">0°</span>
+              </div>
+              <input type="range" id="slider-popover-ac-phase" min="-180" max="180" step="5" value="0" />
+            </div>
+            <div class="control-row" id="group-popover-workfunc">
+              <div class="control-label-group">
+                <span>Work Function</span>
+                <span class="control-val" id="val-popover-workfunc">0.08</span>
+              </div>
+              <input type="range" id="slider-popover-workfunc" min="0.01" max="0.5" step="0.01" value="0.08" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- WebGPU Fallback Overlay -->
+      <div class="webgpu-fallback-overlay" id="webgpu-fallback">
+        <div class="fallback-box">
+          <h2>WebGPU Required</h2>
+          <p class="fallback-msg">WebGPU is not supported in this browser. Please use Chrome 113+, Edge 113+, Safari 18+, or Firefox Nightly.</p>
+        </div>
+      </div>
+
+      <!-- Bottom Oscilloscope Dock -->
+      <section class="scope-dock" id="scope-dock" aria-label="Oscilloscope">
+        <div class="scope-header" id="scope-header">
+          <span class="scope-title">📈 Oscilloscope</span>
+          <div class="scope-controls">
+            <label class="scope-ctrl-label" for="scope-avg-select">Avg</label>
+            <select id="scope-avg-select" aria-label="Oscilloscope Averaging">
+              <option value="1">Off (1×)</option>
+              <option value="16">Light (16×)</option>
+              <option value="64">Medium (64×)</option>
+              <option value="128" selected>Smooth (128×)</option>
+              <option value="256">Ultra (256×)</option>
+            </select>
+            <label class="scope-ctrl-label" for="scope-timediv-select">Time/div</label>
+            <select id="scope-timediv-select" aria-label="Oscilloscope Time per Division">
+              <option value="0.5">0.5 t/div</option>
+              <option value="1" selected>1.0 t/div</option>
+              <option value="2">2.0 t/div</option>
+              <option value="5">5.0 t/div</option>
+              <option value="10">10.0 t/div</option>
+            </select>
+            <button type="button" id="btn-toggle-scope" class="btn-collapse-card" aria-expanded="true" aria-label="Minimize oscilloscope">−</button>
+          </div>
+        </div>
+        <div class="scope-body" id="scope-body">
+          <canvas id="scope-canvas" height="110"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right Sidebar: Parameters, Layers, Probes -->
+    <aside class="sidebar-right" id="panel-params">
+      <!-- Circuit Parameters Card -->
+      <div class="panel-card" id="card-params">
+        <div class="panel-card-header">
+          <h3>Circuit Parameters</h3>
+          <button type="button" class="btn-collapse-card" data-collapse-target="card-params" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
+        </div>
+        <div class="panel-card-body">
+          <div class="toggle-row">
+            <span>Battery Power</span>
+            <input type="checkbox" id="toggle-source" checked />
+          </div>
+
+          <div class="control-row" id="group-voltage">
+            <div class="control-label-group">
+              <span>Source Voltage</span>
+              <span class="control-val" id="val-voltage">1.0 V</span>
+            </div>
+            <input type="range" id="slider-voltage" min="-20" max="20" step="0.1" value="1.0" />
+            <button type="button" id="btn-flip-polarity" data-tooltip-key="btn-flip-polarity" class="btn-secondary" style="margin-top: 6px; width: 100%;">⇄ Flip Polarity (+ / −)</button>
+          </div>
+
+          <div class="control-row control-item" id="group-gate-voltage" hidden>
+            <div class="control-label-group">
+              <label for="slider-gate-voltage" id="label-gate-voltage">Gate V<sub>G</sub></label>
+              <output class="control-val" id="val-gate-voltage" for="slider-gate-voltage">0.0 V</output>
+            </div>
+            <input type="range" id="slider-gate-voltage" min="-4" max="6" step="0.1" value="0" aria-label="Gate Voltage" data-tooltip-key="slider-gate-voltage" />
+          </div>
+
+          <div class="control-row" id="group-temp">
+            <div class="control-label-group">
+              <span>Surroundings Temp</span>
+              <span class="control-val" id="val-temp">0.25</span>
+            </div>
+            <input type="range" id="slider-temp" min="0.05" max="1.5" step="0.05" value="0.25" />
+          </div>
+
+          <div class="toggle-row" id="group-switch">
+            <button type="button" id="btn-switch" class="btn-secondary" style="width: 100%; font-weight: 600;" data-tooltip-key="toggle-switch">Switch: CLOSED</button>
+            <input type="checkbox" id="toggle-switch" checked style="display: none;" />
+          </div>
+
+          <div class="control-row" id="group-world-settings" style="display: none;">
+            <button id="btn-open-world-settings" class="btn-secondary">World Settings...</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visualization Layers Card -->
+      <div class="panel-card" id="card-layers">
+        <div class="panel-card-header">
+          <h3>Visualization Layers</h3>
+          <button type="button" class="btn-collapse-card" data-collapse-target="card-layers" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
+        </div>
+        <div class="panel-card-body">
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #38BDF8;"></span>
+              <span>Free Electrons</span>
+            </div>
+            <input type="checkbox" data-layer="freeElectrons" checked />
+          </label>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #60A5FA;"></span>
+              <span>Bonding Electrons</span>
+            </div>
+            <input type="checkbox" data-layer="bondingElectrons" />
+          </label>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #F43F5E;"></span>
+              <span>Bond Vacancies ("Holes")</span>
+            </div>
+            <input type="checkbox" data-layer="vacancies" />
+          </label>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #F59E0B;"></span>
+              <span>Nuclei Vibration (Heat)</span>
+            </div>
+            <input type="checkbox" data-layer="nucleiVibration" checked />
+          </label>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #38BDF8;"></span>
+              <span>Electric Field (E)</span>
+            </div>
+            <input type="checkbox" data-layer="electricField" checked />
+          </label>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #A855F7;"></span>
+              <span>Magnetic Field (Bz)</span>
+            </div>
+            <input type="checkbox" data-layer="magneticField" />
+          </label>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #EC4899;"></span>
+              <span>Voltage Map</span>
+            </div>
+            <input type="checkbox" data-layer="voltageMap" />
+          </label>
+
+          <div class="control-row" id="group-voltage-map-settings" style="margin: 4px 0 8px 24px;">
+            <div class="control-label-group">
+              <span>Voltage Mode</span>
+            </div>
+            <select id="select-voltage-mode" aria-label="Voltage Map Mode">
+              <option value="potential" selected>Electrostatic Potential V(x,y)</option>
+              <option value="rho">Convolved Charge Density ρ(x,y)</option>
+            </select>
+            <div class="control-label-group" style="margin-top: 6px;">
+              <span>Smoothing Blur</span>
+              <span class="control-val" id="val-voltage-blur">3 cells</span>
+            </div>
+            <input type="range" id="slider-voltage-blur" min="0" max="16" step="1" value="3" />
+          </div>
+
+          <label class="layer-row">
+            <div class="layer-info">
+              <span class="layer-badge" style="background: #10B981;"></span>
+              <span>Energy Flow (Poynting S)</span>
+            </div>
+            <input type="checkbox" data-layer="energyFlow" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Probes & Oscilloscope Card -->
+      <div class="panel-card" id="card-probes">
+        <div class="panel-card-header">
+          <h3>Measurement Probes</h3>
+          <button type="button" class="btn-collapse-card" data-collapse-target="card-probes" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
+        </div>
+        <div class="panel-card-body">
+          <div class="probes-btn-group">
+            <button id="btn-add-voltmeter" class="btn-secondary">+ Voltmeter</button>
+            <button id="btn-add-ammeter" class="btn-secondary">+ Ammeter</button>
+            <button id="btn-add-thermometer" class="btn-secondary">+ Thermometer</button>
+            <button id="btn-clear-probes" class="btn-secondary">Clear Probes</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Mobile Bottom Tab Navigation -->
+  <nav class="mobile-tab-bar" aria-label="Mobile Navigation">
+    <button class="mobile-tab" id="tab-brushes">Brushes</button>
+    <button class="mobile-tab" id="tab-params">Params</button>
+    <button class="mobile-tab" id="tab-layers">Layers</button>
+    <button class="mobile-tab" id="tab-probes">Probes/Guide</button>
+  </nav>
+
+  <!-- "Why is this world different?" Modal Dialog -->
+  <dialog id="dialog-why-world">
+    <div class="dialog-header">
+      <div>
+        <h2>Why Is This World Different?</h2>
+        <p style="font-size: 0.85rem; color: var(--text-muted);">The 6 plain-language physical liberties of our classroom simulation</p>
+      </div>
+      <button class="btn-close-dialog btn-secondary">✕</button>
+    </div>
+    <div class="liberties-container" id="liberties-list"></div>
+  </dialog>
+
+  <!-- World Settings Modal Dialog -->
+  <dialog id="dialog-world-settings">
+    <div class="dialog-header">
+      <h2>World Settings (Physical Constants)</h2>
+      <button class="btn-close-dialog btn-secondary">✕</button>
+    </div>
+
+    <!-- Live Numerical Stability Gate Banner -->
+    <div id="world-settings-live-status" class="status-stable">
+      <div class="status-header">
+        <span class="status-indicator">● Numerical Stability: Nominal</span>
+        <span style="font-size: 0.75rem; color: var(--text-muted);">2D PIC Stability Gate</span>
+      </div>
+      <div class="status-metrics">
+        <span>Courant (2D): <code id="metric-courant">0.707</code> / 1.00</span>
+        <span>Debye Ratio: <code id="metric-debye">0.450</code> / 1.00</span>
+        <span>Plasma: <code id="metric-plasma">0.025</code> / 0.20</span>
+        <span>Particle CFL: <code id="metric-cfl">0.150</code> / 1.00</span>
+      </div>
+    </div>
+
+    <div class="world-settings-scroll-container">
+      <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.4; margin: 0 0 4px 0;">
+        Adjust the physical constants of this universe to explore counterfactual physics questions (e.g., &quot;what if the speed of light were faster?&quot;).
+      </p>
+
+      <!-- Card 1: Speed of Light (c) -->
+      <article class="world-setting-card" data-setting="c">
+        <div class="setting-card-header">
+          <label for="setting-c" class="setting-label">
+            <span>Slowed Light Speed</span>
+            <span class="setting-symbol">(c)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-c" min="1" max="20" value="10" />
+            <button type="button" class="btn-reset-setting" data-setting="c" title="Reset to default (10)" aria-label="Reset c to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Numerical speed of light on the Yee FDTD grid. Slowed down relative to carrier drift velocity so electromagnetic wave propagation and retardation can be visually observed in real time.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Electromagnetic waves propagate faster; high-frequency inductive transients settle sooner; raises the required computational stability ceiling.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Electromagnetic wave propagation slows down; signal retardation delays become prominent; increases numerical stability headroom.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>c · Δt · √2 / Δx ≤ 1.0</code> &bull; Safe: 1.0 – 14.14</div>
+          <p class="stability-warning">Catastrophic exponential divergence of electric and magnetic fields to NaN or Infinity within a few time steps.</p>
+        </div>
+      </article>
+
+      <!-- Card 2: Heat Exchange Rate (heatExchangeRate) -->
+      <article class="world-setting-card" data-setting="heatExchangeRate">
+        <div class="setting-card-header">
+          <label for="setting-heat" class="setting-label">
+            <span>Heat Exchange Rate</span>
+            <span class="setting-symbol">(γ)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-heat" min="0" max="0.5" step="0.01" value="0.01" />
+            <button type="button" class="btn-reset-setting" data-setting="heatExchangeRate" title="Reset to default (0.01)" aria-label="Reset heatExchangeRate to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Coupling coefficient of the Langevin thermostat transferring kinetic energy between the electron gas and the substrate lattice thermal reservoir.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Accelerates thermal equilibration and Joule heat dissipation into the substrate lattice; strongly damps thermal carrier velocity excursions.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Slows thermalization; carriers retain thermal kinetic energy longer, creating localized thermal hotspots.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>γ · Δt ≪ 1.0</code> &bull; Safe: 0.0 – 0.20</div>
+          <p class="stability-warning">Thermostat velocity overcorrection leading to artificial kinetic energy oscillations or spurious lattice heating.</p>
+        </div>
+      </article>
+
+      <!-- Card 3: Fermi Degeneracy Pressure (fermiPressure) -->
+      <article class="world-setting-card" data-setting="fermiPressure">
+        <div class="setting-card-header">
+          <label for="setting-fermi" class="setting-label">
+            <span>Fermi Degeneracy Pressure</span>
+            <span class="setting-symbol">(K_deg)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-fermi" min="0" max="2.0" step="0.05" value="0" />
+            <button type="button" class="btn-reset-setting" data-setting="fermiPressure" title="Reset to default (0)" aria-label="Reset fermiPressure to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Polytropic degeneracy pressure constant stand-in representing quantum Pauli exclusion to prevent unphysical carrier collapse into single grid cells.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Enhances degeneracy repulsion in dense carrier regions; broadens space-charge zones and counteracts carrier clumping.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Weakens exclusion resistance, allowing higher carrier concentration peaks at contacts and junctions.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>√(K_deg / m_e) · Δt / Δx ≤ 0.5</code> &bull; Safe: 0.0 – 1.50</div>
+          <p class="stability-warning">High-frequency acoustic shockwaves, carrier blow-off from electrodes, and numerical density checkerboarding.</p>
+        </div>
+      </article>
+
+      <!-- Card 4: Grid Cell Spacing (dx) -->
+      <article class="world-setting-card" data-setting="dx">
+        <div class="setting-card-header">
+          <label for="setting-dx" class="setting-label">
+            <span>Grid Cell Spacing (dx)</span>
+            <span class="setting-symbol">(Δx)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-dx" min="0.1" max="1.0" step="0.05" value="0.5" />
+            <button type="button" class="btn-reset-setting" data-setting="dx" title="Reset to default (0.5)" aria-label="Reset dx to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Spatial discretization pitch of the Yee electromagnetic grid and electrostatic Poisson solver mesh.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Coarser spatial grid; speeds up computation and widens the Courant time-step limit, but reduces resolution of thin Debye screening layers.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Finer spatial grid; sharpens resolution of pn junctions and Debye lengths, but severely constrains the maximum stable time step dt.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>Δx ≤ λ_D and Δx ≥ c · Δt · √2</code> &bull; Safe: 0.35 – 0.70</div>
+          <p class="stability-warning">Unphysical numerical grid self-heating and carrier thermal runaway if Δx &gt; λ_D; Maxwell field explosion if Δx &lt; c · Δt · √2.</p>
+        </div>
+      </article>
+
+      <!-- Card 5: Simulation Time Step (dt) -->
+      <article class="world-setting-card" data-setting="dt">
+        <div class="setting-card-header">
+          <label for="setting-dt" class="setting-label">
+            <span>Simulation Time Step (dt)</span>
+            <span class="setting-symbol">(Δt)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-dt" min="0.005" max="0.05" step="0.005" value="0.025" />
+            <button type="button" class="btn-reset-setting" data-setting="dt" title="Reset to default (0.025)" aria-label="Reset dt to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Temporal discretization increment for Maxwell FDTD field integration, Poisson potential relaxation, and Boris particle advancement.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Faster simulation throughput in real time, but tightens proximity to Courant, plasma, and CFL instability thresholds.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Higher physical accuracy and energy conservation across field and particle dynamics, at the cost of more simulation steps per second.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>c · Δt · √2 / Δx ≤ 1.0, ω_p · Δt ≤ 0.2, v_max · Δt / Δx &lt; 1.0</code> &bull; Safe: 0.005 – 0.035</div>
+          <p class="stability-warning">Immediate NaN or infinite field divergence, electron tunneling through insulating barriers, and unphysical charge non-conservation.</p>
+        </div>
+      </article>
+
+      <!-- Card 6: Nuclear Core Repulsion (coreRepulsion) -->
+      <article class="world-setting-card" data-setting="coreRepulsion">
+        <div class="setting-card-header">
+          <label for="setting-repulsion" class="setting-label">
+            <span>Nuclear Core Repulsion</span>
+            <span class="setting-symbol">(k_core)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-repulsion" min="0.1" max="10" step="0.05" value="0.45" />
+            <button type="button" class="btn-reset-setting" data-setting="coreRepulsion" title="Reset to default (0.45)" aria-label="Reset coreRepulsion to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Short-range soft-core repulsive barrier preventing conduction electrons from falling directly into fixed atomic nuclei and donor ions.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Stiffens the repulsive core; widens electron scattering angles off lattice nuclei and increases macroscopic electrical resistivity.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Softens the nuclear core; electrons penetrate closer to lattice ions, decreasing scattering cross-section and lowering resistivity.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>k_core · Δt² / (m_e · r_core) &lt; 1.0</code> &bull; Safe: 0.5 – 6.0</div>
+          <p class="stability-warning">Excessive pinball scattering, spurious carrier acceleration, and breakdown of symplectic energy conservation.</p>
+        </div>
+      </article>
+
+      <!-- Card 7: Poisson Longitudinal Coupling (relaxCoupling) -->
+      <article class="world-setting-card" data-setting="relaxCoupling">
+        <div class="setting-card-header">
+          <label for="setting-coupling" class="setting-label">
+            <span>Poisson Longitudinal Coupling</span>
+            <span class="setting-symbol">(α)</span>
+          </label>
+          <div class="setting-input-wrapper">
+            <input type="number" id="setting-coupling" min="0" max="0.1" step="0.01" value="0.02" />
+            <button type="button" class="btn-reset-setting" data-setting="relaxCoupling" title="Reset to default (0.02)" aria-label="Reset relaxCoupling to default" style="min-width: 48px; min-height: 48px;">↺</button>
+          </div>
+        </div>
+        <p class="setting-description">Coupling fraction injecting incremental electrostatic potential gradients into the Yee electric field while strictly preserving curl-induced Faraday induction.</p>
+        <div class="setting-effects">
+          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Accelerates electrostatic space-charge neutrality relaxation; if α &gt; 0.05, damps and destroys rotational Faraday induction fields.</div>
+          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Maximizes fidelity of electromagnetic wave propagation and inductive back-EMF; slower electrostatic charge convergence.</div>
+        </div>
+        <div class="setting-stability">
+          <div class="stability-badge"><strong>Stability:</strong> <code>α ≤ 0.05 (curl-preserving: E = (1 - α)(E + ∇φ_prev) - ∇φ)</code> &bull; Safe: 0.01 – 0.05</div>
+          <p class="stability-warning">Erasure of rotational Faraday induction (∇ × E = -∂B/∂t), loss of inductive back-EMF, and artificial electromagnetic damping.</p>
+        </div>
+      </article>
+
+      <div style="display: flex; gap: 8px; margin-top: 10px;">
+        <button id="btn-apply-world-settings" class="btn-primary" style="flex: 2; min-height: 48px;">Apply Settings</button>
+        <button type="button" id="btn-reset-world-settings" class="btn-secondary" style="flex: 1; min-height: 48px;" title="Reset all settings to defaults" data-tooltip-key="btn-reset-world-settings">Reset All to Defaults</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Teacher Lesson Authoring Modal Dialog -->
+  <dialog id="dialog-author-lesson">
+    <div class="dialog-header">
+      <div>
+        <h2>Edit Lesson (Teacher Authoring)</h2>
+        <p style="font-size: 0.85rem; color: var(--text-muted);">Customize lesson title, guidance, prediction prompt, and student controls</p>
+      </div>
+      <button type="button" class="btn-close-dialog btn-secondary" aria-label="Close">✕</button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px; max-height: 70vh; overflow-y: auto; padding-right: 6px;">
+      <div class="control-row">
+        <label for="author-title" style="font-size: 0.86rem; font-weight: 600;">Lesson Title</label>
+        <input type="text" id="author-title" style="width: 100%; padding: 8px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+      </div>
+
+      <div class="control-row">
+        <label for="author-guidance" style="font-size: 0.86rem; font-weight: 600;">Guidance & Instructions</label>
+        <textarea id="author-guidance" rows="3" style="width: 100%; padding: 8px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); resize: vertical;"></textarea>
+      </div>
+
+      <fieldset style="border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+        <legend style="padding: 0 6px; font-size: 0.88rem; font-weight: 600; color: var(--accent-cyan);">Prediction Question</legend>
+        
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.86rem; cursor: pointer;">
+          <input type="checkbox" id="author-prediction-enabled" />
+          <span>Enable Prediction Question</span>
+        </label>
+
+        <div id="author-prediction-fields" style="display: flex; flex-direction: column; gap: 10px;">
+          <div class="control-row">
+            <label for="author-prediction-prompt" style="font-size: 0.84rem;">Question Prompt</label>
+            <input type="text" id="author-prediction-prompt" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+          </div>
+
+          <div class="control-row">
+            <label for="author-opt-0" style="font-size: 0.84rem;">Option 1 (index 0)</label>
+            <input type="text" id="author-opt-0" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+          </div>
+
+          <div class="control-row">
+            <label for="author-opt-1" style="font-size: 0.84rem;">Option 2 (index 1)</label>
+            <input type="text" id="author-opt-1" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+          </div>
+
+          <div class="control-row">
+            <label for="author-opt-2" style="font-size: 0.84rem;">Option 3 (index 2)</label>
+            <input type="text" id="author-opt-2" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+          </div>
+
+          <div class="control-row">
+            <label for="author-correct-idx" style="font-size: 0.84rem;">Correct Option</label>
+            <select id="author-correct-idx">
+              <option value="0">Option 1 (index 0)</option>
+              <option value="1">Option 2 (index 1)</option>
+              <option value="2">Option 3 (index 2)</option>
+            </select>
+          </div>
+
+          <div class="control-row">
+            <label for="author-prediction-explanation" style="font-size: 0.84rem;">Explanation</label>
+            <textarea id="author-prediction-explanation" rows="2" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); resize: vertical;"></textarea>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset style="border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+        <legend style="padding: 0 6px; font-size: 0.88rem; font-weight: 600; color: var(--accent-cyan);">Student Mode Controls</legend>
+        <p style="font-size: 0.82rem; color: var(--text-muted);">Choose which controls are accessible when Student Mode is active:</p>
+        
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; cursor: pointer;">
+          <input type="checkbox" id="author-show-voltage" />
+          <span>Show Source Voltage Slider</span>
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; cursor: pointer;">
+          <input type="checkbox" id="author-show-gate-voltage" />
+          <span>Show Gate Voltage (VG) Slider</span>
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; cursor: pointer;">
+          <input type="checkbox" id="author-show-temp" />
+          <span>Show Temperature Slider</span>
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; cursor: pointer;">
+          <input type="checkbox" id="author-show-switch" />
+          <span>Show Switch Toggle</span>
+        </label>
+
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; cursor: pointer;">
+          <input type="checkbox" id="author-show-probes" />
+          <span>Allow Measurement Probes</span>
+        </label>
+      </fieldset>
+
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
+        <button type="button" id="btn-author-close" class="btn-secondary btn-close-dialog">Cancel</button>
+        <button type="button" id="btn-author-apply" class="btn-primary">Apply Lesson</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Mobile Tab Toggles Script -->
+  <script>
+    const tabBrushes = document.getElementById('tab-brushes');
+    const tabParams = document.getElementById('tab-params');
+    const tabLayers = document.getElementById('tab-layers');
+    const tabProbes = document.getElementById('tab-probes');
+    const panelBrushes = document.getElementById('panel-brushes');
+    const panelParams = document.getElementById('panel-params');
+
+    function closeMobileSheets() {
+      panelBrushes?.classList.remove('mobile-open');
+      panelParams?.classList.remove('mobile-open');
+      document.querySelectorAll('.mobile-tab').forEach(t => t.classList.remove('active'));
+    }
+
+    tabBrushes?.addEventListener('click', () => {
+      const isOpen = panelBrushes?.classList.contains('mobile-open');
+      closeMobileSheets();
+      if (!isOpen && panelBrushes) {
+        panelBrushes.classList.add('mobile-open');
+        tabBrushes.classList.add('active');
+      }
+    });
+
+    tabParams?.addEventListener('click', () => {
+      const isOpen = panelParams?.classList.contains('mobile-open') && tabParams.classList.contains('active');
+      closeMobileSheets();
+      if (!isOpen && panelParams) {
+        panelParams.classList.add('mobile-open');
+        tabParams.classList.add('active');
+        document.getElementById('card-params')?.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+
+    tabLayers?.addEventListener('click', () => {
+      const isOpen = panelParams?.classList.contains('mobile-open') && tabLayers.classList.contains('active');
+      closeMobileSheets();
+      if (!isOpen && panelParams) {
+        panelParams.classList.add('mobile-open');
+        tabLayers.classList.add('active');
+        document.getElementById('card-layers')?.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+
+    tabProbes?.addEventListener('click', () => {
+      const isOpen = panelParams?.classList.contains('mobile-open') && tabProbes.classList.contains('active');
+      closeMobileSheets();
+      if (!isOpen && panelParams) {
+        panelParams.classList.add('mobile-open');
+        tabProbes.classList.add('active');
+        document.getElementById('card-probes')?.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  </script>
+
+  <!-- Application Bundle -->
+  <script type="module" src="./dist/app.js"></script>
+</body>
+</html>

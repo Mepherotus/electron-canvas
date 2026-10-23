@@ -1,0 +1,609 @@
+/**
+ * @module src/webgpu/stages/fields.ts — Evolves the 2D staggered Yee electromagnetic fields (`Ex`, `Ey`, `Bz`), Mur absorbing boundaries, outer magnetic sponge, and GPU Red-Black SOR potential relaxation.
+ * @scope Owns `WGSL_FIELDS` (`halfB`, `murSnapshot`, `updateE`, `boundaryE`, `snapshotPhi`, `relaxPhiRed`, `relaxPhiBlack`, `couplePhiToE`) and `FieldStage`.
+ * @anti-scope Must never allocate auxiliary PML storage buffers; must never update adjacent Red and Black SOR nodes in the same compute dispatch; must never bind more than 8 storage buffers.
+ * @invariants
+ * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` and apply the 4-cell outer perimeter quadratic sponge when `params.coreRadius > 0.3001` and `params.boundary == 0u`.
+ * - WHEN `encodeAdvanceE` is dispatched with `params.boundary == 0u` (absorbing), THE stages/fields module SHALL snapshot pre-step boundary tangential fields in `saveMurPre` before `advanceEx`/`advanceEy` and apply first-order Mur updates in `applyBoundary`.
+ * - WHILE `params.coreRadius > 0.3001`, THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute 6 Red-Black SOR sweeps (`relaxPhiRed`, `relaxPhiBlack`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
+ * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
+ * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
+ * @see ../../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
+ */
+
+import type { GpuState } from '../state.js';
+import { WGSL_STRUCTS, WGSL_GROUP0 } from '../wgsl/common.js';
+import { createComputePipelines } from '../compile.js';
+
+export const WGSL_FIELDS = `
+${WGSL_STRUCTS}
+${WGSL_GROUP0}
+
+@group(1) @binding(0) var<storage, read_write> fieldEB: array<f32>;
+@group(1) @binding(1) var<storage, read_write> fieldJ: array<f32>;
+@group(1) @binding(2) var<storage, read_write> murPrev: array<f32>;
+@group(1) @binding(3) var<storage, read> sites: array<vec2<i32>>;
+@group(1) @binding(4) var<storage, read> rho: array<f32>;
+@group(1) @binding(5) var<storage, read_write> phi: array<f32>;
+@group(1) @binding(6) var<storage, read_write> phiPrev: array<f32>;
+
+fn siteMatAt(i: i32, j: i32) -> i32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return 0;
+  }
+  return sites[u32(j) * params.sceneW + u32(i)].x;
+}
+
+fn isElectrodeMat(m: i32) -> bool {
+  return m == 6 || m == 7;
+}
+
+@compute @workgroup_size(64)
+fn halfB(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let nBz = nx * ny;
+  if (idx >= nBz) {
+    return;
+  }
+
+  let j = idx / nx;
+  let i = idx % nx;
+  let nEx = nx * (ny + 1u);
+  let nEy = (nx + 1u) * ny;
+  let bzOffset = nEx + nEy;
+
+  let siteI = i32(floor((f32(i) + 0.5) * params.dx));
+  let siteJ = i32(floor((f32(j) + 0.5) * params.dx));
+  if (params.coreRadius > 0.3001 && isElectrodeMat(siteMatAt(siteI, siteJ))) {
+    fieldEB[bzOffset + idx] = 0.0;
+    return;
+  }
+
+  let eyRow = j * (nx + 1u);
+  let exRow = j * nx;
+  let exNextRow = (j + 1u) * nx;
+
+  let dEy = fieldEB[nEx + eyRow + i + 1u] - fieldEB[nEx + eyRow + i];
+  let dEx = fieldEB[exNextRow + i] - fieldEB[exRow + i];
+  let dtOverDx = (0.5 * params.dt) / params.dx;
+  var bzVal = fieldEB[bzOffset + idx] - dtOverDx * (dEy - dEx);
+  if (params.coreRadius > 0.3001 && params.boundary == 0u) {
+    let distX = min(i, nx - 1u - i);
+    let distY = min(j, ny - 1u - j);
+    let distEdge = min(distX, distY);
+    if (distEdge < 4u) {
+      let s = f32(4u - distEdge) * 0.25;
+      let halfDt = 0.5 * params.dt;
+      bzVal = bzVal * max(0.0, 1.0 - 0.5 * s * s * halfDt);
+    }
+  }
+  fieldEB[bzOffset + idx] = bzVal;
+}
+
+@compute @workgroup_size(64)
+fn murSnapshot(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let nEx = nx * (ny + 1u);
+
+  if (idx < ny) {
+    let j = idx;
+    let eyRow = j * (nx + 1u);
+    murPrev[j] = fieldEB[nEx + eyRow];
+    murPrev[ny + j] = fieldEB[nEx + eyRow + 1u];
+    murPrev[2u * ny + j] = fieldEB[nEx + eyRow + nx];
+    murPrev[3u * ny + j] = fieldEB[nEx + eyRow + nx - 1u];
+  }
+
+  if (idx < nx) {
+    let i = idx;
+    let exTopRow = ny * nx;
+    let exTopInnerRow = (ny - 1u) * nx;
+    let baseEx = 4u * ny;
+    murPrev[baseEx + i] = fieldEB[i];
+    murPrev[baseEx + nx + i] = fieldEB[nx + i];
+    murPrev[baseEx + 2u * nx + i] = fieldEB[exTopRow + i];
+    murPrev[baseEx + 3u * nx + i] = fieldEB[exTopInnerRow + i];
+  }
+}
+
+@compute @workgroup_size(64)
+fn updateE(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  if (nx < 2u && ny < 2u) {
+    return;
+  }
+
+  let numEx = select(0u, nx * (ny - 1u), ny > 1u);
+  let numEy = select(0u, (nx - 1u) * ny, nx > 1u);
+  let total = numEx + numEy;
+  if (idx >= total) {
+    return;
+  }
+
+  let nEx = nx * (ny + 1u);
+  let nEy = (nx + 1u) * ny;
+  let bzOffset = nEx + nEy;
+  let c2 = params.c * params.c;
+  let c2DtOverDx = (c2 * params.dt) / params.dx;
+  let dtOverEps0 = params.dt / params.eps0;
+
+  if (idx < numEx) {
+    let j = idx / nx + 1u;
+    let i = idx % nx;
+    let exIdx = j * nx + i;
+    if (params.coreRadius > 0.3001) {
+      let mA = siteMatAt(i32(floor((f32(i) + 0.5) * params.dx)), i32(floor((f32(j) - 0.5) * params.dx)));
+      let mB = siteMatAt(i32(floor((f32(i) + 0.5) * params.dx)), i32(floor((f32(j) + 0.5) * params.dx)));
+      if (isElectrodeMat(mA) && mA == mB) {
+        fieldEB[exIdx] = 0.0;
+        return;
+      }
+    }
+    let bzIdx = j * nx + i;
+    let bzPrevIdx = (j - 1u) * nx + i;
+    let dBz = fieldEB[bzOffset + bzIdx] - fieldEB[bzOffset + bzPrevIdx];
+    fieldEB[exIdx] += c2DtOverDx * dBz - dtOverEps0 * fieldJ[exIdx];
+  } else {
+    let eyLinear = idx - numEx;
+    let j = eyLinear / (nx - 1u);
+    let i = (eyLinear % (nx - 1u)) + 1u;
+    let eyIdx = j * (nx + 1u) + i;
+    if (params.coreRadius > 0.3001) {
+      let mA = siteMatAt(i32(floor((f32(i) - 0.5) * params.dx)), i32(floor((f32(j) + 0.5) * params.dx)));
+      let mB = siteMatAt(i32(floor((f32(i) + 0.5) * params.dx)), i32(floor((f32(j) + 0.5) * params.dx)));
+      if (isElectrodeMat(mA) && mA == mB) {
+        fieldEB[nEx + eyIdx] = 0.0;
+        return;
+      }
+    }
+    let bzIdx = j * nx + i;
+    let bzLeftIdx = j * nx + (i - 1u);
+    let dBz = fieldEB[bzOffset + bzIdx] - fieldEB[bzOffset + bzLeftIdx];
+    fieldEB[nEx + eyIdx] += -c2DtOverDx * dBz - dtOverEps0 * fieldJ[nEx + eyIdx];
+  }
+}
+
+@compute @workgroup_size(64)
+fn boundaryE(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let nEx = nx * (ny + 1u);
+
+  if (idx < ny) {
+    let j = idx;
+    let eyRow = j * (nx + 1u);
+    if (params.boundary == 1u) {
+      fieldEB[nEx + eyRow] = 0.0;
+      fieldEB[nEx + eyRow + nx] = 0.0;
+    } else {
+      let prevLeft = murPrev[j];
+      let prevLeftInner = murPrev[ny + j];
+      let prevRight = murPrev[2u * ny + j];
+      let prevRightInner = murPrev[3u * ny + j];
+      let coef = (params.c * params.dt - params.dx) / (params.c * params.dt + params.dx);
+      fieldEB[nEx + eyRow] =
+        prevLeftInner + coef * (fieldEB[nEx + eyRow + 1u] - prevLeft);
+      fieldEB[nEx + eyRow + nx] =
+        prevRightInner + coef * (fieldEB[nEx + eyRow + nx - 1u] - prevRight);
+    }
+  }
+
+  if (idx < nx) {
+    let i = idx;
+    let exTopRow = ny * nx;
+    if (params.boundary == 1u) {
+      fieldEB[i] = 0.0;
+      fieldEB[exTopRow + i] = 0.0;
+    } else {
+      let baseEx = 4u * ny;
+      let prevBottom = murPrev[baseEx + i];
+      let prevBottomInner = murPrev[baseEx + nx + i];
+      let prevTop = murPrev[baseEx + 2u * nx + i];
+      let prevTopInner = murPrev[baseEx + 3u * nx + i];
+      let coef = (params.c * params.dt - params.dx) / (params.c * params.dt + params.dx);
+      fieldEB[i] =
+        prevBottomInner + coef * (fieldEB[nx + i] - prevBottom);
+      fieldEB[exTopRow + i] =
+        prevTopInner + coef * (fieldEB[(ny - 1u) * nx + i] - prevTop);
+    }
+  }
+}
+
+fn isElectrodeNode(i: u32, j: u32) -> i32 {
+  let nx = params.nx;
+  let ny = params.ny;
+  var found: i32 = 0;
+  for (var cj: i32 = i32(j) - 1; cj <= i32(j); cj = cj + 1) {
+    if (cj < 0 || cj >= i32(ny)) {
+      continue;
+    }
+    let siteJ = i32(floor((f32(cj) + 0.5) * params.dx));
+    for (var ci: i32 = i32(i) - 1; ci <= i32(i); ci = ci + 1) {
+      if (ci < 0 || ci >= i32(nx)) {
+        continue;
+      }
+      let siteI = i32(floor((f32(ci) + 0.5) * params.dx));
+      let m = siteMatAt(siteI, siteJ);
+      if (m == 6) {
+        return 6;
+      }
+      if (m == 7) {
+        found = 7;
+      }
+    }
+  }
+  return found;
+}
+
+@compute @workgroup_size(64)
+fn relaxPhiRed(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let stride = nx + 1u;
+  let totalNodes = stride * (ny + 1u);
+  if (idx >= totalNodes) {
+    return;
+  }
+
+  let j = idx / stride;
+  let i = idx % stride;
+  if (((i + j) & 1u) != 0u) {
+    return;
+  }
+
+  let m = isElectrodeNode(i, j);
+  if (m > 0) {
+    if (params.sourceOn == 0u) {
+      phi[idx] = 0.0;
+    } else if (params._pad0 == 0u) {
+      if (m == 6) {
+        phi[idx] = 0.5 * params.sourceVoltage;
+      } else if (m == 7) {
+        phi[idx] = -0.5 * params.sourceVoltage;
+      }
+    }
+    return;
+  }
+
+  if (i == 0u || i == nx || j == 0u || j == ny) {
+    phi[idx] = 0.0;
+    return;
+  }
+
+  let pE = phi[idx + 1u];
+  let pW = phi[idx - 1u];
+  let pN = phi[idx + stride];
+  let pS = phi[idx - stride];
+  let dx2OverEps0 = (params.dx * params.dx) / params.eps0;
+  let nextPhi = 0.25 * (pE + pW + pN + pS + dx2OverEps0 * rho[idx]);
+  let omega = 1.65;
+  phi[idx] = (1.0 - omega) * phi[idx] + omega * nextPhi;
+}
+
+@compute @workgroup_size(64)
+fn relaxPhiBlack(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let stride = nx + 1u;
+  let totalNodes = stride * (ny + 1u);
+  if (idx >= totalNodes) {
+    return;
+  }
+
+  let j = idx / stride;
+  let i = idx % stride;
+  if (((i + j) & 1u) != 1u) {
+    return;
+  }
+
+  let m = isElectrodeNode(i, j);
+  if (m > 0) {
+    if (params.sourceOn == 0u) {
+      phi[idx] = 0.0;
+    } else if (params._pad0 == 0u) {
+      if (m == 6) {
+        phi[idx] = 0.5 * params.sourceVoltage;
+      } else if (m == 7) {
+        phi[idx] = -0.5 * params.sourceVoltage;
+      }
+    }
+    return;
+  }
+
+  if (i == 0u || i == nx || j == 0u || j == ny) {
+    phi[idx] = 0.0;
+    return;
+  }
+
+  let pE = phi[idx + 1u];
+  let pW = phi[idx - 1u];
+  let pN = phi[idx + stride];
+  let pS = phi[idx - stride];
+  let dx2OverEps0 = (params.dx * params.dx) / params.eps0;
+  let nextPhi = 0.25 * (pE + pW + pN + pS + dx2OverEps0 * rho[idx]);
+  let omega = 1.65;
+  phi[idx] = (1.0 - omega) * phi[idx] + omega * nextPhi;
+}
+
+@compute @workgroup_size(64)
+fn snapshotPhi(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let stride = params.nx + 1u;
+  let totalNodes = stride * (params.ny + 1u);
+  if (idx >= totalNodes) {
+    return;
+  }
+  phiPrev[idx] = phi[idx];
+}
+
+@compute @workgroup_size(64)
+fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (params.coreRadius <= 0.3001) {
+    return;
+  }
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let stride = nx + 1u;
+  let nEx = nx * (ny + 1u);
+  let nEy = (nx + 1u) * ny;
+  let total = nEx + nEy;
+  if (idx >= total) {
+    return;
+  }
+
+  if (idx < nEx) {
+    let j = idx / nx;
+    let i = idx % nx;
+    if (j == 0u || j == ny) {
+      return;
+    }
+    let e0 = isElectrodeNode(i, j);
+    let e1 = isElectrodeNode(i + 1u, j);
+    if (e0 > 0 && e0 == e1) {
+      fieldEB[idx] = 0.0;
+    } else {
+      let rowPhi = j * stride;
+      let gradNew = -(phi[rowPhi + i + 1u] - phi[rowPhi + i]) / params.dx;
+      let gradOld = -(phiPrev[rowPhi + i + 1u] - phiPrev[rowPhi + i]) / params.dx;
+      let alpha = select(0.0, 0.55, e0 > 0 || e1 > 0);
+      fieldEB[idx] = (1.0 - alpha) * (fieldEB[idx] - gradOld) + gradNew;
+    }
+  } else {
+    let eyIdx = idx - nEx;
+    let j = eyIdx / (nx + 1u);
+    let i = eyIdx % (nx + 1u);
+    if (i == 0u || i == nx) {
+      return;
+    }
+    let e0 = isElectrodeNode(i, j);
+    let e1 = isElectrodeNode(i, j + 1u);
+    if (e0 > 0 && e0 == e1) {
+      fieldEB[nEx + eyIdx] = 0.0;
+    } else {
+      let rowPhi = j * stride;
+      let rowPhiNext = (j + 1u) * stride;
+      let gradNew = -(phi[rowPhiNext + i] - phi[rowPhi + i]) / params.dx;
+      let gradOld = -(phiPrev[rowPhiNext + i] - phiPrev[rowPhi + i]) / params.dx;
+      let alpha = select(0.0, 0.55, e0 > 0 || e1 > 0);
+      fieldEB[nEx + eyIdx] = (1.0 - alpha) * (fieldEB[nEx + eyIdx] - gradOld) + gradNew;
+    }
+  }
+}
+`;
+
+export const FIELDS_WGSL = WGSL_FIELDS;
+
+export class FieldStage {
+  static async create(state: GpuState): Promise<FieldStage> {
+    const device = state.device;
+
+    const group1Layout = device.createBindGroupLayout({
+      label: 'fieldGroup1Layout',
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 3,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 4,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 5,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 6,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+      ],
+    });
+
+    const group1 = device.createBindGroup({
+      label: 'fieldGroup1',
+      layout: group1Layout,
+      entries: [
+        { binding: 0, resource: { buffer: state.buffers.fieldEB } },
+        { binding: 1, resource: { buffer: state.buffers.fieldJ } },
+        { binding: 2, resource: { buffer: state.buffers.murPrev } },
+        { binding: 3, resource: { buffer: state.buffers.sites } },
+        { binding: 4, resource: { buffer: state.buffers.rho } },
+        { binding: 5, resource: { buffer: state.buffers.phi } },
+        { binding: 6, resource: { buffer: state.buffers.phiPrev } },
+      ],
+    });
+
+    const pipelineLayout = device.createPipelineLayout({
+      label: 'fieldPipelineLayout',
+      bindGroupLayouts: [state.group0Layout, group1Layout],
+    });
+
+    const pipelines = await createComputePipelines(
+      device,
+      'fields',
+      WGSL_FIELDS,
+      pipelineLayout,
+      ['halfB', 'murSnapshot', 'updateE', 'boundaryE', 'snapshotPhi', 'relaxPhiRed', 'relaxPhiBlack', 'couplePhiToE'],
+    );
+
+    return new FieldStage(
+      state,
+      group1,
+      pipelines.halfB,
+      pipelines.murSnapshot,
+      pipelines.updateE,
+      pipelines.boundaryE,
+      pipelines.snapshotPhi,
+      pipelines.relaxPhiRed,
+      pipelines.relaxPhiBlack,
+      pipelines.couplePhiToE,
+    );
+  }
+
+  readonly state: GpuState;
+  readonly group1: GPUBindGroup;
+  readonly pipelineHalfB: GPUComputePipeline;
+  readonly pipelineMurSnapshot: GPUComputePipeline;
+  readonly pipelineUpdateE: GPUComputePipeline;
+  readonly pipelineBoundaryE: GPUComputePipeline;
+  readonly pipelineSnapshotPhi: GPUComputePipeline;
+  readonly pipelineRelaxPhiRed: GPUComputePipeline;
+  readonly pipelineRelaxPhiBlack: GPUComputePipeline;
+  readonly pipelineCouplePhiToE: GPUComputePipeline;
+
+  get pipelineRelaxPhi(): GPUComputePipeline {
+    return this.pipelineRelaxPhiRed;
+  }
+
+  constructor(
+    state: GpuState,
+    group1: GPUBindGroup,
+    pipelineHalfB: GPUComputePipeline,
+    pipelineMurSnapshot: GPUComputePipeline,
+    pipelineUpdateE: GPUComputePipeline,
+    pipelineBoundaryE: GPUComputePipeline,
+    pipelineSnapshotPhi: GPUComputePipeline,
+    pipelineRelaxPhiRed: GPUComputePipeline,
+    pipelineRelaxPhiBlack: GPUComputePipeline,
+    pipelineCouplePhiToE: GPUComputePipeline,
+  ) {
+    this.state = state;
+    this.group1 = group1;
+    this.pipelineHalfB = pipelineHalfB;
+    this.pipelineMurSnapshot = pipelineMurSnapshot;
+    this.pipelineUpdateE = pipelineUpdateE;
+    this.pipelineBoundaryE = pipelineBoundaryE;
+    this.pipelineSnapshotPhi = pipelineSnapshotPhi;
+    this.pipelineRelaxPhiRed = pipelineRelaxPhiRed;
+    this.pipelineRelaxPhiBlack = pipelineRelaxPhiBlack;
+    this.pipelineCouplePhiToE = pipelineCouplePhiToE;
+  }
+
+  encodeHalfB(pass: GPUComputePassEncoder): void {
+    const workgroups = Math.ceil(this.state.layout.nBz / 64);
+    if (workgroups > 0) {
+      pass.setPipeline(this.pipelineHalfB);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(workgroups);
+    }
+  }
+
+  encodeAdvanceE(pass: GPUComputePassEncoder): void {
+    // 1. murSnapshot (dispatched only when boundary == 0, i.e. absorbing)
+    if (this.state.params.boundary === 0) {
+      const murCount = Math.max(this.state.layout.nx, this.state.layout.ny);
+      const murWorkgroups = Math.ceil(murCount / 64);
+      if (murWorkgroups > 0) {
+        pass.setPipeline(this.pipelineMurSnapshot);
+        pass.setBindGroup(0, this.state.group0);
+        pass.setBindGroup(1, this.group1);
+        pass.dispatchWorkgroups(murWorkgroups);
+      }
+    }
+
+    // 2. updateE (interior Ex and Ey)
+    const nx = this.state.layout.nx;
+    const ny = this.state.layout.ny;
+    const numEx = ny > 1 ? nx * (ny - 1) : 0;
+    const numEy = nx > 1 ? (nx - 1) * ny : 0;
+    const totalInterior = numEx + numEy;
+    if (totalInterior > 0) {
+      pass.setPipeline(this.pipelineUpdateE);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(Math.ceil(totalInterior / 64));
+    }
+
+    // 3. boundaryE (conducting or first-order Mur)
+    const boundaryCount = Math.max(nx, ny);
+    const boundaryWorkgroups = Math.ceil(boundaryCount / 64);
+    if (boundaryWorkgroups > 0) {
+      pass.setPipeline(this.pipelineBoundaryE);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(boundaryWorkgroups);
+    }
+
+    // 4. relaxPhiRed / relaxPhiBlack and couplePhiToE (dispatched only when coreRadius > 0.3001)
+    if (this.state.params.coreRadius > 0.3001) {
+      const stride = nx + 1;
+      const totalNodes = stride * (ny + 1);
+      const phiWorkgroups = Math.ceil(totalNodes / 64);
+      if (phiWorkgroups > 0) {
+        pass.setBindGroup(0, this.state.group0);
+        pass.setBindGroup(1, this.group1);
+
+        // Snapshot phi before sweeps for curl-preserving longitudinal coupling
+        pass.setPipeline(this.pipelineSnapshotPhi);
+        pass.dispatchWorkgroups(phiWorkgroups);
+
+        for (let r = 0; r < 6; r++) {
+          pass.setPipeline(this.pipelineRelaxPhiRed);
+          pass.dispatchWorkgroups(phiWorkgroups);
+
+          pass.setPipeline(this.pipelineRelaxPhiBlack);
+          pass.dispatchWorkgroups(phiWorkgroups);
+        }
+      }
+
+      const totalFields = this.state.layout.nEx + this.state.layout.nEy;
+      const coupleWorkgroups = Math.ceil(totalFields / 64);
+      if (coupleWorkgroups > 0) {
+        pass.setPipeline(this.pipelineCouplePhiToE);
+        pass.setBindGroup(0, this.state.group0);
+        pass.setBindGroup(1, this.group1);
+        pass.dispatchWorkgroups(coupleWorkgroups);
+      }
+    }
+  }
+}

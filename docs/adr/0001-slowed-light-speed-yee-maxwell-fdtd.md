@@ -1,0 +1,17 @@
+# ADR-0001: Adopt 2D Maxwell Yee-Grid FDTD with Slowed Light Speed
+- **Status:** Accepted
+- **Source Modules:** `src/sim/field.ts`, `src/webgpu/stages/fields.ts`, `src/sim/world.ts`
+
+## Context
+Pure electrostatic Poisson solvers ($\nabla^2 \phi = -\rho/\varepsilon_0$) cannot model electromagnetic wave propagation, self-inductance, or Poynting energy flow ($\mathbf{S} = (\mathbf{E} \times \mathbf{B})/\mu_0$). Conversely, simulating physical light speed ($c = 3 \times 10^8\text{ m/s}$) requires sub-femtosecond time steps, rendering interactive visualization impossible.
+
+## Decision
+Evolve the full 2D electromagnetic fields ($E_x, E_y, B_z$) on a staggered Yee lattice using standard Maxwell leapfrog time-advancement. Slow the numerical light speed to $c \in [5, 10]$ so electromagnetic waves travel across the canvas in dozens of frames while remaining $5\times$ to $10\times$ faster than electron drift speed.
+
+## Rejected Alternatives (Do Not Repeat)
+- Electrostatic Poisson-only solver: Rejected because it fundamentally precludes wave propagation, magnetic back-EMF in coils, and Poynting vector field visualization.
+- Unscaled physical speed of light ($c = 3 \times 10^8$): Rejected because the Courant condition would force $\Delta t \approx 10^{-15}\text{ s}$, requiring billions of steps per second to show visible particle motion.
+
+## Consequences & Invariants
+- All world configurations must satisfy the light Courant condition: $c \cdot \Delta t \cdot \sqrt{2} / \Delta x \le 1.0$.
+- Electron velocities must remain non-relativistic with respect to the slowed speed of light ($v_{\max} \le 0.1c$) to maintain causal separation between field propagation and charge drift.

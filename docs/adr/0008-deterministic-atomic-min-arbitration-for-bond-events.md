@@ -1,0 +1,17 @@
+# ADR-0008: Arbitrate Concurrent GPU Bond Claims via Deterministic AtomicMin
+- **Status:** Accepted
+- **Source Modules:** `src/webgpu/stages/bonds.ts`
+
+## Context
+In parallel GPU compute passes, multiple free electron threads can simultaneously identify the same vacant bond slot as their optimal capture target. If arbitration relies on non-deterministic atomic exchanges (e.g. `atomicExchange`), the winning thread depends on hardware execution order, thread scheduling, and workgroup dispatch order, destroying cross-run determinism and breaking parity with the CPU reference engine.
+
+## Decision
+Arbitrate vacant slot claims deterministically using `atomicMin(&claims[slot], electronIndex)`. All candidate threads write their 0-indexed electron identifier into the slot's claim word using `atomicMin`. In a subsequent validation pass, each electron checks whether `claims[slot] == electronIndex`. Only the candidate with the lowest index successfully binds; all other candidates retain their free status and retry on subsequent steps, exactly matching the sequential loop ordering of the CPU engine.
+
+## Rejected Alternatives (Do Not Repeat)
+- First-come-first-served via `atomicExchange`: Rejected because warp/wavefront dispatch scheduling causes non-deterministic simulation divergence between consecutive runs on identical hardware.
+- Random winner arbitration on GPU: Rejected because it prevents exact bit-level regression testing and breaks parity verification against the CPU reference engine.
+
+## Consequences & Invariants
+- Claim buffers must be cleared with sentinel value `0xFFFFFFFFu` (`NO_CLAIM`) before every arbitration pass.
+- Deterministic arbitration guarantees bit-identical GPU simulation states across repeated runs with the same initial conditions and random seeds on identical GPU hardware.

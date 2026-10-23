@@ -1,0 +1,37 @@
+{
+  "observables": [
+    {
+      "name": "F7_free_T03",
+      "cpuMean": 6.666666666666667,
+      "cpuSd": 0.6094738167742185,
+      "gpuMean": 7.441666666666667,
+      "gpuSd": 0.2982588361362215,
+      "tolerance": 1.1752659273543165,
+      "passed": true
+    },
+    {
+      "name": "F7_free_T08",
+      "cpuMean": 11.008333333333333,
+      "cpuSd": 0.8733317430010966,
+      "gpuMean": 10.083333333333334,
+      "gpuSd": 0.6644233088425878,
+      "tolerance": 1.900657780874821,
+      "passed": true
+    },
+    {
+      "name": "F1_crossings",
+      "cpuMean": 8.666666666666666,
+      "cpuSd": 2.8867513459481287,
+      "gpuMean": 6.333333333333333,
+      "gpuSd": 2.516611478423583,
+      "tolerance": 6.6332495807108,
+      "passed": true
+    }
+  ],
+  "gaussGrowth": 0.000011026859283447266,
+  "passed": true,
+  "adapter": "llvmpipe: Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+  "quick": false,
+  "engineCommit": "a2e2ddc",
+  "engineDirty": false
+}

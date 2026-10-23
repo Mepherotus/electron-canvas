@@ -1,0 +1,6 @@
+{
+  "name": "electron-canvas-pic",
+  "displayName": "WebGPU PIC Simulation Toolkit",
+  "description": "Domain skills, rules, and shader analysis tools for WebGPU PIC semiconductor simulation.",
+  "version": "1.0.0"
+}

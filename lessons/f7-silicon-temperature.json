@@ -1,0 +1,74 @@
+{
+  "v": 1,
+  "presetId": "f7-silicon-temperature",
+  "title": "7. Intrinsic Silicon & Temperature (Thermistor)",
+  "subtitle": "Thermal energy breaks valence bonds to generate electron-hole carrier pairs",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 3,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wCrABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgDCQEMAAkBKAMJAQwACQEoAwkBDAAJASgDCQEMAAkBKAMJAQwACQEoAwkBDAAJASgDCQEMAAkBKAMJAf8A_wDEAA"
+  },
+  "layers": 15,
+  "probes": [
+    {
+      "id": "t1",
+      "type": "thermometer",
+      "label": "T_silicon",
+      "x": 35,
+      "y": 26,
+      "radius": 3
+    },
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_silicon",
+      "x0": 18,
+      "y0": 6,
+      "x1": 18,
+      "y1": 14
+    }
+  ],
+  "guidance": "Unlike metals, pure semiconductor has its electrons locked in valence bonds at low temperature. Increase the temperature slider to provide thermal activation energy, breaking bonds and generating mobile free electrons and vacancies.",
+  "prediction": {
+    "prompt": "When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?",
+    "options": [
+      "Conductivity increases dramatically because thermal energy excites bonding electrons into conduction states",
+      "Conductivity decreases just like a metal due to lattice scattering",
+      "Silicon turns into an insulator at high temperature"
+    ],
+    "correctIndex": 0,
+    "explanation": "In intrinsic semiconductors, electrons are held in covalent bonds. Heat provides thermal ionization energy that frees electrons and leaves behind vacant bond slots (holes), drastically multiplying carrier density and increasing conductivity."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showGateVoltageSlider": false,
+    "showTempSlider": true,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "silicon",
+      "metal",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "vacancies",
+      "nucleiVibration"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 6
+  }
+}

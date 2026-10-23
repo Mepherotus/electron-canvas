@@ -1,0 +1,693 @@
+/**
+ * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, Boris velocity integration, speed clamping, and material boundary reflection.
+ * @scope Owns `WGSL_PUSH` (`clearForces`, `electronForces`, `pushElectrons`, `pushNuclei`) and `PushStage`.
+ * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
+ * @invariants
+ * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back in `pushNuclei`.
+ * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL clamp its speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`) and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
+ * - THE stages/push module SHALL perform elastic specular boundary reflection (vn -> -vn) without empirical damping sinks.
+ * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
+ * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
+ */
+
+import type { GpuState } from '../state.js';
+import {
+  WGSL_STRUCTS,
+  WGSL_GROUP0,
+  WGSL_FIXED,
+  WGSL_SITES,
+  WGSL_FIELD_SAMPLE,
+  WGSL_SLOT_ANCHOR,
+} from '../wgsl/common.js';
+import { createComputePipelines } from '../compile.js';
+
+export const WGSL_PUSH = `
+${WGSL_STRUCTS}
+${WGSL_GROUP0}
+
+@group(1) @binding(0) var<storage, read_write> electrons: array<Electron>;
+@group(1) @binding(1) var<storage, read_write> nuclei: array<Nucleus>;
+@group(1) @binding(2) var<storage, read> fieldEB: array<f32>;
+@group(1) @binding(3) var<storage, read_write> nucleusForce: array<atomic<i32>>;
+@group(1) @binding(4) var<storage, read> spots: array<Spot>;
+@group(1) @binding(5) var<storage, read> sites: array<vec2<i32>>;
+@group(1) @binding(6) var<storage, read_write> counterAcc: array<atomic<i32>>;
+@group(1) @binding(7) var<storage, read> rho: array<f32>;
+
+${WGSL_FIXED}
+${WGSL_SITES}
+${WGSL_FIELD_SAMPLE}
+${WGSL_SLOT_ANCHOR}
+
+const MAX_FREE_ELECTRON_SPEED: f32 = 3.4;
+
+struct ParticlePV {
+  pos: vec2<f32>,            // offset 0, size 8
+  vel: vec2<f32>,            // offset 8, size 8 -> total stride: 16 bytes
+};
+
+fn borisPush(v: vec2<f32>, E: vec2<f32>, bz: f32, qm: f32, dt: f32) -> vec2<f32> {
+  let halfDt = dt * 0.5;
+  let qmHalf = qm * halfDt;
+
+  let vMinus = v + qmHalf * E;
+
+  let tz = qmHalf * bz;
+  let tz2 = tz * tz;
+  let sz = (2.0 * tz) / (1.0 + tz2);
+
+  let vPrime = vec2<f32>(vMinus.x + vMinus.y * tz, vMinus.y - vMinus.x * tz);
+  let vPlus = vec2<f32>(vMinus.x + vPrime.y * sz, vMinus.y - vPrime.x * sz);
+
+  return vPlus + qmHalf * E;
+}
+
+fn computeDelta(offNew: f32, offOld: f32) -> f32 {
+  if (offNew >= 1e29 && offOld >= 1e29) {
+    return 0.0;
+  }
+  if (offNew >= 1e29) {
+    return 1e30;
+  }
+  if (offOld >= 1e29) {
+    return 0.0;
+  }
+  return offNew - offOld;
+}
+
+fn isConductorCode(code: i32) -> bool {
+  return code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u);
+}
+
+fn isSemiconductorCode(code: i32) -> bool {
+  return code == 3 || code == 4 || code == 5;
+}
+
+fn isPDopedSite(i: i32, j: i32) -> bool {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return false;
+  }
+  let code = siteAt(i, j).x;
+  if (code == 5) {
+    return true;
+  }
+  if (code == 3) {
+    if (siteAt(i + 1, j).x == 5 || siteAt(i - 1, j).x == 5 ||
+        siteAt(i, j + 1).x == 5 || siteAt(i, j - 1).x == 5 ||
+        siteAt(i + 1, j + 1).x == 5 || siteAt(i - 1, j + 1).x == 5 ||
+        siteAt(i + 1, j - 1).x == 5 || siteAt(i - 1, j - 1).x == 5) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn effectiveOffset(mat: u32) -> f32 {
+  if (mat == 8u) {
+    return 0.0;
+  }
+  return materials.m[mat].x;
+}
+
+fn transitionDeltaMat(mFrom: u32, mTo: u32, switchOpen: u32, dampedWall: bool) -> f32 {
+  if (mFrom == mTo) {
+    return 0.0;
+  }
+  if (switchOpen != 0u && (mFrom == 8u || mTo == 8u)) {
+    return 6.0;
+  }
+  if (dampedWall) {
+    if (isConductorCode(i32(mFrom)) && mTo == 5u) {
+      return 1.0;
+    }
+    if (
+      (isConductorCode(i32(mFrom)) || isSemiconductorCode(i32(mFrom))) &&
+      (isConductorCode(i32(mTo)) || isSemiconductorCode(i32(mTo)))
+    ) {
+      return 0.0;
+    }
+  }
+  return computeDelta(effectiveOffset(mTo), effectiveOffset(mFrom));
+}
+
+fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
+  if (
+    iFrom >= 0 && iFrom < i32(params.sceneW) &&
+    jFrom >= 0 && jFrom < i32(params.sceneH) &&
+    iTo >= 0 && iTo < i32(params.sceneW) &&
+    jTo >= 0 && jTo < i32(params.sceneH)
+  ) {
+    let mFrom = siteAt(iFrom, jFrom).x;
+    let mTo = siteAt(iTo, jTo).x;
+    if (mFrom == mTo) {
+      return 0.0;
+    }
+    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {
+      return 6.0;
+    }
+    if (params.coreRadius > 0.3001) {
+      if (isConductorCode(mFrom) && isPDopedSite(iTo, jTo)) {
+        return 1.0;
+      }
+      if (
+        (isConductorCode(mFrom) || isSemiconductorCode(mFrom)) &&
+        (isConductorCode(mTo) || isSemiconductorCode(mTo))
+      ) {
+        return 0.0;
+      }
+    }
+  }
+  return computeDelta(siteOffset(iTo, jTo), siteOffset(iFrom, jFrom));
+}
+
+fn handleXCrossing(
+  iOld: i32,
+  jCurrent: i32,
+  iNew: i32,
+  xEdge: f32,
+  pv: ParticlePV,
+  m: f32
+) -> ParticlePV {
+  var res = pv;
+  let offOld = siteOffset(iOld, jCurrent);
+  let offNew = siteOffset(iNew, jCurrent);
+  let delta = transitionDelta(iOld, jCurrent, iNew, jCurrent);
+
+  if (delta == 0.0) {
+    return res;
+  }
+
+  let vn = res.vel.x;
+  let eKinNormal = 0.5 * m * vn * vn;
+
+  if (eKinNormal > delta) {
+    let s = select(-1.0, 1.0, vn >= 0.0);
+    res.vel.x = s * sqrt(vn * vn - (2.0 * delta) / m);
+  } else {
+    res.vel.x = -vn;
+    let reflX = 2.0 * xEdge - res.pos.x;
+    if (reflX < f32(iOld) || reflX >= f32(iOld + 1)) {
+      res.pos.x = max(f32(iOld) + EDGE_EPS, min(f32(iOld + 1) - EDGE_EPS, reflX));
+    } else {
+      res.pos.x = reflX;
+    }
+  }
+  return res;
+}
+
+fn handleYCrossing(
+  iCurrent: i32,
+  jOld: i32,
+  jNew: i32,
+  yEdge: f32,
+  pv: ParticlePV,
+  m: f32
+) -> ParticlePV {
+  var res = pv;
+  let offOld = siteOffset(iCurrent, jOld);
+  let offNew = siteOffset(iCurrent, jNew);
+  let delta = transitionDelta(iCurrent, jOld, iCurrent, jNew);
+
+  if (delta == 0.0) {
+    return res;
+  }
+
+  let vn = res.vel.y;
+  let eKinNormal = 0.5 * m * vn * vn;
+
+  if (eKinNormal > delta) {
+    let s = select(-1.0, 1.0, vn >= 0.0);
+    res.vel.y = s * sqrt(vn * vn - (2.0 * delta) / m);
+  } else {
+    res.vel.y = -vn;
+    let reflY = 2.0 * yEdge - res.pos.y;
+    if (reflY < f32(jOld) || reflY >= f32(jOld + 1)) {
+      res.pos.y = max(f32(jOld) + EDGE_EPS, min(f32(jOld + 1) - EDGE_EPS, reflY));
+    } else {
+      res.pos.y = reflY;
+    }
+  }
+  return res;
+}
+
+fn crossMaterialBoundary(
+  xOld: f32,
+  yOld: f32,
+  pvIn: ParticlePV,
+  m: f32
+) -> ParticlePV {
+  var pv = pvIn;
+  let iOld = i32(floor(xOld));
+  let jOld = i32(floor(yOld));
+  let iNew = i32(floor(pv.pos.x));
+  let jNew = i32(floor(pv.pos.y));
+
+  let crossedX = (iNew != iOld);
+  let crossedY = (jNew != jOld);
+
+  if (crossedX || crossedY) {
+    let initialEkin = 0.5 * m * (pv.vel.x * pv.vel.x + pv.vel.y * pv.vel.y);
+    let xEdge = select(floor(xOld), floor(xOld) + 1.0, pv.pos.x > xOld);
+    let yEdge = select(floor(yOld), floor(yOld) + 1.0, pv.pos.y > yOld);
+
+    if (crossedX && !crossedY) {
+      pv = handleXCrossing(iOld, jOld, iNew, xEdge, pv, m);
+    } else if (crossedY && !crossedX) {
+      pv = handleYCrossing(iOld, jOld, jNew, yEdge, pv, m);
+    } else {
+      let dx = pv.pos.x - xOld;
+      let dy = pv.pos.y - yOld;
+      let tx = select(0.0, (xEdge - xOld) / dx, dx != 0.0);
+      let ty = select(0.0, (yEdge - yOld) / dy, dy != 0.0);
+
+      if (tx <= ty) {
+        pv = handleXCrossing(iOld, jOld, iNew, xEdge, pv, m);
+        let iInter = i32(floor(pv.pos.x));
+        pv = handleYCrossing(iInter, jOld, jNew, yEdge, pv, m);
+      } else {
+        pv = handleYCrossing(iOld, jOld, jNew, yEdge, pv, m);
+        let jInter = i32(floor(pv.pos.y));
+        pv = handleXCrossing(iOld, jInter, iNew, xEdge, pv, m);
+      }
+    }
+
+    let iFinal = i32(floor(pv.pos.x));
+    let jFinal = i32(floor(pv.pos.y));
+    if (iFinal != iOld || jFinal != jOld) {
+      let deltaFinal = transitionDelta(iOld, jOld, iFinal, jFinal);
+      if (deltaFinal > initialEkin) {
+        if (iFinal != iOld) {
+          pv.vel.x = -pv.vel.x;
+        }
+        if (jFinal != jOld) {
+          pv.vel.y = -pv.vel.y;
+        }
+        pv.pos.x = max(f32(iOld) + EDGE_EPS, min(f32(iOld + 1) - EDGE_EPS, pv.pos.x));
+        pv.pos.y = max(f32(jOld) + EDGE_EPS, min(f32(jOld + 1) - EDGE_EPS, pv.pos.y));
+      }
+    }
+  }
+
+  let sceneW = f32(params.sceneW);
+  let sceneH = f32(params.sceneH);
+
+  if (pv.pos.x < 0.0) {
+    pv.pos.x = min(sceneW - EDGE_EPS, abs(pv.pos.x));
+    pv.vel.x = abs(pv.vel.x);
+  } else if (pv.pos.x >= sceneW) {
+    pv.pos.x = max(0.0, 2.0 * sceneW - pv.pos.x - EDGE_EPS);
+    pv.vel.x = -abs(pv.vel.x);
+  }
+
+  if (pv.pos.y < 0.0) {
+    pv.pos.y = min(sceneH - EDGE_EPS, abs(pv.pos.y));
+    pv.vel.y = abs(pv.vel.y);
+  } else if (pv.pos.y >= sceneH) {
+    pv.pos.y = max(0.0, 2.0 * sceneH - pv.pos.y - EDGE_EPS);
+    pv.vel.y = -abs(pv.vel.y);
+  }
+
+  return pv;
+}
+
+fn reflectDomain(pvIn: ParticlePV) -> ParticlePV {
+  var pv = pvIn;
+  let sceneW = f32(params.sceneW);
+  let sceneH = f32(params.sceneH);
+
+  if (pv.pos.x < 0.0) {
+    pv.pos.x = min(sceneW - EDGE_EPS, abs(pv.pos.x));
+    pv.vel.x = abs(pv.vel.x);
+  } else if (pv.pos.x >= sceneW) {
+    pv.pos.x = max(0.0, 2.0 * sceneW - pv.pos.x - EDGE_EPS);
+    pv.vel.x = -abs(pv.vel.x);
+  }
+
+  if (pv.pos.y < 0.0) {
+    pv.pos.y = min(sceneH - EDGE_EPS, abs(pv.pos.y));
+    pv.vel.y = abs(pv.vel.y);
+  } else if (pv.pos.y >= sceneH) {
+    pv.pos.y = max(0.0, 2.0 * sceneH - pv.pos.y - EDGE_EPS);
+    pv.vel.y = -abs(pv.vel.y);
+  }
+
+  return pv;
+}
+
+fn recordCrossing(xOld: f32, yOld: f32, xNew: f32, yNew: f32) {
+  let count = params.counterCount;
+  for (var k = 0u; k < count; k = k + 1u) {
+    let line = counterLines.lines[k];
+    let x0 = line.x;
+    let y0 = line.y;
+    let x1 = line.z;
+    let y1 = line.w;
+
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let sx = xNew - xOld;
+    let sy = yNew - yOld;
+    let D = dx * sy - dy * sx;
+
+    if (abs(D) >= 1e-7) {
+      let px0 = xOld - x0;
+      let py0 = yOld - y0;
+
+      let u = (px0 * sy - py0 * sx) / D;
+      let t = (px0 * dy - py0 * dx) / D;
+
+      if (u >= 0.0 && u <= 1.0 && t >= 0.0 && t <= 1.0) {
+        let inc = select(-1, 1, D > 0.0);
+        atomicAdd(&counterAcc[k], inc);
+      }
+    }
+  }
+}
+
+@compute @workgroup_size(64)
+fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  if (idx >= params.electronCount) {
+    return;
+  }
+
+  var e = electrons[idx];
+  if (e.bound == 2u) {
+    e.oldPos = e.pos;
+    e.vel = vec2<f32>(0.0, 0.0);
+    electrons[idx] = e;
+    return;
+  }
+  e.oldPos = e.pos;
+
+  var fe = vec2<f32>(0.0, 0.0);
+
+  if (e.bound == 1u && e.slot >= 0) {
+    let slot = e.slot;
+    let spotIdx = u32(slot / 2);
+    let sp = spots[spotIdx];
+    let k = sp.stiffness;
+    let Ef = sp.freeingEnergy;
+
+    let anc = slotAnchor(slot);
+    let d = e.pos - anc.pos;
+    let distSq = dot(d, d);
+    let springU = 0.5 * k * distSq;
+
+    if (sp.dir == 4u) {
+      if (distSq < 1.6 * 1.6) {
+        let fBond = -k * d;
+        fe = fe + fBond;
+        let nA = sp.a;
+        let rx = -fBond.x;
+        let ry = -fBond.y;
+        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rx, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ry, FORCE_SCALE));
+      }
+    } else if (springU < Ef) {
+      let fBond = -k * d;
+      fe = fe + fBond;
+
+      let nA = sp.a;
+      let nB = sp.b;
+      if (nB >= 0) {
+        let rx = -0.5 * fBond.x;
+        let ry = -0.5 * fBond.y;
+        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rx, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ry, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nB)], toFixed(rx, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nB) + 1u], toFixed(ry, FORCE_SCALE));
+      } else {
+        let rx = -fBond.x;
+        let ry = -fBond.y;
+        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rx, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ry, FORCE_SCALE));
+      }
+    }
+  } else if (e.bound == 0u) {
+    if (params.coreRepulsion > 0.0 && params.coreRadius > 0.0) {
+      let siteI = i32(floor(e.pos.x));
+      let siteJ = i32(floor(e.pos.y));
+      let invSigma2 = 1.0 / (params.coreRadius * params.coreRadius);
+      let forceFactor = 2.0 * params.coreRepulsion * invSigma2;
+
+      for (var sj = siteJ - 1; sj <= siteJ + 1; sj = sj + 1) {
+        for (var si = siteI - 1; si <= siteI + 1; si = si + 1) {
+          let siteInfo = siteAt(si, sj);
+          let k = siteInfo.y;
+          if (k >= 0) {
+            let nuc = nuclei[u32(k)];
+            if (nuc.contactShielded != 0u) {
+              continue;
+            }
+            let dR = e.pos - nuc.pos;
+            let r2R = dot(dR, dR);
+            let expR = exp(-r2R * invSigma2);
+            let fR = (forceFactor * expR) * dR;
+
+            var fElec = fR;
+            if (params.latticeMode == 1u) {
+              let dS = e.pos - nuc.site;
+              let r2S = dot(dS, dS);
+              let expS = exp(-r2S * invSigma2);
+              let fS = (forceFactor * expS) * dS;
+              fElec = fR - fS;
+            }
+
+            fe = fe + fElec;
+            let fnAdd = -fR;
+            atomicAdd(&nucleusForce[2u * u32(k)], toFixed(fnAdd.x, FORCE_SCALE));
+            atomicAdd(&nucleusForce[2u * u32(k) + 1u], toFixed(fnAdd.y, FORCE_SCALE));
+          }
+        }
+      }
+    }
+
+    if (params.fermiPressure > 0.0) {
+      let u = e.pos.x / params.dx;
+      let v = e.pos.y / params.dx;
+      let i0 = i32(floor(u));
+      let j0 = i32(floor(v));
+      if (i0 >= 0 && i0 < i32(params.nx) && j0 >= 0 && j0 < i32(params.ny)) {
+        let fx = u - f32(i0);
+        let fy = v - f32(j0);
+        let stride = params.nx + 1u;
+        let r00 = rho[u32(j0) * stride + u32(i0)];
+        let r10 = rho[u32(j0) * stride + u32(i0 + 1)];
+        let r01 = rho[u32(j0 + 1) * stride + u32(i0)];
+        let r11 = rho[u32(j0 + 1) * stride + u32(i0 + 1)];
+        let localRho = (1.0 - fx) * (1.0 - fy) * r00 +
+                       fx * (1.0 - fy) * r10 +
+                       (1.0 - fx) * fy * r01 +
+                       fx * fy * r11;
+        if (localRho < 0.0) {
+          let drhoDx = ((1.0 - fy) * (r10 - r00) + fy * (r11 - r01)) / params.dx;
+          let drhoDy = ((1.0 - fx) * (r01 - r00) + fx * (r11 - r10)) / params.dx;
+          var fDeg = vec2<f32>(
+            params.fermiPressure * (-localRho) * drhoDx,
+            params.fermiPressure * (-localRho) * drhoDy
+          );
+          let fDegSq = dot(fDeg, fDeg);
+          let MAX_FERMI_FORCE: f32 = 0.5;
+          if (fDegSq > MAX_FERMI_FORCE * MAX_FERMI_FORCE) {
+            fDeg = fDeg * (MAX_FERMI_FORCE / sqrt(fDegSq));
+          }
+          fe = fe + fDeg;
+        }
+      }
+    }
+  }
+
+  let qm = -1.0 / params.electronMass;
+  let eSample = sampleE(e.pos);
+  let bz = sampleB(e.pos);
+  let Eeff = eSample + vec2<f32>(params.externalEx, params.externalEy) - fe;
+
+  e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt);
+  if (e.bound == 0u) {
+    let speedSq = dot(e.vel, e.vel);
+    if (speedSq > MAX_FREE_ELECTRON_SPEED * MAX_FREE_ELECTRON_SPEED) {
+      e.vel = e.vel * (MAX_FREE_ELECTRON_SPEED / sqrt(speedSq));
+    }
+  }
+  e.pos = e.pos + e.vel * params.dt;
+
+  var pv: ParticlePV;
+  pv.pos = e.pos;
+  pv.vel = e.vel;
+
+  if (e.bound == 0u) {
+    pv = crossMaterialBoundary(e.oldPos.x, e.oldPos.y, pv, params.electronMass);
+    recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);
+  } else {
+    pv = reflectDomain(pv);
+  }
+
+  e.pos = pv.pos;
+  e.vel = pv.vel;
+
+  electrons[idx] = e;
+}
+
+@compute @workgroup_size(64)
+fn pushNuclei(@builtin(global_invocation_id) id: vec3<u32>) {
+  let k = id.x;
+  if (k >= params.nucleusCount) {
+    return;
+  }
+
+  let fnRawX = atomicExchange(&nucleusForce[2u * k], 0);
+  let fnRawY = atomicExchange(&nucleusForce[2u * k + 1u], 0);
+  let Fn = vec2<f32>(f32(fnRawX), f32(fnRawY)) / FORCE_SCALE;
+
+  var nuc = nuclei[k];
+  nuc.oldPos = nuc.pos;
+
+  let q = nuc.charge;
+  let M = nuc.mass;
+
+  let eSample = sampleE(nuc.pos);
+  let E = eSample + vec2<f32>(params.externalEx, params.externalEy);
+
+  let fSpring = -params.nucleusSpring * (nuc.pos - nuc.site);
+
+  let F = q * E + fSpring + Fn;
+
+  let dt = params.dt;
+  nuc.vel = nuc.vel + (F / M) * dt;
+  nuc.pos = nuc.pos + nuc.vel * dt;
+
+  nuclei[k] = nuc;
+}
+`;
+
+export class PushStage {
+  static async create(state: GpuState): Promise<PushStage> {
+    const device = state.device;
+
+    const group1Layout = device.createBindGroupLayout({
+      label: 'pushGroup1Layout',
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 3,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 4,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 5,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 6,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 7,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+      ],
+    });
+
+    const group1 = device.createBindGroup({
+      label: 'pushGroup1',
+      layout: group1Layout,
+      entries: [
+        { binding: 0, resource: { buffer: state.buffers.electrons } },
+        { binding: 1, resource: { buffer: state.buffers.nuclei } },
+        { binding: 2, resource: { buffer: state.buffers.fieldEB } },
+        { binding: 3, resource: { buffer: state.buffers.nucleusForce } },
+        { binding: 4, resource: { buffer: state.buffers.spots } },
+        { binding: 5, resource: { buffer: state.buffers.sites } },
+        { binding: 6, resource: { buffer: state.buffers.counterAcc } },
+        { binding: 7, resource: { buffer: state.buffers.rho } },
+      ],
+    });
+
+    const pipelineLayout = device.createPipelineLayout({
+      label: 'pushPipelineLayout',
+      bindGroupLayouts: [state.group0Layout, group1Layout],
+    });
+
+    const pipelines = await createComputePipelines(
+      device,
+      'push',
+      WGSL_PUSH,
+      pipelineLayout,
+      ['pushElectrons', 'pushNuclei'],
+    );
+
+    return new PushStage(
+      state,
+      group1,
+      pipelines.pushElectrons,
+      pipelines.pushNuclei,
+    );
+  }
+
+  readonly state: GpuState;
+  readonly group1: GPUBindGroup;
+  readonly pipelineElectrons: GPUComputePipeline;
+  readonly pipelineNuclei: GPUComputePipeline;
+
+  constructor(
+    state: GpuState,
+    group1: GPUBindGroup,
+    pipelineElectrons: GPUComputePipeline,
+    pipelineNuclei: GPUComputePipeline,
+  ) {
+    this.state = state;
+    this.group1 = group1;
+    this.pipelineElectrons = pipelineElectrons;
+    this.pipelineNuclei = pipelineNuclei;
+  }
+
+  encodeElectrons(pass: GPUComputePassEncoder): void {
+    const count = this.state.params.electronCount;
+    const workgroups = Math.ceil(count / 64);
+    if (workgroups > 0) {
+      pass.setPipeline(this.pipelineElectrons);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(workgroups);
+    }
+  }
+
+  encodeNuclei(pass: GPUComputePassEncoder): void {
+    const count = this.state.params.nucleusCount;
+    const workgroups = Math.ceil(count / 64);
+    if (workgroups > 0) {
+      pass.setPipeline(this.pipelineNuclei);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(workgroups);
+    }
+  }
+
+  encode(pass: GPUComputePassEncoder): void {
+    this.encodeElectrons(pass);
+    this.encodeNuclei(pass);
+  }
+}

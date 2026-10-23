@@ -1,0 +1,83 @@
+{
+  "v": 1,
+  "presetId": "f1-wide-vs-narrow",
+  "title": "2. Wide vs. Narrow Wire (Resistance & Heating)",
+  "subtitle": "Current capacity and resistance scale with conductor cross-section",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 4,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wBkABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoAPAEKADwBCgA8AQoACgEoAAoBCgAKASgACgEKAAoBKAAKAf8A_wB9AA"
+  },
+  "layers": 25,
+  "probes": [
+    {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_wire",
+      "ax": 15,
+      "ay": 26.5,
+      "bx": 55,
+      "by": 26.5
+    },
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_wire",
+      "x0": 35,
+      "y0": 25,
+      "x1": 35,
+      "y1": 28
+    },
+    {
+      "id": "t1",
+      "type": "thermometer",
+      "label": "T_wire",
+      "x": 35,
+      "y": 26.5,
+      "rx": 18,
+      "ry": 2
+    }
+  ],
+  "guidance": "Compare current flow and heating in a narrow wire versus a wide wire. Pause the simulation and use the Metal brush to widen the narrow test section from 3 to 6 sites wide, then observe the change in current and temperature.",
+  "prediction": {
+    "prompt": "If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?",
+    "options": [
+      "Current halves because more electrons get stuck",
+      "Current stays the same because electron speed does not change",
+      "Current roughly doubles because more parallel conduction channels are available"
+    ],
+    "correctIndex": 2,
+    "explanation": "Wider conductors offer more parallel pathways for conduction electrons to drift under the applied electric field, reducing overall resistance and allowing roughly twice the current for the same potential difference."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "metal",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "nucleiVibration",
+      "electricField",
+      "voltageMap"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8,
+    "heatExchangeRate": 0.05
+  }
+}

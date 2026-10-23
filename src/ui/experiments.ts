@@ -1,0 +1,980 @@
+/**
+ * @module src/ui/experiments.ts — Defines the 11 curated classroom experiment presets (`f1` through `f9` plus `sandbox`), progressive disclosure profiles, and prediction questions.
+ * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `ExperimentPreset`, `ExperimentDefinition`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
+ * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
+ * @invariants
+ * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`).
+ * - THE ui/experiments module SHALL configure conductor circuit presets (`f1`, `f2`, `f3`, `f4`, `sandbox`) with grid-matched pseudopotential parameters (`latticeScattering: 'full'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`) so `>98%` of conduction electrons delocalize, while `f5-inductor` uses `displacementOnly` and `coreRepulsion: 0.25` for low-resistance solenoidal coil current buildup.
+ * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL fall back deterministically to `STAGE1_EXPERIMENTS[0]` (`f2-field-before-flow`).
+ * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
+ * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
+ */
+
+import {
+  createScene,
+  paintRect,
+  MaterialCode,
+  type Scene,
+} from '../sim/scene.js';
+import { type WorldSettings } from '../sim/world.js';
+import { DEFAULT_LAYERS, type LayerVisibility } from './layers.js';
+import type { BrushTool } from './painter.js';
+import type { Probe } from './probes.js';
+
+export interface PredictionQuestion {
+  prompt: string;
+  options: readonly string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface ExperimentUIProfile {
+  visibleBrushes: readonly BrushTool[];
+  showVoltageSlider: boolean;
+  showTemperatureSlider: boolean;
+  showSwitchToggle: boolean;
+  showWorldSettings: boolean;
+  visibleLayers: ReadonlyArray<keyof LayerVisibility>;
+  allowProbes: boolean;
+  readonly showGateVoltageSlider?: boolean;
+}
+
+export interface ExperimentPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  guidance: string;
+  prediction?: PredictionQuestion;
+  buildScene(): Scene;
+  worldOverrides?: Partial<WorldSettings>;
+  defaultLayers: LayerVisibility;
+  uiProfile: ExperimentUIProfile;
+  defaultProbes: Probe[];
+  readonly defaultGateVoltage?: number;
+}
+
+export type ExperimentDefinition = ExperimentPreset;
+
+/**
+ * Builds F1-style circuit scene: length 40 test wire of specified width,
+ * with leads (width 10) connecting through a DC pump battery.
+ */
+function buildF1Scene(segmentWidth: number, seed = 1, voltage = 1.0): Scene {
+  const width = 70;
+  const height = 40;
+  const scene = createScene(width, height, seed);
+
+  const segY0 = 25;
+  const segY1 = segY0 + segmentWidth;
+  paintRect(scene, 15, segY0, 55, segY1, MaterialCode.Metal);
+
+  // Left lead (width 10): x in [5, 15), y in [5, 31)
+  paintRect(scene, 5, 5, 15, 31, MaterialCode.Metal);
+
+  // Right lead (width 10): x in [55, 65), y in [5, 31)
+  paintRect(scene, 55, 5, 65, 31, MaterialCode.Metal);
+
+  // Bottom lead with battery:
+  paintRect(scene, 5, 5, 25, 15, MaterialCode.Metal);
+  paintRect(scene, 25, 5, 34, 15, MaterialCode.ContactMinus);
+  paintRect(scene, 34, 5, 36, 15, MaterialCode.Insulator);
+  paintRect(scene, 36, 5, 45, 15, MaterialCode.ContactPlus);
+  paintRect(scene, 45, 5, 65, 15, MaterialCode.Metal);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds F2-style long straight run scene: 80-long wire run along top,
+ * returning through a DC pump battery along bottom.
+ */
+function buildF2Scene(seed = 1, voltage = 4.0): Scene {
+  const width = 100;
+  const height = 32;
+  const scene = createScene(width, height, seed);
+
+  // Top straight run: x in [14, 86), y in [22, 26) (length 72, width 4)
+  paintRect(scene, 14, 22, 86, 26, MaterialCode.Metal);
+
+  // Left lead (width 8): x in [6, 14), y in [5, 26)
+  paintRect(scene, 6, 5, 14, 26, MaterialCode.Metal);
+
+  // Right lead (width 8): x in [86, 94), y in [5, 26)
+  paintRect(scene, 86, 5, 94, 26, MaterialCode.Metal);
+
+  // Bottom lead with high-capacity battery (height 9: y in [5, 14)):
+  paintRect(scene, 6, 5, 38, 14, MaterialCode.Metal);
+  paintRect(scene, 38, 5, 49, 14, MaterialCode.ContactMinus);
+  paintRect(scene, 49, 5, 51, 14, MaterialCode.Insulator);
+  paintRect(scene, 51, 5, 62, 14, MaterialCode.ContactPlus);
+  paintRect(scene, 62, 5, 94, 14, MaterialCode.Metal);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds F4-style parallel-plate capacitor scene.
+ */
+function buildF4Scene(hasDielectric: boolean, seed = 1, voltage = 1.0): Scene {
+  const width = 60;
+  const height = 36;
+  const scene = createScene(width, height, seed);
+
+  // Top plate (+ plate): y in [21, 23) (thickness 2)
+  paintRect(scene, 20, 21, 40, 23, MaterialCode.Metal);
+
+  // Dielectric slab in gap if requested: y in [18, 21)
+  if (hasDielectric) {
+    paintRect(scene, 20, 18, 40, 21, MaterialCode.Insulator);
+  }
+
+  // Bottom plate (- plate): y in [16, 18) (thickness 2)
+  paintRect(scene, 20, 16, 40, 18, MaterialCode.Metal);
+
+  // Symmetrically centered bottom PSU electrodes: y in [6, 10)
+  paintRect(scene, 21, 6, 29, 10, MaterialCode.ContactMinus);
+  paintRect(scene, 29, 6, 31, 10, MaterialCode.Insulator);
+  paintRect(scene, 31, 6, 39, 10, MaterialCode.ContactPlus);
+
+  // Symmetric lead to bottom plate (- plate):
+  paintRect(scene, 12, 6, 21, 10, MaterialCode.Metal);
+  paintRect(scene, 12, 10, 16, 18, MaterialCode.Metal);
+  paintRect(scene, 16, 16, 20, 18, MaterialCode.Metal);
+
+  // Symmetric lead to top plate (+ plate):
+  paintRect(scene, 39, 6, 48, 10, MaterialCode.Metal);
+  paintRect(scene, 44, 10, 48, 23, MaterialCode.Metal);
+  paintRect(scene, 40, 21, 44, 23, MaterialCode.Metal);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds F5-style 3-turn square spiral coil inductor with switch and battery.
+ * Configured with a hollow Vacuum magnetic core (not covered by ContactPlus)
+ * where Bz builds freely to produce a strong inductive kick when switch opens.
+ */
+export function buildF5SpiralScene(seed = 1, voltage = 8.0): Scene {
+  const width = 60;
+  const height = 60;
+  const scene = createScene(width, height, seed);
+
+  // ContactMinus pad [4..9) x [13..18) and Metal lead [9..10) x [14..17):
+  paintRect(scene, 4, 13, 9, 18, MaterialCode.ContactMinus);
+  paintRect(scene, 9, 14, 10, 17, MaterialCode.Metal);
+  // Switch (2 sites long) [10..12) x [14..17) and Metal entrance [12..14) x [14..17):
+  paintRect(scene, 10, 14, 12, 17, MaterialCode.Switch);
+  paintRect(scene, 12, 14, 14, 17, MaterialCode.Metal);
+
+  // Turn 1 (outermost, bounds [14, 50) x [14, 50), width 3):
+  paintRect(scene, 14, 14, 50, 17, MaterialCode.Metal);
+  paintRect(scene, 47, 17, 50, 50, MaterialCode.Metal);
+  paintRect(scene, 14, 47, 47, 50, MaterialCode.Metal);
+  paintRect(scene, 14, 19, 17, 47, MaterialCode.Metal);
+
+  // Turn 2 (bounds [19, 45) x [19, 45), width 3):
+  paintRect(scene, 17, 19, 45, 22, MaterialCode.Metal);
+  paintRect(scene, 42, 22, 45, 45, MaterialCode.Metal);
+  paintRect(scene, 19, 42, 42, 45, MaterialCode.Metal);
+  paintRect(scene, 19, 24, 22, 42, MaterialCode.Metal);
+
+  // Turn 3 (bounds [24, 40) x [24, 40), width 3):
+  paintRect(scene, 22, 24, 40, 27, MaterialCode.Metal);
+  paintRect(scene, 37, 27, 40, 40, MaterialCode.Metal);
+  paintRect(scene, 24, 37, 37, 40, MaterialCode.Metal);
+  // Turn 3 Left side lead into ContactPlus:
+  paintRect(scene, 24, 34, 27, 37, MaterialCode.Metal);
+  // Innermost terminal connects to ContactPlus pad [24..27) x [29..34),
+  // leaving the central magnetic core [27..37) x [27..37) as pure Vacuum:
+  paintRect(scene, 24, 29, 27, 34, MaterialCode.ContactPlus);
+
+  scene.source = { voltage, on: true };
+  scene.switchOpen = false;
+  return scene;
+}
+
+/**
+ * Builds F7-style intrinsic Silicon thermal carrier generation circuit.
+ */
+function buildF7Scene(seed = 1, voltage = 3.0): Scene {
+  const width = 70;
+  const height = 40;
+  const scene = createScene(width, height, seed);
+
+  // Top intrinsic Silicon bar: x in [15, 55), y in [22, 30)
+  paintRect(scene, 15, 22, 55, 30, MaterialCode.Silicon);
+
+  // Left and right Metal vertical leads:
+  paintRect(scene, 6, 6, 15, 30, MaterialCode.Metal);
+  paintRect(scene, 55, 6, 64, 30, MaterialCode.Metal);
+
+  // Bottom return path with PSU electrodes:
+  paintRect(scene, 6, 6, 25, 14, MaterialCode.Metal);
+  paintRect(scene, 25, 6, 34, 14, MaterialCode.ContactMinus);
+  paintRect(scene, 34, 6, 36, 14, MaterialCode.Insulator);
+  paintRect(scene, 36, 6, 45, 14, MaterialCode.ContactPlus);
+  paintRect(scene, 45, 6, 64, 14, MaterialCode.Metal);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds open sandbox editor canvas with a bottom battery.
+ */
+function buildSandboxScene(seed = 1): Scene {
+  const width = 70;
+  const height = 40;
+  const scene = createScene(width, height, seed);
+
+  // Left and right Metal vertical leads (width 9):
+  paintRect(scene, 6, 6, 15, 30, MaterialCode.Metal);
+  paintRect(scene, 55, 6, 64, 30, MaterialCode.Metal);
+
+  // Bottom return path with PSU electrodes:
+  paintRect(scene, 6, 6, 25, 14, MaterialCode.Metal);
+  paintRect(scene, 25, 6, 34, 14, MaterialCode.ContactMinus);
+  paintRect(scene, 34, 6, 36, 14, MaterialCode.Insulator);
+  paintRect(scene, 36, 6, 45, 14, MaterialCode.ContactPlus);
+  paintRect(scene, 45, 6, 64, 14, MaterialCode.Metal);
+
+  scene.source = { voltage: 1.0, on: true };
+  return scene;
+}
+
+/**
+ * Builds F8-style PN junction diode: a continuous host Silicon crystal bar [15..55) x [22..30)
+ * doped with sparse P-type Acceptor ions on the left [16..34) and sparse N-type Donor ions
+ * on the right [36..54), with an intrinsic Silicon transition zone [34..36) at the junction.
+ */
+function buildF8DiodeScene(seed: number = 1, voltage: number = 4.0): Scene {
+  const s = createScene(70, 40, seed);
+  s.fieldBoundary = 'absorbing';
+
+  // 1. Continuous host Silicon semiconductor bar: [15..55) x [22..30)
+  paintRect(s, 15, 22, 55, 30, MaterialCode.Silicon);
+
+  // 2. Sparse P-type Acceptor dopant ions embedded in left half [16..34) x [23..29)
+  for (let j = 23; j < 29; j += 2) {
+    for (let i = 16; i < 34; i += 2) {
+      s.materials[j * s.width + i] = MaterialCode.Acceptor;
+    }
+  }
+
+  // 3. Sparse N-type Donor dopant ions embedded in right half [36..54) x [23..29)
+  for (let j = 23; j < 29; j += 2) {
+    for (let i = 36; i < 54; i += 2) {
+      s.materials[j * s.width + i] = MaterialCode.Donor;
+    }
+  }
+
+  // 4. Left and right Metal vertical leads (width 9)
+  paintRect(s, 6, 6, 15, 30, MaterialCode.Metal);
+  paintRect(s, 55, 6, 64, 30, MaterialCode.Metal);
+
+  // 5. Bottom wire with PSU electrodes: ContactPlus on left (P-side), ContactMinus on right (N-side)
+  paintRect(s, 6, 6, 25, 14, MaterialCode.Metal);
+  paintRect(s, 25, 6, 34, 14, MaterialCode.ContactPlus);
+  paintRect(s, 34, 6, 36, 14, MaterialCode.Insulator);
+  paintRect(s, 36, 6, 45, 14, MaterialCode.ContactMinus);
+  paintRect(s, 45, 6, 64, 14, MaterialCode.Metal);
+
+  s.source = { voltage, on: true };
+  return s;
+}
+
+/**
+ * Builds F7b-style extrinsic semiconductor doping comparison scene (32 x 20):
+ * Left ContactMinus [3..5) x [4..16), right ContactPlus [27..29) x [4..16).
+ * Top branch (y: 5..8): Metal leads [5..8) and [24..27) with Donor bar [8..24) in between.
+ * Bottom branch (y: 12..15): Metal leads [5..8) and [24..27) with Acceptor bar [8..24) in between.
+ */
+function buildF7bScene(seed: number = 1, voltage: number = 2.0): Scene {
+  const scene = createScene(32, 20, seed);
+
+  // Left ContactMinus (x: 3..4, y: 4..15 -> [3, 5) x [4, 16))
+  paintRect(scene, 3, 4, 5, 16, MaterialCode.ContactMinus);
+
+  // Right ContactPlus (x: 27..28, y: 4..15 -> [27, 29) x [4, 16))
+  paintRect(scene, 27, 4, 29, 16, MaterialCode.ContactPlus);
+
+  // Top branch (y: 5..7 -> [5, 8)):
+  // Left and right Metal leads: x in [5, 8) and [24, 27)
+  paintRect(scene, 5, 5, 8, 8, MaterialCode.Metal);
+  paintRect(scene, 24, 5, 27, 8, MaterialCode.Metal);
+  // N-type Donor bar: x in [8, 24)
+  paintRect(scene, 8, 5, 24, 8, MaterialCode.Donor);
+
+  // Bottom branch (y: 12..14 -> [12, 15)):
+  // Left and right Metal leads: x in [5, 8) and [24, 27)
+  paintRect(scene, 5, 12, 8, 15, MaterialCode.Metal);
+  paintRect(scene, 24, 12, 27, 15, MaterialCode.Metal);
+  // P-type Acceptor bar: x in [8, 24)
+  paintRect(scene, 8, 12, 24, 15, MaterialCode.Acceptor);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds F9-style 3-terminal N-channel MOSFET transistor scene (32 x 20):
+ * - Source terminal on left: ContactMinus at [4..6) x [9..14)
+ * - N+ Source well: Donor at [6..11) x [9..14)
+ * - Lightly doped / intrinsic Silicon channel under oxide: Silicon at [11..21) x [9..11)
+ * - Central P-body substrate beneath channel: Acceptor at [11..21) x [11..15)
+ * - N+ Drain well: Donor at [21..26) x [9..14)
+ * - Drain terminal: ContactPlus at [26..28) x [9..14)
+ * - Gate Oxide (Insulator, SiO2): [10..22) x [7..9)
+ * - Insulated Gate Electrode: ContactPlus at [11..21) x [5..7)
+ */
+function buildF9MosfetScene(seed: number = 1, voltage: number = 2.0): Scene {
+  const scene = createScene(32, 20, seed);
+
+  // Source terminal: ContactMinus at x in [4..6), y in [9..14)
+  paintRect(scene, 4, 9, 6, 14, MaterialCode.ContactMinus);
+
+  // N+ Source well: Donor at x in [6..11), y in [9..14)
+  paintRect(scene, 6, 9, 11, 14, MaterialCode.Donor);
+
+  // Lightly doped / intrinsic Silicon channel immediately under gate oxide: x in [11..21), y in [9..11)
+  paintRect(scene, 11, 9, 21, 11, MaterialCode.Silicon);
+
+  // Central P-body substrate beneath channel: Acceptor at x in [11..21), y in [11..15)
+  paintRect(scene, 11, 11, 21, 15, MaterialCode.Acceptor);
+
+  // N+ Drain well: Donor at x in [21..26), y in [9..14)
+  paintRect(scene, 21, 9, 26, 14, MaterialCode.Donor);
+
+  // Drain terminal: ContactPlus at x in [26..28), y in [9..14)
+  paintRect(scene, 26, 9, 28, 14, MaterialCode.ContactPlus);
+
+  // Gate Oxide (Insulator, SiO2): x in [10..22), y in [7..9)
+  // Completely insulates the Gate from the channel and N+ wells
+  paintRect(scene, 10, 7, 22, 9, MaterialCode.Insulator);
+
+  // Insulated Gate Electrode: ContactPlus at x in [11..21), y in [5..7)
+  // Touches only Insulator at y=7 and Vacuum elsewhere (top, left, right)
+  paintRect(scene, 11, 5, 21, 7, MaterialCode.ContactPlus);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
+  {
+    id: 'f2-field-before-flow',
+    title: '1. Field Before Flow (First Lesson)',
+    subtitle: 'Electromagnetic waves propagate much faster than electron drift',
+    guidance:
+      'Switch the voltage source on and observe how the electric field front propagates along the wire. Notice how electrons everywhere start drifting almost simultaneously, even though each electron moves slowly.',
+    prediction: {
+      prompt: 'When the battery is switched on, which electrons in the circuit start moving first?',
+      options: [
+        'Electrons nearest to the negative terminal push the ones ahead of them like dominos',
+        'Electrons begin drifting almost simultaneously all along the wire as the electromagnetic field front reaches them',
+        'Electrons at the positive terminal get sucked in first',
+      ],
+      correctIndex: 1,
+      explanation:
+        'The electric field propagates through space at the speed of light. As the field arrives at each point in the wire, it exerts an immediate force on the local electrons. Electrons do not wait for a physical collision from behind.',
+    },
+    buildScene: () => buildF2Scene(1, 4.0),
+    worldOverrides: {
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+      c: 5,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      electricField: true,
+      bondingElectrons: false,
+      vacancies: false,
+      nucleiVibration: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: [],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'electricField', 'voltageMap'],
+      allowProbes: false,
+    },
+    defaultProbes: [],
+  },
+
+  {
+    id: 'f1-wide-vs-narrow',
+    title: '2. Wide vs. Narrow Wire (Resistance & Heating)',
+    subtitle: 'Current capacity and resistance scale with conductor cross-section',
+    guidance:
+      'Compare current flow and heating in a narrow wire versus a wide wire. Pause the simulation and use the Metal brush to widen the narrow test section from 3 to 6 sites wide, then observe the change in current and temperature.',
+    prediction: {
+      prompt:
+        'If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?',
+      options: [
+        'Current halves because more electrons get stuck',
+        'Current stays the same because electron speed does not change',
+        'Current roughly doubles because more parallel conduction channels are available',
+      ],
+      correctIndex: 2,
+      explanation:
+        'Wider conductors offer more parallel pathways for conduction electrons to drift under the applied electric field, reducing overall resistance and allowing roughly twice the current for the same potential difference.',
+    },
+    buildScene: () => buildF1Scene(3, 1, 4.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+      heatExchangeRate: 0.05,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      nucleiVibration: true,
+      electricField: true,
+      bondingElectrons: false,
+      vacancies: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['metal', 'eraser'],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'nucleiVibration', 'electricField', 'voltageMap'],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'v1', type: 'voltmeter', label: 'V_wire', ax: 15, ay: 26.5, bx: 55, by: 26.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_wire', x0: 35, y0: 25, x1: 35, y1: 28 },
+      { id: 't1', type: 'thermometer', label: 'T_wire', x: 35, y: 26.5, rx: 18, ry: 2 },
+    ],
+  },
+
+  {
+    id: 'f3-energy-through-field',
+    title: '3. Energy Travels Through the Field (Poynting Flow)',
+    subtitle: 'Energy flows through the surrounding electromagnetic field into the conductor',
+    guidance:
+      'Notice the Poynting vector energy flow layer. Energy leaves the battery and travels through the surrounding space, converging radially inward into the resistive wire where it dissipates as heat.',
+    prediction: {
+      prompt: 'Where does electrical energy travel from the battery to the resistive wire?',
+      options: [
+        'Inside the wire carried inside moving electrons like water in a pipe',
+        'Through the surrounding electromagnetic field outside the wire, then diving into the wire where it converts to heat',
+        'It stays inside the battery until the circuit heats up',
+      ],
+      correctIndex: 1,
+      explanation:
+        'In electromagnetism, energy flux is given by the Poynting vector S = (E × B) / μ₀. Energy leaves the battery and travels predominantly through the electromagnetic field in the surrounding space, diving into conductor surfaces where resistance dissipates it.',
+    },
+    buildScene: () => buildF1Scene(3, 1, 4.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+    },
+    defaultLayers: {
+      energyFlow: true,
+      electricField: true,
+      magneticField: true,
+      nucleiVibration: true,
+      freeElectrons: true,
+      bondingElectrons: false,
+      vacancies: false,
+      voltageMap: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['metal', 'eraser'],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'electricField', 'magneticField', 'energyFlow', 'nucleiVibration'],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'a1', type: 'ammeter', label: 'I_wire', x0: 35, y0: 25, x1: 35, y1: 28 },
+      { id: 't1', type: 'thermometer', label: 'T_wire', x: 35, y: 26.5, radius: 2 },
+    ],
+  },
+
+  {
+    id: 'f4-capacitor',
+    title: '4. Capacitor & Dielectric Polarization',
+    subtitle: 'Charge separation on parallel plates and dielectric bound charge shift',
+    guidance:
+      'Watch electrons accumulate on the negative plate while leaving positive ionized nuclei on the opposite plate. Notice the dielectric slab between the plates, where bound electron displacement increases stored charge. Use the Eraser or Insulator brushes to compare behavior with and without dielectric.',
+    prediction: {
+      prompt:
+        'What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?',
+      options: [
+        'Stored charge decreases because the insulator blocks the field',
+        'Stored charge increases because dielectric polarization partially cancels the internal field, allowing more charge to enter',
+        'Stored charge remains completely unchanged',
+      ],
+      correctIndex: 1,
+      explanation:
+        'Bound electrons in the dielectric shift slightly towards the positive plate, creating an internal opposing polarization field. This reduces the potential barrier across the gap and allows the battery to push additional charge onto the plates.',
+    },
+    buildScene: () => buildF4Scene(true, 1, 4.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: true,
+      electricField: true,
+      vacancies: false,
+      nucleiVibration: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['insulator', 'eraser'],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'bondingElectrons', 'electricField', 'voltageMap'],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'v1', type: 'voltmeter', label: 'V_cap', ax: 30, ay: 17, bx: 30, by: 22 },
+      { id: 'a1', type: 'ammeter', label: 'I_in', x0: 41, y0: 21, x1: 41, y1: 23 },
+    ],
+  },
+
+  {
+    id: 'f5-inductor',
+    title: '5. Spiral Coil Inductor & Magnetic Kick',
+    subtitle: 'Magnetic induction opposes current changes and produces an inductive kick',
+    guidance:
+      'Current through the spiral coil builds up gradually as its own magnetic field opposes the rise. Toggle the switch off while current is circulating to witness the magnetic collapse and inductive voltage kick.',
+    prediction: {
+      prompt: 'What happens when you open the switch while current is flowing through the spiral coil?',
+      options: [
+        'Current stops instantly with zero voltage across the switch',
+        'The collapsing magnetic field induces a large voltage spike (inductive kick) across the opening switch gap',
+        'Current reverses direction and flows backwards forever',
+      ],
+      correctIndex: 1,
+      explanation:
+        'By Faraday’s law of induction (and Lenz’s law), the rapidly collapsing magnetic flux in the coil induces an electric field that opposes the current drop, producing a transient high-voltage spike across the open switch contacts.',
+    },
+    buildScene: () => buildF5SpiralScene(1, 8.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'displacementOnly',
+      coreRepulsion: 0.25,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+      relaxCoupling: 0.05,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      magneticField: true,
+      electricField: true,
+      bondingElectrons: false,
+      vacancies: false,
+      nucleiVibration: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['metal', 'eraser', 'switch'],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: true,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'electricField', 'magneticField', 'energyFlow'],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'a1', type: 'ammeter', label: 'I_coil', x0: 32, y0: 17, x1: 32, y1: 14 },
+      { id: 'v1', type: 'voltmeter', label: 'V_switch', ax: 9.5, ay: 15.5, bx: 12.5, by: 15.5 },
+    ],
+  },
+
+  {
+    id: 'f6-metal-temperature',
+    title: '6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)',
+    subtitle: 'Thermal energy accelerates classical conduction electrons across lattice potential barriers',
+    guidance:
+      'Use the temperature slider to heat up the surroundings. Observe how thermal kinetic energy allows classical electrons to traverse lattice potential corrugations faster, increasing total current flow.',
+    prediction: {
+      prompt: 'When temperature increases in this classical particle simulation, what happens to the electric current flow?',
+      options: [
+        'Current increases because thermal kinetic energy accelerates classical electrons across lattice potential barriers',
+        'Current decreases because vibrating lattice nuclei scatter conduction electrons more frequently',
+        'Current stays constant because electron density does not change',
+      ],
+      correctIndex: 0,
+      explanation:
+        'In this classical particle-in-cell simulation, free electrons have classical thermal velocities (v ~ sqrt(T)). Higher temperature gives electrons more kinetic energy to overcome potential corrugations with smaller scattering deflection angles, increasing drift speed and current. (In real macroscopic metals, quantum degeneracy pins electron speed to the Fermi velocity, so only phonon scattering increases—causing resistance to rise in real wires).',
+    },
+    buildScene: () => buildF1Scene(3, 1, 3.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+      heatExchangeRate: 0.02,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      nucleiVibration: true,
+      electricField: true,
+      bondingElectrons: false,
+      vacancies: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['metal', 'eraser'],
+      showVoltageSlider: true,
+      showTemperatureSlider: true,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'nucleiVibration', 'electricField'],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'a1', type: 'ammeter', label: 'I_metal', x0: 35, y0: 25, x1: 35, y1: 28 },
+      { id: 't1', type: 'thermometer', label: 'T_wire', x: 35, y: 26.5, rx: 18, ry: 2 },
+    ],
+  },
+
+  {
+    id: 'f7-silicon-temperature',
+    title: '7. Intrinsic Silicon & Temperature (Thermistor)',
+    subtitle: 'Thermal energy breaks valence bonds to generate electron-hole carrier pairs',
+    guidance:
+      'Unlike metals, pure semiconductor has its electrons locked in valence bonds at low temperature. Increase the temperature slider to provide thermal activation energy, breaking bonds and generating mobile free electrons and vacancies.',
+    prediction: {
+      prompt:
+        'When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?',
+      options: [
+        'Conductivity increases dramatically because thermal energy excites bonding electrons into conduction states',
+        'Conductivity decreases just like a metal due to lattice scattering',
+        'Silicon turns into an insulator at high temperature',
+      ],
+      correctIndex: 0,
+      explanation:
+        'In intrinsic semiconductors, electrons are held in covalent bonds. Heat provides thermal ionization energy that frees electrons and leaves behind vacant bond slots (holes), drastically multiplying carrier density and increasing conductivity.',
+    },
+    buildScene: () => buildF7Scene(1, 3.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 6,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: true,
+      vacancies: true,
+      nucleiVibration: true,
+      electricField: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['silicon', 'metal', 'eraser'],
+      showVoltageSlider: true,
+      showGateVoltageSlider: false,
+      showTemperatureSlider: true,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: ['freeElectrons', 'bondingElectrons', 'vacancies', 'nucleiVibration'],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 't1', type: 'thermometer', label: 'T_silicon', x: 35, y: 26, radius: 3 },
+      { id: 'a1', type: 'ammeter', label: 'I_silicon', x0: 18, y0: 6, x1: 18, y1: 14 },
+    ],
+  },
+
+  {
+    id: 'f7b-extrinsic-doping',
+    title: '8. N-Type vs. P-Type Doping (Majority Carriers)',
+    subtitle: 'Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)',
+    guidance:
+      'Compare current flow in an N-type semiconductor bar (top, doped with Donor ions) versus a P-type semiconductor bar (bottom, doped with Acceptor ions) connected across the same voltage source. Observe that Donor atoms contribute free conduction electrons, while Acceptor atoms contribute mobile bond vacancies (holes). Use the ammeters on the oscilloscope to compare their conductivities and observe how valence electron hopping shifts holes in the opposite direction.',
+    prediction: {
+      prompt:
+        'In the bottom P-type semiconductor bar, positive "holes" carry electric current. How does current flow through the crystal without positive nuclei moving?',
+      options: [
+        'Valence electrons hop into adjacent empty bond slots, shifting the empty slot (hole) in the opposite direction',
+        'Positive atomic nuclei break off their lattice springs and drift along the wire',
+        'Current is carried by positive ions pumped out of the battery contacts',
+      ],
+      correctIndex: 0,
+      explanation:
+        'In P-type semiconductors, electrical conduction occurs through vacant valence bond slots (holes). When an adjacent valence electron hops into a vacancy, the vacancy shifts to the site the electron just left. Moving negatively charged electrons in one direction is mathematically and physically equivalent to positive holes moving in the opposite direction.',
+    },
+    buildScene: () => buildF7bScene(1, 2.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 4,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: true,
+      vacancies: true,
+      nucleiVibration: false,
+      electricField: true,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['silicon', 'donor', 'acceptor', 'metal', 'eraser', 'psu'],
+      showVoltageSlider: true,
+      showGateVoltageSlider: false,
+      showTemperatureSlider: true,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'vacancies',
+        'electricField',
+        'voltageMap',
+        'nucleiVibration',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'a1', type: 'ammeter', label: 'I_n', x0: 16, y0: 4, x1: 16, y1: 8 },
+      { id: 'a2', type: 'ammeter', label: 'I_p', x0: 16, y0: 11, x1: 16, y1: 15 },
+    ],
+  },
+
+  {
+    id: 'f8-pn-diode',
+    title: '9. PN Junction & Diode (Depletion & Rectification)',
+    subtitle: 'Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias',
+    guidance:
+      'Observe the Silicon semiconductor bar at the top, doped with sparse pink P-type Acceptor ions on the left (creating mobile valence holes) and sparse cyan N-type Donor ions on the right (donating mobile free electrons). In Forward Bias (+ on P, − on N), the external voltage overcomes the built-in depletion barrier and drives continuous electron-hole recombination current. Click "⇄ Flip Polarity (+ / −)" (or set negative voltage) to switch to Reverse Bias: watch the carrier-free depletion zone widen across the Silicon junction and current drop to nearly zero! You can also click a contact with the ⚡ PSU tool to switch to AC mode and test AC Sine-Wave Half-Wave Rectification.',
+    prediction: {
+      prompt:
+        'What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?',
+      options: [
+        'Mobile electrons and holes are pulled away from the junction, widening the insulating depletion region and blocking steady current flow',
+        'Current flows equally well in the opposite direction just like a metal resistor',
+        'All covalent bonds in the semiconductor immediately break',
+      ],
+      correctIndex: 0,
+      explanation:
+        'Under reverse bias, the positive terminal pulls free electrons in the N-region away from the junction while the negative terminal pulls holes in the P-region away. This widens the carrier-depleted barrier zone and blocks steady conduction, making the P-N junction a one-way valve (diode).',
+    },
+    buildScene: () => buildF8DiodeScene(1, 4.0),
+    worldOverrides: {
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 4,
+      c: 5,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: false,
+      vacancies: true,
+      nucleiVibration: false,
+      electricField: true,
+      magneticField: false,
+      voltageMap: true,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['donor', 'acceptor', 'silicon', 'metal', 'eraser'],
+      showVoltageSlider: true,
+      showGateVoltageSlider: false,
+      showTemperatureSlider: true,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'vacancies',
+        'electricField',
+        'voltageMap',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'v1', type: 'voltmeter', label: 'V_diode', ax: 50, ay: 26, bx: 20, by: 26 },
+      { id: 'a1', type: 'ammeter', label: 'I_diode', x0: 18, y0: 6, x1: 18, y1: 14 },
+    ],
+  },
+
+  {
+    id: 'f9-mosfet-transistor',
+    title: '10. Field-Effect Transistor (N-Channel MOSFET)',
+    subtitle: 'Gate electrostatic field creates an electron inversion channel to control Source–Drain current',
+    guidance:
+      'This 3-terminal N-channel MOSFET features an N+ Source (left), an N+ Drain (right), a P-type substrate channel, and a metallic Gate electrode separated by a dielectric SiO₂ insulator. At VG = 0 V, back-to-back PN junctions block current between Source and Drain. Raise the Gate VG slider to +4 V or +5 V: watch the gate electric field induce an electron inversion layer in the Silicon channel beneath the oxide, turning on Drain current while Gate leakage current remains strictly zero (IG = 0)!',
+    prediction: {
+      prompt:
+        'What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?',
+      options: [
+        'The Gate electric field penetrates the insulator and attracts a conducting inversion channel of electrons underneath the oxide, turning on Source–Drain current with zero Gate current',
+        'Conduction electrons jump through the oxide insulator like a spark gap to complete the circuit',
+        'The insulator melts from heat and welds the Gate to the Source',
+      ],
+      correctIndex: 0,
+      explanation:
+        'In a field-effect transistor (MOSFET), the gate is electrically isolated by an insulating oxide layer. Applying a positive gate voltage creates an electrostatic field that penetrates the dielectric, repelling holes and attracting mobile electrons to form an n-type inversion channel between Source and Drain, without any gate leakage current.',
+    },
+    defaultGateVoltage: 0.0,
+    buildScene: () => buildF9MosfetScene(1, 2.0),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 2,
+    },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: false,
+      vacancies: true,
+      nucleiVibration: false,
+      electricField: true,
+      magneticField: false,
+      voltageMap: true,
+      energyFlow: false,
+    },
+    uiProfile: {
+      visibleBrushes: [
+        'silicon',
+        'donor',
+        'acceptor',
+        'insulator',
+        'metal',
+        'contactPlus',
+        'contactMinus',
+        'eraser',
+        'psu',
+      ],
+      showVoltageSlider: true,
+      showGateVoltageSlider: true,
+      showTemperatureSlider: true,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'vacancies',
+        'electricField',
+        'voltageMap',
+        'nucleiVibration',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'a1', type: 'ammeter', label: 'I_drain', x0: 24, y0: 8, x1: 24, y1: 14 },
+      { id: 'v1', type: 'voltmeter', label: 'V_gs', ax: 5, ay: 11, bx: 15, by: 5 },
+    ],
+  },
+
+  {
+    id: 'sandbox-editor',
+    title: '11. Open Sandbox Editor (Teacher / Authoring Mode)',
+    subtitle: 'Full unconstrained editor with all materials, layers, probes, and world settings',
+    guidance:
+      'Design, build, and test your own electronic circuits and semiconductor structures from scratch. Use all brush tools, probe handles, and adjustable physical parameters.',
+    buildScene: () => buildSandboxScene(1),
+    worldOverrides: {
+      c: 5,
+      latticeScattering: 'full',
+      coreRepulsion: 0.45,
+      coreRadius: 0.5,
+      surroundingsTemperature: 0.25,
+      pumpRate: 8,
+    },
+    defaultLayers: DEFAULT_LAYERS,
+    uiProfile: {
+      visibleBrushes: [
+        'metal',
+        'insulator',
+        'contactPlus',
+        'contactMinus',
+        'switch',
+        'eraser',
+        'silicon',
+        'donor',
+        'acceptor',
+        'psu',
+      ],
+      showVoltageSlider: true,
+      showGateVoltageSlider: false,
+      showTemperatureSlider: true,
+      showSwitchToggle: true,
+      showWorldSettings: true,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'vacancies',
+        'nucleiVibration',
+        'electricField',
+        'magneticField',
+        'voltageMap',
+        'energyFlow',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [],
+  },
+];
+
+/**
+ * Looks up an experiment preset by ID.
+ * Throws an Error if the ID does not match any known preset.
+ */
+export function getExperimentById(id: string): ExperimentPreset {
+  const normalizedId = id === 'f1-thick-thin' ? 'f1-wide-vs-narrow' : id;
+  const match = STAGE1_EXPERIMENTS.find((e) => e.id === normalizedId);
+  if (!match) {
+    throw new Error(`Unknown experiment preset: "${id}"`);
+  }
+  return match;
+}

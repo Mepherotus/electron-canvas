@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "count": 11,
+  "lessons": [
+    {
+      "id": "f2-field-before-flow",
+      "title": "1. Field Before Flow (First Lesson)",
+      "subtitle": "Electromagnetic waves propagate much faster than electron drift",
+      "file": "f2-field-before-flow.json",
+      "hasPrediction": true,
+      "probesCount": 0
+    },
+    {
+      "id": "f1-wide-vs-narrow",
+      "title": "2. Wide vs. Narrow Wire (Resistance & Heating)",
+      "subtitle": "Current capacity and resistance scale with conductor cross-section",
+      "file": "f1-wide-vs-narrow.json",
+      "hasPrediction": true,
+      "probesCount": 3
+    },
+    {
+      "id": "f3-energy-through-field",
+      "title": "3. Energy Travels Through the Field (Poynting Flow)",
+      "subtitle": "Energy flows through the surrounding electromagnetic field into the conductor",
+      "file": "f3-energy-through-field.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f4-capacitor",
+      "title": "4. Capacitor & Dielectric Polarization",
+      "subtitle": "Charge separation on parallel plates and dielectric bound charge shift",
+      "file": "f4-capacitor.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f5-inductor",
+      "title": "5. Spiral Coil Inductor & Magnetic Kick",
+      "subtitle": "Magnetic induction opposes current changes and produces an inductive kick",
+      "file": "f5-inductor.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f6-metal-temperature",
+      "title": "6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)",
+      "subtitle": "Thermal energy accelerates classical conduction electrons across lattice potential barriers",
+      "file": "f6-metal-temperature.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f7-silicon-temperature",
+      "title": "7. Intrinsic Silicon & Temperature (Thermistor)",
+      "subtitle": "Thermal energy breaks valence bonds to generate electron-hole carrier pairs",
+      "file": "f7-silicon-temperature.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f7b-extrinsic-doping",
+      "title": "8. N-Type vs. P-Type Doping (Majority Carriers)",
+      "subtitle": "Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)",
+      "file": "f7b-extrinsic-doping.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f8-pn-diode",
+      "title": "9. PN Junction & Diode (Depletion & Rectification)",
+      "subtitle": "Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias",
+      "file": "f8-pn-diode.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "f9-mosfet-transistor",
+      "title": "10. Field-Effect Transistor (N-Channel MOSFET)",
+      "subtitle": "Gate electrostatic field creates an electron inversion channel to control Source–Drain current",
+      "file": "f9-mosfet-transistor.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
+    {
+      "id": "sandbox-editor",
+      "title": "11. Open Sandbox Editor (Teacher / Authoring Mode)",
+      "subtitle": "Full unconstrained editor with all materials, layers, probes, and world settings",
+      "file": "sandbox-editor.json",
+      "hasPrediction": false,
+      "probesCount": 0
+    }
+  ]
+}

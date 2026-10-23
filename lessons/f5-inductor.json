@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "presetId": "f5-inductor",
+  "title": "5. Spiral Coil Inductor & Magnetic Kick",
+  "subtitle": "Magnetic induction opposes current changes and produces an inductive kick",
+  "scene": {
+    "w": 60,
+    "h": 60,
+    "seed": 1,
+    "vSrc": 8,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wD_AP8AEwAFBzcABQcBAQIIJgEOAAUHAQECCCYBDgAFBwEBAggmAQ4ABQcmAAMBOQADARgAHwECAAMBGAAfAQIAAwEYAB8BAgADARgAAwEZAAMBAgADARgAAwEZAAMBAgADARgAAwECABUBAgADAQIAAwEYAAMBAgAVAQIAAwECAAMBGAADAQIAFQECAAMBAgADARgAAwECAAMBDwADAQIAAwECAAMBGAADAQIAAwEPAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwEKAAMBAgADAQIAAwEYAAMBAgADAQIAAwEKAAMBAgADAQIAAwEYAAMBAgADAQIAAwEKAAMBAgADAQIAAwEYAAMBAgADAQIAEAECAAMBAgADARgAAwECAAMBAgAQAQIAAwECAAMBGAADAQIAAwECABABAgADAQIAAwEYAAMBAgADARQAAwECAAMBGAADAQIAAwEUAAMBAgADARgAAwECABoBAgADARgAAwECABoBAgADARgAAwECABoBAgADARgAAwEeAAMBGAADAR4AAwEYACQBGAAkARgAJAH_AP8AZAA"
+  },
+  "layers": 49,
+  "probes": [
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_coil",
+      "x0": 32,
+      "y0": 17,
+      "x1": 32,
+      "y1": 14
+    },
+    {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_switch",
+      "ax": 9.5,
+      "ay": 15.5,
+      "bx": 12.5,
+      "by": 15.5
+    }
+  ],
+  "guidance": "Current through the spiral coil builds up gradually as its own magnetic field opposes the rise. Toggle the switch off while current is circulating to witness the magnetic collapse and inductive voltage kick.",
+  "prediction": {
+    "prompt": "What happens when you open the switch while current is flowing through the spiral coil?",
+    "options": [
+      "Current stops instantly with zero voltage across the switch",
+      "The collapsing magnetic field induces a large voltage spike (inductive kick) across the opening switch gap",
+      "Current reverses direction and flows backwards forever"
+    ],
+    "correctIndex": 1,
+    "explanation": "By Faraday’s law of induction (and Lenz’s law), the rapidly collapsing magnetic flux in the coil induces an electric field that opposes the current drop, producing a transient high-voltage spike across the open switch contacts."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": true,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "metal",
+      "eraser",
+      "switch"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "electricField",
+      "magneticField",
+      "energyFlow"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "displacementOnly",
+    "coreRepulsion": 0.25,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8,
+    "relaxCoupling": 0.05
+  }
+}

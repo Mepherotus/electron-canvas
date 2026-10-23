@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "presetId": "f4-capacitor",
+  "title": "4. Capacitor & Dielectric Polarization",
+  "subtitle": "Charge separation on parallel plates and dielectric bound charge shift",
+  "scene": {
+    "w": 60,
+    "h": 36,
+    "seed": 1,
+    "vSrc": 4,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wB1AAkBCAcCAggGCQEYAAkBCAcCAggGCQEYAAkBCAcCAggGCQEYAAkBCAcCAggGCQEYAAQBHAAEARgABAEcAAQBGAAEARwABAEYAAQBHAAEARgABAEcAAQBGAAEARwABAEYABwBBAAEARgAHAEEAAQBIAAUAgQABAEgABQCBAAEASAAFAIEAAQBIAAcASAAHAH_AP8A_wAbAA"
+  },
+  "layers": 19,
+  "probes": [
+    {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_cap",
+      "ax": 30,
+      "ay": 17,
+      "bx": 30,
+      "by": 22
+    },
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_in",
+      "x0": 41,
+      "y0": 21,
+      "x1": 41,
+      "y1": 23
+    }
+  ],
+  "guidance": "Watch electrons accumulate on the negative plate while leaving positive ionized nuclei on the opposite plate. Notice the dielectric slab between the plates, where bound electron displacement increases stored charge. Use the Eraser or Insulator brushes to compare behavior with and without dielectric.",
+  "prediction": {
+    "prompt": "What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?",
+    "options": [
+      "Stored charge decreases because the insulator blocks the field",
+      "Stored charge increases because dielectric polarization partially cancels the internal field, allowing more charge to enter",
+      "Stored charge remains completely unchanged"
+    ],
+    "correctIndex": 1,
+    "explanation": "Bound electrons in the dielectric shift slightly towards the positive plate, creating an internal opposing polarization field. This reduces the potential barrier across the gap and allows the battery to push additional charge onto the plates."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "insulator",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "electricField",
+      "voltageMap"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8
+  }
+}
