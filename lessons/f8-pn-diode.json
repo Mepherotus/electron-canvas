@@ -34,7 +34,7 @@
       "y1": 14
     }
   ],
-  "guidance": "Observe the Silicon semiconductor bar at the top, doped with sparse pink P-type Acceptor ions on the left (creating mobile valence holes) and sparse cyan N-type Donor ions on the right (donating mobile free electrons). In Forward Bias (+ on P, − on N), the external voltage overcomes the built-in depletion barrier and drives continuous electron-hole recombination current. Click \"⇄ Flip Polarity (+ / −)\" (or set negative voltage) to switch to Reverse Bias: watch the carrier-free depletion zone widen across the Silicon junction and current drop to nearly zero! You can also click a contact with the ⚡ PSU tool to switch to AC mode and test AC Sine-Wave Half-Wave Rectification.",
+  "guidance": "Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). In Forward Bias (+ on P, − on N), the external voltage compresses the central depletion zone and drives electrons and holes together across the junction where they recombine to sustain steady current (I_diode). Click \"⇄ Flip Polarity (+ / −)\" (or drag voltage negative) for Reverse Bias: mobile carriers are pulled away from the interface, widening the insulating depletion barrier and shutting off steady current! You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.",
   "prediction": {
     "prompt": "What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?",
     "options": [
@@ -43,7 +43,7 @@
       "All covalent bonds in the semiconductor immediately break"
     ],
     "correctIndex": 0,
-    "explanation": "Under reverse bias, the positive terminal pulls free electrons in the N-region away from the junction while the negative terminal pulls holes in the P-region away. This widens the carrier-depleted barrier zone and blocks steady conduction, making the P-N junction a one-way valve (diode)."
+    "explanation": "In reverse bias, the positive terminal attracts free electrons away from the junction on the N-side while the negative terminal fills vacancies near the contact on the P-side. Uncovered donor and acceptor ions left behind at the junction widen the carrier-free depletion zone and reinforce the internal electrostatic barrier, blocking steady current so the P-N diode acts as a one-way electronic valve."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -73,6 +73,7 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 4,
-    "c": 5
+    "c": 5,
+    "fermiPressure": 0.6
   }
 }

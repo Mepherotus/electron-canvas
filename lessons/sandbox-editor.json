@@ -15,7 +15,7 @@
   },
   "layers": 31,
   "probes": [],
-  "guidance": "Design, build, and test your own electronic circuits and semiconductor structures from scratch. Use all brush tools, probe handles, and adjustable physical parameters.",
+  "guidance": "Paint, probe, and test custom circuits and semiconductor devices with every brush, field visualization layer, and physics parameter unlocked. Combine Metal leads, Insulator dielectrics, Switches, and Silicon/Donor/Acceptor regions, place Voltmeters, Ammeters, and Thermometers anywhere on the canvas, and export or share your custom lesson via URL or JSON.",
   "uiProfile": {
     "showVoltageSlider": true,
     "showGateVoltageSlider": false,
@@ -52,6 +52,7 @@
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
-    "pumpRate": 8
+    "pumpRate": 8,
+    "fermiPressure": 0.6
   }
 }

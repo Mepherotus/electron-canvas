@@ -34,7 +34,7 @@
       "by": 15.5
     }
   ],
-  "guidance": "Current through the spiral coil builds up gradually as its own magnetic field opposes the rise. Toggle the switch off while current is circulating to witness the magnetic collapse and inductive voltage kick.",
+  "guidance": "As current spirals through the 3-turn coil, out-of-plane magnetic flux (Bz) builds up inside the hollow core. By Faraday’s law (∇ × E = −∂B/∂t), the rising magnetic flux induces a rotational back-EMF that opposes sudden current changes. Once coil current (I_coil) is established, flip the Switch toggle open to interrupt the path and watch the collapsing magnetic field generate a sharp inductive voltage spike on V_switch!",
   "prediction": {
     "prompt": "What happens when you open the switch while current is flowing through the spiral coil?",
     "options": [
@@ -43,7 +43,7 @@
       "Current reverses direction and flows backwards forever"
     ],
     "correctIndex": 1,
-    "explanation": "By Faraday’s law of induction (and Lenz’s law), the rapidly collapsing magnetic flux in the coil induces an electric field that opposes the current drop, producing a transient high-voltage spike across the open switch contacts."
+    "explanation": "An inductor stores energy in its magnetic field (B). Opening the switch forces the current to drop rapidly; by Faraday’s law of induction (∇ × E = −∂B/∂t), the rapidly collapsing magnetic flux induces a strong rotational electric field that tries to keep electrons moving, piling up charge and creating a high-voltage flyback spike across the open switch."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -70,6 +70,7 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "relaxCoupling": 0.05
+    "relaxCoupling": 0.05,
+    "fermiPressure": 0.6
   }
 }

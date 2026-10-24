@@ -250,6 +250,10 @@ export class Engine {
 
     // Core repulsion forces
     if (this.world.coreRepulsion > 0 && this.world.coreRadius > 0) {
+      const mirrorBoundaryCore =
+        dampedWall && this.world.latticeScattering === 'full';
+      const invSigma2 = 1 / (this.world.coreRadius * this.world.coreRadius);
+      const forceFactor = 2 * this.world.coreRepulsion * invSigma2;
       for (let i = 0; i < this.electrons.count; i++) {
         if (this.electrons.bound[i] !== 0) continue;
         const ex = this.electrons.x[i];
@@ -283,6 +287,18 @@ export class Engine {
               this.fe[2 * i + 1] += this.tempFe.y;
               this.fn[2 * k] += this.tempFn.x;
               this.fn[2 * k + 1] += this.tempFn.y;
+            } else if (mirrorBoundaryCore) {
+              // Periodic image core on empty vacuum neighbor keeps the lattice
+              // pseudopotential flat up to the wire wall in 'full' mode so
+              // outermost nuclei do not accelerate electrons outward into walls.
+              const dx = ex - (si + 0.5);
+              const dy = ey - (sj + 0.5);
+              const distSq = dx * dx + dy * dy;
+              if (distSq > 1e-24) {
+                const coef = forceFactor * Math.exp(-distSq * invSigma2);
+                this.fe[2 * i] += coef * dx;
+                this.fe[2 * i + 1] += coef * dy;
+              }
             }
           }
         }
@@ -378,10 +394,12 @@ export class Engine {
     for (let i = 0; i < this.electrons.count; i++) {
       if (this.electrons.bound[i] === 2) continue;
       if (this.electrons.bound[i] === 0) {
+        const preVx = this.electrons.vx[i];
+        const preVy = this.electrons.vy[i];
         this.tempP.x = this.electrons.x[i];
         this.tempP.y = this.electrons.y[i];
-        this.tempP.vx = this.electrons.vx[i];
-        this.tempP.vy = this.electrons.vy[i];
+        this.tempP.vx = preVx;
+        this.tempP.vy = preVy;
 
         crossMaterialBoundary(
           this.scene,
@@ -391,6 +409,15 @@ export class Engine {
           this.world.electronMass,
           dampedWall,
         );
+
+        if (dampedWall) {
+          if (this.tempP.vx * preVx < 0) {
+            this.tempP.vx *= 0.35;
+          }
+          if (this.tempP.vy * preVy < 0) {
+            this.tempP.vy *= 0.35;
+          }
+        }
 
         this.electrons.x[i] = this.tempP.x;
         this.electrons.y[i] = this.tempP.y;

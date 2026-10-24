@@ -34,7 +34,7 @@
       "by": 5
     }
   ],
-  "guidance": "This 3-terminal N-channel MOSFET features an N+ Source (left), an N+ Drain (right), a P-type substrate channel, and a metallic Gate electrode separated by a dielectric SiO₂ insulator. At VG = 0 V, back-to-back PN junctions block current between Source and Drain. Raise the Gate VG slider to +4 V or +5 V: watch the gate electric field induce an electron inversion layer in the Silicon channel beneath the oxide, turning on Drain current while Gate leakage current remains strictly zero (IG = 0)!",
+  "guidance": "Explore the 3-terminal N-channel MOSFET: an N+ Source well on the left, an N+ Drain well on the right, a P-type Acceptor body underneath, and an insulated Gate electrode on top separated by a thin SiO₂ dielectric oxide. At Gate Voltage VG = 0 V, the P-body and reverse-biased Drain junction block electron flow from Source to Drain. Raise the Gate VG slider to +4 V or +5 V: the vertical electric field penetrates the oxide, pushes vacancies away from the interface, and pulls a dense ribbon of free electrons (an inversion channel) right under the oxide—switching on Drain current (I_drain) with zero Gate leakage!",
   "prediction": {
     "prompt": "What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?",
     "options": [
@@ -43,7 +43,7 @@
       "The insulator melts from heat and welds the Gate to the Source"
     ],
     "correctIndex": 0,
-    "explanation": "In a field-effect transistor (MOSFET), the gate is electrically isolated by an insulating oxide layer. Applying a positive gate voltage creates an electrostatic field that penetrates the dielectric, repelling holes and attracting mobile electrons to form an n-type inversion channel between Source and Drain, without any gate leakage current."
+    "explanation": "Although no electrons can cross the insulating SiO₂ gate oxide (IG = 0), the positive Gate potential establishes a strong vertical electric field across the dielectric. This field repels holes deeper into the P-body and attracts mobile conduction electrons into a thin surface layer directly beneath the oxide, bridging the N+ Source and N+ Drain with a voltage-controlled conduction channel."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -78,7 +78,8 @@
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
-    "pumpRate": 2
+    "pumpRate": 2,
+    "fermiPressure": 0.6
   },
   "defaultGateVoltage": 0
 }

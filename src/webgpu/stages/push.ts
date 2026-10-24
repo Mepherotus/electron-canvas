@@ -448,9 +448,14 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
       let siteJ = i32(floor(e.pos.y));
       let invSigma2 = 1.0 / (params.coreRadius * params.coreRadius);
       let forceFactor = 2.0 * params.coreRepulsion * invSigma2;
+      let mirrorBoundaryCore = (params.coreRadius > 0.3001) && (params.latticeMode == 0u);
+      let startI = max(0, siteI - 1);
+      let endI = min(i32(params.sceneW) - 1, siteI + 1);
+      let startJ = max(0, siteJ - 1);
+      let endJ = min(i32(params.sceneH) - 1, siteJ + 1);
 
-      for (var sj = siteJ - 1; sj <= siteJ + 1; sj = sj + 1) {
-        for (var si = siteI - 1; si <= siteI + 1; si = si + 1) {
+      for (var sj = startJ; sj <= endJ; sj = sj + 1) {
+        for (var si = startI; si <= endI; si = si + 1) {
           let siteInfo = siteAt(si, sj);
           let k = siteInfo.y;
           if (k >= 0) {
@@ -476,6 +481,13 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
             let fnAdd = -fR;
             atomicAdd(&nucleusForce[2u * u32(k)], toFixed(fnAdd.x, FORCE_SCALE));
             atomicAdd(&nucleusForce[2u * u32(k) + 1u], toFixed(fnAdd.y, FORCE_SCALE));
+          } else if (mirrorBoundaryCore) {
+            let dM = e.pos - vec2<f32>(f32(si) + 0.5, f32(sj) + 0.5);
+            let r2M = dot(dM, dM);
+            if (r2M > 1e-24) {
+              let expM = exp(-r2M * invSigma2);
+              fe = fe + (forceFactor * expM) * dM;
+            }
           }
         }
       }
@@ -535,7 +547,16 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   pv.vel = e.vel;
 
   if (e.bound == 0u) {
+    let preVel = pv.vel;
     pv = crossMaterialBoundary(e.oldPos.x, e.oldPos.y, pv, params.electronMass);
+    if (params.coreRadius > 0.3001) {
+      if (pv.vel.x * preVel.x < 0.0) {
+        pv.vel.x = pv.vel.x * 0.35;
+      }
+      if (pv.vel.y * preVel.y < 0.0) {
+        pv.vel.y = pv.vel.y * 0.35;
+      }
+    }
     recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);
   } else {
     pv = reflectDomain(pv);

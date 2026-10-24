@@ -33,7 +33,7 @@
       "radius": 2
     }
   ],
-  "guidance": "Notice the Poynting vector energy flow layer. Energy leaves the battery and travels through the surrounding space, converging radially inward into the resistive wire where it dissipates as heat.",
+  "guidance": "Follow the glowing Poynting flux arrows (S = E × B) between the battery and the top resistor. Electromagnetic energy flows outward from the battery through the empty space between the leads—guided by the surface charges and magnetic field—and dives radially inward through the wire walls where lattice scattering converts it into thermal vibration.",
   "prediction": {
     "prompt": "Where does electrical energy travel from the battery to the resistive wire?",
     "options": [
@@ -42,7 +42,7 @@
       "It stays inside the battery until the circuit heats up"
     ],
     "correctIndex": 1,
-    "explanation": "In electromagnetism, energy flux is given by the Poynting vector S = (E × B) / μ₀. Energy leaves the battery and travels predominantly through the electromagnetic field in the surrounding space, diving into conductor surfaces where resistance dissipates it."
+    "explanation": "By Maxwell’s equations, electromagnetic power flux is given by the Poynting vector S = (E × B) / μ₀. Surface charges on the conductors establish E in the surrounding space while the current creates B; their cross product channels energy through the field outside the wires and radially inward across the resistor surface where it becomes Joule heat."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -68,6 +68,7 @@
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
-    "pumpRate": 8
+    "pumpRate": 8,
+    "fermiPressure": 0.6
   }
 }

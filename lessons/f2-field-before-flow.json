@@ -15,7 +15,7 @@
   },
   "layers": 17,
   "probes": [],
-  "guidance": "Switch the voltage source on and observe how the electric field front propagates along the wire. Notice how electrons everywhere start drifting almost simultaneously, even though each electron moves slowly.",
+  "guidance": "Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the top wire, conduction electrons everywhere begin drifting smoothly and simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.",
   "prediction": {
     "prompt": "When the battery is switched on, which electrons in the circuit start moving first?",
     "options": [
@@ -24,7 +24,7 @@
       "Electrons at the positive terminal get sucked in first"
     ],
     "correctIndex": 1,
-    "explanation": "The electric field propagates through space at the speed of light. As the field arrives at each point in the wire, it exerts an immediate force on the local electrons. Electrons do not wait for a physical collision from behind."
+    "explanation": "An electric circuit is driven by the electromagnetic field, not mechanical domino collisions. The field wave propagates along the wire at the speed of light and exerts an immediate longitudinal force on the degenerate electron sea at every location it reaches, initiating smooth collective drift across the entire wire while individual electrons drift at a fraction of the wave speed."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -45,6 +45,7 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "c": 5
+    "c": 5,
+    "fermiPressure": 0.6
   }
 }

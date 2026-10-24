@@ -16,7 +16,10 @@ import {
   MaterialCode,
   type Scene,
 } from '../sim/scene.js';
-import { type WorldSettings } from '../sim/world.js';
+import {
+  DEFAULT_FERMI_PRESSURE,
+  type WorldSettings,
+} from '../sim/world.js';
 import { DEFAULT_LAYERS, type LayerVisibility } from './layers.js';
 import type { BrushTool } from './painter.js';
 import type { Probe } from './probes.js';
@@ -369,7 +372,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '1. Field Before Flow (First Lesson)',
     subtitle: 'Electromagnetic waves propagate much faster than electron drift',
     guidance:
-      'Switch the voltage source on and observe how the electric field front propagates along the wire. Notice how electrons everywhere start drifting almost simultaneously, even though each electron moves slowly.',
+      'Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the top wire, conduction electrons everywhere begin drifting smoothly and simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.',
     prediction: {
       prompt: 'When the battery is switched on, which electrons in the circuit start moving first?',
       options: [
@@ -379,7 +382,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 1,
       explanation:
-        'The electric field propagates through space at the speed of light. As the field arrives at each point in the wire, it exerts an immediate force on the local electrons. Electrons do not wait for a physical collision from behind.',
+        'An electric circuit is driven by the electromagnetic field, not mechanical domino collisions. The field wave propagates along the wire at the speed of light and exerts an immediate longitudinal force on the degenerate electron sea at every location it reaches, initiating smooth collective drift across the entire wire while individual electrons drift at a fraction of the wave speed.',
     },
     buildScene: () => buildF2Scene(1, 4.0),
     worldOverrides: {
@@ -389,6 +392,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       c: 5,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -417,7 +421,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '2. Wide vs. Narrow Wire (Resistance & Heating)',
     subtitle: 'Current capacity and resistance scale with conductor cross-section',
     guidance:
-      'Compare current flow and heating in a narrow wire versus a wide wire. Pause the simulation and use the Metal brush to widen the narrow test section from 3 to 6 sites wide, then observe the change in current and temperature.',
+      'Observe how the narrow 3-site test wire bottlenecks conduction electrons, concentrating the electric field and heating the atomic lattice via electron-nucleus collisions. Pause the simulation and paint with the Metal brush to widen the bottleneck from 3 to 6 sites: watch the parallel conduction channels double the ammeter current (I_wire) while reducing local Joule heating.',
     prediction: {
       prompt:
         'If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?',
@@ -428,7 +432,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 2,
       explanation:
-        'Wider conductors offer more parallel pathways for conduction electrons to drift under the applied electric field, reducing overall resistance and allowing roughly twice the current for the same potential difference.',
+        'Doubling the conductor cross-section provides twice as many parallel atomic lanes for the Fermi electron sea to drift through under the same electric field. Because electrical conductance scales with cross-sectional area (G ∝ A / L), total current roughly doubles while the resistance halves.',
     },
     buildScene: () => buildF1Scene(3, 1, 4.0),
     worldOverrides: {
@@ -439,6 +443,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       heatExchangeRate: 0.05,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -471,7 +476,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '3. Energy Travels Through the Field (Poynting Flow)',
     subtitle: 'Energy flows through the surrounding electromagnetic field into the conductor',
     guidance:
-      'Notice the Poynting vector energy flow layer. Energy leaves the battery and travels through the surrounding space, converging radially inward into the resistive wire where it dissipates as heat.',
+      'Follow the glowing Poynting flux arrows (S = E × B) between the battery and the top resistor. Electromagnetic energy flows outward from the battery through the empty space between the leads—guided by the surface charges and magnetic field—and dives radially inward through the wire walls where lattice scattering converts it into thermal vibration.',
     prediction: {
       prompt: 'Where does electrical energy travel from the battery to the resistive wire?',
       options: [
@@ -481,7 +486,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 1,
       explanation:
-        'In electromagnetism, energy flux is given by the Poynting vector S = (E × B) / μ₀. Energy leaves the battery and travels predominantly through the electromagnetic field in the surrounding space, diving into conductor surfaces where resistance dissipates it.',
+        'By Maxwell’s equations, electromagnetic power flux is given by the Poynting vector S = (E × B) / μ₀. Surface charges on the conductors establish E in the surrounding space while the current creates B; their cross product channels energy through the field outside the wires and radially inward across the resistor surface where it becomes Joule heat.',
     },
     buildScene: () => buildF1Scene(3, 1, 4.0),
     worldOverrides: {
@@ -491,6 +496,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       energyFlow: true,
@@ -522,7 +528,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '4. Capacitor & Dielectric Polarization',
     subtitle: 'Charge separation on parallel plates and dielectric bound charge shift',
     guidance:
-      'Watch electrons accumulate on the negative plate while leaving positive ionized nuclei on the opposite plate. Notice the dielectric slab between the plates, where bound electron displacement increases stored charge. Use the Eraser or Insulator brushes to compare behavior with and without dielectric.',
+      'Watch conduction electrons surge onto the bottom negative plate while leaving uncompensated positive nuclei on the top plate, building a strong vertical electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).',
     prediction: {
       prompt:
         'What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?',
@@ -533,7 +539,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 1,
       explanation:
-        'Bound electrons in the dielectric shift slightly towards the positive plate, creating an internal opposing polarization field. This reduces the potential barrier across the gap and allows the battery to push additional charge onto the plates.',
+        'When the electric field polarizes the dielectric, bound electrons shift slightly toward the positive plate without breaking free. This induced dipole layer creates an internal counter-field that lowers the voltage for a given plate charge, allowing the battery to pump additional charge onto the plates (increasing capacitance C = Q / V).',
     },
     buildScene: () => buildF4Scene(true, 1, 4.0),
     worldOverrides: {
@@ -543,6 +549,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -574,7 +581,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '5. Spiral Coil Inductor & Magnetic Kick',
     subtitle: 'Magnetic induction opposes current changes and produces an inductive kick',
     guidance:
-      'Current through the spiral coil builds up gradually as its own magnetic field opposes the rise. Toggle the switch off while current is circulating to witness the magnetic collapse and inductive voltage kick.',
+      'As current spirals through the 3-turn coil, out-of-plane magnetic flux (Bz) builds up inside the hollow core. By Faraday’s law (∇ × E = −∂B/∂t), the rising magnetic flux induces a rotational back-EMF that opposes sudden current changes. Once coil current (I_coil) is established, flip the Switch toggle open to interrupt the path and watch the collapsing magnetic field generate a sharp inductive voltage spike on V_switch!',
     prediction: {
       prompt: 'What happens when you open the switch while current is flowing through the spiral coil?',
       options: [
@@ -584,7 +591,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 1,
       explanation:
-        'By Faraday’s law of induction (and Lenz’s law), the rapidly collapsing magnetic flux in the coil induces an electric field that opposes the current drop, producing a transient high-voltage spike across the open switch contacts.',
+        'An inductor stores energy in its magnetic field (B). Opening the switch forces the current to drop rapidly; by Faraday’s law of induction (∇ × E = −∂B/∂t), the rapidly collapsing magnetic flux induces a strong rotational electric field that tries to keep electrons moving, piling up charge and creating a high-voltage flyback spike across the open switch.',
     },
     buildScene: () => buildF5SpiralScene(1, 8.0),
     worldOverrides: {
@@ -595,6 +602,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       relaxCoupling: 0.05,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -626,7 +634,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)',
     subtitle: 'Thermal energy accelerates classical conduction electrons across lattice potential barriers',
     guidance:
-      'Use the temperature slider to heat up the surroundings. Observe how thermal kinetic energy allows classical electrons to traverse lattice potential corrugations faster, increasing total current flow.',
+      'Raise the surroundings temperature slider and observe both the vibrating atomic nuclei and the conduction electrons. In this classical particle-in-cell crystal, higher thermal speed (v_th ∝ √T) helps electrons skim smoothly over the periodic Gaussian core potential hills with smaller deflection angles, increasing current on I_metal—an illuminating contrast with quantum metals where electrons are already pinned at the Fermi speed.',
     prediction: {
       prompt: 'When temperature increases in this classical particle simulation, what happens to the electric current flow?',
       options: [
@@ -636,7 +644,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 0,
       explanation:
-        'In this classical particle-in-cell simulation, free electrons have classical thermal velocities (v ~ sqrt(T)). Higher temperature gives electrons more kinetic energy to overcome potential corrugations with smaller scattering deflection angles, increasing drift speed and current. (In real macroscopic metals, quantum degeneracy pins electron speed to the Fermi velocity, so only phonon scattering increases—causing resistance to rise in real wires).',
+        'In a classical plasma/lattice simulation, electrons move at thermal speeds v_th ∝ √T. Heating the wire gives classical electrons higher kinetic energy relative to the fixed Gaussian core potential hills, reducing large-angle Rutherford/core deflections and increasing drift current. In real quantum metals, Pauli exclusion already locks conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance.',
     },
     buildScene: () => buildF1Scene(3, 1, 3.0),
     worldOverrides: {
@@ -647,6 +655,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       heatExchangeRate: 0.02,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -678,7 +687,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '7. Intrinsic Silicon & Temperature (Thermistor)',
     subtitle: 'Thermal energy breaks valence bonds to generate electron-hole carrier pairs',
     guidance:
-      'Unlike metals, pure semiconductor has its electrons locked in valence bonds at low temperature. Increase the temperature slider to provide thermal activation energy, breaking bonds and generating mobile free electrons and vacancies.',
+      'At low temperature, pure intrinsic Silicon has all four valence electrons per atom locked inside covalent bond springs, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations stretch and snap covalent bonds, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).',
     prediction: {
       prompt:
         'When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?',
@@ -689,7 +698,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 0,
       explanation:
-        'In intrinsic semiconductors, electrons are held in covalent bonds. Heat provides thermal ionization energy that frees electrons and leaves behind vacant bond slots (holes), drastically multiplying carrier density and increasing conductivity.',
+        'In an intrinsic semiconductor, charge carriers must be thermally excited across the bond ionization threshold. Raising the temperature exponentially increases the rate at which covalent bonds break into free electron–hole pairs, multiplying mobile carrier density and turning the semiconductor into a much better conductor (negative temperature coefficient thermistor).',
     },
     buildScene: () => buildF7Scene(1, 3.0),
     worldOverrides: {
@@ -699,6 +708,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 6,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -731,7 +741,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '8. N-Type vs. P-Type Doping (Majority Carriers)',
     subtitle: 'Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)',
     guidance:
-      'Compare current flow in an N-type semiconductor bar (top, doped with Donor ions) versus a P-type semiconductor bar (bottom, doped with Acceptor ions) connected across the same voltage source. Observe that Donor atoms contribute free conduction electrons, while Acceptor atoms contribute mobile bond vacancies (holes). Use the ammeters on the oscilloscope to compare their conductivities and observe how valence electron hopping shifts holes in the opposite direction.',
+      'Compare the two parallel semiconductor bars connected across the same voltage source: the top N-type bar is doped with 5-valence Donor atoms that release abundant free conduction electrons, while the bottom P-type bar is doped with 3-valence Acceptor atoms that create unfilled covalent bond slots (holes). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!',
     prediction: {
       prompt:
         'In the bottom P-type semiconductor bar, positive "holes" carry electric current. How does current flow through the crystal without positive nuclei moving?',
@@ -742,7 +752,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 0,
       explanation:
-        'In P-type semiconductors, electrical conduction occurs through vacant valence bond slots (holes). When an adjacent valence electron hops into a vacancy, the vacancy shifts to the site the electron just left. Moving negatively charged electrons in one direction is mathematically and physically equivalent to positive holes moving in the opposite direction.',
+        'A hole is not a separate positive particle—it is an empty covalent bond slot in the crystal lattice. Under an electric field, a neighboring bound valence electron hops into the vacant slot, filling it and leaving a new vacancy behind at its previous bond site. As electrons step leftward from bond to bond, the vacancy propagates rightward just like a positive charge carrier.',
     },
     buildScene: () => buildF7bScene(1, 2.0),
     worldOverrides: {
@@ -752,6 +762,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 4,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -791,7 +802,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '9. PN Junction & Diode (Depletion & Rectification)',
     subtitle: 'Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias',
     guidance:
-      'Observe the Silicon semiconductor bar at the top, doped with sparse pink P-type Acceptor ions on the left (creating mobile valence holes) and sparse cyan N-type Donor ions on the right (donating mobile free electrons). In Forward Bias (+ on P, − on N), the external voltage overcomes the built-in depletion barrier and drives continuous electron-hole recombination current. Click "⇄ Flip Polarity (+ / −)" (or set negative voltage) to switch to Reverse Bias: watch the carrier-free depletion zone widen across the Silicon junction and current drop to nearly zero! You can also click a contact with the ⚡ PSU tool to switch to AC mode and test AC Sine-Wave Half-Wave Rectification.',
+      'Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). In Forward Bias (+ on P, − on N), the external voltage compresses the central depletion zone and drives electrons and holes together across the junction where they recombine to sustain steady current (I_diode). Click "⇄ Flip Polarity (+ / −)" (or drag voltage negative) for Reverse Bias: mobile carriers are pulled away from the interface, widening the insulating depletion barrier and shutting off steady current! You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.',
     prediction: {
       prompt:
         'What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?',
@@ -802,7 +813,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 0,
       explanation:
-        'Under reverse bias, the positive terminal pulls free electrons in the N-region away from the junction while the negative terminal pulls holes in the P-region away. This widens the carrier-depleted barrier zone and blocks steady conduction, making the P-N junction a one-way valve (diode).',
+        'In reverse bias, the positive terminal attracts free electrons away from the junction on the N-side while the negative terminal fills vacancies near the contact on the P-side. Uncovered donor and acceptor ions left behind at the junction widen the carrier-free depletion zone and reinforce the internal electrostatic barrier, blocking steady current so the P-N diode acts as a one-way electronic valve.',
     },
     buildScene: () => buildF8DiodeScene(1, 4.0),
     worldOverrides: {
@@ -812,6 +823,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 4,
       c: 5,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -850,7 +862,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '10. Field-Effect Transistor (N-Channel MOSFET)',
     subtitle: 'Gate electrostatic field creates an electron inversion channel to control Source–Drain current',
     guidance:
-      'This 3-terminal N-channel MOSFET features an N+ Source (left), an N+ Drain (right), a P-type substrate channel, and a metallic Gate electrode separated by a dielectric SiO₂ insulator. At VG = 0 V, back-to-back PN junctions block current between Source and Drain. Raise the Gate VG slider to +4 V or +5 V: watch the gate electric field induce an electron inversion layer in the Silicon channel beneath the oxide, turning on Drain current while Gate leakage current remains strictly zero (IG = 0)!',
+      'Explore the 3-terminal N-channel MOSFET: an N+ Source well on the left, an N+ Drain well on the right, a P-type Acceptor body underneath, and an insulated Gate electrode on top separated by a thin SiO₂ dielectric oxide. At Gate Voltage VG = 0 V, the P-body and reverse-biased Drain junction block electron flow from Source to Drain. Raise the Gate VG slider to +4 V or +5 V: the vertical electric field penetrates the oxide, pushes vacancies away from the interface, and pulls a dense ribbon of free electrons (an inversion channel) right under the oxide—switching on Drain current (I_drain) with zero Gate leakage!',
     prediction: {
       prompt:
         'What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?',
@@ -861,7 +873,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 0,
       explanation:
-        'In a field-effect transistor (MOSFET), the gate is electrically isolated by an insulating oxide layer. Applying a positive gate voltage creates an electrostatic field that penetrates the dielectric, repelling holes and attracting mobile electrons to form an n-type inversion channel between Source and Drain, without any gate leakage current.',
+        'Although no electrons can cross the insulating SiO₂ gate oxide (IG = 0), the positive Gate potential establishes a strong vertical electric field across the dielectric. This field repels holes deeper into the P-body and attracts mobile conduction electrons into a thin surface layer directly beneath the oxide, bridging the N+ Source and N+ Drain with a voltage-controlled conduction channel.',
     },
     defaultGateVoltage: 0.0,
     buildScene: () => buildF9MosfetScene(1, 2.0),
@@ -872,6 +884,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 2,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -921,7 +934,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '11. Open Sandbox Editor (Teacher / Authoring Mode)',
     subtitle: 'Full unconstrained editor with all materials, layers, probes, and world settings',
     guidance:
-      'Design, build, and test your own electronic circuits and semiconductor structures from scratch. Use all brush tools, probe handles, and adjustable physical parameters.',
+      'Paint, probe, and test custom circuits and semiconductor devices with every brush, field visualization layer, and physics parameter unlocked. Combine Metal leads, Insulator dielectrics, Switches, and Silicon/Donor/Acceptor regions, place Voltmeters, Ammeters, and Thermometers anywhere on the canvas, and export or share your custom lesson via URL or JSON.',
     buildScene: () => buildSandboxScene(1),
     worldOverrides: {
       c: 5,
@@ -930,6 +943,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: DEFAULT_LAYERS,
     uiProfile: {

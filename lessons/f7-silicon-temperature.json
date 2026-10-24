@@ -33,7 +33,7 @@
       "y1": 14
     }
   ],
-  "guidance": "Unlike metals, pure semiconductor has its electrons locked in valence bonds at low temperature. Increase the temperature slider to provide thermal activation energy, breaking bonds and generating mobile free electrons and vacancies.",
+  "guidance": "At low temperature, pure intrinsic Silicon has all four valence electrons per atom locked inside covalent bond springs, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations stretch and snap covalent bonds, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).",
   "prediction": {
     "prompt": "When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?",
     "options": [
@@ -42,7 +42,7 @@
       "Silicon turns into an insulator at high temperature"
     ],
     "correctIndex": 0,
-    "explanation": "In intrinsic semiconductors, electrons are held in covalent bonds. Heat provides thermal ionization energy that frees electrons and leaves behind vacant bond slots (holes), drastically multiplying carrier density and increasing conductivity."
+    "explanation": "In an intrinsic semiconductor, charge carriers must be thermally excited across the bond ionization threshold. Raising the temperature exponentially increases the rate at which covalent bonds break into free electron–hole pairs, multiplying mobile carrier density and turning the semiconductor into a much better conductor (negative temperature coefficient thermistor)."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -69,6 +69,7 @@
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
-    "pumpRate": 6
+    "pumpRate": 6,
+    "fermiPressure": 0.6
   }
 }

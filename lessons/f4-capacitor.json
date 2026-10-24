@@ -34,7 +34,7 @@
       "y1": 23
     }
   ],
-  "guidance": "Watch electrons accumulate on the negative plate while leaving positive ionized nuclei on the opposite plate. Notice the dielectric slab between the plates, where bound electron displacement increases stored charge. Use the Eraser or Insulator brushes to compare behavior with and without dielectric.",
+  "guidance": "Watch conduction electrons surge onto the bottom negative plate while leaving uncompensated positive nuclei on the top plate, building a strong vertical electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).",
   "prediction": {
     "prompt": "What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?",
     "options": [
@@ -43,7 +43,7 @@
       "Stored charge remains completely unchanged"
     ],
     "correctIndex": 1,
-    "explanation": "Bound electrons in the dielectric shift slightly towards the positive plate, creating an internal opposing polarization field. This reduces the potential barrier across the gap and allows the battery to push additional charge onto the plates."
+    "explanation": "When the electric field polarizes the dielectric, bound electrons shift slightly toward the positive plate without breaking free. This induced dipole layer creates an internal counter-field that lowers the voltage for a given plate charge, allowing the battery to pump additional charge onto the plates (increasing capacitance C = Q / V)."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -68,6 +68,7 @@
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
-    "pumpRate": 8
+    "pumpRate": 8,
+    "fermiPressure": 0.6
   }
 }

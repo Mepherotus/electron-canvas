@@ -34,7 +34,7 @@
       "y1": 15
     }
   ],
-  "guidance": "Compare current flow in an N-type semiconductor bar (top, doped with Donor ions) versus a P-type semiconductor bar (bottom, doped with Acceptor ions) connected across the same voltage source. Observe that Donor atoms contribute free conduction electrons, while Acceptor atoms contribute mobile bond vacancies (holes). Use the ammeters on the oscilloscope to compare their conductivities and observe how valence electron hopping shifts holes in the opposite direction.",
+  "guidance": "Compare the two parallel semiconductor bars connected across the same voltage source: the top N-type bar is doped with 5-valence Donor atoms that release abundant free conduction electrons, while the bottom P-type bar is doped with 3-valence Acceptor atoms that create unfilled covalent bond slots (holes). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!",
   "prediction": {
     "prompt": "In the bottom P-type semiconductor bar, positive \"holes\" carry electric current. How does current flow through the crystal without positive nuclei moving?",
     "options": [
@@ -43,7 +43,7 @@
       "Current is carried by positive ions pumped out of the battery contacts"
     ],
     "correctIndex": 0,
-    "explanation": "In P-type semiconductors, electrical conduction occurs through vacant valence bond slots (holes). When an adjacent valence electron hops into a vacancy, the vacancy shifts to the site the electron just left. Moving negatively charged electrons in one direction is mathematically and physically equivalent to positive holes moving in the opposite direction."
+    "explanation": "A hole is not a separate positive particle—it is an empty covalent bond slot in the crystal lattice. Under an electric field, a neighboring bound valence electron hops into the vacant slot, filling it and leaving a new vacancy behind at its previous bond site. As electrons step leftward from bond to bond, the vacancy propagates rightward just like a positive charge carrier."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -75,6 +75,7 @@
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
-    "pumpRate": 4
+    "pumpRate": 4,
+    "fermiPressure": 0.6
   }
 }

@@ -43,7 +43,7 @@
       "ry": 2
     }
   ],
-  "guidance": "Compare current flow and heating in a narrow wire versus a wide wire. Pause the simulation and use the Metal brush to widen the narrow test section from 3 to 6 sites wide, then observe the change in current and temperature.",
+  "guidance": "Observe how the narrow 3-site test wire bottlenecks conduction electrons, concentrating the electric field and heating the atomic lattice via electron-nucleus collisions. Pause the simulation and paint with the Metal brush to widen the bottleneck from 3 to 6 sites: watch the parallel conduction channels double the ammeter current (I_wire) while reducing local Joule heating.",
   "prediction": {
     "prompt": "If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?",
     "options": [
@@ -52,7 +52,7 @@
       "Current roughly doubles because more parallel conduction channels are available"
     ],
     "correctIndex": 2,
-    "explanation": "Wider conductors offer more parallel pathways for conduction electrons to drift under the applied electric field, reducing overall resistance and allowing roughly twice the current for the same potential difference."
+    "explanation": "Doubling the conductor cross-section provides twice as many parallel atomic lanes for the Fermi electron sea to drift through under the same electric field. Because electrical conductance scales with cross-sectional area (G ∝ A / L), total current roughly doubles while the resistance halves."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -78,6 +78,7 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "heatExchangeRate": 0.05
+    "heatExchangeRate": 0.05,
+    "fermiPressure": 0.6
   }
 }

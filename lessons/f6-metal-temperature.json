@@ -34,7 +34,7 @@
       "ry": 2
     }
   ],
-  "guidance": "Use the temperature slider to heat up the surroundings. Observe how thermal kinetic energy allows classical electrons to traverse lattice potential corrugations faster, increasing total current flow.",
+  "guidance": "Raise the surroundings temperature slider and observe both the vibrating atomic nuclei and the conduction electrons. In this classical particle-in-cell crystal, higher thermal speed (v_th ∝ √T) helps electrons skim smoothly over the periodic Gaussian core potential hills with smaller deflection angles, increasing current on I_metal—an illuminating contrast with quantum metals where electrons are already pinned at the Fermi speed.",
   "prediction": {
     "prompt": "When temperature increases in this classical particle simulation, what happens to the electric current flow?",
     "options": [
@@ -43,7 +43,7 @@
       "Current stays constant because electron density does not change"
     ],
     "correctIndex": 0,
-    "explanation": "In this classical particle-in-cell simulation, free electrons have classical thermal velocities (v ~ sqrt(T)). Higher temperature gives electrons more kinetic energy to overcome potential corrugations with smaller scattering deflection angles, increasing drift speed and current. (In real macroscopic metals, quantum degeneracy pins electron speed to the Fermi velocity, so only phonon scattering increases—causing resistance to rise in real wires)."
+    "explanation": "In a classical plasma/lattice simulation, electrons move at thermal speeds v_th ∝ √T. Heating the wire gives classical electrons higher kinetic energy relative to the fixed Gaussian core potential hills, reducing large-angle Rutherford/core deflections and increasing drift current. In real quantum metals, Pauli exclusion already locks conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -68,6 +68,7 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "heatExchangeRate": 0.02
+    "heatExchangeRate": 0.02,
+    "fermiPressure": 0.6
   }
 }
