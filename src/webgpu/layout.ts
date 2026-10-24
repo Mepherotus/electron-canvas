@@ -249,7 +249,7 @@ export function packNuclei(
   const count = n.count;
   const buf = new ArrayBuffer(count * NUCLEUS_STRIDE);
   const dv = new DataView(buf);
-  const shielded = (n as any).contactShielded as Uint8Array | undefined;
+  const shielded = n.contactShielded;
   for (let k = 0; k < count; k++) {
     const offset = k * NUCLEUS_STRIDE;
     dv.setFloat32(offset + 0, n.x[k], true);

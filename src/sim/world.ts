@@ -37,12 +37,24 @@ export interface WorldSettings {
   heatExchangeRate: number;
   /** Maximum charge injection/removal rate of the electron pump */
   pumpRate: number;
-  /** Optional Poisson potential relaxation longitudinal E coupling factor (default 0.20) */
+  /** Optional Poisson potential relaxation longitudinal E coupling factor (default 0.02) */
   relaxCoupling?: number;
   /** Optional Fermi degeneracy pressure coupling constant (default 0.60 when enabled) */
   fermiPressure?: number;
 }
 
+export const DEFAULT_RELAX_COUPLING = 0.02;
+
+/**
+ * Default Fermi degeneracy pressure coupling constant for interactive presets (`K_deg = 0.60`).
+ *
+ * CFL derivation in a 2D electron gas (2DEG) with degeneracy pressure equation of state
+ * `P_deg = (1/2) * K_deg * rho^2`:
+ * The degeneracy acoustic wave speed at equilibrium lattice density (`rho_0 = 1 / dx^2`) is
+ * `c_s = sqrt(K_deg * rho_0 / m_e)`, corresponding to a per-site characteristic speed
+ * `sqrt(K_deg / m_e)`. For `dx = 0.5, dt = 0.025, m_e = 1`, keeping the acoustic Courant
+ * number `sqrt(K_deg / m_e) * dt / dx <= 0.05 << 0.5` yields `K_deg = 0.60`.
+ */
 export const DEFAULT_FERMI_PRESSURE = 0.60;
 
 export const DEFAULT_WORLD: WorldSettings = {
@@ -126,8 +138,9 @@ export function checkStability(
     );
   }
 
-  // 4. Particle CFL condition: v_max = 4 * sqrt(T / m_e), v_max * dt / dx < 1
-  const vMax = 4 * Math.sqrt(T / w.electronMass);
+  // 4. Particle / acoustic CFL condition: v_max = sqrt(16 * T / m_e + K_deg / m_e), v_max * dt / dx < 1
+  const cFermiSq = Math.max(0, (w.fermiPressure ?? 0) / w.electronMass);
+  const vMax = Math.sqrt((16 * T) / w.electronMass + cFermiSq);
   const particleCfl = (vMax * w.dt) / w.dx;
   if (particleCfl >= 1.0) {
     violations.push(

@@ -107,8 +107,11 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
             let code = siteAt(ni, nj).x;
             let isCond = (code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u));
             if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.08)) {
-              e.vel = e.vel + vec2<f32>(0.8 * f32(dir.x), 0.8 * f32(dir.y));
-              nuc.vel = nuc.vel * 0.7;
+              let deltaPhi = siteOffset(si, sj) - siteOffset(ni, nj);
+              let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
+              let vVec = vec2<f32>(vInject * f32(dir.x), vInject * f32(dir.y));
+              e.vel = e.vel + vVec;
+              nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
               nuclei[u32(nA)] = nuc;
               freed = true;
               break;

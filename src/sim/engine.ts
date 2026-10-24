@@ -5,7 +5,7 @@
  * @invariants
  * - THE engine module SHALL validate `checkStability(world)` during construction and throw `StabilityError` if CFL, plasma frequency, or Debye length criteria are violated.
  * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> stageFinishStep`.
- * - WHILE `world.coreRadius > 0.3001`, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer` and apply boundary core repulsion and optical phonon drag.
+ * - WHILE `world.coreRadius > 0.3001`, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer` and couple electrons and nuclei strictly via conservative Gaussian core pseudopotentials without artificial boundary core repulsion or optical phonon drag.
  * - THE engine module SHALL early-skip core force evaluations when electron-nucleus distance-squared satisfies `distSq <= 1e-24` to avoid zero-force singularities while preserving symplectic energy conservation.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -16,6 +16,7 @@
 import {
   type WorldSettings,
   DEFAULT_WORLD,
+  DEFAULT_RELAX_COUPLING,
   checkStability,
   StabilityError,
   type StabilityReport,
@@ -529,7 +530,7 @@ export class Engine {
     const dampedWall = this.world.coreRadius > 0.3001;
     this.grid.advanceE(this.world.dt, dampedWall);
     if (dampedWall) {
-      relaxDirichletPhi(this.grid, 6, true, this.world.relaxCoupling ?? 0.02);
+      relaxDirichletPhi(this.grid, 6, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
     }
   }
 
@@ -685,7 +686,7 @@ export class Engine {
     this.grid.setElectrodes(this.pump.electrodeIdOfSite, voltages);
 
     if (this.world.coreRadius > 0.3001) {
-      relaxDirichletPhi(this.grid, 40, true, this.world.relaxCoupling ?? 0.02);
+      relaxDirichletPhi(this.grid, 40, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
       this.grid.phiPrev.set(this.grid.phi);
     }
   }

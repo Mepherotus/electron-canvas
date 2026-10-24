@@ -31,8 +31,9 @@ export function applyLangevinThermostat(
     return;
   }
 
-  const damping = 1 - gamma * dt;
-  const factor = 2 * gamma * T * dt;
+  const gDt = gamma * dt;
+  const damping = gDt < 0.02 ? 1 - gDt : Math.exp(-gDt);
+  const factor = gDt < 0.02 ? 2 * gamma * T * dt : (1 - damping * damping) * T;
 
   for (let k = 0; k < nuclei.count; k++) {
     const mass = nuclei.mass[k];

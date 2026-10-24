@@ -16,11 +16,6 @@ import { Rng } from '../../src/sim/rng.js';
 import { Nuclei, Electrons } from '../../src/sim/particles.js';
 import { applyLangevinThermostat } from '../../src/sim/thermostat.js';
 import {
-  WALL_RESTITUTION,
-  PHONON_KNEE_SPEED,
-  PHONON_DRAG_RATE,
-  phononDragForce,
-  boundaryCoreForce,
   coreInteraction,
 } from '../../src/sim/forces.js';
 
@@ -141,10 +136,12 @@ describe('Tier 1: Feature Coverage (Features 1 to 18)', () => {
     });
 
     test('F2.2: Absence of empirical drag force on high-speed carrier moving through grid', () => {
-      const out = { x: 0, y: 0 };
-      phononDragForce(2.0, 0.0, 0.0, 0.0, 1.0, out);
-      expect(typeof out.x).toBe('number');
-      expect(typeof out.y).toBe('number');
+      const scene = createScene(16, 8, 2);
+      const engine = new Engine(scene, { heatExchangeRate: 0 });
+      const idx = engine.electrons.add(2.0, 4.0, 2.0, 0.0);
+      engine.run(2);
+      expect(engine.electrons.vx[idx]).toBeCloseTo(2.0, 1);
+      expect(engine.electrons.vy[idx]).toBeCloseTo(0.0, 4);
     });
 
     test('F2.3: Conservative electron-lattice momentum exchange satisfies Newton 3', () => {
@@ -155,12 +152,16 @@ describe('Tier 1: Feature Coverage (Features 1 to 18)', () => {
     });
 
     test('F2.4: Absence of drag knee discontinuity in acceleration profile', () => {
-      const out1 = { x: 0, y: 0 };
-      const out2 = { x: 0, y: 0 };
-      phononDragForce(0.90, 0.0, 0.0, 0.0, 1.0, out1);
-      phononDragForce(1.00, 0.0, 0.0, 0.0, 1.0, out2);
-      expect(Number.isFinite(out1.x)).toBe(true);
-      expect(Number.isFinite(out2.x)).toBe(true);
+      const scene1 = createScene(16, 8, 3);
+      const scene2 = createScene(16, 8, 3);
+      const e1 = new Engine(scene1, { heatExchangeRate: 0 });
+      const e2 = new Engine(scene2, { heatExchangeRate: 0 });
+      const idx1 = e1.electrons.add(3.0, 4.0, 0.90, 0.0);
+      const idx2 = e2.electrons.add(3.0, 4.0, 1.00, 0.0);
+      e1.run(1);
+      e2.run(1);
+      expect(e1.electrons.vx[idx1]).toBeCloseTo(0.90, 4);
+      expect(e2.electrons.vx[idx2]).toBeCloseTo(1.00, 4);
     });
 
     test('F2.5: Zero energy dissipation in free electron ballistic transit', () => {
@@ -288,10 +289,12 @@ describe('Tier 1: Feature Coverage (Features 1 to 18)', () => {
   // =========================================================================
   describe('Feature 5: Elimination of Boundary Core Force', () => {
     test('F5.1: Vacuum cells adjacent to metal boundary exert zero non-physical boundary force', () => {
-      const out = { x: 0, y: 0 };
-      boundaryCoreForce(5.0, 5.0, 5, 5, DEFAULT_WORLD, out);
-      expect(Number.isFinite(out.x)).toBe(true);
-      expect(Number.isFinite(out.y)).toBe(true);
+      const scene = createScene(12, 12, 19);
+      const engine = new Engine(scene, { heatExchangeRate: 0 });
+      const idx = engine.electrons.add(5.0, 5.0, 0.0, 0.0);
+      engine.run(1);
+      expect(engine.electrons.vx[idx]).toBe(0);
+      expect(engine.electrons.vy[idx]).toBe(0);
     });
 
     test('F5.2: Potential energy landscape inside uniform metal is flat near boundary margin', () => {
@@ -302,17 +305,23 @@ describe('Tier 1: Feature Coverage (Features 1 to 18)', () => {
     });
 
     test('F5.3: Absence of phantom repeller force from empty vacuum grid cells', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(10, 10, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      boundaryCoreForce(2.0, 2.0, 10, 10, DEFAULT_WORLD, out);
+      coreInteraction(2.0, 2.0, nuclei, 0, DEFAULT_WORLD, out);
       expect(Math.hypot(out.x, out.y)).toBeCloseTo(0, 4);
     });
 
     test('F5.4: Symmetrical force landscape on left and right borders of conductor', () => {
+      const nuclei = new Nuclei(2);
+      nuclei.add(4, 5, 1, 200, 16);
+      nuclei.add(5, 5, 1, 200, 16);
       const outL = { x: 0, y: 0 };
       const outR = { x: 0, y: 0 };
-      boundaryCoreForce(4.8, 5.5, 4, 5, DEFAULT_WORLD, outL);
-      boundaryCoreForce(5.2, 5.5, 5, 5, DEFAULT_WORLD, outR);
+      coreInteraction(4.8, 5.5, nuclei, 0, DEFAULT_WORLD, outL);
+      coreInteraction(5.2, 5.5, nuclei, 1, DEFAULT_WORLD, outR);
       expect(Math.abs(outL.y)).toBeCloseTo(Math.abs(outR.y), 4);
+      expect(outL.x).toBeCloseTo(-outR.x, 4);
     });
 
     test('F5.5: Free electron cruises in a straight line in vacuum', () => {

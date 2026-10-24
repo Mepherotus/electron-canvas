@@ -77,6 +77,7 @@ export class ElectronPump {
   private bfsQueue: Int32Array = new Int32Array(0);
   private width: number = 0;
   private candidateBuffer: Int32Array = new Int32Array(256);
+  private contactShieldedSynced = false;
 
   private ensureCandidateBuffer(minCapacity: number): Int32Array {
     if (this.candidateBuffer.length < minCapacity) {
@@ -126,6 +127,7 @@ export class ElectronPump {
   }
 
   rebuild(scene: Scene): void {
+    this.contactShieldedSynced = false;
     this.width = scene.width;
     let hasAcceptor = false;
     let hasDonor = false;
@@ -431,9 +433,13 @@ export class ElectronPump {
 
   syncContactShielded(engine: Engine): void {
     if (engine.nuclei && engine.world.coreRadius > 0.3001) {
-      let shielded = (engine.nuclei as any).contactShielded as Uint8Array | undefined;
-      if (!shielded || shielded.length !== engine.nuclei.count) {
-        shielded = new Uint8Array(engine.nuclei.count);
+      if (!this.contactShieldedSynced || engine.nuclei.contactShielded.length !== engine.nuclei.count) {
+        if (engine.nuclei.contactShielded.length !== engine.nuclei.count) {
+          engine.nuclei.contactShielded = new Uint8Array(engine.nuclei.count);
+        } else {
+          engine.nuclei.contactShielded.fill(0);
+        }
+        const shielded = engine.nuclei.contactShielded;
         for (let k = 0; k < engine.nuclei.count; k++) {
           const si = Math.floor(engine.nuclei.x[k]);
           const sj = Math.floor(engine.nuclei.y[k]);
@@ -460,7 +466,7 @@ export class ElectronPump {
             shielded[k] = 1;
           }
         }
-        (engine.nuclei as any).contactShielded = shielded;
+        this.contactShieldedSynced = true;
       }
     }
   }

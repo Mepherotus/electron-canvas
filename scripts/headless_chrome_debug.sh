@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-CHROME_EXE="/mnt/c/Program Files/Google/Chrome/Application/chrome.exe"
+CHROME_EXE="${CHROME_EXE:-/mnt/c/Program Files/Google/Chrome/Application/chrome.exe}"
 if [ ! -f "$CHROME_EXE" ]; then
   echo "Error: Chrome executable not found at $CHROME_EXE" >&2
   echo "Note: If running from an agent, execute outside the terminal sandbox (BypassSandbox: true) so /mnt/c is mounted." >&2

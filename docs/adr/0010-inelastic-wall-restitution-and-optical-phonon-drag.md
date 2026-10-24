@@ -1,20 +1,23 @@
 # ADR-0010: Apply Inelastic Wall Restitution and Optical Phonon Drag for Boundary Damping
-- **Status:** DISPUTED / LIKELY SUPERSEDED. Commit 257a037 removed wall restitution, phonon drag and boundary core force from the engine (elastic walls now). Do NOT treat this ADR or its 'Rejected Alternatives' as current. See docs/KNOWN-INCONSISTENCIES.md.
-- **Source Modules:** `src/sim/forces.ts`, `src/sim/engine.ts`, `src/webgpu/stages/push.ts`
+- **Status:** Superseded (Replaced by Elastic Specular Material Boundaries, Conservative Gaussian Core Lattice Coupling, and Ornstein-Uhlenbeck Lattice Thermostat)
+- **Source Modules:** `src/sim/forces.ts`, `src/sim/engine.ts`, `src/sim/thermostat.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/thermostat.ts`
 
-## Context
-When conduction electrons undergo specular elastic reflections at conductor-dielectric or conductor-vacuum boundaries, coherent particle wavefronts bounce perpendicularly between channel walls. This excites standing plasma waves, numerical grid heating, and unphysical charge pileup along conductor edges.
+## Context (Historical)
+When conduction electrons undergo specular elastic reflections at conductor-dielectric or conductor-vacuum boundaries, coherent particle wavefronts bounce perpendicularly between channel walls. Originally, this was thought to require ad-hoc boundary restitution and optical phonon drag to suppress standing plasma waves and charge pileup along conductor edges.
 
-## Decision
-Damp boundary wave resonances through a three-part physical dissipation mechanism:
+## Original Decision (Superseded)
+Damp boundary wave resonances through a three-part dissipation mechanism:
 1. Inelastic wall collisions: set normal wall restitution to `WALL_RESTITUTION = 0.55` and tangential momentum transfer to `WALL_TANGENT_TRANSFER = 0.15`.
 2. Optical phonon drag: when relative electron-nucleus speed exceeds `PHONON_KNEE_SPEED = 0.95`, apply a directional drag force transferring super-thermal kinetic energy into nuclear lattice vibrations.
 3. Symmetrical boundary core repulsion: apply `BOUNDARY_CORE_SCALE = 0.5` from neighboring non-conducting cells, preventing electrons from sticking to boundary faces.
 
-## Rejected Alternatives (Do Not Repeat)
-- Specular elastic particle billiard reflections: Rejected because it forms persistent standing plasma waves and resonant pileup that overwhelms visual drift.
-- Artificial global velocity damping: Rejected because global damping reduces DC circuit drift velocity and falsifies Ohm's law.
+## Current Accepted Architecture (Superseding Decision)
+The ad-hoc dissipation mechanisms above (`WALL_RESTITUTION`, `WALL_TANGENT_TRANSFER`, `PHONON_KNEE_SPEED`, `PHONON_DRAG_RATE`, and `BOUNDARY_CORE_SCALE`) violated closed-box symplectic energy conservation and were removed from both the CPU and WebGPU engines:
+1. **Elastic Specular Material Boundaries**: Conduction electrons reflect elastically ($v_n \leftarrow -v_n$, restitution $= 1.0$) at internal material-to-vacuum and conductor-to-insulator boundaries (`enforceMaterialBoundaries`), and reflect elastically at outer simulation box edges (`dampedWall` normal inversion). Zero kinetic energy is destroyed at boundaries.
+2. **Conservative Gaussian Core Lattice Coupling**: Momentum and energy exchange between conduction electrons and the crystal lattice emerge strictly from conservative Newton's third-law pair forces ($\mathbf{F}_{e \to n} = -\mathbf{F}_{n \to e}$) via smooth Gaussian nuclear core pseudopotentials (`coreForce`, [ADR-0009](0009-pseudopotential-grid-matching-for-conductor-delocalization.md)) without step cutoffs or artificial `phononDragForce` knee thresholds.
+3. **Ornstein-Uhlenbeck Lattice Thermostat**: Thermalization and Joule heat removal are handled exclusively by the exact discrete Ornstein-Uhlenbeck (Langevin) thermostat coupled to nuclear lattice vibrations (`applyThermostat` in `src/sim/thermostat.ts` and `src/webgpu/stages/thermostat.ts`), preserving exact closed-box symplectic energy conservation when `heatExchangeRate = 0`.
 
 ## Consequences & Invariants
-- Normal momentum dissipation at boundaries transfers directly into lattice phonon modes (conserving total system energy).
-- Physics logic must remain identical across CPU (`src/sim/forces.ts`) and GPU (`src/webgpu/stages/push.ts`).
+- Boundary reflections in `src/sim/forces.ts`, `src/sim/engine.ts`, and `src/webgpu/stages/push.ts` must remain strictly elastic and symplectic.
+- All thermal dissipation must route through conservative electron-nucleus forces into the nuclear lattice and out via the Ornstein-Uhlenbeck thermostat.
+- Physics logic must remain identical across CPU (`src/sim/`) and WebGPU (`src/webgpu/`).

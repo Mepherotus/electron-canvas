@@ -87,6 +87,7 @@ export class Nuclei {
   charge: Float64Array;
   mass: Float64Array;
   site: Int32Array;
+  contactShielded: Uint8Array;
 
   constructor(capacity: number) {
     const cap = Math.max(0, Math.floor(capacity));
@@ -100,6 +101,7 @@ export class Nuclei {
     this.charge = new Float64Array(cap);
     this.mass = new Float64Array(cap);
     this.site = new Int32Array(cap);
+    this.contactShielded = new Uint8Array(cap);
   }
 
   /**
@@ -129,6 +131,7 @@ export class Nuclei {
     this.charge[idx] = charge;
     this.mass[idx] = mass;
     this.site[idx] = siteJ * width + siteI;
+    this.contactShielded[idx] = 0;
 
     return idx;
   }
@@ -172,5 +175,9 @@ export class Nuclei {
     const newSite = new Int32Array(newCap);
     newSite.set(this.site);
     this.site = newSite;
+
+    const newContactShielded = new Uint8Array(newCap);
+    newContactShielded.set(this.contactShielded);
+    this.contactShielded = newContactShielded;
   }
 }

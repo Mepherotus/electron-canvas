@@ -46,9 +46,27 @@ struct ParticlePV {
   vel: vec2<f32>,            // offset 8, size 8 -> total stride: 16 bytes
 };
 
-fn borisPush(v: vec2<f32>, E: vec2<f32>, bz: f32, qm: f32, dt: f32) -> vec2<f32> {
+fn borisPush(v: vec2<f32>, E: vec2<f32>, bz: f32, qm: f32, dt: f32, c: f32) -> vec2<f32> {
   let halfDt = dt * 0.5;
   let qmHalf = qm * halfDt;
+
+  if (c > 0.0) {
+    let invCSq = 1.0 / (c * c);
+    let vSq = dot(v, v);
+    let gamma0 = 1.0 / sqrt(max(1e-6, 1.0 - vSq * invCSq));
+    let uMinus = gamma0 * v + qmHalf * E;
+
+    let gammaMinus = sqrt(1.0 + dot(uMinus, uMinus) * invCSq);
+    let tz = (qmHalf * bz) / gammaMinus;
+    let tz2 = tz * tz;
+    let sz = (2.0 * tz) / (1.0 + tz2);
+
+    let uPrime = vec2<f32>(uMinus.x + uMinus.y * tz, uMinus.y - uMinus.x * tz);
+    let uPlus = vec2<f32>(uMinus.x + uPrime.y * sz, uMinus.y - uPrime.x * sz);
+    let uNew = uPlus + qmHalf * E;
+    let invGammaNew = 1.0 / sqrt(1.0 + dot(uNew, uNew) * invCSq);
+    return uNew * invGammaNew;
+  }
 
   let vMinus = v + qmHalf * E;
 
@@ -503,7 +521,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   let bz = sampleB(e.pos);
   let Eeff = eSample + vec2<f32>(params.externalEx, params.externalEy) - fe;
 
-  e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt);
+  e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt, 0.0);
   if (e.bound == 0u) {
     let speedSq = dot(e.vel, e.vel);
     if (speedSq > MAX_FREE_ELECTRON_SPEED * MAX_FREE_ELECTRON_SPEED) {

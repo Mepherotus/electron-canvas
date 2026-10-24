@@ -1,6 +1,16 @@
-import { describe, it, expect } from 'vitest';
-import { create, globals } from 'webgpu';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
 import { WGSL_FIELDS, FIELDS_WGSL } from '../../src/webgpu/stages/fields.js';
+
+let device: GPUDevice;
+
+beforeAll(async () => {
+  device = await getTestDevice();
+});
+
+afterAll(() => {
+  releaseTestDevice();
+});
 
 describe('FIELDS_WGSL and relaxPhi multi-electrode potential parity', () => {
   it('exports WGSL_FIELDS and FIELDS_WGSL as identical shader strings', () => {
@@ -20,25 +30,13 @@ describe('FIELDS_WGSL and relaxPhi multi-electrode potential parity', () => {
   });
 
   it('compiles FIELDS_WGSL cleanly on WebGPU device without compilation errors', async () => {
-    Object.assign(globalThis, globals);
-    const gpu = create([]);
-    const adapter = await gpu.requestAdapter();
-    expect(adapter).not.toBeNull();
-    const device = await adapter?.requestDevice();
     expect(device).toBeDefined();
-
-    if (device) {
-      try {
-        const shaderModule = device.createShaderModule({
-          label: 'fields-test',
-          code: FIELDS_WGSL,
-        });
-        const info = await shaderModule.getCompilationInfo();
-        const errors = info.messages.filter((m) => m.type === 'error');
-        expect(errors).toEqual([]);
-      } finally {
-        device.destroy();
-      }
-    }
+    const shaderModule = device.createShaderModule({
+      label: 'fields-test',
+      code: FIELDS_WGSL,
+    });
+    const info = await shaderModule.getCompilationInfo();
+    const errors = info.messages.filter((m) => m.type === 'error');
+    expect(errors).toEqual([]);
   });
 });

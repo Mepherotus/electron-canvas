@@ -16,12 +16,8 @@ import { Rng } from '../../src/sim/rng.js';
 import { Nuclei, Electrons } from '../../src/sim/particles.js';
 import { applyLangevinThermostat } from '../../src/sim/thermostat.js';
 import {
-  WALL_RESTITUTION,
-  PHONON_KNEE_SPEED,
-  PHONON_DRAG_RATE,
   MAX_FREE_ELECTRON_SPEED,
-  phononDragForce,
-  boundaryCoreForce,
+  coreInteraction,
 } from '../../src/sim/forces.js';
 
 function makeBoxScene(width = 16, height = 16, seed = 10): Scene {
@@ -103,39 +99,53 @@ describe('Tier 2: Boundary & Corner Conditions (Features 1 to 18)', () => {
   // B2: Empirical Drag Boundaries
   // =========================================================================
   describe('Boundary Feature 2: Phonon Drag Extremes', () => {
-    test('B2.1: Exactly at knee speed threshold (relSpeed = 0.95)', () => {
-      const out = { x: 0, y: 0 };
-      phononDragForce(PHONON_KNEE_SPEED, 0.0, 0.0, 0.0, 1.0, out);
-      expect(out.x).toBeCloseTo(0, 5);
-      expect(out.y).toBeCloseTo(0, 5);
+    test('B2.1: Exactly at former knee speed threshold (relSpeed = 0.95) experiences zero drag', () => {
+      const scene = createScene(16, 8, 11);
+      const engine = new Engine(scene, { heatExchangeRate: 0 });
+      const idx = engine.electrons.add(3.0, 4.0, 0.95, 0.0);
+      engine.run(1);
+      expect(engine.electrons.vx[idx]).toBeCloseTo(0.95, 4);
+      expect(engine.electrons.vy[idx]).toBeCloseTo(0, 5);
     });
 
     test('B2.2: Zero relative speed (relSpeed = 0) returns zero force without division by zero', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      phononDragForce(0.0, 0.0, 0.0, 0.0, 1.0, out);
+      coreInteraction(5.5, 5.5, nuclei, 0, DEFAULT_WORLD, out);
       expect(out.x).toBe(0);
       expect(out.y).toBe(0);
       expect(Number.isNaN(out.x)).toBe(false);
     });
 
-    test('B2.3: Ultra-high relative speed (relSpeed = 10.0)', () => {
-      const out = { x: 0, y: 0 };
-      phononDragForce(10.0, 0.0, 0.0, 0.0, 1.0, out);
-      expect(Number.isFinite(out.x)).toBe(true);
-      expect(Number.isFinite(out.y)).toBe(true);
+    test('B2.3: Ultra-high relative speed clamped safely at MAX_FREE_ELECTRON_SPEED without NaN', () => {
+      const scene = createScene(16, 8, 12);
+      const engine = new Engine(scene, { heatExchangeRate: 0 });
+      const idx = engine.electrons.add(3.0, 4.0, 10.0, 0.0);
+      engine.run(1);
+      expect(Number.isFinite(engine.electrons.vx[idx])).toBe(true);
+      expect(Number.isFinite(engine.electrons.vy[idx])).toBe(true);
+      expect(Math.hypot(engine.electrons.vx[idx], engine.electrons.vy[idx])).toBeLessThanOrEqual(MAX_FREE_ELECTRON_SPEED + 1e-6);
     });
 
-    test('B2.4: Zero electron mass boundary (m_e = 0)', () => {
+    test('B2.4: Zero core repulsion boundary yields zero interaction force', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      phononDragForce(2.0, 0.0, 0.0, 0.0, 0.0, out);
+      coreInteraction(5.2, 5.5, nuclei, 0, { ...DEFAULT_WORLD, coreRepulsion: 0 }, out);
       expect(Math.abs(out.x)).toBe(0);
       expect(Math.abs(out.y)).toBe(0);
     });
 
-    test('B2.5: Anti-parallel relative velocities (evx = +2, nvx = -2)', () => {
-      const out = { x: 0, y: 0 };
-      phononDragForce(2.0, 0.0, -2.0, 0.0, 1.0, out);
-      expect(out.x).toBeLessThan(0); // drag opposes relative motion
+    test('B2.5: Conservative core interaction satisfies Newton 3 equal-and-opposite pair forces', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
+      const fe = { x: 0, y: 0 };
+      const fn = { x: 0, y: 0 };
+      coreInteraction(5.8, 5.5, nuclei, 0, DEFAULT_WORLD, fe, fn);
+      expect(fe.x).toBeGreaterThan(0);
+      expect(fn.x).toBeCloseTo(-fe.x, 12);
+      expect(fn.y).toBeCloseTo(-fe.y, 12);
     });
   });
 
@@ -236,22 +246,28 @@ describe('Tier 2: Boundary & Corner Conditions (Features 1 to 18)', () => {
   // =========================================================================
   describe('Boundary Feature 5: Boundary Core Force Extremes', () => {
     test('B5.1: Zero core repulsion constant (coreRepulsion = 0)', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      boundaryCoreForce(5.0, 5.0, 5, 5, { ...DEFAULT_WORLD, coreRepulsion: 0 }, out);
+      coreInteraction(5.0, 5.0, nuclei, 0, { ...DEFAULT_WORLD, coreRepulsion: 0 }, out);
       expect(out.x).toBe(0);
       expect(out.y).toBe(0);
     });
 
     test('B5.2: At exact site center (dx = 0, dy = 0)', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      boundaryCoreForce(5.5, 5.5, 5, 5, DEFAULT_WORLD, out);
+      coreInteraction(5.5, 5.5, nuclei, 0, DEFAULT_WORLD, out);
       expect(out.x).toBeCloseTo(0, 5);
       expect(out.y).toBeCloseTo(0, 5);
     });
 
     test('B5.3: Far distance cutoff (r >> coreRadius)', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      boundaryCoreForce(15.0, 15.0, 5, 5, DEFAULT_WORLD, out);
+      coreInteraction(15.0, 15.0, nuclei, 0, DEFAULT_WORLD, out);
       expect(Math.hypot(out.x, out.y)).toBeCloseTo(0, 8);
     });
 
@@ -264,8 +280,10 @@ describe('Tier 2: Boundary & Corner Conditions (Features 1 to 18)', () => {
     });
 
     test('B5.5: Point-like core radius limit (coreRadius = 0.1)', () => {
+      const nuclei = new Nuclei(1);
+      nuclei.add(5, 5, 1, 200, 16);
       const out = { x: 0, y: 0 };
-      boundaryCoreForce(5.2, 5.5, 5, 5, { ...DEFAULT_WORLD, coreRadius: 0.1 }, out);
+      coreInteraction(5.2, 5.5, nuclei, 0, { ...DEFAULT_WORLD, coreRadius: 0.1 }, out);
       expect(Number.isFinite(out.x)).toBe(true);
     });
   });

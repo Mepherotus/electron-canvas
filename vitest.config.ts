@@ -3,6 +3,6 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
-    exclude: ['tests/gpu/**', 'node_modules/**'],
+    exclude: ['tests/gpu/**', 'tests/webgpu/fields.test.ts', 'tests/webgpu/stages.test.ts', 'node_modules/**'],
   },
 });

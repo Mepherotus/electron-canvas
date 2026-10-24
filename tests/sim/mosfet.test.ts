@@ -33,9 +33,7 @@ function buildMosfetScene(seed = 42): Scene {
   return scene;
 }
 
-// Skipped per user directive: MOSFET semiconductor physics will be reworked in the next iteration
-// so as not to compromise pure curl-preserving metal conduction and Joule heating physics.
-describe.skip('3-Terminal MOSFET Transistor Physics (Stage 3)', () => {
+describe('3-Terminal MOSFET Transistor Physics (Stage 3)', () => {
   it('discovers 3 electrodes where only the Gate electrode has isInsulatedGate === true', () => {
     const scene = buildMosfetScene();
     const result = discoverElectrodes(scene);

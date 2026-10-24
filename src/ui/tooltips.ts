@@ -29,20 +29,24 @@ export interface HoverTooltipController {
   getActiveKey: () => string | null;
 }
 
+function hasClosest(t: EventTarget | null): t is HTMLElement {
+  return typeof t === 'object' && t !== null && 'closest' in t && typeof (t as { closest?: unknown }).closest === 'function';
+}
+
 /**
  * Resolves an event target to an active tooltip key and anchor element.
  */
 export function resolveTooltipTarget(target: EventTarget | null): ResolvedTooltipTarget | null {
   if (typeof Element !== 'undefined' && !(target instanceof Element)) {
     // If running in an environment with real DOM, verify target is an Element
-    if (!target || typeof (target as any).closest !== 'function') {
+    if (!hasClosest(target)) {
       return null;
     }
-  } else if (!target || typeof (target as any).closest !== 'function') {
+  } else if (!hasClosest(target)) {
     return null;
   }
 
-  const el = target as HTMLElement;
+  const el = target;
 
   // 1. Explicit data-tooltip-key
   const custom = el.closest('[data-tooltip-key]') as HTMLElement | null;

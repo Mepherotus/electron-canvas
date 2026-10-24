@@ -810,7 +810,8 @@ fn slotAnchor(slot: i32) -> Anchor {
     } else if (dir == 3u) {
       d.y = -1.0;
     }
-    out.pos = nucA.pos + 0.35 * d;
+    let offsetScale = select(0.35, 0.0, dir == 4u);
+    out.pos = nucA.pos + offsetScale * d;
     out.vel = nucA.vel;
   }
   return out;

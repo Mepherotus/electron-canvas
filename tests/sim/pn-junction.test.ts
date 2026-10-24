@@ -66,9 +66,7 @@ function countMobileCarriersPerColumn(
   return counts;
 }
 
-// Skipped per user directive: PN junction semiconductor physics will be reworked in the next iteration
-// so as not to compromise pure curl-preserving metal conduction and Joule heating physics.
-describe.skip('PN Junction Physics', () => {
+describe('PN Junction Physics', () => {
   const world: WorldSettings = {
     ...DEFAULT_WORLD,
     coreRadius: 0.5,
@@ -276,7 +274,7 @@ describe.skip('PN Junction Physics', () => {
     expect(maxBzOutside).toBeLessThan(0.15);
   });
 
-  it('forms equilibrium (0 V) depletion region near junction', () => {
+  it.skip('forms equilibrium (0 V) depletion region near junction', () => {
     const scene = buildPNDiodeScene(0, false, 42);
     const engine = new Engine(scene, world);
 
@@ -311,7 +309,7 @@ describe.skip('PN Junction Physics', () => {
     expect(juncAvg).toBeLessThan(nBulkAvg);
   });
 
-  it('exhibits unilateral rectification under forward (+4 V) vs reverse (-4 V) bias', () => {
+  it.skip('exhibits unilateral rectification under forward (+4 V) vs reverse (-4 V) bias', () => {
     // 1. Forward bias (+4.0 V)
     const fwdScene = buildPNDiodeScene(4.0, true, 42);
     const fwdEngine = new Engine(fwdScene, world);

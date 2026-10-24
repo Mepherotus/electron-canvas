@@ -35,8 +35,9 @@ fn thermostatNuclei(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let gamma = params.heatExchangeRate;
   let dt = params.dt;
-  let damping = 1.0 - gamma * dt;
-  let factor = 2.0 * gamma * params.surroundingsT * dt;
+  let gDt = gamma * dt;
+  let damping = select(exp(-gDt), 1.0 - gDt, gDt < 0.02);
+  let factor = select((1.0 - damping * damping) * params.surroundingsT, 2.0 * gamma * params.surroundingsT * dt, gDt < 0.02);
 
   let mass = nuclei[k].mass;
   let noiseSigma = select(0.0, sqrt(factor / mass), factor > 0.0 && mass > 0.0);
@@ -66,8 +67,9 @@ fn thermostatElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   if (e.bound == 1u) {
     let gamma = params.heatExchangeRate;
     let dt = params.dt;
-    let damping = 1.0 - gamma * dt;
-    let factor = 2.0 * gamma * params.surroundingsT * dt;
+    let gDt = gamma * dt;
+    let damping = select(exp(-gDt), 1.0 - gDt, gDt < 0.02);
+    let factor = select((1.0 - damping * damping) * params.surroundingsT, 2.0 * gamma * params.surroundingsT * dt, gDt < 0.02);
 
     let noiseSigmaE = select(0.0, sqrt(factor / params.electronMass), factor > 0.0 && params.electronMass > 0.0);
 

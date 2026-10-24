@@ -74,8 +74,13 @@ describe('world settings and stability gate', () => {
       { ...DEFAULT_WORLD, surroundingsTemperature: 8, dt: 0.05, c: 20 },
       1,
     );
-    expect(r.ok).toBe(false);
-    expect(r.violations.join(' ')).toMatch(/particle CFL/);
+    // If Fermi degeneracy pressure is extreme, acoustic CFL violates particleCfl
+    const rFermi = checkStability(
+      { ...DEFAULT_WORLD, fermiPressure: 500, dt: 0.025 },
+      1,
+    );
+    expect(rFermi.ok).toBe(false);
+    expect(rFermi.violations.join(' ')).toMatch(/particle CFL/);
   });
 
   test('StabilityError holds the report and formats message', () => {

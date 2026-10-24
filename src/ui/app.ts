@@ -13,7 +13,7 @@
  */
 
 import { Engine } from '../sim/engine.js';
-import { DEFAULT_WORLD, checkStability, type WorldSettings, type StabilityReport } from '../sim/world.js';
+import { DEFAULT_WORLD, DEFAULT_RELAX_COUPLING, checkStability, type WorldSettings, type StabilityReport } from '../sim/world.js';
 import {
   MaterialCode,
   siteMaterial,
@@ -858,7 +858,7 @@ export const CANONICAL_WORLD_SETTINGS_DEFAULTS = {
   dx: 0.5,
   dt: 0.025,
   coreRepulsion: 0.45,
-  relaxCoupling: 0.02,
+  relaxCoupling: DEFAULT_RELAX_COUPLING,
 } as const;
 
 /**
@@ -887,7 +887,7 @@ export function applyElectrodeConfigPatch(
     cpuEngine.pump.electrodeIdOfSite,
     voltages,
   );
-  relaxDirichletPhi(cpuEngine.grid, 16, cpuEngine.world.relaxCoupling ?? 0.20);
+  relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
   gpuEngine?.uploadPhi(cpuEngine.grid.phi);
 
   const effectiveV = computeEffectivePSUVoltage(
@@ -1329,7 +1329,7 @@ export class BrowserApp {
     }
     const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
     if (settingCoupling) {
-      settingCoupling.value = (this.session.world.relaxCoupling ?? 0.02).toString();
+      settingCoupling.value = (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING).toString();
     }
 
     const dialog = targetDoc.getElementById('dialog-world-settings') as HTMLDialogElement | null;
@@ -1373,7 +1373,7 @@ export class BrowserApp {
     const parsedDx = settingDx && settingDx.value && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : this.session.world.dx;
     const parsedDt = settingDt && settingDt.value && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : this.session.world.dt;
     const parsedRepulsion = settingRepulsion && settingRepulsion.value && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : this.session.world.coreRepulsion;
-    const parsedCoupling = settingCoupling && settingCoupling.value && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (this.session.world.relaxCoupling ?? 0.02);
+    const parsedCoupling = settingCoupling && settingCoupling.value && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
     const testWorld: WorldSettings = {
       ...this.session.world,
@@ -1383,7 +1383,7 @@ export class BrowserApp {
       dx: Number.isFinite(parsedDx) ? parsedDx : this.session.world.dx,
       dt: Number.isFinite(parsedDt) ? parsedDt : this.session.world.dt,
       coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : this.session.world.coreRepulsion,
-      relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (this.session.world.relaxCoupling ?? 0.02),
+      relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
     };
 
     const baseReport = checkStability(testWorld, 1.0);
@@ -1492,7 +1492,7 @@ export class BrowserApp {
     const parsedDx = settingDx && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : this.session.world.dx;
     const parsedDt = settingDt && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : this.session.world.dt;
     const parsedRepulsion = settingRepulsion && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : this.session.world.coreRepulsion;
-    const parsedCoupling = settingCoupling && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (this.session.world.relaxCoupling ?? 0.02);
+    const parsedCoupling = settingCoupling && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
     const testWorld: WorldSettings = {
       ...this.session.world,
@@ -1502,7 +1502,7 @@ export class BrowserApp {
       dx: Number.isFinite(parsedDx) ? parsedDx : this.session.world.dx,
       dt: Number.isFinite(parsedDt) ? parsedDt : this.session.world.dt,
       coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : this.session.world.coreRepulsion,
-      relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (this.session.world.relaxCoupling ?? 0.02),
+      relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
     };
 
     const report = checkStability(testWorld, 1.0);
@@ -1892,7 +1892,7 @@ export async function initApp(): Promise<void> {
       cpuEngine.pump.electrodeIdOfSite,
       voltages,
     );
-    relaxDirichletPhi(cpuEngine.grid, 16, cpuEngine.world.relaxCoupling ?? 0.20);
+    relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
     gpuEngine.uploadPhi(cpuEngine.grid.phi);
 
     const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);

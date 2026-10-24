@@ -837,6 +837,7 @@ export function populate(
   nuclei.charge = nuclei.charge.slice(0, nuclei.count);
   nuclei.mass = nuclei.mass.slice(0, nuclei.count);
   nuclei.site = nuclei.site.slice(0, nuclei.count);
+  nuclei.contactShielded = nuclei.contactShielded.slice(0, nuclei.count);
 
   return { nuclei, electrons, bonds };
 }

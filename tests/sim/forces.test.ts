@@ -6,13 +6,6 @@ import {
   borisPush,
   coreInteraction,
   crossMaterialBoundary,
-  WALL_RESTITUTION,
-  WALL_TANGENT_TRANSFER,
-  PHONON_KNEE_SPEED,
-  PHONON_DRAG_RATE,
-  BOUNDARY_CORE_SCALE,
-  phononDragForce,
-  boundaryCoreForce,
   transitionDelta,
   fermiDegeneracyForce,
   MAX_FERMI_FORCE,
@@ -53,6 +46,25 @@ describe('Particle storage, Boris pusher, core interaction, and material boundar
     // dv = qm * E * dt
     expect(v.x).toBeCloseTo(1.0 + qm * 2.0 * dt, 12);
     expect(v.y).toBeCloseTo(-0.5 + qm * 3.0 * dt, 12);
+  });
+
+  test('relativistic proper-velocity borisPush bounds speed strictly below c under strong E and preserves speed under pure B', () => {
+    const c = 10.0;
+    const v = { x: 6.0, y: 0.0 };
+    const dt = 0.025;
+    // Pure B rotation in relativistic proper-velocity space preserves |v| to machine precision
+    const v0 = Math.hypot(v.x, v.y);
+    for (let step = 0; step < 200; step++) {
+      borisPush(v, 0, 0, 2.5, -1.0, dt, c);
+    }
+    expect(Math.hypot(v.x, v.y)).toBeCloseTo(v0, 12);
+
+    // Extreme E field acceleration asymptotically approaches c without exceeding it
+    for (let step = 0; step < 500; step++) {
+      borisPush(v, -50.0, -30.0, 1.0, -1.0, dt, c);
+      expect(Math.hypot(v.x, v.y)).toBeLessThan(c);
+    }
+    expect(Math.hypot(v.x, v.y)).toBeGreaterThan(0.99 * c);
   });
 
   // 2. Core interaction tests
@@ -286,39 +298,7 @@ describe('Particle storage, Boris pusher, core interaction, and material boundar
     expect(nu.site[2]).toBe(1 * 10 + 1); // 11
   });
 
-  // 5. Damped wall reflection & phonon drag force tests
-  test('wave-damping constants match calibrated values', () => {
-    expect(WALL_RESTITUTION).toBe(0.55);
-    expect(WALL_TANGENT_TRANSFER).toBe(0.15);
-    expect(PHONON_KNEE_SPEED).toBe(0.95);
-    expect(PHONON_DRAG_RATE).toBe(1.4);
-    expect(BOUNDARY_CORE_SCALE).toBe(0.5);
-  });
-
-  test('boundaryCoreForce exerts repulsive inward force from neighbor barrier site', () => {
-    const outForce = { x: 0, y: 0 };
-    const w = { ...DEFAULT_WORLD, coreRepulsion: 0.45, coreRadius: 0.5 };
-    // Electron at (5.8, 5.5) next to barrier cell at (6, 5)
-    boundaryCoreForce(5.8, 5.5, 6, 5, w, outForce);
-    expect(outForce.x).toBeLessThan(0);
-    expect(outForce.y).toBe(0);
-
-    // Barrier cell center is (6.5, 5.5). dx = -0.7, dy = 0.
-    // U0 = 0.45 * 0.5 = 0.225. invSigma2 = 1 / 0.25 = 4.
-    // r2 = 0.49. coef = 2 * 0.225 * 4 * exp(-0.49 * 4) = 1.8 * exp(-1.96).
-    const expectedFx = 1.8 * Math.exp(-1.96) * -0.7;
-    expect(outForce.x).toBeCloseTo(expectedFx, 10);
-
-    // Inactive if coreRepulsion is 0 or coreRadius is 0
-    boundaryCoreForce(5.8, 5.5, 6, 5, { ...w, coreRepulsion: 0 }, outForce);
-    expect(outForce.x).toBe(0);
-    expect(outForce.y).toBe(0);
-
-    boundaryCoreForce(5.8, 5.5, 6, 5, { ...w, coreRadius: 0 }, outForce);
-    expect(outForce.x).toBe(0);
-    expect(outForce.y).toBe(0);
-  });
-
+  // 5. Elastic specular wall reflection & switch boundary tests
   test('crossMaterialBoundary performs elastic specular reflection even when dampedWall = true', () => {
     const s = createScene(4, 1, 1);
     paintRect(s, 0, 0, 2, 1, MaterialCode.Metal); // x >= 2 is Vacuum (offset 6)
@@ -334,34 +314,6 @@ describe('Particle storage, Boris pusher, core interaction, and material boundar
     crossMaterialBoundary(s, 1.98, 0.5, damped, 1, true);
     expect(damped.vx).toBe(-3);
     expect(damped.vy).toBe(0.4);
-  });
-
-  test('phononDragForce returns zero below PHONON_KNEE_SPEED and opposing drag force above knee', () => {
-    const out = { x: 0, y: 0 };
-    const me = 1.0;
-
-    // Sub-thermal speed: relative speed <= PHONON_KNEE_SPEED (e.g., 0.8)
-    phononDragForce(0.8, 0, 0, 0, me, out);
-    expect(out.x).toBe(0);
-    expect(out.y).toBe(0);
-
-    // Super-thermal speed: relative speed > PHONON_KNEE_SPEED (e.g., 1.55)
-    // excess = 1.55 - 0.95 = 0.60
-    // fMag = PHONON_DRAG_RATE * me * excess = 1.4 * 1.0 * 0.60 = 0.84
-    // outForce = -fMag * (dv / relSpeed) = -0.84 * (1.55 / 1.55) = -0.84
-    phononDragForce(1.55, 0, 0, 0, me, out);
-    expect(out.x).toBeCloseTo(-0.84, 12);
-    expect(out.y).toBeCloseTo(0, 12);
-
-    // 2D diagonal test with moving nucleus
-    phononDragForce(2.0, 2.0, 0.5, 0.5, 2.0, out);
-    const dvx = 1.5;
-    const dvy = 1.5;
-    const relSpeed = Math.hypot(dvx, dvy);
-    const excess = relSpeed - PHONON_KNEE_SPEED;
-    const fMag = PHONON_DRAG_RATE * 2.0 * excess;
-    expect(out.x).toBeCloseTo(-fMag * (dvx / relSpeed), 12);
-    expect(out.y).toBeCloseTo(-fMag * (dvy / relSpeed), 12);
   });
 
   test('open switch boundary reflects electrons entering and leaving, returning +6.0 barrier', () => {

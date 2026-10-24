@@ -1,13 +1,11 @@
 /**
- * @module src/sim/forces.ts — Evaluates relativistic-analog Boris velocity integration, soft-core electron-nucleus pseudopotentials, optical phonon drag, and inelastic material boundary crossings.
- * @scope Owns `borisPush`, `coreInteraction`, `boundaryCoreForce`, `phononDragForce`, `fermiDegeneracyForce`, `crossMaterialBoundary`, `clampElectronSpeed`, `transitionDelta`, `effectiveOffset`, and boundary dissipation constants (`EDGE_EPS`, `MAX_FREE_ELECTRON_SPEED`, `WALL_RESTITUTION`).
- * @anti-scope Must never import UI, DOM, or WebGPU modules; must never introduce empirical Drude collision-rate damping knobs; must never allocate heap objects inside force evaluation or boundary reflection functions.
+ * @module src/sim/forces.ts — Evaluates Boris velocity integration, soft-core electron-nucleus pseudopotentials, Fermi degeneracy pressure, and elastic material boundary crossings.
+ * @scope Owns `borisPush`, `coreInteraction`, `fermiDegeneracyForce`, `crossMaterialBoundary`, `clampElectronSpeed`, `transitionDelta`, `baseMaterialOffset`, and boundary constants (`EDGE_EPS`, `MAX_FREE_ELECTRON_SPEED`, `MAX_FERMI_FORCE`).
+ * @anti-scope Must never import UI, DOM, or WebGPU modules; must never introduce empirical Drude collision-rate damping knobs, optical phonon drag, inelastic wall restitution, or artificial boundary core repulsion; must never allocate heap objects inside force evaluation or boundary reflection functions.
  * @invariants
  * - THE forces module SHALL conserve kinetic energy `0.5 * m * (vx^2 + vy^2)` to machine precision during magnetic rotation in `borisPush` when `Ex === 0` and `Ey === 0`.
- * - WHEN `coreInteraction` is called, THE forces module SHALL apply equal and opposite forces (`fn.x = -fe.x`, `fn.y = -fe.y`) on the electron and nucleus in both `'full'` and `'displacementOnly'` modes.
- * - IF a free electron encounters an impassable material potential barrier (`eKinNormal <= delta`), THEN THE forces module SHALL reflect the coordinate back into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]` so floating-point rounding never leaks the particle across the cell edge.
- * - WHILE `dampedWall` is active and relative electron-nucleus speed exceeds `PHONON_KNEE_SPEED`, THE forces module SHALL transfer excess electron momentum into the host nucleus via `phononDragForce`.
- * - THE forces module SHALL eliminate dynamic heap allocations in particle boundary crossing loops by reusing module-scoped scratch vectors for velocity clamping.
+ * - WHEN `coreInteraction` is called, THE forces module SHALL apply equal and opposite forces (`fn.x = -fe.x`, `fn.y = -fe.y`) on the electron and nucleus in `'full'` mode.
+ * - IF a free electron encounters an impassable material potential barrier (`eKinNormal <= delta`), THEN THE forces module SHALL reflect the coordinate elastically and specularly back into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]` so floating-point rounding never leaks the particle across the cell edge.
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  */
@@ -24,60 +22,6 @@ import type { Nuclei } from './particles.js';
 
 export const EDGE_EPS = 1e-4;
 export const MAX_FREE_ELECTRON_SPEED = 3.4;
-export const WALL_RESTITUTION = 0.55;
-export const WALL_TANGENT_TRANSFER = 0.15;
-export const PHONON_KNEE_SPEED = 0.95;
-export const PHONON_DRAG_RATE = 1.4;
-export const BOUNDARY_CORE_SCALE = 0.5;
-
-const scratchReflV = { x: 0, y: 0 };
-
-export function boundaryCoreForce(
-  ex: number,
-  ey: number,
-  si: number,
-  sj: number,
-  w: WorldSettings,
-  outForce: { x: number; y: number },
-): void {
-  const U0 = w.coreRepulsion * BOUNDARY_CORE_SCALE;
-  const sigma = w.coreRadius;
-  if (sigma <= 0 || U0 === 0) {
-    outForce.x = 0;
-    outForce.y = 0;
-    return;
-  }
-  const invSigma2 = 1 / (sigma * sigma);
-  const dx = ex - (si + 0.5);
-  const dy = ey - (sj + 0.5);
-  const r2 = dx * dx + dy * dy;
-  const coef = 2 * U0 * invSigma2 * Math.exp(-r2 * invSigma2);
-  outForce.x = coef * dx;
-  outForce.y = coef * dy;
-}
-
-export function phononDragForce(
-  evx: number,
-  evy: number,
-  nvx: number,
-  nvy: number,
-  electronMass: number,
-  outForce: { x: number; y: number },
-): void {
-  const dvx = evx - nvx;
-  const dvy = evy - nvy;
-  const relSpeed = Math.hypot(dvx, dvy);
-  if (relSpeed > PHONON_KNEE_SPEED) {
-    const excess = relSpeed - PHONON_KNEE_SPEED;
-    const fMag = PHONON_DRAG_RATE * electronMass * excess;
-    outForce.x = -fMag * (dvx / relSpeed);
-    outForce.y = -fMag * (dvy / relSpeed);
-  } else {
-    outForce.x = 0;
-    outForce.y = 0;
-  }
-}
-
 export const MAX_FERMI_FORCE = 0.5;
 
 export function fermiDegeneracyForce(
@@ -157,7 +101,10 @@ export function clampElectronSpeed(
 }
 
 /**
- * Non-relativistic Boris pusher integrating q/m * (E + v x B) over time step dt.
+ * Boris pusher integrating q/m * (E + v x B) over time step dt.
+ * When speed-of-light `c > 0` is supplied, integrates in relativistic proper-velocity
+ * space `u = gamma * v` so coordinate speed `|v| < c` is naturally bounded.
+ * When `c` is omitted or `<= 0`, executes exact classical Boris integration.
  * Directly mutates velocity vector v = { x, y }.
  */
 export function borisPush(
@@ -167,9 +114,39 @@ export function borisPush(
   bz: number,
   qm: number,
   dt: number,
+  c?: number,
 ): void {
   const halfDt = dt * 0.5;
   const qmHalf = qm * halfDt;
+
+  if (c !== undefined && c > 0) {
+    const invCSq = 1 / (c * c);
+    const vSq = v.x * v.x + v.y * v.y;
+    const gamma0 = 1 / Math.sqrt(Math.max(1e-6, 1 - vSq * invCSq));
+    const uMinusX = gamma0 * v.x + qmHalf * ex;
+    const uMinusY = gamma0 * v.y + qmHalf * ey;
+
+    const uMinusSq = uMinusX * uMinusX + uMinusY * uMinusY;
+    const gammaMinus = Math.sqrt(1 + uMinusSq * invCSq);
+    const tz = (qmHalf * bz) / gammaMinus;
+    const tz2 = tz * tz;
+    const sz = (2 * tz) / (1 + tz2);
+
+    const uPrimeX = uMinusX + uMinusY * tz;
+    const uPrimeY = uMinusY - uMinusX * tz;
+
+    const uPlusX = uMinusX + uPrimeY * sz;
+    const uPlusY = uMinusY - uPrimeX * sz;
+
+    const uNewX = uPlusX + qmHalf * ex;
+    const uNewY = uPlusY + qmHalf * ey;
+    const uNewSq = uNewX * uNewX + uNewY * uNewY;
+    const invGammaNew = 1 / Math.sqrt(1 + uNewSq * invCSq);
+
+    v.x = uNewX * invGammaNew;
+    v.y = uNewY * invGammaNew;
+    return;
+  }
 
   // 1. Half-step electric field acceleration: vMinus = v + qm * E * dt/2
   const vMinusX = v.x + qmHalf * ex;
@@ -226,7 +203,7 @@ export function coreInteraction(
 ): number {
   const U0 = w.coreRepulsion;
   const sigma = w.coreRadius;
-  if (sigma <= 0 || U0 === 0 || ((n as any).contactShielded && (n as any).contactShielded[k])) {
+  if (sigma <= 0 || U0 === 0 || (n.contactShielded && n.contactShielded[k])) {
     outForce.x = 0;
     outForce.y = 0;
     if (outNucleusForce) {
@@ -286,10 +263,11 @@ export function coreInteraction(
 }
 
 /**
- * Effective potential energy offset for force evaluation and boundary transmission.
- * Switch material always has offset 0.0 so interior switch cells do not sit on a +6.0 eV pedestal.
+ * Base material potential energy offset for force evaluation and boundary transmission.
+ * Switch material always has base offset 0.0 so interior switch cells do not sit on a +6.0 eV pedestal;
+ * open-switch barrier transitions are handled explicitly in `transitionDelta`.
  */
-export function effectiveOffset(scene: Scene, mat: MaterialCode): number {
+export function baseMaterialOffset(mat: MaterialCode): number {
   if (mat === MaterialCode.Switch) {
     return 0.0;
   }
@@ -304,7 +282,7 @@ function getSiteOffset(scene: Scene, i: number, j: number): number {
   if (i < 0 || i >= scene.width || j < 0 || j >= scene.height) {
     return Infinity;
   }
-  return effectiveOffset(scene, siteMaterial(scene, i, j));
+  return baseMaterialOffset(siteMaterial(scene, i, j));
 }
 
 function computeDelta(offNew: number, offOld: number): number {
@@ -445,8 +423,8 @@ export function transitionDelta(
     }
   }
   return computeDelta(
-    effectiveOffset(scene, mTo),
-    effectiveOffset(scene, mFrom),
+    baseMaterialOffset(mTo),
+    baseMaterialOffset(mFrom),
   );
 }
 

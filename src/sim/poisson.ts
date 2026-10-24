@@ -11,6 +11,7 @@
  */
 
 import type { FieldGrid } from './field.js';
+import { DEFAULT_RELAX_COUPLING } from './world.js';
 
 export interface PoissonResult {
   iterations: number;
@@ -179,7 +180,7 @@ export function relaxDirichletPhi(
   g: FieldGrid,
   sweeps = 6,
   coupleE: boolean | number = true,
-  relaxCoupling = 0.20,
+  relaxCoupling = DEFAULT_RELAX_COUPLING,
 ): void {
   // Snapshot potential before sweeps for curl-preserving longitudinal coupling
   g.phiPrev.set(g.phi);
@@ -196,8 +197,7 @@ export function relaxDirichletPhi(
   const quarterOmega = 0.25 * omega;
 
   const shouldCouple = coupleE !== false;
-  const interiorAlpha =
-    typeof coupleE === 'number' ? coupleE : (relaxCoupling ?? 0.20);
+  void relaxCoupling;
 
   const phi = g.phi;
   const rho = g.rho;

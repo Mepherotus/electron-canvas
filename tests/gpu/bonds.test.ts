@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { siliconStripScene } from './helpers/scenes.js';
 import { Engine } from '../../src/sim/engine.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { slotAnchor, vacancySlots } from '../../src/sim/bonds.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
@@ -365,6 +366,72 @@ describe('BondStage', () => {
           }
         }
       }
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('P-contact hole injection in host-silicon mode matches CPU velocity and nuclear recoil momentum conservation', async () => {
+    const scene = createScene(10, 6, 42);
+    paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
+    paintRect(scene, 5, 2, 8, 4, MaterialCode.Metal);
+    const cpu = new Engine(scene, {
+      coreRadius: 0.4,
+      coreRepulsion: 0.45,
+      surroundingsTemperature: 0.01,
+      heatExchangeRate: 0,
+    });
+
+    // Find a bound electron on the Acceptor site (x=4, y=2 or 3) adjacent to Metal (x=5)
+    let targetElec = -1;
+    let targetNuc = -1;
+    for (let i = 0; i < cpu.electrons.count; i++) {
+      if (cpu.electrons.bound[i] !== 1) continue;
+      const slot = cpu.electrons.slot[i];
+      const anc = anchorOf(cpu, slot);
+      if (Math.floor(anc.x) === 4 && Math.floor(anc.y) === 2) {
+        targetElec = i;
+        targetNuc = cpu.bonds.spotA[slot >> 1];
+        // Pull bound electron slightly toward Metal (+x direction, dx = 0.15 > 0.08)
+        cpu.electrons.x[i] = anc.x + 0.15;
+        cpu.electrons.y[i] = anc.y;
+        cpu.electrons.vx[i] = 0.1;
+        cpu.electrons.vy[i] = 0;
+        cpu.nuclei.vx[targetNuc] = 0.02;
+        cpu.nuclei.vy[targetNuc] = -0.01;
+        break;
+      }
+    }
+    expect(targetElec).toBeGreaterThanOrEqual(0);
+    expect(targetNuc).toBeGreaterThanOrEqual(0);
+
+    const pBeforeX =
+      cpu.world.electronMass * cpu.electrons.vx[targetElec] +
+      cpu.nuclei.mass[targetNuc] * cpu.nuclei.vx[targetNuc];
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      await gpu.syncTo(cpu);
+      cpu.stageBondEvents();
+      gpu.runStages(['bondEvents']);
+
+      const snap = await gpu.readSnapshot();
+
+      expect(cpu.electrons.bound[targetElec]).toBe(0);
+      expect(snap.electrons.bound[targetElec]).toBe(0);
+      expect(snap.electrons.vx[targetElec]).toBeCloseTo(
+        cpu.electrons.vx[targetElec],
+        5,
+      );
+      expect(snap.nuclei.vx[targetNuc]).toBeCloseTo(
+        cpu.nuclei.vx[targetNuc],
+        5,
+      );
+
+      const pAfterGpuX =
+        cpu.world.electronMass * snap.electrons.vx[targetElec] +
+        snap.nuclei.mass[targetNuc] * snap.nuclei.vx[targetNuc];
+      expect(pAfterGpuX).toBeCloseTo(pBeforeX, 4);
     } finally {
       gpu.destroy();
     }

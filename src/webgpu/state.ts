@@ -346,7 +346,7 @@ export class GpuState {
 
     // 5. nuclei
     if (counts.nuclei > 0) {
-      if (engine.world.coreRadius > 0.3001 && !(engine.nuclei as any).contactShielded) {
+      if (engine.world.coreRadius > 0.3001) {
         engine.pump?.syncContactShielded?.(engine);
       }
       device.queue.writeBuffer(
@@ -646,7 +646,7 @@ export class GpuState {
       this.device.queue.writeBuffer(this.buffers.electrons, 0, buf);
     }
     if (this.counts.nuclei > 0) {
-      if (engine.world.coreRadius > 0.3001 && !(engine.nuclei as any).contactShielded) {
+      if (engine.world.coreRadius > 0.3001) {
         engine.pump?.syncContactShielded?.(engine);
       }
       const buf = packNuclei(
