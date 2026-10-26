@@ -843,9 +843,3 @@ export function populate(
   return { nuclei, electrons, bonds };
 }
 
-export {
-  bondForces,
-  applyFreeing,
-  applyCapture,
-  applyHopping,
-} from './bondDynamics.js';
