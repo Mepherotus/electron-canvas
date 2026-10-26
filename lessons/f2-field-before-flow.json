@@ -45,7 +45,6 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "c": 5,
-    "fermiPressure": 0.6
+    "c": 5
   }
 }

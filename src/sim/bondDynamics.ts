@@ -159,31 +159,25 @@ export function applyFreeing(
     const distSq = dx * dx + dy * dy;
 
     if (dampedWall) {
-      if (Ef >= 3.0) {
-        if (0.5 * k * distSq >= Ef) {
-          e.bound[i] = 0;
-          e.slot[i] = -1;
-          t.slotOccupant[slot] = -1;
-          freedCount++;
-        }
+      const springU = 0.5 * k * distSq;
+      if (springU >= Ef) {
+        e.bound[i] = 0;
+        e.slot[i] = -1;
+        t.slotOccupant[slot] = -1;
+        freedCount++;
         continue;
       }
 
-      // Ef < 3.0: Silicon valence electron
       const dvx = e.vx[i] - anc.vx;
       const dvy = e.vy[i] - anc.vy;
       const dotAdv = dx * dvx + dy * dvy;
 
       if (dotAdv >= 0 && distSq < 0.36) {
-        const springU = 0.5 * k * distSq;
         const nA = t.spotA[spot];
         let freed = false;
 
-        // 1. Direct spring stretch
-        if (springU >= Ef) {
-          freed = true;
-        } else {
-          // 2. Endothermic thermal lattice excitation
+        // 1. Endothermic thermal lattice excitation (Ef < 3.0: Silicon valence electron)
+        if (Ef < 3.0) {
           const MA = n.mass[nA];
           const Knuc = 0.5 * MA * (n.vx[nA] * n.vx[nA] + n.vy[nA] * n.vy[nA]);
           const dEneed = Ef - springU;
@@ -199,10 +193,15 @@ export function applyFreeing(
             e.vx[i] += ux * vOut;
             e.vy[i] += uy * vOut;
             freed = true;
-          } else if (scene) {
-            // 3. P-Contact Hole Injection at Silicon/Dopant <-> Conductor Interface
-            const si = Math.floor(anc.x);
-            const sj = Math.floor(anc.y);
+          }
+        }
+
+        // 2. P-Contact Hole Injection at Silicon/Dopant <-> Conductor Interface
+        if (!freed && scene) {
+          const si = Math.floor(anc.x);
+          const sj = Math.floor(anc.y);
+          const hostMat = siteMaterial(scene, si, sj);
+          if (hostMat === MaterialCode.Acceptor || hostMat === MaterialCode.Silicon) {
             for (const [di, dj] of DIRS) {
               const ni = si + di;
               const nj = sj + dj;
@@ -213,7 +212,6 @@ export function applyFreeing(
                 nm === MaterialCode.ContactMinus ||
                 (nm === MaterialCode.Switch && !scene.switchOpen);
               if (isCond && di * dx + dj * dy > 0.08) {
-                const hostMat = siteMaterial(scene, si, sj);
                 const deltaPhi =
                   effectiveOffset(scene, hostMat) -
                   effectiveOffset(scene, nm);

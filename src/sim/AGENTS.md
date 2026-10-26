@@ -7,3 +7,14 @@
 - **Charge Conservation**: Current deposition strictly follows Esirkepov discrete continuity.
 - **Holes**: Holes are empty covalent bond slots in the lattice, NEVER autonomous particles.
 - **Boundaries**: Outer grid boundaries enforce first-order Mur ABC with perimeter magnetic damping sponge.
+
+<!-- REFACTOR-GUARDRAILS-2026-10 -->
+## Simulation Core Refactoring Guardrails (October 2026)
+
+- **No Float-Threshold Feature Switching**: Never use continuous parameters like `world.coreRadius > 0.3001` as covert boolean switches. Use explicit solver regime properties on `WorldSettings` (`wallDamping`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`).
+- **Symplectic Singularity & Radial Cutoff Parity**: Both `Engine.stagePush()` and `Engine.energy()` in `src/sim/engine.ts` MUST enforce the exact same distance-squared guard (`if (distSq <= 1e-24) continue;`) in their 3x3 neighbor loops so potential energy accounting matches force integration to machine precision.
+- **t=0 Local Charge Neutrality**: In `src/sim/bonds.ts` (`populate`), initialize free conduction electrons at exact host nucleus centers `(i + 0.5, j + 0.5)` so `depositCharge` yields `rho = 0` across neutral regions during `solvePoissonInit`.
+- **Isotropic Stencils**:
+  - Compute `fermiDegeneracyForce` (`src/sim/forces.ts`) using an inline 3x3 smoothed gradient over `rho` rather than a 1-cell 2x2 finite difference.
+  - Use the 4-color 9-point isotropic Mehrstellen stencil (`(4 * (N + S + E + W) + (NE + NW + SE + SW) - 20 * C) / (6 * dx * dx)`) in `relaxDirichletPhi` (`src/sim/poisson.ts`).
+- **CPU-GPU Parity**: Any physics change in `src/sim/` MUST be mirrored in `src/webgpu/stages/` in the same step.

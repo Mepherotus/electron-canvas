@@ -1,6 +1,6 @@
 /**
  * @module src/ui/camera.ts — Manages viewport pan/zoom state, screen-to-world coordinate transforms, WebGPU NDC matrices, and high-DPI render buffer clamping.
- * @scope Owns `CameraState`, `wheelZoomFactor`, and `ViewportCamera` (`setViewport`, `fitToScene`, `screenToWorld`, `worldToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`).
+ * @scope Owns `CameraState`, `wheelZoomFactor`, `ViewportCamera` (`setViewport`, `fitToScene`, `screenToWorld`, `worldToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`), and re-exports `CameraTransform`.
  * @anti-scope Must never query or mutate DOM elements directly; must never allow `dpr` to exceed `2.0`; must never allow camera center coordinates to pan outside `[0, sceneW] x [0, sceneH]`.
  * @invariants
  * - THE ui/camera module SHALL clamp device pixel ratio to `dpr = Math.min(Math.max(rawDpr || 1, 0.5), 2.0)` to prevent mobile GPU fill-rate throttling on 3x/4x Retina displays.
@@ -9,6 +9,10 @@
  * - WHEN computing `wheelZoomFactor`, THE ui/camera module SHALL normalize deltaMode line/page units to pixel equivalents and clamp the per-event zoom multiplier to `[0.5, 2.0]`.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
+
+import type { CameraTransform } from '../webgpu/renderContracts.js';
+
+export { type CameraTransform } from '../webgpu/renderContracts.js';
 
 export interface CameraState {
   centerX: number; // world site coordinates
@@ -20,7 +24,7 @@ const MIN_ZOOM = 4;
 const MAX_ZOOM = 120;
 const MAX_DPR = 2.0;
 
-export class ViewportCamera {
+export class ViewportCamera implements CameraTransform {
   state: CameraState;
   viewportWidth: number;  // CSS px
   viewportHeight: number; // CSS px

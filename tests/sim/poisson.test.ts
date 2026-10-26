@@ -111,4 +111,68 @@ describe('curl-preserving potential coupling (phiPrev)', () => {
   });
 });
 
+describe('4-color 9-point isotropic Mehrstellen stencil', () => {
+  const w = DEFAULT_WORLD;
+
+  test('couples axial (weight 4/20) and diagonal (weight 1/20) neighbors isotropically in 1 sweep', () => {
+    const gAxial = new FieldGrid(10, 10, w, 'conducting');
+    const gDiag = new FieldGrid(10, 10, w, 'conducting');
+
+    // Pin an electrode node at (6, 6) -> color = 0 (updated after color 1 and 2)
+    // Wait: node (5, 6) has color 1, node (5, 5) has color 3.
+    // If we pin node (6, 6) as electrode 1 with V = 20.0:
+    // Its axial neighbor (6, 5) has color = (6 & 1) | ((5 & 1) << 1) = 2.
+    // Its diagonal neighbor (5, 5) has color = (5 & 1) | ((5 & 1) << 1) = 3.
+    // Wait: in colorOrder [1, 2, 0, 3], color 2 updates before color 3, so when color 3 updates (5, 5), (6, 5) and (5, 6) already updated!
+    // To test pure single-update weights before neighbor propagation, check color 1 node (5, 6) adjacent to pinned electrode!
+    // Pinned electrode at (6, 6) (axial neighbor of (5, 6)) vs pinned electrode at (6, 7) (diagonal neighbor of (5, 6)):
+    // Since color 1 runs FIRST in [1, 2, 0, 3], when (5, 6) updates in color 1, all other non-electrode neighbors are still 0!
+    const pinAxialIdx = gAxial.indexRho(6, 6);
+    gAxial.nodeElectrodeId[pinAxialIdx] = 1;
+    gAxial.electrodeVoltages[1] = 20.0;
+
+    const pinDiagIdx = gDiag.indexRho(6, 7);
+    gDiag.nodeElectrodeId[pinDiagIdx] = 1;
+    gDiag.electrodeVoltages[1] = 20.0;
+
+    relaxDirichletPhi(gAxial, 1, false);
+    relaxDirichletPhi(gDiag, 1, false);
+
+    const targetIdx = gAxial.indexRho(5, 6); // color = 1 (first sub-pass)
+    // Axial neighbor (6, 6) at 20.0 contributes 4 * 20.0 / 20.0 = 4.0
+    expect(gAxial.phi[targetIdx]).toBeCloseTo(4.0, 10);
+    // Diagonal neighbor (6, 7) at 20.0 contributes 1 * 20.0 / 20.0 = 1.0
+    expect(gDiag.phi[targetIdx]).toBeCloseTo(1.0, 10);
+    expect(gAxial.phi[targetIdx] / gDiag.phi[targetIdx]).toBeCloseTo(4.0, 10);
+  });
+
+  test('relaxes point charge density rho with 6 * dx^2 * rho / (20 * eps0) scaling on first sub-pass', () => {
+    const g = new FieldGrid(10, 10, w, 'conducting');
+    // Node (5, 6) has color = 1 (first sub-pass in [1, 2, 0, 3])
+    const idx = g.indexRho(5, 6);
+    g.rho[idx] = 10.0;
+
+    relaxDirichletPhi(g, 1, false);
+
+    const expected = (6.0 * g.dx * g.dx * 10.0) / (20.0 * g.eps0);
+    expect(g.phi[idx]).toBeCloseTo(expected, 10);
+  });
+
+  test('pins electrode nodes on outer boundary while resetting non-electrode outer boundary nodes to 0', () => {
+    const g = new FieldGrid(8, 8, w, 'conducting');
+    const pinBoundaryIdx = g.indexRho(0, 4);
+    const unpinnedBoundaryIdx = g.indexRho(0, 5);
+
+    g.nodeElectrodeId[pinBoundaryIdx] = 1;
+    g.electrodeVoltages[1] = 12.5;
+    g.phi[unpinnedBoundaryIdx] = 9.0;
+
+    relaxDirichletPhi(g, 1, false);
+
+    expect(g.phi[pinBoundaryIdx]).toBeCloseTo(12.5, 10);
+    expect(g.phi[unpinnedBoundaryIdx]).toBe(0);
+  });
+});
+
+
 

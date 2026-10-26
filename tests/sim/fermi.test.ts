@@ -59,4 +59,83 @@ describe('Fermi Degeneracy Pressure & Sub-Grid Repulsion', () => {
     // Conductor width is 3 sites; std dev must remain >= 0.5 sites rather than collapsing to a thin sheet (< 0.1)
     expect(stdDevY).toBeGreaterThan(0.45);
   });
+
+  test('annihilates 45-degree Nyquist (-1)^(i+j) checkerboard modes and single-node self-force', () => {
+    const grid = new FieldGrid(10, 10, { ...DEFAULT_WORLD, dx: 0.5 }, 'conducting');
+    const out = { x: 0, y: 0 };
+
+    // Populate with a negative mean plus a (-1)^(i+j) checkerboard oscillation
+    for (let j = 0; j <= grid.ny; j++) {
+      for (let i = 0; i <= grid.nx; i++) {
+        const checker = (i + j) % 2 === 0 ? 0.5 : -0.5;
+        grid.rho[grid.indexRho(i, j)] = -2.0 + checker;
+      }
+    }
+
+    // Interior sample points should have identically zero Sobel gradient
+    for (const [x, y] of [
+      [2.15, 2.35],
+      [2.5, 2.5],
+      [3.1, 1.8],
+    ]) {
+      fermiDegeneracyForce(x, y, grid, 0.5, out);
+      expect(out.x).toBeCloseTo(0, 12);
+      expect(out.y).toBeCloseTo(0, 12);
+    }
+
+    // Single-node impulse at (4, 4): particle at exact node center (2.0, 2.0) experiences zero self-force
+    grid.rho.fill(0);
+    grid.rho[grid.indexRho(4, 4)] = -2.0;
+    fermiDegeneracyForce(2.0, 2.0, grid, 0.5, out);
+    expect(out.x).toBeCloseTo(0, 12);
+    expect(out.y).toBeCloseTo(0, 12);
+
+    // Exact linear gradient recovery & 45-degree diagonal isotropy: rho(x, y) = -2.0 + 0.1 * x + 0.1 * y
+    for (let j = 0; j <= grid.ny; j++) {
+      for (let i = 0; i <= grid.nx; i++) {
+        const x = i * grid.dx;
+        const y = j * grid.dx;
+        grid.rho[grid.indexRho(i, j)] = -2.0 + 0.1 * x + 0.1 * y;
+      }
+    }
+    fermiDegeneracyForce(2.15, 2.35, grid, 0.4, out);
+    const expectedRho = -2.0 + 0.1 * 2.15 + 0.1 * 2.35;
+    const expectedF = 0.4 * (-expectedRho) * 0.1;
+    expect(out.x).toBeCloseTo(expectedF, 12);
+    expect(out.y).toBeCloseTo(expectedF, 12);
+    expect(out.x).toBeCloseTo(out.y, 12);
+  });
+
+  test('maintains C0 continuity across cell boundaries and clamps cleanly at domain edges', () => {
+    const grid = new FieldGrid(6, 6, { ...DEFAULT_WORLD, dx: 0.5 }, 'conducting');
+    for (let j = 0; j <= grid.ny; j++) {
+      for (let i = 0; i <= grid.nx; i++) {
+        grid.rho[grid.indexRho(i, j)] = -1.5 - 0.12 * i * i - 0.08 * i * j - 0.05 * j * j;
+      }
+    }
+
+    const left = { x: 0, y: 0 };
+    const right = { x: 0, y: 0 };
+    fermiDegeneracyForce(1.5 - 1e-8, 1.35, grid, 0.2, left);
+    fermiDegeneracyForce(1.5 + 1e-8, 1.35, grid, 0.2, right);
+    expect(left.x).toBeCloseTo(right.x, 6);
+    expect(left.y).toBeCloseTo(right.y, 6);
+
+    const bottom = { x: 0, y: 0 };
+    const top = { x: 0, y: 0 };
+    fermiDegeneracyForce(1.35, 1.5 - 1e-8, grid, 0.2, bottom);
+    fermiDegeneracyForce(1.35, 1.5 + 1e-8, grid, 0.2, top);
+    expect(bottom.x).toBeCloseTo(top.x, 6);
+    expect(bottom.y).toBeCloseTo(top.y, 6);
+
+    // Domain edge cells (i0 = 0, j0 = 0 and i0 = nx - 1, j0 = ny - 1) evaluate cleanly
+    const corner = { x: 0, y: 0 };
+    fermiDegeneracyForce(0.05, 0.05, grid, 0.2, corner);
+    expect(Number.isFinite(corner.x)).toBe(true);
+    expect(Number.isFinite(corner.y)).toBe(true);
+    fermiDegeneracyForce(2.95, 2.95, grid, 0.2, corner);
+    expect(Number.isFinite(corner.x)).toBe(true);
+    expect(Number.isFinite(corner.y)).toBe(true);
+  });
 });
+

@@ -4,10 +4,11 @@
  * @anti-scope Must never replace Maxwell FDTD magnetic evolution (`Bz` leapfrog); must never import particle, bond, UI, or WebGPU modules; must never overwrite transverse radiation fields with hard electrostatic resets during active stepping.
  * @invariants
  * - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
- * - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely without artificial potential clamping.
+ * - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely using the 4-color 9-point isotropic Mehrstellen stencil without artificial potential clamping.
  * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) in the interior while zeroing fields strictly inside equipotential electrodes.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
+ * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { FieldGrid } from './field.js';
@@ -174,7 +175,7 @@ export function solvePoissonInit(
 
 /**
  * Relaxes electrostatic potential phi with pinned Dirichlet PSU electrode potentials
- * and Red-Black SOR on interior nodes, coupling boundary electric fields toward -grad phi.
+ * and 4-color 9-point isotropic Mehrstellen SOR on interior nodes, coupling boundary electric fields toward -grad phi.
  */
 export function relaxDirichletPhi(
   g: FieldGrid,
@@ -192,9 +193,7 @@ export function relaxDirichletPhi(
   const stride = nx + 1;
   const h2 = dx * dx;
   const invEps0 = 1 / eps0;
-  const omega = 1.65;
-  const oneMinusOmega = 1 - omega;
-  const quarterOmega = 0.25 * omega;
+  const sixH2OverEps0 = 6 * h2 * invEps0;
 
   const shouldCouple = coupleE !== false;
   void relaxCoupling;
@@ -204,46 +203,56 @@ export function relaxDirichletPhi(
   const nodeElectrodeId = g.nodeElectrodeId;
   const electrodeVoltages = g.electrodeVoltages;
 
-  // 1. Pin Dirichlet electrode potentials
-  const totalNodes = stride * (ny + 1);
-  for (let idx = 0; idx < totalNodes; idx++) {
-    const eId = nodeElectrodeId[idx];
-    if (eId > 0) {
-      phi[idx] = electrodeVoltages[eId];
+  // 1. Pin Dirichlet electrode potentials and outer boundary nodes
+  for (let j = 0; j <= ny; j++) {
+    const row = j * stride;
+    const isOuterJ = j === 0 || j === ny;
+    for (let i = 0; i <= nx; i++) {
+      const idx = row + i;
+      const eId = nodeElectrodeId[idx];
+      if (eId > 0) {
+        phi[idx] = electrodeVoltages[eId];
+      } else if (isOuterJ || i === 0 || i === nx) {
+        phi[idx] = 0;
+      }
     }
   }
 
-  // 2. Red-Black SOR passes on interior nodes
+  // 2. 4-color 9-point isotropic Mehrstellen Gauss-Seidel passes on interior nodes
+  // color = (i & 1) | ((j & 1) << 1), 4 sub-passes per iteration ([1, 2, 0, 3] Red-Black grouped)
+  const colorOrder = [1, 2, 0, 3] as const;
   for (let sweep = 0; sweep < sweeps; sweep++) {
-    // Red pass: (i + j) % 2 === 0
-    for (let j = 1; j < ny; j++) {
-      const row = j * stride;
-      const startI = 1 + ((1 + j) % 2);
-      for (let i = startI; i < nx; i += 2) {
-        const idx = row + i;
-        if (nodeElectrodeId[idx] > 0) continue;
-        const pE = i < nx ? phi[idx + 1] : phi[idx - 1];
-        const pW = i > 0 ? phi[idx - 1] : phi[idx + 1];
-        const pN = j < ny ? phi[idx + stride] : phi[idx - stride];
-        const pS = j > 0 ? phi[idx - stride] : phi[idx + stride];
-        const avg = pE + pW + pN + pS + h2 * rho[idx] * invEps0;
-        phi[idx] = oneMinusOmega * phi[idx] + quarterOmega * avg;
-      }
-    }
-
-    // Black pass: (i + j) % 2 === 1
-    for (let j = 1; j < ny; j++) {
-      const row = j * stride;
-      const startI = 1 + (j % 2);
-      for (let i = startI; i < nx; i += 2) {
-        const idx = row + i;
-        if (nodeElectrodeId[idx] > 0) continue;
-        const pE = i < nx ? phi[idx + 1] : phi[idx - 1];
-        const pW = i > 0 ? phi[idx - 1] : phi[idx + 1];
-        const pN = j < ny ? phi[idx + stride] : phi[idx - stride];
-        const pS = j > 0 ? phi[idx - stride] : phi[idx + stride];
-        const avg = pE + pW + pN + pS + h2 * rho[idx] * invEps0;
-        phi[idx] = oneMinusOmega * phi[idx] + quarterOmega * avg;
+    for (let cIdx = 0; cIdx < 4; cIdx++) {
+      const color = colorOrder[cIdx];
+      const parityI = color & 1;
+      const parityJ = (color >> 1) & 1;
+      const startJ = parityJ === 1 ? 1 : 2;
+      const startI = parityI === 1 ? 1 : 2;
+      for (let j = startJ; j < ny; j += 2) {
+        const njN = j + 1 <= ny ? j + 1 : ny;
+        const njS = j - 1 >= 0 ? j - 1 : 0;
+        const row = j * stride;
+        const rowN = njN * stride;
+        const rowS = njS * stride;
+        for (let i = startI; i < nx; i += 2) {
+          const idx = row + i;
+          if (nodeElectrodeId[idx] > 0) continue;
+          const niE = i + 1 <= nx ? i + 1 : nx;
+          const niW = i - 1 >= 0 ? i - 1 : 0;
+          const pE = phi[row + niE];
+          const pW = phi[row + niW];
+          const pN = phi[rowN + i];
+          const pS = phi[rowS + i];
+          const pNE = phi[rowN + niE];
+          const pNW = phi[rowN + niW];
+          const pSE = phi[rowS + niE];
+          const pSW = phi[rowS + niW];
+          const sum20 =
+            4 * (pN + pS + pE + pW) +
+            (pNE + pNW + pSE + pSW) +
+            sixH2OverEps0 * rho[idx];
+          phi[idx] = 0.05 * sum20;
+        }
       }
     }
   }

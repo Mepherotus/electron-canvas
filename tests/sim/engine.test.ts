@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { Engine } from '../../src/sim/engine.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
-import { StabilityError } from '../../src/sim/world.js';
+import { StabilityError, resolveWorldSettings } from '../../src/sim/world.js';
 import { regionTemperature } from '../../src/sim/diagnostics.js';
 import { metalBlockScene, meanBoundDisplacementX } from './helpers.js';
 
@@ -124,6 +124,60 @@ describe('Engine orchestration, thermostat, and energy accounting', () => {
     expect(e.electrons.count).toBe(origCount);
     expect(e.electrons.x[0]).toBe(origX);
     expect(e.time).toBe(origTime);
+  });
+
+  test('resolves explicit solver regime properties on construction and syncWorldParams', () => {
+    const s = metalBlockScene();
+    const eDefault = new Engine(s);
+    expect(eDefault.world.dampedWall).toBe(false);
+    expect(eDefault.world.mirrorBoundaryCore).toBe(false);
+    expect(eDefault.world.wallRestitution).toBe(1.0);
+    expect(eDefault.world.ribbonTransfer).toBe(false);
+    expect(eDefault.world.dirichletRelaxation).toBe(false);
+    expect(eDefault.world.junctionBarriers).toBe(false);
+
+    const eCustom = new Engine(s, {
+      coreRadius: 0.5,
+      wallRestitution: 0.75,
+      ribbonTransfer: false,
+    });
+    expect(eCustom.world.dampedWall).toBe(true);
+    expect(eCustom.world.mirrorBoundaryCore).toBe(true);
+    expect(eCustom.world.wallRestitution).toBe(0.75);
+    expect(eCustom.world.ribbonTransfer).toBe(false);
+    expect(eCustom.world.dirichletRelaxation).toBe(true);
+    expect(eCustom.world.junctionBarriers).toBe(true);
+
+    eCustom.syncWorldParams({
+      ...eCustom.world,
+      dampedWall: false,
+    });
+    expect(eCustom.world.dampedWall).toBe(false);
+    expect(eCustom.world.wallRestitution).toBe(0.75); // preserved explicit override
+
+    eCustom.syncWorldParams(resolveWorldSettings({ dampedWall: false }));
+    expect(eCustom.world.dampedWall).toBe(false);
+    expect(eCustom.world.wallRestitution).toBe(1.0); // defaulted from dampedWall: false
+  });
+
+  test('wallRestitution scales bounce velocity during stagePush', () => {
+    const s = createScene(4, 4, 1);
+    paintRect(s, 1, 1, 2, 2, MaterialCode.Metal);
+    const e = new Engine(s, {
+      dampedWall: true,
+      wallRestitution: 0.6,
+      heatExchangeRate: 0,
+    });
+    // Set electron moving toward edge to cross boundary in one step (dt = 0.025) below MAX_FREE_ELECTRON_SPEED (3.4)
+    e.electrons.x[0] = 1.97;
+    e.electrons.y[0] = 1.5;
+    e.electrons.vx[0] = 2.0;
+    e.electrons.vy[0] = 0.0;
+    e.stagePush();
+    // After bounce off metal-vacuum boundary, vx should be negative and scaled by restitution 0.6: -2.0 * 0.6 = -1.2
+    expect(e.electrons.vx[0]).toBeCloseTo(-1.2, 1);
+    expect(e.electrons.vx[0]).toBeLessThan(-1.0);
+    expect(e.electrons.vx[0]).toBeGreaterThan(-1.4);
   });
 });
 

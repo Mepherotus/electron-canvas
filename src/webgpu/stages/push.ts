@@ -6,8 +6,10 @@
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back in `pushNuclei`.
  * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL clamp its speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`) and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
  * - THE stages/push module SHALL perform elastic specular boundary reflection (vn -> -vn) without empirical damping sinks.
+ * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`) and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
+ * @see ../../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { GpuState } from '../state.js';
@@ -465,6 +467,9 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let dR = e.pos - nuc.pos;
             let r2R = dot(dR, dR);
+            if (r2R <= 1e-24) {
+              continue;
+            }
             let expR = exp(-r2R * invSigma2);
             let fR = (forceFactor * expR) * dR;
 
@@ -502,17 +507,56 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
         let fx = u - f32(i0);
         let fy = v - f32(j0);
         let stride = params.nx + 1u;
-        let r00 = rho[u32(j0) * stride + u32(i0)];
-        let r10 = rho[u32(j0) * stride + u32(i0 + 1)];
-        let r01 = rho[u32(j0 + 1) * stride + u32(i0)];
-        let r11 = rho[u32(j0 + 1) * stride + u32(i0 + 1)];
-        let localRho = (1.0 - fx) * (1.0 - fy) * r00 +
-                       fx * (1.0 - fy) * r10 +
-                       (1.0 - fx) * fy * r01 +
-                       fx * fy * r11;
+        let u0 = u32(i0);
+        let u1 = u0 + 1u;
+        let row0 = u32(j0) * stride;
+        let row1 = u32(j0 + 1) * stride;
+        let r00 = rho[row0 + u0];
+        let r10 = rho[row0 + u1];
+        let r01 = rho[row1 + u0];
+        let r11 = rho[row1 + u1];
+        let w00 = (1.0 - fx) * (1.0 - fy);
+        let w10 = fx * (1.0 - fy);
+        let w01 = (1.0 - fx) * fy;
+        let w11 = fx * fy;
+        let localRho = w00 * r00 + w10 * r10 + w01 * r01 + w11 * r11;
         if (localRho < 0.0) {
-          let drhoDx = ((1.0 - fy) * (r10 - r00) + fy * (r11 - r01)) / params.dx;
-          let drhoDy = ((1.0 - fx) * (r01 - r00) + fx * (r11 - r10)) / params.dx;
+          let um1 = u32(max(0, i0 - 1));
+          let up2 = min(params.nx, u1 + 1u);
+          let rowM1 = u32(max(0, j0 - 1)) * stride;
+          let row2 = min(params.ny, u32(j0 + 2)) * stride;
+
+          let rmm = rho[rowM1 + um1];
+          let r0m = rho[rowM1 + u0];
+          let r1m = rho[rowM1 + u1];
+          let r2m = rho[rowM1 + up2];
+
+          let rm0 = rho[row0 + um1];
+          let r20 = rho[row0 + up2];
+
+          let rm1 = rho[row1 + um1];
+          let r21 = rho[row1 + up2];
+
+          let rm2 = rho[row2 + um1];
+          let r02 = rho[row2 + u0];
+          let r12 = rho[row2 + u1];
+          let r22 = rho[row2 + up2];
+
+          let gx00 = (r1m - rmm) + 2.0 * (r10 - rm0) + (r11 - rm1);
+          let gy00 = (rm1 - rmm) + 2.0 * (r01 - r0m) + (r11 - r1m);
+
+          let gx10 = (r2m - r0m) + 2.0 * (r20 - r00) + (r21 - r01);
+          let gy10 = (r01 - r0m) + 2.0 * (r11 - r1m) + (r21 - r2m);
+
+          let gx01 = (r10 - rm0) + 2.0 * (r11 - rm1) + (r12 - rm2);
+          let gy01 = (rm2 - rm0) + 2.0 * (r02 - r00) + (r12 - r10);
+
+          let gx11 = (r20 - r00) + 2.0 * (r21 - r01) + (r22 - r02);
+          let gy11 = (r02 - r00) + 2.0 * (r12 - r10) + (r22 - r20);
+
+          let inv8Dx = 1.0 / (8.0 * params.dx);
+          let drhoDx = (w00 * gx00 + w10 * gx10 + w01 * gx01 + w11 * gx11) * inv8Dx;
+          let drhoDy = (w00 * gy00 + w10 * gy10 + w01 * gy01 + w11 * gy11) * inv8Dx;
           var fDeg = vec2<f32>(
             params.fermiPressure * (-localRho) * drhoDx,
             params.fermiPressure * (-localRho) * drhoDy

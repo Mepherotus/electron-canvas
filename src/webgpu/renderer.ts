@@ -12,15 +12,15 @@
  */
 
 import type { GpuState } from './state.js';
-import type { ViewportCamera } from '../ui/camera.js';
 import {
+  type CameraTransform,
   type LayerVisibility,
   type VoltageMapMode,
   packLayerFlags,
   packRenderUniforms,
   RENDER_UNIFORMS_BYTES,
   type RenderUniformValues,
-} from '../ui/layers.js';
+} from './renderContracts.js';
 
 export const WGSL_RENDER_GRID = `
 struct SimParams {
@@ -1475,7 +1475,7 @@ export class CanvasRenderer {
 
   renderToView(
     view: GPUTextureView,
-    camera: ViewportCamera,
+    camera: CameraTransform,
     layers: LayerVisibility,
     opts?: {
       fieldGain?: number;

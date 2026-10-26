@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   DEFAULT_WORLD,
   DEFAULT_FERMI_PRESSURE,
+  resolveWorldSettings,
   checkStability,
   StabilityError,
 } from '../../src/sim/world.js';
@@ -90,5 +91,62 @@ describe('world settings and stability gate', () => {
     expect(err.name).toBe('StabilityError');
     expect(err.report).toBe(report);
     expect(err.message).toMatch(/Courant/);
+  });
+
+  describe('resolveWorldSettings', () => {
+    test('defaults all regime flags to false and wallRestitution to 1.0 when omitted at baseline coreRadius (0.3)', () => {
+      const resolved = resolveWorldSettings();
+      expect(resolved.dampedWall).toBe(false);
+      expect(resolved.mirrorBoundaryCore).toBe(false);
+      expect(resolved.wallRestitution).toBe(1.0);
+      expect(resolved.ribbonTransfer).toBe(false);
+      expect(resolved.dirichletRelaxation).toBe(false);
+      expect(resolved.junctionBarriers).toBe(false);
+      expect(resolved.coreRadius).toBe(0.3);
+    });
+
+    test('defaults all regime flags to true and wallRestitution to 0.35 when coreRadius > 0.3001', () => {
+      const resolved = resolveWorldSettings({ coreRadius: 0.5 });
+      expect(resolved.dampedWall).toBe(true);
+      expect(resolved.mirrorBoundaryCore).toBe(true);
+      expect(resolved.wallRestitution).toBe(0.35);
+      expect(resolved.ribbonTransfer).toBe(true);
+      expect(resolved.dirichletRelaxation).toBe(true);
+      expect(resolved.junctionBarriers).toBe(true);
+      expect(resolved.coreRadius).toBe(0.5);
+    });
+
+    test('defaults regime flags from explicit dampedWall when provided', () => {
+      const dampedTrue = resolveWorldSettings({ dampedWall: true });
+      expect(dampedTrue.dampedWall).toBe(true);
+      expect(dampedTrue.mirrorBoundaryCore).toBe(true);
+      expect(dampedTrue.wallRestitution).toBe(0.35);
+      expect(dampedTrue.ribbonTransfer).toBe(true);
+      expect(dampedTrue.dirichletRelaxation).toBe(true);
+      expect(dampedTrue.junctionBarriers).toBe(true);
+
+      const dampedFalse = resolveWorldSettings({ dampedWall: false, coreRadius: 0.5 });
+      expect(dampedFalse.dampedWall).toBe(false);
+      expect(dampedFalse.mirrorBoundaryCore).toBe(false);
+      expect(dampedFalse.wallRestitution).toBe(1.0);
+      expect(dampedFalse.ribbonTransfer).toBe(false);
+      expect(dampedFalse.dirichletRelaxation).toBe(false);
+      expect(dampedFalse.junctionBarriers).toBe(false);
+    });
+
+    test('preserves explicit individual regime property overrides', () => {
+      const custom = resolveWorldSettings({
+        coreRadius: 0.5,
+        ribbonTransfer: false,
+        wallRestitution: 0.8,
+        junctionBarriers: false,
+      });
+      expect(custom.dampedWall).toBe(true);
+      expect(custom.mirrorBoundaryCore).toBe(true);
+      expect(custom.wallRestitution).toBe(0.8);
+      expect(custom.ribbonTransfer).toBe(false);
+      expect(custom.dirichletRelaxation).toBe(true);
+      expect(custom.junctionBarriers).toBe(false);
+    });
   });
 });

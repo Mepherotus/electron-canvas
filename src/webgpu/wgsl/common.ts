@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/wgsl/common.ts — Provides shared WGSL struct definitions, fixed-point atomic scaling constants, and grid/slot helper snippets for compute stages.
- * @scope Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `EDGE_EPS`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, and `WGSL_SLOT_ANCHOR`.
+ * @scope Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `EDGE_EPS`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`, `ProbeDef`, `ProbeDefs`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, and `WGSL_SLOT_ANCHOR`.
  * @anti-scope Must never define WGSL structs without explicit byte offset/size/stride annotations and 16-byte multiple strides; must never import runtime WebGPU or UI modules.
  * @invariants
  * - THE wgsl/common module SHALL maintain exact byte-offset parity between `WGSL_STRUCTS` declarations and the binary packing functions in `src/webgpu/layout.ts`.
@@ -102,6 +102,18 @@ struct StepState {
   lastVMeas: f32,            // offset 20, size 4 (last pump voltage measurement)
   _pad0: u32,                // offset 24, size 4
   _pad1: u32,                // offset 28, size 4 -> total stride: 32 bytes
+};
+
+struct ProbeDef {
+  bounds: vec4<f32>,         // offset 0, size 16 (x0, y0, x1, y1)
+  kind: u32,                 // offset 16, size 4 (0: None, 1: Voltmeter, 2: Ammeter, 3: Thermometer)
+  counterIdx: u32,           // offset 20, size 4
+  samples: u32,              // offset 24, size 4
+  _pad1: u32,                // offset 28, size 4 -> total stride: 32 bytes
+};
+
+struct ProbeDefs {
+  probes: array<ProbeDef, 16>, // offset 0, size 512 -> total stride: 512 bytes
 };
 `;
 

@@ -1,0 +1,43 @@
+# ADR-0012: Isotropic Grid Operators, 4-Color Mehrstellen Poisson Relaxation, and Neutral Initialization
+- **Status:** Accepted
+- **Source Modules:** `src/sim/bonds.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`, `src/sim/poisson.ts`, `src/webgpu/rngRef.ts`, `src/webgpu/wgsl/rng.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/fields.ts`
+
+## Context
+Three subtle numerical anisotropy and initialization artifacts affected grid-to-particle operators and CPU/WebGPU lockstep fidelity:
+
+1. **Initial Sub-Cell Jitter & Singularity Asymmetries (Step 2.1)**:
+   - Placing initial free/conduction donor electrons at jittered sub-cell offsets relative to their host nucleus at `(i + 0.5, j + 0.5)` produced non-zero Cloud-in-Cell (CIC) charge density $\rho \neq 0$ across macroscopically neutral semiconductor regions during `solvePoissonInit`, seeding spurious initial electrostatic fields.
+   - `Engine.energy()` evaluated `coreInteraction()` at zero electron-nucleus separation without the `distSq <= 1e-24` coincidence guard present in `stagePush()`, and GPU `pushElectrons` lacked the `r2R <= 1e-24` guard.
+   - Drawing both Box-Muller uniform variates $(u_1, u_2)$ from lanes `.x` and `.y` of a single `pcg4d` call introduced cross-lane correlation between radius and angle.
+
+2. **Nyquist Checkerboard Modes in 1-Cell Fermi Pressure Gradients (Step 2.2)**:
+   - Evaluating the Pauli degeneracy pressure gradient $\nabla \rho$ from a 1-cell $2 \times 2$ finite difference is blind to $45^\circ$ Nyquist checkerboard modes $(-1)^{i+j}$ and induces non-physical single-node self-force when a lone electron deposits charge onto its enclosing cell corners.
+
+3. **Axial Anisotropy in 5-Point Laplace/Poisson Relaxation (Step 2.3)**:
+   - The 5-point axial Laplace stencil ($\phi_{\text{new}} = \frac{1}{4}(N + S + E + W)$) has $O(h^2)$ leading truncation error proportional to $\partial_x^4 \phi + \partial_y^4 \phi$, causing equipotential contours around point charges and electrode corners to bulge along grid axes rather than remaining rotationally isotropic.
+   - Upgrading to a 9-point stencil cannot be scheduled with a 2-color Red-Black pass (`(i + j) % 2`) because diagonal neighbors `(i ± 1, j ± 1)` share the same Red/Black parity (`(i ± 1 + j ± 1) % 2 === (i + j) % 2`), which causes read-write data races in parallel WGSL compute dispatches.
+
+## Decision
+1. **Exact Neutral Initialization, Coincidence Guard Parity & Decoupled Box-Muller (Step 2.1)**:
+   - In `src/sim/bonds.ts` (`populate`), initialize donor free/conduction electrons at the exact site center `(i + 0.5, j + 0.5)` matching their host nucleus so CIC `depositCharge` yields $\rho = 0$ to machine precision across neutral semiconductor regions at $t = 0$.
+   - In `src/sim/engine.ts` (`energy()`) and `src/webgpu/stages/push.ts` (`pushElectrons`), enforce the `distSq <= 1e-24` (`r2R <= 1e-24`) coincidence guard while preserving the continuous Gaussian core potential limit across the full $3 \times 3$ stencil.
+   - In `src/webgpu/wgsl/rng.ts` (`normalPair`) and `src/webgpu/rngRef.ts`, draw $u_1$ and $u_2$ from two independent `pcg4d` calls using distinct stream offsets (`stream` and `stream + 1000u`).
+
+2. **Bilinearly Interpolated $3 \times 3$ Sobel Fermi Gradient (Step 2.2)**:
+   - In `src/sim/forces.ts` (`fermiDegeneracyForce`) and `src/webgpu/stages/push.ts` (`pushElectrons`), replace the 1-cell $2 \times 2$ difference with bilinear interpolation of the $3 \times 3$ Sobel-smoothed centered gradients (`[1, 2, 1]` transverse weights, `/ (8 * dx)` normalization) at the 4 corners of cell `(i0, j0)`, clamping neighbor node coordinates to `[0, nx] x [0, ny]`. This annihilates $(-1)^{i+j}$ checkerboard modes and single-node self-force while preserving $C^0$ continuity across cell boundaries.
+
+3. **4-Color 9-Point Isotropic Mehrstellen Poisson Relaxation (Step 2.3)**:
+   - In `src/sim/poisson.ts` (`relaxDirichletPhi`) and `src/webgpu/stages/fields.ts` (`relaxPhiColor0`..`relaxPhiColor3`), upgrade the homogeneous and inhomogeneous potential relaxation from the 5-point axial stencil to the $O(h^4)$-isotropic 9-point Mehrstellen stencil:
+     $$\phi_{\text{new}} = \frac{4(N + S + E + W) + (NE + NW + SE + SW) + 6 \Delta x^2 \rho / \epsilon_0}{20}$$
+   - Execute each SOR sweep via a race-free **4-color Gauss-Seidel schedule** (`color = (i & 1) | ((j & 1) << 1)`, 4 sub-passes per iteration) so no two nodes of the same color are axial or diagonal neighbors.
+   - Always clamp neighbor coordinates `ni = clamp(i + di, 0, nx)` and `nj = clamp(j + dj, 0, ny)` before computing 1D array indices, preserving all Dirichlet pinned electrode nodes (`nodeElectrodeId > 0`) and boundary conditions without row-wrapping or out-of-bounds reads.
+
+## Rejected Alternatives (Do Not Repeat)
+- Running a 9-point stencil in-place under a 2-color Red-Black schedule: Rejected because diagonal neighbors `(i ± 1, j ± 1)` have identical `(i + j) & 1` parity, creating non-deterministic GPU read-write data races across workgroups.
+- Computing 1D neighbor index offsets (`idx ± stride ± 1`) without coordinate clamping: Rejected because boundary evaluations can wrap across rows or read out of bounds.
+- Hard step cutoffs (`if (distSq >= rCutSq) continue;`) on the Gaussian core potential: Rejected because discontinuous step cutoffs inject non-physical impulse energy and violate symplectic conservation in closed boxes.
+
+## Consequences & Invariants
+- Neutral semiconductor lattices initialize with $\rho = 0$ to machine precision prior to external bias application.
+- Degeneracy pressure gradients are rotationally isotropic and free of Nyquist checkerboard self-forces.
+- Electrostatic potential relaxation is rotationally isotropic ($O(h^4)$ Laplace rotational invariance) and completely data-race-free across CPU and WebGPU compute pipelines.

@@ -15,3 +15,7 @@ Configure conductor circuit presets with `latticeScattering: 'full'` and grid-ma
 ## Consequences & Invariants
 - Default circuit presets (`f1`, `f2`, `f3`, `f4`, `f5`, `sandbox`) must use `latticeScattering: 'full'` with grid-matched parameters ($U_0 = 0.45, \sigma = 0.50$).
 - Code modifications affecting core potential radii or grid cell spacing ($\Delta x$) must re-verify electron delocalization percentage ($>98\%$ mobile).
+
+## Amendment (October 2026)
+Continuous physical parameters `coreRadius` and `coreRepulsion` now strictly model the physical Gaussian pseudopotential $U(r) = U_0 \exp(-r^2 / \sigma^2)$ without functioning as implicit boolean switches. Simulation solver regimes (such as `dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, and `junctionBarriers`) are configured explicitly on `WorldSettings` and resolved by `resolveWorldSettings()`, decoupling physical core geometry from algorithmic solver behavior while maintaining 100% backward compatibility with legacy presets.
+

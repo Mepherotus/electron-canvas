@@ -392,7 +392,6 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       c: 5,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -602,7 +601,6 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       relaxCoupling: 0.05,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,

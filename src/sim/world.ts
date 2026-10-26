@@ -1,13 +1,15 @@
 /**
  * @module src/sim/world.ts — Defines simulation world physical parameters, default constants, and the triple numerical stability verification gate.
- * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `StabilityReport`, `StabilityError`, and `checkStability`.
+ * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
  * @anti-scope Must never import engine, particle, UI, or WebGPU modules; must never allow unstable `(dx, dt, c, T)` combinations to bypass `checkStability`.
  * @invariants
  * - THE world module SHALL verify four dimensionless stability ratios in `checkStability`: light Courant (`c * dt * sqrt(2) / dx <= 1.0`), plasma frequency (`omega_p * dt <= 0.2`), Debye length (`dx / lambda_D <= 1.0`), and particle CFL (`v_max * dt / dx < 1.0`).
  * - IF any parameter (`dx`, `dt`, `c`, `epsilon0`, `electronMass`, `nucleusMass`) is non-positive or any stability ratio is violated, THEN THE world module SHALL report `ok: false` with explicit human-readable violation strings.
+ * - WHEN `resolveWorldSettings` is called, THE world module SHALL resolve omitted regime properties (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) from `dampedWall` or `coreRadius > 0.3001`.
  * - WHEN `DEFAULT_WORLD` is exported, THE world module SHALL freeze the object via `Object.freeze` so baseline defaults can never be mutated at runtime.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
+ * @see ../../docs/adr/0011-explicit-solver-regime-configuration.md
  */
 
 export interface WorldSettings {
@@ -41,6 +43,18 @@ export interface WorldSettings {
   relaxCoupling?: number;
   /** Optional Fermi degeneracy pressure coupling constant (default 0.60 when enabled) */
   fermiPressure?: number;
+  /** Optional damped wall reflection and boundary sponge flag */
+  dampedWall?: boolean;
+  /** Optional mirror boundary core repulsion flag */
+  mirrorBoundaryCore?: boolean;
+  /** Optional wall velocity restitution multiplier (default 0.35 when damped, 1.0 when specular) */
+  wallRestitution?: number;
+  /** Optional 16-ribbon sheet current battery transfer flag */
+  ribbonTransfer?: boolean;
+  /** Optional Dirichlet Poisson potential relaxation flag */
+  dirichletRelaxation?: boolean;
+  /** Optional semiconductor-conductor junction barrier flag */
+  junctionBarriers?: boolean;
 }
 
 export const DEFAULT_RELAX_COUPLING = 0.02;
@@ -73,6 +87,31 @@ export const DEFAULT_WORLD: WorldSettings = {
   pumpRate: 1,
   fermiPressure: 0,
 };
+
+/**
+ * Resolves WorldSettings by populating optional solver regime properties with
+ * backward-compatible defaults when omitted:
+ * defaults to `(w?.dampedWall ?? ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001))`.
+ */
+export function resolveWorldSettings(
+  w?: Partial<WorldSettings>,
+): WorldSettings {
+  const merged: WorldSettings = { ...DEFAULT_WORLD, ...w };
+  const defaultRegime =
+    w?.dampedWall ??
+    ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001);
+
+  return {
+    ...merged,
+    dampedWall: w?.dampedWall ?? defaultRegime,
+    mirrorBoundaryCore: w?.mirrorBoundaryCore ?? defaultRegime,
+    wallRestitution:
+      w?.wallRestitution ?? (defaultRegime ? 0.35 : 1.0),
+    ribbonTransfer: w?.ribbonTransfer ?? defaultRegime,
+    dirichletRelaxation: w?.dirichletRelaxation ?? defaultRegime,
+    junctionBarriers: w?.junctionBarriers ?? defaultRegime,
+  };
+}
 
 export interface StabilityReport {
   ok: boolean;

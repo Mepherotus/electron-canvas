@@ -1,0 +1,44 @@
+# ADR-0011: Explicit Solver Regime Configuration and Decoupling from Physical Core Radius
+- **Status:** Accepted
+- **Source Modules:** `src/sim/world.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`, `src/webgpu/layout.ts`, `src/webgpu/state.ts`
+
+## Context
+Previously, several disparate solver mechanisms were implicitly toggled on a magic floating-point threshold `coreRadius > 0.3001` (covertly named "dampedWall" or "legacy vs modern" mode):
+1. Outer magnetic boundary sponge damping (`stageHalfB`, `stageAdvanceE`).
+2. Periodic mirror boundary core repulsion on empty vacuum neighbors (`stagePush`).
+3. Normal boundary reflection velocity restitution (`stagePush`, hardcoded to 0.35).
+4. 16-ribbon sheet current distribution for non-local electron pump transfer (`stageDeposit`).
+5. Red-Black SOR Poisson potential relaxation and longitudinal curl-preserving E field coupling (`stageAdvanceE`, `syncElectrodes`).
+6. Conductor-to-P-doped reverse-bias potential barriers (`transitionDelta`).
+
+Keying macroscopic solver algorithms to a continuous physical parameter (`coreRadius`) violated the clean separation between physical material parameters and discrete numerical solver regimes. Adjusting core radius for short-range repulsion modeling inadvertently switched on or off whole solver subsystems, and prevented configuring elastic specular walls alongside modern multi-ribbon battery transfer.
+
+## Decision
+1. **Explicit Optional Regime Properties on `WorldSettings`**:
+   Add explicit optional regime properties to `WorldSettings`:
+   - `dampedWall?: boolean`: controls boundary magnetic sponge damping.
+   - `mirrorBoundaryCore?: boolean`: controls periodic image core repulsion along conductor walls.
+   - `wallRestitution?: number`: multiplier applied to normal velocity on wall reflections (default 0.35 when damped, 1.0 when specular).
+   - `ribbonTransfer?: boolean`: distributes non-local pump transfer current across 16 horizontal ribbons.
+   - `dirichletRelaxation?: boolean`: runs Red-Black SOR potential relaxation for Dirichlet electrodes.
+   - `junctionBarriers?: boolean`: enforces the +1.0 eV barrier for conductor-to-P-doped interfaces in reverse bias.
+
+2. **Backward-Compatible Defaulting via `resolveWorldSettings`**:
+   Export `resolveWorldSettings(w?: Partial<WorldSettings>): WorldSettings` from `src/sim/world.ts`.
+   When any regime property is omitted, it defaults from `(w?.dampedWall ?? ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001))`.
+   This guarantees 100% backward compatibility with all existing tests, presets, and serialized URLs without requiring changes to existing configuration objects.
+
+3. **Replaced Raw Magic Checks**:
+   Replace all raw `coreRadius > 0.3001` checks in `src/sim/engine.ts` with explicit checks on `this.world` regime flags (`this.world.dampedWall`, `this.world.mirrorBoundaryCore`, `this.world.ribbonTransfer`, `this.world.dirichletRelaxation`, `this.world.junctionBarriers`), and replace hardcoded `0.35` velocity damping with `this.world.wallRestitution ?? (this.world.dampedWall ? 0.35 : 1.0)`.
+
+4. **WebGPU Layout Constant & Lockstep State Packing**:
+   Export `SIM_PARAMS_USE_PINNED_PHI_OFFSET = 136` from `src/webgpu/layout.ts` and use it in `WebGPUEngine.uploadPhi()`, avoiding raw magic literal offsets. Maintain exact `SIM_PARAMS_SIZE = 144` and 16-byte alignment invariants in WGSL compute layouts.
+
+## Rejected Alternatives (Do Not Repeat)
+- Retaining float-threshold switching (`coreRadius > 0.3001`): Rejected because continuous physical potential parameters must never serve as disguised boolean feature flags.
+- Expanding WGSL `SimParams` beyond 144 bytes: Rejected because 144 bytes is the strictly enforced 16-byte aligned stride ceiling across mobile GPU uniform buffers.
+
+## Consequences & Invariants
+- Continuous parameters like `coreRadius` and `coreRepulsion` strictly model continuous physics ($U(r) = U_0 \exp(-r^2 / \sigma^2)$).
+- Solver regime behavior is fully observable and independently configurable in both CPU and WebGPU engines.
+- `resolveWorldSettings` preserves bit-exact regression parity for all legacy presets and tests.

@@ -11,6 +11,7 @@ import {
   computeAveragedSeries,
   computeLatestAveragedValue,
   evaluateProbe,
+  ProbeManager,
   hitTestProbeHandle,
   moveProbeHandle,
   renderOscilloscope,
@@ -950,6 +951,95 @@ describe('Oscilloscope Signal Averaging and Constants', () => {
 
     expect(Math.abs(val1 - 0.05)).toBeCloseTo(0.5, 2);
     expect(Math.abs(val128 - 0.05)).toBeLessThan(0.01);
+  });
+});
+
+describe('ProbeManager and GPU Diagnostic Feeding', () => {
+  test('evaluates from cached GPU diagnostic reductions when available', () => {
+    const scene = createScene(16, 16, 42);
+    const engine = new Engine(scene);
+    const manager = new ProbeManager(4);
+
+    const probes: Probe[] = [
+      {
+        id: 'v1',
+        type: 'voltmeter',
+        label: 'V1',
+        ax: 2,
+        ay: 2,
+        bx: 8,
+        by: 8,
+      },
+      {
+        id: 't1',
+        type: 'thermometer',
+        label: 'T1',
+        x: 5,
+        y: 5,
+        radius: 2,
+      },
+    ];
+
+    const mockGpuDiagnostics = {
+      probeResults: new Float32Array([3.1415, 0.42]),
+      rawResults: new Float32Array(64),
+      counters: new Int32Array(8),
+    };
+
+    manager.sample(probes, 0.1, engine, mockGpuDiagnostics);
+
+    expect(manager.latestValues.get('v1')).toBeCloseTo(3.1415, 4);
+    expect(manager.latestValues.get('t1')).toBeCloseTo(0.42, 4);
+    expect(manager.getRing('v1').count).toBe(1);
+    expect(manager.getRing('t1').count).toBe(1);
+  });
+
+  test('falls back to CPU evaluation when GPU diagnostics is null', () => {
+    const scene = createScene(16, 16, 42);
+    const engine = new Engine(scene);
+    const manager = new ProbeManager(4);
+
+    const probe: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V1',
+      ax: 2,
+      ay: 2,
+      bx: 8,
+      by: 8,
+    };
+
+    manager.sample([probe], 0.1, engine, null);
+    expect(manager.latestValues.has('v1')).toBe(true);
+    // Grid has 0 fields initially -> voltage is 0
+    expect(manager.latestValues.get('v1')).toBe(0);
+  });
+
+  test('refresh updates latestValues from GPU diagnostics without pushing duplicate time points', () => {
+    const scene = createScene(16, 16, 42);
+    const engine = new Engine(scene);
+    const manager = new ProbeManager(4);
+
+    const probe: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V1',
+      ax: 2,
+      ay: 2,
+      bx: 8,
+      by: 8,
+    };
+
+    const mockGpuDiagnostics = {
+      probeResults: new Float32Array([1.234]),
+      rawResults: new Float32Array(64),
+      counters: new Int32Array(8),
+    };
+
+    // When ring is empty, refresh sets initial value directly
+    manager.refresh([probe], engine, mockGpuDiagnostics);
+    expect(manager.latestValues.get('v1')).toBeCloseTo(1.234, 3);
+    expect(manager.getRing('v1').count).toBe(0);
   });
 });
 

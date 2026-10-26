@@ -205,17 +205,79 @@ describe('FieldStage (halfB, advanceE)', () => {
       const eyInside = ebAfterAdvanceE[gpu.state.layout.nEx + 7 * (gpu.state.layout.nx + 1) + 7];
       expect(eyInside).toBe(0.0);
 
-      // Check relaxPhi updated contact potential in phi buffer (both Red and Black passes)
+      // Check relaxPhi updated contact potential in phi buffer across all 4 color parities
       const phiAfterAdvance = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
       const stride = gpu.state.layout.nx + 1;
-      // Vertex (7, 7) touches ContactPlus: phi should be +0.5 * 4.0 = 2.0 (Red node: (7+7)&1 == 0)
-      expect(phiAfterAdvance[7 * stride + 7]).toBeCloseTo(2.0, 2);
-      // Vertex (8, 7) touches ContactPlus: phi should be +0.5 * 4.0 = 2.0 (Black node: (8+7)&1 == 1)
+      // Vertex (6, 6): color = 0
+      expect(phiAfterAdvance[6 * stride + 6]).toBeCloseTo(2.0, 2);
+      // Vertex (7, 6): color = 1
+      expect(phiAfterAdvance[6 * stride + 7]).toBeCloseTo(2.0, 2);
+      // Vertex (8, 7): color = 2
       expect(phiAfterAdvance[7 * stride + 8]).toBeCloseTo(2.0, 2);
-      // Vertex (27, 7) touches ContactMinus: phi should be -0.5 * 4.0 = -2.0 (Red node: (27+7)&1 == 0)
-      expect(phiAfterAdvance[7 * stride + 27]).toBeCloseTo(-2.0, 2);
-      // Vertex (28, 7) touches ContactMinus: phi should be -0.5 * 4.0 = -2.0 (Black node: (28+7)&1 == 1)
+      // Vertex (7, 7): color = 3
+      expect(phiAfterAdvance[7 * stride + 7]).toBeCloseTo(2.0, 2);
+      // Vertex (26, 6): color = 0 in ContactMinus
+      expect(phiAfterAdvance[6 * stride + 26]).toBeCloseTo(-2.0, 2);
+      // Vertex (27, 6): color = 1 in ContactMinus
+      expect(phiAfterAdvance[6 * stride + 27]).toBeCloseTo(-2.0, 2);
+      // Vertex (28, 7): color = 2 in ContactMinus
       expect(phiAfterAdvance[7 * stride + 28]).toBeCloseTo(-2.0, 2);
+      // Vertex (27, 7): color = 3 in ContactMinus
+      expect(phiAfterAdvance[7 * stride + 27]).toBeCloseTo(-2.0, 2);
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('matches CPU 4-color 9-point Mehrstellen phi and E to f32 precision with electrodes and interior rho', async () => {
+    const scene = createScene(16, 16, 1);
+    for (let j = 2; j < 5; j++) {
+      for (let i = 2; i < 5; i++) {
+        scene.materials[j * scene.width + i] = 6; // ContactPlus
+      }
+    }
+    for (let j = 10; j < 13; j++) {
+      for (let i = 10; i < 13; i++) {
+        scene.materials[j * scene.width + i] = 7; // ContactMinus
+      }
+    }
+    scene.source = { voltage: 4.0, on: true };
+
+    const cpu = new Engine(scene, { coreRadius: 0.5, c: 5.0, dt: 0.02 });
+    const gpu = await WebGPUEngine.create(device, cpu);
+
+    try {
+      // Test unpinned GPU mode (setSource) starting from zero phi with non-zero interior rho
+      gpu.setSource(4.0, true);
+      cpu.grid.electrodeVoltages[1] = 2.0;
+      cpu.grid.electrodeVoltages[2] = -2.0;
+
+      cpu.grid.phi.fill(0);
+      cpu.grid.phiPrev.fill(0);
+      cpu.grid.ex.fill(0);
+      cpu.grid.ey.fill(0);
+      cpu.grid.rho.fill(0);
+      cpu.grid.rho[cpu.grid.indexRho(15, 15)] = 8.5;
+      cpu.grid.rho[cpu.grid.indexRho(16, 14)] = -6.25;
+
+      const zeroPhi = new Float32Array(gpu.state.layout.nRho);
+      const zeroEB = new Float32Array(gpu.state.layout.nEx + gpu.state.layout.nEy + gpu.state.layout.nBz);
+      const rhoF32 = new Float32Array(cpu.grid.rho);
+      device.queue.writeBuffer(gpu.state.buffers.phi, 0, zeroPhi.buffer);
+      device.queue.writeBuffer(gpu.state.buffers.phiPrev, 0, zeroPhi.buffer);
+      device.queue.writeBuffer(gpu.state.buffers.fieldEB, 0, zeroEB.buffer);
+      device.queue.writeBuffer(gpu.state.buffers.rho, 0, rhoF32.buffer);
+
+      cpu.stageAdvanceE();
+      gpu.runStages(['advanceE']);
+
+      const gpuPhi = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
+      expect(maxAbsDiff(gpuPhi, cpu.grid.phi)).toBeLessThan(1e-5);
+
+      const second = new Engine(scene, { coreRadius: 0.5, c: 5.0, dt: 0.02 });
+      await gpu.syncTo(second);
+      expect(maxAbsDiff(second.grid.ex, cpu.grid.ex)).toBeLessThan(1e-4);
+      expect(maxAbsDiff(second.grid.ey, cpu.grid.ey)).toBeLessThan(1e-4);
     } finally {
       gpu.destroy();
     }

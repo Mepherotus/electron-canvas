@@ -5,18 +5,24 @@
  * @invariants
  * - THE engine module SHALL validate `checkStability(world)` during construction and throw `StabilityError` if CFL, plasma frequency, or Debye length criteria are violated.
  * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> stageFinishStep`.
- * - WHILE `world.coreRadius > 0.3001`, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer` and couple electrons and nuclei strictly via conservative Gaussian core pseudopotentials without artificial boundary core repulsion or optical phonon drag.
+ * - WHEN `ribbonTransfer` is enabled, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer`.
+ * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
+ * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate periodic image core pseudopotentials on empty vacuum neighbors.
+ * - WHEN `dirichletRelaxation` is enabled, THE engine module SHALL execute 4-color 9-point isotropic Mehrstellen SOR Poisson potential relaxation during `stageAdvanceE` and `syncElectrodes`.
  * - THE engine module SHALL early-skip core force evaluations when electron-nucleus distance-squared satisfies `distSq <= 1e-24` to avoid zero-force singularities while preserving symplectic energy conservation.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
+ * @see ../../docs/adr/0011-explicit-solver-regime-configuration.md
+ * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 import {
   type WorldSettings,
   DEFAULT_WORLD,
   DEFAULT_RELAX_COUPLING,
+  resolveWorldSettings,
   checkStability,
   StabilityError,
   type StabilityReport,
@@ -31,7 +37,7 @@ import {
   effectiveOffset,
 } from './scene.js';
 import { FieldGrid } from './field.js';
-import type { Electrons, Nuclei } from './particles.js';
+import { type Electrons, type Nuclei, ElectronBoundState } from './particles.js';
 import {
   type BondTopology,
   populate,
@@ -97,7 +103,9 @@ export class Engine {
   readonly crossingCounters: CrossingCounter[] = [];
 
   private lastGateVoltage: number = 0;
-  electrodeConfigs: ElectrodeConfig[] = [];
+  get electrodeConfigs(): ElectrodeConfig[] {
+    return this.scene.electrodes ?? [];
+  }
 
   private externalEx: number = 0;
   private externalEy: number = 0;
@@ -118,7 +126,7 @@ export class Engine {
   private readonly tempFn = { x: 0, y: 0 };
 
   constructor(scene: Scene, world?: Partial<WorldSettings>) {
-    this.world = { ...DEFAULT_WORLD, ...world };
+    this.world = resolveWorldSettings(world);
     this.scene = scene;
     this.rng = new Rng(scene.seed);
 
@@ -130,7 +138,7 @@ export class Engine {
       const mat = MATERIALS[m];
       if (mat) {
         const freeCapable = isBonded(m)
-          ? (this.world.coreRadius > 0.3001 ? (m === MaterialCode.Donor ? 1 : 0) : Math.max(0, mat.valence - 4))
+          ? (this.world.junctionBarriers ? (m === MaterialCode.Donor ? 1 : 0) : Math.max(0, mat.valence - 4))
           : mat.valence;
         if (freeCapable > maxDensity) {
           maxDensity = freeCapable;
@@ -181,7 +189,7 @@ export class Engine {
       );
     }
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === 2) continue;
+      if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
       depositCharge(this.grid, this.electrons.x[i], this.electrons.y[i], -1);
     }
     solvePoissonInit(this.grid);
@@ -191,7 +199,7 @@ export class Engine {
   }
 
   syncWorldParams(w: WorldSettings): void {
-    this.world = { ...this.world, ...w };
+    this.world = resolveWorldSettings({ ...this.world, ...w });
     this.grid.c = this.world.c;
   }
 
@@ -230,14 +238,14 @@ export class Engine {
 
   /** Stage hook; called in this order by step(). Public for GPU parity tests. */
   stageHalfB(): void {
-    const dampedWall = this.world.coreRadius > 0.3001;
+    const dampedWall = !!this.world.dampedWall;
     this.grid.advanceB(this.world.dt * 0.5, dampedWall);
   }
 
   /** Stage hook; called in this order by step(). Public for GPU parity tests. */
   stagePush(): void {
     const dt = this.world.dt;
-    const dampedWall = this.world.coreRadius > 0.3001;
+    const dampedWall = !!this.world.dampedWall;
 
     this.ensureBuffers();
 
@@ -251,11 +259,11 @@ export class Engine {
     // Core repulsion forces
     if (this.world.coreRepulsion > 0 && this.world.coreRadius > 0) {
       const mirrorBoundaryCore =
-        dampedWall && this.world.latticeScattering === 'full';
+        !!this.world.mirrorBoundaryCore && this.world.latticeScattering === 'full';
       const invSigma2 = 1 / (this.world.coreRadius * this.world.coreRadius);
       const forceFactor = 2 * this.world.coreRepulsion * invSigma2;
       for (let i = 0; i < this.electrons.count; i++) {
-        if (this.electrons.bound[i] !== 0) continue;
+        if (this.electrons.bound[i] !== ElectronBoundState.Free) continue;
         const ex = this.electrons.x[i];
         const ey = this.electrons.y[i];
         const siteI = Math.floor(ex);
@@ -309,7 +317,7 @@ export class Engine {
     const kDeg = this.world.fermiPressure ?? 0;
     if (kDeg > 0) {
       for (let i = 0; i < this.electrons.count; i++) {
-        if (this.electrons.bound[i] !== 0) continue;
+        if (this.electrons.bound[i] !== ElectronBoundState.Free) continue;
         fermiDegeneracyForce(
           this.electrons.x[i],
           this.electrons.y[i],
@@ -328,7 +336,7 @@ export class Engine {
     const extEy = this.externalEy;
 
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === 2) {
+      if (this.electrons.bound[i] === ElectronBoundState.Inactive) {
         this.oldXe[i] = this.electrons.x[i];
         this.oldYe[i] = this.electrons.y[i];
         this.electrons.vx[i] = 0;
@@ -353,7 +361,7 @@ export class Engine {
       this.tempV.y = this.electrons.vy[i];
       borisPush(this.tempV, EeffX, EeffY, bz, qm, dt);
 
-      if (this.electrons.bound[i] === 0) {
+      if (this.electrons.bound[i] === ElectronBoundState.Free) {
         clampElectronSpeed(this.tempV, MAX_FREE_ELECTRON_SPEED);
       }
 
@@ -392,8 +400,8 @@ export class Engine {
     const sceneW = this.scene.width;
     const sceneH = this.scene.height;
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === 2) continue;
-      if (this.electrons.bound[i] === 0) {
+      if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
+      if (this.electrons.bound[i] === ElectronBoundState.Free) {
         const preVx = this.electrons.vx[i];
         const preVy = this.electrons.vy[i];
         this.tempP.x = this.electrons.x[i];
@@ -407,15 +415,17 @@ export class Engine {
           this.oldYe[i],
           this.tempP,
           this.world.electronMass,
-          dampedWall,
+          !!this.world.junctionBarriers,
         );
 
-        if (dampedWall) {
+        const restitution =
+          this.world.wallRestitution ?? (this.world.dampedWall ? 0.35 : 1.0);
+        if (restitution !== 1.0) {
           if (this.tempP.vx * preVx < 0) {
-            this.tempP.vx *= 0.35;
+            this.tempP.vx *= restitution;
           }
           if (this.tempP.vy * preVy < 0) {
-            this.tempP.vy *= 0.35;
+            this.tempP.vy *= restitution;
           }
         }
 
@@ -453,7 +463,7 @@ export class Engine {
       for (let c = 0; c < this.crossingCounters.length; c++) {
         const counter = this.crossingCounters[c];
         for (let i = 0; i < this.electrons.count; i++) {
-          if (this.electrons.bound[i] === 0) {
+          if (this.electrons.bound[i] === ElectronBoundState.Free) {
             counter.record(
               this.oldXe[i],
               this.oldYe[i],
@@ -485,7 +495,7 @@ export class Engine {
     const dt = this.world.dt;
     this.grid.clearSources();
     const maxStep = 0.49 * this.grid.dx;
-    const dampedWall = this.world.coreRadius > 0.3001;
+    const ribbonTransfer = !!this.world.ribbonTransfer;
     const hasContacts =
       this.pump &&
       this.pump.minusSites.length > 0 &&
@@ -495,14 +505,14 @@ export class Engine {
       : 0;
 
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === 2) continue;
+      if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
       const x0 = this.oldXe[i];
       const y0 = this.oldYe[i];
       const x1 = this.electrons.x[i];
       const y1 = this.electrons.y[i];
       const dxMove = x1 - x0;
       const dyMove = y1 - y0;
-      if (dampedWall && dxMove * dxMove + dyMove * dyMove > 2.25) {
+      if (ribbonTransfer && dxMove * dxMove + dyMove * dyMove > 2.25) {
         const yc = hasContacts ? contactYc : 0.5 * (y0 + y1);
         depositRibbonTransfer(
           this.grid,
@@ -547,16 +557,16 @@ export class Engine {
       );
     }
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === 2) continue;
+      if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
       depositCharge(this.grid, this.electrons.x[i], this.electrons.y[i], -1);
     }
   }
 
   /** Stage hook; called in this order by step(). Public for GPU parity tests. */
   stageAdvanceE(): void {
-    const dampedWall = this.world.coreRadius > 0.3001;
+    const dampedWall = !!this.world.dampedWall;
     this.grid.advanceE(this.world.dt, dampedWall);
-    if (dampedWall) {
+    if (this.world.dirichletRelaxation) {
       relaxDirichletPhi(this.grid, 6, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
     }
   }
@@ -651,22 +661,19 @@ export class Engine {
 
   setGateVoltage(volts: number): void {
     this.lastGateVoltage = volts;
+    if (!this.scene.electrodes) {
+      this.scene.electrodes = this.pump.electrodes.map((e) => e.config);
+    }
     for (const e of this.electrodes) {
       if (e.isInsulatedGate) {
         e.config.dcVoltage = volts;
         e.config.mode = 'dc';
-        let cfg = this.electrodeConfigs.find((c) => c.id === e.config.id);
-        if (!cfg) {
-          cfg = { ...e.config };
-          this.electrodeConfigs.push(cfg);
-        } else {
-          cfg.dcVoltage = volts;
-          cfg.mode = 'dc';
-        }
-        const scCfg = this.scene.electrodes?.find((c) => c.id === e.config.id);
+        const scCfg = this.scene.electrodes.find((c) => c.id === e.config.id);
         if (scCfg) {
           scCfg.dcVoltage = volts;
           scCfg.mode = 'dc';
+        } else {
+          this.scene.electrodes.push({ ...e.config });
         }
       }
     }
@@ -680,7 +687,9 @@ export class Engine {
 
   refreshElectrodes(): void {
     this.pump.syncFromScene(this.scene);
-    this.electrodeConfigs = this.scene.electrodes ?? this.pump.electrodes.map((e) => e.config);
+    if (!this.scene.electrodes) {
+      this.scene.electrodes = this.pump.electrodes.map((e) => e.config);
+    }
 
     const hasConductionElectrodes = this.pump.electrodes.some((e) => !e.isInsulatedGate);
     if (hasConductionElectrodes) {
@@ -688,7 +697,7 @@ export class Engine {
         if (e.isInsulatedGate) {
           e.config.dcVoltage = this.lastGateVoltage;
           e.config.mode = 'dc';
-          const cfg = this.electrodeConfigs.find((c) => c.id === e.config.id);
+          const cfg = this.scene.electrodes.find((c) => c.id === e.config.id);
           if (cfg) {
             cfg.dcVoltage = this.lastGateVoltage;
             cfg.mode = 'dc';
@@ -712,7 +721,7 @@ export class Engine {
     const voltages = this.pump.computeVoltages(this.time, this.grid.sourceOn);
     this.grid.setElectrodes(this.pump.electrodeIdOfSite, voltages);
 
-    if (this.world.coreRadius > 0.3001) {
+    if (this.world.dirichletRelaxation) {
       relaxDirichletPhi(this.grid, 40, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
       this.grid.phiPrev.set(this.grid.phi);
     }
@@ -733,7 +742,7 @@ export class Engine {
     let kineticElectrons = 0;
     const me = this.world.electronMass;
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === 2) continue;
+      if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
       const vx = this.electrons.vx[i];
       const vy = this.electrons.vy[i];
       kineticElectrons += 0.5 * me * (vx * vx + vy * vy);
@@ -761,7 +770,7 @@ export class Engine {
     let bondPotential = 0;
     const anc = { x: 0, y: 0, vx: 0, vy: 0 };
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] !== 1) continue;
+      if (this.electrons.bound[i] !== ElectronBoundState.Bound) continue;
       const slot = this.electrons.slot[i];
       if (slot < 0) continue;
       const spot = Math.floor(slot / 2);
@@ -780,7 +789,7 @@ export class Engine {
     if (this.world.coreRepulsion > 0 && this.world.coreRadius > 0) {
       const dummyFe = { x: 0, y: 0 };
       for (let i = 0; i < this.electrons.count; i++) {
-        if (this.electrons.bound[i] !== 0) continue;
+        if (this.electrons.bound[i] !== ElectronBoundState.Free) continue;
         const ex = this.electrons.x[i];
         const ey = this.electrons.y[i];
         const siteI = Math.floor(ex);
@@ -795,6 +804,15 @@ export class Engine {
           for (let si = startI; si <= endI; si++) {
             const k = this.siteToNucleus[rowOffset + si];
             if (k >= 0) {
+              const dx = ex - this.nuclei.x[k];
+              const dy = ey - this.nuclei.y[k];
+              const distSq = dx * dx + dy * dy;
+              if (distSq <= 1e-24) {
+                if (this.world.coreRepulsion > 0 && this.world.coreRadius > 0 && (!this.nuclei.contactShielded || !this.nuclei.contactShielded[k])) {
+                  corePotential += (this.world.latticeScattering === 'displacementOnly' ? 0 : this.world.coreRepulsion);
+                }
+                continue;
+              }
               corePotential += coreInteraction(
                 ex,
                 ey,
@@ -839,7 +857,7 @@ export class Engine {
     }
     let activeElectrons = 0;
     for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] !== 2) {
+      if (this.electrons.bound[i] !== ElectronBoundState.Inactive) {
         activeElectrons++;
       }
     }

@@ -376,6 +376,8 @@ describe('BondStage', () => {
     paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
     paintRect(scene, 5, 2, 8, 4, MaterialCode.Metal);
     const cpu = new Engine(scene, {
+      dx: 0.1,
+      dt: 0.005,
       coreRadius: 0.4,
       coreRepulsion: 0.45,
       surroundingsTemperature: 0.01,
@@ -404,6 +406,13 @@ describe('BondStage', () => {
     }
     expect(targetElec).toBeGreaterThanOrEqual(0);
     expect(targetNuc).toBeGreaterThanOrEqual(0);
+
+    // Keep other free electrons away from the interface so this unit test isolates the single-carrier recoil
+    for (let j = 0; j < cpu.electrons.count; j++) {
+      if (j !== targetElec && cpu.electrons.bound[j] === 0) {
+        cpu.electrons.x[j] = 7.5;
+      }
+    }
 
     const pBeforeX =
       cpu.world.electronMass * cpu.electrons.vx[targetElec] +

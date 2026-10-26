@@ -4,8 +4,9 @@
  * @anti-scope Must never use shared mutable RNG state across GPU threads; must never import runtime WebGPU or UI modules.
  * @invariants
  * - THE wgsl/rng module SHALL key every random draw purely by `(seed, step, stream, index)` so parallel thread execution order never alters random values.
- * - WHEN `normalPair` transforms uniform variates `(u1, u2)` into Gaussian variates, THE wgsl/rng module SHALL clamp `u1` to `max(u1, 1e-7)` to prevent `log(0.0)` NaNs on GPU hardware.
+ * - WHEN `normalPair` transforms uniform variates `(u1, u2)` into Gaussian variates, THE wgsl/rng module SHALL draw `u1` and `u2` from two independent `pcg4d` calls using distinct stream offsets (`stream` and `stream + 1000u`) and clamp `u1` to `max(u1, 1e-7)` to prevent `log(0.0)` NaNs on GPU hardware.
  * @see ../../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 export const STREAM_THERMO_NUCLEUS = 0;
@@ -42,8 +43,28 @@ fn uniform01(bits: u32) -> f32 {
   return f32(bits >> 8u) * 5.9604645e-8;
 }
 
+fn randPair(stream: u32, index: u32) -> vec2<f32> {
+  let r1 = rand4(stream, index);
+  let r2 = rand4(stream + 1000u, index);
+  return vec2<f32>(uniform01(r1.x), uniform01(r2.x));
+}
+
+fn normalPairWithOffsets(seed: u32, step: u32, stream: u32, index: u32, stepOffset: u32, streamOffset: u32) -> vec2<f32> {
+  let r1 = pcg4d(vec4<u32>(seed, step, stream, index));
+  let r2 = pcg4d(vec4<u32>(seed, step + stepOffset, stream + streamOffset, index));
+  let u1 = max(uniform01(r1.x), 1e-7);
+  let u2 = uniform01(r2.x);
+  let r = sqrt(-2.0 * log(u1));
+  let theta = TWO_PI * u2;
+  return vec2<f32>(r * cos(theta), r * sin(theta));
+}
+
+fn normalPair(stream: u32, index: u32) -> vec2<f32> {
+  return normalPairWithOffsets(params.seed, stepState.step, stream, index, 0u, 1000u);
+}
+
 fn normal2(bits: vec2<u32>) -> vec2<f32> {
-  let u1 = (f32(bits.x >> 8u) + 1.0) * 5.9604645e-8;
+  let u1 = max((f32(bits.x >> 8u) + 1.0) * 5.9604645e-8, 1e-7);
   let u2 = f32(bits.y >> 8u) * 5.9604645e-8;
   let r = sqrt(-2.0 * log(u1));
   let theta = TWO_PI * u2;

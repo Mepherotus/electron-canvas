@@ -55,26 +55,23 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
   let distSq = dot(d, d);
 
   if (params.coreRadius > 0.3001) {
-    if (Ef >= 3.0) {
-      if (0.5 * k * distSq >= Ef) {
-        e.bound = 0u;
-        e.slot = -1;
-        electrons[idx] = e;
-        slotOccupant[u32(slot)] = -1;
-      }
+    let springU = 0.5 * k * distSq;
+    if (springU >= Ef) {
+      e.bound = 0u;
+      e.slot = -1;
+      electrons[idx] = e;
+      slotOccupant[u32(slot)] = -1;
       return;
     }
 
     let dv = e.vel - anc.vel;
     let dotAdv = dot(d, dv);
     if (dotAdv >= 0.0 && distSq < 0.36) {
-      let springU = 0.5 * k * distSq;
       let nA = sp.a;
       var freed = false;
 
-      if (springU >= Ef) {
-        freed = true;
-      } else {
+      // 1. Endothermic thermal lattice excitation (Ef < 3.0: Silicon valence electron)
+      if (Ef < 3.0) {
         var nuc = nuclei[u32(nA)];
         let Knuc = 0.5 * nuc.mass * dot(nuc.vel, nuc.vel);
         let dEneed = Ef - springU;
@@ -91,9 +88,15 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
           let vOut = max(0.5, sqrt(2.0 * dEneed / params.electronMass));
           e.vel = e.vel + uNorm * vOut;
           freed = true;
-        } else {
-          let si = i32(floor(anc.pos.x));
-          let sj = i32(floor(anc.pos.y));
+        }
+      }
+
+      // 2. P-Contact Hole Injection at Silicon/Dopant <-> Conductor Interface
+      if (!freed) {
+        let si = i32(floor(anc.pos.x));
+        let sj = i32(floor(anc.pos.y));
+        let hostCode = siteAt(si, sj).x;
+        if (hostCode == 3 || hostCode == 5) { // Silicon (3) or Acceptor (5)
           let dirs = array<vec2<i32>, 4>(
             vec2<i32>(1, 0),
             vec2<i32>(-1, 0),
@@ -111,6 +114,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
               let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
               let vVec = vec2<f32>(vInject * f32(dir.x), vInject * f32(dir.y));
               e.vel = e.vel + vVec;
+              var nuc = nuclei[u32(nA)];
               nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
               nuclei[u32(nA)] = nuc;
               freed = true;

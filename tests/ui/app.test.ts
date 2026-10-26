@@ -777,20 +777,18 @@ describe('Paint Guard, Conditional Pause & Scope Reset', () => {
   });
 });
 
-describe('Batched WebGPU Animation Frame Execution (Phase 2 & Spec §5)', () => {
+describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0002)', () => {
   const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
 
-  it('documents batched GPU execution in src/ui/app.ts header invariants', () => {
+  it('documents GPU-native execution and retired CPU lockstep in src/ui/app.ts header invariants', () => {
     expect(appTs).toMatch(
-      /WHEN the animation frame loop steps while `session\.running === true`, THE ui\/app module SHALL advance `cpuEngine\.step\(\)` across frame sub-steps in a loop, then batch GPU simulation by updating source parameters via `gpuEngine\.setSource`, uploading `cpuEngine\.grid\.phi` via `gpuEngine\.uploadPhi`, and stepping `gpuEngine\.step\(session\.stepsPerFrame\)` once per frame after the loop\./,
+      /WHEN the animation frame loop steps while `session\.running === true`, THE ui\/app module SHALL run `gpuEngine\.step\(session\.stepsPerFrame\)` and `gpuEngine\.pollDiagnostics\(\)` without calling `cpuEngine\.step\(\)` when `gpuEngine` is active, advancing `cpuEngine\.time` and `cpuEngine\.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; IF `gpuEngine` is not active, IT SHALL fall back to stepping `cpuEngine\.step\(\)` across frame sub-steps\./,
     );
   });
 
-  it('batches GPU source update, phi upload, and step outside the CPU sub-step loop in frame()', () => {
-    // Verify that the frame() function runs CPU sub-steps and probe pushes in loop,
-    // then batches gpuEngine.setSource, uploadPhi, and step(session.stepsPerFrame) once outside the loop
+  it('executes GPU step and non-blocking diagnostics poll without calling cpuEngine.step() when gpuEngine is active', () => {
     expect(appTs).toMatch(
-      /for\s*\(\s*let\s+s\s*=\s*0;\s*s\s*<\s*session\.stepsPerFrame;\s*s\+\+\s*\)\s*\{[\s\S]*?cpuEngine\.step\(\);[\s\S]*?simTime\s*\+=\s*cpuEngine\.world\.dt;[\s\S]*?ring\.push\(simTime,\s*val\);[\s\S]*?\}[\s\S]*?if\s*\(\s*gpuEngine\s*\)\s*\{[\s\S]*?gpuEngine\.setSource\([\s\S]*?\);[\s\S]*?gpuEngine\.uploadPhi\(cpuEngine\.grid\.phi\);[\s\S]*?gpuEngine\.step\(session\.stepsPerFrame\);/,
+      /if\s*\(\s*gpuEngine\s*\)\s*\{[\s\S]*?gpuEngine\.step\(session\.stepsPerFrame\);[\s\S]*?const\s+diag\s*=\s*gpuEngine\.pollDiagnostics\(\);[\s\S]*?probeManager\.sample\([\s\S]*?\);[\s\S]*?\}\s*else\s*\{[\s\S]*?cpuEngine\.step\(\);/,
     );
   });
 

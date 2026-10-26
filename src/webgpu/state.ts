@@ -5,6 +5,7 @@
  * @invariants
  * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
  * - IF a particle, spot, or contact array has length 0, THEN THE state module SHALL allocate a minimum dummy buffer size (`>= 4` bytes or 1 stride) so WebGPU bind group creation never fails on 0-byte bindings.
+ * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -32,14 +33,37 @@ import {
   COUNTER_LINES_SIZE,
   MATERIAL_TABLE_SIZE,
   STEP_STATE_SIZE,
+  MAX_PROBES,
+  PROBE_DEFS_SIZE,
+  PROBE_RESULTS_SIZE,
+  COUNTER_ACC_SIZE,
+  DIAGNOSTIC_STAGING_SIZE,
+  packProbeDefs,
+  unpackProbeDefs,
+  unpackDiagnostics,
   type FieldLayout,
   type SimParamsValues,
   type ElectronArrays,
   type NucleusArrays,
   type StepStateValues,
+  type GpuProbeDef,
+  type DecodedDiagnostics,
 } from './layout.js';
 
 export type CounterLine = readonly [number, number, number, number];
+
+export type StagingSlotState = 'free' | 'inFlight';
+
+export interface DiagnosticStagingSlot {
+  buffer: GPUBuffer;
+  state: StagingSlotState;
+  pendingPromise?: Promise<void>;
+}
+
+export interface DiagnosticsStagingRing {
+  slots: [DiagnosticStagingSlot, DiagnosticStagingSlot];
+  nextSlotIndex: number;
+}
 
 export interface GpuBuffers {
   params: GPUBuffer;
@@ -63,6 +87,8 @@ export interface GpuBuffers {
   stepState: GPUBuffer;
   phi: GPUBuffer;
   phiPrev: GPUBuffer;
+  probeDefs: GPUBuffer;
+  probeResults: GPUBuffer;
 }
 
 export interface GpuSnapshot {
@@ -163,6 +189,12 @@ export class GpuState {
       minusSiteCount: lowSites.length,
       plusSiteCount: highSites.length,
       fermiPressure: engine.world.fermiPressure ?? 0,
+      dampedWall: engine.world.dampedWall ?? (engine.world.coreRadius > 0.3001),
+      mirrorBoundaryCore: engine.world.mirrorBoundaryCore ?? (engine.world.coreRadius > 0.3001),
+      wallRestitution: engine.world.wallRestitution ?? ((engine.world.coreRadius > 0.3001) ? 0.35 : 1.0),
+      ribbonTransfer: engine.world.ribbonTransfer ?? (engine.world.coreRadius > 0.3001),
+      dirichletRelaxation: engine.world.dirichletRelaxation ?? (engine.world.coreRadius > 0.3001),
+      junctionBarriers: engine.world.junctionBarriers ?? (engine.world.coreRadius > 0.3001),
     };
 
     const uniformUsage =
@@ -320,6 +352,16 @@ export class GpuState {
         size: phiBufSize,
         usage: storageUsage,
       }),
+      probeDefs: device.createBuffer({
+        label: 'probeDefs',
+        size: PROBE_DEFS_SIZE,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      }),
+      probeResults: device.createBuffer({
+        label: 'probeResults',
+        size: PROBE_RESULTS_SIZE,
+        usage: storageUsage,
+      }),
     };
 
     // Upload initial contents
@@ -346,7 +388,7 @@ export class GpuState {
 
     // 5. nuclei
     if (counts.nuclei > 0) {
-      if (engine.world.coreRadius > 0.3001) {
+      if (engine.world.dampedWall ?? (engine.world.coreRadius > 0.3001)) {
         engine.pump?.syncContactShielded?.(engine);
       }
       device.queue.writeBuffer(
@@ -473,6 +515,32 @@ export class GpuState {
       packStepState(stepStateVal),
     );
 
+    // 20. probeDefs and probeResults: zero-filled
+    device.queue.writeBuffer(buffers.probeDefs, 0, new Uint8Array(PROBE_DEFS_SIZE));
+    device.queue.writeBuffer(buffers.probeResults, 0, new Uint8Array(PROBE_RESULTS_SIZE));
+
+    // Staging ring for non-blocking diagnostics readbacks
+    const stagingSlot0: DiagnosticStagingSlot = {
+      buffer: device.createBuffer({
+        label: 'diagnosticStaging0',
+        size: DIAGNOSTIC_STAGING_SIZE,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      }),
+      state: 'free',
+    };
+    const stagingSlot1: DiagnosticStagingSlot = {
+      buffer: device.createBuffer({
+        label: 'diagnosticStaging1',
+        size: DIAGNOSTIC_STAGING_SIZE,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      }),
+      state: 'free',
+    };
+    const diagnosticRing: DiagnosticsStagingRing = {
+      slots: [stagingSlot0, stagingSlot1],
+      nextSlotIndex: 0,
+    };
+
     // Bind Group 0
     const group0Layout = device.createBindGroupLayout({
       label: 'group0Layout',
@@ -514,6 +582,8 @@ export class GpuState {
       group0Layout,
       group0,
       siteToNucleus,
+      diagnosticRing,
+      lines,
     );
   }
 
@@ -532,6 +602,8 @@ export class GpuState {
   readonly group0: GPUBindGroup;
   readonly siteToNucleus: Int32Array;
   readonly phiStaging: Float32Array;
+  readonly diagnosticRing: DiagnosticsStagingRing;
+  counterLines: Array<readonly [number, number, number, number]>;
 
   constructor(
     device: GPUDevice,
@@ -548,6 +620,8 @@ export class GpuState {
     group0Layout: GPUBindGroupLayout,
     group0: GPUBindGroup,
     siteToNucleus: Int32Array,
+    diagnosticRing: DiagnosticsStagingRing,
+    counterLines: Array<readonly [number, number, number, number]> = [],
   ) {
     this.device = device;
     this.buffers = buffers;
@@ -558,6 +632,8 @@ export class GpuState {
     this.group0 = group0;
     this.siteToNucleus = siteToNucleus;
     this.phiStaging = new Float32Array(layout.nRho);
+    this.diagnosticRing = diagnosticRing;
+    this.counterLines = [...counterLines];
   }
 
   updateSiteMaterials(materials: ArrayLike<number>): void {
@@ -646,7 +722,7 @@ export class GpuState {
       this.device.queue.writeBuffer(this.buffers.electrons, 0, buf);
     }
     if (this.counts.nuclei > 0) {
-      if (engine.world.coreRadius > 0.3001) {
+      if (engine.world.dampedWall ?? (engine.world.coreRadius > 0.3001)) {
         engine.pump?.syncContactShielded?.(engine);
       }
       const buf = packNuclei(
@@ -747,6 +823,9 @@ export class GpuState {
   destroy(): void {
     for (const buffer of Object.values(this.buffers)) {
       buffer.destroy();
+    }
+    for (const slot of this.diagnosticRing.slots) {
+      slot.buffer.destroy();
     }
   }
 }

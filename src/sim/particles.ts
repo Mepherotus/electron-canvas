@@ -1,6 +1,6 @@
 /**
  * @module src/sim/particles.ts — Provides Structure-of-Arrays (SoA) TypedArray storage containers for simulation electrons and lattice nuclei.
- * @scope Owns `Electrons` (`x`, `y`, `vx`, `vy`, `bound`, `slot`) and `Nuclei` (`x`, `y`, `vx`, `vy`, `siteX`, `siteY`, `charge`, `mass`, `siteIndex`) classes and capacity doubling growth logic.
+ * @scope Owns `ElectronBoundState`, `Electrons` (`x`, `y`, `vx`, `vy`, `bound`, `slot`) and `Nuclei` (`x`, `y`, `vx`, `vy`, `siteX`, `siteY`, `charge`, `mass`, `siteIndex`) classes and capacity doubling growth logic.
  * @anti-scope Must never import physics, UI, or WebGPU modules; must never represent particles as individual heap-allocated JavaScript objects; must never store positive mobile hole particles in `Electrons`.
  * @invariants
  * - THE particles module SHALL encode electron binding states strictly as `bound === 0` (free conduction), `bound === 1` (bound to a valence slot), or `bound === 2` (dormant electrode reservoir).
@@ -8,6 +8,12 @@
  * - IF `add(...)` is called when `count === capacity`, THEN THE particles module SHALL reallocate all underlying TypedArrays to `max(1, capacity * 2)` while preserving existing element values.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  */
+
+export const enum ElectronBoundState {
+  Free = 0,
+  Bound = 1,
+  Inactive = 2,
+}
 
 export class Electrons {
   count: number;
@@ -41,7 +47,7 @@ export class Electrons {
     this.y[idx] = y;
     this.vx[idx] = vx;
     this.vy[idx] = vy;
-    this.bound[idx] = 0;
+    this.bound[idx] = ElectronBoundState.Free;
     this.slot[idx] = -1;
     return idx;
   }

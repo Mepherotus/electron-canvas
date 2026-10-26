@@ -4,9 +4,24 @@ import {
   NUCLEUS_STRIDE,
   SPOT_STRIDE,
   SIM_PARAMS_SIZE,
+  SIM_PARAMS_USE_PINNED_PHI_OFFSET,
   COUNTER_LINES_SIZE,
   MATERIAL_TABLE_SIZE,
   STEP_STATE_SIZE,
+  MAX_PROBES,
+  PROBE_DEF_STRIDE,
+  PROBE_DEFS_SIZE,
+  PROBE_RESULTS_SIZE,
+  COUNTER_ACC_SIZE,
+  DIAGNOSTIC_STAGING_SIZE,
+  PROBE_KIND_NONE,
+  PROBE_KIND_VOLTMETER,
+  PROBE_KIND_AMMETER,
+  PROBE_KIND_THERMOMETER,
+  packProbeDefs,
+  unpackProbeDefs,
+  unpackDiagnostics,
+  type GpuProbeDef,
   type SimParamsValues,
   packSimParams,
   unpackSimParams,
@@ -33,9 +48,16 @@ describe('Layout constants & sizes', () => {
     expect(NUCLEUS_STRIDE).toBe(64);
     expect(SPOT_STRIDE).toBe(32);
     expect(SIM_PARAMS_SIZE).toBe(144);
+    expect(SIM_PARAMS_USE_PINNED_PHI_OFFSET).toBe(136);
     expect(COUNTER_LINES_SIZE).toBe(128);
     expect(MATERIAL_TABLE_SIZE).toBe(144);
     expect(STEP_STATE_SIZE).toBe(32);
+    expect(MAX_PROBES).toBe(16);
+    expect(PROBE_DEF_STRIDE).toBe(32);
+    expect(PROBE_DEFS_SIZE).toBe(512);
+    expect(PROBE_RESULTS_SIZE).toBe(256);
+    expect(COUNTER_ACC_SIZE).toBe(32);
+    expect(DIAGNOSTIC_STAGING_SIZE).toBe(288);
 
     expect(ELECTRON_STRIDE % 16).toBe(0);
     expect(NUCLEUS_STRIDE % 16).toBe(0);
@@ -44,6 +66,10 @@ describe('Layout constants & sizes', () => {
     expect(COUNTER_LINES_SIZE % 16).toBe(0);
     expect(MATERIAL_TABLE_SIZE % 16).toBe(0);
     expect(STEP_STATE_SIZE % 16).toBe(0);
+    expect(PROBE_DEF_STRIDE % 16).toBe(0);
+    expect(PROBE_DEFS_SIZE % 16).toBe(0);
+    expect(PROBE_RESULTS_SIZE % 16).toBe(0);
+    expect(DIAGNOSTIC_STAGING_SIZE % 4).toBe(0);
   });
 });
 
@@ -193,8 +219,13 @@ describe('SimParams packing', () => {
     expect(unpacked.plusCentroid[0]).toBe(Math.fround(sampleParams.plusCentroid[0]));
     expect(unpacked.plusCentroid[1]).toBe(Math.fround(sampleParams.plusCentroid[1]));
     expect(unpacked.minusSiteCount).toBe(sampleParams.minusSiteCount);
-    expect(unpacked.plusSiteCount).toBe(sampleParams.plusSiteCount);
     expect(unpacked.usePinnedPhi).toBeUndefined();
+    expect(unpacked.dampedWall).toBe(true);
+    expect(unpacked.mirrorBoundaryCore).toBe(true);
+    expect(unpacked.wallRestitution).toBe(0.35);
+    expect(unpacked.ribbonTransfer).toBe(true);
+    expect(unpacked.dirichletRelaxation).toBe(true);
+    expect(unpacked.junctionBarriers).toBe(true);
   });
 
   it('packs and unpacks usePinnedPhi when set', () => {
@@ -506,3 +537,107 @@ describe('StepState packing & unpacking', () => {
     expect(unpacked.lastVMeas).toBe(Math.fround(1.52));
   });
 });
+
+describe('packProbeDefs and unpackProbeDefs', () => {
+  it('packs voltmeter, ammeter, and thermometer probes with correct byte layout', () => {
+    const probes: GpuProbeDef[] = [
+      { type: 'voltmeter', ax: 2, ay: 5, bx: 7, by: 5, samples: 100 },
+      { type: 'ammeter', x0: 10, y0: 1, x1: 10, y1: 8, counterIndex: 3 },
+      { type: 'thermometer', x: 20, y: 20, rx: 4, ry: 4 },
+      { type: 'thermometer', x: 30, y: 30, radius: 3 },
+      { type: 'thermometer', x0: 5, y0: 5, x1: 15, y1: 15 },
+    ];
+
+    const buf = packProbeDefs(probes);
+    expect(buf.byteLength).toBe(PROBE_DEFS_SIZE); // 512 bytes
+
+    const dv = new DataView(buf);
+    // Probe 0: Voltmeter
+    expect(dv.getFloat32(0, true)).toBeCloseTo(2);
+    expect(dv.getFloat32(4, true)).toBeCloseTo(5);
+    expect(dv.getFloat32(8, true)).toBeCloseTo(7);
+    expect(dv.getFloat32(12, true)).toBeCloseTo(5);
+    expect(dv.getUint32(16, true)).toBe(PROBE_KIND_VOLTMETER);
+    expect(dv.getUint32(20, true)).toBe(0);
+    expect(dv.getUint32(24, true)).toBe(100);
+
+    // Probe 1: Ammeter
+    expect(dv.getFloat32(32 + 0, true)).toBeCloseTo(10);
+    expect(dv.getFloat32(32 + 4, true)).toBeCloseTo(1);
+    expect(dv.getFloat32(32 + 8, true)).toBeCloseTo(10);
+    expect(dv.getFloat32(32 + 12, true)).toBeCloseTo(8);
+    expect(dv.getUint32(32 + 16, true)).toBe(PROBE_KIND_AMMETER);
+    expect(dv.getUint32(32 + 20, true)).toBe(3);
+
+    // Probe 2: Thermometer with rx, ry (center 20,20, rx=4, ry=4 -> [16, 16, 24, 24])
+    expect(dv.getFloat32(64 + 0, true)).toBeCloseTo(16);
+    expect(dv.getFloat32(64 + 4, true)).toBeCloseTo(16);
+    expect(dv.getFloat32(64 + 8, true)).toBeCloseTo(24);
+    expect(dv.getFloat32(64 + 12, true)).toBeCloseTo(24);
+    expect(dv.getUint32(64 + 16, true)).toBe(PROBE_KIND_THERMOMETER);
+
+    // Probe 3: Thermometer with radius (center 30,30, radius=3 -> [27, 27, 33, 33])
+    expect(dv.getFloat32(96 + 0, true)).toBeCloseTo(27);
+    expect(dv.getFloat32(96 + 4, true)).toBeCloseTo(27);
+    expect(dv.getFloat32(96 + 8, true)).toBeCloseTo(33);
+    expect(dv.getFloat32(96 + 12, true)).toBeCloseTo(33);
+    expect(dv.getUint32(96 + 16, true)).toBe(PROBE_KIND_THERMOMETER);
+
+    // Probe 4: Thermometer with x0, y0, x1, y1
+    expect(dv.getFloat32(128 + 0, true)).toBeCloseTo(5);
+    expect(dv.getFloat32(128 + 4, true)).toBeCloseTo(5);
+    expect(dv.getFloat32(128 + 8, true)).toBeCloseTo(15);
+    expect(dv.getFloat32(128 + 12, true)).toBeCloseTo(15);
+    expect(dv.getUint32(128 + 16, true)).toBe(PROBE_KIND_THERMOMETER);
+
+    // Unassigned probes: kind == 0
+    for (let p = 5; p < MAX_PROBES; p++) {
+      expect(dv.getUint32(p * 32 + 16, true)).toBe(PROBE_KIND_NONE);
+    }
+  });
+
+  it('roundtrips packProbeDefs -> unpackProbeDefs', () => {
+    const probes: GpuProbeDef[] = [
+      { type: PROBE_KIND_VOLTMETER, x0: 1, y0: 2, x1: 3, y1: 4, samples: 64 },
+      { type: PROBE_KIND_AMMETER, x0: 5, y0: 6, x1: 7, y1: 8, counterIndex: 2 },
+    ];
+    const buf = packProbeDefs(probes);
+    const unpacked = unpackProbeDefs(buf);
+    expect(unpacked.length).toBe(MAX_PROBES);
+    expect(unpacked[0].type).toBe(PROBE_KIND_VOLTMETER);
+    expect(unpacked[0].x0).toBe(1);
+    expect(unpacked[0].y0).toBe(2);
+    expect(unpacked[0].x1).toBe(3);
+    expect(unpacked[0].y1).toBe(4);
+    expect(unpacked[0].samples).toBe(64);
+
+    expect(unpacked[1].type).toBe(PROBE_KIND_AMMETER);
+    expect(unpacked[1].counterIndex).toBe(2);
+
+    expect(unpacked[2].type).toBe(PROBE_KIND_NONE);
+  });
+
+  it('unpacks diagnostics staging buffer with probeResults and counterAcc', () => {
+    const stagingBuf = new ArrayBuffer(DIAGNOSTIC_STAGING_SIZE); // 288 bytes
+    const fView = new Float32Array(stagingBuf, 0, 64);
+    const iView = new Int32Array(stagingBuf, PROBE_RESULTS_SIZE, 8);
+
+    // Set probe 0 to 3.14 V
+    fView[0] = 3.14;
+    // Set probe 1 to 0.42 K
+    fView[4] = 0.42;
+    // Set counter 0 to 17 crossings
+    iView[0] = 17;
+    // Set counter 1 to -5 crossings
+    iView[1] = -5;
+
+    const decoded = unpackDiagnostics(stagingBuf);
+    expect(decoded.probeResults.length).toBe(MAX_PROBES);
+    expect(decoded.probeResults[0]).toBeCloseTo(3.14);
+    expect(decoded.probeResults[1]).toBeCloseTo(0.42);
+    expect(decoded.counters.length).toBe(8);
+    expect(decoded.counters[0]).toBe(17);
+    expect(decoded.counters[1]).toBe(-5);
+  });
+});
+

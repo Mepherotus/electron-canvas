@@ -15,3 +15,7 @@ Decompose non-local electron transfer current into a 16-ribbon sheet current dis
 ## Consequences & Invariants
 - Any non-local electron pump move where $\Delta x^2 + \Delta y^2 > 2.25$ must invoke `depositRibbonTransfer` rather than single-segment deposition.
 - Both CPU and GPU engines must implement identical 16-ribbon aperture paths and weights.
+
+## Amendment (October 2026)
+16-ribbon sheet current deposition (`depositRibbonTransfer`) is now governed by the explicit solver regime property `ribbonTransfer?: boolean` on `WorldSettings` (resolved by `resolveWorldSettings`), replacing the legacy implicit threshold check `coreRadius > 0.3001`. When `ribbonTransfer` is enabled (defaulting to true when `dampedWall` or `coreRadius > 0.3001`), non-local electron moves with $\Delta x^2 + \Delta y^2 > 2.25$ route through `depositRibbonTransfer`; when disabled, non-local moves route through standard segment deposition.
+

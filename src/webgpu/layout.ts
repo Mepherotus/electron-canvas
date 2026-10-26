@@ -1,10 +1,10 @@
 /**
  * @module src/webgpu/layout.ts — Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 WebGPU buffer layouts.
- * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`), `fieldLayout`, and binary packing/unpacking functions.
+ * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`, `MAX_PROBES = 16`, `PROBE_DEF_STRIDE = 32`, `PROBE_DEFS_SIZE = 512`, `PROBE_RESULTS_SIZE = 256`), `fieldLayout`, and binary packing/unpacking functions.
  * @anti-scope Must never allocate WebGPU device objects (`GPUBuffer`, `GPUDevice`); must never import UI or DOM modules; must never define struct strides that are not exact multiples of 16 bytes.
  * @invariants
- * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
- * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, or `packStepState` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
+ * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
+ * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  */
@@ -17,9 +17,21 @@ export const ELECTRON_STRIDE = 32;
 export const NUCLEUS_STRIDE = 64;
 export const SPOT_STRIDE = 32;
 export const SIM_PARAMS_SIZE = 144;
+export const SIM_PARAMS_USE_PINNED_PHI_OFFSET = 136;
 export const COUNTER_LINES_SIZE = 128;
 export const MATERIAL_TABLE_SIZE = 144;
 export const STEP_STATE_SIZE = 32;
+export const MAX_PROBES = 16;
+export const PROBE_DEF_STRIDE = 32;
+export const PROBE_DEFS_SIZE = MAX_PROBES * PROBE_DEF_STRIDE; // 512 bytes
+export const PROBE_RESULTS_SIZE = 256; // 16 probes * 16 bytes = 256 bytes
+export const COUNTER_ACC_SIZE = 32; // 8 counters * 4 bytes = 32 bytes
+export const DIAGNOSTIC_STAGING_SIZE = PROBE_RESULTS_SIZE + COUNTER_ACC_SIZE; // 288 bytes
+
+export const PROBE_KIND_NONE = 0;
+export const PROBE_KIND_VOLTMETER = 1;
+export const PROBE_KIND_AMMETER = 2;
+export const PROBE_KIND_THERMOMETER = 3;
 
 export interface FieldLayout {
   nx: number;
@@ -76,6 +88,12 @@ export interface SimParamsValues {
   plusSiteCount: number;
   usePinnedPhi?: number;
   fermiPressure?: number;
+  dampedWall?: boolean;
+  mirrorBoundaryCore?: boolean;
+  wallRestitution?: number;
+  ribbonTransfer?: boolean;
+  dirichletRelaxation?: boolean;
+  junctionBarriers?: boolean;
 }
 
 export function packSimParams(v: SimParamsValues): ArrayBuffer {
@@ -115,15 +133,16 @@ export function packSimParams(v: SimParamsValues): ArrayBuffer {
   dv.setFloat32(124, v.plusCentroid[1], true);
   dv.setUint32(128, v.minusSiteCount, true);
   dv.setUint32(132, v.plusSiteCount, true);
-  dv.setUint32(136, v.usePinnedPhi ?? 0, true); // _pad0 / usePinnedPhi
+  dv.setUint32(SIM_PARAMS_USE_PINNED_PHI_OFFSET, v.usePinnedPhi ?? 0, true); // _pad0 / usePinnedPhi
   dv.setFloat32(140, v.fermiPressure ?? 0, true);
   return buf;
 }
 
 export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
   const dv = new DataView(b);
-  const usePinnedPhi = dv.getUint32(136, true);
+  const usePinnedPhi = dv.getUint32(SIM_PARAMS_USE_PINNED_PHI_OFFSET, true);
   const fermiPressure = dv.getFloat32(140, true);
+  const coreRadius = dv.getFloat32(60, true);
   const result: SimParamsValues = {
     sceneW: dv.getUint32(0, true),
     sceneH: dv.getUint32(4, true),
@@ -158,6 +177,12 @@ export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
     minusSiteCount: dv.getUint32(128, true),
     plusSiteCount: dv.getUint32(132, true),
     fermiPressure,
+    dampedWall: coreRadius > 0.3001,
+    mirrorBoundaryCore: coreRadius > 0.3001,
+    wallRestitution: coreRadius > 0.3001 ? 0.35 : 1.0,
+    ribbonTransfer: coreRadius > 0.3001,
+    dirichletRelaxation: coreRadius > 0.3001,
+    junctionBarriers: coreRadius > 0.3001,
   };
   if (usePinnedPhi !== 0) {
     result.usePinnedPhi = usePinnedPhi;
@@ -400,3 +425,130 @@ export function unpackStepState(b: ArrayBuffer): StepStateValues {
     lastVMeas: dv.getFloat32(20, true),
   };
 }
+
+export interface GpuProbeDef {
+  type: 'voltmeter' | 'ammeter' | 'thermometer' | number;
+  x0?: number;
+  y0?: number;
+  x1?: number;
+  y1?: number;
+  ax?: number;
+  ay?: number;
+  bx?: number;
+  by?: number;
+  x?: number;
+  y?: number;
+  rx?: number;
+  ry?: number;
+  radius?: number;
+  counterIndex?: number;
+  samples?: number;
+}
+
+export function packProbeDefs(
+  probes: ReadonlyArray<GpuProbeDef>,
+): ArrayBuffer {
+  const buf = new ArrayBuffer(PROBE_DEFS_SIZE);
+  const dv = new DataView(buf);
+
+  const count = Math.min(probes.length, MAX_PROBES);
+  for (let i = 0; i < count; i++) {
+    const p = probes[i];
+    const offset = i * PROBE_DEF_STRIDE;
+
+    let kind = PROBE_KIND_NONE;
+    let x0 = 0;
+    let y0 = 0;
+    let x1 = 0;
+    let y1 = 0;
+    let counterIdx = p.counterIndex ?? 0;
+    let samples = p.samples ?? 200;
+
+    const typeStr = typeof p.type === 'string' ? p.type.toLowerCase() : '';
+    if (p.type === PROBE_KIND_VOLTMETER || typeStr === 'voltmeter') {
+      kind = PROBE_KIND_VOLTMETER;
+      x0 = p.ax ?? p.x0 ?? 0;
+      y0 = p.ay ?? p.y0 ?? 0;
+      x1 = p.bx ?? p.x1 ?? 0;
+      y1 = p.by ?? p.y1 ?? 0;
+    } else if (p.type === PROBE_KIND_AMMETER || typeStr === 'ammeter') {
+      kind = PROBE_KIND_AMMETER;
+      x0 = p.x0 ?? 0;
+      y0 = p.y0 ?? 0;
+      x1 = p.x1 ?? 0;
+      y1 = p.y1 ?? 0;
+    } else if (p.type === PROBE_KIND_THERMOMETER || typeStr === 'thermometer') {
+      kind = PROBE_KIND_THERMOMETER;
+      if (p.x !== undefined && p.y !== undefined) {
+        const rx = p.rx ?? p.radius ?? 2;
+        const ry = p.ry ?? p.radius ?? 2;
+        x0 = p.x - rx;
+        y0 = p.y - ry;
+        x1 = p.x + rx;
+        y1 = p.y + ry;
+      } else {
+        x0 = p.x0 ?? 0;
+        y0 = p.y0 ?? 0;
+        x1 = p.x1 ?? 0;
+        y1 = p.y1 ?? 0;
+      }
+    }
+
+    dv.setFloat32(offset + 0, x0, true);
+    dv.setFloat32(offset + 4, y0, true);
+    dv.setFloat32(offset + 8, x1, true);
+    dv.setFloat32(offset + 12, y1, true);
+    dv.setUint32(offset + 16, kind, true);
+    dv.setUint32(offset + 20, counterIdx, true);
+    dv.setUint32(offset + 24, samples, true);
+    dv.setUint32(offset + 28, 0, true); // _pad1
+  }
+
+  return buf;
+}
+
+export function unpackProbeDefs(b: ArrayBuffer): GpuProbeDef[] {
+  const dv = new DataView(b);
+  const result: GpuProbeDef[] = [];
+  for (let i = 0; i < MAX_PROBES; i++) {
+    const offset = i * PROBE_DEF_STRIDE;
+    const x0 = dv.getFloat32(offset + 0, true);
+    const y0 = dv.getFloat32(offset + 4, true);
+    const x1 = dv.getFloat32(offset + 8, true);
+    const y1 = dv.getFloat32(offset + 12, true);
+    const kind = dv.getUint32(offset + 16, true);
+    const counterIdx = dv.getUint32(offset + 20, true);
+    const samples = dv.getUint32(offset + 24, true);
+    result.push({
+      type: kind,
+      x0,
+      y0,
+      x1,
+      y1,
+      counterIndex: counterIdx,
+      samples,
+    });
+  }
+  return result;
+}
+
+export interface DecodedDiagnostics {
+  probeResults: Float32Array;
+  rawResults: Float32Array;
+  counters: Int32Array;
+}
+
+export function unpackDiagnostics(b: ArrayBuffer): DecodedDiagnostics {
+  const rawResults = new Float32Array(
+    b.slice(0, PROBE_RESULTS_SIZE),
+  );
+  const counters = new Int32Array(
+    b.slice(PROBE_RESULTS_SIZE, PROBE_RESULTS_SIZE + COUNTER_ACC_SIZE),
+  );
+  const probeResults = new Float32Array(MAX_PROBES);
+  for (let i = 0; i < MAX_PROBES; i++) {
+    probeResults[i] = rawResults[i * 4];
+  }
+  return { probeResults, rawResults, counters };
+}
+

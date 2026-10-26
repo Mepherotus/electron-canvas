@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pcg4d, uniform01 } from '../../src/webgpu/rngRef.js';
+import { pcg4d, uniform01, normalPair } from '../../src/webgpu/rngRef.js';
 
 describe('pcg4d CPU reference', () => {
   it('matches known test vectors', () => {
@@ -22,5 +22,36 @@ describe('pcg4d CPU reference', () => {
     const variance = sumSq / n - mean * mean;
     expect(Math.abs(mean - 0.5)).toBeLessThan(0.003);
     expect(Math.abs(variance - 1 / 12)).toBeLessThan(0.002);
+  });
+
+  it('produces normalPair variates with zero cross-lane correlation and unit variance', () => {
+    const n = 100_000;
+    let sumX = 0;
+    let sumSqX = 0;
+    let sumY = 0;
+    let sumSqY = 0;
+    let sumXY = 0;
+    for (let i = 0; i < n; i++) {
+      const [nx, ny] = normalPair(12345, 7, 0, i);
+      sumX += nx;
+      sumSqX += nx * nx;
+      sumY += ny;
+      sumSqY += ny * ny;
+      sumXY += nx * ny;
+    }
+    const meanX = sumX / n;
+    const varX = sumSqX / n - meanX * meanX;
+    const meanY = sumY / n;
+    const varY = sumSqY / n - meanY * meanY;
+    const covXY = sumXY / n - meanX * meanY;
+
+    expect(Math.abs(meanX)).toBeLessThan(0.02);
+    expect(varX).toBeGreaterThanOrEqual(0.97);
+    expect(varX).toBeLessThanOrEqual(1.03);
+    expect(Math.abs(meanY)).toBeLessThan(0.02);
+    expect(varY).toBeGreaterThanOrEqual(0.97);
+    expect(varY).toBeLessThanOrEqual(1.03);
+    // Covariance between x and y should be close to 0
+    expect(Math.abs(covXY)).toBeLessThan(0.02);
   });
 });

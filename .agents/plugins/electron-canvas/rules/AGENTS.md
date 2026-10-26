@@ -116,3 +116,21 @@ Before altering grid resolution ($\Delta x, \Delta y$), simulation dimensions, o
   1. Inspect `.server-info.json` or run `npm run server:info` (`node scripts/server-info.js`).
   2. If running, report the active process PID, port, local URL (`http://localhost:<port>/`), and all active LAN network URLs (`http://<ip>:<port>/`).
   3. If stopped or inactive, inform the user that the server is not currently running and provide the command to start it (`npm run serve:lan`) or offer to launch it.
+
+<!-- REFACTOR-GUARDRAILS-2026-10 -->
+## Architectural Refactoring & ADR Guardrails (October 2026)
+
+### 1. Strict Layer Dependency Hierarchy
+- Module imports MUST strictly point inward: `src/ui/` -> `src/webgpu/` -> `src/sim/`.
+- `src/sim/` must never import from `src/webgpu/`, `src/ui/`, DOM APIs, or the Node `webgpu` package.
+- `src/webgpu/` must never import from `src/ui/`. Shared camera/layer types and `packRenderUniforms` belong in `src/webgpu/renderContracts.ts`.
+
+### 2. Synchronized ADR & Module Header Amendments
+- Whenever a code change modifies behavior governed by `@invariants` / `@anti-scope` at the top of a `.ts` file or a document in `docs/adr/`, update BOTH in the same step:
+  1. Update the `@invariants` comment block at the top of the modified `.ts` file so code and comments never contradict each other.
+  2. Never delete historical context in `docs/adr/*.md`; append an `## Amendment (October 2026)` section at the bottom of the ADR explaining the new contract.
+
+### 3. Mandatory Verification & Entry-Point Stability
+- Run `npm run typecheck` and `npm test` after every step.
+- Run `npm run test:gpu` whenever modifying `src/sim/` physics stages or `src/webgpu/` shaders.
+- Preserve exports (`SimulationSession`, `flipBatteryPolarity`, `mountApp`) on `src/ui/app.ts` so `npm run build` (`esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js`) succeeds.

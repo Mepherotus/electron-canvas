@@ -15,3 +15,11 @@ Execute a dual-engine lockstep architecture in the browser. The CPU reference en
 ## Consequences & Invariants
 - Never insert `await staging.mapAsync()` or `readBuffer()` inside the active animation loop (`requestAnimationFrame`).
 - The CPU and GPU engines must execute bit-for-bit or statistically identical compute stages in lockstep to keep diagnostic probes synchronized with the rendered visual display.
+
+## Amendment (October 2026)
+To support autonomous GPU-native diagnostic reductions (AP-3) without stalling the animation loop:
+- Diagnostic observables (voltmeter $\Delta V = -\int \mathbf{E}\cdot d\mathbf{l}$, ammeter crossing counts, and regional kinetic temperature $T$) are reduced directly in VRAM via workgroup-shared memory reductions (`@workgroup_size(64)`) into a 256-byte `probeResults` storage buffer (`STORAGE | COPY_SRC`).
+- GPU-to-CPU diagnostic readbacks are served asynchronously via a 2-buffer double-buffered staging ring (`MAP_READ | COPY_DST`) with `'free' | 'inFlight'` state tracking.
+- `pollDiagnostics()` copies `probeResults` and `counterAcc` into an available free staging buffer, initiates non-blocking `mapAsync()`, and caches the decoded values upon completion before unmapping. Calls never block or `await` inside the active animation loop, preserving 60 FPS zero-readback rendering.
+- **Retirement of Per-Frame CPU Lockstep Stepping**: With GPU-native reductions feeding `ProbeManager`, the browser animation frame loop (`frame()`) runs simulation exclusively on the GPU via `gpuEngine.step(stepsPerFrame)` without executing `cpuEngine.step()` every frame. `cpuEngine.time` and `cpuEngine.stepCount` advance alongside the GPU steps at zero physics compute cost to maintain UI clock and AC electrode phase synchronization (`refreshElectrodes`).
+- **On-Demand CPU Synchronization**: Full CPU particle/field state inspection and JSON state serialization synchronize from the GPU on demand via `await gpuEngine.syncTo(cpuEngine)`. Direct CPU stepping is retained exclusively as a fallback for environments without WebGPU device access and for headless unit tests.

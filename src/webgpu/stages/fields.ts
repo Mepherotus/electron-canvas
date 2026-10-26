@@ -1,14 +1,15 @@
 /**
- * @module src/webgpu/stages/fields.ts — Evolves the 2D staggered Yee electromagnetic fields (`Ex`, `Ey`, `Bz`), Mur absorbing boundaries, outer magnetic sponge, and GPU Red-Black SOR potential relaxation.
- * @scope Owns `WGSL_FIELDS` (`halfB`, `murSnapshot`, `updateE`, `boundaryE`, `snapshotPhi`, `relaxPhiRed`, `relaxPhiBlack`, `couplePhiToE`) and `FieldStage`.
- * @anti-scope Must never allocate auxiliary PML storage buffers; must never update adjacent Red and Black SOR nodes in the same compute dispatch; must never bind more than 8 storage buffers.
+ * @module src/webgpu/stages/fields.ts — Evolves the 2D staggered Yee electromagnetic fields (`Ex`, `Ey`, `Bz`), Mur absorbing boundaries, outer magnetic sponge, and GPU 4-color 9-point Mehrstellen SOR potential relaxation.
+ * @scope Owns `WGSL_FIELDS` (`halfB`, `murSnapshot`, `updateE`, `boundaryE`, `snapshotPhi`, `relaxPhiColor0`, `relaxPhiColor1`, `relaxPhiColor2`, `relaxPhiColor3`, `couplePhiToE`) and `FieldStage`.
+ * @anti-scope Must never allocate auxiliary PML storage buffers; must never update adjacent or diagonal 9-point stencil nodes in the same compute dispatch (2-color Red-Black is forbidden for 9-point stencils); must never bind more than 8 storage buffers.
  * @invariants
  * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` and apply the 4-cell outer perimeter quadratic sponge when `params.coreRadius > 0.3001` and `params.boundary == 0u`.
  * - WHEN `encodeAdvanceE` is dispatched with `params.boundary == 0u` (absorbing), THE stages/fields module SHALL snapshot pre-step boundary tangential fields in `saveMurPre` before `advanceEx`/`advanceEy` and apply first-order Mur updates in `applyBoundary`.
- * - WHILE `params.coreRadius > 0.3001`, THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute 6 Red-Black SOR sweeps (`relaxPhiRed`, `relaxPhiBlack`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
+ * - WHILE `params.coreRadius > 0.3001`, THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute 6 4-color 9-point isotropic Mehrstellen SOR sweeps (`relaxPhiColor0`..`relaxPhiColor3`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
+ * @see ../../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { GpuState } from '../state.js';
@@ -242,9 +243,7 @@ fn isElectrodeNode(i: u32, j: u32) -> i32 {
   return found;
 }
 
-@compute @workgroup_size(64)
-fn relaxPhiRed(@builtin(global_invocation_id) id: vec3<u32>) {
-  let idx = id.x;
+fn relaxPhiColor(idx: u32, targetColor: u32) {
   let nx = params.nx;
   let ny = params.ny;
   let stride = nx + 1u;
@@ -255,7 +254,8 @@ fn relaxPhiRed(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let j = idx / stride;
   let i = idx % stride;
-  if (((i + j) & 1u) != 0u) {
+  let color = (i & 1u) | ((j & 1u) << 1u);
+  if (color != targetColor) {
     return;
   }
 
@@ -278,71 +278,78 @@ fn relaxPhiRed(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
 
-  let pE = phi[idx + 1u];
-  let pW = phi[idx - 1u];
-  let pN = phi[idx + stride];
-  let pS = phi[idx - stride];
+  let niE = u32(clamp(i32(i) + 1, 0, i32(nx)));
+  let niW = u32(clamp(i32(i) - 1, 0, i32(nx)));
+  let njN = u32(clamp(i32(j) + 1, 0, i32(ny)));
+  let njS = u32(clamp(i32(j) - 1, 0, i32(ny)));
+
+  let row = j * stride;
+  let rowN = njN * stride;
+  let rowS = njS * stride;
+
+  let pE = phi[row + niE];
+  let pW = phi[row + niW];
+  let pN = phi[rowN + i];
+  let pS = phi[rowS + i];
+  let pNE = phi[rowN + niE];
+  let pNW = phi[rowN + niW];
+  let pSE = phi[rowS + niE];
+  let pSW = phi[rowS + niW];
+
   let dx2OverEps0 = (params.dx * params.dx) / params.eps0;
-  let nextPhi = 0.25 * (pE + pW + pN + pS + dx2OverEps0 * rho[idx]);
-  let omega = 1.65;
-  phi[idx] = (1.0 - omega) * phi[idx] + omega * nextPhi;
+  phi[idx] = (4.0 * (pN + pS + pE + pW) + (pNE + pNW + pSE + pSW) + 6.0 * dx2OverEps0 * rho[idx]) / 20.0;
 }
 
 @compute @workgroup_size(64)
-fn relaxPhiBlack(@builtin(global_invocation_id) id: vec3<u32>) {
-  let idx = id.x;
-  let nx = params.nx;
-  let ny = params.ny;
-  let stride = nx + 1u;
-  let totalNodes = stride * (ny + 1u);
-  if (idx >= totalNodes) {
-    return;
-  }
+fn relaxPhiColor0(@builtin(global_invocation_id) id: vec3<u32>) {
+  relaxPhiColor(id.x, 0u);
+}
 
-  let j = idx / stride;
-  let i = idx % stride;
-  if (((i + j) & 1u) != 1u) {
-    return;
-  }
+@compute @workgroup_size(64)
+fn relaxPhiColor1(@builtin(global_invocation_id) id: vec3<u32>) {
+  relaxPhiColor(id.x, 1u);
+}
 
-  let m = isElectrodeNode(i, j);
-  if (m > 0) {
-    if (params.sourceOn == 0u) {
-      phi[idx] = 0.0;
-    } else if (params._pad0 == 0u) {
-      if (m == 6) {
-        phi[idx] = 0.5 * params.sourceVoltage;
-      } else if (m == 7) {
-        phi[idx] = -0.5 * params.sourceVoltage;
-      }
-    }
-    return;
-  }
+@compute @workgroup_size(64)
+fn relaxPhiColor2(@builtin(global_invocation_id) id: vec3<u32>) {
+  relaxPhiColor(id.x, 2u);
+}
 
-  if (i == 0u || i == nx || j == 0u || j == ny) {
-    phi[idx] = 0.0;
-    return;
-  }
-
-  let pE = phi[idx + 1u];
-  let pW = phi[idx - 1u];
-  let pN = phi[idx + stride];
-  let pS = phi[idx - stride];
-  let dx2OverEps0 = (params.dx * params.dx) / params.eps0;
-  let nextPhi = 0.25 * (pE + pW + pN + pS + dx2OverEps0 * rho[idx]);
-  let omega = 1.65;
-  phi[idx] = (1.0 - omega) * phi[idx] + omega * nextPhi;
+@compute @workgroup_size(64)
+fn relaxPhiColor3(@builtin(global_invocation_id) id: vec3<u32>) {
+  relaxPhiColor(id.x, 3u);
 }
 
 @compute @workgroup_size(64)
 fn snapshotPhi(@builtin(global_invocation_id) id: vec3<u32>) {
   let idx = id.x;
-  let stride = params.nx + 1u;
-  let totalNodes = stride * (params.ny + 1u);
+  let nx = params.nx;
+  let ny = params.ny;
+  let stride = nx + 1u;
+  let totalNodes = stride * (ny + 1u);
   if (idx >= totalNodes) {
     return;
   }
   phiPrev[idx] = phi[idx];
+
+  let j = idx / stride;
+  let i = idx % stride;
+  let m = isElectrodeNode(i, j);
+  if (m > 0) {
+    if (params.sourceOn == 0u) {
+      phi[idx] = 0.0;
+    } else if (params._pad0 == 0u) {
+      if (m == 6) {
+        phi[idx] = 0.5 * params.sourceVoltage;
+      } else if (m == 7) {
+        phi[idx] = -0.5 * params.sourceVoltage;
+      }
+    }
+    return;
+  }
+  if (i == 0u || i == nx || j == 0u || j == ny) {
+    phi[idx] = 0.0;
+  }
 }
 
 @compute @workgroup_size(64)
@@ -472,7 +479,18 @@ export class FieldStage {
       'fields',
       WGSL_FIELDS,
       pipelineLayout,
-      ['halfB', 'murSnapshot', 'updateE', 'boundaryE', 'snapshotPhi', 'relaxPhiRed', 'relaxPhiBlack', 'couplePhiToE'],
+      [
+        'halfB',
+        'murSnapshot',
+        'updateE',
+        'boundaryE',
+        'snapshotPhi',
+        'relaxPhiColor0',
+        'relaxPhiColor1',
+        'relaxPhiColor2',
+        'relaxPhiColor3',
+        'couplePhiToE',
+      ],
     );
 
     return new FieldStage(
@@ -483,8 +501,10 @@ export class FieldStage {
       pipelines.updateE,
       pipelines.boundaryE,
       pipelines.snapshotPhi,
-      pipelines.relaxPhiRed,
-      pipelines.relaxPhiBlack,
+      pipelines.relaxPhiColor0,
+      pipelines.relaxPhiColor1,
+      pipelines.relaxPhiColor2,
+      pipelines.relaxPhiColor3,
       pipelines.couplePhiToE,
     );
   }
@@ -496,12 +516,22 @@ export class FieldStage {
   readonly pipelineUpdateE: GPUComputePipeline;
   readonly pipelineBoundaryE: GPUComputePipeline;
   readonly pipelineSnapshotPhi: GPUComputePipeline;
-  readonly pipelineRelaxPhiRed: GPUComputePipeline;
-  readonly pipelineRelaxPhiBlack: GPUComputePipeline;
+  readonly pipelineRelaxPhiColor0: GPUComputePipeline;
+  readonly pipelineRelaxPhiColor1: GPUComputePipeline;
+  readonly pipelineRelaxPhiColor2: GPUComputePipeline;
+  readonly pipelineRelaxPhiColor3: GPUComputePipeline;
   readonly pipelineCouplePhiToE: GPUComputePipeline;
 
   get pipelineRelaxPhi(): GPUComputePipeline {
-    return this.pipelineRelaxPhiRed;
+    return this.pipelineRelaxPhiColor0;
+  }
+
+  get pipelineRelaxPhiRed(): GPUComputePipeline {
+    return this.pipelineRelaxPhiColor0;
+  }
+
+  get pipelineRelaxPhiBlack(): GPUComputePipeline {
+    return this.pipelineRelaxPhiColor1;
   }
 
   constructor(
@@ -512,8 +542,10 @@ export class FieldStage {
     pipelineUpdateE: GPUComputePipeline,
     pipelineBoundaryE: GPUComputePipeline,
     pipelineSnapshotPhi: GPUComputePipeline,
-    pipelineRelaxPhiRed: GPUComputePipeline,
-    pipelineRelaxPhiBlack: GPUComputePipeline,
+    pipelineRelaxPhiColor0: GPUComputePipeline,
+    pipelineRelaxPhiColor1: GPUComputePipeline,
+    pipelineRelaxPhiColor2: GPUComputePipeline,
+    pipelineRelaxPhiColor3: GPUComputePipeline,
     pipelineCouplePhiToE: GPUComputePipeline,
   ) {
     this.state = state;
@@ -523,8 +555,10 @@ export class FieldStage {
     this.pipelineUpdateE = pipelineUpdateE;
     this.pipelineBoundaryE = pipelineBoundaryE;
     this.pipelineSnapshotPhi = pipelineSnapshotPhi;
-    this.pipelineRelaxPhiRed = pipelineRelaxPhiRed;
-    this.pipelineRelaxPhiBlack = pipelineRelaxPhiBlack;
+    this.pipelineRelaxPhiColor0 = pipelineRelaxPhiColor0;
+    this.pipelineRelaxPhiColor1 = pipelineRelaxPhiColor1;
+    this.pipelineRelaxPhiColor2 = pipelineRelaxPhiColor2;
+    this.pipelineRelaxPhiColor3 = pipelineRelaxPhiColor3;
     this.pipelineCouplePhiToE = pipelineCouplePhiToE;
   }
 
@@ -574,8 +608,8 @@ export class FieldStage {
       pass.dispatchWorkgroups(boundaryWorkgroups);
     }
 
-    // 4. relaxPhiRed / relaxPhiBlack and couplePhiToE (dispatched only when coreRadius > 0.3001)
-    if (this.state.params.coreRadius > 0.3001) {
+    // 4. 4-color 9-point Mehrstellen relaxPhiColor0..3 and couplePhiToE (dispatched only when dirichletRelaxation is enabled)
+    if (this.state.params.dirichletRelaxation ?? (this.state.params.coreRadius > 0.3001)) {
       const stride = nx + 1;
       const totalNodes = stride * (ny + 1);
       const phiWorkgroups = Math.ceil(totalNodes / 64);
@@ -588,10 +622,16 @@ export class FieldStage {
         pass.dispatchWorkgroups(phiWorkgroups);
 
         for (let r = 0; r < 6; r++) {
-          pass.setPipeline(this.pipelineRelaxPhiRed);
+          pass.setPipeline(this.pipelineRelaxPhiColor1);
           pass.dispatchWorkgroups(phiWorkgroups);
 
-          pass.setPipeline(this.pipelineRelaxPhiBlack);
+          pass.setPipeline(this.pipelineRelaxPhiColor2);
+          pass.dispatchWorkgroups(phiWorkgroups);
+
+          pass.setPipeline(this.pipelineRelaxPhiColor0);
+          pass.dispatchWorkgroups(phiWorkgroups);
+
+          pass.setPipeline(this.pipelineRelaxPhiColor3);
           pass.dispatchWorkgroups(phiWorkgroups);
         }
       }

@@ -1,10 +1,12 @@
 /**
  * @module src/webgpu/engine.ts — Orchestrates the 6-stage WGSL compute pipeline (`WebGPUEngine`) in lockstep with the CPU reference `Engine`.
- * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncToCpu`, `setSource`, `setSwitchOpen`, `uploadPhi`, `destroy`).
+ * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncToCpu`, `setSource`, `setSwitchOpen`, `uploadPhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `runDiagnostics`, `destroy`).
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import UI DOM modules or the Node-only `webgpu` npm package.
  * @invariants
  * - WHEN `step(count)` is called, THE webgpu/engine module SHALL encode all `count` iterations of `FULL_STEP` into a single `GPUCommandEncoder` submission without intermediate CPU synchronization.
  * - THE webgpu/engine module SHALL execute compute passes in the exact order `['halfB', 'push', 'bondEvents', 'pump', 'deposit', 'advanceE', 'halfB', 'thermostat', 'finishStep']`.
+ * - WHEN `pollDiagnostics()` is called, THE webgpu/engine module SHALL initiate an asynchronous staging copy into a free slot in the 2-buffer staging ring without blocking or awaiting on the animation loop.
+ * - WHEN `updateProbes(probes)` is called with ammeter line segments, THE webgpu/engine module SHALL synchronize active counter lines into `buffers.counterLines` and configure `params.counterCount`.
  * - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  */
@@ -12,7 +14,19 @@
 import type { Engine } from '../sim/engine.js';
 import type { ElectronPump } from '../sim/pump.js';
 import type { WorldSettings } from '../sim/world.js';
-import { GpuState, applySnapshot, type GpuSnapshot } from './state.js';
+import { GpuState, applySnapshot, type GpuSnapshot, type DiagnosticStagingSlot } from './state.js';
+import {
+  SIM_PARAMS_USE_PINNED_PHI_OFFSET,
+  MAX_PROBES,
+  PROBE_RESULTS_SIZE,
+  COUNTER_ACC_SIZE,
+  PROBE_KIND_AMMETER,
+  packCounterLines,
+  packProbeDefs,
+  unpackDiagnostics,
+  type GpuProbeDef,
+  type DecodedDiagnostics,
+} from './layout.js';
 import { FieldStage } from './stages/fields.js';
 import { DepositStage } from './stages/deposit.js';
 import { PushStage } from './stages/push.js';
@@ -59,6 +73,7 @@ export class WebGPUEngine {
     const bonds = await BondStage.create(state);
     const pump = await PumpStage.create(state);
     const thermostat = await ThermostatStage.create(state);
+    engine.thermostatStage = thermostat;
     engine.registerStage('halfB', { encode: (pass) => fields.encodeHalfB(pass) });
     engine.registerStage('push', { encode: (pass) => push.encode(pass) });
     engine.registerStage('bondEvents', { encode: (pass) => bonds.encode(pass) });
@@ -72,6 +87,15 @@ export class WebGPUEngine {
 
   readonly state: GpuState;
   private readonly stages: Partial<Record<StageName, GpuStage>> = {};
+  thermostatStage?: ThermostatStage;
+  activeProbes: GpuProbeDef[] = [];
+  private diagnosticSeq = 0;
+  private lastReceivedDiagnosticSeq = 0;
+  private cachedDiagnostics: DecodedDiagnostics = {
+    probeResults: new Float32Array(MAX_PROBES),
+    rawResults: new Float32Array(MAX_PROBES * 4),
+    counters: new Int32Array(8),
+  };
 
   constructor(state: GpuState) {
     this.state = state;
@@ -79,6 +103,154 @@ export class WebGPUEngine {
 
   registerStage(name: StageName, stage: GpuStage): void {
     this.stages[name] = stage;
+  }
+
+  updateProbes(probes: ReadonlyArray<GpuProbeDef>): void {
+    let ammeterCount = 0;
+    let hasLineUpdates = false;
+    const currentLines: Array<readonly [number, number, number, number]> = [
+      ...this.state.counterLines,
+    ];
+
+    const resolvedProbes = probes.map((p) => {
+      const typeStr = typeof p.type === 'string' ? p.type.toLowerCase() : '';
+      const isAmmeter =
+        p.type === 2 || typeStr === 'ammeter' || p.type === PROBE_KIND_AMMETER;
+      if (isAmmeter) {
+        const assignedIdx = p.counterIndex ?? ammeterCount++;
+        const x0 = p.x0;
+        const y0 = p.y0;
+        const x1 = p.x1;
+        const y1 = p.y1;
+        if (
+          x0 !== undefined &&
+          y0 !== undefined &&
+          x1 !== undefined &&
+          y1 !== undefined
+        ) {
+          if (assignedIdx < 8) {
+            currentLines[assignedIdx] = [x0, y0, x1, y1] as const;
+            hasLineUpdates = true;
+          }
+        }
+        return { ...p, counterIndex: assignedIdx };
+      }
+      return p;
+    });
+
+    this.activeProbes = resolvedProbes;
+    const packed = packProbeDefs(resolvedProbes);
+    this.state.device.queue.writeBuffer(this.state.buffers.probeDefs, 0, packed);
+
+    if (hasLineUpdates) {
+      const validLines: Array<readonly [number, number, number, number]> = [];
+      for (let i = 0; i < Math.min(8, currentLines.length); i++) {
+        validLines[i] = currentLines[i] ?? [0, 0, 0, 0];
+      }
+      this.state.counterLines = validLines;
+      this.state.device.queue.writeBuffer(
+        this.state.buffers.counterLines,
+        0,
+        packCounterLines(validLines),
+      );
+      if (this.state.params.counterCount !== validLines.length) {
+        this.state.params.counterCount = validLines.length;
+        this.state.writeParams();
+      }
+    }
+  }
+
+  pollDiagnostics(): DecodedDiagnostics {
+    const ring = this.state.diagnosticRing;
+    let slot: DiagnosticStagingSlot | null = null;
+
+    for (let i = 0; i < ring.slots.length; i++) {
+      const idx = (ring.nextSlotIndex + i) % ring.slots.length;
+      if (ring.slots[idx].state === 'free') {
+        slot = ring.slots[idx];
+        ring.nextSlotIndex = (idx + 1) % ring.slots.length;
+        break;
+      }
+    }
+
+    if (slot !== null) {
+      slot.state = 'inFlight';
+
+      const enc = this.state.device.createCommandEncoder({
+        label: 'pollDiagnosticsEncoder',
+      });
+      enc.copyBufferToBuffer(
+        this.state.buffers.probeResults,
+        0,
+        slot.buffer,
+        0,
+        PROBE_RESULTS_SIZE,
+      );
+      enc.copyBufferToBuffer(
+        this.state.buffers.counterAcc,
+        0,
+        slot.buffer,
+        PROBE_RESULTS_SIZE,
+        COUNTER_ACC_SIZE,
+      );
+      this.state.device.queue.submit([enc.finish()]);
+
+      const activeSlot = slot;
+      const requestSeq = ++this.diagnosticSeq;
+      const mapPromise = activeSlot.buffer
+        .mapAsync(GPUMapMode.READ)
+        .then(() => {
+          try {
+            const mapped = activeSlot.buffer.getMappedRange();
+            const decoded = unpackDiagnostics(mapped);
+            if (requestSeq >= this.lastReceivedDiagnosticSeq) {
+              this.lastReceivedDiagnosticSeq = requestSeq;
+              this.cachedDiagnostics = decoded;
+            }
+          } catch {
+            // Buffer may have been unmapped or destroyed during teardown
+          } finally {
+            try {
+              activeSlot.buffer.unmap();
+            } catch {
+              // Ignore
+            }
+            activeSlot.state = 'free';
+            activeSlot.pendingPromise = undefined;
+          }
+        })
+        .catch(() => {
+          activeSlot.state = 'free';
+          activeSlot.pendingPromise = undefined;
+        });
+      activeSlot.pendingPromise = mapPromise;
+    }
+
+    return this.cachedDiagnostics;
+  }
+
+  async flushDiagnostics(): Promise<DecodedDiagnostics> {
+    await this.state.device.queue.onSubmittedWorkDone();
+    const initialPromises = this.state.diagnosticRing.slots
+      .map((s) => s.pendingPromise)
+      .filter((p): p is Promise<void> => p !== undefined);
+    if (initialPromises.length > 0) {
+      await Promise.all(initialPromises);
+    }
+    this.pollDiagnostics();
+    const activePromises = this.state.diagnosticRing.slots
+      .map((s) => s.pendingPromise)
+      .filter((p): p is Promise<void> => p !== undefined);
+    if (activePromises.length > 0) {
+      await Promise.all(activePromises);
+    }
+    return this.cachedDiagnostics;
+  }
+
+  runDiagnostics(): void {
+    if (this.thermostatStage) {
+      this.state.runPass((pass) => this.thermostatStage!.encodeDiagnostics(pass));
+    }
   }
 
   runStages(stages: readonly StageName[]): void {
@@ -187,7 +359,7 @@ export class WebGPUEngine {
     this.state.params.usePinnedPhi = 1;
     this.state.device.queue.writeBuffer(
       this.state.buffers.params,
-      136,
+      SIM_PARAMS_USE_PINNED_PHI_OFFSET,
       this.pinnedPhiFlag,
     );
   }

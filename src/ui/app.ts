@@ -3,7 +3,7 @@
  * @scope Owns `SimulationSession`, `flipBatteryPolarity`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
- * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL advance `cpuEngine.step()` across frame sub-steps in a loop, then batch GPU simulation by updating source parameters via `gpuEngine.setSource`, uploading `cpuEngine.grid.phi` via `gpuEngine.uploadPhi`, and stepping `gpuEngine.step(session.stepsPerFrame)` once per frame after the loop.
+ * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; IF `gpuEngine` is not active, IT SHALL fall back to stepping `cpuEngine.step()` across frame sub-steps.
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a minimum hit-test radius of `max(1.8, 24 / camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
  * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`).
@@ -25,7 +25,7 @@ import { relaxDirichletPhi } from '../sim/poisson.js';
 import { WebGPUEngine } from '../webgpu/engine.js';
 import { requestSimDevice, WebGpuUnavailableError } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
-import { packSimParams } from '../webgpu/layout.js';
+import { packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
 import { ViewportCamera, wheelZoomFactor } from './camera.js';
 import {
   paintStroke,
@@ -50,6 +50,7 @@ import {
   DEFAULT_SCOPE_RING_CAPACITY,
   computeLatestAveragedValue,
   evaluateProbe,
+  ProbeManager,
   renderOscilloscope,
   hitTestProbeHandle,
   moveProbeHandle,
@@ -984,6 +985,12 @@ export class BrowserApp {
     }
   }
 
+  async syncCpuEngine(): Promise<void> {
+    if (this.gpuEngine) {
+      await this.gpuEngine.syncTo(this.session.engine);
+    }
+  }
+
   applyElectrodeConfigPatch(
     id: number,
     patch: Partial<ElectrodeConfig>,
@@ -1730,9 +1737,6 @@ export async function initApp(): Promise<void> {
   let gpuEngine = await WebGPUEngine.create(device, cpuEngine);
   const renderer = await CanvasRenderer.create(gpuEngine.state, canvasFormat);
 
-  // Live probe values map for HUD overlay badges and hover inspection
-  const latestProbeValues = new Map<string, number>();
-
   // Oscilloscope state & controls: sync with DOM default
   const scopeAvgSelect = document.getElementById('scope-avg-select') as HTMLSelectElement | null;
   const scopeTimeDivSelect = document.getElementById('scope-timediv-select') as HTMLSelectElement | null;
@@ -1747,29 +1751,25 @@ export async function initApp(): Promise<void> {
   let scopeTimePerDiv = 1.0;
 
   // Oscilloscope ring buffers per probe
-  const probeRings = new Map<string, TimeSeriesRing>();
+  const probeManager = new ProbeManager(scopeAveragingWindow);
+  const probeRings = probeManager.rings;
+  const latestProbeValues = probeManager.latestValues;
   const probeColors = ['#38BDF8', '#F43F5E', '#10B981', '#F59E0B', '#A855F7', '#EC4899'];
   let simTime = 0;
 
-  function getProbeRing(probeId: string): TimeSeriesRing {
-    let ring = probeRings.get(probeId);
-    if (!ring) {
-      ring = new TimeSeriesRing(DEFAULT_SCOPE_RING_CAPACITY);
-      probeRings.set(probeId, ring);
+  function syncGpuProbes() {
+    if (gpuEngine) {
+      gpuEngine.updateProbes(session.probes);
     }
-    return ring;
   }
 
-  function refreshProbeValues() {
-    for (const probe of session.probes) {
-      const val = evaluateProbe(probe, cpuEngine);
-      const ring = getProbeRing(probe.id);
-      if (ring.count > 0) {
-        latestProbeValues.set(probe.id, computeLatestAveragedValue(ring, scopeAveragingWindow));
-      } else {
-        latestProbeValues.set(probe.id, val);
-      }
-    }
+  function getProbeRing(probeId: string): TimeSeriesRing {
+    return probeManager.getRing(probeId);
+  }
+
+  function refreshProbeValues(diag?: DecodedDiagnostics | null) {
+    const d = diag ?? (gpuEngine ? gpuEngine.pollDiagnostics() : null);
+    probeManager.refresh(session.probes, cpuEngine, d);
   }
   refreshProbeValues();
 
@@ -1778,10 +1778,12 @@ export async function initApp(): Promise<void> {
       gpuEngine.destroy();
     }
     probeRings.clear();
+    probeManager.clear();
     simTime = 0;
     cpuEngine = session.buildEngine();
     gpuEngine = await WebGPUEngine.create(device, cpuEngine);
     renderer.rebindState(gpuEngine.state);
+    syncGpuProbes();
     if (fitCamera) {
       camera.fitToScene(session.scene.width, session.scene.height);
     }
@@ -2188,15 +2190,24 @@ export async function initApp(): Promise<void> {
         await rebuildEngines(false);
       }
       session.step();
-      cpuEngine.step();
-      const effectiveV = computeEffectivePSUVoltage(
-        cpuEngine,
-        session.scene.source.voltage,
-      );
-      gpuEngine.setSource(effectiveV, session.scene.source.on);
-      gpuEngine.uploadPhi(cpuEngine.grid.phi);
-      await gpuEngine.step();
-      refreshProbeValues();
+      if (gpuEngine) {
+        const effectiveV = computeEffectivePSUVoltage(
+          cpuEngine,
+          session.scene.source.voltage,
+        );
+        gpuEngine.setSource(effectiveV, session.scene.source.on);
+        gpuEngine.uploadPhi(cpuEngine.grid.phi);
+        gpuEngine.step(1);
+        cpuEngine.time += cpuEngine.world.dt;
+        cpuEngine.stepCount += 1;
+        cpuEngine.refreshElectrodes();
+        await gpuEngine.flushDiagnostics();
+        const diag = gpuEngine.pollDiagnostics();
+        refreshProbeValues(diag);
+      } else {
+        cpuEngine.step();
+        refreshProbeValues();
+      }
       updateUI();
     });
   }
@@ -2335,6 +2346,9 @@ export async function initApp(): Promise<void> {
   // Share button
   if (shareBtn) {
     shareBtn.addEventListener('click', async () => {
+      if (gpuEngine) {
+        await gpuEngine.syncTo(cpuEngine);
+      }
       const hash = session.toShareHash();
       const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
       try {
@@ -2348,7 +2362,10 @@ export async function initApp(): Promise<void> {
 
   // Save JSON
   if (saveJsonBtn) {
-    saveJsonBtn.addEventListener('click', () => {
+    saveJsonBtn.addEventListener('click', async () => {
+      if (gpuEngine) {
+        await gpuEngine.syncTo(cpuEngine);
+      }
       const state = session.toSerializedState();
       const json = JSON.stringify(state, null, 2);
       const blob = new Blob([json], { type: 'application/json' });
@@ -2662,6 +2679,7 @@ export async function initApp(): Promise<void> {
         bx: midX + 5,
         by: midY,
       });
+      syncGpuProbes();
       refreshProbeValues();
       saveStorageState(session.toSerializedState());
       updateUI();
@@ -2683,6 +2701,7 @@ export async function initApp(): Promise<void> {
         x1: midX,
         y1: midY + 3,
       });
+      syncGpuProbes();
       refreshProbeValues();
       saveStorageState(session.toSerializedState());
       updateUI();
@@ -2703,6 +2722,7 @@ export async function initApp(): Promise<void> {
         y: midY,
         radius: 2,
       });
+      syncGpuProbes();
       refreshProbeValues();
       saveStorageState(session.toSerializedState());
       updateUI();
@@ -2713,7 +2733,8 @@ export async function initApp(): Promise<void> {
   if (btnClearProbes) {
     btnClearProbes.addEventListener('click', () => {
       session.probes = [];
-      latestProbeValues.clear();
+      probeManager.clear();
+      syncGpuProbes();
       saveStorageState(session.toSerializedState());
       updateUI();
     });
@@ -2724,6 +2745,7 @@ export async function initApp(): Promise<void> {
     scopeAvgSelect.addEventListener('change', () => {
       const parsed = parseInt(scopeAvgSelect.value, 10);
       scopeAveragingWindow = !isNaN(parsed) && parsed > 0 ? parsed : 128;
+      probeManager.averagingWindow = scopeAveragingWindow;
       refreshProbeValues();
     });
   }
@@ -3027,6 +3049,7 @@ export async function initApp(): Promise<void> {
           session.scene.width,
           session.scene.height,
         );
+        syncGpuProbes();
         refreshProbeValues();
       }
       updateCanvasCursor();
@@ -3140,27 +3163,16 @@ export async function initApp(): Promise<void> {
   // Main animation / render loop
   function frame() {
     if (session.running) {
-      const prevLowId = cpuEngine.pump.activeLowId;
-      const prevHighId = cpuEngine.pump.activeHighId;
-      for (let s = 0; s < session.stepsPerFrame; s++) {
-        cpuEngine.step();
-        simTime += cpuEngine.world.dt;
-
-        // Push probe measurements to oscilloscope ring buffer
-        for (const probe of session.probes) {
-          const val = evaluateProbe(probe, cpuEngine);
-          const ring = getProbeRing(probe.id);
-          ring.push(simTime, val);
-        }
-      }
-      for (const probe of session.probes) {
-        const ring = getProbeRing(probe.id);
-        latestProbeValues.set(
-          probe.id,
-          computeLatestAveragedValue(ring, scopeAveragingWindow),
-        );
-      }
       if (gpuEngine) {
+        const prevLowId = cpuEngine.pump.activeLowId;
+        const prevHighId = cpuEngine.pump.activeHighId;
+
+        // Advance simulation time and CPU counters so UI displays and AC electrode phase stay synchronized
+        simTime += session.stepsPerFrame * cpuEngine.world.dt;
+        cpuEngine.time += session.stepsPerFrame * cpuEngine.world.dt;
+        cpuEngine.stepCount += session.stepsPerFrame;
+        cpuEngine.refreshElectrodes();
+
         if (
           cpuEngine.pump.activeLowId !== prevLowId ||
           cpuEngine.pump.activeHighId !== prevHighId
@@ -3174,6 +3186,30 @@ export async function initApp(): Promise<void> {
         gpuEngine.setSource(effectiveV, session.scene.source.on);
         gpuEngine.uploadPhi(cpuEngine.grid.phi);
         gpuEngine.step(session.stepsPerFrame);
+        const diag = gpuEngine.pollDiagnostics();
+
+        // Feed ProbeManager from cached GPU diagnostic results
+        probeManager.sample(session.probes, simTime, cpuEngine, diag);
+      } else {
+        for (let s = 0; s < session.stepsPerFrame; s++) {
+          cpuEngine.step();
+          simTime += cpuEngine.world.dt;
+
+          // Push probe measurements to oscilloscope ring buffer
+          for (let i = 0; i < session.probes.length; i++) {
+            const probe = session.probes[i];
+            const val = evaluateProbe(probe, cpuEngine);
+            const ring = getProbeRing(probe.id);
+            ring.push(simTime, val);
+          }
+        }
+        for (const probe of session.probes) {
+          const ring = getProbeRing(probe.id);
+          latestProbeValues.set(
+            probe.id,
+            computeLatestAveragedValue(ring, scopeAveragingWindow),
+          );
+        }
       }
     }
 
@@ -3305,15 +3341,24 @@ export async function initApp(): Promise<void> {
         await rebuildEngines(false);
       }
       session.step();
-      cpuEngine.step();
-      const effectiveV = computeEffectivePSUVoltage(
-        cpuEngine,
-        session.scene.source.voltage,
-      );
-      gpuEngine.setSource(effectiveV, session.scene.source.on);
-      gpuEngine.uploadPhi(cpuEngine.grid.phi);
-      await gpuEngine.step();
-      refreshProbeValues();
+      if (gpuEngine) {
+        const effectiveV = computeEffectivePSUVoltage(
+          cpuEngine,
+          session.scene.source.voltage,
+        );
+        gpuEngine.setSource(effectiveV, session.scene.source.on);
+        gpuEngine.uploadPhi(cpuEngine.grid.phi);
+        gpuEngine.step(1);
+        cpuEngine.time += cpuEngine.world.dt;
+        cpuEngine.stepCount += 1;
+        cpuEngine.refreshElectrodes();
+        await gpuEngine.flushDiagnostics();
+        const diag = gpuEngine.pollDiagnostics();
+        refreshProbeValues(diag);
+      } else {
+        cpuEngine.step();
+        refreshProbeValues();
+      }
       updateUI();
       return;
     }

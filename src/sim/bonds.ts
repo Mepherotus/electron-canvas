@@ -5,8 +5,9 @@
  * @invariants
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
  * - WHILE `world.coreRadius > 0.3001` (1-valence host-silicon mode), THE bonds module SHALL assign 1 on-site orbital spot (`spotDir = 4`) per Silicon/Donor/Acceptor site and create acceptor holes by transferring a neighboring silicon valence electron onto the acceptor ion.
- * - WHEN `populate` initializes a scene, THE bonds module SHALL place reservoir electrons (`bound = 2`) on `ContactPlus` and `ContactMinus` sites for field-emission supply.
+ * - WHEN `populate` initializes a scene, THE bonds module SHALL place free/conduction electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei and place reservoir electrons (`bound = 2`) on `ContactPlus` and `ContactMinus` sites for field-emission supply.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
+ * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 import {
@@ -643,8 +644,8 @@ export function populate(
           electrons.slot[eIdx] = targetSlot;
           bonds.slotOccupant[targetSlot] = eIdx;
 
-          const posX = i + rng.next();
-          const posY = j + rng.next();
+          const posX = i + 0.5;
+          const posY = j + 0.5;
           const vx = rng.normal() * sigmaE;
           const vy = rng.normal() * sigmaE;
           electrons.add(posX, posY, vx, vy);
@@ -731,8 +732,8 @@ export function populate(
         // Leftover valence electrons become free electrons in the site (e.g. donor)
         const leftover = mat.valence - contributedCount;
         for (let l = 0; l < leftover; l++) {
-          const posX = i + rng.next();
-          const posY = j + rng.next();
+          const posX = i + 0.5;
+          const posY = j + 0.5;
           const vx = rng.normal() * sigmaE;
           const vy = rng.normal() * sigmaE;
           electrons.add(posX, posY, vx, vy);

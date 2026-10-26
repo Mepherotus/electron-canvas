@@ -6,9 +6,10 @@
  * - `renderProbeMarkers` and `renderOscilloscope` 2D HUD rendering and pointer hit-testing/dragging (`hitTestProbe`).
  * @anti-scope
  * - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
- * - Must never issue GPU buffer readbacks directly; relies on the CPU `World` state stepped by `app.ts`.
+ * - Must never issue blocking GPU buffer readbacks directly; consumes non-blocking cached diagnostics or evaluates CPU Engine state.
  * @invariants
- * - THE probes module SHALL sample ammeter current using `measureCurrent` Gaussian spatial band averaging combined with temporal EMA smoothing (`PROBE_EMA_ALPHA = 0.08`) to filter discrete PIC shot noise.
+ * - THE probes module SHALL feed `ProbeManager` from cached GPU diagnostic reductions when `gpuEngine` is active, retaining direct `cpuEngine` evaluation for CPU fallback mode and headless unit tests.
+ * - THE probes module SHALL sample ammeter current using `measureCurrent` Gaussian spatial band averaging combined with temporal EMA smoothing (`PROBE_EMA_ALPHA = 0.08`) to filter discrete PIC shot noise on CPU fallback.
  * - WHEN rendering interactive probe handles on the canvas THE probes module SHALL enforce a minimum touch hit-test radius (`PROBE_HIT_RADIUS_PX = 24`, 48px diameter) for mobile accessibility.
  * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference between the positive and reference (`refX`, `refY`) grid coordinates.
  * - WHEN evaluating voltmeter or ammeter probe integration THE probes module SHALL scale line sample counts dynamically to `Math.max(8, Math.ceil(2 * segmentLength))` based on Euclidean segment length.
@@ -17,6 +18,7 @@
  */
 
 import type { Engine } from '../sim/engine.js';
+import type { DecodedDiagnostics } from '../webgpu/layout.js';
 import {
   voltageBetween,
   lineCurrent,
@@ -223,8 +225,24 @@ function clamp(val: number, min: number, max: number): number {
 
 /**
  * Evaluates the instant physical value measured by the probe.
+ * When `gpuDiagnostics` and a valid `probeIndex` are provided, returns the GPU-reduced reading.
+ * Otherwise falls back to direct CPU evaluation over `engine`.
  */
-export function evaluateProbe(probe: Probe, engine: Engine): number {
+export function evaluateProbe(
+  probe: Probe,
+  engine: Engine,
+  gpuDiagnostics?: DecodedDiagnostics | null,
+  probeIndex?: number,
+): number {
+  if (
+    gpuDiagnostics &&
+    probeIndex !== undefined &&
+    probeIndex >= 0 &&
+    probeIndex < gpuDiagnostics.probeResults.length
+  ) {
+    return gpuDiagnostics.probeResults[probeIndex];
+  }
+
   switch (probe.type) {
     case 'voltmeter': {
       const segmentLength = Math.hypot(probe.bx - probe.ax, probe.by - probe.ay);
@@ -275,6 +293,72 @@ export function evaluateProbe(probe: Probe, engine: Engine): number {
         y1: probe.y + ry,
       };
       return regionTemperature(engine.nuclei, rect);
+    }
+  }
+}
+
+/**
+ * Manages probe time series ring buffers and smoothed values, feeding either from
+ * GPU-reduced diagnostic results (`WebGPUEngine.pollDiagnostics()`) or direct CPU evaluation.
+ */
+export class ProbeManager {
+  readonly rings = new Map<string, TimeSeriesRing>();
+  readonly latestValues = new Map<string, number>();
+  averagingWindow: number;
+
+  constructor(averagingWindow: number = 128) {
+    this.averagingWindow = averagingWindow;
+  }
+
+  getRing(probeId: string, capacity: number = DEFAULT_SCOPE_RING_CAPACITY): TimeSeriesRing {
+    let ring = this.rings.get(probeId);
+    if (!ring) {
+      ring = new TimeSeriesRing(capacity);
+      this.rings.set(probeId, ring);
+    }
+    return ring;
+  }
+
+  clear(): void {
+    this.rings.clear();
+    this.latestValues.clear();
+  }
+
+  sample(
+    probes: readonly Probe[],
+    time: number,
+    engine: Engine,
+    gpuDiagnostics?: DecodedDiagnostics | null,
+  ): void {
+    for (let i = 0; i < probes.length; i++) {
+      const probe = probes[i];
+      const val = evaluateProbe(probe, engine, gpuDiagnostics, i);
+      const ring = this.getRing(probe.id);
+      ring.push(time, val);
+      this.latestValues.set(
+        probe.id,
+        computeLatestAveragedValue(ring, this.averagingWindow),
+      );
+    }
+  }
+
+  refresh(
+    probes: readonly Probe[],
+    engine: Engine,
+    gpuDiagnostics?: DecodedDiagnostics | null,
+  ): void {
+    for (let i = 0; i < probes.length; i++) {
+      const probe = probes[i];
+      const ring = this.getRing(probe.id);
+      if (ring.count > 0) {
+        this.latestValues.set(
+          probe.id,
+          computeLatestAveragedValue(ring, this.averagingWindow),
+        );
+      } else {
+        const val = evaluateProbe(probe, engine, gpuDiagnostics, i);
+        this.latestValues.set(probe.id, val);
+      }
     }
   }
 }

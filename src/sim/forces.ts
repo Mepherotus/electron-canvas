@@ -1,13 +1,17 @@
 /**
  * @module src/sim/forces.ts — Evaluates Boris velocity integration, soft-core electron-nucleus pseudopotentials, Fermi degeneracy pressure, and elastic material boundary crossings.
- * @scope Owns `borisPush`, `coreInteraction`, `fermiDegeneracyForce`, `crossMaterialBoundary`, `clampElectronSpeed`, `transitionDelta`, `baseMaterialOffset`, and boundary constants (`EDGE_EPS`, `MAX_FREE_ELECTRON_SPEED`, `MAX_FERMI_FORCE`).
+ * @scope Owns `borisPush`, `coreInteraction`, `fermiDegeneracyForce`, `crossMaterialBoundary`, `clampElectronSpeed`, `transitionDelta`, `materialTransitionDelta`, `siteTransitionDelta`, `baseMaterialOffset`, and boundary constants (`EDGE_EPS`, `MAX_FREE_ELECTRON_SPEED`, `MAX_FERMI_FORCE`).
  * @anti-scope Must never import UI, DOM, or WebGPU modules; must never introduce empirical Drude collision-rate damping knobs, optical phonon drag, inelastic wall restitution, or artificial boundary core repulsion; must never allocate heap objects inside force evaluation or boundary reflection functions.
  * @invariants
  * - THE forces module SHALL conserve kinetic energy `0.5 * m * (vx^2 + vy^2)` to machine precision during magnetic rotation in `borisPush` when `Ex === 0` and `Ey === 0`.
  * - WHEN `coreInteraction` is called, THE forces module SHALL apply equal and opposite forces (`fn.x = -fe.x`, `fn.y = -fe.y`) on the electron and nucleus in `'full'` mode.
+ * - WHEN `junctionBarriers` is enabled, THE forces module SHALL enforce the +1.0 eV barrier for conductor-to-P-doped transitions in `transitionDelta` while keeping ohmic and intra-semiconductor transitions barrier-free.
  * - IF a free electron encounters an impassable material potential barrier (`eKinNormal <= delta`), THEN THE forces module SHALL reflect the coordinate elastically and specularly back into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]` so floating-point rounding never leaks the particle across the cell edge.
+ * - WHEN `fermiDegeneracyForce` is evaluated, THE forces module SHALL bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` (clamping neighbor coordinates to `[0, nx]` x `[0, ny]`) to eliminate 45-degree Nyquist checkerboard modes and single-node self-force.
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
+ * @see ../../docs/adr/0011-explicit-solver-regime-configuration.md
+ * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { WorldSettings } from './world.js';
@@ -51,17 +55,24 @@ export function fermiDegeneracyForce(
   }
 
   const stride = g.nx + 1;
-  const r00 = g.rho[j0 * stride + i0];
-  const r10 = g.rho[j0 * stride + i0 + 1];
-  const r01 = g.rho[(j0 + 1) * stride + i0];
-  const r11 = g.rho[(j0 + 1) * stride + i0 + 1];
+  const i1 = i0 + 1;
+  const j1 = j0 + 1;
+  const row0 = j0 * stride;
+  const row1 = j1 * stride;
+  const rho = g.rho;
+
+  const r00 = rho[row0 + i0];
+  const r10 = rho[row0 + i1];
+  const r01 = rho[row1 + i0];
+  const r11 = rho[row1 + i1];
+
+  const w00 = (1 - fx) * (1 - fy);
+  const w10 = fx * (1 - fy);
+  const w01 = (1 - fx) * fy;
+  const w11 = fx * fy;
 
   // Bilinear interpolation of rho
-  const localRho =
-    (1 - fx) * (1 - fy) * r00 +
-    fx * (1 - fy) * r10 +
-    (1 - fx) * fy * r01 +
-    fx * fy * r11;
+  const localRho = w00 * r00 + w10 * r10 + w01 * r01 + w11 * r11;
 
   if (localRho >= 0) {
     out.x = 0;
@@ -69,9 +80,43 @@ export function fermiDegeneracyForce(
     return;
   }
 
-  // Finite difference gradient of rho: grad(rho) = (d(rho)/dx, d(rho)/dy)
-  const drhoDx = ((1 - fy) * (r10 - r00) + fy * (r11 - r01)) / dx;
-  const drhoDy = ((1 - fx) * (r01 - r00) + fx * (r11 - r10)) / dx;
+  // Bilinear interpolation of 3x3 Sobel-smoothed centered gradients at the 4 cell corners
+  const im1 = i0 > 0 ? i0 - 1 : 0;
+  const ip2 = i1 < g.nx ? i1 + 1 : g.nx;
+  const rowM1 = (j0 > 0 ? j0 - 1 : 0) * stride;
+  const row2 = (j1 < g.ny ? j1 + 1 : g.ny) * stride;
+
+  const rmm = rho[rowM1 + im1];
+  const r0m = rho[rowM1 + i0];
+  const r1m = rho[rowM1 + i1];
+  const r2m = rho[rowM1 + ip2];
+
+  const rm0 = rho[row0 + im1];
+  const r20 = rho[row0 + ip2];
+
+  const rm1 = rho[row1 + im1];
+  const r21 = rho[row1 + ip2];
+
+  const rm2 = rho[row2 + im1];
+  const r02 = rho[row2 + i0];
+  const r12 = rho[row2 + i1];
+  const r22 = rho[row2 + ip2];
+
+  const gx00 = (r1m - rmm) + 2 * (r10 - rm0) + (r11 - rm1);
+  const gy00 = (rm1 - rmm) + 2 * (r01 - r0m) + (r11 - r1m);
+
+  const gx10 = (r2m - r0m) + 2 * (r20 - r00) + (r21 - r01);
+  const gy10 = (r01 - r0m) + 2 * (r11 - r1m) + (r21 - r2m);
+
+  const gx01 = (r10 - rm0) + 2 * (r11 - rm1) + (r12 - rm2);
+  const gy01 = (rm2 - rm0) + 2 * (r02 - r00) + (r12 - r10);
+
+  const gx11 = (r20 - r00) + 2 * (r21 - r01) + (r22 - r02);
+  const gy11 = (r02 - r00) + 2 * (r12 - r10) + (r22 - r20);
+
+  const inv8Dx = 1 / (8 * dx);
+  const drhoDx = (w00 * gx00 + w10 * gx10 + w01 * gx01 + w11 * gx11) * inv8Dx;
+  const drhoDy = (w00 * gy00 + w10 * gy10 + w01 * gy01 + w11 * gy11) * inv8Dx;
 
   // F_deg = -K_deg * max(0, -rho) * grad(-rho) = +K_deg * (-rho) * grad(rho)
   const excess = -localRho;
@@ -332,78 +377,12 @@ export function isPDopedSite(scene: Scene, i: number, j: number): boolean {
   return false;
 }
 
-export function transitionDelta(
+export function materialTransitionDelta(
   scene: Scene,
-  from: MaterialCode,
-  to: MaterialCode,
-  dampedWall?: boolean,
-): number;
-export function transitionDelta(
-  scene: Scene,
-  iFrom: number,
-  jFrom: number,
-  iTo: number,
-  jTo: number,
-  dampedWall?: boolean,
-): number;
-export function transitionDelta(
-  scene: Scene,
-  a: number,
-  b: number,
-  c?: number | boolean,
-  d?: number,
-  e?: boolean,
+  mFrom: MaterialCode,
+  mTo: MaterialCode,
+  dampedWall: boolean = false,
 ): number {
-  if (typeof d === 'number') {
-    const iFrom = a;
-    const jFrom = b;
-    const iTo = c as number;
-    const jTo = d;
-    const dampedWall = typeof e === 'boolean' ? e : false;
-
-    if (
-      iFrom >= 0 &&
-      iFrom < scene.width &&
-      jFrom >= 0 &&
-      jFrom < scene.height &&
-      iTo >= 0 &&
-      iTo < scene.width &&
-      jTo >= 0 &&
-      jTo < scene.height
-    ) {
-      const mFrom = siteMaterial(scene, iFrom, jFrom);
-      const mTo = siteMaterial(scene, iTo, jTo);
-      if (mFrom === mTo) return 0;
-      if (
-        scene.switchOpen &&
-        (mFrom === MaterialCode.Switch || mTo === MaterialCode.Switch)
-      ) {
-        return 6.0;
-      }
-      if (dampedWall) {
-        // Conductor -> P-doped region has +1.0 eV barrier (blocks free electrons in negative metal contact from flooding P-type in reverse bias)
-        if (isConductorMaterial(mFrom, scene.switchOpen) && isPDopedSite(scene, iTo, jTo)) {
-          return 1.0;
-        }
-        // Ohmic N-contact (Conductor <-> Donor/Silicon), P-contact extraction (P-doped -> Conductor), and intra-semiconductor (Donor <-> Silicon <-> Acceptor) have zero step
-        if (
-          (isConductorMaterial(mFrom, scene.switchOpen) || isSemiconductorMaterial(mFrom)) &&
-          (isConductorMaterial(mTo, scene.switchOpen) || isSemiconductorMaterial(mTo))
-        ) {
-          return 0;
-        }
-      }
-    }
-    return computeDelta(
-      getSiteOffset(scene, iTo, jTo),
-      getSiteOffset(scene, iFrom, jFrom),
-    );
-  }
-
-  const mFrom = a as MaterialCode;
-  const mTo = b as MaterialCode;
-  const dampedWall = typeof c === 'boolean' ? c : false;
-
   if (mFrom === mTo) return 0;
   if (
     scene.switchOpen &&
@@ -428,6 +407,93 @@ export function transitionDelta(
   );
 }
 
+export function siteTransitionDelta(
+  scene: Scene,
+  iFrom: number,
+  jFrom: number,
+  iTo: number,
+  jTo: number,
+  dampedWall: boolean = false,
+): number {
+  if (
+    iFrom >= 0 &&
+    iFrom < scene.width &&
+    jFrom >= 0 &&
+    jFrom < scene.height &&
+    iTo >= 0 &&
+    iTo < scene.width &&
+    jTo >= 0 &&
+    jTo < scene.height
+  ) {
+    const mFrom = siteMaterial(scene, iFrom, jFrom);
+    const mTo = siteMaterial(scene, iTo, jTo);
+    if (mFrom === mTo) return 0;
+    if (
+      scene.switchOpen &&
+      (mFrom === MaterialCode.Switch || mTo === MaterialCode.Switch)
+    ) {
+      return 6.0;
+    }
+    if (dampedWall) {
+      // Conductor -> P-doped region has +1.0 eV barrier (blocks free electrons in negative metal contact from flooding P-type in reverse bias)
+      if (isConductorMaterial(mFrom, scene.switchOpen) && isPDopedSite(scene, iTo, jTo)) {
+        return 1.0;
+      }
+      // Ohmic N-contact (Conductor <-> Donor/Silicon), P-contact extraction (P-doped -> Conductor), and intra-semiconductor (Donor <-> Silicon <-> Acceptor) have zero step
+      if (
+        (isConductorMaterial(mFrom, scene.switchOpen) || isSemiconductorMaterial(mFrom)) &&
+        (isConductorMaterial(mTo, scene.switchOpen) || isSemiconductorMaterial(mTo))
+      ) {
+        return 0;
+      }
+    }
+  }
+  return computeDelta(
+    getSiteOffset(scene, iTo, jTo),
+    getSiteOffset(scene, iFrom, jFrom),
+  );
+}
+
+export function transitionDelta(
+  scene: Scene,
+  from: MaterialCode,
+  to: MaterialCode,
+  dampedWall?: boolean,
+): number;
+export function transitionDelta(
+  scene: Scene,
+  iFrom: number,
+  jFrom: number,
+  iTo: number,
+  jTo: number,
+  dampedWall?: boolean,
+): number;
+export function transitionDelta(
+  scene: Scene,
+  a: number,
+  b: number,
+  c?: number | boolean,
+  d?: number,
+  e?: boolean,
+): number {
+  if (typeof d === 'number') {
+    return siteTransitionDelta(
+      scene,
+      a,
+      b,
+      c as number,
+      d,
+      typeof e === 'boolean' ? e : false,
+    );
+  }
+  return materialTransitionDelta(
+    scene,
+    a as MaterialCode,
+    b as MaterialCode,
+    typeof c === 'boolean' ? c : false,
+  );
+}
+
 /**
  * Handles potential barrier transmission and specular reflection at material interfaces
  * and domain boundaries.
@@ -445,7 +511,7 @@ export function crossMaterialBoundary(
   yOld: number,
   p: { x: number; y: number; vx: number; vy: number },
   m: number,
-  dampedWall: boolean = false,
+  junctionBarriers: boolean = false,
 ): void {
   const iOld = Math.floor(xOld);
   const jOld = Math.floor(yOld);
@@ -464,9 +530,9 @@ export function crossMaterialBoundary(
   const yEdge = p.y > yOld ? Math.floor(yOld) + 1 : Math.floor(yOld);
 
   if (crossedX && !crossedY) {
-    handleXCrossing(scene, iOld, jOld, iNew, xEdge, p, m, dampedWall);
+    handleXCrossing(scene, iOld, jOld, iNew, xEdge, p, m, junctionBarriers);
   } else if (crossedY && !crossedX) {
-    handleYCrossing(scene, iOld, jOld, jNew, yEdge, p, m, dampedWall);
+    handleYCrossing(scene, iOld, jOld, jNew, yEdge, p, m, junctionBarriers);
   } else {
     // Both crossed: determine which edge was reached first
     const dx = p.x - xOld;
@@ -475,26 +541,26 @@ export function crossMaterialBoundary(
     const ty = dy !== 0 ? (yEdge - yOld) / dy : 0;
 
     if (tx <= ty) {
-      handleXCrossing(scene, iOld, jOld, iNew, xEdge, p, m, dampedWall);
+      handleXCrossing(scene, iOld, jOld, iNew, xEdge, p, m, junctionBarriers);
       const iInter = Math.floor(p.x);
-      handleYCrossing(scene, iInter, jOld, jNew, yEdge, p, m, dampedWall);
+      handleYCrossing(scene, iInter, jOld, jNew, yEdge, p, m, junctionBarriers);
     } else {
-      handleYCrossing(scene, iOld, jOld, jNew, yEdge, p, m, dampedWall);
+      handleYCrossing(scene, iOld, jOld, jNew, yEdge, p, m, junctionBarriers);
       const jInter = Math.floor(p.y);
-      handleXCrossing(scene, iOld, jInter, iNew, xEdge, p, m, dampedWall);
+      handleXCrossing(scene, iOld, jInter, iNew, xEdge, p, m, junctionBarriers);
     }
   }
 
   const iFinal = Math.floor(p.x);
   const jFinal = Math.floor(p.y);
   if (iFinal !== iOld || jFinal !== jOld) {
-    const deltaFinal = transitionDelta(
+    const deltaFinal = siteTransitionDelta(
       scene,
       iOld,
       jOld,
       iFinal,
       jFinal,
-      dampedWall,
+      junctionBarriers,
     );
     if (deltaFinal > initialEkin) {
       if (iFinal !== iOld) {
@@ -533,17 +599,17 @@ function handleXCrossing(
   xEdge: number,
   p: { x: number; y: number; vx: number; vy: number },
   m: number,
-  dampedWall: boolean = false,
+  junctionBarriers: boolean = false,
 ): void {
   const offOld = getSiteOffset(scene, iOld, jCurrent);
   const offNew = getSiteOffset(scene, iNew, jCurrent);
-  const delta = transitionDelta(
+  const delta = siteTransitionDelta(
     scene,
     iOld,
     jCurrent,
     iNew,
     jCurrent,
-    dampedWall,
+    junctionBarriers,
   );
 
   if (delta === 0) {
@@ -577,17 +643,17 @@ function handleYCrossing(
   yEdge: number,
   p: { x: number; y: number; vx: number; vy: number },
   m: number,
-  dampedWall: boolean = false,
+  junctionBarriers: boolean = false,
 ): void {
   const offOld = getSiteOffset(scene, iCurrent, jOld);
   const offNew = getSiteOffset(scene, iCurrent, jNew);
-  const delta = transitionDelta(
+  const delta = siteTransitionDelta(
     scene,
     iCurrent,
     jOld,
     iCurrent,
     jNew,
-    dampedWall,
+    junctionBarriers,
   );
 
   if (delta === 0) {

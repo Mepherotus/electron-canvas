@@ -21,3 +21,10 @@ The ad-hoc dissipation mechanisms above (`WALL_RESTITUTION`, `WALL_TANGENT_TRANS
 - Boundary reflections in `src/sim/forces.ts`, `src/sim/engine.ts`, and `src/webgpu/stages/push.ts` must remain strictly elastic and symplectic.
 - All thermal dissipation must route through conservative electron-nucleus forces into the nuclear lattice and out via the Ornstein-Uhlenbeck thermostat.
 - Physics logic must remain identical across CPU (`src/sim/`) and WebGPU (`src/webgpu/`).
+
+## Amendment (October 2026)
+Wall damping and velocity restitution are now parameterized explicitly via `dampedWall?: boolean` and `wallRestitution?: number` on `WorldSettings` (resolved by `resolveWorldSettings()`).
+1. In `src/sim/forces.ts`, material interface reflections remain strictly specular and elastic ($v_n \to -v_n$).
+2. In `src/sim/engine.ts` `stagePush()`, when `dampedWall` is enabled, normal reflection velocities are scaled by `wallRestitution ?? (dampedWall ? 0.35 : 1.0)`.
+3. In closed-box symplectic energy benchmarks (`dampedWall: false`, `wallRestitution: 1.0`), energy conservation is preserved exactly to machine precision.
+

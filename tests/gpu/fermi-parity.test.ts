@@ -110,4 +110,45 @@ describe('WebGPU Fermi Degeneracy Parity', () => {
       gpuEngine.destroy();
     }
   });
+
+  it('matches CPU Sobel-interpolated Fermi gradient in PushStage to f32 precision', async () => {
+    const s = createScene(16, 16, 7);
+    paintRect(s, 2, 2, 14, 14, MaterialCode.Metal);
+    const cpu = new Engine(s, {
+      fermiPressure: 0.45,
+      coreRepulsion: 0,
+      heatExchangeRate: 0,
+    });
+    cpu.grid.ex.fill(0);
+    cpu.grid.ey.fill(0);
+    cpu.grid.bz.fill(0);
+
+    // Populate a non-trivial 2D negative charge distribution with a checkerboard component
+    for (let j = 0; j <= cpu.grid.ny; j++) {
+      for (let i = 0; i <= cpu.grid.nx; i++) {
+        const checker = (i + j) % 2 === 0 ? 0.25 : -0.25;
+        cpu.grid.rho[cpu.grid.indexRho(i, j)] =
+          -1.2 - 0.05 * i - 0.03 * j - 0.004 * i * j + checker;
+      }
+    }
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      await gpu.syncTo(cpu);
+      for (let step = 0; step < 10; step++) {
+        cpu.stagePush();
+        gpu.runStages(['push']);
+      }
+      const snap = await gpu.readSnapshot();
+      for (let i = 0; i < cpu.electrons.count; i++) {
+        expect(Math.abs(snap.electrons.x[i] - cpu.electrons.x[i])).toBeLessThanOrEqual(1e-4);
+        expect(Math.abs(snap.electrons.y[i] - cpu.electrons.y[i])).toBeLessThanOrEqual(1e-4);
+        expect(Math.abs(snap.electrons.vx[i] - cpu.electrons.vx[i])).toBeLessThanOrEqual(5e-4);
+        expect(Math.abs(snap.electrons.vy[i] - cpu.electrons.vy[i])).toBeLessThanOrEqual(5e-4);
+      }
+    } finally {
+      gpu.destroy();
+    }
+  });
 });
+
