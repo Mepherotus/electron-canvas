@@ -56,7 +56,7 @@ struct SimParams {
   plusCentroid: vec2<f32>,   // offset 120, size 8
   minusSiteCount: u32,       // offset 128, size 4
   plusSiteCount: u32,        // offset 132, size 4
-  _pad0: u32,                // offset 136, size 4
+  _pad0: u32,                // offset 136, size 4 (flag word; bit0 usePinnedPhi, see packSimFlags)
   _pad1: u32,                // offset 140, size 4 -> total stride: 144 bytes
 };
 
@@ -329,7 +329,7 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
     color = vec3<f32>(225.0 / 255.0, 29.0 / 255.0, 72.0 / 255.0);
   } else if (matCode == 6 || matCode == 7) {
     var vContact = samplePhi(vec2<f32>(f32(siteI) + 0.5, f32(siteJ) + 0.5));
-    if (params._pad0 == 0u && abs(vContact) < 1e-5) {
+    if ((params._pad0 & 1u) == 0u && abs(vContact) < 1e-5) {
       let signSeed = select(-0.5, 0.5, matCode == 6);
       vContact = select(0.0, signSeed * params.sourceVoltage, params.sourceOn == 1u);
     }
@@ -432,7 +432,7 @@ struct SimParams {
   plusCentroid: vec2<f32>,   // offset 120, size 8
   minusSiteCount: u32,       // offset 128, size 4
   plusSiteCount: u32,        // offset 132, size 4
-  _pad0: u32,                // offset 136, size 4
+  _pad0: u32,                // offset 136, size 4 (flag word; bit0 usePinnedPhi, see packSimFlags)
   _pad1: u32,                // offset 140, size 4 -> total stride: 144 bytes
 };
 
@@ -712,7 +712,7 @@ struct SimParams {
   plusCentroid: vec2<f32>,   // offset 120, size 8
   minusSiteCount: u32,       // offset 128, size 4
   plusSiteCount: u32,        // offset 132, size 4
-  _pad0: u32,                // offset 136, size 4
+  _pad0: u32,                // offset 136, size 4 (flag word; bit0 usePinnedPhi, see packSimFlags)
   _pad1: u32,                // offset 140, size 4 -> total stride: 144 bytes
 };
 

@@ -237,6 +237,67 @@ describe('SimParams packing', () => {
     const unpacked = unpackSimParams(buf);
     expect(unpacked.usePinnedPhi).toBe(1);
   });
+
+  it('round-trips regime flags decoupled from coreRadius through the _pad0 flag word', () => {
+    // PSU-size core radius with every regime flag explicitly overridden off.
+    const decoupled = {
+      ...sampleParams,
+      coreRadius: 0.5,
+      usePinnedPhi: 1,
+      dampedWall: false,
+      mirrorBoundaryCore: false,
+      ribbonTransfer: false,
+      dirichletRelaxation: false,
+      junctionBarriers: false,
+      wallRestitution: 0.6,
+      pumpReverseRegulation: true,
+    };
+    const unpacked = unpackSimParams(packSimParams(decoupled));
+    expect(unpacked.usePinnedPhi).toBe(1);
+    expect(unpacked.dampedWall).toBe(false);
+    expect(unpacked.mirrorBoundaryCore).toBe(false);
+    expect(unpacked.ribbonTransfer).toBe(false);
+    expect(unpacked.dirichletRelaxation).toBe(false);
+    expect(unpacked.junctionBarriers).toBe(false);
+    expect(unpacked.wallRestitution).toBeCloseTo(0.6, 4);
+    expect(unpacked.pumpReverseRegulation).toBe(true);
+
+    // Legacy core radius with every regime flag explicitly overridden on.
+    const legacyOn = {
+      ...sampleParams,
+      coreRadius: 0.2,
+      dampedWall: true,
+      mirrorBoundaryCore: true,
+      ribbonTransfer: true,
+      dirichletRelaxation: true,
+      junctionBarriers: true,
+    };
+    const u2 = unpackSimParams(packSimParams(legacyOn));
+    expect(u2.usePinnedPhi).toBeUndefined();
+    expect(u2.dampedWall).toBe(true);
+    expect(u2.mirrorBoundaryCore).toBe(true);
+    expect(u2.ribbonTransfer).toBe(true);
+    expect(u2.dirichletRelaxation).toBe(true);
+    expect(u2.junctionBarriers).toBe(true);
+    // Default restitution follows the resolved dampedWall flag.
+    expect(u2.wallRestitution).toBe(0.35);
+    expect(u2.pumpReverseRegulation).toBeUndefined();
+  });
+
+  it('keeps the flag word zero when regime flags equal the coreRadius default', () => {
+    const legacyDefault = {
+      ...sampleParams,
+      coreRadius: 0.2,
+      dampedWall: false,
+      mirrorBoundaryCore: false,
+      wallRestitution: 1.0,
+      ribbonTransfer: false,
+      dirichletRelaxation: false,
+      junctionBarriers: false,
+    };
+    expect(new Uint32Array(packSimParams(legacyDefault))[34]).toBe(0);
+    expect(new Uint32Array(packSimParams(sampleParams))[34]).toBe(0);
+  });
 });
 
 describe('Electrons packing & unpacking', () => {

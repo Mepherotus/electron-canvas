@@ -1,12 +1,13 @@
 /**
  * @module src/sim/pump.ts — Implements the emergent electron pump and non-stalling PSU contact injection between positive and negative circuit terminals.
- * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `apply`, `getState`, `setState`, `updateActiveTerminals`).
+ * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `apply`, `getState`, `setState`, `updateActiveTerminals`, `syncContactShielded`, `isReverseBiasedDiode`).
  * @anti-scope Must never create or destroy total electron count (conserves particle count); must never import UI, DOM, or WebGPU modules; must never rely solely on unassisted outward field emission that stalls under cathode space-charge screening.
  * @invariants
  * - THE pump module SHALL strictly conserve total particle count by only transferring existing free (`bound === 0`) or reservoir (`bound === 2`) electrons between contact sites.
  * - WHILE `engine.world.coreRadius > 0.3001`, THE pump module SHALL regulate forward transfer pacing via contact charge imbalance `vMeas = qAccum / cEff` without redundant potential relaxation (leaving potential relaxation to `stageAdvanceE`).
  * - WHEN transferring an electron in PSU mode (`coreRadius > 0.3001`), THE pump module SHALL place the electron near a conducting neighbor edge of the destination contact with drift velocity directed into the conductor (`setElectronOldPos` synced to avoid spurious single-line current spikes when paired with ribbon deposition).
  * - THE `apply` method SHALL perform zero heap allocations per step during simulation.
+ * - WHEN `syncContactShielded` runs in the damped regime, THE pump module SHALL flag nuclei whose rest site lies within 2 sites of an electrode (excluding semiconductor sites); `Engine.refreshElectrodes()` calls it so flags exist at construction.
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
@@ -19,7 +20,7 @@ import { voltageBetween } from './diagnostics.js';
 import {
   discoverElectrodes,
   evaluateElectrodeVoltage,
-  isConductionNeighbor,
+  markLeadReachable,
   type DiscoveredElectrode,
 } from './psu.js';
 
@@ -418,6 +419,33 @@ export class ElectronPump {
     this.rebuild(scene);
   }
 
+  /**
+   * True when the scene contains a p-n junction and the p-side conduction
+   * electrode sits below the n-side one (mirrors the `isReverseBias` test in
+   * the PSU path of `apply`). Used to enable reverse-bias target regulation in
+   * the GPU pump. Allocation-free.
+   */
+  isReverseBiasedDiode(voltages: ArrayLike<number>): boolean {
+    const conduction = this.conductionElectrodes;
+    if (!this.hasDiode || conduction.length < 2) return false;
+    let pElec: DiscoveredElectrode | undefined;
+    let nElec: DiscoveredElectrode | undefined;
+    for (let k = 0; k < conduction.length; k++) {
+      const id = conduction[k].config.id;
+      if (id === this.pSideElectrodeId) pElec = conduction[k];
+      if (id === this.nSideElectrodeId) nElec = conduction[k];
+    }
+    for (let k = 0; k < this.electrodes.length && (!pElec || !nElec); k++) {
+      const e = this.electrodes[k];
+      if (!pElec && e.isPlusSeed) pElec = e;
+      if (!nElec && !e.isPlusSeed) nElec = e;
+    }
+    if (!pElec || !nElec) return false;
+    const vP = pElec.config.id < voltages.length ? voltages[pElec.config.id] : 0;
+    const vN = nElec.config.id < voltages.length ? voltages[nElec.config.id] : 0;
+    return vP < vN;
+  }
+
   computeVoltages(time: number, sourceOn: boolean): Float64Array {
     const voltages = new Float64Array(16);
     for (const e of this.electrodes) {
@@ -431,8 +459,24 @@ export class ElectronPump {
     return voltages;
   }
 
+  /**
+   * Flags lattice nuclei within 2 sites of any electrode as contact-shielded
+   * (exempt from the Gaussian core repulsion). Called from
+   * `Engine.refreshElectrodes()` so the flags exist before the first
+   * `packNuclei` upload, and lazily from `apply()` as a fallback.
+   * Classification uses the nucleus' rest site (`siteX`, `siteY`), not its
+   * instantaneous thermal position.
+   */
   syncContactShielded(engine: Engine): void {
-    if (engine.nuclei && engine.world.coreRadius > 0.3001) {
+    if (!engine.nuclei) return;
+    const dampedRegime = engine.world.dampedWall ?? engine.world.coreRadius > 0.3001;
+    if (!dampedRegime) {
+      if (engine.nuclei.contactShielded.length >= engine.nuclei.count) {
+        engine.nuclei.contactShielded.fill(0, 0, engine.nuclei.count);
+      }
+      return;
+    }
+    {
       if (!this.contactShieldedSynced || engine.nuclei.contactShielded.length !== engine.nuclei.count) {
         if (engine.nuclei.contactShielded.length !== engine.nuclei.count) {
           engine.nuclei.contactShielded = new Uint8Array(engine.nuclei.count);
@@ -441,8 +485,8 @@ export class ElectronPump {
         }
         const shielded = engine.nuclei.contactShielded;
         for (let k = 0; k < engine.nuclei.count; k++) {
-          const si = Math.floor(engine.nuclei.x[k]);
-          const sj = Math.floor(engine.nuclei.y[k]);
+          const si = Math.floor(engine.nuclei.siteX[k]);
+          const sj = Math.floor(engine.nuclei.siteY[k]);
           if (si < 0 || si >= engine.scene.width || sj < 0 || sj >= engine.scene.height) continue;
           const mat = siteMaterial(engine.scene, si, sj);
           if (mat === MaterialCode.Silicon || mat === MaterialCode.Donor || mat === MaterialCode.Acceptor) {
@@ -748,61 +792,7 @@ export class ElectronPump {
         }
         const reachable = this.reachableMask;
         reachable.fill(0);
-        const queue = this.bfsQueue;
-        let qTail = 0;
-
-        for (let b = 0; b < highElec.boundaryEdges.length; b++) {
-          const edge = highElec.boundaryEdges[b];
-          const ni = edge.nbrI;
-          const nj = edge.nbrJ;
-          if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
-            const nMat = siteMaterial(engine.scene, ni, nj);
-            if (isConductionNeighbor(nMat, engine.scene.switchOpen)) {
-              const idx = nj * width + ni;
-              if (reachable[idx] === 0) {
-                reachable[idx] = 1;
-                queue[qTail++] = idx;
-              }
-            }
-          }
-        }
-
-        let qHead = 0;
-        while (qHead < qTail) {
-          const curr = queue[qHead++];
-          const ci = curr % width;
-          const cj = Math.floor(curr / width);
-
-          const nbrs0 = ci > 0 ? curr - 1 : -1;
-          const nbrs1 = ci < width - 1 ? curr + 1 : -1;
-          const nbrs2 = cj > 0 ? curr - width : -1;
-          const nbrs3 = cj < height - 1 ? curr + width : -1;
-
-          for (let d = 0; d < 4; d++) {
-            const nidx = d === 0 ? nbrs0 : d === 1 ? nbrs1 : d === 2 ? nbrs2 : nbrs3;
-            if (nidx >= 0 && reachable[nidx] === 0) {
-              const ni = nidx % width;
-              const nj = Math.floor(nidx / width);
-              const nMat = siteMaterial(engine.scene, ni, nj);
-              if (isConductionNeighbor(nMat, engine.scene.switchOpen)) {
-                let inRange = false;
-                for (let b = 0; b < highElec.boundaryEdges.length; b++) {
-                  const edge = highElec.boundaryEdges[b];
-                  const dx = ni + 0.5 - (edge.i + 0.5);
-                  const dy = nj + 0.5 - (edge.j + 0.5);
-                  if (dx * dx + dy * dy <= 400) {
-                    inRange = true;
-                    break;
-                  }
-                }
-                if (inRange) {
-                  reachable[nidx] = 1;
-                  queue[qTail++] = nidx;
-                }
-              }
-            }
-          }
-        }
+        const qTail = markLeadReachable(engine.scene, highElec.boundaryEdges, reachable, 1, this.bfsQueue);
 
         if (qTail > 0) {
           let minD2 = Infinity;

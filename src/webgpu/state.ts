@@ -1,18 +1,22 @@
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
- * @scope Owns `GpuBuffers`, `GpuSnapshot`, `GpuState` (`fromEngine`, `readBuffer`, `readSnapshot`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadScene`, `destroy`), and `applySnapshot`.
+ * @scope Owns `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`fromEngine`, `readBuffer`, `readSnapshot`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updatePumpContacts`, `uploadScene`, `destroy`), and `applySnapshot`.
  * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import UI DOM modules or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
  * @invariants
  * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
  * - IF a particle, spot, or contact array has length 0, THEN THE state module SHALL allocate a minimum dummy buffer size (`>= 4` bytes or 1 stride) so WebGPU bind group creation never fails on 0-byte bindings.
  * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
+ * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
+ * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges + lead reachability mask) and the PSU reverse-bias regulation flag for the packed low/high contact slices.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
 import type { Engine } from '../sim/engine.js';
-import type { ElectronPump } from '../sim/pump.js';
+import type { ElectronPump, ContactSite } from '../sim/pump.js';
+import type { Scene } from '../sim/scene.js';
+import { contactBoundaryEdges, markLeadReachable } from '../sim/psu.js';
 import {
   fieldLayout,
   packSimParams,
@@ -87,6 +91,19 @@ export interface GpuBuffers {
   stepState: GPUBuffer;
   phi: GPUBuffer;
   phiPrev: GPUBuffer;
+  /**
+   * Per-node electrode pin targets (read-only in WGSL). Only entries at
+   * electrode nodes are consumed, and only when `usePinnedPhi` is set; they are
+   * applied in `snapshotPhi` AFTER `phiPrev = phi`, so interior `phi` is never
+   * overwritten by the host.
+   */
+  pinPhi: GPUBuffer;
+  /**
+   * Host-built pump topology (u32 words): header `[lowEdgeCount,
+   * highEdgeCount, totalSites, 0]`, per-site lead mask (bit0 low slice, bit1
+   * high slice), then `(i, j, nx, ny)` boundary edges (low slice first).
+   */
+  pumpAux: GPUBuffer;
   probeDefs: GPUBuffer;
   probeResults: GPUBuffer;
 }
@@ -103,6 +120,42 @@ export interface GpuSnapshot {
   rho: Float32Array;
   stepState: StepStateValues;
   counters: Int32Array;
+}
+
+const PUMP_AUX_HEADER = 4;
+
+/**
+ * Builds the `pumpAux` table for the given low/high contact slices. Host-side
+ * (allocates); called on create and on every `updatePumpContacts`.
+ */
+export function buildPumpAux(
+  scene: Scene,
+  lowSites: ReadonlyArray<ContactSite>,
+  highSites: ReadonlyArray<ContactSite>,
+  edgeCapacity: number,
+): Uint32Array {
+  const totalSites = scene.width * scene.height;
+  const lowEdges = contactBoundaryEdges(scene, lowSites);
+  const highEdges = contactBoundaryEdges(scene, highSites);
+  const lowCount = Math.min(lowEdges.length, edgeCapacity);
+  const highCount = Math.min(highEdges.length, Math.max(0, edgeCapacity - lowCount));
+  const words = new Uint32Array(PUMP_AUX_HEADER + totalSites + 4 * edgeCapacity);
+  words[0] = lowCount;
+  words[1] = highCount;
+  words[2] = totalSites;
+  const mask = words.subarray(PUMP_AUX_HEADER, PUMP_AUX_HEADER + totalSites);
+  const queue = new Int32Array(Math.max(1, totalSites));
+  markLeadReachable(scene, lowEdges, mask, 1, queue);
+  markLeadReachable(scene, highEdges, mask, 2, queue);
+  const edgeWords = new Int32Array(words.buffer, (PUMP_AUX_HEADER + totalSites) * 4, 4 * edgeCapacity);
+  for (let k = 0; k < lowCount + highCount; k++) {
+    const e = k < lowCount ? lowEdges[k] : highEdges[k - lowCount];
+    edgeWords[4 * k + 0] = e.i;
+    edgeWords[4 * k + 1] = e.j;
+    edgeWords[4 * k + 2] = e.nx;
+    edgeWords[4 * k + 3] = e.ny;
+  }
+  return words;
 }
 
 export class GpuState {
@@ -195,6 +248,7 @@ export class GpuState {
       ribbonTransfer: engine.world.ribbonTransfer ?? (engine.world.coreRadius > 0.3001),
       dirichletRelaxation: engine.world.dirichletRelaxation ?? (engine.world.coreRadius > 0.3001),
       junctionBarriers: engine.world.junctionBarriers ?? (engine.world.coreRadius > 0.3001),
+      pumpReverseRegulation: engine.pump.isReverseBiasedDiode(engine.grid.electrodeVoltages),
     };
 
     const uniformUsage =
@@ -243,6 +297,8 @@ export class GpuState {
       totalAllContactSites * 2,
     );
     const minusSitesBufSize = Math.max(16, minusSitesCapacity * 8);
+    const pumpAuxEdgeCapacity = 4 * minusSitesCapacity;
+    const pumpAuxData = buildPumpAux(engine.scene, lowSites, highSites, pumpAuxEdgeCapacity);
     const stepStateBufSize = Math.max(16, STEP_STATE_SIZE);
     const phiBufSize = Math.max(16, layout.nRho * 4);
 
@@ -352,6 +408,16 @@ export class GpuState {
         size: phiBufSize,
         usage: storageUsage,
       }),
+      pinPhi: device.createBuffer({
+        label: 'pinPhi',
+        size: phiBufSize,
+        usage: storageUsage,
+      }),
+      pumpAux: device.createBuffer({
+        label: 'pumpAux',
+        size: Math.max(16, pumpAuxData.byteLength),
+        usage: storageUsage,
+      }),
       probeDefs: device.createBuffer({
         label: 'probeDefs',
         size: PROBE_DEFS_SIZE,
@@ -459,12 +525,13 @@ export class GpuState {
     rhoData.set(engine.grid.rho, 0);
     device.queue.writeBuffer(buffers.rho, 0, rhoData.buffer);
 
-    // 13b. phi & phiPrev
+    // 13b. phi, phiPrev & pinPhi
     if (layout.nRho > 0) {
       const phiData = new Float32Array(layout.nRho);
       phiData.set(engine.grid.phi, 0);
       device.queue.writeBuffer(buffers.phi, 0, phiData.buffer);
       device.queue.writeBuffer(buffers.phiPrev, 0, phiData.buffer);
+      device.queue.writeBuffer(buffers.pinPhi, 0, phiData.buffer);
     }
 
     // 14. accum: zero-filled scratch
@@ -498,6 +565,9 @@ export class GpuState {
       }
       device.queue.writeBuffer(buffers.minusSites, 0, contactSitesData.buffer);
     }
+
+    // 18b. pump topology (boundary edges + lead reachability)
+    device.queue.writeBuffer(buffers.pumpAux, 0, pumpAuxData.buffer);
 
     // 19. stepState
     const pumpState = engine.pump.getState();
@@ -584,6 +654,8 @@ export class GpuState {
       siteToNucleus,
       diagnosticRing,
       lines,
+      engine,
+      pumpAuxEdgeCapacity,
     );
   }
 
@@ -604,6 +676,9 @@ export class GpuState {
   readonly phiStaging: Float32Array;
   readonly diagnosticRing: DiagnosticsStagingRing;
   counterLines: Array<readonly [number, number, number, number]>;
+  /** CPU engine this state was created from (scene + electrode voltages). */
+  readonly sourceEngine: Engine | undefined;
+  readonly pumpAuxEdgeCapacity: number;
 
   constructor(
     device: GPUDevice,
@@ -622,6 +697,8 @@ export class GpuState {
     siteToNucleus: Int32Array,
     diagnosticRing: DiagnosticsStagingRing,
     counterLines: Array<readonly [number, number, number, number]> = [],
+    sourceEngine?: Engine,
+    pumpAuxEdgeCapacity = 0,
   ) {
     this.device = device;
     this.buffers = buffers;
@@ -634,6 +711,8 @@ export class GpuState {
     this.phiStaging = new Float32Array(layout.nRho);
     this.diagnosticRing = diagnosticRing;
     this.counterLines = [...counterLines];
+    this.sourceEngine = sourceEngine;
+    this.pumpAuxEdgeCapacity = pumpAuxEdgeCapacity;
   }
 
   updateSiteMaterials(materials: ArrayLike<number>): void {
@@ -652,10 +731,27 @@ export class GpuState {
     );
   }
 
+  /**
+   * Cold-start / test upload: overwrites the live `phi`, `phiPrev` and the
+   * electrode pin targets. Must NOT be called per frame while the GPU is
+   * stepping (it would discard the GPU's own interior potential); use
+   * `uploadElectrodePhi` instead.
+   */
   uploadPhi(phi: ArrayLike<number>): void {
     this.phiStaging.set(phi, 0);
     this.device.queue.writeBuffer(this.buffers.phi, 0, this.phiStaging.buffer);
     this.device.queue.writeBuffer(this.buffers.phiPrev, 0, this.phiStaging.buffer);
+    this.device.queue.writeBuffer(this.buffers.pinPhi, 0, this.phiStaging.buffer);
+  }
+
+  /**
+   * Per-frame upload of electrode pin targets only. Writes `pinPhi`; the live
+   * `phi` / `phiPrev` buffers are untouched. `snapshotPhi` applies the pins
+   * after copying `phi` into `phiPrev`, so the voltage increment is coupled.
+   */
+  uploadElectrodePhi(phi: ArrayLike<number>): void {
+    this.phiStaging.set(phi, 0);
+    this.device.queue.writeBuffer(this.buffers.pinPhi, 0, this.phiStaging.buffer);
   }
 
   updatePumpContacts(pump: ElectronPump): void {
@@ -695,6 +791,14 @@ export class GpuState {
         contactSitesData[2 * dst + 1] = highSites[i].j;
       }
       this.device.queue.writeBuffer(this.buffers.minusSites, 0, contactSitesData.buffer);
+    }
+    const host = this.sourceEngine;
+    if (host) {
+      const aux = buildPumpAux(host.scene, lowSites, highSites, this.pumpAuxEdgeCapacity);
+      if (aux.byteLength <= this.buffers.pumpAux.size) {
+        this.device.queue.writeBuffer(this.buffers.pumpAux, 0, aux.buffer);
+      }
+      this.params.pumpReverseRegulation = pump.isReverseBiasedDiode(host.grid.electrodeVoltages);
     }
     this.writeParams();
   }

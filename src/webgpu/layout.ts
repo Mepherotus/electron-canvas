@@ -5,6 +5,7 @@
  * @invariants
  * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
  * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
+ * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 pump reverse regulation), so params whose regime equals the default pack as `0`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  */
@@ -94,6 +95,53 @@ export interface SimParamsValues {
   ribbonTransfer?: boolean;
   dirichletRelaxation?: boolean;
   junctionBarriers?: boolean;
+  /** PSU pump: reverse-biased p-n junction target regulation (flag bit 7). */
+  pumpReverseRegulation?: boolean;
+}
+
+/**
+ * Bit layout of the `SimParams._pad0` word (byte offset 136), a.k.a. the
+ * regime/pin flag word. Regime bits are stored as OVERRIDES relative to the
+ * legacy default regime `coreRadius > 0.3001`, so a params block whose regime
+ * flags all equal that default packs as `0` (plus bit 0 when pinned).
+ * - bit 0: `usePinnedPhi` (electrode Dirichlet targets come from `pinPhi`).
+ * - bit 1..5: `dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`,
+ *   `dirichletRelaxation`, `junctionBarriers` differ from the default regime.
+ * - bit 6: custom `wallRestitution` present; bits 8..23 hold it as
+ *   `round(clamp(r, 0, 1) * 65535)`.
+ * - bit 7: `pumpReverseRegulation` (absolute, not an override).
+ * Mirrored by the `param*()` WGSL helpers in `WGSL_GROUP0`.
+ */
+export const SIM_FLAG_PINNED_PHI = 1 << 0;
+export const SIM_FLAG_DAMPED_WALL = 1 << 1;
+export const SIM_FLAG_MIRROR_BOUNDARY_CORE = 1 << 2;
+export const SIM_FLAG_RIBBON_TRANSFER = 1 << 3;
+export const SIM_FLAG_DIRICHLET_RELAXATION = 1 << 4;
+export const SIM_FLAG_JUNCTION_BARRIERS = 1 << 5;
+export const SIM_FLAG_WALL_RESTITUTION = 1 << 6;
+export const SIM_FLAG_PUMP_REVERSE_REGULATION = 1 << 7;
+export const SIM_FLAG_WALL_RESTITUTION_SHIFT = 8;
+
+function defaultRegimeOf(coreRadius: number): boolean {
+  return Math.fround(coreRadius) > 0.3001;
+}
+
+export function packSimFlags(v: SimParamsValues): number {
+  const def = defaultRegimeOf(v.coreRadius);
+  let flags = v.usePinnedPhi ? SIM_FLAG_PINNED_PHI : 0;
+  const damped = v.dampedWall ?? def;
+  if (damped !== def) flags |= SIM_FLAG_DAMPED_WALL;
+  if ((v.mirrorBoundaryCore ?? def) !== def) flags |= SIM_FLAG_MIRROR_BOUNDARY_CORE;
+  if ((v.ribbonTransfer ?? def) !== def) flags |= SIM_FLAG_RIBBON_TRANSFER;
+  if ((v.dirichletRelaxation ?? def) !== def) flags |= SIM_FLAG_DIRICHLET_RELAXATION;
+  if ((v.junctionBarriers ?? def) !== def) flags |= SIM_FLAG_JUNCTION_BARRIERS;
+  const defaultRestitution = damped ? 0.35 : 1.0;
+  if (v.wallRestitution !== undefined && v.wallRestitution !== defaultRestitution) {
+    const q = Math.round(Math.min(1, Math.max(0, v.wallRestitution)) * 65535);
+    flags |= SIM_FLAG_WALL_RESTITUTION | (q << SIM_FLAG_WALL_RESTITUTION_SHIFT);
+  }
+  if (v.pumpReverseRegulation) flags |= SIM_FLAG_PUMP_REVERSE_REGULATION;
+  return flags >>> 0;
 }
 
 export function packSimParams(v: SimParamsValues): ArrayBuffer {
@@ -133,16 +181,26 @@ export function packSimParams(v: SimParamsValues): ArrayBuffer {
   dv.setFloat32(124, v.plusCentroid[1], true);
   dv.setUint32(128, v.minusSiteCount, true);
   dv.setUint32(132, v.plusSiteCount, true);
-  dv.setUint32(SIM_PARAMS_USE_PINNED_PHI_OFFSET, v.usePinnedPhi ?? 0, true); // _pad0 / usePinnedPhi
+  dv.setUint32(SIM_PARAMS_USE_PINNED_PHI_OFFSET, packSimFlags(v), true); // _pad0: pin + regime flag word
   dv.setFloat32(140, v.fermiPressure ?? 0, true);
   return buf;
 }
 
 export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
   const dv = new DataView(b);
-  const usePinnedPhi = dv.getUint32(SIM_PARAMS_USE_PINNED_PHI_OFFSET, true);
+  const flags = dv.getUint32(SIM_PARAMS_USE_PINNED_PHI_OFFSET, true);
+  const usePinnedPhi = flags & SIM_FLAG_PINNED_PHI;
   const fermiPressure = dv.getFloat32(140, true);
   const coreRadius = dv.getFloat32(60, true);
+  const def = coreRadius > 0.3001;
+  const flag = (bit: number): boolean => def !== ((flags & bit) !== 0);
+  const dampedWall = flag(SIM_FLAG_DAMPED_WALL);
+  const wallRestitution =
+    (flags & SIM_FLAG_WALL_RESTITUTION) !== 0
+      ? ((flags >>> SIM_FLAG_WALL_RESTITUTION_SHIFT) & 0xffff) / 65535
+      : dampedWall
+        ? 0.35
+        : 1.0;
   const result: SimParamsValues = {
     sceneW: dv.getUint32(0, true),
     sceneH: dv.getUint32(4, true),
@@ -177,15 +235,18 @@ export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
     minusSiteCount: dv.getUint32(128, true),
     plusSiteCount: dv.getUint32(132, true),
     fermiPressure,
-    dampedWall: coreRadius > 0.3001,
-    mirrorBoundaryCore: coreRadius > 0.3001,
-    wallRestitution: coreRadius > 0.3001 ? 0.35 : 1.0,
-    ribbonTransfer: coreRadius > 0.3001,
-    dirichletRelaxation: coreRadius > 0.3001,
-    junctionBarriers: coreRadius > 0.3001,
+    dampedWall,
+    mirrorBoundaryCore: flag(SIM_FLAG_MIRROR_BOUNDARY_CORE),
+    wallRestitution,
+    ribbonTransfer: flag(SIM_FLAG_RIBBON_TRANSFER),
+    dirichletRelaxation: flag(SIM_FLAG_DIRICHLET_RELAXATION),
+    junctionBarriers: flag(SIM_FLAG_JUNCTION_BARRIERS),
   };
   if (usePinnedPhi !== 0) {
     result.usePinnedPhi = usePinnedPhi;
+  }
+  if ((flags & SIM_FLAG_PUMP_REVERSE_REGULATION) !== 0) {
+    result.pumpReverseRegulation = true;
   }
   return result;
 }

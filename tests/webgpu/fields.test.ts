@@ -19,12 +19,13 @@ describe('FIELDS_WGSL and relaxPhi multi-electrode potential parity', () => {
     expect(FIELDS_WGSL).toBe(WGSL_FIELDS);
   });
 
-  it('includes the params._pad0 == 0u pinned-electrode preservation branch and 4-color 9-point Mehrstellen stencil in relaxPhi', () => {
+  it('includes the usePinnedPhi pinned-electrode branch (pinPhi targets) and 4-color 9-point Mehrstellen stencil in relaxPhi', () => {
     expect(FIELDS_WGSL).toContain('fn isElectrodeNode(i: u32, j: u32) -> i32');
     expect(FIELDS_WGSL).toContain('let m = isElectrodeNode(i, j);');
     expect(FIELDS_WGSL).toContain('if (m > 0) {');
     expect(FIELDS_WGSL).toContain('if (params.sourceOn == 0u) {');
-    expect(FIELDS_WGSL).toContain('} else if (params._pad0 == 0u) {');
+    expect(FIELDS_WGSL).toContain('} else if (paramUsePinnedPhi()) {');
+    expect(FIELDS_WGSL).toContain('phi[idx] = pinPhi[idx];');
     expect(FIELDS_WGSL).toContain('phi[idx] = 0.5 * params.sourceVoltage;');
     expect(FIELDS_WGSL).toContain('phi[idx] = -0.5 * params.sourceVoltage;');
     expect(FIELDS_WGSL).toContain('let color = (i & 1u) | ((j & 1u) << 1u);');

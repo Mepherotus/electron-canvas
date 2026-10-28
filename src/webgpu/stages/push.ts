@@ -165,7 +165,7 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
     if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {
       return 6.0;
     }
-    if (params.coreRadius > 0.3001) {
+    if (paramJunctionBarriers()) {
       if (isConductorCode(mFrom) && isPDopedSite(iTo, jTo)) {
         return 1.0;
       }
@@ -450,7 +450,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
       let siteJ = i32(floor(e.pos.y));
       let invSigma2 = 1.0 / (params.coreRadius * params.coreRadius);
       let forceFactor = 2.0 * params.coreRepulsion * invSigma2;
-      let mirrorBoundaryCore = (params.coreRadius > 0.3001) && (params.latticeMode == 0u);
+      let mirrorBoundaryCore = paramMirrorBoundaryCore() && (params.latticeMode == 0u);
       let startI = max(0, siteI - 1);
       let endI = min(i32(params.sceneW) - 1, siteI + 1);
       let startJ = max(0, siteJ - 1);
@@ -593,12 +593,13 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   if (e.bound == 0u) {
     let preVel = pv.vel;
     pv = crossMaterialBoundary(e.oldPos.x, e.oldPos.y, pv, params.electronMass);
-    if (params.coreRadius > 0.3001) {
+    let restitution = paramWallRestitution();
+    if (restitution != 1.0) {
       if (pv.vel.x * preVel.x < 0.0) {
-        pv.vel.x = pv.vel.x * 0.35;
+        pv.vel.x = pv.vel.x * restitution;
       }
       if (pv.vel.y * preVel.y < 0.0) {
-        pv.vel.y = pv.vel.y * 0.35;
+        pv.vel.y = pv.vel.y * restitution;
       }
     }
     recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);

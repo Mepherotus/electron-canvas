@@ -31,6 +31,12 @@ export interface BondTopology {
   spotFreeingEnergy: Float64Array;
   slotOccupant: Int32Array; /* 2 per spot, −1 empty */
   spotsOfNucleus: Int32Array; /* 4 per nucleus, −1 none */
+  /**
+   * Optional site -> nucleus index map (−1 none), populated by `populate` and
+   * lazily rebuilt by `applyCapture` when absent. Used to find the lattice
+   * partner that absorbs capture binding energy as a momentum-free pair kick.
+   */
+  nucleusOfSite?: Int32Array;
 }
 
 /**
@@ -549,6 +555,7 @@ export function populate(
 
   // 3. Build bond topology
   const bonds = buildBondTopology(scene, nuclei, w);
+  bonds.nucleusOfSite = siteToNucleus;
 
   // 4. Populate electrons: slots and free electrons
   const electrons = new Electrons(width * height * 5);

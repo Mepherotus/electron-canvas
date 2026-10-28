@@ -42,3 +42,7 @@ Keying macroscopic solver algorithms to a continuous physical parameter (`coreRa
 - Continuous parameters like `coreRadius` and `coreRepulsion` strictly model continuous physics ($U(r) = U_0 \exp(-r^2 / \sigma^2)$).
 - Solver regime behavior is fully observable and independently configurable in both CPU and WebGPU engines.
 - `resolveWorldSettings` preserves bit-exact regression parity for all legacy presets and tests.
+
+## Amendment (October 2026) — Regime flags on the GPU
+- `SimParams._pad0` (byte offset 136) is a flag word (`packSimFlags` in `src/webgpu/layout.ts`): bit 0 `usePinnedPhi`; bits 1-5 `dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers` stored as overrides relative to the legacy default `coreRadius > 0.3001` (so default params still pack as `0`); bit 6 plus bits 8-23 a custom `wallRestitution`; bit 7 PSU reverse-bias pump regulation.
+- WGSL decodes them with `paramUsePinnedPhi()`, `paramDampedWall()`, `paramMirrorBoundaryCore()`, `paramRibbonTransfer()`, `paramDirichletRelaxation()`, `paramJunctionBarriers()` and `paramWallRestitution()` (`WGSL_GROUP0`). Field sponge / contact zeroing, `couplePhiToE`, junction barriers, mirror cores, wall restitution and ribbon deposition use these instead of `params.coreRadius > 0.3001`. Bond topology and the pump still key on `coreRadius`, matching the CPU.

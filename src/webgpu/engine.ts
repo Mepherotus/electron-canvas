@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/engine.ts — Orchestrates the 6-stage WGSL compute pipeline (`WebGPUEngine`) in lockstep with the CPU reference `Engine`.
- * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncToCpu`, `setSource`, `setSwitchOpen`, `uploadPhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `runDiagnostics`, `destroy`).
+ * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncToCpu`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `runDiagnostics`, `destroy`).
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import UI DOM modules or the Node-only `webgpu` npm package.
  * @invariants
  * - WHEN `step(count)` is called, THE webgpu/engine module SHALL encode all `count` iterations of `FULL_STEP` into a single `GPUCommandEncoder` submission without intermediate CPU synchronization.
@@ -8,6 +8,7 @@
  * - WHEN `pollDiagnostics()` is called, THE webgpu/engine module SHALL initiate an asynchronous staging copy into a free slot in the 2-buffer staging ring without blocking or awaiting on the animation loop.
  * - WHEN `updateProbes(probes)` is called with ammeter line segments, THE webgpu/engine module SHALL synchronize active counter lines into `buffers.counterLines` and configure `params.counterCount`.
  * - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
+ * - WHEN `uploadPhi(phi, true)` / `uploadElectrodePhi(phi)` is called, THE webgpu/engine module SHALL update only the electrode pin targets, set `usePinnedPhi = 1` through a full `writeParams()` (preserving every `_pad0` regime bit), and SHALL NOT overwrite the live interior potential.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  */
 
@@ -16,7 +17,6 @@ import type { ElectronPump } from '../sim/pump.js';
 import type { WorldSettings } from '../sim/world.js';
 import { GpuState, applySnapshot, type GpuSnapshot, type DiagnosticStagingSlot } from './state.js';
 import {
-  SIM_PARAMS_USE_PINNED_PHI_OFFSET,
   MAX_PROBES,
   PROBE_RESULTS_SIZE,
   COUNTER_ACC_SIZE,
@@ -282,8 +282,6 @@ export class WebGPUEngine {
     }
   }
 
-  private readonly pinnedPhiFlag = new Uint32Array([1]);
-
   setSource(
     voltageOrSource: number | { voltage: number; on?: boolean },
     on: boolean = true,
@@ -354,14 +352,30 @@ export class WebGPUEngine {
     this.state.updatePumpContacts(pump);
   }
 
-  uploadPhi(phi: ArrayLike<number>): void {
-    this.state.uploadPhi(phi);
+  /**
+   * Uploads a host potential and enables pinned-electrode mode.
+   *
+   * @param electrodesOnly When `false` (default; cold start and tests),
+   *   overwrites the live `phi`, `phiPrev` and electrode pin targets. When
+   *   `true` (per-frame UI path), only the electrode pin targets (`pinPhi`) are
+   *   written; the GPU's live interior `phi` is preserved and the pins are
+   *   applied in `snapshotPhi` after `phiPrev = phi`, so `couplePhiToE` couples
+   *   exactly the electrode voltage increment.
+   */
+  uploadPhi(phi: ArrayLike<number>, electrodesOnly = false): void {
+    if (electrodesOnly) {
+      this.state.uploadElectrodePhi(phi);
+    } else {
+      this.state.uploadPhi(phi);
+    }
     this.state.params.usePinnedPhi = 1;
-    this.state.device.queue.writeBuffer(
-      this.state.buffers.params,
-      SIM_PARAMS_USE_PINNED_PHI_OFFSET,
-      this.pinnedPhiFlag,
-    );
+    // Full params write keeps every other `_pad0` regime bit consistent.
+    this.state.writeParams();
+  }
+
+  /** Per-frame electrode pin update; never touches live interior `phi`. */
+  uploadElectrodePhi(phi: ArrayLike<number>): void {
+    this.uploadPhi(phi, true);
   }
 
   readSnapshot(): Promise<GpuSnapshot> {

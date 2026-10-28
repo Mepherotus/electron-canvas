@@ -9,6 +9,8 @@
  * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
  * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate periodic image core pseudopotentials on empty vacuum neighbors.
  * - WHEN `dirichletRelaxation` is enabled, THE engine module SHALL execute 4-color 9-point isotropic Mehrstellen SOR Poisson potential relaxation during `stageAdvanceE` and `syncElectrodes`.
+ * - WHEN `refreshElectrodes()` executes (including during construction), THE engine module SHALL populate `nuclei.contactShielded` via `pump.syncContactShielded` before returning, so a subsequent `packNuclei` / `WebGPUEngine.create` uploads correct shielding flags.
+ * - WHEN `refreshElectrodes(false)` executes, THE engine module SHALL only pin electrode nodes of `grid.phi` to `electrodeVoltages` and SHALL NOT relax interior `phi` or overwrite `phiPrev` (GPU-driven frames where CPU `rho` is stale).
  * - THE engine module SHALL early-skip core force evaluations when electron-nucleus distance-squared satisfies `distSq <= 1e-24` to avoid zero-force singularities while preserving symplectic energy conservation.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -685,7 +687,17 @@ export class Engine {
     this.refreshElectrodes();
   }
 
-  refreshElectrodes(): void {
+  /**
+   * Re-derives electrode topology, per-electrode voltages and contact
+   * shielding from the scene.
+   *
+   * @param relaxInterior When `true` (default, cold start / topology edits),
+   *   runs the 40-sweep Dirichlet relaxation and snapshots `phiPrev = phi`.
+   *   When `false` (GPU-driven frames), only the electrode nodes of
+   *   `grid.phi` are pinned to their new voltages so they can be uploaded as
+   *   GPU pin targets without a full-grid CPU solve against a stale `rho`.
+   */
+  refreshElectrodes(relaxInterior = true): void {
     this.pump.syncFromScene(this.scene);
     if (!this.scene.electrodes) {
       this.scene.electrodes = this.pump.electrodes.map((e) => e.config);
@@ -720,6 +732,20 @@ export class Engine {
 
     const voltages = this.pump.computeVoltages(this.time, this.grid.sourceOn);
     this.grid.setElectrodes(this.pump.electrodeIdOfSite, voltages);
+    // Populate contact shielding before any packNuclei / WebGPUEngine.create.
+    this.pump.syncContactShielded(this);
+
+    if (!relaxInterior) {
+      const g = this.grid;
+      const ids = g.nodeElectrodeId;
+      const ev = g.electrodeVoltages;
+      const phi = g.phi;
+      for (let idx = 0; idx < ids.length; idx++) {
+        const eId = ids[idx];
+        if (eId > 0) phi[idx] = ev[eId];
+      }
+      return;
+    }
 
     if (this.world.dirichletRelaxation) {
       relaxDirichletPhi(this.grid, 40, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);

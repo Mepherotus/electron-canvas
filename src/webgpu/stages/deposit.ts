@@ -198,7 +198,7 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
   let v1 = round((p1.y / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
 
   let moveSq = dot(p1 - p0, p1 - p0);
-  if (p < params.electronCount && params.coreRadius > 0.3001 && moveSq > 2.25) {
+  if (p < params.electronCount && paramRibbonTransfer() && moveSq > 2.25) {
     let hasContacts = params.minusSiteCount > 0u && params.plusSiteCount > 0u;
     let yc = select(0.5 * (p0.y + p1.y), 0.5 * (params.minusCentroid.y + params.plusCentroid.y), hasContacts);
     let sceneH = f32(params.sceneH);

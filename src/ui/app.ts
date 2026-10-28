@@ -996,15 +996,35 @@ export async function initApp(): Promise<void> {
 
   // Synchronize GPU uniforms and CPU engine for live controls without rebuilding
   function syncGpuParams() {
-    gpuEngine.setSource(session.scene.source.voltage, session.scene.source.on);
-    gpuEngine.setSwitchOpen(session.scene.switchOpen);
-    gpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
-
     cpuEngine.setSource(session.scene.source.voltage, session.scene.source.on);
     cpuEngine.setSwitchOpen(session.scene.switchOpen);
     cpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
-    gpuEngine.uploadPhi(cpuEngine.grid.phi);
-    gpuEngine.updatePumpContacts(cpuEngine.pump);
+
+    gpuEngine.setSwitchOpen(session.scene.switchOpen);
+    gpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
+    pushGpuElectrodeState(true);
+  }
+
+  // Pushes the CPU-evaluated electrode drive to the GPU as pin targets only
+  // (never the interior potential): setSource -> uploadPhi(phi, true) ->
+  // optional updatePumpContacts. See SimulationController.pushGpuElectrodeState.
+  function pushGpuElectrodeState(updateContacts: boolean) {
+    if (!gpuEngine) return;
+    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
+    gpuEngine.setSource(effectiveV, session.scene.source.on);
+    gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
+    if (updateContacts) gpuEngine.updatePumpContacts(cpuEngine.pump);
+  }
+
+  // Re-evaluates the electrode drive at the current CPU clock (electrode nodes
+  // only; CPU rho is frozen while the GPU steps) and pushes it to the GPU.
+  function refreshGpuElectrodes() {
+    const prevLowId = cpuEngine.pump.activeLowId;
+    const prevHighId = cpuEngine.pump.activeHighId;
+    cpuEngine.refreshElectrodes(false);
+    pushGpuElectrodeState(
+      cpuEngine.pump.activeLowId !== prevLowId || cpuEngine.pump.activeHighId !== prevHighId,
+    );
   }
 
   function syncWorldParams(world: WorldSettings) {
@@ -1095,15 +1115,13 @@ export async function initApp(): Promise<void> {
       voltages,
     );
     relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
-    gpuEngine.uploadPhi(cpuEngine.grid.phi);
 
     const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
     session.scene.source.voltage = effectiveV;
     if (voltageVal) voltageVal.textContent = `${effectiveV.toFixed(1)} V`;
     if (voltageSlider) voltageSlider.value = effectiveV.toString();
 
-    gpuEngine.setSource(effectiveV, session.scene.source.on);
-    gpuEngine.updatePumpContacts(cpuEngine.pump);
+    pushGpuElectrodeState(true);
 
     saveStorageState(session.toSerializedState());
     updateUI();
@@ -1391,16 +1409,10 @@ export async function initApp(): Promise<void> {
       }
       session.step();
       if (gpuEngine) {
-        const effectiveV = computeEffectivePSUVoltage(
-          cpuEngine,
-          session.scene.source.voltage,
-        );
-        gpuEngine.setSource(effectiveV, session.scene.source.on);
-        gpuEngine.uploadPhi(cpuEngine.grid.phi);
+        refreshGpuElectrodes();
         gpuEngine.step(1);
         cpuEngine.time += cpuEngine.world.dt;
         cpuEngine.stepCount += 1;
-        cpuEngine.refreshElectrodes();
         await gpuEngine.flushDiagnostics();
         const diag = gpuEngine.pollDiagnostics();
         refreshProbeValues(diag);
@@ -1711,7 +1723,7 @@ export async function initApp(): Promise<void> {
         cpuEngine.setGateVoltage(val);
       }
       if (gateVoltageVal) gateVoltageVal.textContent = `${val.toFixed(1)} V`;
-      gpuEngine?.uploadPhi(cpuEngine.grid.phi);
+      pushGpuElectrodeState(true);
       refreshProbeValues();
     });
   }
@@ -1724,13 +1736,7 @@ export async function initApp(): Promise<void> {
           cpuEngine.refreshElectrodes();
         }
         gpuEngine.updateSiteMaterials(session.scene.materials);
-        const effectiveV = computeEffectivePSUVoltage(
-          cpuEngine,
-          session.scene.source.voltage,
-        );
-        gpuEngine.setSource(effectiveV, session.scene.source.on);
-        gpuEngine.uploadPhi(cpuEngine.grid.phi);
-        gpuEngine.updatePumpContacts(cpuEngine.pump);
+        pushGpuElectrodeState(true);
         saveStorageState(session.toSerializedState());
         updateUI();
       }
@@ -2081,25 +2087,30 @@ export async function initApp(): Promise<void> {
         const prevLowId = cpuEngine.pump.activeLowId;
         const prevHighId = cpuEngine.pump.activeHighId;
 
-        // Advance simulation time and CPU counters so UI displays and AC electrode phase stay synchronized
-        simTime += session.stepsPerFrame * cpuEngine.world.dt;
-        cpuEngine.time += session.stepsPerFrame * cpuEngine.world.dt;
-        cpuEngine.stepCount += session.stepsPerFrame;
-        cpuEngine.refreshElectrodes();
-
+        // Evaluate the electrode drive at the frame's first sub-step time.
+        // Electrode nodes only: CPU rho is frozen while the GPU steps.
+        cpuEngine.refreshElectrodes(false);
+        const effectiveV = computeEffectivePSUVoltage(
+          cpuEngine,
+          session.scene.source.voltage,
+        );
+        // setSource clears the pinned flag; uploadPhi(…, true) re-arms it with
+        // electrode pin targets only (the GPU's live interior phi is kept);
+        // updatePumpContacts then packs the active pinned terminals.
+        gpuEngine.setSource(effectiveV, session.scene.source.on);
+        gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
         if (
           cpuEngine.pump.activeLowId !== prevLowId ||
           cpuEngine.pump.activeHighId !== prevHighId
         ) {
           gpuEngine.updatePumpContacts(cpuEngine.pump);
         }
-        const effectiveV = computeEffectivePSUVoltage(
-          cpuEngine,
-          session.scene.source.voltage,
-        );
-        gpuEngine.setSource(effectiveV, session.scene.source.on);
-        gpuEngine.uploadPhi(cpuEngine.grid.phi);
         gpuEngine.step(session.stepsPerFrame);
+
+        // Advance simulation time and CPU counters so UI displays and AC electrode phase stay synchronized
+        simTime += session.stepsPerFrame * cpuEngine.world.dt;
+        cpuEngine.time += session.stepsPerFrame * cpuEngine.world.dt;
+        cpuEngine.stepCount += session.stepsPerFrame;
         const diag = gpuEngine.pollDiagnostics();
 
         // Feed ProbeManager from cached GPU diagnostic results
@@ -2260,16 +2271,10 @@ export async function initApp(): Promise<void> {
       }
       session.step();
       if (gpuEngine) {
-        const effectiveV = computeEffectivePSUVoltage(
-          cpuEngine,
-          session.scene.source.voltage,
-        );
-        gpuEngine.setSource(effectiveV, session.scene.source.on);
-        gpuEngine.uploadPhi(cpuEngine.grid.phi);
+        refreshGpuElectrodes();
         gpuEngine.step(1);
         cpuEngine.time += cpuEngine.world.dt;
         cpuEngine.stepCount += 1;
-        cpuEngine.refreshElectrodes();
         await gpuEngine.flushDiagnostics();
         const diag = gpuEngine.pollDiagnostics();
         refreshProbeValues(diag);

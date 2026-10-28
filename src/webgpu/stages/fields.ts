@@ -3,9 +3,10 @@
  * @scope Owns `WGSL_FIELDS` (`halfB`, `murSnapshot`, `updateE`, `boundaryE`, `snapshotPhi`, `relaxPhiColor0`, `relaxPhiColor1`, `relaxPhiColor2`, `relaxPhiColor3`, `couplePhiToE`) and `FieldStage`.
  * @anti-scope Must never allocate auxiliary PML storage buffers; must never update adjacent or diagonal 9-point stencil nodes in the same compute dispatch (2-color Red-Black is forbidden for 9-point stencils); must never bind more than 8 storage buffers.
  * @invariants
- * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` and apply the 4-cell outer perimeter quadratic sponge when `params.coreRadius > 0.3001` and `params.boundary == 0u`.
+ * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` and apply the 4-cell outer perimeter quadratic sponge when `paramDampedWall()` and `params.boundary == 0u`.
  * - WHEN `encodeAdvanceE` is dispatched with `params.boundary == 0u` (absorbing), THE stages/fields module SHALL snapshot pre-step boundary tangential fields in `saveMurPre` before `advanceEx`/`advanceEy` and apply first-order Mur updates in `applyBoundary`.
- * - WHILE `params.coreRadius > 0.3001`, THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute 6 4-color 9-point isotropic Mehrstellen SOR sweeps (`relaxPhiColor0`..`relaxPhiColor3`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
+ * - WHILE `dirichletRelaxation` is enabled (`paramDirichletRelaxation()`), THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute 6 4-color 9-point isotropic Mehrstellen SOR sweeps (`relaxPhiColor0`..`relaxPhiColor3`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
+ * - WHEN `snapshotPhi` runs, THE stages/fields module SHALL copy `phiPrev = phi` BEFORE pinning electrode nodes; WHILE `usePinnedPhi` is set, electrode nodes SHALL be pinned to the host-provided `pinPhi` targets (binding 7) and interior nodes SHALL keep the GPU's own warm-started potential.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
@@ -27,6 +28,7 @@ ${WGSL_GROUP0}
 @group(1) @binding(4) var<storage, read> rho: array<f32>;
 @group(1) @binding(5) var<storage, read_write> phi: array<f32>;
 @group(1) @binding(6) var<storage, read_write> phiPrev: array<f32>;
+@group(1) @binding(7) var<storage, read> pinPhi: array<f32>;
 
 fn siteMatAt(i: i32, j: i32) -> i32 {
   if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
@@ -57,7 +59,7 @@ fn halfB(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let siteI = i32(floor((f32(i) + 0.5) * params.dx));
   let siteJ = i32(floor((f32(j) + 0.5) * params.dx));
-  if (params.coreRadius > 0.3001 && isElectrodeMat(siteMatAt(siteI, siteJ))) {
+  if (paramDampedWall() && isElectrodeMat(siteMatAt(siteI, siteJ))) {
     fieldEB[bzOffset + idx] = 0.0;
     return;
   }
@@ -70,7 +72,7 @@ fn halfB(@builtin(global_invocation_id) id: vec3<u32>) {
   let dEx = fieldEB[exNextRow + i] - fieldEB[exRow + i];
   let dtOverDx = (0.5 * params.dt) / params.dx;
   var bzVal = fieldEB[bzOffset + idx] - dtOverDx * (dEy - dEx);
-  if (params.coreRadius > 0.3001 && params.boundary == 0u) {
+  if (paramDampedWall() && params.boundary == 0u) {
     let distX = min(i, nx - 1u - i);
     let distY = min(j, ny - 1u - j);
     let distEdge = min(distX, distY);
@@ -138,7 +140,7 @@ fn updateE(@builtin(global_invocation_id) id: vec3<u32>) {
     let j = idx / nx + 1u;
     let i = idx % nx;
     let exIdx = j * nx + i;
-    if (params.coreRadius > 0.3001) {
+    if (paramDampedWall()) {
       let mA = siteMatAt(i32(floor((f32(i) + 0.5) * params.dx)), i32(floor((f32(j) - 0.5) * params.dx)));
       let mB = siteMatAt(i32(floor((f32(i) + 0.5) * params.dx)), i32(floor((f32(j) + 0.5) * params.dx)));
       if (isElectrodeMat(mA) && mA == mB) {
@@ -155,7 +157,7 @@ fn updateE(@builtin(global_invocation_id) id: vec3<u32>) {
     let j = eyLinear / (nx - 1u);
     let i = (eyLinear % (nx - 1u)) + 1u;
     let eyIdx = j * (nx + 1u) + i;
-    if (params.coreRadius > 0.3001) {
+    if (paramDampedWall()) {
       let mA = siteMatAt(i32(floor((f32(i) - 0.5) * params.dx)), i32(floor((f32(j) + 0.5) * params.dx)));
       let mB = siteMatAt(i32(floor((f32(i) + 0.5) * params.dx)), i32(floor((f32(j) + 0.5) * params.dx)));
       if (isElectrodeMat(mA) && mA == mB) {
@@ -243,6 +245,22 @@ fn isElectrodeNode(i: u32, j: u32) -> i32 {
   return found;
 }
 
+// Pins an electrode node to its Dirichlet target. With usePinnedPhi (bit 0 of
+// the _pad0 flag word) the host-provided per-electrode potential in pinPhi is
+// used (multi-electrode, AC, ramped, gate and flipped-polarity drives);
+// otherwise the legacy symmetric +/-0.5 * sourceVoltage two-terminal drive.
+fn pinElectrodeNode(idx: u32, m: i32) {
+  if (params.sourceOn == 0u) {
+    phi[idx] = 0.0;
+  } else if (paramUsePinnedPhi()) {
+    phi[idx] = pinPhi[idx];
+  } else if (m == 6) {
+    phi[idx] = 0.5 * params.sourceVoltage;
+  } else if (m == 7) {
+    phi[idx] = -0.5 * params.sourceVoltage;
+  }
+}
+
 fn relaxPhiColor(idx: u32, targetColor: u32) {
   let nx = params.nx;
   let ny = params.ny;
@@ -261,15 +279,7 @@ fn relaxPhiColor(idx: u32, targetColor: u32) {
 
   let m = isElectrodeNode(i, j);
   if (m > 0) {
-    if (params.sourceOn == 0u) {
-      phi[idx] = 0.0;
-    } else if (params._pad0 == 0u) {
-      if (m == 6) {
-        phi[idx] = 0.5 * params.sourceVoltage;
-      } else if (m == 7) {
-        phi[idx] = -0.5 * params.sourceVoltage;
-      }
-    }
+    pinElectrodeNode(idx, m);
     return;
   }
 
@@ -336,15 +346,9 @@ fn snapshotPhi(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = idx % stride;
   let m = isElectrodeNode(i, j);
   if (m > 0) {
-    if (params.sourceOn == 0u) {
-      phi[idx] = 0.0;
-    } else if (params._pad0 == 0u) {
-      if (m == 6) {
-        phi[idx] = 0.5 * params.sourceVoltage;
-      } else if (m == 7) {
-        phi[idx] = -0.5 * params.sourceVoltage;
-      }
-    }
+    // Pins are applied strictly AFTER phiPrev captured the previous step's
+    // potential, so couplePhiToE sees the electrode voltage increment.
+    pinElectrodeNode(idx, m);
     return;
   }
   if (i == 0u || i == nx || j == 0u || j == ny) {
@@ -354,7 +358,7 @@ fn snapshotPhi(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(64)
 fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (params.coreRadius <= 0.3001) {
+  if (!paramDirichletRelaxation()) {
     return;
   }
   let idx = id.x;
@@ -452,6 +456,11 @@ export class FieldStage {
           visibility: GPUShaderStage.COMPUTE,
           buffer: { type: 'storage' },
         },
+        {
+          binding: 7,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
       ],
     });
 
@@ -466,6 +475,7 @@ export class FieldStage {
         { binding: 4, resource: { buffer: state.buffers.rho } },
         { binding: 5, resource: { buffer: state.buffers.phi } },
         { binding: 6, resource: { buffer: state.buffers.phiPrev } },
+        { binding: 7, resource: { buffer: state.buffers.pinPhi } },
       ],
     });
 

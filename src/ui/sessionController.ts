@@ -12,6 +12,7 @@
  * - Must never reside in `src/sim/` (preserves `src/sim/` layer purity).
  * @invariants
  * - WHEN the simulation frame advances while `session.running === true`, THE sessionController module SHALL advance `gpuEngine.step(session.stepsPerFrame)` and poll diagnostics when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` for clock and AC phase synchronization; IF `gpuEngine` is inactive, IT SHALL advance `cpuEngine.step()` across frame sub-steps.
+ * - WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode pin targets to the GPU (`cpuEngine.refreshElectrodes(false)` then `gpuEngine.uploadPhi(phi, true)`, after `setSource` and before `updatePumpContacts`) and SHALL NEVER overwrite the GPU's live interior `phi` / `phiPrev` with the CPU grid potential (whose `rho` is frozen).
  * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL dispose any active `gpuEngine`, re-instantiate `Engine` and `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
  * - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
  * - WHEN a material stroke or box paint mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
@@ -190,7 +191,6 @@ export function applyElectrodeConfigPatch(
     voltages,
   );
   relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
-  gpuEngine?.uploadPhi(cpuEngine.grid.phi);
 
   const effectiveV = computeEffectivePSUVoltage(
     cpuEngine,
@@ -204,7 +204,11 @@ export function applyElectrodeConfigPatch(
     feedback.voltageSlider.value = effectiveV.toString();
   }
 
+  // Order matters: setSource clears the pinned flag, uploadPhi(…, true) re-arms
+  // it with electrode pin targets only (live GPU interior phi is preserved),
+  // and updatePumpContacts then packs the active pinned terminals.
   gpuEngine?.setSource(effectiveV, session.scene.source.on);
+  gpuEngine?.uploadPhi(cpuEngine.grid.phi, true);
   gpuEngine?.updatePumpContacts?.(cpuEngine.pump);
 
   saveStorageState(session.toSerializedState());
@@ -992,19 +996,49 @@ export class SimulationController {
   }
 
   syncGpuParams(): void {
+    this.cpuEngine.setSource(this.session.scene.source.voltage, this.session.scene.source.on);
+    this.cpuEngine.setSwitchOpen(this.session.scene.switchOpen);
+    this.cpuEngine.setSurroundingsTemperature(this.session.world.surroundingsTemperature);
+
+    this.gpuEngine?.setSwitchOpen(this.session.scene.switchOpen);
+    this.gpuEngine?.setSurroundingsTemperature(this.session.world.surroundingsTemperature);
+    this.pushGpuElectrodeState(true);
+  }
+
+  /**
+   * Pushes the CPU-evaluated electrode drive to the GPU without touching the
+   * GPU's live interior potential: `setSource` (clears the pinned flag) →
+   * `uploadPhi(phi, true)` (electrode pin targets only, re-arms the flag) →
+   * optional `updatePumpContacts` (packs the active pinned terminals and the
+   * pump topology). The GPU applies the pins in `snapshotPhi` after
+   * `phiPrev = phi`, so the voltage increment is coupled into E.
+   */
+  private pushGpuElectrodeState(updateContacts: boolean): void {
+    if (!this.gpuEngine) return;
     const effectiveV = computeEffectivePSUVoltage(
       this.cpuEngine,
       this.session.scene.source.voltage,
     );
-    this.gpuEngine?.setSource(effectiveV, this.session.scene.source.on);
-    this.gpuEngine?.setSwitchOpen(this.session.scene.switchOpen);
-    this.gpuEngine?.setSurroundingsTemperature(this.session.world.surroundingsTemperature);
+    this.gpuEngine.setSource(effectiveV, this.session.scene.source.on);
+    this.gpuEngine.uploadPhi(this.cpuEngine.grid.phi, true);
+    if (updateContacts) {
+      this.gpuEngine.updatePumpContacts(this.cpuEngine.pump);
+    }
+  }
 
-    this.cpuEngine.setSource(this.session.scene.source.voltage, this.session.scene.source.on);
-    this.cpuEngine.setSwitchOpen(this.session.scene.switchOpen);
-    this.cpuEngine.setSurroundingsTemperature(this.session.world.surroundingsTemperature);
-    this.gpuEngine?.uploadPhi(this.cpuEngine.grid.phi);
-    this.gpuEngine?.updatePumpContacts(this.cpuEngine.pump);
+  /**
+   * Re-evaluates electrode voltages at the current CPU clock (pinning only the
+   * electrode nodes of the CPU grid) and pushes them to the GPU, repacking
+   * the pump terminals when the active low/high electrodes changed.
+   */
+  private refreshGpuElectrodes(): void {
+    const prevLowId = this.cpuEngine.pump.activeLowId;
+    const prevHighId = this.cpuEngine.pump.activeHighId;
+    this.cpuEngine.refreshElectrodes(false);
+    const contactsChanged =
+      this.cpuEngine.pump.activeLowId !== prevLowId ||
+      this.cpuEngine.pump.activeHighId !== prevHighId;
+    this.pushGpuElectrodeState(contactsChanged);
   }
 
   syncWorldParams(world: WorldSettings): void {
@@ -1024,6 +1058,7 @@ export class SimulationController {
   setGateVoltage(volts: number): void {
     this.session.setGateVoltage(volts);
     this.cpuEngine.setGateVoltage(volts);
+    this.pushGpuElectrodeState(true);
   }
 
   getGateVoltage(): number {
@@ -1038,6 +1073,8 @@ export class SimulationController {
     this.session.setSwitchOpen(open);
     this.cpuEngine.setSwitchOpen(open);
     this.gpuEngine?.setSwitchOpen(open);
+    // Switch state changes contact boundary edges and lead reachability.
+    this.pushGpuElectrodeState(true);
   }
 
   flipPolarity(): boolean {
@@ -1047,13 +1084,7 @@ export class SimulationController {
         this.cpuEngine.refreshElectrodes();
       }
       this.gpuEngine?.updateSiteMaterials(this.session.scene.materials);
-      const effectiveV = computeEffectivePSUVoltage(
-        this.cpuEngine,
-        this.session.scene.source.voltage,
-      );
-      this.gpuEngine?.setSource(effectiveV, this.session.scene.source.on);
-      this.gpuEngine?.uploadPhi(this.cpuEngine.grid.phi);
-      this.gpuEngine?.updatePumpContacts(this.cpuEngine.pump);
+      this.pushGpuElectrodeState(true);
     }
     return swapped;
   }
@@ -1062,27 +1093,15 @@ export class SimulationController {
     if (!this.session.running) return;
 
     if (this.gpuEngine) {
-      const prevLowId = this.cpuEngine.pump.activeLowId;
-      const prevHighId = this.cpuEngine.pump.activeHighId;
+      // CPU rho is frozen while the GPU steps, so the CPU only evaluates the
+      // electrode drive (DC ramp / AC / gate / polarity) at the frame's first
+      // sub-step time; the GPU keeps its own interior phi.
+      this.refreshGpuElectrodes();
+      this.gpuEngine.step(this.session.stepsPerFrame);
 
       this.simTime += this.session.stepsPerFrame * this.cpuEngine.world.dt;
       this.cpuEngine.time += this.session.stepsPerFrame * this.cpuEngine.world.dt;
       this.cpuEngine.stepCount += this.session.stepsPerFrame;
-      this.cpuEngine.refreshElectrodes();
-
-      if (
-        this.cpuEngine.pump.activeLowId !== prevLowId ||
-        this.cpuEngine.pump.activeHighId !== prevHighId
-      ) {
-        this.gpuEngine.updatePumpContacts(this.cpuEngine.pump);
-      }
-      const effectiveV = computeEffectivePSUVoltage(
-        this.cpuEngine,
-        this.session.scene.source.voltage,
-      );
-      this.gpuEngine.setSource(effectiveV, this.session.scene.source.on);
-      this.gpuEngine.uploadPhi(this.cpuEngine.grid.phi);
-      this.gpuEngine.step(this.session.stepsPerFrame);
       const diag = this.gpuEngine.pollDiagnostics();
 
       this.probeManager.sample(this.session.probes, this.simTime, this.cpuEngine, diag);
@@ -1110,16 +1129,10 @@ export class SimulationController {
 
   async singleStep(): Promise<void> {
     if (this.gpuEngine) {
-      const effectiveV = computeEffectivePSUVoltage(
-        this.cpuEngine,
-        this.session.scene.source.voltage,
-      );
-      this.gpuEngine.setSource(effectiveV, this.session.scene.source.on);
-      this.gpuEngine.uploadPhi(this.cpuEngine.grid.phi);
+      this.refreshGpuElectrodes();
       this.gpuEngine.step(1);
       this.cpuEngine.time += this.cpuEngine.world.dt;
       this.cpuEngine.stepCount += 1;
-      this.cpuEngine.refreshElectrodes();
       await this.gpuEngine.flushDiagnostics();
       const diag = this.gpuEngine.pollDiagnostics();
       this.refreshProbeValues(diag);

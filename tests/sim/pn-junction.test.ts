@@ -198,10 +198,14 @@ describe('PN Junction Physics', () => {
       electronMass: 1.0,
     };
     const scene = createScene(4, 4, 1);
-    paintRect(scene, 1, 1, 2, 2, MaterialCode.Silicon);
+    // Two-site silicon lattice: recombination energy is deposited into a
+    // lattice (optical-phonon) mode of the host and its neighbour with a
+    // momentum-free pair kick, so the host needs a lattice neighbour.
+    paintRect(scene, 1, 1, 3, 2, MaterialCode.Silicon);
 
-    const nuclei = new Nuclei(1);
+    const nuclei = new Nuclei(2);
     nuclei.add(1, 1, 1, testWorld.nucleusMass, 4);
+    nuclei.add(2, 1, 1, testWorld.nucleusMass, 4);
     nuclei.vx[0] = 0.15;
     nuclei.vy[0] = 0.0;
 
@@ -226,7 +230,25 @@ describe('PN Junction Physics', () => {
     // Now test recombination
     nuclei.vx[0] = 0.01;
     nuclei.vy[0] = 0.0;
-    const KnucBeforeCap = 0.5 * nuclei.mass[0] * (nuclei.vx[0] ** 2 + nuclei.vy[0] ** 2);
+    nuclei.vx[1] = 0.0;
+    nuclei.vy[1] = 0.0;
+    const latticeKE = (): number => {
+      let ke = 0;
+      for (let k = 0; k < nuclei.count; k++) {
+        ke += 0.5 * nuclei.mass[k] * (nuclei.vx[k] ** 2 + nuclei.vy[k] ** 2);
+      }
+      return ke;
+    };
+    const momentum = (): [number, number] => {
+      let px = testWorld.electronMass * electrons.vx[0];
+      let py = testWorld.electronMass * electrons.vy[0];
+      for (let k = 0; k < nuclei.count; k++) {
+        px += nuclei.mass[k] * nuclei.vx[k];
+        py += nuclei.mass[k] * nuclei.vy[k];
+      }
+      return [px, py];
+    };
+    const KnucBeforeCap = latticeKE();
     // Approaching anchor at (1.5, 1.5): x = 1.25, moving right towards anchor with vx = +0.2
     electrons.x[0] = 1.25;
     electrons.y[0] = 1.5;
@@ -235,12 +257,17 @@ describe('PN Junction Physics', () => {
     electrons.bound[0] = 0;
     electrons.slot[0] = -1;
     bonds.slotOccupant[0] = -1;
+    const [px0, py0] = momentum();
 
     const captured = applyCapture(scene, bonds, electrons, nuclei, testWorld);
     expect(captured).toBe(1);
     expect(electrons.bound[0]).toBe(1);
-    const KnucAfterCap = 0.5 * nuclei.mass[0] * (nuclei.vx[0] ** 2 + nuclei.vy[0] ** 2);
+    const KnucAfterCap = latticeKE();
     expect(KnucAfterCap).toBeGreaterThan(KnucBeforeCap);
+    // Recombination conserves total (electron + lattice) momentum exactly.
+    const [px1, py1] = momentum();
+    expect(px1).toBeCloseTo(px0, 10);
+    expect(py1).toBeCloseTo(py0, 10);
     // Continuous coordinates without position snapping
     expect(electrons.x[0]).toBeCloseTo(1.25, 4);
   });

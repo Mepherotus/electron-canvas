@@ -25,7 +25,7 @@ describe('WebGPU Stages & Renderer Live-Phi Contact Coloring', () => {
   it('samples live phi for contact pad coloring in WGSL_RENDER_GRID', () => {
     expect(WGSL_RENDER_GRID).toContain('matCode == 6 || matCode == 7');
     expect(WGSL_RENDER_GRID).toContain('samplePhi(vec2<f32>(f32(siteI) + 0.5, f32(siteJ) + 0.5))');
-    expect(WGSL_RENDER_GRID).toContain('params._pad0 == 0u');
+    expect(WGSL_RENDER_GRID).toContain('(params._pad0 & 1u) == 0u');
   });
 
   it('pumps electrons when electrode voltages are inverted relative to ContactPlus/ContactMinus seeds', async () => {

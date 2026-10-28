@@ -1,11 +1,12 @@
 /**
  * @module src/sim/psu.ts — Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, detects conduction boundary edges, and evaluates instantaneous DC/AC terminal waveforms.
- * @scope Owns `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, and `evaluateElectrodeVoltage`.
+ * @scope Owns `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `contactBoundaryEdges`, and `markLeadReachable`.
  * @anti-scope Must never mutate particle positions or field arrays directly; must never import UI, DOM, or WebGPU modules; must never discover more than 15 electrodes (`id` in `1..15`) to fit within fixed GPU uniform arrays.
  * @invariants
  * - THE psu module SHALL assign 1-based contiguous IDs (`1..15`) via 4-connected flood-fill of `Contact`, `ContactPlus`, and `ContactMinus` sites.
  * - IF `scene.source.on === false`, THEN THE psu module SHALL return `0` from `evaluateElectrodeVoltage` regardless of configured DC or AC amplitudes.
  * - WHEN `evaluateElectrodeVoltage` is called with `sourceOn === true`, THE psu module SHALL apply soft startup ramp `min(1.0, 0.35 + 0.65 * (time / 1.5))` to prevent turn-on electromagnetic shockwaves.
+ * - WHEN `markLeadReachable` runs, THE psu module SHALL mark only conduction sites 4-connected to a contact's conduction boundary neighbours and within `d^2 <= 400` of a boundary edge site, without allocating.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
 
@@ -297,4 +298,122 @@ export function evaluateElectrodeVoltage(
       ? cfg.acAmplitude * Math.sin(2 * Math.PI * cfg.frequency * time + cfg.phase)
       : 0);
   return ramp * vBase;
+}
+
+const EDGE_DIRS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+/**
+ * Boundary edges of an arbitrary contact site set using the same rule as
+ * `discoverElectrodes`: edges to conduction neighbors, or, when there are
+ * none (insulated gates, capacitor plates), edges to any differing material.
+ * Host-side only (allocates); used to build GPU pump topology tables.
+ */
+export function contactBoundaryEdges(
+  scene: Scene,
+  sites: ReadonlyArray<{ i: number; j: number }>,
+): BoundaryEdge[] {
+  const { width, height } = scene;
+  const edges: BoundaryEdge[] = [];
+  for (const site of sites) {
+    for (const [di, dj] of EDGE_DIRS) {
+      const nbrI = site.i + di;
+      const nbrJ = site.j + dj;
+      if (nbrI < 0 || nbrI >= width || nbrJ < 0 || nbrJ >= height) continue;
+      if (isConductionNeighbor(siteMaterial(scene, nbrI, nbrJ), scene.switchOpen)) {
+        edges.push({ i: site.i, j: site.j, nx: di, ny: dj, nbrI, nbrJ });
+      }
+    }
+  }
+  if (edges.length > 0) return edges;
+  for (const site of sites) {
+    const m = siteMaterial(scene, site.i, site.j);
+    for (const [di, dj] of EDGE_DIRS) {
+      const nbrI = site.i + di;
+      const nbrJ = site.j + dj;
+      if (nbrI < 0 || nbrI >= width || nbrJ < 0 || nbrJ >= height) continue;
+      if (siteMaterial(scene, nbrI, nbrJ) !== m) {
+        edges.push({ i: site.i, j: site.j, nx: di, ny: dj, nbrI, nbrJ });
+      }
+    }
+  }
+  return edges;
+}
+
+/**
+ * Marks (with `bit`) every conduction site reachable from the conduction
+ * neighbors of `edges` through 4-connected conduction sites while staying
+ * within 20 sites (`d^2 <= 400`) of some edge site. This is the lead region
+ * from which a depleted source contact may be replenished (non-stalling PSU,
+ * ADR-0006) without teleporting charge across insulators or open switches.
+ *
+ * Zero-allocation: `mask` and `queue` must hold `scene.width * scene.height`
+ * entries. Bits other than `bit` in `mask` are preserved; the caller clears.
+ * Returns the number of marked sites.
+ */
+export function markLeadReachable(
+  scene: Scene,
+  edges: ReadonlyArray<BoundaryEdge>,
+  mask: Uint8Array | Uint32Array,
+  bit: number,
+  queue: Int32Array,
+): number {
+  const width = scene.width;
+  const height = scene.height;
+  const switchOpen = scene.switchOpen;
+  let qTail = 0;
+  for (let b = 0; b < edges.length; b++) {
+    const edge = edges[b];
+    const ni = edge.nbrI;
+    const nj = edge.nbrJ;
+    if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
+      if (isConductionNeighbor(siteMaterial(scene, ni, nj), switchOpen)) {
+        const idx = nj * width + ni;
+        if ((mask[idx] & bit) === 0) {
+          mask[idx] |= bit;
+          queue[qTail++] = idx;
+        }
+      }
+    }
+  }
+
+  let qHead = 0;
+  while (qHead < qTail) {
+    const curr = queue[qHead++];
+    const ci = curr % width;
+    const cj = Math.floor(curr / width);
+    for (let d = 0; d < 4; d++) {
+      const nidx =
+        d === 0
+          ? ci > 0 ? curr - 1 : -1
+          : d === 1
+            ? ci < width - 1 ? curr + 1 : -1
+            : d === 2
+              ? cj > 0 ? curr - width : -1
+              : cj < height - 1 ? curr + width : -1;
+      if (nidx < 0 || (mask[nidx] & bit) !== 0) continue;
+      const ni = nidx % width;
+      const nj = Math.floor(nidx / width);
+      if (!isConductionNeighbor(siteMaterial(scene, ni, nj), switchOpen)) continue;
+      let inRange = false;
+      for (let b = 0; b < edges.length; b++) {
+        const edge = edges[b];
+        const dx = ni - edge.i;
+        const dy = nj - edge.j;
+        if (dx * dx + dy * dy <= 400) {
+          inRange = true;
+          break;
+        }
+      }
+      if (inRange) {
+        mask[nidx] |= bit;
+        queue[qTail++] = nidx;
+      }
+    }
+  }
+  return qTail;
 }

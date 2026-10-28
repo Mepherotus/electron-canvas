@@ -15,3 +15,6 @@ Arbitrate vacant slot claims deterministically using `atomicMin(&claims[slot], e
 ## Consequences & Invariants
 - Claim buffers must be cleared with sentinel value `0xFFFFFFFFu` (`NO_CLAIM`) before every arbitration pass.
 - Deterministic arbitration guarantees bit-identical GPU simulation states across repeated runs with the same initial conditions and random seeds on identical GPU hardware.
+
+## Amendment (October 2026)
+- Damped-regime capture additionally claims the lattice partner nucleus (`claims[2 * spotCount + partner]`) that receives the momentum-free binding-energy pair kick, and damped-regime hops claim both host nuclei that receive the released-potential pair kick. A thread commits only if it wins every claim it made, so no nucleus is written by two threads in the same pass.

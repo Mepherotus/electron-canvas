@@ -7,6 +7,9 @@
  * - WHEN a bound electron's total energy (`0.5 * m * v^2 + 0.5 * k * d^2`) exceeds `spotFreeingEnergy`, THE bondDynamics module SHALL release the electron (`bound = 0`, `slot = -1`) and vacate the slot.
  * - WHEN a bound electron hops into an adjacent vacant slot, THE bondDynamics module SHALL preserve the electron's continuous `(x, y, vx, vy)` state so it glides smoothly toward the new slot anchor via harmonic attraction.
  * - IF multiple candidates compete for a vacant slot on the CPU, THEN THE bondDynamics module SHALL resolve ownership deterministically in sequential index order.
+ * - WHILE in the damped regime, THE bondDynamics module SHALL only capture an approaching electron whose energy in the well frame (`0.5 * m * |v - v_anchor|^2 + 0.5 * k * d^2`) is below `Ef` (the same bound-state criterion used for freeing).
+ * - WHEN an electron is captured in the damped regime, THE bondDynamics module SHALL give the electron momentum change to the host nucleus and deposit the released binding energy as a momentum-free pair kick with a lattice neighbour (`capturePartner`, `pairKick`); IF the host has no neighbouring nucleus, THEN the electron SHALL stay free. It SHALL NOT rescale a nucleus velocity along its current direction.
+ * - WHEN a bound electron hops in the damped regime, THE bondDynamics module SHALL only hop to a vacant adjacent slot whose bond potential does not exceed the current one and SHALL deposit the released potential energy as a pair kick between the two host nuclei.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
  */
@@ -36,6 +39,150 @@ let vacantSpotY = new Float64Array(256);
 let vacantSpotRCap = new Float64Array(256);
 let vacantSpotRCapSq = new Float64Array(256);
 const captureAnc = { x: 0, y: 0, vx: 0, vy: 0 };
+
+/**
+ * Site -> nucleus map for capture partner lookup; cached on the topology so
+ * `applyCapture` stays allocation-free after the first call.
+ */
+function nucleusOfSiteMap(t: BondTopology, n: Nuclei, scene: Scene): Int32Array {
+  const total = scene.width * scene.height;
+  let map = t.nucleusOfSite;
+  if (map === undefined || map.length !== total) {
+    map = new Int32Array(total).fill(-1);
+    for (let k = 0; k < n.count; k++) {
+      const site = n.site[k];
+      if (site >= 0 && site < total) map[site] = k;
+    }
+    t.nucleusOfSite = map;
+  }
+  return map;
+}
+
+/**
+ * Lattice neighbour of nucleus `nA` that absorbs the binding energy released
+ * by a capture. Candidates are the four neighbouring sites ordered by
+ * alignment with the electron's offset `(offX, offY)` from its anchor:
+ * dominant axis, other axis, opposite other axis, opposite dominant axis.
+ * Returns −1 when `nA` has no neighbouring nucleus. Mirrored by
+ * `capturePartner` in `src/webgpu/stages/bonds.ts`.
+ */
+export function capturePartner(
+  scene: Scene,
+  t: BondTopology,
+  n: Nuclei,
+  nA: number,
+  offX: number,
+  offY: number,
+): number {
+  const map = nucleusOfSiteMap(t, n, scene);
+  const width = scene.width;
+  const height = scene.height;
+  const host = n.site[nA];
+  const hi = host % width;
+  const hj = Math.floor(host / width);
+  const sx = offX >= 0 ? 1 : -1;
+  const sy = offY >= 0 ? 1 : -1;
+  const xMajor = Math.abs(offX) >= Math.abs(offY);
+  const pX = xMajor ? sx : 0;
+  const pY = xMajor ? 0 : sy;
+  const qX = xMajor ? 0 : sx;
+  const qY = xMajor ? sy : 0;
+  for (let d = 0; d < 4; d++) {
+    const dX = d === 0 ? pX : d === 1 ? qX : d === 2 ? -qX : -pX;
+    const dY = d === 0 ? pY : d === 1 ? qY : d === 2 ? -qY : -pY;
+    const ni = hi + dX;
+    const nj = hj + dY;
+    if (ni < 0 || ni >= width || nj < 0 || nj >= height) continue;
+    const k = map[nj * width + ni];
+    if (k >= 0 && k !== nA) return k;
+  }
+  return -1;
+}
+
+/**
+ * Deposits energy `E > 0` into the relative motion of nuclei `a` and `b` with
+ * equal-and-opposite impulses along their separation axis, conserving total
+ * momentum exactly: solves `0.5 (1/Ma + 1/Mb) dP^2 + (va - vb).u dP = E`.
+ */
+function pairKick(n: Nuclei, a: number, b: number, E: number): void {
+  const MA = n.mass[a];
+  const MB = n.mass[b];
+  let ux = n.x[b] - n.x[a];
+  let uy = n.y[b] - n.y[a];
+  let len = Math.hypot(ux, uy);
+  if (len < 1e-9) {
+    ux = n.siteX[b] - n.siteX[a];
+    uy = n.siteY[b] - n.siteY[a];
+    len = Math.hypot(ux, uy);
+    if (len < 1e-9) {
+      ux = 1;
+      uy = 0;
+      len = 1;
+    }
+  }
+  ux /= len;
+  uy /= len;
+  const qa = 0.5 * (1 / MA + 1 / MB);
+  const qb = (n.vx[a] - n.vx[b]) * ux + (n.vy[a] - n.vy[b]) * uy;
+  const dP = (-qb + Math.sqrt(Math.max(0, qb * qb + 4 * qa * E))) / (2 * qa);
+  n.vx[a] += (dP / MA) * ux;
+  n.vy[a] += (dP / MA) * uy;
+  n.vx[b] -= (dP / MB) * ux;
+  n.vy[b] -= (dP / MB) * uy;
+}
+
+const latticeSinkScratch = new Int32Array(4);
+
+/**
+ * Chooses the nuclei that absorb a capture's binding energy and writes them as
+ * two kick pairs `(a0, b0, a1, b1)` into `out` (−1 = unused):
+ * - breathing mode: each opposite neighbour pair of `nA` (left/right,
+ *   down/up) that both exist is one pair, so the host itself is not kicked and
+ *   the energy is spread over up to four neighbours;
+ * - otherwise a single pair `(nA, capturePartner)`.
+ * Returns the number of pairs (0 when `nA` has no neighbouring nucleus).
+ * Mirrored by `latticeSinkPairs` in `src/webgpu/stages/bonds.ts`.
+ */
+export function latticeSinkPairs(
+  scene: Scene,
+  t: BondTopology,
+  n: Nuclei,
+  nA: number,
+  offX: number,
+  offY: number,
+  out: Int32Array,
+): number {
+  const map = nucleusOfSiteMap(t, n, scene);
+  const width = scene.width;
+  const height = scene.height;
+  const host = n.site[nA];
+  const hi = host % width;
+  const hj = Math.floor(host / width);
+  const at = (i: number, j: number): number =>
+    i < 0 || i >= width || j < 0 || j >= height ? -1 : map[j * width + i];
+  out.fill(-1);
+  let pairs = 0;
+  const l = at(hi - 1, hj);
+  const r = at(hi + 1, hj);
+  if (l >= 0 && r >= 0) {
+    out[0] = l;
+    out[1] = r;
+    pairs++;
+  }
+  const dn = at(hi, hj - 1);
+  const up = at(hi, hj + 1);
+  if (dn >= 0 && up >= 0) {
+    out[2 * pairs] = dn;
+    out[2 * pairs + 1] = up;
+    pairs++;
+  }
+  if (pairs > 0) return pairs;
+  const partner = capturePartner(scene, t, n, nA, offX, offY);
+  if (partner < 0) return 0;
+  out[0] = nA;
+  out[1] = partner;
+  return 1;
+}
 
 function ensureVacantSpotCapacity(capacity: number): void {
   if (vacantSpotIndices.length < capacity) {
@@ -430,8 +577,15 @@ export function applyCapture(
         if (distSq < rCapSq) {
           let canCapture = true;
           if (dampedWall) {
-            const dotDv = dx * (e.vx[i] - captureAnc.vx) + dy * (e.vy[i] - captureAnc.vy);
+            const dvx = e.vx[i] - captureAnc.vx;
+            const dvy = e.vy[i] - captureAnc.vy;
+            const dotDv = dx * dvx + dy * dvy;
             if (dotDv > 0.05) {
+              canCapture = false;
+            }
+            // Bound-state criterion (same as the freeing invariant): an electron
+            // whose energy in the well frame already exceeds Ef is not bound.
+            if (0.5 * m * (dvx * dvx + dvy * dvy) + 0.5 * stiff[s] * distSq >= freeing[s]) {
               canCapture = false;
             }
           }
@@ -455,8 +609,15 @@ export function applyCapture(
         if (distSq < rCapSq) {
           let canCapture = true;
           if (dampedWall) {
-            const dotDv = dx * (e.vx[i] - captureAnc.vx) + dy * (e.vy[i] - captureAnc.vy);
+            const dvx = e.vx[i] - captureAnc.vx;
+            const dvy = e.vy[i] - captureAnc.vy;
+            const dotDv = dx * dvx + dy * dvy;
             if (dotDv > 0.05) {
+              canCapture = false;
+            }
+            // Bound-state criterion (same as the freeing invariant): an electron
+            // whose energy in the well frame already exceeds Ef is not bound.
+            if (0.5 * m * (dvx * dvx + dvy * dvy) + 0.5 * stiff[s] * distSq >= freeing[s]) {
               canCapture = false;
             }
           }
@@ -473,6 +634,7 @@ export function applyCapture(
     }
 
     if (bestSlot >= 0) {
+      const fromConductor = !isBonded(mat);
       slotAnchor(t, n, bestSlot, captureAnc);
       const k = t.spotStiffness[bestSpot];
       const Ef = t.spotFreeingEnergy[bestSpot];
@@ -491,6 +653,22 @@ export function applyCapture(
       const dPey = m * (vAncY - vEy);
 
       if (dampedWall) {
+        // The released binding energy goes into lattice (optical-phonon) modes
+        // via momentum-free pair kicks: the breathing mode of nA's opposite
+        // neighbour pairs, or the (nA, neighbour) pair at interfaces. Without a
+        // neighbouring nucleus there is no channel that conserves both energy
+        // and momentum, so the electron stays free.
+        const sinkPairs = latticeSinkPairs(
+          scene,
+          t,
+          n,
+          nA,
+          e.x[i] - captureAnc.x,
+          e.y[i] - captureAnc.y,
+          latticeSinkScratch,
+        );
+        if (sinkPairs === 0) continue;
+
         // Continuous coordinates: NO position snapping!
         e.bound[i] = 1;
         e.slot[i] = bestSlot;
@@ -499,35 +677,29 @@ export function applyCapture(
         t.slotOccupant[bestSlot] = i;
         capturedCount++;
 
+        // Electron momentum change is absorbed by the host nucleus.
         const MA = n.mass[nA];
         n.vx[nA] -= dPex / MA;
         n.vy[nA] -= dPey / MA;
 
         const dRelVx = vEx - vAncX;
         const dRelVy = vEy - vAncY;
+        // A conductor electron captured by an adjacent dopant/host slot is the
+        // reverse of ohmic P-contact hole injection (applyFreeing), which
+        // releases the electron into the conductor without charging the
+        // binding energy. Detailed balance therefore releases only the
+        // relative kinetic energy for conductor-side captures; otherwise each
+        // inject/capture cycle would create Ef - k d^2 / 2 of lattice heat.
+        const bindingTerm = fromConductor ? 0 : Ef - 0.5 * k * d * d;
         const dErec = Math.max(
           0,
-          Ef - 0.5 * k * d * d + 0.5 * m * (dRelVx * dRelVx + dRelVy * dRelVy),
+          bindingTerm + 0.5 * m * (dRelVx * dRelVx + dRelVy * dRelVy),
         );
-        const Knuc = 0.5 * MA * (n.vx[nA] ** 2 + n.vy[nA] ** 2);
-        if (Knuc > 1e-12) {
-          const scale = Math.sqrt((Knuc + dErec) / Knuc);
-          n.vx[nA] *= scale;
-          n.vy[nA] *= scale;
-        } else if (dErec > 0) {
-          const vAdd = Math.sqrt((2 * dErec) / MA);
-          let dirX = captureAnc.x - e.x[i];
-          let dirY = captureAnc.y - e.y[i];
-          const dirLen = Math.hypot(dirX, dirY);
-          if (dirLen > 1e-6) {
-            dirX /= dirLen;
-            dirY /= dirLen;
-          } else {
-            dirX = 1;
-            dirY = 0;
+        if (dErec > 0) {
+          const share = dErec / sinkPairs;
+          for (let p = 0; p < sinkPairs; p++) {
+            pairKick(n, latticeSinkScratch[2 * p], latticeSinkScratch[2 * p + 1], share);
           }
-          n.vx[nA] += vAdd * dirX;
-          n.vy[nA] += vAdd * dirY;
         }
       } else {
         // Legacy capture branch
@@ -634,10 +806,19 @@ export function applyHopping(
 
     if (dampedWall) {
       if (t.spotFreeingEnergy[currentSpot] >= 3.0) continue;
-      if (dCurr >= 0.45) continue;
 
+      // Energy-conserving vacancy hop: the bound electron keeps its continuous
+      // (x, y, vx, vy) and is reassigned to an adjacent vacant on-site slot only
+      // once it is at least as close to that slot's anchor as to its own, so
+      // the bond potential 0.5 k d^2 never increases. The released potential
+      // energy goes into the two host nuclei as a momentum-free pair kick.
+      // (Hopping to a farther anchor would create up to Ef from nothing and
+      // drive a hop -> free -> capture heating loop that ejects nuclei.)
+      const uCurr = 0.5 * currentStiffness * dCurr * dCurr;
       let bestScore = 0;
       let bestSlot = -1;
+      let bestU = 0;
+      let bestNucleus = -1;
 
       for (let dir = 0; dir < 4; dir++) {
         const adjSpot = t.spotsOfNucleus[nA * 4 + dir];
@@ -651,6 +832,10 @@ export function applyHopping(
           const uyRaw = candAnc.y - anc.y;
           const dist = Math.hypot(uxRaw, uyRaw);
           if (dist < 1e-6) continue;
+          const dxN = e.x[i] - candAnc.x;
+          const dyN = e.y[i] - candAnc.y;
+          const uNew = 0.5 * t.spotStiffness[adjSpot] * (dxN * dxN + dyN * dyN);
+          if (uNew > uCurr) continue;
           const ux = uxRaw / dist;
           const uy = uyRaw / dist;
           const score =
@@ -660,6 +845,8 @@ export function applyHopping(
           if (score > 0.012 && score > bestScore) {
             bestScore = score;
             bestSlot = sl;
+            bestU = uNew;
+            bestNucleus = t.spotA[adjSpot];
           }
         }
       }
@@ -669,6 +856,10 @@ export function applyHopping(
         t.slotOccupant[bestSlot] = i;
         e.slot[i] = bestSlot;
         // DO NOT modify e.x[i] or e.y[i]! Continuous non-teleporting gliding!
+        const released = uCurr - bestU;
+        if (released > 0 && bestNucleus >= 0 && bestNucleus !== nA) {
+          pairKick(n, nA, bestNucleus, released);
+        }
         hoppedCount++;
       }
     } else {

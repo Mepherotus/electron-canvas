@@ -6,6 +6,7 @@
  * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) prior to `proposeCapture` and `proposeHop`.
  * - WHEN multiple electron threads compete for the same empty bond slot `s`, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[s], i)` so the lowest electron index `i` wins deterministically.
  * - WHILE `params.coreRadius > 0.3001` (1-valence host-silicon mode), THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute `ohmicContactInjection` at semiconductor-contact interfaces.
+ * - WHILE `params.coreRadius > 0.3001`, THE stages/bonds module SHALL deposit capture binding energy as a momentum-free pair kick with the claimed lattice partner (`capturePartnerOf`, `pairKickNuclei`) and SHALL only hop to slots whose bond potential is not higher, depositing the released energy as a pair kick between the two claimed host nuclei (parity with `src/sim/bondDynamics.ts`).
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
  */
@@ -33,6 +34,112 @@ ${WGSL_GROUP0}
 
 ${WGSL_SITES}
 ${WGSL_SLOT_ANCHOR}
+
+// Lattice neighbour of nucleus nA that absorbs capture binding energy (mirrors
+// capturePartner in src/sim/bondDynamics.ts): the four neighbouring sites in
+// order dominant offset axis, other axis, opposite other axis, opposite
+// dominant axis. Returns -1 when nA has no neighbouring nucleus.
+fn capturePartnerOf(nA: i32, off: vec2<f32>) -> i32 {
+  let host = nuclei[u32(nA)].siteIndex;
+  let hi = i32(host % params.sceneW);
+  let hj = i32(host / params.sceneW);
+  let sx = select(-1, 1, off.x >= 0.0);
+  let sy = select(-1, 1, off.y >= 0.0);
+  let xMajor = abs(off.x) >= abs(off.y);
+  let p = select(vec2<i32>(0, sy), vec2<i32>(sx, 0), xMajor);
+  let q = select(vec2<i32>(sx, 0), vec2<i32>(0, sy), xMajor);
+  for (var d = 0; d < 4; d = d + 1) {
+    var dv = p;
+    if (d == 1) {
+      dv = q;
+    } else if (d == 2) {
+      dv = -q;
+    } else if (d == 3) {
+      dv = -p;
+    }
+    let k = siteAt(hi + dv.x, hj + dv.y).y;
+    if (k >= 0 && k != nA) {
+      return k;
+    }
+  }
+  return -1;
+}
+
+// Nuclei absorbing capture binding energy as two kick pairs (a0, b0, a1, b1),
+// -1 = unused (mirrors latticeSinkPairs on the CPU): opposite neighbour pairs
+// of nA (breathing mode) if any exist, else (nA, capturePartnerOf).
+fn latticeSinkPairs(nA: i32, off: vec2<f32>) -> vec4<i32> {
+  let host = nuclei[u32(nA)].siteIndex;
+  let hi = i32(host % params.sceneW);
+  let hj = i32(host / params.sceneW);
+  var out = vec4<i32>(-1, -1, -1, -1);
+  var pairs = 0;
+  let l = siteAt(hi - 1, hj).y;
+  let r = siteAt(hi + 1, hj).y;
+  if (l >= 0 && r >= 0) {
+    out.x = l;
+    out.y = r;
+    pairs = 1;
+  }
+  let dn = siteAt(hi, hj - 1).y;
+  let up = siteAt(hi, hj + 1).y;
+  if (dn >= 0 && up >= 0) {
+    if (pairs == 0) {
+      out.x = dn;
+      out.y = up;
+    } else {
+      out.z = dn;
+      out.w = up;
+    }
+    pairs = pairs + 1;
+  }
+  if (pairs > 0) {
+    return out;
+  }
+  let partner = capturePartnerOf(nA, off);
+  if (partner < 0) {
+    return out;
+  }
+  return vec4<i32>(nA, partner, -1, -1);
+}
+
+fn claimNucleus(k: i32, i: u32) {
+  if (k >= 0) {
+    atomicMin(&claims[2u * params.spotCount + u32(k)], i);
+  }
+}
+
+fn wonNucleus(k: i32, i: u32) -> bool {
+  return k < 0 || atomicLoad(&claims[2u * params.spotCount + u32(k)]) == i;
+}
+
+// Momentum-free pair kick depositing energy E > 0 into the relative motion of
+// nuclei a and b along their separation axis (mirrors pairKick on the CPU).
+// Caller must hold claims on both nuclei.
+fn pairKickNuclei(a: i32, b: i32, E: f32) {
+  var nucA = nuclei[u32(a)];
+  var nucB = nuclei[u32(b)];
+  var u = nucB.pos - nucA.pos;
+  var len = length(u);
+  if (len < 1e-9) {
+    u = nucB.site - nucA.site;
+    len = length(u);
+    if (len < 1e-9) {
+      u = vec2<f32>(1.0, 0.0);
+      len = 1.0;
+    }
+  }
+  u = u / len;
+  let MA = nucA.mass;
+  let MB = nucB.mass;
+  let qa = 0.5 * (1.0 / MA + 1.0 / MB);
+  let qb = dot(nucA.vel - nucB.vel, u);
+  let dP = (-qb + sqrt(max(0.0, qb * qb + 4.0 * qa * E))) / (2.0 * qa);
+  nucA.vel = nucA.vel + (dP / MA) * u;
+  nucB.vel = nucB.vel - (dP / MB) * u;
+  nuclei[u32(a)] = nucA;
+  nuclei[u32(b)] = nucB;
+}
 
 @compute @workgroup_size(64)
 fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -133,6 +240,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   } else {
     var intoConductor = false;
+    var condDir = vec2<i32>(0, 0);
     var condI = 0;
     var condJ = 0;
     let si = i32(floor(anc.pos.x));
@@ -152,6 +260,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
         let isCond = (code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u));
         if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.12)) {
           intoConductor = true;
+          condDir = dir;
           condI = ni;
           condJ = nj;
           break;
@@ -163,7 +272,16 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
       e.bound = 0u;
       e.slot = -1;
       if (intoConductor) {
-        e.pos = vec2<f32>(f32(condI) + 0.5, clamp(e.pos.y, f32(condJ) + 0.1, f32(condJ) + 0.9));
+        let deltaPhi = siteOffset(si, sj) - siteOffset(condI, condJ);
+        let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
+        let vVec = vec2<f32>(vInject * f32(condDir.x), vInject * f32(condDir.y));
+        e.vel = e.vel + vVec;
+        let nA = sp.a;
+        if (nA >= 0) {
+          var nuc = nuclei[u32(nA)];
+          nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
+          nuclei[u32(nA)] = nuc;
+        }
       }
       electrons[idx] = e;
       slotOccupant[u32(slot)] = -1;
@@ -242,6 +360,10 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                   if (dotDv0 > 0.05) {
                     canCap0 = false;
                   }
+                  let dv0 = e.vel - anc0.vel;
+                  if (0.5 * params.electronMass * dot(dv0, dv0) + 0.5 * sp.stiffness * d0 * d0 >= sp.freeingEnergy) {
+                    canCap0 = false;
+                  }
                 }
                 if (canCap0 && (d0 < bestDist || (d0 == bestDist && slot0 < bestSlot))) {
                   bestDist = d0;
@@ -259,6 +381,10 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                   if (canCap1 && dampedWall) {
                     let dotDv1 = dot(e.pos - anc1.pos, e.vel - anc1.vel);
                     if (dotDv1 > 0.05) {
+                      canCap1 = false;
+                    }
+                    let dv1 = e.vel - anc1.vel;
+                    if (0.5 * params.electronMass * dot(dv1, dv1) + 0.5 * sp.stiffness * d1 * d1 >= sp.freeingEnergy) {
                       canCap1 = false;
                     }
                   }
@@ -287,6 +413,10 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                 if (dotDvK > 0.05) {
                   canCapK = false;
                 }
+                let dvK = e.vel - ancK.vel;
+                if (0.5 * params.electronMass * dot(dvK, dvK) + 0.5 * spK.stiffness * dK * dK >= spK.freeingEnergy) {
+                  canCapK = false;
+                }
               }
               if (canCapK && (dK < bestDist || (dK == bestDist && slotK < bestSlot))) {
                 bestDist = dK;
@@ -300,14 +430,26 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   if (bestSlot >= 0) {
-    bondChoice[i] = bestSlot;
     let bestSpot = u32(bestSlot / 2);
     let sp = spots[bestSpot];
+    var sink = vec4<i32>(-1, -1, -1, -1);
+    if (dampedWall) {
+      // No momentum- and energy-conserving phonon channel -> stay free.
+      sink = latticeSinkPairs(sp.a, e.pos - slotAnchor(bestSlot).pos);
+      if (sink.x < 0) {
+        return;
+      }
+    }
+    bondChoice[i] = bestSlot;
     atomicMin(&claims[u32(bestSlot)], i);
     atomicMin(&claims[2u * params.spotCount + u32(sp.a)], i);
     if (sp.b >= 0) {
       atomicMin(&claims[2u * params.spotCount + u32(sp.b)], i);
     }
+    claimNucleus(sink.x, i);
+    claimNucleus(sink.y, i);
+    claimNucleus(sink.z, i);
+    claimNucleus(sink.w, i);
   }
 }
 
@@ -327,8 +469,15 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
   let wonSlot = atomicLoad(&claims[u32(bestSlot)]) == i;
   let wonA = atomicLoad(&claims[2u * params.spotCount + u32(sp.a)]) == i;
   let wonB = (sp.b < 0) || (atomicLoad(&claims[2u * params.spotCount + u32(sp.b)]) == i);
+  var sink = vec4<i32>(-1, -1, -1, -1);
+  var wonP = true;
+  if (params.coreRadius > 0.3001) {
+    sink = latticeSinkPairs(sp.a, electrons[i].pos - slotAnchor(bestSlot).pos);
+    wonP = sink.x >= 0 && wonNucleus(sink.x, i) && wonNucleus(sink.y, i) &&
+      wonNucleus(sink.z, i) && wonNucleus(sink.w, i);
+  }
 
-  if (wonSlot && wonA && wonB) {
+  if (wonSlot && wonA && wonB && wonP) {
     let anc = slotAnchor(bestSlot);
     let k = sp.stiffness;
     let Ef = sp.freeingEnergy;
@@ -355,30 +504,28 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
       electrons[i] = e;
       slotOccupant[u32(bestSlot)] = i32(i);
 
+      // Electron momentum change is absorbed by the host nucleus.
       var nucA = nuclei[u32(nA)];
       let MA = nucA.mass;
       nucA.vel.x -= dPex / MA;
       nucA.vel.y -= dPey / MA;
+      nuclei[u32(nA)] = nucA;
 
+      // Released binding energy -> momentum-free pair kicks into lattice
+      // (optical-phonon) modes, conserving energy and momentum.
       let dRelVx = vEx - vAncX;
       let dRelVy = vEy - vAncY;
-      let dErec = max(0.0, Ef - 0.5 * k * d * d + 0.5 * m * (dRelVx * dRelVx + dRelVy * dRelVy));
-      let Knuc = 0.5 * MA * dot(nucA.vel, nucA.vel);
-      if (Knuc > 1e-12) {
-        let scale = sqrt((Knuc + dErec) / Knuc);
-        nucA.vel = nucA.vel * scale;
-      } else if (dErec > 0.0) {
-        let vAdd = sqrt((2.0 * dErec) / MA);
-        var dirV = anc.pos - e.pos;
-        let lenD = length(dirV);
-        if (lenD > 1e-6) {
-          dirV = dirV / lenD;
-        } else {
-          dirV = vec2<f32>(1.0, 0.0);
+      // Conductor-side capture = reverse of ohmic hole injection: release only
+      // the relative kinetic energy (detailed balance, see applyCapture).
+      let bindingTerm = select(Ef - 0.5 * k * d * d, 0.0, !isBondedAt(e.pos));
+      let dErec = max(0.0, bindingTerm + 0.5 * m * (dRelVx * dRelVx + dRelVy * dRelVy));
+      if (dErec > 0.0) {
+        let share = select(dErec, 0.5 * dErec, sink.z >= 0);
+        pairKickNuclei(sink.x, sink.y, share);
+        if (sink.z >= 0) {
+          pairKickNuclei(sink.z, sink.w, share);
         }
-        nucA.vel = nucA.vel + vAdd * dirV;
       }
-      nuclei[u32(nA)] = nucA;
     } else {
       // Reassign electron to bound state
       e.bound = 1u;
@@ -490,10 +637,11 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     if (currSp.freeingEnergy >= 3.0) {
       return;
     }
-    if (dCurr >= 0.45) {
-      return;
-    }
 
+    // Energy-conserving vacancy hop (mirrors applyHopping): only to a vacant
+    // adjacent slot whose bond potential is not higher than the current one;
+    // the released energy is deposited as a pair kick in hopApply.
+    let uCurr = 0.5 * currentStiffness * dCurr * dCurr;
     let nA = currSp.a;
     let nuc = nuclei[u32(nA)];
     var bestScore: f32 = 0.0;
@@ -509,7 +657,9 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
             let candAnc = slotAnchor(candSlot);
             let u = candAnc.pos - anc.pos;
             let dist = length(u);
-            if (dist >= 1e-6) {
+            let dNew = distance(e.pos, candAnc.pos);
+            let uNew = 0.5 * adjSp.stiffness * dNew * dNew;
+            if (dist >= 1e-6 && uNew <= uCurr) {
               let uNorm = u / dist;
               let score = dot(e.pos - anc.pos, uNorm) + 0.18 * dot(e.vel - anc.vel, uNorm);
               if (score > 0.012 && score > bestScore) {
@@ -525,6 +675,11 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     if (bestSlot >= 0) {
       bondChoice[i] = bestSlot;
       atomicMin(&claims[u32(bestSlot)], i);
+      atomicMin(&claims[2u * params.spotCount + u32(nA)], i);
+      let nNew = spots[u32(bestSlot / 2)].a;
+      if (nNew >= 0 && nNew != nA) {
+        atomicMin(&claims[2u * params.spotCount + u32(nNew)], i);
+      }
     }
   } else {
     var bestDist = dCurr;
@@ -581,13 +736,31 @@ fn hopApply(@builtin(global_invocation_id) id: vec3<u32>) {
   if (atomicLoad(&claims[u32(bestSlot)]) == i) {
     var e = electrons[i];
     let currentSlot = e.slot;
+    if (params.coreRadius > 0.3001) {
+      let curSp = spots[u32(currentSlot / 2)];
+      let newSp = spots[u32(bestSlot / 2)];
+      let nA = curSp.a;
+      let nNew = newSp.a;
+      let wonA = atomicLoad(&claims[2u * params.spotCount + u32(nA)]) == i;
+      let wonNew = nNew < 0 || nNew == nA || atomicLoad(&claims[2u * params.spotCount + u32(nNew)]) == i;
+      if (!(wonA && wonNew)) {
+        return;
+      }
+      let dCurr = distance(e.pos, slotAnchor(currentSlot).pos);
+      let dNew = distance(e.pos, slotAnchor(bestSlot).pos);
+      let released = 0.5 * curSp.stiffness * dCurr * dCurr - 0.5 * newSp.stiffness * dNew * dNew;
+      slotOccupant[u32(currentSlot)] = -1;
+      slotOccupant[u32(bestSlot)] = i32(i);
+      e.slot = bestSlot;
+      electrons[i] = e;
+      if (released > 0.0 && nNew >= 0 && nNew != nA) {
+        pairKickNuclei(nA, nNew, released);
+      }
+      return;
+    }
     slotOccupant[u32(currentSlot)] = -1;
     slotOccupant[u32(bestSlot)] = i32(i);
     e.slot = bestSlot;
-    if (params.coreRadius <= 0.3001) {
-      let candAnc = slotAnchor(bestSlot);
-      e.pos = candAnc.pos;
-    }
     electrons[i] = e;
   }
 }
