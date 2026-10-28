@@ -1,12 +1,13 @@
 /**
  * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping.
  * @scope Owns `WGSL_BONDS` (`freeElectrons`, `clearClaims`, `proposeCapture`, `commitCapture`, `proposeHop`, `commitHop`, `ohmicContactInjection`) and `BondStage`.
- * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions onto target anchors during hopping; must never bind more than 8 storage buffers.
+ * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers.
  * @invariants
  * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) prior to `proposeCapture` and `proposeHop`.
+ * - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
  * - WHEN multiple electron threads compete for the same empty bond slot `s`, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[s], i)` so the lowest electron index `i` wins deterministically.
- * - WHILE `params.coreRadius > 0.3001` (1-valence host-silicon mode), THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute `ohmicContactInjection` at semiconductor-contact interfaces.
- * - WHILE `params.coreRadius > 0.3001`, THE stages/bonds module SHALL deposit capture binding energy as a momentum-free pair kick with the claimed lattice partner (`capturePartnerOf`, `pairKickNuclei`) and SHALL only hop to slots whose bond potential is not higher, depositing the released energy as a pair kick between the two claimed host nuclei (parity with `src/sim/bondDynamics.ts`).
+ * - THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute `ohmicContactInjection` at semiconductor-contact interfaces.
+ * - THE stages/bonds module SHALL deposit capture binding energy as a momentum-free pair kick with the claimed lattice partner (`capturePartnerOf`, `pairKickNuclei`) and SHALL only hop to slots whose bond potential is not higher, depositing the released energy as a pair kick between the two claimed host nuclei (parity with `src/sim/bondDynamics.ts`).
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
  */

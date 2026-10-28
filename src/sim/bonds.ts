@@ -1,10 +1,11 @@
 /**
  * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and electrons.
  * @scope Owns `BondTopology`, `buildBonds`, `slotAnchor`, and `populate` initialization routines for `Scene` materials.
- * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
+ * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never snap or teleport particle coordinates (`e.pos`) across grid cells during bond events; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
  * @invariants
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
- * - WHILE `world.coreRadius > 0.3001` (1-valence host-silicon mode), THE bonds module SHALL assign 1 on-site orbital spot (`spotDir = 4`) per Silicon/Donor/Acceptor site and create acceptor holes by transferring a neighboring silicon valence electron onto the acceptor ion.
+ * - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
+ * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL place free/conduction electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei and place reservoir electrons (`bound = 2`) on `ContactPlus` and `ContactMinus` sites for field-emission supply.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md

@@ -1,15 +1,15 @@
 /**
  * @module src/sim/bondDynamics.ts — Evaluates valence bond harmonic spring forces, thermal ionization freeing, empty-slot capture, and hole-vacancy electron hopping.
  * @scope Owns `bondForces`, `applyFreeing`, `applyCapture`, and `applyHopping` lifecycle transitions over `BondTopology`, `Electrons`, and `Nuclei`.
- * @anti-scope Must never import UI, DOM, or WebGPU modules; must never instantiate autonomous positive hole particles; must never snap or teleport electron coordinates during slot hopping.
+ * @anti-scope Must never import UI, DOM, or WebGPU modules; must never instantiate autonomous positive hole particles; must never snap or teleport electron coordinates (`e.pos`) during slot hopping, freeing, or capture.
  * @invariants
  * - THE bondDynamics module SHALL represent holes strictly as unoccupied bond slots (`slotOccupant[slot] === -1`).
- * - WHEN a bound electron's total energy (`0.5 * m * v^2 + 0.5 * k * d^2`) exceeds `spotFreeingEnergy`, THE bondDynamics module SHALL release the electron (`bound = 0`, `slot = -1`) and vacate the slot.
+ * - THE bondDynamics module SHALL preserve continuous phase-space coordinates without `e.pos` snapping across grid cells, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
+ * - WHEN a bound electron's total energy (`0.5 * m * v^2 + 0.5 * k * d^2`) exceeds `spotFreeingEnergy`, THE bondDynamics module SHALL release the electron (`bound = 0`, `slot = -1`) and vacate the slot without positional snapping.
  * - WHEN a bound electron hops into an adjacent vacant slot, THE bondDynamics module SHALL preserve the electron's continuous `(x, y, vx, vy)` state so it glides smoothly toward the new slot anchor via harmonic attraction.
  * - IF multiple candidates compete for a vacant slot on the CPU, THEN THE bondDynamics module SHALL resolve ownership deterministically in sequential index order.
- * - WHILE in the damped regime, THE bondDynamics module SHALL only capture an approaching electron whose energy in the well frame (`0.5 * m * |v - v_anchor|^2 + 0.5 * k * d^2`) is below `Ef` (the same bound-state criterion used for freeing).
- * - WHEN an electron is captured in the damped regime, THE bondDynamics module SHALL give the electron momentum change to the host nucleus and deposit the released binding energy as a momentum-free pair kick with a lattice neighbour (`capturePartner`, `pairKick`); IF the host has no neighbouring nucleus, THEN the electron SHALL stay free. It SHALL NOT rescale a nucleus velocity along its current direction.
- * - WHEN a bound electron hops in the damped regime, THE bondDynamics module SHALL only hop to a vacant adjacent slot whose bond potential does not exceed the current one and SHALL deposit the released potential energy as a pair kick between the two host nuclei.
+ * - WHEN an electron is captured, THE bondDynamics module SHALL only capture an approaching electron whose energy in the well frame (`0.5 * m * |v - v_anchor|^2 + 0.5 * k * d^2`) is below `Ef` (the same bound-state criterion used for freeing), giving the electron momentum change to the host nucleus and depositing released binding energy as a momentum-free pair kick with a lattice neighbour (`capturePartner`, `pairKick`).
+ * - WHEN a bound electron hops, THE bondDynamics module SHALL only hop to a vacant adjacent slot whose bond potential does not exceed the current one and SHALL deposit the released potential energy as a pair kick between the two host nuclei.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
  */

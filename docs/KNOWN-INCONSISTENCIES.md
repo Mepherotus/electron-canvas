@@ -4,6 +4,9 @@
 > **Code and passing tests win over prose.** Items below are known drift found by scripts and a read-only commit audit. This is NOT a complete audit (see "Not audited").
 > Once an item is fixed, delete its line. When the file is empty, delete the file and the pointer in AGENTS.md section 6.
 
+## Active First-Principles Consolidation (October 2026 — Supersedes Legacy Prose & Tests)
+All references in ADRs, file headers, or tests to `coreRadius > 0.3001` regime gating, `vMeas = qAccum / cEff` charge-imbalance pumping, `markLeadReachable` wire-snatching, `hasDiode` / `isReverseBias` sniffing, legacy `e.pos` coordinate snapping in `stages/bonds.ts`, and uncancelled `-fR` nuclear reaction forces in `displacementOnly` mode are deprecated and superseded.
+
 ## A. Contradicted / stale guidance (highest risk)
 | # | Where | Problem | Suggested fix |
 |---|-------|---------|---------------|

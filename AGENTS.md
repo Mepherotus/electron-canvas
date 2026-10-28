@@ -14,6 +14,7 @@
 
 ## 2. Architecture & Directory Routing
 - `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
+  - **Poisson / Potential Relaxation**: The canonical solver is the **4-color 9-point isotropic Mehrstellen stencil** (2-color Red-Black is forbidden for 9-point stencils on GPU), with Dirichlet-pinned electrodes (`nodeElectrodeId > 0`), Dirichlet outer boundaries (`phi = 0`), and curl-preserving incremental coupling `-grad(phi - phiPrev)` (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
 - `src/webgpu/`: WebGPU compute pipelines and zero-readback particle/field rendering passes.
 - `src/ui/`: Didactic browser interface, camera controls, HUD overlay, ammeter/voltmeter probes, and RLE URL sharing.
 - `lessons/`: Standalone JSON curriculum presets (`lessons/*.json`) and master registry manifest (`lessons/index.json`).
@@ -27,17 +28,18 @@
 - Every source file header defines `@scope`, `@anti-scope`, and EARS `@invariants`. Read a file's header before editing it.
 - **Strict TypeScript & Alignment**: Zero `any` in production code; all WGSL structs must include explicit 16-byte alignment comments.
 - **Dual-Engine Parity**: CPU (`src/sim/`) and WebGPU (`src/webgpu/`) must maintain macroscopic statistical parity across all physics stages.
+- **Strict Operator Locality**: Microscopic physics stages (`stagePush`, `stageBondEvents`, `stagePump`, `stageDeposit`, `stageAdvanceE`, `stageThermostat`) must depend strictly on local fields, local particle state, and local site materials. Global topology sniffing (`hasDiode`, `isReverseBias`, P/N centroid scanning) and wire-snatching lead replenishment (`markLeadReachable`) are forbidden.
 - **Zero-Readback Rendering**: WebGPU render passes sample VBO/SSBO storage buffers directly without readbacks; CPU `World` steps in lockstep for probes.
 - **Offline-First Portability**: All assets use relative paths (`./`); state persistence operates offline via URL hashes and `localStorage`.
 
 ## 4. The "Never" List (Hard Constraints)
-- NEVER bypass failing tests, linters, or typechecks by weakening config rules or deleting assertions.
+- NEVER bypass failing tests, linters, or typechecks by weakening config rules or deleting physical conservation assertions (`totalCharge()`, energy/momentum conservation, Gauss's law). However, agents are explicitly authorized to replace obsolete heuristic assertions (`coreRadius <= 0.3001` branching, `qAccum / cEff`, `markLeadReachable` wire-snatching, `hasDiode`, and shader-text regex checks).
 - NEVER violate a module's `@anti-scope` or rewrite a pattern tagged with `@see docs/adr/...` without reading the linked ADR first.
 - NEVER model holes as moving particles; holes are empty valence bond slots (`src/sim/bonds.ts`, ADR-0005).
 - NEVER allow a headless Dawn `GPU` instance to be garbage-collected while `GPUDevice` is active (ADR-0012).
 - NEVER issue parallel `staging.mapAsync(GPUMapMode.READ)` calls on Dawn; readbacks must be sequential (ADR-0012).
 - NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (mobile GPU ceiling, ADR-0011).
-- NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ so Faraday induction ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$) is preserved.
+- NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior) so Faraday induction ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$) is preserved.
 - NEVER truncate continuous potential kernels (e.g. Gaussian nuclear cores) with hard step cutoffs; step discontinuities inject non-physical energy and break closed-box conservation.
 - NEVER snap or teleport particle coordinates (`e.x`, `e.y`) across grid cells during bond freeing, hopping, or interface release; coordinate jumps violate discrete Esirkepov charge conservation ($\partial_t \rho + \nabla \cdot \mathbf{J} = 0$).
 - NEVER set `DEFAULT_WORLD.fermiPressure` to a non-zero value globally (must remain `0` to preserve closed-box symplectic energy conservation in baseline tests); use `DEFAULT_FERMI_PRESSURE = 0.60` for interactive UI defaults and presets.
