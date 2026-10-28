@@ -1,10 +1,10 @@
 /**
  * @module src/sim/forces.ts — Evaluates Boris velocity integration, soft-core electron-nucleus pseudopotentials, Fermi degeneracy pressure, and elastic material boundary crossings.
  * @scope Owns `borisPush`, `coreInteraction`, `fermiDegeneracyForce`, `crossMaterialBoundary`, `clampElectronSpeed`, `transitionDelta`, `materialTransitionDelta`, `siteTransitionDelta`, `baseMaterialOffset`, and boundary constants (`EDGE_EPS`, `MAX_FREE_ELECTRON_SPEED`, `MAX_FERMI_FORCE`).
- * @anti-scope Must never import UI, DOM, or WebGPU modules; must never introduce empirical Drude collision-rate damping knobs, optical phonon drag, inelastic wall restitution, or artificial boundary core repulsion; must never violate Newton's third law (`Fn = -Fe`) or leave uncancelled reaction forces in `'displacementOnly'` mode; must never allocate heap objects inside force evaluation or boundary reflection functions.
+ * @anti-scope Must never import UI, DOM, or WebGPU modules; must never introduce empirical Drude collision-rate damping knobs, optical phonon drag, inelastic wall restitution, or artificial boundary core repulsion; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`); must never allocate heap objects inside force evaluation or boundary reflection functions.
  * @invariants
  * - THE forces module SHALL conserve kinetic energy `0.5 * m * (vx^2 + vy^2)` to machine precision during magnetic rotation in `borisPush` when `Ex === 0` and `Ey === 0`.
- * - WHEN `coreInteraction` is called, THE forces module SHALL enforce exact Newton's third law (`fn.x = -fe.x`, `fn.y = -fe.y`) on the electron and nucleus in both `'full'` and `'displacementOnly'` modes.
+ * - WHEN `coreInteraction` is called, THE forces module SHALL enforce exact Hamiltonian canonical forces (`Fe = -dU/dr_e = fR - fS` and `Fn = -dU/dR_k = -fR`, with `+fS` absorbed by the fixed crystal frame `s_k` in `'displacementOnly'` mode and `Fn = -Fe = -fR` in `'full'` mode).
  * - WHEN `junctionBarriers` is enabled, THE forces module SHALL enforce the +1.0 eV barrier for conductor-to-P-doped transitions in `transitionDelta` while keeping ohmic and intra-semiconductor transitions barrier-free.
  * - IF a free electron encounters an impassable material potential barrier (`eKinNormal <= delta`), THEN THE forces module SHALL reflect the coordinate elastically and specularly back into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]` so floating-point rounding never leaks the particle across the cell edge.
  * - WHEN `fermiDegeneracyForce` is evaluated, THE forces module SHALL bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` (clamping neighbor coordinates to `[0, nx]` x `[0, ny]`) to eliminate 45-degree Nyquist checkerboard modes and single-node self-force.
@@ -231,8 +231,8 @@ export function borisPush(
  *
  * Mode 'displacementOnly':
  *   U(|e - R_k|) - U(|e - site_k|).
- *   Force on electron: Fe = -nabla_e [U(|e - R_k|) - U(|e - site_k|)].
- *   Force on nucleus: Fn is strictly the negative of the R_k term only.
+ *   Force on electron: Fe = -nabla_e [U(|e - R_k|) - U(|e - site_k|)] = fR - fS.
+ *   Force on nucleus: Fn = -nabla_{R_k} U = -fR (strictly the negative of the R_k term only).
  *
  * Returns potential energy U and writes force on the electron into outForce.
  * Optionally writes force on the nucleus into outNucleusForce if provided.
@@ -287,7 +287,7 @@ export function coreInteraction(
     outForce.y = fyR - fyS;
 
     if (outNucleusForce) {
-      // Force on nucleus is strictly the negative of the R_k term only
+      // Canonical Hamiltonian force on nucleus: Fn = -dU/dR_k = -fR
       outNucleusForce.x = -fxR;
       outNucleusForce.y = -fyR;
     }

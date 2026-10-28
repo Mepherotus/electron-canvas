@@ -1,12 +1,11 @@
 /**
  * @module src/sim/psu.ts — Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, detects conduction boundary edges, and evaluates instantaneous DC/AC terminal waveforms.
- * @scope Owns `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `contactBoundaryEdges`, and `markLeadReachable`.
+ * @scope Owns `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, and `contactBoundaryEdges`.
  * @anti-scope Must never mutate particle positions or field arrays directly; must never import UI, DOM, or WebGPU modules; must never discover more than 15 electrodes (`id` in `1..15`) to fit within fixed GPU uniform arrays.
  * @invariants
  * - THE psu module SHALL assign 1-based contiguous IDs (`1..15`) via 4-connected flood-fill of `Contact`, `ContactPlus`, and `ContactMinus` sites.
  * - IF `scene.source.on === false`, THEN THE psu module SHALL return `0` from `evaluateElectrodeVoltage` regardless of configured DC or AC amplitudes.
  * - WHEN `evaluateElectrodeVoltage` is called with `sourceOn === true`, THE psu module SHALL apply soft startup ramp `min(1.0, 0.35 + 0.65 * (time / 1.5))` to prevent turn-on electromagnetic shockwaves.
- * - WHEN `markLeadReachable` runs, THE psu module SHALL mark only conduction sites 4-connected to a contact's conduction boundary neighbours and within `d^2 <= 9` of a boundary edge site, without allocating.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
 
@@ -342,79 +341,4 @@ export function contactBoundaryEdges(
     }
   }
   return edges;
-}
-
-/**
- * Marks (with `bit`) every conduction site reachable from the conduction
- * neighbors of `edges` through 4-connected conduction sites while staying
- * within 2 sites (`d^2 <= 4`) of some edge site. This is the immediate lead
- * interface from which a depleted source contact may be replenished
- * (non-stalling PSU, ADR-0006) without teleporting charge across insulators or
- * open switches or draining carriers from upstream wire segments.
- *
- * Zero-allocation: `mask` and `queue` must hold `scene.width * scene.height`
- * entries. Bits other than `bit` in `mask` are preserved; the caller clears.
- * Returns the number of marked sites.
- */
-export function markLeadReachable(
-  scene: Scene,
-  edges: ReadonlyArray<BoundaryEdge>,
-  mask: Uint8Array | Uint32Array,
-  bit: number,
-  queue: Int32Array,
-): number {
-  const width = scene.width;
-  const height = scene.height;
-  const switchOpen = scene.switchOpen;
-  let qTail = 0;
-  for (let b = 0; b < edges.length; b++) {
-    const edge = edges[b];
-    const ni = edge.nbrI;
-    const nj = edge.nbrJ;
-    if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
-      if (isConductionNeighbor(siteMaterial(scene, ni, nj), switchOpen)) {
-        const idx = nj * width + ni;
-        if ((mask[idx] & bit) === 0) {
-          mask[idx] |= bit;
-          queue[qTail++] = idx;
-        }
-      }
-    }
-  }
-
-  let qHead = 0;
-  while (qHead < qTail) {
-    const curr = queue[qHead++];
-    const ci = curr % width;
-    const cj = Math.floor(curr / width);
-    for (let d = 0; d < 4; d++) {
-      const nidx =
-        d === 0
-          ? ci > 0 ? curr - 1 : -1
-          : d === 1
-            ? ci < width - 1 ? curr + 1 : -1
-            : d === 2
-              ? cj > 0 ? curr - width : -1
-              : cj < height - 1 ? curr + width : -1;
-      if (nidx < 0 || (mask[nidx] & bit) !== 0) continue;
-      const ni = nidx % width;
-      const nj = Math.floor(nidx / width);
-      if (!isConductionNeighbor(siteMaterial(scene, ni, nj), switchOpen)) continue;
-      let inRange = false;
-      for (let b = 0; b < edges.length; b++) {
-        const edge = edges[b];
-        const dx = ni - edge.i;
-        const dy = nj - edge.j;
-        if (dx * dx + dy * dy <= 9) {
-          inRange = true;
-          break;
-        }
-      }
-      if (inRange) {
-        mask[nidx] |= bit;
-        queue[qTail++] = nidx;
-      }
-    }
-  }
-  return qTail;
 }

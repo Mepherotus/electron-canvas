@@ -107,7 +107,7 @@ describe('Particle storage, Boris pusher, core interaction, and material boundar
     expect(fn.y).toBeCloseTo(expectedFnY, 10);
   });
 
-  test('displacementOnly: displaced nucleus exerts non-zero force with nucleus force from R term only', () => {
+  test('displacementOnly: displaced nucleus exerts non-zero force with canonical Hamiltonian nucleus force Fn = -dU/dR_k = -fR', () => {
     const nu = new Nuclei(1);
     nu.add(0, 0, 1, 200, 10); // site centre is (0.5, 0.5)
     // Displace nucleus slightly from rest position
@@ -137,7 +137,7 @@ describe('Particle storage, Boris pusher, core interaction, and material boundar
     expect(f.x).toBeCloseTo(fxR - fxS, 10);
     expect(f.y).toBeCloseTo(0, 12);
 
-    // Nucleus force is strictly negative of R term only!
+    // Canonical Hamiltonian nucleus force Fn = -dU/dR_k = -fR
     expect(fn.x).toBeCloseTo(-fxR, 10);
     expect(fn.y).toBeCloseTo(0, 12);
   });

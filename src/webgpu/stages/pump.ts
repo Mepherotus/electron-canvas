@@ -44,7 +44,6 @@ ${WGSL_RNG}
 const MATERIAL_CONTACT_PLUS: i32 = 6;
 const MATERIAL_CONTACT_MINUS: i32 = 7;
 const AUX_HEADER: u32 = 4u;
-const FLAG_PUMP_REVERSE_REGULATION: u32 = 128u;
 
 fn isSiteInSlice(sx: u32, sy: u32, offset: u32, count: u32) -> bool {
   for (var k = 0u; k < count; k = k + 1u) {
@@ -162,51 +161,33 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
     if (params.sourceOn == 0u) {
       stepState.hasSmoothed = 0u;
     } else if (params.minusSiteCount > 0u && params.plusSiteCount > 0u && params.pumpRate > 0u && effectiveTarget >= 1e-9) {
-      // Reverse-biased p-n junction (host flag): regulate on the measured
-      // terminal potential like src/sim/pump.ts, storing the CPU sign
-      // convention phi(p) - phi(n) = -(phi(sink) - phi(dest)).
-      let reverseReg = isPsu && (params._pad0 & FLAG_PUMP_REVERSE_REGULATION) != 0u;
-      let qAccum = 0.5 * ((f32(totalDestFree) - f32(destCount)) - (f32(totalCandidates) - f32(sinkCount)));
-      let cEff = max(1.0, 0.5 * f32(destCount + sinkCount) / 18.0);
-      let vSinkDest = select(-vMeas, vMeas, forward);
-      var vEval = select(vMeas, qAccum / cEff, isPsu);
-      if (reverseReg) {
-        vEval = -vSinkDest;
-      }
-
-      stepState.lastVMeas = vEval;
+      stepState.lastVMeas = vMeas;
 
       if (stepState.hasSmoothed == 0u) {
-        stepState.smoothedVoltage = vEval;
+        stepState.smoothedVoltage = vMeas;
         stepState.hasSmoothed = 1u;
       } else {
-        stepState.smoothedVoltage = 0.9 * stepState.smoothedVoltage + 0.1 * vEval;
+        stepState.smoothedVoltage = 0.9 * stepState.smoothedVoltage + 0.1 * vMeas;
       }
 
-      var effectiveSmoothed = select(select(-stepState.smoothedVoltage, stepState.smoothedVoltage, forward), stepState.smoothedVoltage, isPsu);
-      var effectiveVMeas = select(select(-vEval, vEval, forward), vEval, isPsu);
-      if (reverseReg) {
-        effectiveSmoothed = -stepState.smoothedVoltage;
-        effectiveVMeas = -vEval;
-      }
+      let effectiveSmoothed = select(select(-stepState.smoothedVoltage, stepState.smoothedVoltage, forward), stepState.smoothedVoltage, isPsu);
+      let effectiveVMeas = select(select(-vMeas, vMeas, forward), vMeas, isPsu);
 
       let isLegacy = !isPsu;
       let highSites = i32(sinkCount);
       let lowSites = i32(destCount);
       let highFree = i32(totalCandidates);
       let lowFree = i32(totalDestFree);
-      let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.48);
+      let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.45);
       let minHighKeep = max(1, i32(floor(f32(highSites) * (1.0 - frac))));
       let maxLowAllow = i32(ceil(f32(lowSites) * (1.0 + frac)));
       let availHigh = u32(max(0, highFree - minHighKeep));
       let availLow = u32(max(0, maxLowAllow - lowFree));
 
-      let vGap = max(0.0, effectiveTarget - select(effectiveVMeas, vEval, isPsu));
       let minCooldown = 5;
       let cooldownPassed = (i32(stepState.step) - stepState.lastTransferStep) >= minCooldown;
       let threshold = min(0.28, 0.5 * effectiveTarget);
-      // Target deadband: legacy mode, or a reverse-biased junction in PSU mode.
-      let checkDeadband = isLegacy || reverseReg;
+      let checkDeadband = isLegacy;
       let deadbandPassed = !checkDeadband || (effectiveSmoothed < (effectiveTarget - threshold));
       let vMeasPassed = !checkDeadband || (effectiveVMeas < effectiveTarget);
       // Field-emission work-function threshold (ElectrodeConfig.workFunction default 0.08).
@@ -215,7 +196,7 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
       let maxSmoothRate = select(
         min(params.pumpRate, 1u),
         min(params.pumpRate, 2u),
-        effectiveTarget > 5.0 || (vGap > 2.5 && highFree >= highSites - 4)
+        effectiveTarget > 1.5
       );
       let toTransferPsu = min(maxSmoothRate, min(availHigh, min(availLow, totalCandidates)));
       let toTransferLegacy = min(params.pumpRate, totalCandidates);

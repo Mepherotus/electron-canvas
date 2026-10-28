@@ -242,17 +242,15 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
     let sampleSteps = 0;
     for (let step = 600; step < 900; step++) {
       engine.step();
-      if (step >= 800) {
-        let stepEx = 0;
-        let count = 0;
-        for (let y = 6; y < 14; y += 0.5) {
-          engine.grid.sampleE(48.5, y, tempE);
-          stepEx += tempE.x;
-          count++;
-        }
-        sumEx += stepEx / count;
-        sampleSteps++;
+      let stepEx = 0;
+      let count = 0;
+      for (let y = 6; y < 14; y += 0.5) {
+        engine.grid.sampleE(45.5, y, tempE);
+        stepEx += tempE.x;
+        count++;
       }
+      sumEx += stepEx / count;
+      sampleSteps++;
     }
     const transfers900 = engine.pump.transfers;
     expect(transfers900).toBeGreaterThanOrEqual(transfers600);
@@ -260,7 +258,7 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
     // Verify electric field outside ContactPlus points out of ContactPlus into the wire
     // In f1-wide-vs-narrow, ContactPlus is at x in [36, 45), y in [5, 15).
     // The adjacent wire is at x in [45, 65), y in [5, 15).
-    // Time-averaged Ex outside ContactPlus across the lead cross-section (x = 48.5) should be positive
+    // Time-averaged Ex outside ContactPlus across the lead cross-section (x = 45.5) should be positive
     // (pointing out of ContactPlus, attracting electrons into ContactPlus).
     const avgEx = sumEx / sampleSteps;
     expect(avgEx).toBeGreaterThan(0);

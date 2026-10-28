@@ -1,10 +1,10 @@
 /**
  * @module src/sim/pump.ts — Implements the emergent electron pump and non-stalling PSU contact injection between positive and negative circuit terminals.
- * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `apply`, `getState`, `setState`, `updateActiveTerminals`, `syncContactShielded`, `isReverseBiasedDiode`).
- * @anti-scope Must never create or destroy total electron count (conserves particle count); must never import UI, DOM, or WebGPU modules; must never snatch wires outside `highElec.sites` (`markLeadReachable`); must never consume dormant reservoir electrons (`bound === 2`) in two-terminal circuits; must never scan global circuit topology or sniff diodes (`hasDiode`, `isReverseBiasedDiode`).
+ * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `apply`, `getState`, `setState`, `updateActiveTerminals`, `syncContactShielded`).
+ * @anti-scope Must never create or destroy total electron count (conserves particle count); must never import UI, DOM, or WebGPU modules; must never snatch wires outside `highElec.sites`; must never consume dormant reservoir electrons (`bound === 2`) in two-terminal circuits; must never scan global circuit topology or sniff diodes.
  * @invariants
  * - THE pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free (`bound === 0`) electrons strictly within `highElec.sites` to `lowElec` boundary sites in two-terminal conduction circuits (`conduction.length >= 2`), forbidding wire-snatching outside `highElec.sites` and forbidding `bound === 2` reservoir consumption.
- * - THE pump module SHALL depend strictly on local contact site fields and potentials, forbidding global topology sniffing (`hasDiode`, `isReverseBias`, or P/N centroid scanning).
+ * - THE pump module SHALL depend strictly on local contact site fields and potentials, forbidding global topology sniffing or P/N centroid scanning.
  * - WHEN transferring an electron, THE pump module SHALL place the electron on a boundary site of `lowElec` adjacent to a conducting neighbor at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, deltaV)))`, `setElectronOldPos` synced).
  * - THE `apply` method SHALL perform zero heap allocations per step during simulation.
  * - WHEN `syncContactShielded` runs, THE pump module SHALL shield all nuclei whose own site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero wire sites outside the electrode; `Engine.refreshElectrodes()` calls it so flags exist at construction.
@@ -57,8 +57,6 @@ export class ElectronPump {
   readonly activeHighCentroid = { x: 0, y: 0 };
   activeLowId: number = 0;
   activeHighId: number = 0;
-  private pSideElectrodeId: number = 0;
-  private nSideElectrodeId: number = 0;
 
   electrodes: DiscoveredElectrode[] = [];
   conductionElectrodes: DiscoveredElectrode[] = [];
@@ -69,7 +67,6 @@ export class ElectronPump {
   hasSmoothed: boolean = false;
   lastTransferStep: number = -999;
 
-  hasDiode: boolean = false;
   private currentLowElecId: number = -1;
   private currentHighElecId: number = -1;
   private activePumpMask: Uint8Array = new Uint8Array(0);
@@ -127,15 +124,6 @@ export class ElectronPump {
   rebuild(scene: Scene): void {
     this.contactShieldedSynced = false;
     this.width = scene.width;
-    let hasAcceptor = false;
-    let hasDonor = false;
-    for (let i = 0; i < scene.materials.length; i++) {
-      const m = scene.materials[i];
-      if (m === MaterialCode.Acceptor) hasAcceptor = true;
-      else if (m === MaterialCode.Donor) hasDonor = true;
-      if (hasAcceptor && hasDonor) break;
-    }
-    this.hasDiode = hasAcceptor && hasDonor;
 
     const discovery = discoverElectrodes(scene);
     this.electrodes = discovery.electrodes;
@@ -284,63 +272,6 @@ export class ElectronPump {
     this.currentLowElecId = -1;
     this.currentHighElecId = -1;
 
-    this.pSideElectrodeId = 0;
-    this.nSideElectrodeId = 0;
-    if (this.hasDiode && conduction.length >= 2) {
-      let accSumX = 0;
-      let accSumY = 0;
-      let accCount = 0;
-      let donSumX = 0;
-      let donSumY = 0;
-      let donCount = 0;
-      for (let j = 0; j < scene.height; j++) {
-        for (let i = 0; i < scene.width; i++) {
-          const m = scene.materials[j * scene.width + i];
-          if (m === MaterialCode.Acceptor) {
-            accSumX += i + 0.5;
-            accSumY += j + 0.5;
-            accCount++;
-          } else if (m === MaterialCode.Donor) {
-            donSumX += i + 0.5;
-            donSumY += j + 0.5;
-            donCount++;
-          }
-        }
-      }
-      if (accCount > 0 && donCount > 0) {
-        const accX = accSumX / accCount;
-        const accY = accSumY / accCount;
-        const donX = donSumX / donCount;
-        const donY = donSumY / donCount;
-
-        let bestAccDist = Infinity;
-        let bestAccId = conduction[0].config.id;
-        let bestDonDist = Infinity;
-        let bestDonId = conduction[1].config.id;
-
-        for (let k = 0; k < conduction.length; k++) {
-          const e = conduction[k];
-          const dxA = e.centroid.x - accX;
-          const dyA = e.centroid.y - accY;
-          const distA = dxA * dxA + dyA * dyA;
-          if (distA < bestAccDist) {
-            bestAccDist = distA;
-            bestAccId = e.config.id;
-          }
-
-          const dxD = e.centroid.x - donX;
-          const dyD = e.centroid.y - donY;
-          const distD = dxD * dxD + dyD * dyD;
-          if (distD < bestDonDist) {
-            bestDonDist = distD;
-            bestDonId = e.config.id;
-          }
-        }
-        this.pSideElectrodeId = bestAccId;
-        this.nSideElectrodeId = bestDonId;
-      }
-    }
-
     this.activeLowSites = this.minusSites;
     this.activeHighSites = this.plusSites;
     this.activeLowCentroid.x = this.minusCentroid.x;
@@ -412,33 +343,6 @@ export class ElectronPump {
     this.rebuild(scene);
   }
 
-  /**
-   * True when the scene contains a p-n junction and the p-side conduction
-   * electrode sits below the n-side one (mirrors the `isReverseBias` test in
-   * the PSU path of `apply`). Used to enable reverse-bias target regulation in
-   * the GPU pump. Allocation-free.
-   */
-  isReverseBiasedDiode(voltages: ArrayLike<number>): boolean {
-    const conduction = this.conductionElectrodes;
-    if (!this.hasDiode || conduction.length < 2) return false;
-    let pElec: DiscoveredElectrode | undefined;
-    let nElec: DiscoveredElectrode | undefined;
-    for (let k = 0; k < conduction.length; k++) {
-      const id = conduction[k].config.id;
-      if (id === this.pSideElectrodeId) pElec = conduction[k];
-      if (id === this.nSideElectrodeId) nElec = conduction[k];
-    }
-    for (let k = 0; k < this.electrodes.length && (!pElec || !nElec); k++) {
-      const e = this.electrodes[k];
-      if (!pElec && e.isPlusSeed) pElec = e;
-      if (!nElec && !e.isPlusSeed) nElec = e;
-    }
-    if (!pElec || !nElec) return false;
-    const vP = pElec.config.id < voltages.length ? voltages[pElec.config.id] : 0;
-    const vN = nElec.config.id < voltages.length ? voltages[nElec.config.id] : 0;
-    return vP < vN;
-  }
-
   computeVoltages(time: number, sourceOn: boolean): Float64Array {
     const voltages = new Float64Array(16);
     for (const e of this.electrodes) {
@@ -453,12 +357,13 @@ export class ElectronPump {
   }
 
   /**
-   * Flags lattice nuclei within 2 sites of any electrode as contact-shielded
-   * (exempt from the Gaussian core repulsion). Called from
-   * `Engine.refreshElectrodes()` so the flags exist before the first
-   * `packNuclei` upload, and lazily from `apply()` as a fallback.
-   * Classification uses the nucleus' rest site (`siteX`, `siteY`), not its
-   * instantaneous thermal position.
+   * Flags lattice nuclei whose own cell `(si, sj)` is an electrode site
+   * (`this.electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`,
+   * `Donor`, and `Acceptor`) as contact-shielded (`shielded[k] = 1`), and
+   * zeros all non-electrode wire sites. Called from `Engine.refreshElectrodes()`
+   * so the flags exist before the first `packNuclei` upload, and lazily from
+   * `apply()` as a fallback. Classification uses the nucleus' rest site
+   * (`siteX`, `siteY`), not its instantaneous thermal position.
    */
   syncContactShielded(engine: Engine): void {
     if (!engine.nuclei) return;
@@ -656,50 +561,20 @@ export class ElectronPump {
         return;
       }
 
-      let isReverseBias = false;
-      let pElec: DiscoveredElectrode | undefined;
-      let nElec: DiscoveredElectrode | undefined;
-      if (this.hasDiode && conduction.length >= 2) {
-        pElec =
-          conduction.find((e) => e.config.id === this.pSideElectrodeId) ??
-          this.electrodes.find((e) => e.isPlusSeed);
-        nElec =
-          conduction.find((e) => e.config.id === this.nSideElectrodeId) ??
-          this.electrodes.find((e) => !e.isPlusSeed);
-        if (pElec && nElec) {
-          const vP = engine.grid.electrodeVoltages[pElec.config.id];
-          const vN = engine.grid.electrodeVoltages[nElec.config.id];
-          if (vP < vN) {
-            isReverseBias = true;
-          }
-        }
-      }
-
-      if (isReverseBias) {
-        const plusElec = pElec ?? this.electrodes.find((e) => e.isPlusSeed) ?? conduction[0];
-        const minusElec = nElec ?? this.electrodes.find((e) => !e.isPlusSeed) ?? conduction[1];
-        const vMeas = voltageBetween(
-          engine.grid,
-          minusElec.centroid.x,
-          minusElec.centroid.y,
-          plusElec.centroid.x,
-          plusElec.centroid.y,
-        );
-        this.lastVMeas = vMeas;
-        const alpha = 0.1;
-        if (!this.hasSmoothed) {
-          this.smoothedVoltage = vMeas;
-          this.hasSmoothed = true;
-        } else {
-          this.smoothedVoltage = (1 - alpha) * this.smoothedVoltage + alpha * vMeas;
-        }
-        const effectiveTarget = deltaV;
-        const effectiveSmoothed = -this.smoothedVoltage;
-        const effectiveVMeas = -vMeas;
-        const threshold = Math.min(0.28, 0.5 * effectiveTarget);
-        if (effectiveSmoothed >= effectiveTarget - threshold || effectiveVMeas >= effectiveTarget) {
-          return;
-        }
+      const vMeas = voltageBetween(
+        engine.grid,
+        lowElec.centroid.x,
+        lowElec.centroid.y,
+        highElec.centroid.x,
+        highElec.centroid.y,
+      );
+      this.lastVMeas = vMeas;
+      const alpha = 0.1;
+      if (!this.hasSmoothed) {
+        this.smoothedVoltage = vMeas;
+        this.hasSmoothed = true;
+      } else {
+        this.smoothedVoltage = (1 - alpha) * this.smoothedVoltage + alpha * vMeas;
       }
 
       const lowId = lowElec.config.id;
@@ -730,22 +605,6 @@ export class ElectronPump {
         }
       }
 
-      if (!isReverseBias) {
-        const qAccum = 0.5 * ((lowFree - lowSites) - (highFree - highSites));
-        const cEff = Math.max(1.0, (0.5 * (lowSites + highSites)) / 18);
-        const vMeas = qAccum / cEff;
-        this.lastVMeas = vMeas;
-
-        const alpha = 0.1;
-        if (!this.hasSmoothed) {
-          this.smoothedVoltage = vMeas;
-          this.hasSmoothed = true;
-        } else {
-          this.smoothedVoltage = (1 - alpha) * this.smoothedVoltage + alpha * vMeas;
-        }
-      }
-
-      const vGap = Math.max(0, deltaV - this.lastVMeas);
       const cooldown = 5;
       if (engine.stepCount - this.lastTransferStep < cooldown) {
         return;
@@ -762,15 +621,12 @@ export class ElectronPump {
 
       // First-principles Neutral Ohmic Contact Recirculator:
       // Maintain voltage-scaled charge-neutral contact capacitance bounds strictly inside the contact pad across all contact sizes (1..N).
-      const frac = Math.min(0.48, Math.max(0.10, 0.06 + 0.06 * deltaV));
+      const frac = Math.min(0.45, Math.max(0.10, 0.06 + 0.06 * deltaV));
       const minHighKeep = Math.max(1, Math.floor(highSites * (1 - frac)));
       const maxLowAllow = Math.ceil(lowSites * (1 + frac));
       const availHigh = Math.max(0, highFree - minHighKeep);
       const availLow = Math.max(0, maxLowAllow - lowFree);
-      const maxSmoothRate =
-        (deltaV > 5.0 || (vGap > 2.5 && highFree >= highSites - 4))
-          ? Math.min(rate, 2)
-          : Math.min(rate, 1);
+      const maxSmoothRate = deltaV > 1.5 ? Math.min(rate, 2) : Math.min(rate, 1);
       const toTransfer = Math.min(maxSmoothRate, availHigh, availLow, candidateCount);
       if (toTransfer <= 0) {
         return;

@@ -6,7 +6,7 @@
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
  * - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
- * - WHEN `populate` initializes a scene, THE bonds module SHALL place free/conduction electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei and place reservoir electrons (`bound = 2`) on `ContactPlus` and `ContactMinus` sites for field-emission supply.
+ * - WHEN `populate` initializes a scene, THE bonds module SHALL place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample their host cell `[i, i + 1) x [j, j + 1)` uniformly (1 electron per host cell), and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
  */
@@ -18,6 +18,7 @@ import {
   isBonded,
   MaterialCode,
 } from './scene.js';
+import { discoverElectrodes } from './psu.js';
 import { Electrons, Nuclei } from './particles.js';
 import type { WorldSettings } from './world.js';
 import { Rng } from './rng.js';
@@ -770,60 +771,72 @@ export function populate(
   }
 
   if (dampedWall) {
-    let firstContactI = -1;
-    let firstContactJ = -1;
-    let fallbackContactI = -1;
-    let fallbackContactJ = -1;
-    const dirs = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const;
-
-    for (let j = 0; j < height; j++) {
-      for (let i = 0; i < width; i++) {
-        const m = siteMaterial(scene, i, j);
-        if (m === MaterialCode.ContactPlus || m === MaterialCode.ContactMinus) {
-          if (fallbackContactI < 0) {
-            fallbackContactI = i;
-            fallbackContactJ = j;
-          }
-          let hasConductor = false;
-          for (const [di, dj] of dirs) {
-            const ni = i + di;
-            const nj = j + dj;
-            if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
-              const nm = siteMaterial(scene, ni, nj);
-              if (
-                nm === MaterialCode.Metal ||
-                nm === MaterialCode.Silicon ||
-                nm === MaterialCode.Donor ||
-                nm === MaterialCode.Acceptor
-              ) {
-                hasConductor = true;
-                break;
-              }
-            }
-          }
-          if (hasConductor) {
-            firstContactI = i;
-            firstContactJ = j;
-            break;
-          }
-        }
-      }
-      if (firstContactI >= 0) break;
+    const prevElectrodes = scene.electrodes ? [...scene.electrodes] : undefined;
+    const discovery = discoverElectrodes(scene);
+    if (prevElectrodes !== undefined) {
+      scene.electrodes = prevElectrodes;
+    }
+    let conductionElectrodes = discovery.electrodes.filter((e) => !e.isInsulatedGate);
+    if (conductionElectrodes.length === 0 && discovery.electrodes.length > 0) {
+      conductionElectrodes = discovery.electrodes;
     }
 
-    const chosenI = firstContactI >= 0 ? firstContactI : fallbackContactI;
-    const chosenJ = firstContactJ >= 0 ? firstContactJ : fallbackContactJ;
+    if (conductionElectrodes.length === 1) {
+      let firstContactI = -1;
+      let firstContactJ = -1;
+      let fallbackContactI = -1;
+      let fallbackContactJ = -1;
+      const dirs = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const;
 
-    if (chosenI >= 0) {
-      for (let r = 0; r < 64; r++) {
-        const eIdx = electrons.add(chosenI + 0.5, chosenJ + 0.5, 0, 0);
-        electrons.bound[eIdx] = 2;
-        electrons.slot[eIdx] = -1;
+      for (let j = 0; j < height; j++) {
+        for (let i = 0; i < width; i++) {
+          const m = siteMaterial(scene, i, j);
+          if (m === MaterialCode.ContactPlus || m === MaterialCode.ContactMinus) {
+            if (fallbackContactI < 0) {
+              fallbackContactI = i;
+              fallbackContactJ = j;
+            }
+            let hasConductor = false;
+            for (const [di, dj] of dirs) {
+              const ni = i + di;
+              const nj = j + dj;
+              if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
+                const nm = siteMaterial(scene, ni, nj);
+                if (
+                  nm === MaterialCode.Metal ||
+                  nm === MaterialCode.Silicon ||
+                  nm === MaterialCode.Donor ||
+                  nm === MaterialCode.Acceptor
+                ) {
+                  hasConductor = true;
+                  break;
+                }
+              }
+            }
+            if (hasConductor) {
+              firstContactI = i;
+              firstContactJ = j;
+              break;
+            }
+          }
+        }
+        if (firstContactI >= 0) break;
+      }
+
+      const chosenI = firstContactI >= 0 ? firstContactI : fallbackContactI;
+      const chosenJ = firstContactJ >= 0 ? firstContactJ : fallbackContactJ;
+
+      if (chosenI >= 0) {
+        for (let r = 0; r < 64; r++) {
+          const eIdx = electrons.add(chosenI + 0.5, chosenJ + 0.5, 0, 0);
+          electrons.bound[eIdx] = 2;
+          electrons.slot[eIdx] = -1;
+        }
       }
     }
   }

@@ -41,3 +41,8 @@ Three subtle numerical anisotropy and initialization artifacts affected grid-to-
 - Neutral semiconductor lattices initialize with $\rho = 0$ to machine precision prior to external bias application.
 - Degeneracy pressure gradients are rotationally isotropic and free of Nyquist checkerboard self-forces.
 - Electrostatic potential relaxation is rotationally isotropic ($O(h^4)$ Laplace rotational invariance) and completely data-race-free across CPU and WebGPU compute pipelines.
+
+## Amendment (October 2026)
+- In `src/sim/bonds.ts` (`populate`), `Donor` free electrons initialize at the exact site center `(i + 0.5, j + 0.5)` matching their host nucleus while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample their host cell `[i, i + 1) x [j, j + 1)` uniformly (`i + rng.next(), j + rng.next()`, 1 electron per host cell), and the 64 dormant reservoir electrons (`bound = 2`) are spawned only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
+- In `src/sim/forces.ts` (`coreInteraction`) and `src/webgpu/stages/push.ts` (`pushElectrons`), the nuclear reaction force in `displacementOnly` mode (`latticeMode == 1u`) enforces the exact canonical Hamiltonian force `Fn = -dU/dR_k = -fR` (`Fe = -dU/dr_e = fR - fS`, with `+fS` absorbed by the fixed crystal frame `s_k`).
+

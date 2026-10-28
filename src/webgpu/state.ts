@@ -8,7 +8,7 @@
  * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
  * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
- * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges + lead reachability mask) and the PSU reverse-bias regulation flag for the packed low/high contact slices.
+ * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
@@ -16,7 +16,7 @@
 import type { Engine } from '../sim/engine.js';
 import type { ElectronPump, ContactSite } from '../sim/pump.js';
 import type { Scene } from '../sim/scene.js';
-import { contactBoundaryEdges, markLeadReachable } from '../sim/psu.js';
+import { contactBoundaryEdges } from '../sim/psu.js';
 import {
   fieldLayout,
   packSimParams,
@@ -100,8 +100,8 @@ export interface GpuBuffers {
   pinPhi: GPUBuffer;
   /**
    * Host-built pump topology (u32 words): header `[lowEdgeCount,
-   * highEdgeCount, totalSites, 0]`, per-site lead mask (bit0 low slice, bit1
-   * high slice), then `(i, j, nx, ny)` boundary edges (low slice first).
+   * highEdgeCount, totalSites, 0]`, reserved per-site section, then
+   * `(i, j, nx, ny)` boundary edges (low slice first).
    */
   pumpAux: GPUBuffer;
   probeDefs: GPUBuffer;
@@ -143,10 +143,6 @@ export function buildPumpAux(
   words[0] = lowCount;
   words[1] = highCount;
   words[2] = totalSites;
-  const mask = words.subarray(PUMP_AUX_HEADER, PUMP_AUX_HEADER + totalSites);
-  const queue = new Int32Array(Math.max(1, totalSites));
-  markLeadReachable(scene, lowEdges, mask, 1, queue);
-  markLeadReachable(scene, highEdges, mask, 2, queue);
   const edgeWords = new Int32Array(words.buffer, (PUMP_AUX_HEADER + totalSites) * 4, 4 * edgeCapacity);
   for (let k = 0; k < lowCount + highCount; k++) {
     const e = k < lowCount ? lowEdges[k] : highEdges[k - lowCount];
@@ -248,7 +244,6 @@ export class GpuState {
       ribbonTransfer: engine.world.ribbonTransfer ?? (engine.world.coreRadius > 0.3001),
       dirichletRelaxation: engine.world.dirichletRelaxation ?? (engine.world.coreRadius > 0.3001),
       junctionBarriers: engine.world.junctionBarriers ?? (engine.world.coreRadius > 0.3001),
-      pumpReverseRegulation: engine.pump.isReverseBiasedDiode(engine.grid.electrodeVoltages),
     };
 
     const uniformUsage =
@@ -798,7 +793,6 @@ export class GpuState {
       if (aux.byteLength <= this.buffers.pumpAux.size) {
         this.device.queue.writeBuffer(this.buffers.pumpAux, 0, aux.buffer);
       }
-      this.params.pumpReverseRegulation = pump.isReverseBiasedDiode(host.grid.electrodeVoltages);
     }
     this.writeParams();
   }

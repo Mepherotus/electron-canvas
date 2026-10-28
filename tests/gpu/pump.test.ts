@@ -350,11 +350,18 @@ describe('PumpStage', () => {
     // Empty ContactPlus and its 1-cell lead interface (i == 14) into ContactMinus
     // so only dormant reservoir electrons (bound == 2) or distant wire electrons exist.
     let k = 0;
+    let markedReservoir = 0;
     for (let i = 0; i < e.count; i++) {
       if (e.bound[i] !== 0) continue;
       const si = Math.floor(e.x[i]);
       const sj = Math.floor(e.y[i]);
       const mat = siteMaterial(cpu.scene, si, sj);
+      if (mat === MaterialCode.ContactPlus && markedReservoir < 2) {
+        e.bound[i] = 2;
+        e.slot[i] = -1;
+        markedReservoir++;
+        continue;
+      }
       if (
         mat === MaterialCode.ContactPlus ||
         ((mat === MaterialCode.Metal || mat === MaterialCode.Switch) && si >= 14 && si <= 15)
