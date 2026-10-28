@@ -619,7 +619,7 @@ export class FieldStage {
     }
 
     // 4. 4-color 9-point Mehrstellen relaxPhiColor0..3 and couplePhiToE (dispatched only when dirichletRelaxation is enabled)
-    if (this.state.params.dirichletRelaxation ?? (this.state.params.coreRadius > 0.3001)) {
+    if (this.state.params.dirichletRelaxation) {
       const stride = nx + 1;
       const totalNodes = stride * (ny + 1);
       const phiWorkgroups = Math.ceil(totalNodes / 64);

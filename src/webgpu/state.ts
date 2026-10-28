@@ -238,12 +238,12 @@ export class GpuState {
       minusSiteCount: lowSites.length,
       plusSiteCount: highSites.length,
       fermiPressure: engine.world.fermiPressure ?? 0,
-      dampedWall: engine.world.dampedWall ?? (engine.world.coreRadius > 0.3001),
-      mirrorBoundaryCore: engine.world.mirrorBoundaryCore ?? (engine.world.coreRadius > 0.3001),
-      wallRestitution: engine.world.wallRestitution ?? ((engine.world.coreRadius > 0.3001) ? 0.35 : 1.0),
-      ribbonTransfer: engine.world.ribbonTransfer ?? (engine.world.coreRadius > 0.3001),
-      dirichletRelaxation: engine.world.dirichletRelaxation ?? (engine.world.coreRadius > 0.3001),
-      junctionBarriers: engine.world.junctionBarriers ?? (engine.world.coreRadius > 0.3001),
+      dampedWall: !!engine.world.dampedWall,
+      mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
+      wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 0.35 : 1.0),
+      ribbonTransfer: !!engine.world.ribbonTransfer,
+      dirichletRelaxation: !!engine.world.dirichletRelaxation,
+      junctionBarriers: !!engine.world.junctionBarriers,
     };
 
     const uniformUsage =
@@ -449,7 +449,7 @@ export class GpuState {
 
     // 5. nuclei
     if (counts.nuclei > 0) {
-      if (engine.world.dampedWall ?? (engine.world.coreRadius > 0.3001)) {
+      if (engine.world.dampedWall) {
         engine.pump?.syncContactShielded?.(engine);
       }
       device.queue.writeBuffer(
@@ -820,7 +820,7 @@ export class GpuState {
       this.device.queue.writeBuffer(this.buffers.electrons, 0, buf);
     }
     if (this.counts.nuclei > 0) {
-      if (engine.world.dampedWall ?? (engine.world.coreRadius > 0.3001)) {
+      if (engine.world.dampedWall) {
         engine.pump?.syncContactShielded?.(engine);
       }
       const buf = packNuclei(

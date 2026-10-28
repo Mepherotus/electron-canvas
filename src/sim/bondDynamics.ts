@@ -23,7 +23,7 @@ import {
   effectiveOffset,
 } from './scene.js';
 import type { Electrons, Nuclei } from './particles.js';
-import type { WorldSettings } from './world.js';
+import { resolveWorldSettings, type WorldSettings } from './world.js';
 import { type BondTopology, slotAnchor } from './bonds.js';
 
 const DIRS = [
@@ -290,7 +290,7 @@ export function applyFreeing(
 ): number {
   let freedCount = 0;
   const anc = { x: 0, y: 0, vx: 0, vy: 0 };
-  const dampedWall = w !== undefined && w.coreRadius > 0.3001;
+  const dampedWall = w !== undefined && !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
 
   for (let i = 0; i < e.count; i++) {
     if (e.bound[i] !== 1) continue;
@@ -532,7 +532,7 @@ export function applyCapture(
 
   let capturedCount = 0;
   const m = w.electronMass;
-  const dampedWall = w.coreRadius > 0.3001;
+  const dampedWall = !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
 
   for (let i = 0; i < e.count; i++) {
     if (e.bound[i] !== 0) continue;
@@ -789,7 +789,7 @@ export function applyHopping(
   let hoppedCount = 0;
   const anc = { x: 0, y: 0, vx: 0, vy: 0 };
   const candAnc = { x: 0, y: 0, vx: 0, vy: 0 };
-  const dampedWall = w !== undefined && w.coreRadius > 0.3001;
+  const dampedWall = w !== undefined && !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
 
   for (let i = 0; i < e.count; i++) {
     if (e.bound[i] !== 1) continue;

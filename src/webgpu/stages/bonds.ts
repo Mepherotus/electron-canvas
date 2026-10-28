@@ -162,7 +162,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
   let d = e.pos - anc.pos;
   let distSq = dot(d, d);
 
-  if (params.coreRadius > 0.3001) {
+  if (paramDampedWall()) {
     let springU = 0.5 * k * distSq;
     if (springU >= Ef) {
       e.bound = 0u;
@@ -313,7 +313,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
 
-  let dampedWall = params.coreRadius > 0.3001;
+  let dampedWall = paramDampedWall();
   if (!isBondedAt(e.pos)) {
     if (!dampedWall) {
       return;
@@ -472,7 +472,7 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
   let wonB = (sp.b < 0) || (atomicLoad(&claims[2u * params.spotCount + u32(sp.b)]) == i);
   var sink = vec4<i32>(-1, -1, -1, -1);
   var wonP = true;
-  if (params.coreRadius > 0.3001) {
+  if (paramDampedWall()) {
     sink = latticeSinkPairs(sp.a, electrons[i].pos - slotAnchor(bestSlot).pos);
     wonP = sink.x >= 0 && wonNucleus(sink.x, i) && wonNucleus(sink.y, i) &&
       wonNucleus(sink.z, i) && wonNucleus(sink.w, i);
@@ -497,7 +497,7 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
     let dPex = m * (vAncX - vEx);
     let dPey = m * (vAncY - vEy);
 
-    if (params.coreRadius > 0.3001) {
+    if (paramDampedWall()) {
       // Continuous coordinates: NO position snapping!
       e.bound = 1u;
       e.slot = bestSlot;
@@ -632,7 +632,7 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   let anc = slotAnchor(currentSlot);
   let dCurr = distance(e.pos, anc.pos);
 
-  let dampedWall = params.coreRadius > 0.3001;
+  let dampedWall = paramDampedWall();
 
   if (dampedWall) {
     if (currSp.freeingEnergy >= 3.0) {
@@ -737,7 +737,7 @@ fn hopApply(@builtin(global_invocation_id) id: vec3<u32>) {
   if (atomicLoad(&claims[u32(bestSlot)]) == i) {
     var e = electrons[i];
     let currentSlot = e.slot;
-    if (params.coreRadius > 0.3001) {
+    if (paramDampedWall()) {
       let curSp = spots[u32(currentSlot / 2)];
       let newSp = spots[u32(bestSlot / 2)];
       let nA = curSp.a;

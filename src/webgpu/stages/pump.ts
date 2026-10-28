@@ -96,7 +96,7 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
 
   let vMeas = -wgSum[0];
 
-  let isPsu = params.coreRadius > 0.3001;
+  let isPsu = paramDampedWall();
   let forward = select(params.sourceVoltage >= 0.0, true, paramUsePinnedPhi());
   let sourceMat = select(MATERIAL_CONTACT_MINUS, MATERIAL_CONTACT_PLUS, forward);
   let destMat = select(MATERIAL_CONTACT_PLUS, MATERIAL_CONTACT_MINUS, forward);

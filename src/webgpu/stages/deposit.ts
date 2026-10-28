@@ -4,7 +4,7 @@
  * @anti-scope Must never use non-atomic floating-point writes during parallel particle deposition; must never omit `DEPOSIT_SNAP` position snapping before evaluating Esirkepov shape products.
  * @invariants
  * - THE stages/deposit module SHALL snap particle coordinates to `1 / DEPOSIT_SNAP` (`1/256` cell) and scale weights by `CHARGE_SCALE` (`131072.0`) into `atomic<i32>` accumulators so discrete charge continuity holds identically across threads.
- * - WHEN `params.coreRadius > 0.3001` and an electron's single-step displacement satisfies `dx^2 + dy^2 > 2.25`, THE stages/deposit module SHALL decompose the current across 16 horizontal ribbons (`M = 16`) matching `depositRibbonTransfer`.
+ * - WHEN `paramRibbonTransfer()` is enabled and an electron's single-step displacement satisfies `dx^2 + dy^2 > 2.25`, THE stages/deposit module SHALL decompose the current across 16 horizontal ribbons (`M = 16`) matching `depositRibbonTransfer`.
  * - WHEN `finalizeDeposit` completes, THE stages/deposit module SHALL divide fixed-point integer totals by `CHARGE_SCALE` into `fieldJ` (`Jx`, `Jy`) and `rho`.
  * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
  * @see ../../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md

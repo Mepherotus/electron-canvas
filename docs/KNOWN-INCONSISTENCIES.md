@@ -37,3 +37,7 @@ All references in ADRs, file headers, or tests to `coreRadius > 0.3001` regime g
 3. For section E, audit one module at a time with a single read-only agent per module and ask it to report only mismatches, referencing this file.
 4. Add a test that fails on: absolute `/home/` paths, `Accepted` ADRs naming symbols that no longer exist, and missing SPDX headers.
 5. Cold-read check: have a fresh agent answer ~20 questions from the repo alone (wall behaviour, pump deposition, Joule heat path, damping terms, Poisson schedule, stage order) and compare with the code.
+
+## Amendment (October 2026)
+- All CPU (`src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, `src/sim/pump.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`) and WebGPU (`src/webgpu/stages/bonds.ts`, `src/webgpu/stages/pump.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/fields.ts`, `src/webgpu/stages/deposit.ts`, `src/webgpu/state.ts`) physics stages now read explicit resolved regime flags (`dampedWall`, `dirichletRelaxation`, `junctionBarriers`, `mirrorBoundaryCore`, `ribbonTransfer`, `wallRestitution`) rather than branching on raw `coreRadius > 0.3001`. Default resolution remains encapsulated in `resolveWorldSettings` (`src/sim/world.ts`) and `packSimFlags` / `unpackSimParams` (`src/webgpu/layout.ts`).
+- Continuous particle phase-space coordinates (`e.pos`) are preserved without coordinate snapping in both `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts`.

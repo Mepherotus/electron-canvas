@@ -16,6 +16,7 @@ import type { Scene } from './scene.js';
 import { siteMaterial, MaterialCode } from './scene.js';
 import type { Engine } from './engine.js';
 import type { Rng } from './rng.js';
+import { resolveWorldSettings } from './world.js';
 import { voltageBetween } from './diagnostics.js';
 import {
   discoverElectrodes,
@@ -367,7 +368,7 @@ export class ElectronPump {
    */
   syncContactShielded(engine: Engine): void {
     if (!engine.nuclei) return;
-    const dampedRegime = engine.world.dampedWall ?? engine.world.coreRadius > 0.3001;
+    const dampedRegime = !!(engine.world.dampedWall ?? resolveWorldSettings(engine.world).dampedWall);
     if (!dampedRegime) {
       if (engine.nuclei.contactShielded.length >= engine.nuclei.count) {
         engine.nuclei.contactShielded.fill(0, 0, engine.nuclei.count);
@@ -408,8 +409,9 @@ export class ElectronPump {
   apply(engine: Engine, rng: Rng): void {
     this.syncContactShielded(engine);
 
-    if (engine.world.coreRadius <= 0.3001) {
-      // Legacy path (coreRadius <= 0.3001) untouched for 100% backward compatibility
+    const dampedRegime = !!(engine.world.dampedWall ?? resolveWorldSettings(engine.world).dampedWall);
+    if (!dampedRegime) {
+      // Legacy path (!dampedWall) untouched for 100% backward compatibility
       if (!engine.scene.source.on) {
         this.hasSmoothed = false;
         return;
@@ -515,7 +517,7 @@ export class ElectronPump {
       return;
     }
 
-    // PSU Field-Emission path (engine.world.coreRadius > 0.3001)
+    // PSU Field-Emission path (dampedWall enabled)
     const sourceOn = engine.grid.sourceOn ?? engine.scene.source.on;
     for (let i = 0; i < this.electrodes.length; i++) {
       const e = this.electrodes[i];

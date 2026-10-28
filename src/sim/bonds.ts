@@ -20,7 +20,7 @@ import {
 } from './scene.js';
 import { discoverElectrodes } from './psu.js';
 import { Electrons, Nuclei } from './particles.js';
-import type { WorldSettings } from './world.js';
+import { resolveWorldSettings, type WorldSettings } from './world.js';
 import { Rng } from './rng.js';
 
 export interface BondTopology {
@@ -109,7 +109,7 @@ export function hasHostSiliconNeighbor8(
 
 /**
  * Builds the bond topology for the given scene and nuclei.
- * When w.coreRadius > 0.3001, builds a 1-valence on-site orbital topology (dir = 4).
+ * When w.dampedWall is enabled, builds a 1-valence on-site orbital topology (dir = 4).
  * Otherwise builds the legacy 4-valence shared/dangling topology.
  */
 export function buildBondTopology(
@@ -126,7 +126,7 @@ export function buildBondTopology(
     nucleusAtSite[nuclei.site[k]] = k;
   }
 
-  if (w && w.coreRadius > 0.3001) {
+  if (w && (w.dampedWall ?? resolveWorldSettings(w).dampedWall)) {
     let spotCount = 0;
     for (let j = 0; j < height; j++) {
       for (let i = 0; i < width; i++) {
@@ -478,7 +478,7 @@ export function populate(
   const nuclei = new Nuclei(width * height);
   const siteToNucleus = new Int32Array(width * height).fill(-1);
 
-  const dampedWall = w.coreRadius > 0.3001;
+  const dampedWall = !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
 
   if (dampedWall) {
     // 1. Create nuclei for dampedWall (1-valence silicon and embedded static dopants)
