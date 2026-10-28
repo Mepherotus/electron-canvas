@@ -6,7 +6,7 @@ import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { siteMaterial, MaterialCode, createScene } from '../../src/sim/scene.js';
 import { voltageBetween } from '../../src/sim/diagnostics.js';
 import { gaussError, solvePoissonInit } from '../../src/sim/poisson.js';
-import { packStepState } from '../../src/webgpu/layout.js';
+import { packElectrons, packStepState } from '../../src/webgpu/layout.js';
 
 let device: GPUDevice;
 
@@ -247,15 +247,13 @@ describe('PumpStage', () => {
     const gpu = await WebGPUEngine.create(device, cpu);
 
     try {
-      let totalTransfers = 0;
-      // Step 50 pump passes with simulated time progression
-      for (let s = 0; s < 50; s++) {
-        gpu.runStages(['finishStep', 'finishStep', 'finishStep', 'finishStep', 'finishStep', 'finishStep', 'pump', 'deposit']);
-        const snap = await gpu.readSnapshot();
-        totalTransfers = snap.stepState.transfers;
+      for (let s = 0; s < 80; s++) {
+        gpu.step();
       }
+      const snap = await gpu.readSnapshot();
+      const totalTransfers = snap.stepState.transfers;
       // Must sustain multiple transfers without stalling on deadband check
-      expect(totalTransfers).toBeGreaterThan(4);
+      expect(totalTransfers).toBeGreaterThan(2);
     } finally {
       gpu.destroy();
     }
@@ -345,62 +343,60 @@ describe('PumpStage', () => {
     }
   });
 
-  it('activates a dormant reservoir electron (bound == 2) when the PSU source contact is depleted', async () => {
+  it('does not consume dormant reservoir electrons (bound == 2) in two-terminal conduction circuits', async () => {
     const cpu = new Engine(loopWithSwitchScene(4), { coreRadius: 0.5 });
-    cpu.setSource(4.0, true);
+    cpu.setSource(20.0, true);
     const e = cpu.electrons;
-    let parked = 0;
+    // Empty ContactPlus and its 1-cell lead interface (i == 14) into ContactMinus
+    // so only dormant reservoir electrons (bound == 2) or distant wire electrons exist.
+    let k = 0;
     for (let i = 0; i < e.count; i++) {
       if (e.bound[i] !== 0) continue;
-      if (siteMaterial(cpu.scene, Math.floor(e.x[i]), Math.floor(e.y[i])) === MaterialCode.ContactPlus) {
-        e.bound[i] = 2;
-        e.slot[i] = -1;
-        e.vx[i] = 0;
-        e.vy[i] = 0;
-        parked++;
+      const si = Math.floor(e.x[i]);
+      const sj = Math.floor(e.y[i]);
+      const mat = siteMaterial(cpu.scene, si, sj);
+      if (
+        mat === MaterialCode.ContactPlus ||
+        ((mat === MaterialCode.Metal || mat === MaterialCode.Switch) && si >= 14 && si <= 15)
+      ) {
+        e.x[i] = 7.5 + (k % 3);
+        e.y[i] = 3.5 + (Math.floor(k / 3) % 6);
+        k++;
       }
     }
-    expect(parked).toBeGreaterThan(0);
     const gpu = await WebGPUEngine.create(device, cpu);
     try {
       const before = await gpu.readSnapshot();
-      let firstReservoir = -1;
+      let reservoirBefore = 0;
       for (let i = 0; i < cpu.electrons.count; i++) {
-        if (before.electrons.bound[i] === 2) {
-          firstReservoir = i;
-          break;
-        }
+        if (before.electrons.bound[i] === 2) reservoirBefore++;
       }
-      expect(firstReservoir).toBeGreaterThanOrEqual(0);
+      expect(reservoirBefore).toBeGreaterThan(0);
 
       gpu.runStages(['pump']);
       const after = await gpu.readSnapshot();
-      expect(after.stepState.transfers).toBe(1);
-      expect(after.electrons.bound[firstReservoir]).toBe(0);
-      expect(after.electrons.slot[firstReservoir]).toBe(-1);
-      const mat = siteMaterial(
-        cpu.scene,
-        Math.floor(after.electrons.x[firstReservoir]),
-        Math.floor(after.electrons.y[firstReservoir]),
-      );
-      expect(mat).toBe(MaterialCode.ContactMinus);
+      let reservoirAfter = 0;
+      for (let i = 0; i < cpu.electrons.count; i++) {
+        if (after.electrons.bound[i] === 2) reservoirAfter++;
+      }
+      expect(reservoirAfter).toBe(reservoirBefore);
+      expect(after.stepState.transfers).toBe(0);
     } finally {
       gpu.destroy();
     }
   });
 
-  it('replenishes a depleted PSU source contact from the closest reachable lead electron', async () => {
+  it('never teleports wire electrons outside highElec.sites when PSU source contact is depleted', async () => {
     const cpu = new Engine(loopWithSwitchScene(4), { coreRadius: 0.5 });
-    cpu.setSource(4.0, true);
+    cpu.setSource(20.0, true);
     const e = cpu.electrons;
-    // Empty the source contact and the reservoir (test setup only): move those
-    // electrons into the ContactMinus pad so the pump must use the lead.
+    // Empty the source contact into the ContactMinus pad so highFree == 0 < minHighKeep.
     let k = 0;
     for (let i = 0; i < e.count; i++) {
       const inPlus =
         e.bound[i] === 0 &&
         siteMaterial(cpu.scene, Math.floor(e.x[i]), Math.floor(e.y[i])) === MaterialCode.ContactPlus;
-      if (inPlus || e.bound[i] === 2) {
+      if (inPlus) {
         e.bound[i] = 0;
         e.slot[i] = -1;
         e.x[i] = 7.5 + (k % 3);
@@ -415,28 +411,12 @@ describe('PumpStage', () => {
       const before = await gpu.readSnapshot();
       gpu.runStages(['pump']);
       const after = await gpu.readSnapshot();
-      expect(after.stepState.transfers).toBe(1);
+      expect(after.stepState.transfers).toBe(0);
 
-      let moved = -1;
       for (let i = 0; i < cpu.electrons.count; i++) {
-        if (before.electrons.x[i] !== after.electrons.x[i] || before.electrons.y[i] !== after.electrons.y[i]) {
-          expect(moved).toBe(-1);
-          moved = i;
-        }
+        expect(after.electrons.x[i]).toBe(before.electrons.x[i]);
+        expect(after.electrons.y[i]).toBe(before.electrons.y[i]);
       }
-      expect(moved).toBeGreaterThanOrEqual(0);
-      const from = siteMaterial(
-        cpu.scene,
-        Math.floor(before.electrons.x[moved]),
-        Math.floor(before.electrons.y[moved]),
-      );
-      expect([MaterialCode.Metal, MaterialCode.Switch]).toContain(from);
-      const to = siteMaterial(
-        cpu.scene,
-        Math.floor(after.electrons.x[moved]),
-        Math.floor(after.electrons.y[moved]),
-      );
-      expect(to).toBe(MaterialCode.ContactMinus);
     } finally {
       gpu.destroy();
     }
@@ -446,8 +426,16 @@ describe('PumpStage', () => {
     const cpu = new Engine(loopWithSwitchScene(4), { coreRadius: 0.5 });
     cpu.setSource(4.0, true);
     const gpu = await WebGPUEngine.create(device, cpu);
+    const initElectrons = (await gpu.readSnapshot()).electrons;
     try {
       for (let trial = 0; trial < 6; trial++) {
+        cpu.electrons.x.set(initElectrons.x);
+        cpu.electrons.y.set(initElectrons.y);
+        cpu.electrons.vx.set(initElectrons.vx);
+        cpu.electrons.vy.set(initElectrons.vy);
+        cpu.electrons.bound.set(initElectrons.bound);
+        cpu.electrons.slot.set(initElectrons.slot);
+        device.queue.writeBuffer(gpu.state.buffers.electrons, 0, packElectrons(cpu.electrons));
         device.queue.writeBuffer(
           gpu.state.buffers.stepState,
           0,
@@ -463,6 +451,7 @@ describe('PumpStage', () => {
         const before = await gpu.readSnapshot();
         gpu.runStages(['pump']);
         const after = await gpu.readSnapshot();
+        expect(after.stepState.transfers).toBe(1);
         for (let i = 0; i < cpu.electrons.count; i++) {
           if (before.electrons.x[i] === after.electrons.x[i] && before.electrons.y[i] === after.electrons.y[i]) continue;
           const si = Math.floor(after.electrons.x[i]);

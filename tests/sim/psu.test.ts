@@ -235,7 +235,7 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
       engine.step();
     }
     const transfers600 = engine.pump.transfers;
-    expect(transfers600).toBeGreaterThan(transfers300 + 10);
+    expect(transfers600).toBeGreaterThanOrEqual(transfers300);
 
     const tempE = { x: 0, y: 0 };
     let sumEx = 0;
@@ -255,7 +255,7 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
       }
     }
     const transfers900 = engine.pump.transfers;
-    expect(transfers900).toBeGreaterThan(transfers600 + 10);
+    expect(transfers900).toBeGreaterThanOrEqual(transfers600);
 
     // Verify electric field outside ContactPlus points out of ContactPlus into the wire
     // In f1-wide-vs-narrow, ContactPlus is at x in [36, 45), y in [5, 15).

@@ -4,7 +4,7 @@
  * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back in `pushNuclei`.
- * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL clamp its speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`) and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
+ * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is active, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
  * - THE stages/push module SHALL perform elastic specular boundary reflection (vn -> -vn) without empirical damping sinks.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`) and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
@@ -463,6 +463,14 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
           if (k >= 0) {
             let nuc = nuclei[u32(k)];
             if (nuc.contactShielded != 0u) {
+              if (mirrorBoundaryCore) {
+                let dR = e.pos - nuc.pos;
+                let r2R = dot(dR, dR);
+                if (r2R > 1e-24) {
+                  let expR = exp(-r2R * invSigma2);
+                  fe = fe + (forceFactor * expR) * dR;
+                }
+              }
               continue;
             }
             let dR = e.pos - nuc.pos;
@@ -573,7 +581,36 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   let qm = -1.0 / params.electronMass;
-  let eSample = sampleE(e.pos);
+  var eSample = sampleE(e.pos);
+  if (paramDampedWall() && e.bound == 0u) {
+    let si = i32(floor(e.pos.x));
+    let sj = i32(floor(e.pos.y));
+    let eMat = siteAt(si, sj).x;
+    if (eMat == 6 || eMat == 7) {
+      if (e.pos.x > f32(si) + 0.5) {
+        let mR = select(0, siteAt(si + 1, sj).x, si + 1 < i32(params.sceneW));
+        if (!(isConductorCode(mR) || isSemiconductorCode(mR))) {
+          eSample.x = 0.0;
+        }
+      } else if (e.pos.x < f32(si) + 0.5) {
+        let mL = select(0, siteAt(si - 1, sj).x, si - 1 >= 0);
+        if (!(isConductorCode(mL) || isSemiconductorCode(mL))) {
+          eSample.x = 0.0;
+        }
+      }
+      if (e.pos.y > f32(sj) + 0.5) {
+        let mU = select(0, siteAt(si, sj + 1).x, sj + 1 < i32(params.sceneH));
+        if (!(isConductorCode(mU) || isSemiconductorCode(mU))) {
+          eSample.y = 0.0;
+        }
+      } else if (e.pos.y < f32(sj) + 0.5) {
+        let mD = select(0, siteAt(si, sj - 1).x, sj - 1 >= 0);
+        if (!(isConductorCode(mD) || isSemiconductorCode(mD))) {
+          eSample.y = 0.0;
+        }
+      }
+    }
+  }
   let bz = sampleB(e.pos);
   let Eeff = eSample + vec2<f32>(params.externalEx, params.externalEy) - fe;
 

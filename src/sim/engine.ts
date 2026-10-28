@@ -6,7 +6,7 @@
  * - THE engine module SHALL validate `checkStability(world)` during construction and throw `StabilityError` if CFL, plasma frequency, or Debye length criteria are violated.
  * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> stageFinishStep`.
  * - WHEN `ribbonTransfer` is enabled, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer`.
- * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
+ * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping, zero bilinear-sampled electric field components inside equipotential electrode cells (`ContactPlus` / `ContactMinus`) that face non-conducting neighbor cells (`Vacuum`, `Insulator`, or open `Switch`) so outer insulating-gap fringe fields do not trap carriers against non-conducting pad walls while preserving conducting lead boundary fields, and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
  * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate periodic image core pseudopotentials on empty vacuum neighbors.
  * - WHEN `dirichletRelaxation` is enabled, THE engine module SHALL execute 4-color 9-point isotropic Mehrstellen SOR Poisson potential relaxation during `stageAdvanceE` and `syncElectrodes`.
  * - WHEN `refreshElectrodes()` executes (including during construction), THE engine module SHALL populate `nuclei.contactShielded` via `pump.syncContactShielded` before returning, so a subsequent `packNuclei` / `WebGPUEngine.create` uploads correct shielding flags.
@@ -284,6 +284,16 @@ export class Engine {
               const dy = ey - this.nuclei.y[k];
               const distSq = dx * dx + dy * dy;
               if (distSq <= 1e-24) continue;
+              if (
+                mirrorBoundaryCore &&
+                this.nuclei.contactShielded &&
+                this.nuclei.contactShielded[k]
+              ) {
+                const coef = forceFactor * Math.exp(-distSq * invSigma2);
+                this.fe[2 * i] += coef * dx;
+                this.fe[2 * i + 1] += coef * dy;
+                continue;
+              }
               coreInteraction(
                 ex,
                 ey,
@@ -345,15 +355,67 @@ export class Engine {
         this.electrons.vy[i] = 0;
         continue;
       }
-      this.oldXe[i] = this.electrons.x[i];
-      this.oldYe[i] = this.electrons.y[i];
+      const ex = this.electrons.x[i];
+      const ey = this.electrons.y[i];
+      this.oldXe[i] = ex;
+      this.oldYe[i] = ey;
 
-      this.grid.sampleE(
-        this.electrons.x[i],
-        this.electrons.y[i],
-        this.sampleEOut,
-      );
-      const bz = this.grid.sampleB(this.electrons.x[i], this.electrons.y[i]);
+      this.grid.sampleE(ex, ey, this.sampleEOut);
+      if (dampedWall && this.electrons.bound[i] === ElectronBoundState.Free) {
+        const si = Math.floor(ex);
+        const sj = Math.floor(ey);
+        const eMat = siteMaterial(this.scene, si, sj);
+        if (eMat === MaterialCode.ContactPlus || eMat === MaterialCode.ContactMinus) {
+          const switchOpen = this.scene.switchOpen;
+          if (ex > si + 0.5) {
+            const mR = si + 1 < this.scene.width ? siteMaterial(this.scene, si + 1, sj) : MaterialCode.Vacuum;
+            const isCondR =
+              mR === MaterialCode.Metal ||
+              mR === MaterialCode.ContactPlus ||
+              mR === MaterialCode.ContactMinus ||
+              mR === MaterialCode.Silicon ||
+              mR === MaterialCode.Donor ||
+              mR === MaterialCode.Acceptor ||
+              (mR === MaterialCode.Switch && !switchOpen);
+            if (!isCondR) this.sampleEOut.x = 0;
+          } else if (ex < si + 0.5) {
+            const mL = si - 1 >= 0 ? siteMaterial(this.scene, si - 1, sj) : MaterialCode.Vacuum;
+            const isCondL =
+              mL === MaterialCode.Metal ||
+              mL === MaterialCode.ContactPlus ||
+              mL === MaterialCode.ContactMinus ||
+              mL === MaterialCode.Silicon ||
+              mL === MaterialCode.Donor ||
+              mL === MaterialCode.Acceptor ||
+              (mL === MaterialCode.Switch && !switchOpen);
+            if (!isCondL) this.sampleEOut.x = 0;
+          }
+          if (ey > sj + 0.5) {
+            const mU = sj + 1 < this.scene.height ? siteMaterial(this.scene, si, sj + 1) : MaterialCode.Vacuum;
+            const isCondU =
+              mU === MaterialCode.Metal ||
+              mU === MaterialCode.ContactPlus ||
+              mU === MaterialCode.ContactMinus ||
+              mU === MaterialCode.Silicon ||
+              mU === MaterialCode.Donor ||
+              mU === MaterialCode.Acceptor ||
+              (mU === MaterialCode.Switch && !switchOpen);
+            if (!isCondU) this.sampleEOut.y = 0;
+          } else if (ey < sj + 0.5) {
+            const mD = sj - 1 >= 0 ? siteMaterial(this.scene, si, sj - 1) : MaterialCode.Vacuum;
+            const isCondD =
+              mD === MaterialCode.Metal ||
+              mD === MaterialCode.ContactPlus ||
+              mD === MaterialCode.ContactMinus ||
+              mD === MaterialCode.Silicon ||
+              mD === MaterialCode.Donor ||
+              mD === MaterialCode.Acceptor ||
+              (mD === MaterialCode.Switch && !switchOpen);
+            if (!isCondD) this.sampleEOut.y = 0;
+          }
+        }
+      }
+      const bz = this.grid.sampleB(ex, ey);
 
       // E_eff = E + F_other / q (with q = -1, F_other / q = -F_other)
       const EeffX = this.sampleEOut.x + extEx - this.fe[2 * i];

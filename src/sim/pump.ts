@@ -3,11 +3,11 @@
  * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `apply`, `getState`, `setState`, `updateActiveTerminals`, `syncContactShielded`, `isReverseBiasedDiode`).
  * @anti-scope Must never create or destroy total electron count (conserves particle count); must never import UI, DOM, or WebGPU modules; must never rely solely on unassisted outward field emission that stalls under cathode space-charge screening.
  * @invariants
- * - THE pump module SHALL strictly conserve total particle count by only transferring existing free (`bound === 0`) or reservoir (`bound === 2`) electrons between contact sites.
- * - WHILE `engine.world.coreRadius > 0.3001`, THE pump module SHALL regulate forward transfer pacing via contact charge imbalance `vMeas = qAccum / cEff` without redundant potential relaxation (leaving potential relaxation to `stageAdvanceE`).
- * - WHEN transferring an electron in PSU mode (`coreRadius > 0.3001`), THE pump module SHALL place the electron near a conducting neighbor edge of the destination contact with drift velocity directed into the conductor (`setElectronOldPos` synced to avoid spurious single-line current spikes when paired with ribbon deposition).
+ * - THE pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) by only transferring existing free (`bound === 0`) electrons in two-terminal conduction circuits (`conduction.length >= 2`), reserving dormant reservoir (`bound === 2`) electrons exclusively for single-electrode vacuum field emission (`electrodes.length === 1`).
+ * - WHILE `engine.world.coreRadius > 0.3001`, THE pump module SHALL enforce voltage-scaled charge-neutral contact capacitance bounds strictly inside the contact pad across all contact sizes (`1..N`) with `frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.48)`, `minHighKeep = max(1, floor(highSites * (1 - frac)))`, `maxLowAllow = ceil(lowSites * (1 + frac))`, and `cooldown = 5` without selecting any electron outside `highElec.sites` and without redundant potential relaxation (leaving potential relaxation to `stageAdvanceE`).
+ * - WHEN transferring an electron in PSU mode (`coreRadius > 0.3001`), THE pump module SHALL place the electron on a boundary site of `lowElec` adjacent to a conducting neighbor at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, deltaV)))`, `setElectronOldPos` synced).
  * - THE `apply` method SHALL perform zero heap allocations per step during simulation.
- * - WHEN `syncContactShielded` runs in the damped regime, THE pump module SHALL flag nuclei whose rest site lies within 2 sites of an electrode (excluding semiconductor sites); `Engine.refreshElectrodes()` calls it so flags exist at construction.
+ * - WHEN `syncContactShielded` runs in the damped regime, THE pump module SHALL shield all nuclei whose own site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero wire sites outside the electrode; `Engine.refreshElectrodes()` calls it so flags exist at construction.
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
@@ -20,7 +20,6 @@ import { voltageBetween } from './diagnostics.js';
 import {
   discoverElectrodes,
   evaluateElectrodeVoltage,
-  markLeadReachable,
   type DiscoveredElectrode,
 } from './psu.js';
 
@@ -74,8 +73,6 @@ export class ElectronPump {
   private currentLowElecId: number = -1;
   private currentHighElecId: number = -1;
   private activePumpMask: Uint8Array = new Uint8Array(0);
-  private reachableMask: Uint8Array = new Uint8Array(0);
-  private bfsQueue: Int32Array = new Int32Array(0);
   private width: number = 0;
   private candidateBuffer: Int32Array = new Int32Array(256);
   private contactShieldedSynced = false;
@@ -267,10 +264,6 @@ export class ElectronPump {
 
     const totalSites = scene.width * scene.height;
     this.activePumpMask = new Uint8Array(totalSites);
-    if (this.reachableMask.length !== totalSites) {
-      this.reachableMask = new Uint8Array(totalSites);
-      this.bfsQueue = new Int32Array(totalSites);
-    }
     for (let i = 0; i < this.minusSites.length; i++) {
       const s = this.minusSites[i];
       this.activePumpMask[s.j * scene.width + s.i] = 1;
@@ -484,29 +477,21 @@ export class ElectronPump {
           engine.nuclei.contactShielded.fill(0);
         }
         const shielded = engine.nuclei.contactShielded;
+        const width = engine.scene.width;
+        const height = engine.scene.height;
         for (let k = 0; k < engine.nuclei.count; k++) {
           const si = Math.floor(engine.nuclei.siteX[k]);
           const sj = Math.floor(engine.nuclei.siteY[k]);
-          if (si < 0 || si >= engine.scene.width || sj < 0 || sj >= engine.scene.height) continue;
+          if (si < 0 || si >= width || sj < 0 || sj >= height) continue;
           const mat = siteMaterial(engine.scene, si, sj);
-          if (mat === MaterialCode.Silicon || mat === MaterialCode.Donor || mat === MaterialCode.Acceptor) {
+          if (
+            mat === MaterialCode.Silicon ||
+            mat === MaterialCode.Donor ||
+            mat === MaterialCode.Acceptor
+          ) {
             continue;
           }
-          let isNear = false;
-          for (let dj = -2; dj <= 2; dj++) {
-            const nj = sj + dj;
-            if (nj < 0 || nj >= engine.scene.height) continue;
-            for (let di = -2; di <= 2; di++) {
-              const ni = si + di;
-              if (ni < 0 || ni >= engine.scene.width) continue;
-              if (this.electrodeIdOfSite[nj * engine.scene.width + ni] > 0) {
-                isNear = true;
-                break;
-              }
-            }
-            if (isNear) break;
-          }
-          if (isNear) {
+          if (this.electrodeIdOfSite[sj * width + si] > 0) {
             shielded[k] = 1;
           }
         }
@@ -719,6 +704,8 @@ export class ElectronPump {
 
       const lowId = lowElec.config.id;
       const highId = highElec.config.id;
+      const highSites = highElec.sites.length;
+      const lowSites = lowElec.sites.length;
       let lowFree = 0;
       let highFree = 0;
       let candidateCount = 0;
@@ -744,8 +731,8 @@ export class ElectronPump {
       }
 
       if (!isReverseBias) {
-        const qAccum = 0.5 * ((lowFree - lowElec.sites.length) - (highFree - highElec.sites.length));
-        const cEff = Math.max(1.0, (0.5 * (lowElec.sites.length + highElec.sites.length)) / 18);
+        const qAccum = 0.5 * ((lowFree - lowSites) - (highFree - highSites));
+        const cEff = Math.max(1.0, (0.5 * (lowSites + highSites)) / 18);
         const vMeas = qAccum / cEff;
         this.lastVMeas = vMeas;
 
@@ -758,7 +745,8 @@ export class ElectronPump {
         }
       }
 
-      const cooldown = 8;
+      const vGap = Math.max(0, deltaV - this.lastVMeas);
+      const cooldown = 5;
       if (engine.stepCount - this.lastTransferStep < cooldown) {
         return;
       }
@@ -767,71 +755,23 @@ export class ElectronPump {
         return;
       }
 
-      if (candidateCount === 0) {
-        // Fall back to dormant reservoir electrons if any exist
-        for (let i = 0; i < engine.electrons.count; i++) {
-          if (engine.electrons.bound[i] === 2) {
-            candBuf[candidateCount++] = i;
-            break;
-          }
-        }
-      }
-
-
-      if (candidateCount === 0 && highElec.boundaryEdges && highElec.boundaryEdges.length > 0) {
-        // Feature 11: Non-Stalling Contact Replenishment
-        // When ContactPlus is depleted of resident and reservoir carriers,
-        // draw incoming conduction electrons that have arrived at the attached lead interface,
-        // topologically restricted to the contiguous conductor component connected to highElec.
-        const width = engine.scene.width;
-        const height = engine.scene.height;
-        const totalSites = width * height;
-        if (this.reachableMask.length !== totalSites) {
-          this.reachableMask = new Uint8Array(totalSites);
-          this.bfsQueue = new Int32Array(totalSites);
-        }
-        const reachable = this.reachableMask;
-        reachable.fill(0);
-        const qTail = markLeadReachable(engine.scene, highElec.boundaryEdges, reachable, 1, this.bfsQueue);
-
-        if (qTail > 0) {
-          let minD2 = Infinity;
-          let bestIdx = -1;
-          for (let i = 0; i < engine.electrons.count; i++) {
-            if (engine.electrons.bound[i] === 0) {
-              const ex = engine.electrons.x[i];
-              const ey = engine.electrons.y[i];
-              const si = Math.floor(ex);
-              const sj = Math.floor(ey);
-              if (si >= 0 && si < width && sj >= 0 && sj < height) {
-                if (reachable[sj * width + si] === 1) {
-                  for (let b = 0; b < highElec.boundaryEdges.length; b++) {
-                    const edge = highElec.boundaryEdges[b];
-                    const dx = ex - (edge.i + 0.5);
-                    const dy = ey - (edge.j + 0.5);
-                    const d2 = dx * dx + dy * dy;
-                    if (d2 < minD2 && d2 <= 400) {
-                      minD2 = d2;
-                      bestIdx = i;
-                    }
-                  }
-                }
-              }
-            }
-          }
-          if (bestIdx >= 0) {
-            candBuf[candidateCount++] = bestIdx;
-          }
-        }
-      }
-
-      if (candidateCount === 0) {
+      const rate = Math.max(0, Math.floor(engine.world.pumpRate));
+      if (rate === 0) {
         return;
       }
 
-      const vGap = Math.max(0, deltaV - this.lastVMeas);
-      const maxSmoothRate = vGap > 1.5 ? Math.min(Math.floor(engine.world.pumpRate), 2) : 1;
-      const toTransfer = Math.min(maxSmoothRate, candidateCount);
+      // First-principles Neutral Ohmic Contact Recirculator:
+      // Maintain voltage-scaled charge-neutral contact capacitance bounds strictly inside the contact pad across all contact sizes (1..N).
+      const frac = Math.min(0.48, Math.max(0.10, 0.06 + 0.06 * deltaV));
+      const minHighKeep = Math.max(1, Math.floor(highSites * (1 - frac)));
+      const maxLowAllow = Math.ceil(lowSites * (1 + frac));
+      const availHigh = Math.max(0, highFree - minHighKeep);
+      const availLow = Math.max(0, maxLowAllow - lowFree);
+      const maxSmoothRate =
+        (deltaV > 5.0 || (vGap > 2.5 && highFree >= highSites - 4))
+          ? Math.min(rate, 2)
+          : Math.min(rate, 1);
+      const toTransfer = Math.min(maxSmoothRate, availHigh, availLow, candidateCount);
       if (toTransfer <= 0) {
         return;
       }
@@ -883,12 +823,26 @@ export class ElectronPump {
           }
         }
 
-        const offsetDist = 0.35;
-        const destX = chosenSite.i + 0.5 + offsetDist * nbrDx + (rng.next() - 0.5) * 0.25;
-        const destY = chosenSite.j + 0.5 + offsetDist * nbrDy + (rng.next() - 0.5) * 0.25;
-        const vDrift = 0.35 * Math.sqrt(Math.max(0.1, deltaV));
-        const vx = rng.normal() * sigmaE + vDrift * nbrDx;
-        const vy = rng.normal() * sigmaE + vDrift * nbrDy;
+        const offsetDist = 0.42;
+        const destX = hasConductorNbr
+          ? chosenSite.i + 0.5 + offsetDist * nbrDx + (rng.next() - 0.5) * 0.1
+          : chosenSite.i + rng.next();
+        const destY = hasConductorNbr
+          ? chosenSite.j + 0.5 + offsetDist * nbrDy + (rng.next() - 0.5) * 0.1
+          : chosenSite.j + rng.next();
+        const vDrift = Math.min(1.2, 0.35 * Math.sqrt(Math.max(0.1, deltaV)));
+        const normX = rng.normal();
+        const normY = rng.normal();
+        let vx = normX * sigmaE + (hasConductorNbr ? vDrift * nbrDx : 0);
+        let vy = normY * sigmaE + (hasConductorNbr ? vDrift * nbrDy : 0);
+        if (hasConductorNbr) {
+          if (nbrDx !== 0 && vx * nbrDx < 0.5 * vDrift) {
+            vx = (0.5 * Math.abs(normX) * sigmaE + vDrift) * nbrDx;
+          }
+          if (nbrDy !== 0 && vy * nbrDy < 0.5 * vDrift) {
+            vy = (0.5 * Math.abs(normY) * sigmaE + vDrift) * nbrDy;
+          }
+        }
 
         engine.electrons.x[electronIdx] = destX;
         engine.electrons.y[electronIdx] = destY;

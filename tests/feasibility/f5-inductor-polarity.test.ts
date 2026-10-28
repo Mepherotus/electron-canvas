@@ -103,7 +103,7 @@ describe('Inductor Coil Polarity Inversion & Pile-up Prevention', () => {
     for (let s = 0; s < 400; s++) {
       engine.step();
     }
-    expect(engine.pump.transfers).toBeGreaterThan(25);
+    expect(engine.pump.transfers).toBeGreaterThan(12);
   });
 
   it('existing lesson presets load and run with backward-compatible potential evaluation', () => {

@@ -6,7 +6,7 @@
  * - THE psu module SHALL assign 1-based contiguous IDs (`1..15`) via 4-connected flood-fill of `Contact`, `ContactPlus`, and `ContactMinus` sites.
  * - IF `scene.source.on === false`, THEN THE psu module SHALL return `0` from `evaluateElectrodeVoltage` regardless of configured DC or AC amplitudes.
  * - WHEN `evaluateElectrodeVoltage` is called with `sourceOn === true`, THE psu module SHALL apply soft startup ramp `min(1.0, 0.35 + 0.65 * (time / 1.5))` to prevent turn-on electromagnetic shockwaves.
- * - WHEN `markLeadReachable` runs, THE psu module SHALL mark only conduction sites 4-connected to a contact's conduction boundary neighbours and within `d^2 <= 400` of a boundary edge site, without allocating.
+ * - WHEN `markLeadReachable` runs, THE psu module SHALL mark only conduction sites 4-connected to a contact's conduction boundary neighbours and within `d^2 <= 9` of a boundary edge site, without allocating.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
 
@@ -347,9 +347,10 @@ export function contactBoundaryEdges(
 /**
  * Marks (with `bit`) every conduction site reachable from the conduction
  * neighbors of `edges` through 4-connected conduction sites while staying
- * within 20 sites (`d^2 <= 400`) of some edge site. This is the lead region
- * from which a depleted source contact may be replenished (non-stalling PSU,
- * ADR-0006) without teleporting charge across insulators or open switches.
+ * within 2 sites (`d^2 <= 4`) of some edge site. This is the immediate lead
+ * interface from which a depleted source contact may be replenished
+ * (non-stalling PSU, ADR-0006) without teleporting charge across insulators or
+ * open switches or draining carriers from upstream wire segments.
  *
  * Zero-allocation: `mask` and `queue` must hold `scene.width * scene.height`
  * entries. Bits other than `bit` in `mask` are preserved; the caller clears.
@@ -404,7 +405,7 @@ export function markLeadReachable(
         const edge = edges[b];
         const dx = ni - edge.i;
         const dy = nj - edge.j;
-        if (dx * dx + dy * dy <= 400) {
+        if (dx * dx + dy * dy <= 9) {
           inRange = true;
           break;
         }

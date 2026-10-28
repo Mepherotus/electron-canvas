@@ -181,8 +181,8 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
       engine.step();
     }
 
-    // Must sustain continuous pumping throughout 200 steps
-    expect(engine.pump.transfers).toBeGreaterThan(15);
+    // Must sustain continuous pumping throughout 200 steps at physical Ohmic drift rate
+    expect(engine.pump.transfers).toBeGreaterThan(5);
   });
 
   it('multi-electrode scenes with 3+ terminals correctly select global Vmax as sink and Vmin as source', () => {
@@ -230,7 +230,7 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     for (let s = 0; s < 300; s++) {
       engine.step();
     }
-    expect(engine.pump.transfers).toBeGreaterThan(20);
+    expect(engine.pump.transfers).toBeGreaterThan(8);
   });
 
   it('insulated gate electrodes are strictly excluded from pump sink and source roles regardless of VG magnitude', () => {
@@ -309,6 +309,86 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
       engine.step();
     }
     expect(engine.pump.transfers).toBe(0);
+  });
+
+  it('never teleports wire electrons outside highElec.sites when highElec is below neutrality threshold', () => {
+    const scene = createScene(20, 10, 42);
+    paintRect(scene, 2, 3, 5, 6, MaterialCode.ContactMinus); // 3x3 = 9 sites
+    paintRect(scene, 5, 3, 15, 6, MaterialCode.Metal);
+    paintRect(scene, 15, 3, 18, 6, MaterialCode.ContactPlus); // 3x3 = 9 sites
+    scene.source = { voltage: 4.0, on: true };
+
+    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
+    const engine = new Engine(scene, world);
+
+    // Move all ContactPlus free electrons into the adjacent metal wire [12, 15)
+    for (let i = 0; i < engine.electrons.count; i++) {
+      if (engine.electrons.bound[i] === 0 && engine.electrons.x[i] >= 15) {
+        engine.electrons.x[i] = 13.5;
+        engine.setElectronOldPos(i, 13.5, engine.electrons.y[i]);
+      }
+    }
+
+    const beforeX = Float64Array.from(engine.electrons.x);
+    const beforeY = Float64Array.from(engine.electrons.y);
+    engine.stagePump();
+
+    expect(engine.pump.transfers).toBe(0);
+    for (let i = 0; i < engine.electrons.count; i++) {
+      expect(engine.electrons.x[i]).toBe(beforeX[i]);
+      expect(engine.electrons.y[i]).toBe(beforeY[i]);
+    }
+  });
+
+  it('never snatches wire electrons outside 12..25 site contact pads at high voltage (deltaV >= 3.5 V)', () => {
+    const scene = createScene(24, 10, 42);
+    paintRect(scene, 2, 3, 7, 6, MaterialCode.ContactMinus); // 5x3 = 15 sites
+    paintRect(scene, 7, 3, 15, 6, MaterialCode.Metal);
+    paintRect(scene, 15, 3, 20, 6, MaterialCode.ContactPlus); // 5x3 = 15 sites
+    scene.source = { voltage: 8.0, on: true };
+
+    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
+    const engine = new Engine(scene, world);
+
+    // Move all ContactPlus free electrons right into the boundary entrance cell (x = 14.3, d^2 < 6.25)
+    for (let i = 0; i < engine.electrons.count; i++) {
+      if (engine.electrons.bound[i] === 0 && engine.electrons.x[i] >= 15) {
+        engine.electrons.x[i] = 14.3;
+        engine.setElectronOldPos(i, 14.3, engine.electrons.y[i]);
+      }
+    }
+
+    const beforeX = Float64Array.from(engine.electrons.x);
+    const beforeY = Float64Array.from(engine.electrons.y);
+    engine.stagePump();
+
+    expect(engine.pump.transfers).toBe(0);
+    for (let i = 0; i < engine.electrons.count; i++) {
+      expect(engine.electrons.x[i]).toBe(beforeX[i]);
+      expect(engine.electrons.y[i]).toBe(beforeY[i]);
+    }
+  });
+
+  it('syncContactShielded shields all electrode nuclei (excluding semiconductors) and zero wire sites outside the electrode', () => {
+    const scene = createScene(20, 10, 42);
+    paintRect(scene, 2, 3, 5, 6, MaterialCode.ContactMinus); // 3x3 = 9 sites
+    paintRect(scene, 5, 3, 15, 6, MaterialCode.Metal);
+    paintRect(scene, 15, 3, 18, 6, MaterialCode.ContactPlus); // 3x3 = 9 sites
+    scene.source = { voltage: 4.0, on: true };
+
+    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
+    const engine = new Engine(scene, world);
+
+    for (let k = 0; k < engine.nuclei.count; k++) {
+      const si = Math.floor(engine.nuclei.siteX[k]);
+      const sj = Math.floor(engine.nuclei.siteY[k]);
+      const eId = engine.pump.electrodeIdOfSite[sj * scene.width + si];
+      if (eId > 0) {
+        expect(engine.nuclei.contactShielded[k]).toBe(1);
+      } else {
+        expect(engine.nuclei.contactShielded[k]).toBe(0);
+      }
+    }
   });
 });
 

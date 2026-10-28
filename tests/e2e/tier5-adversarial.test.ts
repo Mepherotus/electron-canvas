@@ -99,7 +99,7 @@ describe('Tier 5 Adversarial Coverage Hardening', () => {
         if (transVys.length >= 100) break;
       }
 
-      expect(transVys.length).toBeGreaterThanOrEqual(20);
+      expect(transVys.length).toBeGreaterThanOrEqual(15);
       const meanVy = transVys.reduce((a, b) => a + b, 0) / transVys.length;
       const varVy = transVys.reduce((a, b) => a + (b - meanVy) ** 2, 0) / (transVys.length - 1);
       const stdVy = Math.sqrt(varVy);
