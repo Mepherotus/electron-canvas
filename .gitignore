@@ -60,15 +60,16 @@ PROJECT.md
 TEST_INFRA.md
 TEST_READY.md
 
-# Ignore Graphify local paths, caches, and intermediate artifacts
-graphify-out/.*
-graphify-out/cache/
-graphify-out/_*.py
-graphify-out/semantic_chunk_*.json
-graphify-out/graph.html
+# CodeGraph SQLite database & WAL files (12+ MB binary)
+.codegraph/
 
-# Keep curated community labels
-!graphify-out/.graphify_labels.json
-
-# Optional: Uncomment the line below if you prefer to rebuild graph.json locally via git hooks
-# graphify-out/graph.json
+# Graphify local cache & heavy visualization artifacts
+.graphify_detect.json
+.graphify_extract.json
+.graphify_analysis.json
+.graphify_labels.json
+.graphify_semantic.json
+.graphify_cache/
+.graphify_python
+graphify-out/*
+!graphify-out/GRAPH_REPORT.md

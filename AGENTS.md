@@ -11,6 +11,8 @@
 - **Export Lesson JSON Corpus:** `npm run export:lessons`
 - **Launch Local/LAN Server:** `npm run serve:lan`
 - **Query Server Info/IP:** `npm run server:info`
+- **Sync CodeGraph & Graphify Knowledge Graphs:** `npm run graph:sync`
+- **Query Native CodeGraph Index Status:** `npm run graph:status`
 
 ## 2. Architecture & Directory Routing
 - `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
@@ -98,7 +100,7 @@
 - NEVER model holes as moving particles; holes are empty valence bond slots (`src/sim/bonds.ts`, ADR-0005).
 - NEVER allow a headless Dawn `GPU` instance to be garbage-collected while `GPUDevice` is active (ADR-0012).
 - NEVER issue parallel `staging.mapAsync(GPUMapMode.READ)` calls on Dawn; readbacks must be sequential (ADR-0012).
-- NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (ADR-0020).
+- NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (ADR-0011).
 - NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
 - NEVER truncate continuous potential kernels with hard step cutoffs.
 - NEVER snap or teleport particle coordinates (`e.x`, `e.y`) across grid cells during bond freeing, hopping, or interface release.
@@ -110,6 +112,10 @@
 - **Subagent Tool & MCP Inheritance**:
   - Prefer `invoke_subagent` with `TypeName: "self"` for implementation and GPU debugging tasks so the subagent inherits all MCP servers, write tools, `run_command`, and project rules automatically.
   - `TypeName: "webgpu-debugger"` is **read-only + MCP**: it can call `electron-canvas_wgsl-tools`, Chrome DevTools, and Playwright, but has **no `run_command` or file-edit tools**.
+- **Tri-Layer Context Routing Protocol** (mandatory for both lead agents and `TypeName: "self"` subagents):
+  1. **High-Level Architecture & ADR Links (`Graphify`)**: Read `graphify-out/GRAPH_REPORT.md` first to identify god nodes, Leiden module communities, and cross-modal links between `docs/adr/*.md`, `docs/KNOWN-INCONSISTENCIES.md`, `lessons/*.json`, and `src/`. Whenever an ADR or architecture doc is amended, refresh the graph via `/graphify . --update` (or `npm run graph:sync`).
+  2. **Live TypeScript Symbol & Call-Graph Exploration (`CodeGraph` MCP)**: Call `codegraph_explore` / `codegraph_context` before reading whole `.ts` files to trace callers, callees, and test blast radius across `src/ui/` -> `src/webgpu/` -> `src/sim/` and `tests/`. In cloud/CI environments where the `codegraph` MCP server is not attached (e.g., Google Jules), run `npx codegraph init && npx codegraph explore "<symbol>"` via CLI and read `graphify-out/GRAPH_REPORT.md`.
+  3. **Embedded WGSL Shader Inspection (`electron-canvas_wgsl-tools` MCP)**: Neither Graphify's nor CodeGraph's Tree-sitter parser indexes WGSL inside TypeScript template literals (`WGSL_STRUCTS`, `WGSL_FIELDS`, `WGSL_PUSH`, `WGSL_PUMP`, `WGSL_BONDS`). Always pair graph queries on `src/webgpu/` with `validate_and_reflect_wgsl`, `describe_buffer_layout`, and `compile_wgsl_dawn`.
 - **WebGPU Debugging Stack for Spawned Agents**:
   1. Fast WGSL Static & Dawn/Tint Compilation (`electron-canvas_wgsl-tools` MCP): `validate_and_reflect_wgsl`, `describe_buffer_layout`, `compile_wgsl_dawn`.
   2. Headless Dawn Compute & Render Verification (`bash scripts/test-gpu.sh`).
@@ -118,8 +124,12 @@
 ## 10. Known Context Drift
 Some ADRs, file headers, comments and rules may have historical context drift. Before trusting any doc claim that conflicts with the code, check `docs/KNOWN-INCONSISTENCIES.md`. The code and passing tests win over prose.
 
-## 11. On-Demand Documentation Index
-Do not guess architectural behavior. Read `docs/llms.txt` for a complete index of technical specifications and Architecture Decision Records (`docs/adr/`).
+## 11. On-Demand Documentation & Graph Index
+- **Knowledge Graph Report**: Read `graphify-out/GRAPH_REPORT.md` first for architectural god nodes, community clusters, and cross-modal ADR-to-code relationships.
+<!-- CODEGRAPH:START -->
+- **Native Symbol & Call Graph (`CodeGraph`)**: Use `codegraph_explore` / `codegraph_context` (or `npx codegraph init && npx codegraph explore "<query>"` in cloud/CI environments) to trace live TypeScript callers, callees, and symbol source across `src/` and `tests/`.
+<!-- CODEGRAPH:END -->
+- **Technical Specs & ADRs**: Do not guess architectural behavior. Read `docs/llms.txt` for a complete index of technical specifications and Architecture Decision Records (`docs/adr/`).
 
 <!-- REFACTOR-GUARDRAILS-2026-10 -->
 ## Architectural Refactoring & ADR Guardrails (October 2026)
