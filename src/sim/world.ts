@@ -9,7 +9,7 @@
  * - WHEN `DEFAULT_WORLD` is exported, THE world module SHALL freeze the object via `Object.freeze` so baseline defaults can never be mutated at runtime.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
- * @see ../../docs/adr/0011-explicit-solver-regime-configuration.md
+ * @see ../../docs/adr/0018-explicit-solver-regime-configuration.md
  */
 
 export interface WorldSettings {

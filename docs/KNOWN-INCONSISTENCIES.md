@@ -8,10 +8,9 @@
 All references in ADRs, file headers, or tests to `coreRadius > 0.3001` regime gating, `vMeas = qAccum / cEff` charge-imbalance pumping, `markLeadReachable` wire-snatching, `hasDiode` / `isReverseBias` sniffing, legacy `e.pos` coordinate snapping in `stages/bonds.ts`, and uncancelled `-fR` nuclear reaction forces in `displacementOnly` mode are deprecated and superseded.
 
 ## A. Contradicted / stale guidance (highest risk)
-| # | Where | Problem | Suggested fix |
-|---|-------|---------|---------------|
-| A4 | `dampedWall = world.coreRadius > 0.3001` | Hidden dual mode ("legacy" vs emergent core) keyed on a magic number, named after a removed concept. Spans `src/sim/{bondDynamics,bonds,engine,forces}.ts`, `src/webgpu/stages/{bonds,push}.ts`, `src/webgpu/state.ts:349,649`, `src/webgpu/renderer.ts:235`, `src/webgpu/stages/pump.ts:157` ("legacy mode" deadband). Related "legacy" comments: `src/sim/bonds.ts:104`, `src/sim/psu.ts:254`, `src/ui/probes.ts:55`. | Decide: keep a named explicit mode flag, or delete the legacy branch. Needs a physics decision. |
-| A8 | Rules duplicated | Root `AGENTS.md` and `.agents/plugins/electron-canvas/rules/AGENTS.md` repeat the same laws with hard-coded numbers (40/6 SOR sweeps, alpha 0.02, 0.60, 16 ribbons). | Keep one canonical file; point to constants by name. |
+| # | Where | Problem | Resolution |
+|---|-------|---------|------------|
+| A4 | `dampedWall = world.coreRadius > 0.3001` | Hidden dual mode keyed on magic float threshold. | **Resolved (October 2026):** Decoupled into explicit solver regime properties on `WorldSettings` (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) resolved by `resolveWorldSettings()`. See ADR-0018. |
 
 ## C. Historical commit notes (history is now replaced; context for remaining audits)
 - "reverse deadband removed" was claimed twice (`0301a1c`, `40b9dc3`); `webgpu/stages/pump.ts:157` still has a legacy deadband mode (tracked under A4).
@@ -32,12 +31,12 @@ All references in ADRs, file headers, or tests to `coreRadius > 0.3001` regime g
 - Thermostat / V=0 equipartition claims of `257a037`.
 
 ## F. Suggested follow-up process (cheapest first)
-1. Decide on A4 (`dampedWall = world.coreRadius > 0.3001` dual mode) and update headers/ADRs if changed.
-2. Consolidate duplicated rules in A8 (`AGENTS.md` vs `.agents/plugins/electron-canvas/rules/AGENTS.md`).
-3. For section E, audit one module at a time with a single read-only agent per module and ask it to report only mismatches, referencing this file.
-4. Add a test that fails on: absolute `/home/` paths, `Accepted` ADRs naming symbols that no longer exist, and missing SPDX headers.
-5. Cold-read check: have a fresh agent answer ~20 questions from the repo alone (wall behaviour, pump deposition, Joule heat path, damping terms, Poisson schedule, stage order) and compare with the code.
+1. Verify explicit regime flags (ADR-0018) coverage across new test cases.
+2. For section E, audit one module at a time with a single read-only agent per module and ask it to report only mismatches, referencing this file.
+3. Add a test that fails on: absolute `/home/` paths, `Accepted` ADRs naming symbols that no longer exist, and missing SPDX headers.
+4. Cold-read check: have a fresh agent answer ~20 questions from the repo alone (wall behaviour, pump deposition, Joule heat path, damping terms, Poisson schedule, stage order) and compare with the code.
 
 ## Amendment (October 2026)
+- Consolidated duplicated rules in A8: root `AGENTS.md` is now the single canonical project rules file; `.agents/plugins/electron-canvas/rules/AGENTS.md` references it directly, eliminating duplicate context and hard-coded constant repetition across agent prompts.
 - All CPU (`src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, `src/sim/pump.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`) and WebGPU (`src/webgpu/stages/bonds.ts`, `src/webgpu/stages/pump.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/fields.ts`, `src/webgpu/stages/deposit.ts`, `src/webgpu/state.ts`) physics stages now read explicit resolved regime flags (`dampedWall`, `dirichletRelaxation`, `junctionBarriers`, `mirrorBoundaryCore`, `ribbonTransfer`, `wallRestitution`) rather than branching on raw `coreRadius > 0.3001`. Default resolution remains encapsulated in `resolveWorldSettings` (`src/sim/world.ts`) and `packSimFlags` / `unpackSimParams` (`src/webgpu/layout.ts`).
 - Continuous particle phase-space coordinates (`e.pos`) are preserved without coordinate snapping in both `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts`.

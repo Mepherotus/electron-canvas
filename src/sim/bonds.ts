@@ -8,7 +8,7 @@
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample their host cell `[i, i + 1) x [j, j + 1)` uniformly (1 electron per host cell), and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
- * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 
 import {

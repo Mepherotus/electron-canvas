@@ -1,0 +1,54 @@
+# ADR-0017: GPU-Native Diagnostic Reductions and Retirement of Browser CPU Lockstep
+- **Status:** Accepted (Supersedes [ADR-0002](./0002-dual-engine-lockstep-and-zero-readback-rendering.md))
+- **Source Modules:** `src/webgpu/engine.ts`, `src/webgpu/stages/diagnostics.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts`, `src/ui/probes.ts`, `src/sim/engine.ts`
+
+## Context
+Under ADR-0002, the browser simulation was designed to execute a dual-engine lockstep architecture: the CPU reference engine advanced physical state (`Engine.step()`) on every animation frame to serve synchronous probe line integrals (voltmeter $\Delta V = -\int \mathbf{E}\cdot d\mathbf{l}$, ammeter $\int \mathbf{J}\cdot\hat{n}\,dl$, thermometer $T$) for live oscilloscope traces, while the WebGPU compute engine stepped in VRAM to feed zero-readback canvas rendering passes.
+
+However, per-frame dual-engine stepping created significant architectural friction:
+1. **CPU Stepping Overhead**: Executing full Particle-in-Cell Maxwell FDTD, Esirkepov current deposition, and 4-color Mehrstellen Poisson relaxation on the CPU consumed up to 15–20 ms per frame on mid-range laptops, competing with the UI thread for frame budget.
+2. **State Clashing & Potential Divergence**: Clashing potential relaxation updates between CPU and GPU caused runaway potential drift at electrode interfaces (e.g. per-frame full uploads of CPU `phi` into GPU `fieldEB` integrating $-\nabla(\phi_{\text{GPU}} - \phi_{\text{CPU}})$ without bound).
+3. **GPU-Native Capability**: WebGPU compute shaders can evaluate line integrals, particle boundary crossings, and regional kinetic temperatures directly in VRAM via workgroup-shared memory reductions (`@workgroup_size(64)`) into a compact 256-byte `probeResults` storage buffer (`STORAGE | COPY_SRC`) at negligible computational cost.
+
+## Decision
+1. **GPU-Native Autonomous Diagnostic Reductions**:
+   Execute diagnostic reductions directly in VRAM via `diagnostics.wgsl` (`src/webgpu/stages/diagnostics.ts`):
+   - **Voltmeters**: Discrete line integrals $-\int \mathbf{E} \cdot d\mathbf{l}$ sampled bilinearly from `fieldEB` across arbitrary segments.
+   - **Ammeters**: Directed carrier boundary crossings accumulated via integer counters (`counterLines`, `counterAcc`).
+   - **Thermometers**: Regional particle kinetic temperature $T = \frac{m}{2 k_B N} \sum (v_x^2 + v_y^2)$.
+   Results are written into a 256-byte `probeResults` storage buffer (`STORAGE | COPY_SRC`).
+
+2. **Non-Blocking Double-Buffered Staging Ring**:
+   Diagnostic readbacks are served asynchronously via a 2-buffer double-buffered staging ring (`MAP_READ | COPY_DST`) with `'free' | 'inFlight'` tracking. `pollDiagnostics()` copies `probeResults` and `counterAcc` into a free staging buffer, initiates non-blocking `mapAsync()`, and decodes cached results upon completion before unmapping. Calls never block or `await` inside the active animation loop (`requestAnimationFrame`).
+
+3. **Retirement of Per-Frame CPU Lockstep Stepping**:
+   The browser animation frame loop (`frame()`) runs simulation exclusively on the GPU via `gpuEngine.step(session.stepsPerFrame)` without executing `cpuEngine.step()` every frame.
+
+4. **UI Clock & AC Phase Synchronization**:
+   `cpuEngine.time` and `cpuEngine.stepCount` advance alongside the GPU steps at zero physics compute cost to maintain UI clock and AC electrode phase synchronization (`refreshElectrodes`).
+
+5. **Electrode Drive Isolation & Live GPU Phi Preservation**:
+   While `gpuEngine` is active, `cpuEngine.grid.rho` is frozen. The UI only evaluates the electrode drive on the CPU (`Engine.refreshElectrodes(false)`: electrode nodes of `grid.phi` pinned to `electrodeVoltages`, no interior relaxation, `phiPrev` untouched) and uploads it with `WebGPUEngine.uploadPhi(phi, true)`, writing the `pinPhi` storage buffer only. The GPU's live interior `phi` and `phiPrev` are never overwritten per frame; `snapshotPhi` copies `phiPrev = phi` first and only then pins electrode nodes to `pinPhi`, ensuring `couplePhiToE` couples only the electrode voltage increment.
+
+6. **Retained Roles of the CPU Reference Engine**:
+   The CPU engine (`src/sim/`) is retained strictly as:
+   - A bit-deterministic, highly validated reference implementation for headless unit and integration tests (`tests/sim/`, `tests/feasibility/`) and headless CI environments lacking WebGPU hardware.
+   - Initial state generator and stability gatekeeper (`checkStability`).
+   - Ground-truth physics parity counterpart for headless statistical validation (`tests/gpu/parity.test.ts`, `feasibility/gpu-parity.ts`).
+   - On-demand state synchronizer (`await gpuEngine.syncTo(cpuEngine)`) for full particle inspection and `#e=` URL / JSON export.
+   - Headless fallback simulation engine when WebGPU is unavailable in the client browser.
+
+7. **Headless Simulation Controller Extraction**:
+   The dual-engine simulation coordinator, engine rebuilding, live parameter synchronization, and frame stepping orchestration are encapsulated in `src/ui/sessionController.ts` (`SimulationController`, `SimulationSession`) with zero direct DOM element bindings, preserving layer purity and enabling headless simulation execution in unit tests, web workers, and CI runners. `src/ui/app.ts` remains the browser composition root wiring DOM controls and animation frame loops to `sessionController.ts`.
+
+## Rejected Alternatives (Do Not Repeat)
+- **Retaining per-frame CPU lockstep stepping**: Rejected because running complete PIC Maxwell FDTD on both CPU and GPU doubles battery consumption and drops frame rates on mobile/laptop devices without didactic benefit.
+- **Blocking GPU-to-CPU readbacks (`await staging.mapAsync()`) in the render loop**: Rejected because synchronous mapping stalls the WebGPU pipeline and collapses framerate below 15 FPS.
+- **Overwriting live GPU interior `phi` from frozen CPU `rho`**: Rejected because integrating $-\nabla(\phi_{\text{GPU}} - \phi_{\text{CPU}})$ caused uncontrollable potential runaway at contact interfaces.
+
+## Consequences & Invariants
+- NEVER call `cpuEngine.step()` inside the active browser animation frame loop while `gpuEngine` is active.
+- NEVER insert `await staging.mapAsync()` or `readBuffer()` inside `requestAnimationFrame`.
+- NEVER overwrite the GPU's live interior `phi` or `phiPrev` with frozen CPU potential during frame stepping; always upload electrode drive using `uploadPhi(phi, true)`.
+- If `gpuEngine` is unavailable, the session controller falls back gracefully to stepping `cpuEngine.step()` across frame sub-steps.
+- `src/ui/sessionController.ts` must maintain zero DOM dependencies.

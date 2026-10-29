@@ -102,13 +102,13 @@ fn deposit_charge(node_idx: u32, charge_norm: f32) {
 
 ### Storage Buffer Binding Ceiling (`maxStorageBuffersPerShaderStage <= 8`)
 - Baseline WebGPU mobile profiles restrict each shader stage to at most **8 storage buffers** (`maxStorageBuffersPerShaderStage = 8`).
-- In `FieldStage` (`src/webgpu/stages/fields.ts`), Group 1 binds exactly **7 storage buffers** (`fieldEB`, `fieldJ`, `murPrev`, `sites`, `rho`, `phi`, `phiPrev`) alongside Group 0's uniform `SimParams`. Never add a 9th storage buffer to a single compute or render stage; pack fields into interleaved structs (`FieldCell`) or bit-packed `u32` words (`SiteCell`) when adding state.
+- In `FieldStage` (`src/webgpu/stages/fields.ts`), Group 1 binds exactly **8 storage buffers** (`fieldEB`, `fieldJ`, `murPrev`, `sites`, `rho`, `phi`, `phiPrev`, `pinPhi`) alongside Group 0's uniform `SimParams`. Never add a 9th storage buffer to a single compute or render stage; pack fields into interleaved structs (`FieldCell`) or bit-packed `u32` words (`SiteCell`) when adding state.
 
 ### Dual-Engine Shader Parity (`src/sim/` <-> `src/webgpu/stages/`)
 Every WGSL compute stage must maintain mathematical parity with the CPU reference engine:
 - **`WGSL_FIELDS` (`src/webgpu/stages/fields.ts`)**:
-  - `copyPhiToPrev` snapshots `phiPrev[idx] = phi[idx]` before running **6 Jacobi relaxation sweeps** (`relaxPhi`), preserving pinned electrode voltages when `params._pad0 == 1u` (`usePinnedPhi`).
-  - `couplePhiToE` couples the curl-preserving incremental gradient `E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)` (`alpha = 0.02`) and zeros internal $\mathbf{E}$ inside multi-cell PSU electrodes (`isElectrodeCell`), while `halfB` zeros internal $B_z$ inside electrode cells.
+  - `copyPhiToPrev` snapshots `phiPrev[idx] = phi[idx]` before running **6 4-color 9-point isotropic Mehrstellen sweeps** (`relaxPhiColor0`..`relaxPhiColor3`, ADR-0019), preserving pinned electrode voltages when `params._pad0 == 1u` (`usePinnedPhi`).
+  - `couplePhiToE` couples the curl-preserving incremental gradient `E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)` (`alpha = 0.55` at electrode boundaries, `alpha = 0.0` in interior) and zeros internal $\mathbf{E}$ inside multi-cell PSU electrodes (`isElectrodeCell`), while `halfB` zeros internal $B_z$ inside electrode cells.
 - **`WGSL_PUSH` (`src/webgpu/stages/push.ts`)**:
   - `transitionDeltaMat` enforces the symmetric **$+6.0\text{ eV}$ open-switch interface barrier** when `switchOpen != 0u && (mFrom == SWITCH || mTo == SWITCH)` and `0.0` when `mFrom == mTo`, and evaluates the smooth $3 \times 3$ Gaussian nuclear core potential without hard step cutoffs.
 

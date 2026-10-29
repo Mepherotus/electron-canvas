@@ -7,7 +7,7 @@
  * - WHEN `uniform01(u)` is called on any 32-bit integer `u`, THE rngRef module SHALL extract the upper 24 bits (`u >>> 8`) and multiply by `2^-24` (`1 / 16777216`), yielding a float in `[0, 1)`.
  * - WHEN `normalPair` is called, THE rngRef module SHALL draw `u1` and `u2` from two independent `pcg4d` calls using distinct step/stream offsets and clamp `u1` to `max(u1, 1e-7)` to prevent `log(0)` singularities.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
- * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 
 export function pcg4d(

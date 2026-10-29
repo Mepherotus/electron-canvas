@@ -16,8 +16,9 @@
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
- * @see ../../docs/adr/0011-explicit-solver-regime-configuration.md
- * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0018-explicit-solver-regime-configuration.md
+ * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 import {

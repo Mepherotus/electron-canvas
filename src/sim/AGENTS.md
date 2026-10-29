@@ -11,7 +11,7 @@
 <!-- REFACTOR-GUARDRAILS-2026-10 -->
 ## Simulation Core Refactoring Guardrails (October 2026)
 
-- **No Float-Threshold Feature Switching**: Never use continuous parameters like `world.coreRadius > 0.3001` as covert boolean switches. Use explicit solver regime properties on `WorldSettings` (`wallDamping`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`).
+- **No Float-Threshold Feature Switching**: Never use continuous parameters like `world.coreRadius > 0.3001` as covert boolean switches. Use explicit solver regime properties on `WorldSettings` (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`).
 - **Symplectic Singularity & Radial Cutoff Parity**: Both `Engine.stagePush()` and `Engine.energy()` in `src/sim/engine.ts` MUST enforce the exact same distance-squared guard (`if (distSq <= 1e-24) continue;`) in their 3x3 neighbor loops so potential energy accounting matches force integration to machine precision.
 - **t=0 Local Charge Neutrality**: In `src/sim/bonds.ts` (`populate`), initialize free conduction electrons at exact host nucleus centers `(i + 0.5, j + 0.5)` so `depositCharge` yields `rho = 0` across neutral regions during `solvePoissonInit`.
 - **Isotropic Stencils**:

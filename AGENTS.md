@@ -16,58 +16,109 @@
 - `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
   - **Poisson / Potential Relaxation**: The canonical solver is the **4-color 9-point isotropic Mehrstellen stencil** (2-color Red-Black is forbidden for 9-point stencils on GPU), with Dirichlet-pinned electrodes (`nodeElectrodeId > 0`), Dirichlet outer boundaries (`phi = 0`), and curl-preserving incremental coupling `-grad(phi - phiPrev)` (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
 - `src/webgpu/`: WebGPU compute pipelines and zero-readback particle/field rendering passes.
-- `src/ui/`: Didactic browser interface, camera controls, HUD overlay, ammeter/voltmeter probes, and RLE URL sharing.
+- `src/ui/`: Didactic browser interface, session controller, workspace events, camera controls, HUD overlay, ammeter/voltmeter probes, and RLE URL sharing.
 - `lessons/`: Standalone JSON curriculum presets (`lessons/*.json`) and master registry manifest (`lessons/index.json`).
 - `scripts/`: Local and LAN HTTP server (`serve.js`), process liveness checker (`server-info.js`), and network utilities.
-- `tests/`: Unit and integration test suites using Vitest (`tests/sim/`, `tests/ui/`, `tests/webgpu/`, `tests/feasibility/`).
-- `docs/`: Architectural specifications (`architecture.md`), 16 ADRs (`docs/adr/`), and LLM context manifests.
+- `tests/`: Unit and integration test suites using Vitest (`tests/sim/`, `tests/ui/`, `tests/webgpu/`, `tests/feasibility/`, `tests/gpu/`, `tests/e2e/`).
+- `docs/`: Architectural specifications (`architecture.md`), Architecture Decision Records (`docs/adr/`), and LLM context manifests.
 - `feasibility/`: Automated physical validity test suite validating macroscopic semiconductor and circuit benchmarks.
 - `bench/`: WebGPU throughput benchmarking suite for Node (Dawn) and browser environments.
 
-## 3. Global Invariants & Code Style
+## 3. Global Invariants, Memory Layout & Code Style
 - Every source file header defines `@scope`, `@anti-scope`, and EARS `@invariants`. Read a file's header before editing it.
-- **Strict TypeScript & Alignment**: Zero `any` in production code; all WGSL structs must include explicit 16-byte alignment comments.
+- **Strict TypeScript & Hygiene**: Zero `any` in production code.
 - **Dual-Engine Parity**: CPU (`src/sim/`) and WebGPU (`src/webgpu/`) must maintain macroscopic statistical parity across all physics stages.
 - **Strict Operator Locality**: Microscopic physics stages (`stagePush`, `stageBondEvents`, `stagePump`, `stageDeposit`, `stageAdvanceE`, `stageThermostat`) must depend strictly on local fields, local particle state, and local site materials. Global topology sniffing (`hasDiode`, `isReverseBias`, P/N centroid scanning) and wire-snatching lead replenishment (`markLeadReachable`) are forbidden.
-- **Zero-Readback Rendering**: WebGPU render passes sample VBO/SSBO storage buffers directly without readbacks; CPU `World` steps in lockstep for probes.
-- **Offline-First Portability**: All assets use relative paths (`./`); state persistence operates offline via URL hashes and `localStorage`.
+- **Zero-Readback Rendering & GPU-Native Diagnostics**: WebGPU compute advances VRAM state and feeds direct render passes without GPU-to-CPU staging readbacks during active playback. Oscilloscope observables are reduced in VRAM via workgroup-shared memory and sampled asynchronously via double-buffered staging (ADR-0017).
+- **Offline-First Portability**: All assets use relative paths (`./`); state persistence operates offline via URL hashes and browser-standard `localStorage` / `IndexedDB`.
+- **16-Byte Vector Alignment & Explicit Struct Offsets**: In uniform and storage buffers, `vec3` and `vec4` (both float and integer) require 16-byte alignment. Every struct in WGSL must include explicit comment annotations for field offsets, sizes, and stride:
+  ```wgsl
+  struct Particle {
+    pos: vec2<f32>,       // offset 0, size 8
+    vel: vec2<f32>,       // offset 8, size 8
+    charge: f32,          // offset 16, size 4
+    mass: f32,            // offset 20, size 4
+    species: u32,         // offset 24, size 4 (0: electron, 1: nucleus)
+    _pad: u32,            // offset 28, size 4 -> total stride: 32 bytes
+  };
+  ```
+- **Uniform Buffer Constraints**: Dynamic offsets for uniform buffers must align to `minUniformBufferOffsetAlignment` (256 bytes). Array elements in uniform buffers must have a stride that is a multiple of 16 bytes.
+- **Workgroup Limits & Mobile Floors**:
+  - Never configure `@workgroup_size(x, y, z)` where total invocations ($x \times y \times z$) exceed **256** (mobile GPU baseline ceiling). Safe 1D dispatch is `64` or `128`.
+  - Workgroup shared memory (`var<workgroup>`) must not exceed **16 KB** to guarantee compatibility with mobile tile memory.
+  - Storage buffer bindings per shader stage must not exceed **8** (`maxStorageBuffersPerShaderStage = 8`).
+- **Fixed-Point Atomic Accumulation**: WGSL compute shaders do not support atomic floating-point operations. When depositing charge/current to grid nodes, use normalized particle-weight units with fixed-point integer scaling on `atomic<i32>` ($2^{16} = 65536$ scale factor, bounded so $\sum q_{\text{fixed}} < 2^{31}-1$). In the Poisson solver step, divide back by the scale factor.
 
-## 4. The "Never" List (Hard Constraints)
-- NEVER bypass failing tests, linters, or typechecks by weakening config rules or deleting physical conservation assertions (`totalCharge()`, energy/momentum conservation, Gauss's law). However, agents are explicitly authorized to replace obsolete heuristic assertions (`coreRadius <= 0.3001` branching, `qAccum / cEff`, `markLeadReachable` wire-snatching, `hasDiode`, and shader-text regex checks).
+## 4. PIC Physics & Device Modeling Rules
+- **Numerical Stability Verification Gate**: Before altering grid resolution ($\Delta x, \Delta y$), simulation dimensions, or time step ($\Delta t$), verify all three stability criteria (`checkStability` in `src/sim/world.ts`):
+  1. **Courant-Friedrichs-Lewy (CFL) Condition**: $\Delta t < \frac{\Delta x}{v_{\max}}$
+  2. **Debye Length Resolution**: $\Delta x \le \lambda_D = \sqrt{\frac{\epsilon_r \epsilon_0 k_B T}{q^2 n_0}}$
+  3. **Plasma Frequency Resolution**: $\omega_p \Delta t \le 0.2$, where $\omega_p = \sqrt{\frac{n_0 q^2}{\epsilon_r \epsilon_0 m}}$
+- **Maxwell FDTD, Potential Relaxation & Curl-Preserving Coupling**:
+  - Electromagnetic fields (`Ex`, `Ey`, `Bz`) evolve dynamically via 2D Maxwell FDTD at a slowed speed of light $c$, subject to the Courant condition $c \cdot \Delta t \cdot \sqrt{2} / \Delta x \le 1$.
+  - Canonical electrostatic potential relaxation uses the 4-color 9-point isotropic Mehrstellen stencil with Dirichlet-pinned electrodes (`nodeElectrodeId > 0`) and Dirichlet outer boundaries (`phi = 0`).
+  - Preserve the rotational Faraday component $\mathbf{E}_{\text{rot}}$ ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$) by coupling only the incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior). Never damp total $\mathbf{E}$ directly toward $-\nabla \phi$ with large $\alpha$.
+  - Never clamp `phi` to supply rail bounds (`[V_min, V_max]`) or `rho` to artificial ranges; inductive back-EMF spikes naturally exceed the DC source voltage.
+  - Keep inner grid-relaxation loops (`relaxDirichletPhi`) and per-particle hot paths free of per-step heap allocations (`new Float64Array`, `.splice()`, object literals) and material-table branching.
+- **Continuous Potential Kernels & Conservation Laws**:
+  - Never impose hard step cutoffs on smooth, continuous potential kernels (such as the Gaussian nuclear core potential). A spatial step discontinuity creates an infinite force step that injects non-physical energy.
+  - Preserve phase-space continuity: never snap particle positions (`e.x[i] = condI + 0.5`) or apply ad-hoc velocity kicks during bond release or semiconductor-metal interface transfer.
+  - Holes are empty valence bond slots (`slotOccupant == -1`), never autonomous particles (ADR-0005).
+  - Inductance emerges from the coil's own $B_z$ flux; lumped $V = L \frac{dI}{dt}$ equations are forbidden.
+  - Resistance emerges naturally from electron-lattice interactions with vibrating nuclei (no Drude collision-rate knobs).
+  - 2DEG Fermi degeneracy pressure separation: Keep `DEFAULT_WORLD.fermiPressure = 0` as the conservative baseline so thermal density fluctuations do not introduce energy drift in closed-box conservation tests; use `DEFAULT_FERMI_PRESSURE = 0.60` in interactive UI defaults and presets.
+  - Hollow cores for first-principles inductors: Equipotential PSU contacts (`ContactPlus`, `ContactMinus`) enforce zeroing of internal fields ($\mathbf{E} = 0, B_z = 0$). Inductor coils must feature a hollow `Vacuum` or dielectric core so that magnetic flux $B_z$ can freely build and induce Faraday back-EMF without contact terminal interference.
+
+## 5. Didactical & Mobile UX Rules
+- **Canvas Rendering & High-DPI Scaling**: On mobile devices, clamp canvas render buffer scaling to $\le 2.0\times$ viewport dimensions to prevent GPU fill-rate throttling on high-DPI displays:
+  ```typescript
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+  canvas.width = Math.floor(canvas.clientWidth * dpr);
+  canvas.height = Math.floor(canvas.clientHeight * dpr);
+  ```
+- **Touch Accessibility & Interaction**: Interactive controls, probe points, and parameter sliders must maintain a minimum touch target size of **48 × 48 px**. Provide single-touch drag for virtual voltmeter/field probe placement and pinch-to-zoom for junction inspection.
+- **Standalone Packaging Readiness**: All application assets and scripts must use relative paths (`./`) so the application runs seamlessly under `file://` protocols in Electron or mobile WebViews (Capacitor/Tauri).
+
+## 6. Headless WebGPU (Dawn) & Test Suite Rules
+- **Retain `wgpu::Instance` (`GPU`)**: In Node/headless tests using Dawn (`webgpu` npm package), the `GPU` object returned by `create([])` must be pinned in a module-scoped variable for the lifetime of any `GPUDevice`, and cleared only after `device.destroy()`. Allowing GC to finalize `GPU` causes native C++ crashes (ADR-0012).
+- **Sequential `mapAsync` Readbacks**: Do not fire parallel `staging.mapAsync(GPUMapMode.READ)` calls via `Promise.all` on Dawn; perform buffer readbacks sequentially.
+- **Non-Spinner Test Reporter**: `vitest.gpu.config.ts` must use `reporters: ['basic']` to prevent task log flooding.
+- **Concurrency-Resilient Test Assertions**: In unit tests verifying performance, never assert tight wall-clock thresholds below $0.15\text{ ms}$. Multi-worker CPU scheduling introduces $30\text{--}50\,\mu\text{s}$ of jitter per call. Assertions must provide a minimum 3x–5x headroom over nominal or compare relative ratios.
+- **Typed Array Property Caching**: In inner hot loops (`applyCapture`, `depositCurrent`, `relaxDirichletPhi`), always cache typed array buffer references in local variables (`const occ = t.slotOccupant; const cap = t.spotCapacity;`).
+- **Parallel Multi-Agent GPU Serialization (`scripts/test-gpu.sh`)**: In parallel subagent workflows, always execute headless Dawn GPU tests via `bash scripts/test-gpu.sh` (or `npm run test:gpu`). It acquires an exclusive `flock` mutex (`/tmp/electron-canvas-gpu.lock`) to prevent concurrent `/dev/dxg` adapter contention.
+- **Subagent WebGPU Tooling (`EnableMCPTools: true`)**: When defining custom subagents, set `EnableMCPTools: true` and `EnableWriteTools: true` so spawned agents can invoke `electron-canvas_wgsl-tools`, Chrome DevTools, and Playwright.
+
+## 7. Local Network Server & IP Querying Protocol
+- The application can be served to local network devices using `npm run serve:lan` (or `node scripts/serve.js --lan`). It binds to `0.0.0.0` (default port `8124`) and writes runtime metadata to `.server-info.json`.
+- When asked for server IP/port or status, inspect `.server-info.json` or run `npm run server:info` (`node scripts/server-info.js`) and report the active process PID, port, local URL (`http://localhost:<port>/`), and active LAN URLs.
+
+## 8. The "Never" List (Hard Constraints)
+- NEVER bypass failing tests, linters, or typechecks by weakening config rules or deleting physical conservation assertions (`totalCharge()`, energy/momentum conservation, Gauss's law).
 - NEVER violate a module's `@anti-scope` or rewrite a pattern tagged with `@see docs/adr/...` without reading the linked ADR first.
 - NEVER model holes as moving particles; holes are empty valence bond slots (`src/sim/bonds.ts`, ADR-0005).
 - NEVER allow a headless Dawn `GPU` instance to be garbage-collected while `GPUDevice` is active (ADR-0012).
 - NEVER issue parallel `staging.mapAsync(GPUMapMode.READ)` calls on Dawn; readbacks must be sequential (ADR-0012).
-- NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (mobile GPU ceiling, ADR-0011).
-- NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior) so Faraday induction ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$) is preserved.
-- NEVER truncate continuous potential kernels (e.g. Gaussian nuclear cores) with hard step cutoffs; step discontinuities inject non-physical energy and break closed-box conservation.
-- NEVER snap or teleport particle coordinates (`e.x`, `e.y`) across grid cells during bond freeing, hopping, or interface release; coordinate jumps violate discrete Esirkepov charge conservation ($\partial_t \rho + \nabla \cdot \mathbf{J} = 0$).
-- NEVER set `DEFAULT_WORLD.fermiPressure` to a non-zero value globally (must remain `0` to preserve closed-box symplectic energy conservation in baseline tests); use `DEFAULT_FERMI_PRESSURE = 0.60` for interactive UI defaults and presets.
-- NEVER place Dirichlet PSU contact terminals over an inductor's magnetic core; coil cores must remain hollow `Vacuum` for emergent $B_z$ flux evolution.
-- NEVER write wall-clock unit test assertions tighter than $0.15\text{ ms}$ without accounting for multi-worker CPU scheduling latency.
+- NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (ADR-0020).
+- NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
+- NEVER truncate continuous potential kernels with hard step cutoffs.
+- NEVER snap or teleport particle coordinates (`e.x`, `e.y`) across grid cells during bond freeing, hopping, or interface release.
+- NEVER set `DEFAULT_WORLD.fermiPressure` to a non-zero value globally; use `DEFAULT_FERMI_PRESSURE = 0.60` for interactive UI defaults and presets.
+- NEVER place Dirichlet PSU contact terminals over an inductor's magnetic core; coil cores must remain hollow `Vacuum`.
+- NEVER write wall-clock unit test assertions tighter than $0.15\text{ ms}$.
 
-## 5. Multi-Agent (`/teamwork-preview`) & WebGPU Debugging Protocol
+## 9. Multi-Agent & WebGPU Debugging Protocol
 - **Subagent Tool & MCP Inheritance**:
   - Prefer `invoke_subagent` with `TypeName: "self"` for implementation and GPU debugging tasks so the subagent inherits all MCP servers, write tools, `run_command`, and project rules automatically.
-  - `TypeName: "webgpu-debugger"` is **read-only + MCP**: it can call `electron-canvas_wgsl-tools`, Chrome DevTools, and Playwright, but has **no `run_command` or file-edit tools**. Use it for shader analysis and live-browser inspection only; use `self` when tests must run or files must change.
-  - Whenever calling `define_subagent` to create a custom subagent dynamically, set `EnableMCPTools: true` and `EnableWriteTools: true` so the spawned agent has access to WebGPU MCP servers and `run_command`.
+  - `TypeName: "webgpu-debugger"` is **read-only + MCP**: it can call `electron-canvas_wgsl-tools`, Chrome DevTools, and Playwright, but has **no `run_command` or file-edit tools**.
 - **WebGPU Debugging Stack for Spawned Agents**:
-  1. **Fast WGSL Static & Dawn/Tint Compilation (`electron-canvas_wgsl-tools` MCP)**:
-     - Call `validate_and_reflect_wgsl` to check entry points, `@workgroup_size <= 256`, and `storageBufferCount <= 8`.
-     - Call `describe_buffer_layout` to verify 16-byte struct alignment, `vec3` padding traps, and TypeScript byte offset maps.
-     - Call `compile_wgsl_dawn` to compile WGSL through the real headless Dawn (Tint) compiler and validate `createComputePipelineAsync` against mobile hardware ceilings (`256` invocations, `16 KB` shared memory, `8` storage buffers) with exact line/column diagnostics.
-  2. **Headless Dawn Compute & Render Verification (`bash scripts/test-gpu.sh`)**:
-     - Always run `bash scripts/test-gpu.sh [test-file]` (e.g. `bash scripts/test-gpu.sh tests/gpu/fields.test.ts`) inside the standard sandbox (`BypassSandbox: false`).
-     - `scripts/test-gpu.sh` automatically resolves NVM's `node`/`npx` in non-interactive shells and acquires an exclusive `flock` mutex (`/tmp/electron-canvas-gpu.lock`) so parallel `/teamwork-preview` agents never collide on WSL2's `/dev/dxg` Dawn adapter.
-  3. **Live Browser WebGPU Inspection (`electron-canvas_chrome-devtools` & `electron-canvas_playwright-webgpu` MCP)**:
-     - Both MCP servers connect to Chrome on `http://127.0.0.1:9222`, which the **user** starts on the host via `scripts/headless_chrome_debug.sh` (agents cannot reach `/mnt/c` from the sandbox). If `list_pages` fails, ask the user to start it rather than retrying.
-     - Agents may serve the app themselves inside the sandbox: `npm run serve` with `IsDaemon: true` (starts at port `8124` and auto-increments if busy; Windows Chrome reaches it at `http://localhost:<port>/`). With several agents serving at once, read the actual port from that daemon's own startup output, not from the shared `.server-info.json`. Stop the daemon when done.
-     - Shader dumping is off by default. Only relaunch Chrome with `DUMP_SHADERS=1` when you need Tint HLSL/DXIL output, because it adds megabytes to `list_console_messages`. With it on, always filter by message type or page through results.
+  1. Fast WGSL Static & Dawn/Tint Compilation (`electron-canvas_wgsl-tools` MCP): `validate_and_reflect_wgsl`, `describe_buffer_layout`, `compile_wgsl_dawn`.
+  2. Headless Dawn Compute & Render Verification (`bash scripts/test-gpu.sh`).
+  3. Live Browser WebGPU Inspection (`electron-canvas_chrome-devtools` & `electron-canvas_playwright-webgpu` MCP).
 
-## 6. Known Context Drift (READ FIRST)
-Some ADRs, file headers, comments and rules are known to be stale or contradicted by code. Before trusting any doc claim that conflicts with the code, check `docs/KNOWN-INCONSISTENCIES.md`. The code and passing tests win over prose.
+## 10. Known Context Drift
+Some ADRs, file headers, comments and rules may have historical context drift. Before trusting any doc claim that conflicts with the code, check `docs/KNOWN-INCONSISTENCIES.md`. The code and passing tests win over prose.
 
-## 7. On-Demand Documentation Index
+## 11. On-Demand Documentation Index
 Do not guess architectural behavior. Read `docs/llms.txt` for a complete index of technical specifications and Architecture Decision Records (`docs/adr/`).
 
 <!-- REFACTOR-GUARDRAILS-2026-10 -->

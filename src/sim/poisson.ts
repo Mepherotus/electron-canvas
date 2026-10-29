@@ -8,7 +8,7 @@
  * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) in the interior while zeroing fields strictly inside equipotential electrodes.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
- * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { FieldGrid } from './field.js';

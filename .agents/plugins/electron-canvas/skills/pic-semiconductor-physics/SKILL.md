@@ -51,8 +51,8 @@ half-step $B$ → gather and push → bond events → pump → charge-conserving
 +-------------------------------------------------------+
 | 6. Electric Field Step & Curl-Preserving Coupling     |
 |    Update Ex, Ey by full-step dt from curl(B) and J   |
-|    Save phiPrev <- phi; run 6 warm-started SOR/Jacobi |
-|    sweeps with pinned electrode voltages (unclamped)  |
+|    Save phiPrev <- phi; run 6 warm-started 4-color    |
+|    9-pt Mehrstellen sweeps with pinned voltages       |
 |    Couple incremental -grad(phi - phiPrev) into E     |
 +---------------------------+---------------------------+
                             |
@@ -80,12 +80,12 @@ Current density $\mathbf{J}$ is deposited on staggered Yee faces via the exact d
 For heterogeneous media with spatially varying permittivity $\epsilon_r(x, y)$:
 $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\right) + \frac{\partial}{\partial y}\left(\epsilon_r \frac{\partial \phi}{\partial y}\right) = -\frac{\rho}{\epsilon_0}$$
 
-### Five-Point Finite Difference Stencil & Iterative Relaxation:
-- Cold start (`syncElectrodes`) runs **40 Red-Black SOR sweeps** to establish equilibrium electrostatic potential.
-- During active stepping (`stageAdvanceE`), copy $\phi_{\text{prev}} \leftarrow \phi$ and run **6 warm-started Red-Black SOR sweeps** on CPU (`src/sim/poisson.ts`) or **6 Jacobi sweeps** on WebGPU (`src/webgpu/stages/fields.ts`).
+### Nine-Point Isotropic Mehrstellen Stencil & Iterative Relaxation (ADR-0019):
+- Cold start (`syncElectrodes`) runs **40 4-color Mehrstellen sweeps** to establish equilibrium electrostatic potential.
+- During active stepping (`stageAdvanceE`), copy $\phi_{\text{prev}} \leftarrow \phi$ and run **6 warm-started 4-color 9-point isotropic Mehrstellen sweeps** on CPU (`src/sim/poisson.ts`) or GPU (`src/webgpu/stages/fields.ts`). (2-color Red-Black is strictly forbidden for 9-point stencils on GPU due to diagonal read-write data races).
 - Pinned electrode nodes (`nodeElectrodeId >= 0`) hold their assigned DC, AC, or Gate potentials; interior nodes relax with **unclamped** $\phi$ and $\rho$ so inductive back-EMF spikes and junction space-charge layers are never artificially clipped.
 - **Curl-Preserving Incremental Coupling**: To keep the longitudinal electric field consistent with electrode potentials and space charge without damping out the rotational Faraday induction component ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$), couple only the incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$:
-  $$\mathbf{E} \leftarrow (1 - \alpha)\bigl(\mathbf{E} + \nabla\phi_{\text{prev}}\bigr) - \nabla\phi, \quad \alpha = 0.02$$
+  $$\mathbf{E} \leftarrow (1 - \alpha)\bigl(\mathbf{E} + \nabla\phi_{\text{prev}}\bigr) - \nabla\phi, \quad \alpha = 0.55 \text{ (electrode boundaries)}, \; \alpha = 0.0 \text{ (interior)}$$
   Never damp total $\mathbf{E}$ directly toward $-\nabla\phi$ with large $\alpha$, as $\nabla \times (-\nabla\phi) \equiv 0$ erases magnetic induction.
 
 ## 3. Physical Models for Educational Showcases
@@ -107,7 +107,7 @@ $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\r
    - Carriers are mobile free electrons plus vacancies in bond slots (holes are empty bond slots `slotOccupant[slot] === -1`, never independent positive particles).
    - Freeing an electron costs a material-specific energy $E_f$, leaving behind an empty bond slot. Bound electrons hop into adjacent empty bond slots via harmonic attraction without coordinate snapping.
    - **First-Principles Band-Offset Interface Release (`src/sim/bondDynamics.ts`)**: When a valence electron releases adjacent to a lower-affinity conductor ($\Delta \Phi = \Phi_{\text{semicond}} - \Phi_{\text{metal}} > 0$), accelerate it continuously along the interface normal by $v_{\text{inject}} = \sqrt{2 \max(0, \Delta \Phi) / m_e}$ without snapping `(x, y)` coordinates, and impart an equal-and-opposite recoil velocity $\Delta \mathbf{v}_n = -\frac{m_e}{M_A} \Delta \mathbf{v}_e$ to the host nucleus.
-   - **2DEG Pauli Degeneracy Pressure (`src/sim/fermi.ts`)**: Models quantum incompressibility in high-density conduction channels via $\mathbf{F}_{\text{deg}} = +K_{\text{deg}} (-\rho) \nabla \rho$ (`DEFAULT_FERMI_PRESSURE = 0.60`, acoustic CFL ceiling $c_s \Delta t / \Delta x \le 0.5$). `DEFAULT_WORLD.fermiPressure` remains `0` for closed-box conservation benchmarks.
+   - **2DEG Pauli Degeneracy Pressure (`src/sim/forces.ts`)**: Models quantum incompressibility in high-density conduction channels via $\mathbf{F}_{\text{deg}} = +K_{\text{deg}} (-\rho) \nabla \rho$ (`fermiDegeneracyForce`, `DEFAULT_FERMI_PRESSURE = 0.60`, acoustic CFL ceiling $c_s \Delta t / \Delta x \le 0.5$). `DEFAULT_WORLD.fermiPressure` remains `0` for closed-box conservation benchmarks.
 2. **Sparse Percolating Dopant Sub-Lattice (`Donor` & `Acceptor`)**:
    - Painted extrinsic regions (`sameNeighbors >= 2`) place static dopant ions on a **25% sparse sub-lattice** (`i % 2 === 0 && j % 2 === 0`), while the remaining **75% of sites** are host `Silicon` atoms (`isDopantIon` / `isHostSilicon` in `src/sim/bonds.ts`).
    - This guarantees a 100% 4-connected percolating host Silicon bond network around donor ($Z = +1$ loose conduction electron) and acceptor ($Z = -1$ valence vacancy) sites.

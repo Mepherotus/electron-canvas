@@ -157,7 +157,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const mobileStorageSafe = storageBufferCount <= 8;
       const mobileStorageWarning = mobileStorageSafe
         ? null
-        : `Shader declares ${storageBufferCount} storage buffers, exceeding the mobile WebGPU ceiling (maxStorageBuffersPerShaderStage = 8, ADR-0011).`;
+        : `Shader declares ${storageBufferCount} storage buffers, exceeding the mobile WebGPU ceiling (maxStorageBuffersPerShaderStage = 8, ADR-0020).`;
 
       return {
         content: [

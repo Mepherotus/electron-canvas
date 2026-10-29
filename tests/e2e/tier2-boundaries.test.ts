@@ -1,8 +1,8 @@
 /**
  * @module tests/e2e/tier2-boundaries.test.ts
  * @description Tier 2: Boundary & Corner Conditions E2E Test Suite.
- * Covers boundary values, extremes, and edge cases for all 18 features (>=5 tests per feature, 90 tests total).
- * Authoritative source: ORIGINAL_REQUEST.md & PROJECT.md § Feature Inventory.
+ * Covers boundary values, extremes, and edge cases for all 18 physical simulation features (>=5 tests per feature, 90 tests total).
+ * Authoritative source: .agents/teamwork/ORIGINAL_REQUEST.md & PROJECT.md.
  */
 
 import { describe, test, expect } from 'vitest';

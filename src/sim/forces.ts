@@ -10,8 +10,8 @@
  * - WHEN `fermiDegeneracyForce` is evaluated, THE forces module SHALL bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` (clamping neighbor coordinates to `[0, nx]` x `[0, ny]`) to eliminate 45-degree Nyquist checkerboard modes and single-node self-force.
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
- * @see ../../docs/adr/0011-explicit-solver-regime-configuration.md
- * @see ../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0018-explicit-solver-regime-configuration.md
+ * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { WorldSettings } from './world.js';

@@ -1,6 +1,8 @@
 # ADR-0002: Run Dual-Engine Lockstep for Probes and Zero-Readback Rendering
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0017](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md) (October 2026)
 - **Source Modules:** `src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/webgpu/renderer.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts`
+
+> **Note (October 2026):** Superseded by [ADR-0017: GPU-Native Diagnostic Reductions and Retirement of Browser CPU Lockstep](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md). Per-frame CPU lockstep stepping was retired in favor of GPU-native diagnostic reductions and double-buffered asynchronous staging readbacks. The CPU engine is retained as an offline/test reference and fallback. Historical context is preserved below.
 
 ## Context
 Interactive classroom features require instant sampling of arbitrary line integrals (voltmeter $\Delta V = -\int \mathbf{E}\cdot d\mathbf{l}$, ammeter $\int \mathbf{J}\cdot\hat{n}\,dl$, thermometer $T$) for live oscilloscope traces. If the simulation runs exclusively on the GPU, reading back buffers on every animation frame causes severe staging pipeline stalls, collapsing frame rates below 20 FPS.

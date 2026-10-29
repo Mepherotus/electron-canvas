@@ -9,7 +9,7 @@
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`) and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
- * @see ../../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { GpuState } from '../state.js';

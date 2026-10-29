@@ -59,3 +59,16 @@ ORIGINAL_REQUEST.md
 PROJECT.md
 TEST_INFRA.md
 TEST_READY.md
+
+# Ignore Graphify local paths, caches, and intermediate artifacts
+graphify-out/.*
+graphify-out/cache/
+graphify-out/_*.py
+graphify-out/semantic_chunk_*.json
+graphify-out/graph.html
+
+# Keep curated community labels
+!graphify-out/.graphify_labels.json
+
+# Optional: Uncomment the line below if you prefer to rebuild graph.json locally via git hooks
+# graphify-out/graph.json

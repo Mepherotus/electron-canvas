@@ -17,7 +17,7 @@ Implement a multi-tier non-stalling PSU architecture. Evaluate the instantaneous
 - The coupling factor $\alpha$ in `relaxDirichletPhi` must maintain longitudinal potential alignment without overwriting transverse electromagnetic radiation waves.
 
 ## Amendment (October 2026)
-- `relaxDirichletPhi` (`src/sim/poisson.ts`) and GPU potential relaxation (`src/webgpu/stages/fields.ts`) have been upgraded from the 2-color 5-point axial stencil to the **4-color 9-point isotropic Mehrstellen stencil** ($\phi_{\text{new}} = (4(N + S + E + W) + (NE + NW + SE + SW) + 6 \Delta x^2 \rho / \epsilon_0) / 20$), executed over 4 independent color sub-passes (`color = (i & 1) | ((j & 1) << 1)`) per sweep with clamped neighbor coordinates (`ni = clamp(i + di, 0, nx)`, `nj = clamp(j + dj, 0, ny)`). See [ADR-0012](./0012-isotropic-grid-operators-and-neutral-init.md).
+- `relaxDirichletPhi` (`src/sim/poisson.ts`) and GPU potential relaxation (`src/webgpu/stages/fields.ts`) have been upgraded from the 2-color 5-point axial stencil to the **4-color 9-point isotropic Mehrstellen stencil** ($\phi_{\text{new}} = (4(N + S + E + W) + (NE + NW + SE + SW) + 6 \Delta x^2 \rho / \epsilon_0) / 20$), executed over 4 independent color sub-passes (`color = (i & 1) | ((j & 1) << 1)`) per sweep with clamped neighbor coordinates (`ni = clamp(i + di, 0, nx)`, `nj = clamp(j + dj, 0, ny)`). See [ADR-0019](./0019-isotropic-grid-operators-and-neutral-init.md).
 
 
 ## Amendment (October 2026) — GPU pump parity

@@ -1,8 +1,8 @@
 /**
  * @module tests/e2e/tier1-features.test.ts
  * @description Tier 1: Feature Coverage E2E Test Suite.
- * Covers all 18 inventoried features from PROJECT.md § Feature Inventory with >=5 tests per feature (90 tests total).
- * Authoritative source: ORIGINAL_REQUEST.md (R1-R5, Acceptance Criteria) & PROJECT.md § Feature Inventory.
+ * Covers all 18 physical simulation features from .agents/teamwork/ORIGINAL_REQUEST.md with >=5 tests per feature (90 tests total).
+ * Authoritative source: .agents/teamwork/ORIGINAL_REQUEST.md & PROJECT.md.
  */
 
 import { describe, test, expect } from 'vitest';

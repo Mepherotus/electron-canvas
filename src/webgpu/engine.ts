@@ -1,5 +1,5 @@
 /**
- * @module src/webgpu/engine.ts — Orchestrates the 6-stage WGSL compute pipeline (`WebGPUEngine`) in lockstep with the CPU reference `Engine`.
+ * @module src/webgpu/engine.ts — Orchestrates the multi-stage WGSL compute pipeline (`WebGPUEngine`) and autonomous diagnostic reductions.
  * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncToCpu`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `runDiagnostics`, `destroy`).
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import UI DOM modules or the Node-only `webgpu` npm package.
  * @invariants
@@ -10,6 +10,7 @@
  * - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
  * - WHEN `uploadPhi(phi, true)` / `uploadElectrodePhi(phi)` is called, THE webgpu/engine module SHALL update only the electrode pin targets, set `usePinnedPhi = 1` through a full `writeParams()` (preserving every `_pad0` regime bit), and SHALL NOT overwrite the live interior potential.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 import type { Engine } from '../sim/engine.js';

@@ -10,7 +10,7 @@
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
- * @see ../../../docs/adr/0012-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 
 import type { GpuState } from '../state.js';

@@ -5,8 +5,8 @@
 **Electron Canvas** is an interactive, first-principles 2D electromagnetic Particle-in-Cell (PIC) and semiconductor simulation built for physics education and research. It models emergent circuit phenomena—Ohm's law, wave propagation before charge drift, Poynting vector energy transport, capacitor displacement, inductor back-EMF, thermal ionization, extrinsic semiconductor doping (N-type majority electrons and P-type acceptor hole-hopping conduction without positive mobile particles), PN junction rectification, and field-effect transistor (MOSFET) gate-voltage modulation and channel inversion—without macroscopic lumped equations ($V=IR$, $V=L\frac{dI}{dt}$), Drude collision-rate knobs, or fictitious positive hole particles.
 
 The system runs a **dual-engine architecture**:
-1. **CPU Reference Engine (`src/sim/`)**: A bit-deterministic, highly validated reference implementation used for headless testing, ground-truth physics parity, Dirichlet potential relaxation, and instantaneous diagnostic probe line integrals.
-2. **WebGPU Compute & Zero-Readback Render Engine (`src/webgpu/`)**: A high-throughput WGSL compute pipeline that executes identical physics stages in GPU VRAM (>5,000 steps/s on integrated GPUs) and feeds a direct multi-pipeline render pass to the canvas swapchain without GPU-to-CPU readbacks during active stepping.
+1. **WebGPU Compute, Diagnostics & Zero-Readback Render Engine (`src/webgpu/`)**: A high-throughput WGSL compute pipeline that executes physics stages in GPU VRAM (>5,000 steps/s on integrated GPUs), evaluates diagnostic observables directly via workgroup-shared memory reductions, and feeds a direct multi-pipeline render pass to the canvas swapchain without blocking GPU-to-CPU readbacks during active stepping ([ADR-0017](adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)).
+2. **CPU Reference Engine (`src/sim/`)**: A bit-deterministic, highly validated reference implementation used for offline verification, headless testing, ground-truth physics parity, initial state generation, on-demand state synchronization (`syncTo`), and client fallback when WebGPU hardware is unavailable.
 
 ---
 
@@ -15,7 +15,9 @@ The system runs a **dual-engine architecture**:
 ```
                       ┌───────────────────────────────────────────────┐
                       │              UI Layer (DOM / Canvas)          │
-                      │  src/ui/app.ts (Controller & Main Loop)       │
+                      │  src/ui/app.ts (Composition Root & Host Loop) │
+                      │  src/ui/sessionController.ts (Headless State) │
+                      │  src/ui/workspaceEvents.ts (Canvas Gestures)  │
                       │  src/ui/camera.ts (NDC & High-DPI Clamping)   │
                       │  src/ui/experiments.ts (11 Curated Presets)   │
                       │  src/ui/probes.ts (Oscilloscope & Gauges)     │
@@ -24,22 +26,23 @@ The system runs a **dual-engine architecture**:
                       │  #dialog-author-lesson (Teacher Authoring UI) │
                       └──────────────┬────────────────┬───────────────┘
                                      │                │
-                    Animation Step   │                │ WebGPU Canvas View
-                    (CPU Lockstep)   │                │ (Zero Readback)
+            Host Frame Step          │                │ WebGPU Canvas View
+            (gpuEngine.step)         │                │ (Zero Readback)
                                      ▼                ▼
 ┌───────────────────────────────────────────┐   ┌────────────────────────────────────────────┐
-│         CPU Simulation (Reference)        │   │          GPU Simulation & Renderer         │
-│  src/sim/engine.ts (Engine Orchestrator)  │   │  src/webgpu/engine.ts (WebGPUEngine)       │
+│      CPU Engine (Reference & Fallback)    │   │         GPU Simulation & Diagnostics       │
+│  src/sim/engine.ts (Reference Step)       │   │  src/webgpu/engine.ts (WebGPUEngine)       │
 │  src/sim/field.ts (Yee Grid Maxwell FDTD) │   │  src/webgpu/state.ts (GpuState Buffers)    │
 │  src/sim/deposit.ts (Esirkepov & Ribbons) │   │  src/webgpu/renderer.ts (CanvasRenderer)   │
 │  src/sim/forces.ts (Boris & Core Forces)  │   │                                            │
 │  src/sim/bonds.ts & bondDynamics.ts       │   │  WGSL Compute Stages (src/webgpu/stages/): │
 │  src/sim/psu.ts & pump.ts                 │───┼─►• halfB & advanceE (fields.ts)            │
-│  src/sim/poisson.ts (SOR Potential Solves)│   │  • push (push.ts + fixed-point atomic force)
+│  src/sim/poisson.ts (Mehrstellen Stencil) │   │  • push (push.ts + fixed-point atomic force)
 │  src/sim/thermostat.ts (Langevin)         │   │  • bondEvents (bonds.ts + atomicMin claim) │
 │  src/sim/diagnostics.ts (Physical Probes) │   │  • pump (pump.ts + tree reduction)         │
-└───────────────────────────────────────────┘   │  • deposit (deposit.ts + atomic i32 accum) │
-                                                │  • thermostat (thermostat.ts + pcg4d RNG)  │
+│  (Advanced for clock/AC sync in browser)  │   │  • deposit (deposit.ts + atomic i32 accum) │
+└───────────────────────────────────────────┘   │  • thermostat (thermostat.ts + pcg4d RNG)  │
+                                                │  • diagnostics.ts (VRAM Reductions ADR-0017)
                                                 └────────────────────────────────────────────┘
 ```
 
@@ -47,63 +50,57 @@ The system runs a **dual-engine architecture**:
 
 | Subsystem | Source Path | Primary Responsibilities | Concurrency & Memory Boundaries |
 | :--- | :--- | :--- | :--- |
-| **Sim (CPU)** | `src/sim/` | Maxwell Yee FDTD, Boris pusher with 2DEG Fermi degeneracy pressure (`fermiDegeneracyForce`), bond topology, Esirkepov deposition, Red-Black SOR Poisson relaxation (40 sweeps cold start, 6 warm-started sweeps per step with curl-preserving `phiPrev` coupling), multi-electrode flood-fill discovery & capacitive insulated Gate detection (`psu.ts`), non-stalling electron pump with insulated Gate exclusion (`pump.ts`), Langevin thermostat, directed segment normal ammeter line integrals, stability gates. | Pure synchronous TypeScript. Operates on flat `Float64Array`, `Int32Array`, and typed particle structs with zero per-step heap allocations. |
-| **WebGPU Compute** | `src/webgpu/stages/`, `src/webgpu/engine.ts` | Dispatches 6 compute shader stages mirroring CPU `Engine.step()`. Evaluates field equations, particle movement with 2DEG Fermi degeneracy pressure (`push.ts`), bond arbitration, atomic charge deposition. Synchronizes pinned multi-electrode potentials (`usePinnedPhi` via `_pad0` in `fields.ts`) during 6 warm-started Jacobi relaxation sweeps with curl-preserving `phiPrev` incremental gradient coupling. | Storage buffers in GPU VRAM (`electrons`, `nuclei`, `fieldEB`, `fieldJ`, `accum`, `claims`, `phi`, `phiPrev`; $\le 8$ per stage). 16-byte std430 alignment. No GPU-to-CPU readbacks during frame loop. |
+| **Sim (CPU)** | `src/sim/` | Maxwell Yee FDTD, Boris pusher with 2DEG Fermi degeneracy pressure (`fermiDegeneracyForce`), bond topology, Esirkepov deposition, Mehrstellen Poisson relaxation (40 sweeps cold start, 6 warm-started sweeps with curl-preserving `phiPrev` coupling), multi-electrode flood-fill discovery & capacitive insulated Gate detection (`psu.ts`), non-stalling electron pump with insulated Gate exclusion (`pump.ts`), Langevin thermostat, directed segment normal ammeter line integrals, stability gates. Serves as ground-truth reference for headless unit/integration tests and client fallback when WebGPU hardware is unavailable. In active browser playback, clock and AC phase advance alongside GPU at zero physics compute cost ([ADR-0017](adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)). | Pure synchronous TypeScript. Operates on flat `Float64Array`, `Int32Array`, and typed particle structs with zero per-step heap allocations. |
+| **WebGPU Compute & Diagnostics** | `src/webgpu/stages/`, `src/webgpu/engine.ts` | Dispatches 6 compute shader stages mirroring CPU `Engine.step()`, plus GPU-native diagnostic reductions (`diagnostics.ts`, [ADR-0017](adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)). Evaluates field equations, particle movement with 2DEG Fermi degeneracy pressure (`push.ts`), bond arbitration, atomic charge deposition, and 4-color Mehrstellen potential relaxation. Synchronizes pinned multi-electrode potentials (`pinPhi` via `_pad0` in `fields.ts`). Reduces voltmeter line integrals, ammeter crossings, and temperatures directly in VRAM. | Storage buffers in GPU VRAM (`electrons`, `nuclei`, `fieldEB`, `fieldJ`, `accum`, `claims`, `phi`, `phiPrev`, `probeResults`; $\le 8$ per stage). 16-byte std430 alignment. Double-buffered asynchronous staging ring for non-blocking diagnostic readbacks. |
 | **WebGPU Renderer** | `src/webgpu/renderer.ts` | Multi-pipeline render pass rendering background materials, smoothed voltage heatmaps, vector fields ($\mathbf{E}, \mathbf{S}$) with sublinear power-law tone mapping ($\gamma \approx 0.35$) and Dirichlet PSU contact pad masking, scalar fields ($B_z$), bond springs, and cometed particles. | Direct read-only storage buffer access to simulation VRAM in a single render pass targeting the canvas swapchain texture. |
-| **Interactive UI** | `src/ui/` | Viewport camera with pan/zoom, 10 interactive paint brushes with Teacher Unlock mode, sparse dopant brush (`dopantStride`), auto-insulated wire routing (`autoInsulate`), $\pm 20\text{ V}$ source voltage & Gate voltage ($V_G$) sliders, live switch toggle (`#btn-switch`), dual-axis DSO oscilloscope with decoupled V/A scaling and aligned zero reference, directed ammeter HUD overlay canvas, Teacher Lesson Authoring modal (`#dialog-author-lesson`), lossless `#e=` URL hash and JSON state serialization (`share.ts`), hover tooltips. | Manages DOM events, `<dialog>` prediction and authoring modals, and high-DPI scaling ($\text{DPR} \le 2.0$). Interacts with CPU engine for probe sampling. |
+| **Interactive UI** | `src/ui/` | Viewport camera with pan/zoom, headless session controller (`sessionController.ts`), canvas gesture handlers (`workspaceEvents.ts`), 10 interactive paint brushes with Teacher Unlock mode, sparse dopant brush (`dopantStride`), auto-insulated wire routing (`autoInsulate`), $\pm 20\text{ V}$ source voltage & Gate voltage ($V_G$) sliders, live switch toggle (`#btn-switch`), dual-axis DSO oscilloscope with decoupled V/A scaling and aligned zero reference, directed ammeter HUD overlay canvas, Teacher Lesson Authoring modal (`#dialog-author-lesson`), lossless `#e=` URL hash and JSON state serialization (`share.ts`), hover tooltips. | Manages DOM events, `<dialog>` prediction and authoring modals, and high-DPI scaling ($\text{DPR} \le 2.0$). Samples asynchronous GPU diagnostics via `pollDiagnostics()`. |
 | **Deployment Scripts** | `scripts/` | Local area network static HTTP server (`serve.js`), active interface scanner, automatic port retry, runtime metadata output (`server-info.js`). | Node.js standalone CLI utilities. Writes `.server-info.json` in workspace root. |
 
 ---
 
 ## 3. Data Flow & Execution Pipeline
 
-The browser rendering loop operates at 60 FPS. On each animation frame, the controller (`app.ts`) advances the simulation across $N$ sub-steps (default 4 sub-steps per frame), updates probe time-series, and renders the scene:
+The browser rendering loop operates at 60 FPS. On each animation frame, the composition root (`app.ts` / `sessionController.ts`) advances the GPU compute simulation across $N$ sub-steps (default 4 sub-steps per frame), polls asynchronous diagnostic reductions, updates oscilloscope probe time-series, and renders the scene ([ADR-0017](adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)):
 
 ```mermaid
 graph TD
-  subgraph HostLoop["Animation Frame Cycle (app.ts)"]
+  subgraph HostLoop["Animation Frame Cycle (app.ts / sessionController.ts)"]
     RAF["requestAnimationFrame"] --> StepCheck{"Running & Valid?"}
-    StepCheck -- Yes --> SubSteps["Execute Sub-Steps (default: 4)"]
+    StepCheck -- Yes --> SubSteps["Advance GPU (default: 4 sub-steps)"]
     StepCheck -- No / Paused --> RedrawOnly["Redraw Static View"]
+    SubSteps --> SyncCPUClock["Advance cpuEngine.time & stepCount\n(Clock & AC Phase Sync at Zero Physics Cost)"]
   end
 
-  subgraph CPUPipeline["CPU Simulation Sub-Step (Engine.step)"]
-    SubSteps --> CPUStep["CPU Engine.step()"]
-    CPUStep --> CPUPush["Boris Push & Core Forces"]
-    CPUPush --> CPUBond["Bond Freeing, Capture & Hopping"]
-    CPUBond --> CPUPump["Electron Pump & Transfer (excludes insulated Gate)"]
-    CPUPump --> CPUDeposit["Esirkepov Charge/Current Deposition"]
-    CPUDeposit --> CPUMaxwell["Yee Leapfrog Field Advance"]
-    CPUMaxwell --> CPUSOR["relaxDirichletPhi (SOR Sweeps)"]
-    CPUSOR --> CPUThermo["Langevin Thermostat"]
+  subgraph GPUUpload["Electrode Drive Synchronization"]
+    SubSteps -.->|"uploadPhi(pinPhi, true)"| GPUBufferPin["pinPhi Storage Buffer\n(Preserves Live Interior phi)"]
+    SubSteps -.->|"writeBuffer(buffers.params)"| GPUBufferParams["SimParams Uniform Buffer"]
   end
 
-  subgraph GPUUpload["Host-to-Device Synchronization"]
-    CPUSOR -.->|"queue.writeBuffer(buffers.phi)"| GPUBufferPhi["phi Storage Buffer"]
-    SubSteps -.->|"queue.writeBuffer(buffers.params)"| GPUBufferParams["SimParams Uniform Buffer (usePinnedPhi)"]
-  end
-
-  subgraph GPUPipeline["WebGPU Compute Sub-Step (WebGPUEngine.step)"]
+  subgraph GPUPipeline["WebGPU Compute Pipeline (WebGPUEngine.step)"]
     GPUBufferParams --> GPUStepSequence["CommandEncoder.beginComputePass()"]
-    GPUStepSequence --> GPUStageFields1["Stage 1: halfB & relaxPhi (preserves pinned phi if usePinnedPhi=1)"]
+    GPUBufferPin -.-> GPUStepSequence
+    GPUStepSequence --> GPUStageFields1["Stage 1: halfB & snapshotPhi (applies pinPhi)"]
     GPUStageFields1 --> GPUStagePush["Stage 2: push (Boris + Atomic Reaction Forces)"]
     GPUStagePush --> GPUStageBonds["Stage 3: bondEvents (atomicMin Claim Arbitration)"]
     GPUStageBonds --> GPUStagePump["Stage 4: pump (Tree Reduction & Contact Transfer)"]
     GPUStagePump --> GPUStageDeposit["Stage 5: deposit (Exact Fixed-Point Esirkepov)"]
-    GPUStageDeposit --> GPUStageFields2["Stage 6: advanceE + halfB (Update Ex, Ey, Bz)"]
+    GPUStageDeposit --> GPUStageFields2["Stage 6: advanceE + relaxPhi (4-Color Mehrstellen)"]
     GPUStageFields2 --> GPUStageThermo["Stage 7: thermostat (pcg4d RNG Thermalization)"]
   end
 
-  subgraph Diagnostics["Diagnostics & HUD (Host)"]
-    CPUStep --> ProbeEval["evaluateProbe() (src/ui/probes.ts via src/sim/diagnostics.ts)"]
-    ProbeEval --> ScopeRing["TimeSeriesRing Ring-Buffer Append"]
+  subgraph GPUDiagnostics["WebGPU Autonomous Diagnostics (ADR-0017)"]
+    GPUStageThermo --> DiagPass["Diagnostics Compute Pass (diagnostics.wgsl)"]
+    DiagPass --> WorkgroupReduct["Workgroup Shared Reductions (@workgroup_size 64)"]
+    WorkgroupReduct --> ProbeBuffer["probeResults Storage Buffer (256B)"]
+    ProbeBuffer -.->|"copyBufferToBuffer"| StagingBuffer["Double-Buffered Staging Ring (MAP_READ)"]
+    StagingBuffer -.->|"non-blocking pollDiagnostics()"| HostSample["ProbeManager.sample()"]
+    HostSample --> ScopeRing["TimeSeriesRing Ring-Buffer Append"]
     ScopeRing --> ScopeCanvas["renderOscilloscope() on #scope-canvas"]
-    ProbeEval --> HUDCanvas["renderCanvasOverlay() on #overlay-canvas"]
+    HostSample --> HUDCanvas["renderCanvasOverlay() on #overlay-canvas"]
   end
 
   subgraph GPURender["WebGPU Render Pass (CanvasRenderer)"]
     GPUStageThermo -.->|"Zero Readback (VRAM)"| RenderPass["beginRenderPass(swapchainView)"]
-    GPUBufferPhi -.-> RenderPass
     RenderPass --> LayerBg["Layer 1: Material Grid & Smoothed Potential"]
     LayerBg --> LayerFields["Layer 2: Field Vectors (E, S, Bz)"]
     LayerFields --> LayerBonds["Layer 3: Lattice Springs & Hole Rings"]
@@ -138,11 +135,11 @@ Every preset and custom scene configuration must satisfy all three criteria in `
 - **Inductive Back-EMF & Symmetric Open-Switch Barrier**: Magnetic induction emerges strictly from the self-consistent Biot-Savart $B_z$ generated by circuit currents in a hollow `Vacuum` coil core (outside equipotential PSU contact footprints) and the curl of electric fields via Faraday's law ($\nabla \times \mathbf{E} = -\partial_t \mathbf{B}$). Opening the switch (`MaterialCode.Switch`) imposes a symmetric $+6.0\text{ eV}$ interface barrier ($0\text{ eV}$ intra-switch), interrupting current cleanly and inducing a transient Faraday back-EMF voltage spike across the switch without lumped $V = L \frac{dI}{dt}$ equations or particle teleportation.
 
 ### 4.4 Non-Stalling Power Supply (PSU) & Capacitive Insulated Gate
-- The circuit current source is an electron pump operating between $+$ and $-$ contacts, paired with pinned electrode potentials (`nodeElectrodeId >= 0`) during potential relaxation.
-- Space-charge screening at contacts is eliminated by evaluating effective terminal charge imbalance $q_{\text{accum}} / C_{\text{eff}}$, injecting electrons directionally into adjacent conductor sites using a preallocated `candidateBuffer` with $O(1)$ swap-and-pop removal, and relaxing the potential across the full domain via 40 cold-start sweeps and 6 warm-started Red-Black SOR sweeps per step (`relaxDirichletPhi`) with unclamped $\phi, \rho$ and curl-preserving incremental gradient coupling (`E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)`, $\alpha = 0.02$).
+- The circuit current source is a **First-Principles Neutral Ohmic Contact Recirculator** ([ADR-0006](adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)) operating between $+$ and $-$ contacts, paired with pinned electrode potentials (`nodeElectrodeId >= 0`) during potential relaxation.
+- Space-charge screening at contacts is eliminated through voltage-scaled charge-neutral carrier recirculation (`frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.45)`) transferring only mobile free electrons between active contact pads with zero wire-snatching, lead-reachability hacks, or diode sniffing. Potential is relaxed across the full domain via 40 cold-start sweeps and 6 warm-started 4-color 9-point isotropic Mehrstellen sweeps per step (`relaxDirichletPhi`, [ADR-0019](adr/0019-isotropic-grid-operators-and-neutral-init.md)) with unclamped $\phi, \rho$ and curl-preserving incremental gradient coupling $-\nabla(\phi - \phi_{\text{prev}})$ ($\alpha = 0.55$ at electrode faces, $\alpha = 0.0$ in interior).
 - **Capacitive Insulated Gate Detection (`isInsulatedGate`)**: During 4-connected electrode discovery (`src/sim/psu.ts`), any electrode island that borders `Insulator` sites and has zero conduction/semiconductor neighbors (`Metal`, `Silicon`, `Donor`, `Acceptor`, closed `Switch`) is classified with `isInsulatedGate: true`.
 - **Electron Pump Exclusion**: In `ElectronPump.rebuild()` (`src/sim/pump.ts`), `minusSites` and `plusSites` filter out electrodes marked with `isInsulatedGate === true`. Free electrons are never transferred into or out of insulated gates, guaranteeing $I_G = 0$ while permitting electrostatic potential control ($V_G$).
-- **GPU Pinned Potential Synchronization (`usePinnedPhi`)**: On the GPU (`src/webgpu/stages/fields.ts`), Jacobi relaxation (`relaxPhi`) checks `params._pad0` (`usePinnedPhi`). When `usePinnedPhi == 1u` (set when `uploadPhi` copies CPU `grid.phi` containing per-electrode DC, AC sine waves, or Gate voltages), electrode nodes retain their pinned Dirichlet potentials across all 6 relaxation sweeps while `couplePhiToE` couples $-\nabla(\phi - \phi_{\text{prev}})$ into $\mathbf{E}$.
+- **GPU Pinned Potential Synchronization (`usePinnedPhi`)**: On the GPU (`src/webgpu/stages/fields.ts`), 4-color 9-point isotropic Mehrstellen relaxation (`relaxPhiColor0`..`relaxPhiColor3`) checks `params._pad0` (`usePinnedPhi`). When `usePinnedPhi == 1u` (set when `uploadPhi` copies CPU `grid.phi` containing per-electrode DC, AC sine waves, or Gate voltages), electrode nodes retain their pinned Dirichlet potentials across all 6 4-color relaxation sweeps while `couplePhiToE` couples $-\nabla(\phi - \phi_{\text{prev}})$ into $\mathbf{E}$ ($\alpha = 0.55$ at electrode boundaries, $\alpha = 0.0$ in interior).
 
 ### 4.5 2DEG Fermi Degeneracy Pressure Force
 - **Boundary Condensation in Curved Conductors**: In a purely classical Particle-in-Cell simulation, conduction electrons drifting through curved geometries (such as multi-turn spiral inductors or sharp wire bends) experience magnetic Lorentz forces ($\mathbf{v} \times \mathbf{B}$) and mutual Coulomb attraction toward positive grid nodes, collapsing into 1D boundary sheets along conductor edges.

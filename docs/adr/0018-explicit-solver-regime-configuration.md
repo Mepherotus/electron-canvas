@@ -1,4 +1,4 @@
-# ADR-0011: Explicit Solver Regime Configuration and Decoupling from Physical Core Radius
+# ADR-0018: Explicit Solver Regime Configuration and Decoupling from Physical Core Radius
 - **Status:** Accepted
 - **Source Modules:** `src/sim/world.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`, `src/webgpu/layout.ts`, `src/webgpu/state.ts`
 
