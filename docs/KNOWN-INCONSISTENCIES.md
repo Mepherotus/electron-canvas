@@ -1,42 +1,61 @@
 # Known Inconsistencies & Post-Reset Backlog
 
-> Written 2026-10-24 immediately before the git history reset (baseline commit `1b7ef29`, backed up outside the repo).
-> **Code and passing tests win over prose.** Items below are known drift found by scripts and a read-only commit audit. This is NOT a complete audit (see "Not audited").
-> Once an item is fixed, delete its line. When the file is empty, delete the file and the pointer in AGENTS.md section 6.
+> Audited and updated 2026-10-29 against commit `618470b`.
+> **Code and passing tests win over prose.** Use this document to distinguish resolved legacy behavior from intentional backward-compatibility branches and minor documentation drift.
 
-## Active First-Principles Consolidation (October 2026 — Supersedes Legacy Prose & Tests)
-All references in ADRs, file headers, or tests to `coreRadius > 0.3001` regime gating, `vMeas = qAccum / cEff` charge-imbalance pumping, `markLeadReachable` wire-snatching, `hasDiode` / `isReverseBias` sniffing, legacy `e.pos` coordinate snapping in `stages/bonds.ts`, and uncancelled `-fR` nuclear reaction forces in `displacementOnly` mode are deprecated and superseded.
+## 1. Resolved Inconsistencies (October 2026)
 
-## A. Contradicted / stale guidance (highest risk)
-| # | Where | Problem | Resolution |
-|---|-------|---------|------------|
-| A4 | `dampedWall = world.coreRadius > 0.3001` | Hidden dual mode keyed on magic float threshold. | **Resolved (October 2026):** Decoupled into explicit solver regime properties on `WorldSettings` (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) resolved by `resolveWorldSettings()`. See ADR-0018. |
+| Area | Historical Issue | Resolution in Live Code (CPU & WebGPU) |
+|------|------------------|----------------------------------------|
+| **Per-Frame `uploadPhi` Interior Overwrite** | `app.ts` called full `uploadPhi(cpuEngine.grid.phi)` every frame after `pollDiagnostics()` retired CPU lockstep, overwriting live GPU interior potentials (`phi`, `phiPrev`) with unrelaxed CPU values. | `SimulationSession` calls `cpuEngine.refreshElectrodes(false)` and `gpuEngine.uploadPhi(cpuEngine.grid.phi, true)` (`uploadElectrodePhi`), writing only `buffers.pinPhi` and setting `usePinnedPhi = 1` via full `writeParams()`. In `src/webgpu/stages/fields.ts`, `snapshotPhi` copies `phiPrev = phi` before pinning `phi[idx] = pinPhi[idx]` at electrode nodes (`id > 0`). See ADR-0002, ADR-0017. |
+| **Step-0 Uninitialized `contactShielded`** | `nuclei.contactShielded` was only populated during `stagePump`, leaving step-0 `packNuclei` uploads unshielded on GPU. | `Engine.refreshElectrodes()` invokes `this.pump.syncContactShielded(this)` during construction (`src/sim/engine.ts`), ensuring `WebGPUEngine.create` / `packNuclei` uploads initialized shielding flags at `t = 0`. See ADR-0006. |
+| **PSU Wire-Snatching & Global Topology Sniffing** | `ElectronPump` used `markLeadReachable` wire-snatching, `< 32`-site contact exemptions, `vMeas = qAccum / cEff` charge-imbalance pumping, and global `hasDiode` / `isReverseBias` / `isReverseBiasedDiode` topology sniffing. | Replaced in both `src/sim/pump.ts` and `src/webgpu/stages/pump.ts` by the **First-Principles Neutral Ohmic Contact Recirculator**: harvests free electrons strictly inside `highElec.sites` (`frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.45)`) when `lowFree < lowCap`, transferring them to low-potential boundary sites via 16-ribbon Esirkepov current sheets. Reservoir (`bound == 2`) activation is restricted to single-electrode vacuum field emission (`conductionElectrodes.length === 1`). See ADR-0006. |
+| **Non-Conservative Bond Capture/Hopping & `e.pos` Snapping** | Bond capture/hopping snapped electron positions (`e.pos`) across cells, damped velocities non-conservatively, or failed to conserve energy/momentum with host nuclei. | Both `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts` preserve continuous `e.pos` coordinates without snapping, deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartner)` fallback) + `pairKick`, set `bindingTerm = 0` for conductor-side capture (`!isBonded(mat)`) to balance P-contact hole injection, and gate vacancy hops on `uNew <= uCurr` with deterministic `atomicMin` claims on slots and nuclei. See ADR-0005, ADR-0008. |
+| **Uncancelled `-fR` Nuclear Reaction Forces & Zero-Separation Guards** | In `displacementOnly` mode, nuclear reaction forces omitted `-fR` while electrons felt `+fR - fR0`, and `r2R <= 1e-24` guards mismatched between CPU and GPU. | Both `src/sim/engine.ts` (`stagePush`, `energy()`) and `src/webgpu/stages/push.ts` (`pushElectrons`) enforce the exact Hamiltonian canonical force `Fn = -dU/dR_k = -fR` in both `'full'` and `'displacementOnly'` modes and share the `distSq <= 1e-24` (`r2R <= 1e-24`) coincidence guard. See ADR-0019. |
+| **Magic-Float `coreRadius > 0.3001` Stage Branching (A4)** | Physics stages branched directly on `world.coreRadius > 0.3001` as a hidden dual-mode switch. | Replaced across all CPU (`bonds.ts`, `bondDynamics.ts`, `pump.ts`, `engine.ts`, `forces.ts`) and WebGPU (`bonds.ts`, `pump.ts`, `push.ts`, `fields.ts`, `deposit.ts`, `state.ts`) stages by explicit regime flags (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) resolved via `resolveWorldSettings()` and packed into `SimParams._pad0` / `SimParams.wallRestitution`. See ADR-0018. |
+| **Duplicated Agent Rules (A8) & Stale `@scope` / `@invariants` Headers** | `.agents/plugins/electron-canvas/rules/AGENTS.md` duplicated root `AGENTS.md`, and several `.ts` headers listed renamed or removed symbols (`buildBonds`, `stageFinishStep`, `proposeCapture`, `ohmicContactInjection`, `clearAccum`, `finalizeDeposit`, `clearForces`, `electronForces`, `syncToCpu`, `fromEngine`, `#scene=`, `STRINGS`). | `.agents/plugins/electron-canvas/rules/AGENTS.md` delegates directly to root `AGENTS.md`, and all `@scope` / `@invariants` headers across `src/sim/`, `src/webgpu/`, and `src/ui/` are synchronized with live exports and WGSL entry points. |
 
-## C. Historical commit notes (history is now replaced; context for remaining audits)
-- "reverse deadband removed" was claimed twice (`0301a1c`, `40b9dc3`); `webgpu/stages/pump.ts:157` still has a legacy deadband mode (tracked under A4).
+---
 
-## D. Portability / publication items
-| # | Where | Problem |
-|---|-------|---------|
-| D1 | `.agents/plugins/electron-canvas/mcp_config.json` | Absolute `/home/<user>/...` paths replaced by paths relative to the repo root at reset. **Verify your MCP host resolves them from the workspace root**; otherwise tools fail to start. |
-| D3 | Licence | `LICENSE` and `package.json` switched to AGPL-3.0-or-later at reset. **Still TODO:** `SPDX-License-Identifier` header in every source file; visible "Source code" link in the UI (AGPL section 13, the app is network-served); dependency licence check (`npx license-checker --production`, root and `.agents/tools/wgsl-tools`); contribution policy (DCO vs CLA). |
-| D4 | Git metadata | Author email `pd.entropy@gmail.com` is in commit metadata. Decide before going public (GitHub noreply address?). |
-| D5 | GitHub-side residue | After the force-push, old commits may stay fetchable by SHA / via `refs/pull/*` until GitHub GC. Keep the repo **private** until a fresh clone cannot fetch an old SHA (old origin/main was `71f80ee3bc1458a590e534c9a3159ff0f09b66c7`; last pre-reset commit `1b7ef29c1e441c8fa09c30210c671be0fb1e9c91`). Delete Actions runs, releases, wiki, and close PRs. |
+## 2. Remaining Intentional Dual-Mode / Legacy Compatibility & Documentation Drift
 
-## E. Not audited (assume nothing about these)
-- Line-by-line review of `src/sim`, `src/webgpu` (incl. WGSL struct offset comments vs real layout), `src/ui`, `tests/**`, `feasibility/**` for stale headers, comments, tolerances and test names encoding removed behaviour.
-- `lessons/*.json` prose vs actual emergent behaviour.
-- `docs/architecture.md`, `docs/llms.txt` and the three `SKILL.md` files: only link resolution was checked, not claims.
-- `feasibility/results/` (29 generated files): probably stale; decide whether to track.
-- Thermostat / V=0 equipartition claims of `257a037`.
+### 2.1 Intentional Legacy Compatibility Branches in Code
+1. **Default Regime Fallback (`coreRadius > 0.3001`) in `resolveWorldSettings` & `defaultRegimeOf`**:
+   - In `src/sim/world.ts:96` (`resolveWorldSettings`), `src/webgpu/layout.ts:125` (`defaultRegimeOf`), and `src/webgpu/wgsl/common.ts:118` (`paramDefaultRegime`), when explicit regime booleans (`dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`, `wallRestitution`) are omitted on `WorldSettings`, they default from `w?.dampedWall ?? ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001)`.
+   - Because `DEFAULT_WORLD.coreRadius = 0.25` (`<= 0.3001`), raw `DEFAULT_WORLD` resolves to the **legacy undamped regime** (`false`, `wallRestitution: 1.0`) to preserve backward compatibility with closed-box unit tests, whereas all interactive presets (`src/ui/experiments.ts`) and `CANONICAL_WORLD_SETTINGS_DEFAULTS` set `coreRadius: 0.50` (`> 0.3001`), activating the **modern damped/PSU regime** (`true`, `wallRestitution: 0.35`).
+2. **Legacy `!dampedWall` Branches in Bond Topology, Bond Dynamics, and Pump Stages**:
+   - `src/sim/bonds.ts`: When `!dampedWall`, `buildBondTopology` constructs the legacy 4-valence shared/dangling bond network (`dir = 0..3`, capacity 2 on shared bonds, 1 on dangling bonds) and treats all `Donor`/`Acceptor` sites as dopant ions; when `dampedWall` is true, it constructs 1-valence on-site orbital spots (`dir = 4`, capacity 2) with a 25% sparse dopant sub-lattice (`i % 2 === 0 && j % 2 === 0`) embedded in a 75% percolating Silicon backbone.
+   - `src/sim/bondDynamics.ts` & `src/webgpu/stages/bonds.ts`: Retain `!dampedWall` (`!paramDampedWall()`) legacy capture, freeing, and hopping branches (without breathing-mode `latticeSinkPairs` optical-phonon kicks or the `uNew <= uCurr` hop gate) for closed-box unit tests.
+   - `src/sim/pump.ts` & `src/webgpu/stages/pump.ts`: Retain the `!dampedWall` (`!paramDampedWall()`) legacy centroid-voltage deadband pump (`vTarget - vMeas`) for legacy unit tests alongside the `dampedWall` First-Principles Neutral Ohmic Contact Recirculator.
+3. **Unused Legacy Flag Bit `SIM_FLAG_PUMP_REVERSE_REGULATION`**:
+   - `SIM_FLAG_PUMP_REVERSE_REGULATION` (`1 << 7` on `SimParams._pad0` in `src/webgpu/layout.ts:43`) is still packed by `packSimFlags` (`w.pumpReverseRegulation !== false`) and unpacked by `unpackSimParams` for binary layout stability, but is no longer read by either CPU `ElectronPump` or GPU `WGSL_PUMP`.
+4. **Feasibility Runner `resolveWorldSettings` Helper (`feasibility/types.ts:141`)**:
+   - `feasibility/types.ts` defines a local `resolveWorldSettings` that merges `DEFAULT_WORLD` and rescales `dt` when `c` is overridden before passing `WorldSettings` into `new Engine(...)` (which subsequently calls `src/sim/world.ts:resolveWorldSettings`).
 
-## F. Suggested follow-up process (cheapest first)
-1. Verify explicit regime flags (ADR-0018) coverage across new test cases.
-2. For section E, audit one module at a time with a single read-only agent per module and ask it to report only mismatches, referencing this file.
-3. Add a test that fails on: absolute `/home/` paths, `Accepted` ADRs naming symbols that no longer exist, and missing SPDX headers.
-4. Cold-read check: have a fresh agent answer ~20 questions from the repo alone (wall behaviour, pump deposition, Joule heat path, damping terms, Poisson schedule, stage order) and compare with the code.
+### 2.2 Minor Documentation & ADR Prose Drift vs. Live Code
+1. **Diagnostic Reduction Stage Location (`docs/architecture.md` & `docs/adr/0017`)**:
+   - `docs/architecture.md` (§2 diagram/table, §3 Stage 9) and `docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md` refer to a standalone `src/webgpu/stages/diagnostics.ts` (`diagnostics.wgsl`), whereas the `reduceDiagnostics` WGSL entry point and compute pipeline live inside `src/webgpu/stages/thermostat.ts` (`ThermostatStage.encodeDiagnostics` / `encodeFinishStep`).
+2. **Stage Pipeline Diagram Ordering (`docs/architecture.md` §3)**:
+   - `docs/architecture.md` §3 depicts `Stage 1: halfB & snapshotPhi` and omits the second `halfB` pass. In `src/sim/engine.ts` (`Engine.step`) and `src/webgpu/engine.ts` (`FULL_STEP`), the 9-stage sequence is `['halfB', 'push', 'bondEvents', 'pump', 'deposit', 'advanceE', 'halfB', 'thermostat', 'finishStep']`, and `snapshotPhi` runs inside `encodeAdvanceE` (`src/webgpu/stages/fields.ts`) immediately prior to `relaxPhiColor1..3`.
+3. **Unified Material & Doping Grid (`docs/architecture.md` §5.3)**:
+   - `docs/architecture.md` §5.3 refers to separate RLE-compressed `material` and `doping` byte arrays, whereas `Scene.materials` (`src/sim/scene.ts`, `src/ui/share.ts`) is a single unified `Uint8Array` that encodes dopants directly via `MaterialCode.Donor = 4` and `MaterialCode.Acceptor = 5`.
+4. **Breathing-Mode `latticeSinkPairs` vs. Single `capturePartner` (`docs/adr/0005` & `docs/adr/0008` Amendments)**:
+   - The October 2026 Amendments in `docs/adr/0005` and `docs/adr/0008` describe capture binding energy deposition into a single `capturePartner` (`claims[2 * spotCount + partner]`). In `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts`, `latticeSinkPairs` prefers the breathing mode of up to two opposite-neighbor pairs (`(l, r)` and `(dn, up)`, claiming up to 4 nuclei via `claimNucleus`) and falls back to `(nA, capturePartner)` at interfaces.
+5. **Historical Intermediate Amendment in `docs/adr/0006`**:
+   - `docs/adr/0006` retains an earlier October 2026 Amendment ("GPU pump parity", lines 23–29) describing intermediate heuristics (`minHighReserve`, `< 32`-site lead replenishment, `_pad0` bit 7 `isReverseBiasedDiode`) immediately above the superseding Amendment ("First-Principles Neutral Ohmic Contact Recirculator", lines 30–34).
+6. **Preset `f5-inductor` Scattering Mode in `docs/adr/0009`**:
+   - `docs/adr/0009` (line 16) lists `f5` among presets using `latticeScattering: 'full'` and `coreRepulsion: 0.45`, whereas `f5-inductor` (`src/ui/experiments.ts`) uses `latticeScattering: 'displacementOnly'` and `coreRepulsion: 0.25`.
+7. **Fixed-Point Scale Factor & ADR Numbering Citations in `AGENTS.md`**:
+   - `AGENTS.md` §3 (line 51) cites $2^{16} = 65536$ generically for fixed-point accumulation (`FORCE_SCALE = 65536.0` in `push.ts`, whereas charge/current deposition uses `CHARGE_SCALE = 131072.0` ($2^{17}$) in `deposit.ts`, per ADR-0007).
+   - `AGENTS.md` §8 (line 102) cites `(ADR-0011)` for the 256-invocation / 16 KB shared-memory / 8-storage-buffer ceiling; after the commit `38c6eb7` ADR renumbering, mobile hardware ceilings are documented in `ADR-0020` (while `ADR-0011` covers Mur ABC + perimeter magnetic sponge).
 
-## Amendment (October 2026)
-- Consolidated duplicated rules in A8: root `AGENTS.md` is now the single canonical project rules file; `.agents/plugins/electron-canvas/rules/AGENTS.md` references it directly, eliminating duplicate context and hard-coded constant repetition across agent prompts.
-- All CPU (`src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, `src/sim/pump.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`) and WebGPU (`src/webgpu/stages/bonds.ts`, `src/webgpu/stages/pump.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/fields.ts`, `src/webgpu/stages/deposit.ts`, `src/webgpu/state.ts`) physics stages now read explicit resolved regime flags (`dampedWall`, `dirichletRelaxation`, `junctionBarriers`, `mirrorBoundaryCore`, `ribbonTransfer`, `wallRestitution`) rather than branching on raw `coreRadius > 0.3001`. Default resolution remains encapsulated in `resolveWorldSettings` (`src/sim/world.ts`) and `packSimFlags` / `unpackSimParams` (`src/webgpu/layout.ts`).
-- Continuous particle phase-space coordinates (`e.pos`) are preserved without coordinate snapping in both `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts`.
+---
+
+## 3. Portability & Publication Backlog
+
+| # | Where | Status / Action Required |
+|---|-------|--------------------------|
+| **D1** | `.agents/plugins/electron-canvas/mcp_config.json` | Uses relative paths (`.agents/tools/wgsl-tools/run.sh`, `./node_modules/...`). **Confirmed issue:** When the MCP host spawns `/bin/bash` from a working directory other than the workspace root, `electron-canvas_wgsl-tools` fails to start with `/bin/bash: .agents/tools/wgsl-tools/run.sh: No such file or directory`. Ensure the MCP host sets `cwd` to the workspace root. |
+| **D3** | Licence & AGPL-3.0 Compliance | `LICENSE` and `package.json` use `AGPL-3.0-or-later`. **Still TODO before public release:** `SPDX-License-Identifier: AGPL-3.0-or-later` header in every source file; visible "Source code" link in the UI (AGPL §13); production dependency licence audit (`npx license-checker --production`); contribution policy (DCO vs. CLA). |
+| **D4** | Git Author Metadata | Author email `pd.entropy@gmail.com` appears in commit metadata; decide whether to rewrite to a GitHub noreply address before making the repository public. |
+| **D5** | GitHub Pre-Reset Residue | Keep the GitHub repository **private** until old pre-reset commits (`71f80ee3bc1458a590e534c9a3159ff0f09b66c7`, `1b7ef29c1e441c8fa09c30210c671be0fb1e9c91`) are unreachable and GC'd, and old Actions runs/releases/PRs are purged. |

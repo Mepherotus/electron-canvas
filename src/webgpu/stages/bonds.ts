@@ -1,13 +1,13 @@
 /**
  * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping.
- * @scope Owns `WGSL_BONDS` (`freeElectrons`, `clearClaims`, `proposeCapture`, `commitCapture`, `proposeHop`, `commitHop`, `ohmicContactInjection`) and `BondStage`.
+ * @scope Owns `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
  * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers.
  * @invariants
- * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) prior to `proposeCapture` and `proposeHop`.
+ * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) via `resetClaims` prior to `captureChoose` and `hopChoose`.
  * - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
- * - WHEN multiple electron threads compete for the same empty bond slot `s`, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[s], i)` so the lowest electron index `i` wins deterministically.
- * - THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute `ohmicContactInjection` at semiconductor-contact interfaces.
- * - THE stages/bonds module SHALL deposit capture binding energy as a momentum-free pair kick with the claimed lattice partner (`capturePartnerOf`, `pairKickNuclei`) and SHALL only hop to slots whose bond potential is not higher, depositing the released energy as a pair kick between the two claimed host nuclei (parity with `src/sim/bondDynamics.ts`).
+ * - WHEN multiple electron threads compete for the same empty bond slot `s` or host nucleus claim, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[...], i)` so the lowest electron index `i` wins deterministically.
+ * - THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute P-contact hole injection inside `freeing` and conductor-side capture (`!isBonded(mat)`, `bindingTerm = 0`) inside `captureChoose` / `captureApply` at semiconductor-contact interfaces.
+ * - THE stages/bonds module SHALL deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei (parity with `src/sim/bondDynamics.ts`).
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
  */

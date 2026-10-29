@@ -1,16 +1,15 @@
 /**
  * @module src/ui/share.ts — Experiment state serialization, Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
  * @scope
- * - `SerializedExperiment` schema and RLE grid compression (`rleEncode`, `rleDecode`, `encodeExperiment`, `decodeExperiment`).
- * - World lattice reconstruction (`applyExperimentToWorld`) rebuilding nuclei, valence electrons, and covalent bonds from serialized cell materials and doping.
- * - Browser `localStorage` persistence (`saveToLocalStorage`, `loadFromLocalStorage`) and URL `#scene=` hash parsing.
+ * - `SerializedExperimentState`, `SerializedSceneData`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
+ * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`, `readHashState`, `writeHashState`) and browser `localStorage` persistence (`saveStorageState`, `loadStorageState`, `clearStorageState`).
  * @anti-scope
  * - Must never rely on external backend servers or network APIs for state persistence; all sharing and storage must operate offline-first via URL hashes and `localStorage`.
- * - Must never leave dangling particles or mismatched bond arrays when reconstructing a `World` from serialized grid data.
+ * - Must never mutate active simulation state when decoding fails; validation must reject malformed payloads before scene reconstruction.
  * @invariants
- * - THE share module SHALL compress `material` and `doping` grids via run-length encoding (RLE) and URL-safe Base64 encoding so complete custom scenes fit within standard browser URL hash limits.
- * - WHEN reconstructing a `World` via `applyExperimentToWorld` THE share module SHALL re-seed nuclei, valence/conduction electrons, and covalent bond slots deterministically from the decoded material and doping grids.
- * - IF a URL hash or `localStorage` payload is malformed or fails schema validation THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
+ * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
+ * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
+ * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */

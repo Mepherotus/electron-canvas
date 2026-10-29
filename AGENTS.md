@@ -16,7 +16,6 @@
 
 ## 2. Architecture & Directory Routing
 - `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
-  - **Poisson / Potential Relaxation**: The canonical solver is the **4-color 9-point isotropic Mehrstellen stencil** (2-color Red-Black is forbidden for 9-point stencils on GPU), with Dirichlet-pinned electrodes (`nodeElectrodeId > 0`), Dirichlet outer boundaries (`phi = 0`), and curl-preserving incremental coupling `-grad(phi - phiPrev)` (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
 - `src/webgpu/`: WebGPU compute pipelines and zero-readback particle/field rendering passes.
 - `src/ui/`: Didactic browser interface, session controller, workspace events, camera controls, HUD overlay, ammeter/voltmeter probes, and RLE URL sharing.
 - `lessons/`: Standalone JSON curriculum presets (`lessons/*.json`) and master registry manifest (`lessons/index.json`).
@@ -109,6 +108,7 @@
 - NEVER write wall-clock unit test assertions tighter than $0.15\text{ ms}$.
 
 ## 9. Multi-Agent & WebGPU Debugging Protocol
+- **Telegraphic Output Protocol (Chat & Subagent Reports Only)**: Keep chat responses, tool summaries, and subagent handoffs terse and telegraphic (omit pleasantries and filler; report <file>:<line> -> <change> -> <verification>). Never use telegraphic compression inside code comments, EARS @invariants, docs/adr/*.md, or lessons/*.json.
 - **Subagent Tool & MCP Inheritance**:
   - Prefer `invoke_subagent` with `TypeName: "self"` for implementation and GPU debugging tasks so the subagent inherits all MCP servers, write tools, `run_command`, and project rules automatically.
   - `TypeName: "webgpu-debugger"` is **read-only + MCP**: it can call `electron-canvas_wgsl-tools`, Chrome DevTools, and Playwright, but has **no `run_command` or file-edit tools**.

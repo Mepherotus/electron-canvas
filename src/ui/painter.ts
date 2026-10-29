@@ -1,16 +1,16 @@
 /**
- * @module src/ui/painter.ts — Grid-paint brush engine, Bresenham stroke interpolation, material/doping placement, and interactive switch hit-testing.
+ * @module src/ui/painter.ts — Grid-paint brush engine, Bresenham stroke interpolation, material/doping placement, and interactive switch/electrode hit-testing.
  * @scope
- * - `BrushTool`, `BrushSize`, `PaintOptions`, and `PaintResult` state definitions for material and component placement.
- * - `applyBrushAtSite`, `paintCell`, `paintStroke`, and `paintBox` (Bresenham line and rectangular bounding box rasterization across world grid cells with particle/bond reconciliation).
- * - `hitTestSwitch` and `toggleSwitchAt` for interactive circuit switch toggling on the simulation grid.
+ * - `BrushTool`, `PaintOptions`, `SwitchHit`, and `ElectrodeHit` definitions for material and component placement.
+ * - `applyBrushAtSite`, `paintCell`, `paintStroke`, and `paintBox` (Bresenham line and rectangular bounding box rasterization across `Scene.materials` cells, returning a `boolean` `changed` flag).
+ * - `hitTestSwitch` and `hitTestElectrode` for interactive circuit switch and electrode selection on the simulation grid.
  * @anti-scope
- * - Must never execute physics time-stepping or GPU command encoding directly; mutations must signal `dirty` and `needsPoissonReset` flags for the host app to synchronize.
- * - Must never mutate particle or bond arrays without keeping `World` lattice nuclear sites and bond slots consistent with cell material changes.
+ * - Must never execute physics time-stepping or GPU command encoding directly; mutations return `boolean` `changed` so the host session (`SimulationSession`) can rebuild topology and synchronize GPU buffers.
+ * - Must never mutate particle or bond arrays directly inside `painter.ts`; particle/bond reconciliation is delegated to the host session after `Scene.materials` updates.
  * @invariants
- * - THE painter module SHALL interpolate pointer drag paths using Bresenham line rasterization so fast pointer strokes leave no unpainted gaps between sampled frames.
- * - WHEN a cell's material or doping is modified by a brush stroke THE painter module SHALL set `needsPoissonReset` so macroscopic electrostatics are re-equilibrated with the updated charge/permittivity topology.
- * - WHEN a user clicks or taps on a switch cell (`SWITCH_CLOSED` or `SWITCH_OPEN`) THE painter module SHALL toggle the contiguous connected switch segment and trigger a Poisson reset.
+ * - THE painter module SHALL interpolate pointer drag paths using Bresenham line rasterization (`paintStroke`) so fast pointer strokes leave no unpainted gaps between sampled frames.
+ * - WHEN a cell's material or doping is modified by a brush stroke THE painter module SHALL return `true` (`changed`) so the caller can rebuild bond/electrode topology and re-equilibrate electrostatics.
+ * - WHEN `hitTestSwitch` or `hitTestElectrode` is queried THE painter module SHALL discover contiguous 4-connected switch or electrode islands around the target grid cell.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */

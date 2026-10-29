@@ -1,20 +1,20 @@
 /**
- * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), EMA signal smoothing, and real-time oscilloscope time plot.
+ * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window signal smoothing, and real-time oscilloscope time plot.
  * @scope
- * - `ProbeType`, `ProbeItem`, and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
- * - `sampleProbeRaw` and `updateProbes` with exponential moving average (EMA) temporal filtering and ring-buffer history (`PROBE_HISTORY_LEN = 240`).
- * - `renderProbeMarkers` and `renderOscilloscope` 2D HUD rendering and pointer hit-testing/dragging (`hitTestProbe`).
+ * - `ProbeKind`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 4096`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
+ * - `evaluateProbe`, `computeAveragedSeries`, and `computeLatestAveragedValue` for probe sampling and temporal moving-average filtering.
+ * - `renderOscilloscope` 2D HUD DSO plotting and pointer hit-testing/dragging (`hitTestProbeHandle`, `moveProbeHandle`).
  * @anti-scope
  * - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
- * - Must never issue blocking GPU buffer readbacks directly; consumes non-blocking cached diagnostics or evaluates CPU Engine state.
+ * - Must never issue blocking GPU buffer readbacks directly; consumes non-blocking cached GPU diagnostics (`sampleGpu`) or evaluates CPU Engine state (`sample`).
  * @invariants
- * - THE probes module SHALL feed `ProbeManager` from cached GPU diagnostic reductions when `gpuEngine` is active, retaining direct `cpuEngine` evaluation for CPU fallback mode and headless unit tests.
- * - THE probes module SHALL sample ammeter current using `measureCurrent` Gaussian spatial band averaging combined with temporal EMA smoothing (`PROBE_EMA_ALPHA = 0.08`) to filter discrete PIC shot noise on CPU fallback.
- * - WHEN rendering interactive probe handles on the canvas THE probes module SHALL enforce a minimum touch hit-test radius (`PROBE_HIT_RADIUS_PX = 24`, 48px diameter) for mobile accessibility.
- * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference between the positive and reference (`refX`, `refY`) grid coordinates.
- * - WHEN evaluating voltmeter or ammeter probe integration THE probes module SHALL scale line sample counts dynamically to `Math.max(8, Math.ceil(2 * segmentLength))` based on Euclidean segment length.
+ * - THE probes module SHALL feed `ProbeManager` from cached GPU diagnostic reductions (`sampleGpu`) when `gpuEngine` is active, retaining direct `cpuEngine` evaluation (`sample` / `evaluateProbe`) for CPU fallback mode and headless unit tests.
+ * - THE probes module SHALL sample ammeter current on CPU fallback using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) to filter discrete PIC shot noise.
+ * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied screen/world `hitRadius` (defaulting to a 24 px radius / 48 px diameter touch target in the UI).
+ * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
+ * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 import type { Engine } from '../sim/engine.js';

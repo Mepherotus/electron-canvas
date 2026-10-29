@@ -1,6 +1,6 @@
 /**
  * @module src/sim/particles.ts — Provides Structure-of-Arrays (SoA) TypedArray storage containers for simulation electrons and lattice nuclei.
- * @scope Owns `ElectronBoundState`, `Electrons` (`x`, `y`, `vx`, `vy`, `bound`, `slot`) and `Nuclei` (`x`, `y`, `vx`, `vy`, `siteX`, `siteY`, `charge`, `mass`, `siteIndex`) classes and capacity doubling growth logic.
+ * @scope Owns `ElectronBoundState`, `Electrons` (`x`, `y`, `vx`, `vy`, `bound`, `slot`) and `Nuclei` (`x`, `y`, `vx`, `vy`, `siteX`, `siteY`, `charge`, `mass`, `site`, `contactShielded`) classes and capacity doubling growth logic.
  * @anti-scope Must never import physics, UI, or WebGPU modules; must never represent particles as individual heap-allocated JavaScript objects; must never store positive mobile hole particles in `Electrons`.
  * @invariants
  * - THE particles module SHALL encode electron binding states strictly as `bound === 0` (free conduction), `bound === 1` (bound to a valence slot), or `bound === 2` (dormant electrode reservoir).

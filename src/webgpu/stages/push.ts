@@ -1,14 +1,16 @@
 /**
  * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, Boris velocity integration, speed clamping, and material boundary reflection.
- * @scope Owns `WGSL_PUSH` (`clearForces`, `electronForces`, `pushElectrons`, `pushNuclei`) and `PushStage`.
+ * @scope Owns `WGSL_PUSH` (`pushElectrons`, `pushNuclei`) and `PushStage`.
  * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
- * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back in `pushNuclei`.
- * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) inside equipotential electrode cells (`code == 6 || code == 7`), clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
- * - THE stages/push module SHALL perform elastic specular boundary reflection (vn -> -vn) without empirical damping sinks.
+ * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back (with `atomicExchange` zeroing) in `pushNuclei`.
+ * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
+ * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` and scale reflected velocity components by `paramWallRestitution()` (defaulting to `0.35` when `paramDampedWall()` is true and `1.0` when false, matching `src/sim/engine.ts`).
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`) and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
+ * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
+ * @see ../../../docs/adr/0018-explicit-solver-regime-configuration.md
  * @see ../../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 

@@ -1,5 +1,5 @@
 /**
- * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Langevin thermalization of nuclei, bound electrons, and free electrons, plus step counter advancement and diagnostic probe reductions.
+ * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Langevin thermalization of nuclei and bound electrons, plus step counter advancement and diagnostic probe reductions.
  * @scope Owns `WGSL_THERMOSTAT` (`thermostatNuclei`, `thermostatElectrons`, `finishStep`, `reduceDiagnostics`) and `ThermostatStage`.
  * @anti-scope Must never apply thermal kicks to dormant reservoir electrons (`bound == 2u`); must never share mutable RNG state across threads.
  * @invariants

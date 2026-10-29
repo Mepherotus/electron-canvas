@@ -1,10 +1,10 @@
 /**
  * @module src/sim/engine.ts — Orchestrates the deterministic 2D electromagnetic PIC and solid-state lattice simulation step pipeline.
- * @scope Owns `Engine`, `EnergyBreakdown`, stage hooks (`stageHalfB`, `stagePush`, `stageBondEvents`, `stagePump`, `stageDeposit`, `stageAdvanceE`, `stageThermostat`, `stageFinishStep`), and reusable scratch buffers (`fe`, `fn`, `oldXe`, `oldYe`).
+ * @scope Owns `Engine`, `EnergyBreakdown`, stage hooks (`stageHalfB`, `stagePush`, `stageBondEvents`, `stagePump`, `stageDeposit`, `stageAdvanceE`, `stageThermostat`, `finishStep`), and reusable scratch buffers (`fe`, `fn`, `oldXe`, `oldYe`).
  * @anti-scope Must never import DOM, UI, or WebGPU APIs; must never allocate per-particle heap objects inside `step()` or its stage methods; must never incorporate macroscopic lumped circuit equations (`V = I * R`, `V = L * dI/dt`).
  * @invariants
  * - THE engine module SHALL validate `checkStability(world)` during construction and throw `StabilityError` if CFL, plasma frequency, or Debye length criteria are violated.
- * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> stageFinishStep`.
+ * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> finishStep`.
  * - WHEN `ribbonTransfer` is enabled, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer`.
  * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping, zero bilinear-sampled electric field components inside equipotential electrode cells (`ContactPlus` / `ContactMinus`) that face non-conducting neighbor cells (`Vacuum`, `Insulator`, or open `Switch`) so outer insulating-gap fringe fields do not trap carriers against non-conducting pad walls while preserving conducting lead boundary fields, and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
  * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate periodic image core pseudopotentials on empty vacuum neighbors.

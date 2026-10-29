@@ -1,6 +1,6 @@
 /**
  * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and electrons.
- * @scope Owns `BondTopology`, `buildBonds`, `slotAnchor`, and `populate` initialization routines for `Scene` materials.
+ * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
  * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never snap or teleport particle coordinates (`e.pos`) across grid cells during bond events; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
  * @invariants
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
@@ -41,8 +41,6 @@ export interface BondTopology {
   nucleusOfSite?: Int32Array;
 }
 
-/**
- * Builds the bond topology for the given scene and nuclei.
 /**
  * Distinguishes host Silicon vs. embedded static dopant ions.
  * Isolated dopant atoms (sameNeighbors < 2) are dopant ions.

@@ -1,16 +1,15 @@
 /**
  * @module src/ui/strings.ts — Centralized English didactic copy, UI labels, layer descriptions, brush tooltips, WebGPU fallback messaging, and plain-language physics explanations.
  * @scope
- * - `STRINGS` constant dictionary containing all user-facing labels, layer descriptions, brush descriptions, probe descriptions, and "Under the Hood" simulation disclosures.
- * - `TOOLTIPS` lookup map binding `data-tooltip` keys to structured `{ title, body }` educational content.
+ * - `UI_STRINGS` constant dictionary containing all user-facing labels, layer descriptions, brush descriptions, probe descriptions, tooltip entries (`UI_STRINGS.tooltips`), and "Under the Hood" simulation disclosures (`UI_STRINGS.liberties`).
  * - `WORLD_SETTINGS_DESCRIPTIONS` dictionary containing structured educational descriptions, effect summaries, and numerical stability bounds for all physical constants.
  * @anti-scope
  * - Must never import DOM, WebGPU, or simulation state modules (strictly a pure, zero-dependency static data dictionary).
  * - Must never perform runtime string mutation or stateful side effects.
  * @invariants
  * - THE strings module SHALL expose all user-facing UI copy and tooltip definitions as pure, immutable static constants.
- * - THE strings module SHALL document deliberate 2D PIC physical approximations (such as slowed speed of light and scaled carrier densities) transparently inside `STRINGS.worldLiberties`.
- * - WHEN a UI control defines a `data-tooltip` attribute key THE strings module SHALL provide a corresponding `{ title, body }` entry in `TOOLTIPS`.
+ * - THE strings module SHALL document deliberate 2D PIC physical approximations (such as slowed speed of light and scaled carrier densities) transparently inside `UI_STRINGS.liberties`.
+ * - WHEN a UI control defines a `data-tooltip` attribute key THE strings module SHALL provide a corresponding `{ title, body }` entry in `UI_STRINGS.tooltips`.
  * @see ../../docs/adr/0015-stationary-hover-tooltips-for-didactic-clarity.md
  */
 
