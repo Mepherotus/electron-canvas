@@ -628,7 +628,8 @@ export class ElectronPump {
       const maxLowAllow = Math.ceil(lowSites * (1 + frac));
       const availHigh = Math.max(0, highFree - minHighKeep);
       const availLow = Math.max(0, maxLowAllow - lowFree);
-      const maxSmoothRate = deltaV > 1.5 ? Math.min(rate, 2) : Math.min(rate, 1);
+      const maxSmoothRate =
+        deltaV > 10.0 ? Math.min(rate, 3) : deltaV > 1.5 ? Math.min(rate, 2) : Math.min(rate, 1);
       const toTransfer = Math.min(maxSmoothRate, availHigh, availLow, candidateCount);
       if (toTransfer <= 0) {
         return;

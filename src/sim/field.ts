@@ -72,7 +72,7 @@ export class FieldGrid {
     this.phi = new Float64Array((this.nx + 1) * (this.ny + 1));
     this.phiPrev = new Float64Array((this.nx + 1) * (this.ny + 1));
     this.electrodeId = new Int32Array(widthSites * heightSites);
-    this.conductingSite = new Uint8Array(widthSites * heightSites);
+    this.conductingSite = new Uint8Array(widthSites * heightSites).fill(1);
     this.nodeElectrodeId = new Int32Array((this.nx + 1) * (this.ny + 1));
     this.electrodeVoltages = new Float64Array(16);
 
@@ -145,12 +145,11 @@ export class FieldGrid {
     }
   }
 
-  setConductingSites(materials: ArrayLike<number>, switchOpen: boolean): void {
+  setConductingSites(materials: ArrayLike<number>, _switchOpen: boolean): void {
     const n = Math.min(this.conductingSite.length, materials.length);
     for (let idx = 0; idx < n; idx++) {
       const m = materials[idx];
-      this.conductingSite[idx] =
-        m === 1 || m === 3 || m === 4 || m === 5 || (m === 8 && !switchOpen) ? 1 : 0;
+      this.conductingSite[idx] = m === 3 || m === 4 || m === 5 ? 0 : 1;
     }
   }
 

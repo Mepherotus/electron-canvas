@@ -5,7 +5,7 @@
  * @invariants
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back (with `atomicExchange` zeroing) in `pushNuclei`.
  * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
- * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` and scale reflected velocity components by `paramWallRestitution()` (defaulting to `0.35` when `paramDampedWall()` is true and `1.0` when false, matching `src/sim/engine.ts`).
+ * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary`, scale reflected velocity components by `paramWallRestitution()` (defaulting to `0.35` when `paramDampedWall()` is true and `1.0` when false, matching `src/sim/engine.ts`), and when `paramDampedWall()` is true enforce work-function boundary confinement (`confineToMaterial`) so electrons inside a solid material (`code > 0`) cannot escape into `Vacuum` (`code <= 0`) cells and any electron in a `Vacuum` cell adjacent to a material cell is clamped back inside the material boundary with damped outward normal velocity.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -121,6 +121,14 @@ fn isPAcceptorCode(code: i32) -> bool {
   return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) < matBondSlots(u);
 }
 
+fn isIntrinsicSemiconductorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) == matBondSlots(u);
+}
+
 fn isPDopedSite(i: i32, j: i32) -> bool {
   if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
     return false;
@@ -129,12 +137,20 @@ fn isPDopedSite(i: i32, j: i32) -> bool {
   if (isPAcceptorCode(code)) {
     return true;
   }
-  if (isSemiconductorCode(code)) {
-    if (isPAcceptorCode(siteAt(i + 1, j).x) || isPAcceptorCode(siteAt(i - 1, j).x) ||
-        isPAcceptorCode(siteAt(i, j + 1).x) || isPAcceptorCode(siteAt(i, j - 1).x) ||
-        isPAcceptorCode(siteAt(i + 1, j + 1).x) || isPAcceptorCode(siteAt(i - 1, j + 1).x) ||
-        isPAcceptorCode(siteAt(i + 1, j - 1).x) || isPAcceptorCode(siteAt(i - 1, j - 1).x)) {
-      return true;
+  if (isIntrinsicSemiconductorCode(code)) {
+    for (var dj = -1; dj <= 1; dj = dj + 1) {
+      for (var di = -1; di <= 1; di = di + 1) {
+        if (di == 0 && dj == 0) {
+          continue;
+        }
+        let ni = i + di;
+        let nj = j + dj;
+        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
+          if (isPAcceptorCode(siteAt(ni, nj).x)) {
+            return true;
+          }
+        }
+      }
     }
   }
   return false;
@@ -367,6 +383,85 @@ fn reflectDomain(pvIn: ParticlePV) -> ParticlePV {
   } else if (pv.pos.y >= sceneH) {
     pv.pos.y = max(0.0, 2.0 * sceneH - pv.pos.y - EDGE_EPS);
     pv.vel.y = -abs(pv.vel.y);
+  }
+
+  return pv;
+}
+
+fn siteMatSafe(i: i32, j: i32) -> i32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return 0;
+  }
+  return siteAt(i, j).x;
+}
+
+fn confineToMaterial(xOld: f32, yOld: f32, pvIn: ParticlePV, restitution: f32) -> ParticlePV {
+  var pv = pvIn;
+  let iCur = i32(floor(pv.pos.x));
+  let jCur = i32(floor(pv.pos.y));
+  if (siteMatSafe(iCur, jCur) > 0) {
+    return pv;
+  }
+
+  let eps = 1e-3;
+  let iOld = i32(floor(xOld));
+  let jOld = i32(floor(yOld));
+  if (siteMatSafe(iOld, jOld) > 0) {
+    let mX = siteMatSafe(iCur, jOld);
+    let mY = siteMatSafe(iOld, jCur);
+    let clampX = iCur != iOld && (mX <= 0 || jCur == jOld);
+    let clampY = jCur != jOld && (mY <= 0 || iCur == iOld);
+    if (clampX || (!clampY && iCur != iOld)) {
+      pv.pos.x = select(f32(iOld) + eps, f32(iOld + 1) - eps, iCur > iOld);
+      pv.vel.x = select(abs(pv.vel.x), -abs(pv.vel.x), iCur > iOld) * restitution;
+    }
+    if (clampY || (!clampX && jCur != jOld)) {
+      pv.pos.y = select(f32(jOld) + eps, f32(jOld + 1) - eps, jCur > jOld);
+      pv.vel.y = select(abs(pv.vel.y), -abs(pv.vel.y), jCur > jOld) * restitution;
+    }
+    if (siteMatSafe(i32(floor(pv.pos.x)), i32(floor(pv.pos.y))) <= 0) {
+      pv.pos.x = clamp(pv.pos.x, f32(iOld) + eps, f32(iOld + 1) - eps);
+      pv.pos.y = clamp(pv.pos.y, f32(jOld) + eps, f32(jOld + 1) - eps);
+    }
+  } else {
+    var bestDist: f32 = 1e30;
+    var bestX = pv.pos.x;
+    var bestY = pv.pos.y;
+    var bestDi = 0;
+    var bestDj = 0;
+    for (var dj = -1; dj <= 1; dj = dj + 1) {
+      for (var di = -1; di <= 1; di = di + 1) {
+        if (di == 0 && dj == 0) {
+          continue;
+        }
+        let ni = iCur + di;
+        let nj = jCur + dj;
+        if (siteMatSafe(ni, nj) > 0) {
+          let cx = clamp(pv.pos.x, f32(ni) + eps, f32(ni + 1) - eps);
+          let cy = clamp(pv.pos.y, f32(nj) + eps, f32(nj + 1) - eps);
+          let dx = pv.pos.x - cx;
+          let dy = pv.pos.y - cy;
+          let d2 = dx * dx + dy * dy;
+          if (d2 < bestDist) {
+            bestDist = d2;
+            bestX = cx;
+            bestY = cy;
+            bestDi = di;
+            bestDj = dj;
+          }
+        }
+      }
+    }
+    if (bestDist < 1e20) {
+      pv.pos.x = bestX;
+      pv.pos.y = bestY;
+      if (bestDi != 0 && pv.vel.x * f32(bestDi) < 0.0) {
+        pv.vel.x = -pv.vel.x * restitution;
+      }
+      if (bestDj != 0 && pv.vel.y * f32(bestDj) < 0.0) {
+        pv.vel.y = -pv.vel.y * restitution;
+      }
+    }
   }
 
   return pv;
@@ -688,10 +783,10 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   pv.pos = e.pos;
   pv.vel = e.vel;
 
+  let restitution = paramWallRestitution();
   if (e.bound == 0u) {
     let preVel = pv.vel;
     pv = crossMaterialBoundary(e.oldPos.x, e.oldPos.y, pv, params.electronMass);
-    let restitution = paramWallRestitution();
     if (restitution != 1.0) {
       if (pv.vel.x * preVel.x < 0.0) {
         pv.vel.x = pv.vel.x * restitution;
@@ -700,9 +795,16 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
         pv.vel.y = pv.vel.y * restitution;
       }
     }
+    if (paramDampedWall()) {
+      pv = confineToMaterial(e.oldPos.x, e.oldPos.y, pv, restitution);
+    }
     recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);
   } else {
     pv = reflectDomain(pv);
+    if (paramDampedWall()) {
+      pv = confineToMaterial(e.oldPos.x, e.oldPos.y, pv, restitution);
+      recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);
+    }
   }
 
   e.pos = pv.pos;

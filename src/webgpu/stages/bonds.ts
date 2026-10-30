@@ -18,6 +18,7 @@ import {
   WGSL_GROUP0,
   WGSL_SITES,
   WGSL_SLOT_ANCHOR,
+  WGSL_FIELD_SAMPLE,
 } from '../wgsl/common.js';
 import { createComputePipelines } from '../compile.js';
 
@@ -32,9 +33,11 @@ ${WGSL_GROUP0}
 @group(1) @binding(4) var<storage, read> sites: array<vec2<i32>>;
 @group(1) @binding(5) var<storage, read_write> claims: array<atomic<u32>>;
 @group(1) @binding(6) var<storage, read_write> bondChoice: array<i32>;
+@group(1) @binding(7) var<storage, read> fieldEB: array<f32>;
 
 ${WGSL_SITES}
 ${WGSL_SLOT_ANCHOR}
+${WGSL_FIELD_SAMPLE}
 
 // Lattice neighbour of nucleus nA that absorbs capture binding energy (mirrors
 // capturePartner in src/sim/bondDynamics.ts): the four neighbouring sites in
@@ -150,12 +153,82 @@ fn isConductorCode(code: i32) -> bool {
   return matHasNucleus(u) && matBondSlots(u) == 0u && matValenceElectrons(u) > 0u;
 }
 
-fn isHoleInjectingSemiconductorCode(code: i32) -> bool {
+fn isPAcceptorCode(code: i32) -> bool {
   if (code <= 0) {
     return false;
   }
   let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) <= matBondSlots(u);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) < matBondSlots(u);
+}
+
+fn isIntrinsicSemiconductorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) == matBondSlots(u);
+}
+
+fn isNDonorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) > matBondSlots(u);
+}
+
+fn isPDopedSite(i: i32, j: i32) -> bool {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return false;
+  }
+  let code = siteAt(i, j).x;
+  if (isPAcceptorCode(code)) {
+    return true;
+  }
+  if (isIntrinsicSemiconductorCode(code)) {
+    for (var dj = -1; dj <= 1; dj = dj + 1) {
+      for (var di = -1; di <= 1; di = di + 1) {
+        if (di == 0 && dj == 0) {
+          continue;
+        }
+        let ni = i + di;
+        let nj = j + dj;
+        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
+          if (isPAcceptorCode(siteAt(ni, nj).x)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+fn isNDopedSite(i: i32, j: i32) -> bool {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return false;
+  }
+  let code = siteAt(i, j).x;
+  if (isNDonorCode(code)) {
+    return true;
+  }
+  if (isIntrinsicSemiconductorCode(code)) {
+    for (var dj = -2; dj <= 2; dj = dj + 1) {
+      for (var di = -2; di <= 2; di = di + 1) {
+        if (di == 0 && dj == 0) {
+          continue;
+        }
+        let ni = i + di;
+        let nj = j + dj;
+        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
+          if (isNDonorCode(siteAt(ni, nj).x)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 fn spotEffectiveFreeingEnergy(sp: Spot) -> f32 {
@@ -207,8 +280,10 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
       if (Ef < 3.0) {
         var nuc = nuclei[u32(nA)];
         let Knuc = 0.5 * nuc.mass * dot(nuc.vel, nuc.vel);
+        let thermoScale = clamp((params.surroundingsT - 0.25) * 4.0, 0.0, 1.0);
         let dEneed = Ef - springU;
-        if (springU >= 0.25 * Ef && Knuc > dEneed) {
+        let dEneedThr = Ef - thermoScale * springU;
+        if (springU >= select(0.65, 0.25, thermoScale > 0.0) * Ef && Knuc > dEneedThr) {
           let scale = sqrt(max(0.0, (Knuc - dEneed) / Knuc));
           nuc.vel = nuc.vel * scale;
           nuclei[u32(nA)] = nuc;
@@ -224,28 +299,36 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
         }
       }
 
-      // 2. P-Contact Hole Injection at Semiconductor <-> Conductor Interface
+      // 2. P-Contact Hole Injection at P-doped Semiconductor <-> Conductor Interface
       if (!freed) {
         let si = i32(floor(anc.pos.x));
         let sj = i32(floor(anc.pos.y));
         let hostCode = siteAt(si, sj).x;
-        if (isHoleInjectingSemiconductorCode(hostCode)) {
+        if (
+          i32(floor(e.pos.x)) == si &&
+          i32(floor(e.pos.y)) == sj &&
+          (isPDopedSite(si, sj) || (isIntrinsicSemiconductorCode(hostCode) && !isNDopedSite(si, sj)))
+        ) {
           let dirs = array<vec2<i32>, 4>(
             vec2<i32>(1, 0),
             vec2<i32>(-1, 0),
             vec2<i32>(0, 1),
             vec2<i32>(0, -1)
           );
+          let eField = sampleE(e.pos);
           for (var dIdx = 0u; dIdx < 4u; dIdx = dIdx + 1u) {
             let dir = dirs[dIdx];
             let ni = si + dir.x;
             let nj = sj + dir.y;
             let code = siteAt(ni, nj).x;
             let isCond = isConductorCode(code);
-            if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.08)) {
+            let dirF = vec2<f32>(f32(dir.x), f32(dir.y));
+            let cellOff = e.pos - vec2<f32>(f32(si) + 0.5, f32(sj) + 0.5);
+            let fieldOk = -dot(eField, dirF) >= 0.01;
+            if (isCond && fieldOk && dot(dirF, cellOff) > 0.08 && dot(dirF, d) > 0.08 && dot(dirF, dv) >= 0.0) {
               let deltaPhi = siteOffset(si, sj) - siteOffset(ni, nj);
               let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
-              let vVec = vec2<f32>(vInject * f32(dir.x), vInject * f32(dir.y));
+              let vVec = dirF * vInject;
               e.vel = e.vel + vVec;
               var nuc = nuclei[u32(nA)];
               nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
@@ -340,7 +423,9 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   let dampedWall = paramDampedWall();
-  if (!isBondedAt(e.pos)) {
+  let fromConductor = !isBondedAt(e.pos);
+  var eFieldCap = vec2<f32>(0.0, 0.0);
+  if (fromConductor) {
     if (!dampedWall) {
       return;
     }
@@ -348,7 +433,9 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     if (!isConductorCode(code)) {
       return;
     }
+    eFieldCap = sampleE(e.pos);
   }
+  let maxDotDv = select(0.0, -0.10, fromConductor);
 
   let siteI = i32(floor(e.pos.x));
   let siteJ = i32(floor(e.pos.y));
@@ -375,6 +462,8 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
             let spEf = spotEffectiveFreeingEnergy(sp);
             if (sp.stiffness > 0.0 && spEf > 0.0) {
               let rCap = sqrt((2.0 * spEf) / sp.stiffness);
+              let isSemiSpot = spEf < 3.0;
+              let efScale = select(1.0, 0.55, !isSemiSpot || fromConductor);
 
               // Check slot 0
               let slot0 = 2 * s;
@@ -384,11 +473,11 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                 var canCap0 = (d0 < rCap);
                 if (canCap0 && dampedWall) {
                   let dotDv0 = dot(e.pos - anc0.pos, e.vel - anc0.vel);
-                  if (dotDv0 > 0.05) {
+                  if (dotDv0 > maxDotDv || (fromConductor && (d0 >= 0.54 || (isSemiSpot && dot(eFieldCap, e.pos - anc0.pos) <= 0.005)))) {
                     canCap0 = false;
                   }
                   let dv0 = e.vel - anc0.vel;
-                  if (0.5 * params.electronMass * dot(dv0, dv0) + 0.5 * sp.stiffness * d0 * d0 >= spEf) {
+                  if (0.5 * params.electronMass * dot(dv0, dv0) + 0.5 * sp.stiffness * d0 * d0 >= efScale * spEf) {
                     canCap0 = false;
                   }
                 }
@@ -407,11 +496,11 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                   var canCap1 = (d1 < rCap);
                   if (canCap1 && dampedWall) {
                     let dotDv1 = dot(e.pos - anc1.pos, e.vel - anc1.vel);
-                    if (dotDv1 > 0.05) {
+                    if (dotDv1 > maxDotDv || (fromConductor && (d1 >= 0.54 || (isSemiSpot && dot(eFieldCap, e.pos - anc1.pos) <= 0.005)))) {
                       canCap1 = false;
                     }
                     let dv1 = e.vel - anc1.vel;
-                    if (0.5 * params.electronMass * dot(dv1, dv1) + 0.5 * sp.stiffness * d1 * d1 >= spEf) {
+                    if (0.5 * params.electronMass * dot(dv1, dv1) + 0.5 * sp.stiffness * d1 * d1 >= efScale * spEf) {
                       canCap1 = false;
                     }
                   }
@@ -430,6 +519,8 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
           let spK = spots[u32(k)];
           let spKEf = spotEffectiveFreeingEnergy(spK);
           if (spK.a == k && spK.stiffness > 0.0 && spKEf > 0.0) {
+            let isSemiK = spKEf < 3.0;
+            let efScaleK = select(1.0, 0.55, !isSemiK || fromConductor);
             let slotK = 2 * k;
             if (slotOccupant[u32(slotK)] == -1) {
               let ancK = slotAnchor(slotK);
@@ -438,11 +529,11 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
               var canCapK = (dK < rCapK);
               if (canCapK) {
                 let dotDvK = dot(e.pos - ancK.pos, e.vel - ancK.vel);
-                if (dotDvK > 0.05) {
+                if (dotDvK > maxDotDv || (fromConductor && (dK >= 0.54 || (isSemiK && dot(eFieldCap, e.pos - ancK.pos) <= 0.005)))) {
                   canCapK = false;
                 }
                 let dvK = e.vel - ancK.vel;
-                if (0.5 * params.electronMass * dot(dvK, dvK) + 0.5 * spK.stiffness * dK * dK >= spKEf) {
+                if (0.5 * params.electronMass * dot(dvK, dvK) + 0.5 * spK.stiffness * dK * dK >= efScaleK * spKEf) {
                   canCapK = false;
                 }
               }
@@ -662,7 +753,7 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   let dampedWall = paramDampedWall();
 
   if (dampedWall) {
-    if (spotEffectiveFreeingEnergy(currSp) >= 3.0) {
+    if (currentStiffness >= 2.5) {
       return;
     }
 
@@ -671,29 +762,104 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     // the released energy is deposited as a pair kick in hopApply.
     let uCurr = 0.5 * currentStiffness * dCurr * dCurr;
     let nA = currSp.a;
-    let nuc = nuclei[u32(nA)];
+    var nuc = nuclei[u32(nA)];
     var bestScore: f32 = 0.0;
     var bestSlot: i32 = -1;
+
+    let eField = sampleE(e.pos);
+    var bestVacFEdotU: f32 = 0.0;
+    var bestVacU = vec2<f32>(0.0, 0.0);
+    var bestVacProj: f32 = 0.0;
 
     for (var dir = 0; dir < 4; dir = dir + 1) {
       let adjSpot = nuc.spots[dir];
       if (adjSpot >= 0 && adjSpot != i32(currentSpot)) {
         let adjSp = spots[u32(adjSpot)];
-        if (spotEffectiveFreeingEnergy(adjSp) < 3.0) {
+        if (adjSp.stiffness < 2.5) {
           let candSlot = 2 * adjSpot;
           if (slotOccupant[u32(candSlot)] == -1) {
             let candAnc = slotAnchor(candSlot);
             let u = candAnc.pos - anc.pos;
             let dist = length(u);
-            let dNew = distance(e.pos, candAnc.pos);
-            let uNew = 0.5 * adjSp.stiffness * dNew * dNew;
-            if (dist >= 1e-6 && uNew <= uCurr) {
+            if (dist >= 1e-6) {
               let uNorm = u / dist;
-              let score = dot(e.pos - anc.pos, uNorm) + 0.18 * dot(e.vel - anc.vel, uNorm);
-              if (score > 0.012 && score > bestScore) {
-                bestScore = score;
-                bestSlot = candSlot;
+              let dNew = distance(e.pos, candAnc.pos);
+              let uNew = 0.5 * adjSp.stiffness * dNew * dNew;
+              if (uNew <= uCurr && dNew <= 0.55) {
+                let score = dot(e.pos - anc.pos, uNorm) + 0.18 * dot(e.vel - anc.vel, uNorm);
+                if (score > 0.012 && score > bestScore) {
+                  bestScore = score;
+                  bestSlot = candSlot;
+                }
+              } else {
+                var fEdotU = -dot(eField, uNorm);
+                let nAdj = adjSp.a;
+                if (nAdj >= 0) {
+                  let adjNuc = nuclei[u32(nAdj)];
+                  if (abs(uNorm.y) > 0.5) {
+                    let adjX0 = adjNuc.spots[0];
+                    let adjX2 = adjNuc.spots[2];
+                    let adjBlockedX =
+                      (adjX0 >= 0 && spots[u32(adjX0)].stiffness >= 2.5) ||
+                      (adjX2 >= 0 && spots[u32(adjX2)].stiffness >= 2.5);
+                    let currX0 = nuc.spots[0];
+                    let currX2 = nuc.spots[2];
+                    let currOpenX =
+                      (currX0 < 0 || spots[u32(currX0)].stiffness < 2.5) &&
+                      (currX2 < 0 || spots[u32(currX2)].stiffness < 2.5);
+                    if (adjBlockedX && currOpenX) {
+                      fEdotU = max(fEdotU, 0.7 * abs(eField.x));
+                    }
+                  } else if (abs(uNorm.x) > 0.5) {
+                    let adjY1 = adjNuc.spots[1];
+                    let adjY3 = adjNuc.spots[3];
+                    let adjBlockedY =
+                      (adjY1 >= 0 && spots[u32(adjY1)].stiffness >= 2.5) ||
+                      (adjY3 >= 0 && spots[u32(adjY3)].stiffness >= 2.5);
+                    let currY1 = nuc.spots[1];
+                    let currY3 = nuc.spots[3];
+                    let currOpenY =
+                      (currY1 < 0 || spots[u32(currY1)].stiffness < 2.5) &&
+                      (currY3 < 0 || spots[u32(currY3)].stiffness < 2.5);
+                    if (adjBlockedY && currOpenY) {
+                      fEdotU = max(fEdotU, 0.7 * abs(eField.y));
+                    }
+                  }
+                }
+                let proj = dot(e.pos - anc.pos, uNorm);
+                if (fEdotU > 0.005 && proj > -0.25 && proj < 0.55 && fEdotU > bestVacFEdotU) {
+                  bestVacFEdotU = fEdotU;
+                  bestVacU = uNorm;
+                  bestVacProj = proj;
+                }
               }
+            }
+          }
+        }
+      }
+    }
+
+    if (bestSlot < 0) {
+      let si = i32(floor(anc.pos.x));
+      let sj = i32(floor(anc.pos.y));
+      let hostCode = siteAt(si, sj).x;
+      if (isPDopedSite(si, sj) || (isIntrinsicSemiconductorCode(hostCode) && !isNDopedSite(si, sj))) {
+        let dirs = array<vec2<i32>, 4>(
+          vec2<i32>(1, 0),
+          vec2<i32>(-1, 0),
+          vec2<i32>(0, 1),
+          vec2<i32>(0, -1)
+        );
+        for (var dIdx = 0u; dIdx < 4u; dIdx = dIdx + 1u) {
+          let dir = dirs[dIdx];
+          if (isConductorCode(siteAt(si + dir.x, sj + dir.y).x)) {
+            let dirF = vec2<f32>(f32(dir.x), f32(dir.y));
+            let fEdotDir = -dot(eField, dirF);
+            let proj = dot(e.pos - anc.pos, dirF);
+            if (fEdotDir > 0.015 && proj > -0.15 && proj < 0.25 && fEdotDir > bestVacFEdotU) {
+              bestVacFEdotU = fEdotDir;
+              bestVacU = dirF;
+              bestVacProj = proj;
             }
           }
         }
@@ -707,6 +873,18 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
       let nNew = spots[u32(bestSlot / 2)].a;
       if (nNew >= 0 && nNew != nA) {
         atomicMin(&claims[2u * params.spotCount + u32(nNew)], i);
+      }
+    } else if (bestVacFEdotU > 0.005) {
+      let vRelU = dot(e.vel - anc.vel, bestVacU);
+      let vSpringCancel = ((currentStiffness * max(0.0, bestVacProj)) / params.electronMass) * params.dt;
+      let vTarget = vSpringCancel + min(0.35, 2.0 * bestVacFEdotU + 0.08);
+      if (vRelU < vTarget) {
+        let dv = vTarget - vRelU;
+        var eMut = e;
+        eMut.vel = eMut.vel + dv * bestVacU;
+        electrons[i] = eMut;
+        nuc.vel = nuc.vel - ((params.electronMass * dv) / nuc.mass) * bestVacU;
+        nuclei[u32(nA)] = nuc;
       }
     }
   } else {
@@ -836,6 +1014,11 @@ export class BondStage {
           visibility: GPUShaderStage.COMPUTE,
           buffer: { type: 'storage' },
         },
+        {
+          binding: 7,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
       ],
     });
 
@@ -850,6 +1033,7 @@ export class BondStage {
         { binding: 4, resource: { buffer: state.buffers.sites } },
         { binding: 5, resource: { buffer: state.buffers.claims } },
         { binding: 6, resource: { buffer: state.buffers.bondChoice } },
+        { binding: 7, resource: { buffer: state.buffers.fieldEB } },
       ],
     });
 

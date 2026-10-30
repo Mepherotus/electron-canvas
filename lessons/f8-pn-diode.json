@@ -11,7 +11,7 @@
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "_wCrABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMABMBCQYCAgkHEwEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgDCQEMAAkBAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAwMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAgMJAQwACQEoAwkBDAAJAQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQMDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAIDCQEMAAkBKAMJAQwACQEBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUDAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQCAwkBDAAJASgDCQEMAAkBKAMJAf8A_wDEAA"
+    "m": "_wCrABwGAgIcBwwAHAYCAhwHDAAcBgICHAcMABwGAgIcBwwAHAYCAhwHDAAcBgICHAcMABwGAgIcBwwAHAYCAhwHDAAJBigACQcMAAkGKAAJBwwACQYoAAkHDAAJBigACQcMAAkGKAAJBwwACQYoAAkHDAAJBigACQcMAAkGKAAJBwwACQYoAwkHDAAJBgEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQMDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQJBwwACQYoAwkHDAAJBgEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQMDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQJBwwACQYoAwkHDAAJBgEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQMDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQJBwwACQYoAwkHDAAJBgEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQEDAQUBAwEFAQMBBQMDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQBAwEEAQMBBAEDAQQJB_8A_wDEAA"
   },
   "layers": 85,
   "probes": [
@@ -28,10 +28,10 @@
       "id": "a1",
       "type": "ammeter",
       "label": "I_diode",
-      "x0": 18,
-      "y0": 6,
-      "x1": 18,
-      "y1": 14
+      "x0": 35,
+      "y0": 22,
+      "x1": 35,
+      "y1": 30
     }
   ],
   "guidance": "Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). In Forward Bias (+ on P, − on N), the external voltage compresses the central depletion zone and drives electrons and holes together across the junction where they recombine to sustain steady current (I_diode). Click \"⇄ Flip Polarity (+ / −)\" (or drag voltage negative) for Reverse Bias: mobile carriers are pulled away from the interface, widening the insulating depletion barrier and shutting off steady current! You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.",

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Engine } from '../../src/sim/engine.js';
 import { checkStability, DEFAULT_WORLD } from '../../src/sim/world.js';
-import { MaterialCode } from '../../src/sim/scene.js';
+import { MaterialCode, siteMaterial } from '../../src/sim/scene.js';
+import { lineCurrent } from '../../src/sim/diagnostics.js';
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
@@ -556,28 +557,68 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(contactMinusCount).toBeGreaterThan(0);
   });
 
-  // Skipped per explicit user directives (2026-10-23T15:34:28+02:00 and 2026-10-23T13:35:32Z):
-  // PN junction semiconductor tests are skipped pending dedicated semiconductor overhaul in next iteration.
-  it.skip('demonstrates unilateral rectification in f8-pn-diode preset under forward vs reverse bias', () => {
+  it('demonstrates unilateral rectification in f8-pn-diode preset under forward vs reverse bias with zero vacuum escape', () => {
     const preset = getExperimentById('f8-pn-diode');
     const fwdScene = preset.buildScene();
     fwdScene.source = { voltage: 4.0, on: true };
     const fwdEngine = new Engine(fwdScene, preset.worldOverrides);
-    fwdEngine.run(300);
-    const fwdTransStart = fwdEngine.pump.transfers;
 
     const revScene = preset.buildScene();
     revScene.source = { voltage: -4.0, on: true };
     const revEngine = new Engine(revScene, preset.worldOverrides);
-    revEngine.run(300);
-    const revTransStart = revEngine.pump.transfers;
 
-    fwdEngine.run(600);
-    revEngine.run(600);
+    // Settle initial RC lead-charging transient over 500 steps
+    fwdEngine.run(500);
+    revEngine.run(500);
 
-    const fwdTransfers = fwdEngine.pump.transfers - fwdTransStart;
-    const revTransfers = revEngine.pump.transfers - revTransStart;
+    const fwdTrans500 = fwdEngine.pump.transfers;
+    const revTrans500 = revEngine.pump.transfers;
 
-    expect(fwdTransfers).toBeGreaterThanOrEqual(revTransfers * 3);
+    let fwdJunctionCurrentSum = 0;
+    let revJunctionCurrentSum = 0;
+    let samples = 0;
+
+    for (let s = 500; s < 1500; s += 10) {
+      fwdEngine.run(10);
+      fwdJunctionCurrentSum += lineCurrent(fwdEngine.grid, 35, 22, 35, 30);
+      samples++;
+    }
+    for (let s = 500; s < 1500; s += 10) {
+      revEngine.run(10);
+      revJunctionCurrentSum += lineCurrent(revEngine.grid, 35, 22, 35, 30);
+    }
+
+    let fwdInVacuum = 0;
+    for (let i = 0; i < fwdEngine.electrons.count; i++) {
+      if (fwdEngine.electrons.bound[i] === 2) continue;
+      const m = siteMaterial(
+        fwdScene,
+        Math.floor(fwdEngine.electrons.x[i]),
+        Math.floor(fwdEngine.electrons.y[i]),
+      );
+      if (m === MaterialCode.Vacuum) fwdInVacuum++;
+    }
+    let revInVacuum = 0;
+    for (let i = 0; i < revEngine.electrons.count; i++) {
+      if (revEngine.electrons.bound[i] === 2) continue;
+      const m = siteMaterial(
+        revScene,
+        Math.floor(revEngine.electrons.x[i]),
+        Math.floor(revEngine.electrons.y[i]),
+      );
+      if (m === MaterialCode.Vacuum) revInVacuum++;
+    }
+
+    expect(fwdInVacuum).toBe(0);
+    expect(revInVacuum).toBe(0);
+
+    const fwdMeanJ = fwdJunctionCurrentSum / samples;
+    const revMeanJ = Math.abs(revJunctionCurrentSum / samples);
+    const fwdTransfers = fwdEngine.pump.transfers - fwdTrans500;
+    const revTransfers = revEngine.pump.transfers - revTrans500;
+
+    expect(fwdMeanJ).toBeGreaterThan(0.10);
+    expect(fwdMeanJ).toBeGreaterThan(5 * Math.max(1e-4, revMeanJ));
+    expect(fwdTransfers).toBeGreaterThanOrEqual(revTransfers);
   });
 });

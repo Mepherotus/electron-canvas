@@ -146,8 +146,7 @@ function expectPhysical(id: string, m: FrameMetrics): void {
   expect(m.maxNucleusDisp, `${id}: max nucleus displacement`).toBeLessThan(MAX_NUCLEUS_HARD_CEILING);
   const allowedTail = Math.max(2, Math.floor(MAX_TAIL_FRACTION * m.nucleusCount));
   expect(m.nucleiOverBound, `${id}: nuclei with |d| >= ${MAX_NUCLEUS_DISPLACEMENT}`).toBeLessThanOrEqual(allowedTail);
-  // TODO(Phase 3): tighten back to 0 after unified material/bond model refactor
-  expect(m.freeInVacuum, `${id}: free electrons in vacuum`).toBeLessThanOrEqual(2);
+  expect(m.freeInVacuum, `${id}: free electrons in vacuum`).toBe(0);
 }
 
 async function makeController(presetId: string): Promise<SimulationController> {
@@ -540,6 +539,59 @@ describe('SimulationController live interactions on the GPU', () => {
       expect(free2).toBeGreaterThanOrEqual(60);
     } finally {
       ctrl.gpuEngine?.destroy();
+    }
+  });
+
+  it('f8-pn-diode exhibits > 5x forward-vs-reverse bias rectification across the PN junction with 0 electrons in vacuum on GPU', async () => {
+    const fwdCtrl = await makeController('f8-pn-diode');
+    const revCtrl = await makeController('f8-pn-diode');
+    try {
+      fwdCtrl.setSource(4.0, true);
+      revCtrl.setSource(-4.0, true);
+
+      // Settle RC lead-charging transient over 125 frames (500 steps)
+      await runFrames(fwdCtrl, 125);
+      await runFrames(revCtrl, 125);
+
+      const dx = fwdCtrl.cpuEngine.grid.dx;
+      const nx = fwdCtrl.cpuEngine.grid.nx;
+      const gi = Math.round(35 / dx);
+      const gj0 = Math.round(22 / dx);
+      const gj1 = Math.round(30 / dx);
+
+      let fwdJ = 0;
+      let revJ = 0;
+      let samples = 0;
+
+      for (let f = 0; f < 200; f += 20) {
+        await runFrames(fwdCtrl, 20);
+        await runFrames(revCtrl, 20);
+        const fSnap = await snapshot(fwdCtrl);
+        const rSnap = await snapshot(revCtrl);
+        let fLine = 0;
+        let rLine = 0;
+        for (let gj = gj0; gj < gj1; gj++) {
+          fLine += fSnap.jx[gj * nx + gi] * dx;
+          rLine += rSnap.jx[gj * nx + gi] * dx;
+        }
+        fwdJ += fLine;
+        revJ += rLine;
+        samples++;
+      }
+
+      const fwdEnd = measure(fwdCtrl, await snapshot(fwdCtrl));
+      const revEnd = measure(revCtrl, await snapshot(revCtrl));
+
+      expect(fwdEnd.freeInVacuum).toBe(0);
+      expect(revEnd.freeInVacuum).toBe(0);
+
+      const meanFwdJ = fwdJ / samples;
+      const meanRevJ = Math.abs(revJ / samples);
+      expect(meanFwdJ).toBeGreaterThan(0.05);
+      expect(meanFwdJ).toBeGreaterThan(5 * Math.max(1e-4, meanRevJ));
+    } finally {
+      fwdCtrl.gpuEngine?.destroy();
+      revCtrl.gpuEngine?.destroy();
     }
   });
 });

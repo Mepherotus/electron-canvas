@@ -24,8 +24,10 @@ import {
   effectiveOffset,
 } from './scene.js';
 import type { Electrons, Nuclei } from './particles.js';
+import type { FieldGrid } from './field.js';
 import { resolveWorldSettings, type WorldSettings } from './world.js';
 import { type BondTopology, slotAnchor } from './bonds.js';
+import { isPDopedSite, isNDopedSite } from './forces.js';
 
 function isConductorMaterial(scene: Scene | undefined, m: MaterialCode): boolean {
   if (m === MaterialCode.Vacuum || (m === MaterialCode.Switch && scene?.switchOpen)) {
@@ -33,16 +35,6 @@ function isConductorMaterial(scene: Scene | undefined, m: MaterialCode): boolean
   }
   const mat = MATERIALS[m];
   return Boolean(mat && mat.hasNucleus && !isBonded(m) && mat.valenceElectrons > 0);
-}
-
-function isHoleInjectingSemiconductor(m: MaterialCode): boolean {
-  const mat = MATERIALS[m];
-  return Boolean(
-    mat &&
-      isBonded(m) &&
-      mat.bindingEnergy < 3.0 &&
-      mat.valenceElectrons <= mat.bondSlots,
-  );
 }
 
 const DIRS = [
@@ -306,9 +298,11 @@ export function applyFreeing(
   n: Nuclei,
   scene?: Scene,
   w?: WorldSettings,
+  grid?: FieldGrid,
 ): number {
   let freedCount = 0;
   const anc = { x: 0, y: 0, vx: 0, vy: 0 };
+  const eSample = { x: 0, y: 0 };
   const dampedWall = w !== undefined && !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
 
   for (let i = 0; i < e.count; i++) {
@@ -346,8 +340,11 @@ export function applyFreeing(
         if (Ef < 3.0) {
           const MA = n.mass[nA];
           const Knuc = 0.5 * MA * (n.vx[nA] * n.vx[nA] + n.vy[nA] * n.vy[nA]);
+          const T = w ? w.surroundingsTemperature : 0.5;
+          const thermoScale = Math.min(1.0, Math.max(0.0, (T - 0.25) * 4.0));
           const dEneed = Ef - springU;
-          if (springU >= 0.25 * Ef && Knuc > dEneed) {
+          const dEneedThr = Ef - thermoScale * springU;
+          if (springU >= (thermoScale > 0 ? 0.25 : 0.65) * Ef && Knuc > dEneedThr) {
             const scale = Math.sqrt(Math.max(0, (Knuc - dEneed) / Knuc));
             n.vx[nA] *= scale;
             n.vy[nA] *= scale;
@@ -362,18 +359,35 @@ export function applyFreeing(
           }
         }
 
-        // 2. P-Contact Hole Injection at Semiconductor <-> Conductor Interface
+        // 2. P-Contact Hole Injection at P-doped Semiconductor <-> Conductor Interface
         if (!freed && scene) {
           const si = Math.floor(anc.x);
           const sj = Math.floor(anc.y);
           const hostMat = siteMaterial(scene, si, sj);
-          if (isHoleInjectingSemiconductor(hostMat)) {
+          if (
+            Math.floor(e.x[i]) === si &&
+            Math.floor(e.y[i]) === sj &&
+            (isPDopedSite(scene, si, sj) ||
+              (hostMat === MaterialCode.Silicon && !isNDopedSite(scene, si, sj)))
+          ) {
+            if (grid) {
+              grid.sampleE(e.x[i], e.y[i], eSample);
+            }
             for (const [di, dj] of DIRS) {
               const ni = si + di;
               const nj = sj + dj;
               const nm = siteMaterial(scene, ni, nj);
               const isCond = isConductorMaterial(scene, nm);
-              if (isCond && di * dx + dj * dy > 0.08) {
+              const cellDx = e.x[i] - (si + 0.5);
+              const cellDy = e.y[i] - (sj + 0.5);
+              const fieldOk = !grid || -(eSample.x * di + eSample.y * dj) >= 0.01;
+              if (
+                isCond &&
+                fieldOk &&
+                di * cellDx + dj * cellDy > 0.08 &&
+                di * dx + dj * dy > 0.08 &&
+                di * dvx + dj * dvy >= 0
+              ) {
                 const deltaPhi =
                   effectiveOffset(scene, hostMat) -
                   effectiveOffset(scene, nm);
@@ -468,6 +482,7 @@ export function applyCapture(
   e: Electrons,
   n: Nuclei,
   w: WorldSettings,
+  grid?: FieldGrid,
 ): number {
   if (t.spotCount === 0 || e.count === 0) return 0;
 
@@ -545,6 +560,7 @@ export function applyCapture(
   let capturedCount = 0;
   const m = w.electronMass;
   const dampedWall = !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
+  const eSample = { x: 0, y: 0 };
 
   for (let i = 0; i < e.count; i++) {
     if (e.bound[i] !== 0) continue;
@@ -554,8 +570,12 @@ export function applyCapture(
 
     const mat = materialAt(scene, ex, ey);
     const isCond = isConductorMaterial(scene, mat);
-    if (!isBonded(mat)) {
+    const fromConductor = !isBonded(mat);
+    if (fromConductor) {
       if (!dampedWall || !isCond) continue;
+      if (grid) {
+        grid.sampleE(ex, ey, eSample);
+      }
     }
 
     let bestDist = Infinity;
@@ -588,12 +608,19 @@ export function applyCapture(
             const dvx = e.vx[i] - captureAnc.vx;
             const dvy = e.vy[i] - captureAnc.vy;
             const dotDv = dx * dvx + dy * dvy;
-            if (dotDv > 0.05) {
+            if (dotDv > (fromConductor ? -0.10 : 0.0)) {
               canCapture = false;
             }
-            // Bound-state criterion (same as the freeing invariant): an electron
-            // whose energy in the well frame already exceeds Ef is not bound.
-            if (0.5 * m * (dvx * dvx + dvy * dvy) + 0.5 * stiff[s] * distSq >= freeing[s]) {
+            const isSemiSpot = freeing[s] < 3.0;
+            if (
+              fromConductor &&
+              (distSq >= 0.54 * 0.54 ||
+                (isSemiSpot && grid && eSample.x * dx + eSample.y * dy <= 0.005))
+            ) {
+              canCapture = false;
+            }
+            const efScale = !isSemiSpot || fromConductor ? 0.55 : 1.0;
+            if (0.5 * m * (dvx * dvx + dvy * dvy) + 0.5 * stiff[s] * distSq >= efScale * freeing[s]) {
               canCapture = false;
             }
           }
@@ -620,12 +647,19 @@ export function applyCapture(
             const dvx = e.vx[i] - captureAnc.vx;
             const dvy = e.vy[i] - captureAnc.vy;
             const dotDv = dx * dvx + dy * dvy;
-            if (dotDv > 0.05) {
+            if (dotDv > (fromConductor ? -0.10 : 0.0)) {
               canCapture = false;
             }
-            // Bound-state criterion (same as the freeing invariant): an electron
-            // whose energy in the well frame already exceeds Ef is not bound.
-            if (0.5 * m * (dvx * dvx + dvy * dvy) + 0.5 * stiff[s] * distSq >= freeing[s]) {
+            const isSemiSpot = freeing[s] < 3.0;
+            if (
+              fromConductor &&
+              (distSq >= 0.54 * 0.54 ||
+                (isSemiSpot && grid && eSample.x * dx + eSample.y * dy <= 0.005))
+            ) {
+              canCapture = false;
+            }
+            const efScale = !isSemiSpot || fromConductor ? 0.55 : 1.0;
+            if (0.5 * m * (dvx * dvx + dvy * dvy) + 0.5 * stiff[s] * distSq >= efScale * freeing[s]) {
               canCapture = false;
             }
           }
@@ -642,7 +676,6 @@ export function applyCapture(
     }
 
     if (bestSlot >= 0) {
-      const fromConductor = !isBonded(mat);
       slotAnchor(t, n, bestSlot, captureAnc);
       const k = t.spotStiffness[bestSpot];
       const Ef = t.spotFreeingEnergy[bestSpot];
@@ -793,11 +826,16 @@ export function applyHopping(
   e: Electrons,
   n: Nuclei,
   w?: WorldSettings,
+  grid?: FieldGrid,
+  scene?: Scene,
 ): number {
   let hoppedCount = 0;
   const anc = { x: 0, y: 0, vx: 0, vy: 0 };
   const candAnc = { x: 0, y: 0, vx: 0, vy: 0 };
+  const eSample = { x: 0, y: 0 };
   const dampedWall = w !== undefined && !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
+  const dt = w ? w.dt : 0.025;
+  const m = w ? w.electronMass : 1.0;
 
   for (let i = 0; i < e.count; i++) {
     if (e.bound[i] !== 1) continue;
@@ -813,7 +851,7 @@ export function applyHopping(
     const currentStiffness = t.spotStiffness[currentSpot];
 
     if (dampedWall) {
-      if (t.spotFreeingEnergy[currentSpot] >= 3.0) continue;
+      if (currentStiffness >= 2.5) continue;
 
       // Energy-conserving vacancy hop: the bound electron keeps its continuous
       // (x, y, vx, vy) and is reassigned to an adjacent vacant on-site slot only
@@ -828,10 +866,22 @@ export function applyHopping(
       let bestU = 0;
       let bestNucleus = -1;
 
+      let Ex = 0;
+      let Ey = 0;
+      if (grid) {
+        grid.sampleE(e.x[i], e.y[i], eSample);
+        Ex = eSample.x;
+        Ey = eSample.y;
+      }
+      let bestVacFEdotU = 0;
+      let bestVacUx = 0;
+      let bestVacUy = 0;
+      let bestVacProj = 0;
+
       for (let dir = 0; dir < 4; dir++) {
         const adjSpot = t.spotsOfNucleus[nA * 4 + dir];
         if (adjSpot < 0 || adjSpot === currentSpot) continue;
-        if (t.spotFreeingEnergy[adjSpot] >= 3.0) continue;
+        if (t.spotStiffness[adjSpot] >= 2.5) continue;
 
         const sl = 2 * adjSpot;
         if (t.slotOccupant[sl] === -1) {
@@ -840,21 +890,89 @@ export function applyHopping(
           const uyRaw = candAnc.y - anc.y;
           const dist = Math.hypot(uxRaw, uyRaw);
           if (dist < 1e-6) continue;
-          const dxN = e.x[i] - candAnc.x;
-          const dyN = e.y[i] - candAnc.y;
-          const uNew = 0.5 * t.spotStiffness[adjSpot] * (dxN * dxN + dyN * dyN);
-          if (uNew > uCurr) continue;
           const ux = uxRaw / dist;
           const uy = uyRaw / dist;
-          const score =
-            (e.x[i] - anc.x) * ux +
-            (e.y[i] - anc.y) * uy +
-            0.18 * ((e.vx[i] - anc.vx) * ux + (e.vy[i] - anc.vy) * uy);
-          if (score > 0.012 && score > bestScore) {
-            bestScore = score;
-            bestSlot = sl;
-            bestU = uNew;
-            bestNucleus = t.spotA[adjSpot];
+          const dxN = e.x[i] - candAnc.x;
+          const dyN = e.y[i] - candAnc.y;
+          const dNew = Math.hypot(dxN, dyN);
+          const uNew = 0.5 * t.spotStiffness[adjSpot] * (dxN * dxN + dyN * dyN);
+          if (uNew <= uCurr && dNew <= 0.55) {
+            const vRel = (e.vx[i] - anc.vx) * ux + (e.vy[i] - anc.vy) * uy;
+            const score =
+              (e.x[i] - anc.x) * ux +
+              (e.y[i] - anc.y) * uy +
+              0.18 * vRel;
+            if (vRel >= -0.02 && score > 0.012 && score > bestScore) {
+              bestScore = score;
+              bestSlot = sl;
+              bestU = uNew;
+              bestNucleus = t.spotA[adjSpot];
+            }
+          } else if (grid) {
+            let fEdotU = -(Ex * ux + Ey * uy);
+            const nCand = t.spotA[adjSpot];
+            if (nCand >= 0) {
+              if (Math.abs(uy) > 0.5) {
+                const sC0 = t.spotsOfNucleus[nCand * 4 + 0];
+                const sC2 = t.spotsOfNucleus[nCand * 4 + 2];
+                const candBlockedX =
+                  (sC0 >= 0 && t.spotStiffness[sC0] >= 2.5) ||
+                  (sC2 >= 0 && t.spotStiffness[sC2] >= 2.5);
+                const sA0 = t.spotsOfNucleus[nA * 4 + 0];
+                const sA2 = t.spotsOfNucleus[nA * 4 + 2];
+                const currOpenX =
+                  (sA0 < 0 || t.spotStiffness[sA0] < 2.5) &&
+                  (sA2 < 0 || t.spotStiffness[sA2] < 2.5);
+                if (candBlockedX && currOpenX) {
+                  fEdotU = Math.max(fEdotU, 0.7 * Math.abs(Ex));
+                }
+              } else if (Math.abs(ux) > 0.5) {
+                const sC1 = t.spotsOfNucleus[nCand * 4 + 1];
+                const sC3 = t.spotsOfNucleus[nCand * 4 + 3];
+                const candBlockedY =
+                  (sC1 >= 0 && t.spotStiffness[sC1] >= 2.5) ||
+                  (sC3 >= 0 && t.spotStiffness[sC3] >= 2.5);
+                const sA1 = t.spotsOfNucleus[nA * 4 + 1];
+                const sA3 = t.spotsOfNucleus[nA * 4 + 3];
+                const currOpenY =
+                  (sA1 < 0 || t.spotStiffness[sA1] < 2.5) &&
+                  (sA3 < 0 || t.spotStiffness[sA3] < 2.5);
+                if (candBlockedY && currOpenY) {
+                  fEdotU = Math.max(fEdotU, 0.7 * Math.abs(Ey));
+                }
+              }
+            }
+            const proj = (e.x[i] - anc.x) * ux + (e.y[i] - anc.y) * uy;
+            if (fEdotU > 0.005 && proj > -0.25 && proj < 0.55 && fEdotU > bestVacFEdotU) {
+              bestVacFEdotU = fEdotU;
+              bestVacUx = ux;
+              bestVacUy = uy;
+              bestVacProj = proj;
+            }
+          }
+        }
+      }
+
+      if (bestSlot < 0 && grid && scene) {
+        const si = Math.floor(anc.x);
+        const sj = Math.floor(anc.y);
+        const hostMat = siteMaterial(scene, si, sj);
+        if (
+          isPDopedSite(scene, si, sj) ||
+          (hostMat === MaterialCode.Silicon && !isNDopedSite(scene, si, sj))
+        ) {
+          for (const [di, dj] of DIRS) {
+            const nm = siteMaterial(scene, si + di, sj + dj);
+            if (isConductorMaterial(scene, nm)) {
+              const fEdotDir = -(Ex * di + Ey * dj);
+              const proj = (e.x[i] - anc.x) * di + (e.y[i] - anc.y) * dj;
+              if (fEdotDir > 0.015 && proj > -0.15 && proj < 0.25 && fEdotDir > bestVacFEdotU) {
+                bestVacFEdotU = fEdotDir;
+                bestVacUx = di;
+                bestVacUy = dj;
+                bestVacProj = proj;
+              }
+            }
           }
         }
       }
@@ -869,6 +987,22 @@ export function applyHopping(
           pairKick(n, nA, bestNucleus, released);
         }
         hoppedCount++;
+      } else if (bestVacFEdotU > 0.005) {
+        // Double-well saddle lowering: adjacent vacant orbital attracts the bound
+        // electron along the bond axis when driven by the local electric field (-E · u > 0),
+        // counteracting the single-well harmonic restoring barrier so stagePush moves
+        // the electron smoothly across the midpoint.
+        const vRelU = (e.vx[i] - anc.vx) * bestVacUx + (e.vy[i] - anc.vy) * bestVacUy;
+        const vSpringCancel = ((currentStiffness * Math.max(0, bestVacProj)) / m) * dt;
+        const vTarget = vSpringCancel + Math.min(0.35, 2.0 * bestVacFEdotU + 0.08);
+        if (vRelU < vTarget) {
+          const dv = vTarget - vRelU;
+          e.vx[i] += dv * bestVacUx;
+          e.vy[i] += dv * bestVacUy;
+          const MA = n.mass[nA];
+          n.vx[nA] -= (m * dv * bestVacUx) / MA;
+          n.vy[nA] -= (m * dv * bestVacUy) / MA;
+        }
       }
     } else {
       const nucleiToCheck = nB >= 0 ? [nA, nB] : [nA];

@@ -377,6 +377,23 @@ export function isPDopedSite(scene: Scene, i: number, j: number): boolean {
   return false;
 }
 
+export function isNDopedSite(scene: Scene, i: number, j: number): boolean {
+  if (i < 0 || i >= scene.width || j < 0 || j >= scene.height) return false;
+  const m = siteMaterial(scene, i, j);
+  if (m === MaterialCode.Donor) return true;
+  if (m === MaterialCode.Silicon) {
+    for (let dj = -2; dj <= 2; dj++) {
+      for (let di = -2; di <= 2; di++) {
+        if (di === 0 && dj === 0) continue;
+        if (siteMaterial(scene, i + di, j + dj) === MaterialCode.Donor) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function materialTransitionDelta(
   scene: Scene,
   mFrom: MaterialCode,

@@ -270,10 +270,15 @@ export function relaxDirichletPhi(
       }
     }
     const jAlpha = 0.15;
+    const condSite = g.conductingSite;
+    const wSites = g.widthSites;
+    const hSites = g.heightSites;
 
     for (let j = 0; j <= ny; j++) {
       const rowPhi = j * stride;
       const rowEx = j * nx;
+      const sj0 = Math.floor((j - 0.5) * dx);
+      const sj1 = Math.floor((j + 0.5) * dx);
       for (let i = 0; i < nx; i++) {
         const e0 = nodeElectrodeId[rowPhi + i];
         const e1 = nodeElectrodeId[rowPhi + i + 1];
@@ -289,13 +294,21 @@ export function relaxDirichletPhi(
           const gradOld = -(g.phiPrev[rowPhi + i + 1] - g.phiPrev[rowPhi + i]) / dx;
           let exVal = g.ex[rowEx + i] + (gradNew - gradOld);
           if (hasActiveSource) {
-            const gx = gradNew;
-            const g2 = gx * gx;
-            const eDotG = exVal * gx;
-            if (g2 > 1e-6 && eDotG < g2) {
-              // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
-              const scale = (jAlpha * (g2 - eDotG)) / g2;
-              exVal += scale * gx;
+            const si = Math.floor((i + 0.5) * dx);
+            const isCond =
+              si >= 0 &&
+              si < wSites &&
+              (sj0 < 0 || sj0 >= hSites || condSite[sj0 * wSites + si] !== 0) &&
+              (sj1 < 0 || sj1 >= hSites || condSite[sj1 * wSites + si] !== 0);
+            if (isCond) {
+              const gx = gradNew;
+              const g2 = gx * gx;
+              const eDotG = exVal * gx;
+              if (g2 > 1e-6 && eDotG < g2) {
+                // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+                const scale = (jAlpha * (g2 - eDotG)) / g2;
+                exVal += scale * gx;
+              }
             }
           }
           g.ex[rowEx + i] = exVal;
@@ -307,6 +320,7 @@ export function relaxDirichletPhi(
       const rowPhi = j * stride;
       const rowPhiNext = (j + 1) * stride;
       const rowEy = j * stride;
+      const sj = Math.floor((j + 0.5) * dx);
       for (let i = 0; i <= nx; i++) {
         const e0 = nodeElectrodeId[rowPhi + i];
         const e1 = nodeElectrodeId[rowPhiNext + i];
@@ -322,13 +336,22 @@ export function relaxDirichletPhi(
           const gradOld = -(g.phiPrev[rowPhiNext + i] - g.phiPrev[rowPhi + i]) / dx;
           let eyVal = g.ey[rowEy + i] + (gradNew - gradOld);
           if (hasActiveSource) {
-            const gy = gradNew;
-            const g2 = gy * gy;
-            const eDotG = eyVal * gy;
-            if (g2 > 1e-6 && eDotG < g2) {
-              // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
-              const scale = (jAlpha * (g2 - eDotG)) / g2;
-              eyVal += scale * gy;
+            const si0 = Math.floor((i - 0.5) * dx);
+            const si1 = Math.floor((i + 0.5) * dx);
+            const isCond =
+              sj >= 0 &&
+              sj < hSites &&
+              (si0 < 0 || si0 >= wSites || condSite[sj * wSites + si0] !== 0) &&
+              (si1 < 0 || si1 >= wSites || condSite[sj * wSites + si1] !== 0);
+            if (isCond) {
+              const gy = gradNew;
+              const g2 = gy * gy;
+              const eDotG = eyVal * gy;
+              if (g2 > 1e-6 && eDotG < g2) {
+                // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+                const scale = (jAlpha * (g2 - eDotG)) / g2;
+                eyVal += scale * gy;
+              }
             }
           }
           g.ey[rowEy + i] = eyVal;

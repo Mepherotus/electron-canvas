@@ -42,7 +42,7 @@ fn isElectrodeMat(m: i32) -> bool {
 }
 
 fn isConductingMat(m: i32) -> bool {
-  return m == 1 || (m == 8 && params.switchOpen == 0u);
+  return m != 3 && m != 4 && m != 5;
 }
 
 @compute @workgroup_size(64)
@@ -400,8 +400,8 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
         let si = i32(floor((f32(i) + 0.5) * params.dx));
         let sj0 = i32(floor((f32(j) - 0.5) * params.dx));
         let sj1 = i32(floor((f32(j) + 0.5) * params.dx));
-        let isCond = isConductingMat(siteMatAt(si, sj0)) || isConductingMat(siteMatAt(si, sj1));
-        if (params.sourceOn != 0u && (isCond || abs(fieldJ[idx]) > 1e-6)) {
+        let isCond = isConductingMat(siteMatAt(si, sj0)) && isConductingMat(siteMatAt(si, sj1));
+        if (params.sourceOn != 0u && isCond) {
           let gx = gradNew;
           let g2 = gx * gx;
           let eDotG = exVal * gx;
@@ -437,8 +437,8 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
         let sj = i32(floor((f32(j) + 0.5) * params.dx));
         let si0 = i32(floor((f32(i) - 0.5) * params.dx));
         let si1 = i32(floor((f32(i) + 0.5) * params.dx));
-        let isCond = isConductingMat(siteMatAt(si0, sj)) || isConductingMat(siteMatAt(si1, sj));
-        if (params.sourceOn != 0u && (isCond || abs(fieldJ[nEx + eyIdx]) > 1e-6)) {
+        let isCond = isConductingMat(siteMatAt(si0, sj)) && isConductingMat(siteMatAt(si1, sj));
+        if (params.sourceOn != 0u && isCond) {
           let gy = gradNew;
           let g2 = gy * gy;
           let eDotG = eyVal * gy;

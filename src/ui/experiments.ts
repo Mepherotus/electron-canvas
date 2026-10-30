@@ -272,30 +272,28 @@ function buildF8DiodeScene(seed: number = 1, voltage: number = 4.0): Scene {
   // 1. Continuous host Silicon semiconductor bar: [15..55) x [22..30)
   paintRect(s, 15, 22, 55, 30, MaterialCode.Silicon);
 
-  // 2. Sparse P-type Acceptor dopant ions embedded in left half [16..34) x [23..29)
-  for (let j = 23; j < 29; j += 2) {
+  // 2. Sparse P-type Acceptor dopant ions embedded in left half [16..34) x [23..30)
+  for (let j = 23; j < 30; j += 2) {
     for (let i = 16; i < 34; i += 2) {
       s.materials[j * s.width + i] = MaterialCode.Acceptor;
     }
   }
 
-  // 3. Sparse N-type Donor dopant ions embedded in right half [36..54) x [23..29)
-  for (let j = 23; j < 29; j += 2) {
-    for (let i = 36; i < 54; i += 2) {
+  // 3. Sparse N-type Donor dopant ions embedded in right half [36..55) x [23..30)
+  for (let j = 23; j < 30; j += 2) {
+    for (let i = 36; i < 55; i += 2) {
       s.materials[j * s.width + i] = MaterialCode.Donor;
     }
   }
 
-  // 4. Left and right Metal vertical leads (width 9)
-  paintRect(s, 6, 6, 15, 30, MaterialCode.Metal);
-  paintRect(s, 55, 6, 64, 30, MaterialCode.Metal);
+  // 4. Left and right vertical PSU leads
+  paintRect(s, 6, 6, 15, 30, MaterialCode.ContactPlus);
+  paintRect(s, 55, 6, 64, 30, MaterialCode.ContactMinus);
 
   // 5. Bottom wire with PSU electrodes: ContactPlus on left (P-side), ContactMinus on right (N-side)
-  paintRect(s, 6, 6, 25, 14, MaterialCode.Metal);
-  paintRect(s, 25, 6, 34, 14, MaterialCode.ContactPlus);
+  paintRect(s, 6, 6, 34, 14, MaterialCode.ContactPlus);
   paintRect(s, 34, 6, 36, 14, MaterialCode.Insulator);
-  paintRect(s, 36, 6, 45, 14, MaterialCode.ContactMinus);
-  paintRect(s, 45, 6, 64, 14, MaterialCode.Metal);
+  paintRect(s, 36, 6, 64, 14, MaterialCode.ContactMinus);
 
   s.source = { voltage, on: true };
   return s;
@@ -794,7 +792,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     },
     defaultProbes: [
       { id: 'v1', type: 'voltmeter', label: 'V_diode', ax: 50, ay: 26, bx: 20, by: 26 },
-      { id: 'a1', type: 'ammeter', label: 'I_diode', x0: 18, y0: 6, x1: 18, y1: 14 },
+      { id: 'a1', type: 'ammeter', label: 'I_diode', x0: 35, y0: 22, x1: 35, y1: 30 },
     ],
   },
 

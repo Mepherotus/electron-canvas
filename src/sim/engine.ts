@@ -6,7 +6,7 @@
  * - THE engine module SHALL validate `checkStability(world)` during construction and throw `StabilityError` if CFL, plasma frequency, or Debye length criteria are violated.
  * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> finishStep`.
  * - WHEN `ribbonTransfer` is enabled, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer`.
- * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping, couple free conduction electrons to the Langevin thermostat during `stageThermostat`, zero bilinear-sampled electric field components inside equipotential electrode cells (`ContactPlus` / `ContactMinus`) that face non-conducting neighbor cells (`Vacuum`, `Insulator`, or open `Switch`) so outer insulating-gap fringe fields do not trap carriers against non-conducting pad walls while preserving conducting lead boundary fields, and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
+ * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping, couple free conduction electrons to the Langevin thermostat during `stageThermostat`, zero bilinear-sampled electric field components inside equipotential electrode cells (`ContactPlus` / `ContactMinus`) that face non-conducting neighbor cells (`Vacuum`, `Insulator`, or open `Switch`) so outer insulating-gap fringe fields do not trap carriers against non-conducting pad walls while preserving conducting lead boundary fields, scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false), and enforce work-function boundary confinement so electrons inside a solid material (`mat !== Vacuum`) cannot escape into `Vacuum` cells during `stagePush` and any electron in a `Vacuum` cell adjacent to a material cell is clamped back inside the material boundary with damped outward normal velocity.
  * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate static core pseudopotentials across `contactShielded` electrode nuclei (eliminating the static core-potential cliff at contact-to-wire interfaces) and periodic image core pseudopotentials on empty vacuum neighbors.
  * - WHEN `dirichletRelaxation` is enabled, THE engine module SHALL execute 4-color 9-point isotropic Mehrstellen SOR Poisson potential relaxation during `stageAdvanceE` and `syncElectrodes`.
  * - WHEN `refreshElectrodes()` executes (including during construction), THE engine module SHALL populate `nuclei.contactShielded` via `pump.syncContactShielded` before returning, so a subsequent `packNuclei` / `WebGPUEngine.create` uploads correct shielding flags.
@@ -487,6 +487,8 @@ export class Engine {
     // 3. crossMaterialBoundary for free electrons + domain boundary reflection for bound electrons
     const sceneW = this.scene.width;
     const sceneH = this.scene.height;
+    const restitution =
+      this.world.wallRestitution ?? (this.world.dampedWall ? 0.35 : 1.0);
     for (let i = 0; i < this.electrons.count; i++) {
       if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
       if (this.electrons.bound[i] === ElectronBoundState.Free) {
@@ -506,8 +508,6 @@ export class Engine {
           !!this.world.junctionBarriers,
         );
 
-        const restitution =
-          this.world.wallRestitution ?? (this.world.dampedWall ? 0.35 : 1.0);
         if (restitution !== 1.0) {
           if (this.tempP.vx * preVx < 0) {
             this.tempP.vx *= restitution;
@@ -545,13 +545,20 @@ export class Engine {
         this.electrons.vx[i] = vx;
         this.electrons.vy[i] = vy;
       }
+
+      if (this.world.dampedWall) {
+        this.confineElectronToMaterial(i, restitution);
+      }
     }
 
     if (this.crossingCounters.length > 0) {
       for (let c = 0; c < this.crossingCounters.length; c++) {
         const counter = this.crossingCounters[c];
         for (let i = 0; i < this.electrons.count; i++) {
-          if (this.electrons.bound[i] === ElectronBoundState.Free) {
+          if (
+            this.electrons.bound[i] === ElectronBoundState.Free ||
+            (dampedWall && this.electrons.bound[i] === ElectronBoundState.Bound)
+          ) {
             counter.record(
               this.oldXe[i],
               this.oldYe[i],
@@ -564,11 +571,87 @@ export class Engine {
     }
   }
 
+  private confineElectronToMaterial(i: number, restitution: number): void {
+    let x = this.electrons.x[i];
+    let y = this.electrons.y[i];
+    const iCur = Math.floor(x);
+    const jCur = Math.floor(y);
+    if (siteMaterial(this.scene, iCur, jCur) !== MaterialCode.Vacuum) {
+      return;
+    }
+
+    const EDGE_EPS = 1e-3;
+    let vx = this.electrons.vx[i];
+    let vy = this.electrons.vy[i];
+    const iOld = Math.floor(this.oldXe[i]);
+    const jOld = Math.floor(this.oldYe[i]);
+
+    if (siteMaterial(this.scene, iOld, jOld) !== MaterialCode.Vacuum) {
+      const mX = siteMaterial(this.scene, iCur, jOld);
+      const mY = siteMaterial(this.scene, iOld, jCur);
+      const clampX =
+        iCur !== iOld && (mX === MaterialCode.Vacuum || jCur === jOld);
+      const clampY =
+        jCur !== jOld && (mY === MaterialCode.Vacuum || iCur === iOld);
+      if (clampX || (!clampY && iCur !== iOld)) {
+        x = iCur > iOld ? iOld + 1 - EDGE_EPS : iOld + EDGE_EPS;
+        vx = (iCur > iOld ? -Math.abs(vx) : Math.abs(vx)) * restitution;
+      }
+      if (clampY || (!clampX && jCur !== jOld)) {
+        y = jCur > jOld ? jOld + 1 - EDGE_EPS : jOld + EDGE_EPS;
+        vy = (jCur > jOld ? -Math.abs(vy) : Math.abs(vy)) * restitution;
+      }
+      if (
+        siteMaterial(this.scene, Math.floor(x), Math.floor(y)) ===
+        MaterialCode.Vacuum
+      ) {
+        x = Math.min(Math.max(x, iOld + EDGE_EPS), iOld + 1 - EDGE_EPS);
+        y = Math.min(Math.max(y, jOld + EDGE_EPS), jOld + 1 - EDGE_EPS);
+      }
+    } else {
+      let bestDist = Infinity;
+      let bestX = x;
+      let bestY = y;
+      let bestDi = 0;
+      let bestDj = 0;
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          if (di === 0 && dj === 0) continue;
+          const ni = iCur + di;
+          const nj = jCur + dj;
+          if (siteMaterial(this.scene, ni, nj) !== MaterialCode.Vacuum) {
+            const cx = Math.min(Math.max(x, ni + EDGE_EPS), ni + 1 - EDGE_EPS);
+            const cy = Math.min(Math.max(y, nj + EDGE_EPS), nj + 1 - EDGE_EPS);
+            const d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+            if (d2 < bestDist) {
+              bestDist = d2;
+              bestX = cx;
+              bestY = cy;
+              bestDi = di;
+              bestDj = dj;
+            }
+          }
+        }
+      }
+      if (bestDist < Infinity) {
+        x = bestX;
+        y = bestY;
+        if (bestDi !== 0 && vx * bestDi < 0) vx = -vx * restitution;
+        if (bestDj !== 0 && vy * bestDj < 0) vy = -vy * restitution;
+      }
+    }
+
+    this.electrons.x[i] = x;
+    this.electrons.y[i] = y;
+    this.electrons.vx[i] = vx;
+    this.electrons.vy[i] = vy;
+  }
+
   /** Stage hook; called in this order by step(). Public for GPU parity tests. */
   stageBondEvents(): void {
-    applyFreeing(this.bonds, this.electrons, this.nuclei, this.scene, this.world);
-    applyCapture(this.scene, this.bonds, this.electrons, this.nuclei, this.world);
-    applyHopping(this.bonds, this.electrons, this.nuclei, this.world);
+    applyFreeing(this.bonds, this.electrons, this.nuclei, this.scene, this.world, this.grid);
+    applyCapture(this.scene, this.bonds, this.electrons, this.nuclei, this.world, this.grid);
+    applyHopping(this.bonds, this.electrons, this.nuclei, this.world, this.grid, this.scene);
   }
 
   /** Stage hook; called in this order by step(). Public for GPU parity tests. */
@@ -671,6 +754,7 @@ export class Engine {
       this.world.electronMass,
       !!this.world.dampedWall,
       this.freeThermoRng,
+      this.bonds.spotStiffness,
     );
   }
 

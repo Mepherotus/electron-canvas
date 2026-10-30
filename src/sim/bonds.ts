@@ -580,7 +580,8 @@ export function populate(
             [-1, -1],
           ];
           let found = false;
-          for (const [di, dj] of orthoDirs) {
+          for (let d = 0; d < 4; d++) {
+            const [di, dj] = orthoDirs[d];
             const ni = i + di;
             const nj = j + dj;
             if (isHostSilicon(scene, ni, nj) && absorbedByAcceptor[nj * width + ni] === 0) {
@@ -590,7 +591,8 @@ export function populate(
             }
           }
           if (!found) {
-            for (const [di, dj] of diagDirs) {
+            for (let d = 0; d < 4; d++) {
+              const [di, dj] = diagDirs[d];
               const ni = i + di;
               const nj = j + dj;
               if (isHostSilicon(scene, ni, nj) && absorbedByAcceptor[nj * width + ni] === 0) {
@@ -621,8 +623,9 @@ export function populate(
         if (s < 0) continue;
         const targetSlot = 2 * s;
         slotAnchor(bonds, nuclei, targetSlot, anc);
-        const bvx = T > 0 ? anc.vx + rng.normal() * sigmaE * 0.5 : anc.vx;
-        const bvy = T > 0 ? anc.vy + rng.normal() * sigmaE * 0.5 : anc.vy;
+        const vScale = mat.bindingEnergy < 3.0 ? Math.min(1.0, Math.max(0.20, (T - 0.25) * 1.5 + 0.20)) : 0.5;
+        const bvx = T > 0 ? anc.vx + rng.normal() * sigmaE * vScale : anc.vx;
+        const bvy = T > 0 ? anc.vy + rng.normal() * sigmaE * vScale : anc.vy;
 
         const dopant = isDopantIon(scene, i, j, m);
         if (mat.bindingEnergy >= 3.0 && !dopant) {

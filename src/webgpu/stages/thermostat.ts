@@ -156,12 +156,14 @@ fn thermostatElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     let factor = select((1.0 - damping * damping) * params.surroundingsT, 2.0 * gamma * params.surroundingsT * dt, gDt < 0.02);
 
     let noiseSigmaE = select(0.0, sqrt(factor / params.electronMass), factor > 0.0 && params.electronMass > 0.0);
+    let boundScale = select(1.0, clamp((params.surroundingsT - 0.25) * 1.5 + 0.20, 0.20, 1.0), paramDampedWall());
+    let sigma = select(noiseSigmaE, noiseSigmaE * boundScale, e.bound == 1u);
 
     let stream = select(STREAM_THERMO_FREE, STREAM_THERMO_BOUND, e.bound == 1u);
     let r4 = rand4(stream, i);
     let norm = normal2(r4.xy);
 
-    e.vel = e.vel * damping + noiseSigmaE * norm;
+    e.vel = e.vel * damping + sigma * norm;
     electrons[i] = e;
   }
 }

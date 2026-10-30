@@ -30,6 +30,7 @@ export function applyLangevinThermostat(
   electronMass?: number,
   dampFreeElectrons = true,
   freeRng: Rng = rng,
+  spotStiffness?: Float64Array,
 ): void {
   if (gamma <= 0 || dt <= 0) {
     return;
@@ -50,17 +51,27 @@ export function applyLangevinThermostat(
 
   if (electrons && electronMass && electronMass > 0) {
     const noiseSigmaE = factor > 0 ? Math.sqrt(factor / electronMass) : 0;
+    const boundScale = dampFreeElectrons
+      ? Math.min(1.0, Math.max(0.20, (T - 0.25) * 1.5 + 0.20))
+      : 1.0;
+    const noiseSigmaBound = noiseSigmaE * boundScale;
     const boundArr = electrons.bound;
+    const slotArr = electrons.slot;
 
     for (let i = 0; i < electrons.count; i++) {
       const b = boundArr[i];
       if (b === 1) {
+        const sp = slotArr[i] >> 1;
+        const sigma =
+          spotStiffness && sp >= 0 && spotStiffness[sp] >= 3.5
+            ? noiseSigmaE
+            : noiseSigmaBound;
         electrons.vx[i] =
           electrons.vx[i] * damping +
-          (noiseSigmaE > 0 ? noiseSigmaE * rng.gaussian() : 0);
+          (sigma > 0 ? sigma * rng.gaussian() : 0);
         electrons.vy[i] =
           electrons.vy[i] * damping +
-          (noiseSigmaE > 0 ? noiseSigmaE * rng.gaussian() : 0);
+          (sigma > 0 ? sigma * rng.gaussian() : 0);
       } else if (dampFreeElectrons && b === 0) {
         electrons.vx[i] =
           electrons.vx[i] * damping +
