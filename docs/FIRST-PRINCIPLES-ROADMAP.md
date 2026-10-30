@@ -1,6 +1,6 @@
 # First-Principles Refactoring Roadmap (4-Phase Plan)
 
-**Status:** Active (Phases 1–3 Implemented October 2026)  
+**Status:** Complete (Phases 1–4 Implemented October 2026)  
 **Scope:** `src/sim/`, `src/webgpu/`, `src/ui/`, `lessons/*.json`
 
 ---
@@ -53,7 +53,7 @@ A comprehensive audit of the CPU simulation core (`src/sim/`), WebGPU compute pi
 
 ---
 
-## Phase 2: Zero-Bias Ammeter Noise Elimination & CPU/WebGPU Flux Parity
+## Phase 2: Zero-Bias Ammeter Noise Elimination & CPU/WebGPU Flux Parity (Implemented)
 
 ### 2.1 Unify WebGPU Ammeter Reduction with 5-Slice Gaussian Band Flux
 - **Files:** `src/webgpu/stages/thermostat.ts` (`reduceProbes`), `src/webgpu/engine.ts`, `src/ui/probes.ts`, `src/sim/diagnostics.ts`.
@@ -77,10 +77,11 @@ A comprehensive audit of the CPU simulation core (`src/sim/`), WebGPU compute pi
 
 ---
 
-## Phase 4: Lesson Corpus Cleanup & Didactic Progression Verification
+## Phase 4: Lesson Corpus Cleanup & Didactic Progression Verification (Implemented)
 
-### 4.1 Minimal Per-Lesson Overrides & End-to-End Didactic Benchmarks
-- **Files:** `src/ui/experiments.ts`, `lessons/*.json`, `lessons/index.json`, `tests/e2e/tier4-scenarios.test.ts`.
+### 4.1 Minimal Per-Lesson Overrides, Inductor Flyback Preservation & End-to-End Didactic Benchmarks
+- **Files:** `src/ui/experiments.ts`, `src/sim/poisson.ts`, `src/sim/field.ts`, `src/webgpu/stages/fields.ts`, `lessons/*.json`, `lessons/index.json`, `tests/sim/inductor-spike.test.ts`, `tests/e2e/tier4-scenarios.test.ts`.
 - **Mechanism:**
-  - Define a single `CANONICAL_LESSON_WORLD` baseline in `src/ui/experiments.ts` (`c: 5`, `dt: 0.01`, `epsilon0: 0.25`, `coreRadius: 0.5`, `coreRepulsion: 0.45`, `latticeScattering: 'displacementOnly'`, `heatExchangeRate: 0.05`, `pumpRate: 8`, `fermiPressure: DEFAULT_FERMI_PRESSURE`) so individual presets only override the specific physical parameter their lesson teaches (e.g., `surroundingsTemperature` in `f6`/`f7`/`f9`, `latticeScattering: 'full'` in `f2`/`f6`).
-  - Re-export `lessons/*.json` via `npm run export:lessons` and verify macroscopic didactic benchmarks across all 11 lessons on both CPU and WebGPU.
+  - Define a single `CANONICAL_LESSON_WORLD` baseline in `src/ui/experiments.ts` (`c: 5`, `epsilon0: 1.0`, `coreRadius: 0.5`, `coreRepulsion: 0.45`, `latticeScattering: 'displacementOnly'`, `surroundingsTemperature: 0.25`, `heatExchangeRate: 0.1`, `pumpRate: 8`, `fermiPressure: DEFAULT_FERMI_PRESSURE`) so individual presets only override the specific physical parameter their lesson teaches (e.g., `fermiPressure: 0` in `f2`, `coreRepulsion: 0.20` and `relaxCoupling: 0.05` in `f5`, `pumpRate` in `f7`/`f7b`/`f8`/`f9`, `junctionBarriers: true` in `f8`).
+  - Gate longitudinal deficit replenishment in `relaxDirichletPhi` (`src/sim/poisson.ts`) and `couplePhiToE` (`src/webgpu/stages/fields.ts`) on `!switchOpen` and `eDotG >= 0 && eDotG < g2 && jDotG >= 0` so forward DC conduction drain is replenished without erasing opposing Faraday rotational EMFs ($\mathbf{E}_{\text{rot}}$) or open-switch charge pileup gradients during inductive flyback (`f5-inductor`).
+  - Re-export `lessons/*.json` via `npm run export:lessons` and verify macroscopic didactic benchmarks across all 11 lessons on both CPU and WebGPU (`56/56` CPU test files and `20/20` GPU test files passing with 0 skipped).

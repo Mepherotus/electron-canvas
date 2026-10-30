@@ -258,9 +258,6 @@ export function relaxDirichletPhi(
   }
 
   // 3. Couple boundary and domain E toward -grad phi (curl-preserving longitudinal divergence cleaning)
-  // TODO: Longitudinal deficit replenishment is a pragmatic workaround for unclosed pump teleportation current (J_pump = 0);
-  // a future pass should either close the return current divergence or explicitly split E = -grad(phi) + E_rot
-  // so rotational fields inside current-carrying conductors remain undamped.
   if (shouldCouple) {
     let hasActiveSource = false;
     for (let e = 1; e < g.electrodeVoltages.length; e++) {
@@ -304,8 +301,9 @@ export function relaxDirichletPhi(
               const gx = gradNew;
               const g2 = gx * gx;
               const eDotG = exVal * gx;
-              if (g2 > 1e-6 && eDotG < g2) {
-                // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+              const jDotG = g.jx[rowEx + i] * gx;
+              if (g2 > 1e-6 && eDotG >= 0 && eDotG < g2 && jDotG >= 0) {
+                // Only replenish forward DC Ampere drain along g; never overwrite opposing Faraday EMF
                 const scale = (jAlpha * (g2 - eDotG)) / g2;
                 exVal += scale * gx;
               }
@@ -347,8 +345,9 @@ export function relaxDirichletPhi(
               const gy = gradNew;
               const g2 = gy * gy;
               const eDotG = eyVal * gy;
-              if (g2 > 1e-6 && eDotG < g2) {
-                // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+              const jDotG = g.jy[rowEy + i] * gy;
+              if (g2 > 1e-6 && eDotG >= 0 && eDotG < g2 && jDotG >= 0) {
+                // Only replenish forward DC Ampere drain along g; never overwrite opposing Faraday EMF
                 const scale = (jAlpha * (g2 - eDotG)) / g2;
                 eyVal += scale * gy;
               }

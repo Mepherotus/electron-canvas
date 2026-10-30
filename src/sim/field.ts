@@ -145,11 +145,12 @@ export class FieldGrid {
     }
   }
 
-  setConductingSites(materials: ArrayLike<number>, _switchOpen: boolean): void {
+  setConductingSites(materials: ArrayLike<number>, switchOpen: boolean): void {
     const n = Math.min(this.conductingSite.length, materials.length);
     for (let idx = 0; idx < n; idx++) {
       const m = materials[idx];
-      this.conductingSite[idx] = m === 3 || m === 4 || m === 5 ? 0 : 1;
+      this.conductingSite[idx] =
+        m === 3 || m === 4 || m === 5 || switchOpen ? 0 : 1;
     }
   }
 

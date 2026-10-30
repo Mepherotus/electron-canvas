@@ -4,7 +4,7 @@
  * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
  * @invariants
  * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` (`0.08`–`0.15`, canonical `0.10`) and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
- * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f5-inductor` uses `coreRepulsion: 0.25` for low-resistance solenoidal coil current buildup.
+ * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f5-inductor` uses `coreRepulsion: 0.20` for low-resistance solenoidal coil current buildup.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL fall back deterministically to `STAGE1_EXPERIMENTS[0]` (`f2-field-before-flow`).
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -583,7 +583,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     buildScene: () => buildF5SpiralScene(1, 8.0),
     worldOverrides: {
       ...CANONICAL_LESSON_WORLD,
-      coreRepulsion: 0.25,
+      coreRepulsion: 0.20,
       relaxCoupling: 0.05,
     },
     defaultLayers: {

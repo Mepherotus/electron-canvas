@@ -390,9 +390,6 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
       let rowPhi = j * stride;
       let gradNew = -(phi[rowPhi + i + 1u] - phi[rowPhi + i]) / params.dx;
       let gradOld = -(phiPrev[rowPhi + i + 1u] - phiPrev[rowPhi + i]) / params.dx;
-      // TODO: Longitudinal deficit replenishment is a pragmatic workaround for unclosed pump teleportation current (J_pump = 0);
-      // a future pass should either close the return current divergence or explicitly split E = -grad(phi) + E_rot
-      // so rotational fields inside current-carrying conductors remain undamped.
       if (e0 > 0 || e1 > 0) {
         fieldEB[idx] = (1.0 - 0.55) * (fieldEB[idx] - gradOld) + gradNew;
       } else {
@@ -401,12 +398,13 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
         let sj0 = i32(floor((f32(j) - 0.5) * params.dx));
         let sj1 = i32(floor((f32(j) + 0.5) * params.dx));
         let isCond = isConductingMat(siteMatAt(si, sj0)) && isConductingMat(siteMatAt(si, sj1));
-        if (params.sourceOn != 0u && isCond) {
+        if (params.sourceOn != 0u && params.switchOpen == 0u && isCond) {
           let gx = gradNew;
           let g2 = gx * gx;
           let eDotG = exVal * gx;
-          if (g2 > 1e-6 && eDotG < g2) {
-            // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+          let jDotG = fieldJ[idx] * gx;
+          if (g2 > 1e-6 && eDotG < g2 && jDotG >= 0.0) {
+            // Only replenish forward DC Ampere drain along g; never overwrite opposing Faraday EMF
             let scale = 0.05 * (g2 - eDotG) / g2;
             exVal = exVal + scale * gx;
           }
@@ -438,12 +436,13 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
         let si0 = i32(floor((f32(i) - 0.5) * params.dx));
         let si1 = i32(floor((f32(i) + 0.5) * params.dx));
         let isCond = isConductingMat(siteMatAt(si0, sj)) && isConductingMat(siteMatAt(si1, sj));
-        if (params.sourceOn != 0u && isCond) {
+        if (params.sourceOn != 0u && params.switchOpen == 0u && isCond) {
           let gy = gradNew;
           let g2 = gy * gy;
           let eDotG = eyVal * gy;
-          if (g2 > 1e-6 && eDotG < g2) {
-            // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+          let jDotG = fieldJ[nEx + eyIdx] * gy;
+          if (g2 > 1e-6 && eDotG < g2 && jDotG >= 0.0) {
+            // Only replenish forward DC Ampere drain along g; never overwrite opposing Faraday EMF
             let scale = 0.05 * (g2 - eDotG) / g2;
             eyVal = eyVal + scale * gy;
           }
