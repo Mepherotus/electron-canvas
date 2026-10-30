@@ -332,5 +332,101 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
       relaxSpy.mockRestore();
     }
   });
+
+  it('sustains steady-state wire electric field, current, and contact populations (>= 60 of 99) on f2-field-before-flow at 20.0 V over 2000 steps with polarity flip', () => {
+    const preset = getExperimentById('f2-field-before-flow');
+    const scene = preset.buildScene();
+    const world: WorldSettings = { ...DEFAULT_WORLD, ...preset.worldOverrides };
+    scene.source = { voltage: 20.0, on: true };
+    const engine = new Engine(scene, world);
+    engine.setSource(20.0, true);
+
+    // Flip polarity at start so PSU #1 = +10 V and PSU #2 = -10 V
+    for (let i = 0; i < scene.materials.length; i++) {
+      if (scene.materials[i] === MaterialCode.ContactPlus) {
+        scene.materials[i] = MaterialCode.ContactMinus;
+      } else if (scene.materials[i] === MaterialCode.ContactMinus) {
+        scene.materials[i] = MaterialCode.ContactPlus;
+      }
+    }
+    for (const cfg of scene.electrodes ?? []) {
+      cfg.dcVoltage = -cfg.dcVoltage;
+    }
+    engine.refreshElectrodes();
+
+    for (let s = 0; s < 1000; s++) {
+      engine.step();
+    }
+
+    // Flip polarity at step 1000 and back at step 1200, then run to step 2000
+    for (const cfg of scene.electrodes ?? []) {
+      cfg.dcVoltage = -cfg.dcVoltage;
+    }
+    engine.refreshElectrodes();
+    for (let s = 1000; s < 1200; s++) {
+      engine.step();
+    }
+    for (const cfg of scene.electrodes ?? []) {
+      cfg.dcVoltage = -cfg.dcVoltage;
+    }
+    engine.refreshElectrodes();
+    for (let s = 1200; s < 1500; s++) {
+      engine.step();
+    }
+
+    const xferAt1500 = engine.pump.getState().transfers;
+    let sumExTop = 0;
+    let sumExBotL = 0;
+    let sampleCount = 0;
+    const nx = engine.grid.nx;
+
+    for (let s = 1500; s < 2000; s++) {
+      engine.step();
+      if ((s + 1) % 50 === 0) {
+        let exTop = 0;
+        let nTop = 0;
+        for (let gj = 44; gj < 52; gj++) {
+          for (let gi = 40; gi < 160; gi++) {
+            exTop += engine.grid.ex[gj * nx + gi];
+            nTop++;
+          }
+        }
+        let exBotL = 0;
+        let nBotL = 0;
+        for (let gj = 10; gj < 28; gj++) {
+          for (let gi = 28; gi < 72; gi++) {
+            exBotL += engine.grid.ex[gj * nx + gi];
+            nBotL++;
+          }
+        }
+        sumExTop += exTop / nTop;
+        sumExBotL += exBotL / nBotL;
+        sampleCount++;
+      }
+    }
+
+    const xferAt2000 = engine.pump.getState().transfers;
+    expect(xferAt2000 - xferAt1500).toBeGreaterThan(20);
+    expect(sumExTop / sampleCount).toBeGreaterThan(0.02);
+    expect(sumExBotL / sampleCount).toBeLessThan(-0.02);
+
+    let free1 = 0;
+    let free2 = 0;
+    const w = scene.width;
+    const h = scene.height;
+    const eIdMap = engine.pump.electrodeIdOfSite;
+    for (let i = 0; i < engine.electrons.count; i++) {
+      if (engine.electrons.bound[i] !== 0) continue;
+      const si = Math.floor(engine.electrons.x[i]);
+      const sj = Math.floor(engine.electrons.y[i]);
+      if (si >= 0 && si < w && sj >= 0 && sj < h) {
+        const eid = eIdMap[sj * w + si];
+        if (eid === 1) free1++;
+        else if (eid === 2) free2++;
+      }
+    }
+    expect(free1).toBeGreaterThanOrEqual(60);
+    expect(free2).toBeGreaterThanOrEqual(60);
+  });
 });
 

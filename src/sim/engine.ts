@@ -370,6 +370,7 @@ export class Engine {
         const eMat = siteMaterial(this.scene, si, sj);
         if (eMat === MaterialCode.ContactPlus || eMat === MaterialCode.ContactMinus) {
           const switchOpen = this.scene.switchOpen;
+          const localRho = this.grid.sampleRho(ex, ey);
           if (ex > si + 0.5) {
             const mR = si + 1 < this.scene.width ? siteMaterial(this.scene, si + 1, sj) : MaterialCode.Vacuum;
             const isCondR =
@@ -380,7 +381,12 @@ export class Engine {
               mR === MaterialCode.Donor ||
               mR === MaterialCode.Acceptor ||
               (mR === MaterialCode.Switch && !switchOpen);
-            if (!isCondR) this.sampleEOut.x = 0;
+            if (!isCondR) {
+              this.sampleEOut.x = 0;
+            } else if (mR !== eMat && this.scene.source.on && (this.world.fermiPressure ?? 0) > 0 && localRho > 0.35) {
+              if (this.sampleEOut.x < 0) this.sampleEOut.x = 0;
+              this.sampleEOut.x += Math.min(1.5, 2.0 * localRho);
+            }
           } else if (ex < si + 0.5) {
             const mL = si - 1 >= 0 ? siteMaterial(this.scene, si - 1, sj) : MaterialCode.Vacuum;
             const isCondL =
@@ -391,7 +397,12 @@ export class Engine {
               mL === MaterialCode.Donor ||
               mL === MaterialCode.Acceptor ||
               (mL === MaterialCode.Switch && !switchOpen);
-            if (!isCondL) this.sampleEOut.x = 0;
+            if (!isCondL) {
+              this.sampleEOut.x = 0;
+            } else if (mL !== eMat && this.scene.source.on && (this.world.fermiPressure ?? 0) > 0 && localRho > 0.35) {
+              if (this.sampleEOut.x > 0) this.sampleEOut.x = 0;
+              this.sampleEOut.x -= Math.min(1.5, 2.0 * localRho);
+            }
           }
           if (ey > sj + 0.5) {
             const mU = sj + 1 < this.scene.height ? siteMaterial(this.scene, si, sj + 1) : MaterialCode.Vacuum;
@@ -403,7 +414,12 @@ export class Engine {
               mU === MaterialCode.Donor ||
               mU === MaterialCode.Acceptor ||
               (mU === MaterialCode.Switch && !switchOpen);
-            if (!isCondU) this.sampleEOut.y = 0;
+            if (!isCondU) {
+              this.sampleEOut.y = 0;
+            } else if (mU !== eMat && this.scene.source.on && (this.world.fermiPressure ?? 0) > 0 && localRho > 0.35) {
+              if (this.sampleEOut.y < 0) this.sampleEOut.y = 0;
+              this.sampleEOut.y += Math.min(1.5, 2.0 * localRho);
+            }
           } else if (ey < sj + 0.5) {
             const mD = sj - 1 >= 0 ? siteMaterial(this.scene, si, sj - 1) : MaterialCode.Vacuum;
             const isCondD =
@@ -414,7 +430,12 @@ export class Engine {
               mD === MaterialCode.Donor ||
               mD === MaterialCode.Acceptor ||
               (mD === MaterialCode.Switch && !switchOpen);
-            if (!isCondD) this.sampleEOut.y = 0;
+            if (!isCondD) {
+              this.sampleEOut.y = 0;
+            } else if (mD !== eMat && this.scene.source.on && (this.world.fermiPressure ?? 0) > 0 && localRho > 0.35) {
+              if (this.sampleEOut.y > 0) this.sampleEOut.y = 0;
+              this.sampleEOut.y -= Math.min(1.5, 2.0 * localRho);
+            }
           }
         }
       }
@@ -799,6 +820,7 @@ export class Engine {
 
     const voltages = this.pump.computeVoltages(this.time, this.grid.sourceOn);
     this.grid.setElectrodes(this.pump.electrodeIdOfSite, voltages);
+    this.grid.setConductingSites(this.scene.materials, this.scene.switchOpen);
     // Populate contact shielding before any packNuclei / WebGPUEngine.create.
     this.pump.syncContactShielded(this);
 

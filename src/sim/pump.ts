@@ -5,7 +5,7 @@
  * @invariants
  * - THE pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free (`bound === 0`) electrons strictly within `highElec.sites` to `lowElec` boundary sites in two-terminal conduction circuits (`conduction.length >= 2`), forbidding wire-snatching outside `highElec.sites` and forbidding `bound === 2` reservoir consumption.
  * - THE pump module SHALL depend strictly on local contact site fields and potentials, forbidding global topology sniffing or P/N centroid scanning.
- * - WHEN transferring an electron, THE pump module SHALL place the electron on a boundary site of `lowElec` adjacent to a conducting neighbor at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, deltaV)))`, `setElectronOldPos` synced).
+ * - WHEN transferring an electron in PSU mode, THE pump module SHALL replenish a uniformly chosen interior site of `lowElec` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `lowFree + t < lowSites`, and otherwise place the electron on a conductor-facing boundary site of `lowElec` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, deltaV)))`, `setElectronOldPos` synced).
  * - THE `apply` method SHALL perform zero heap allocations per step during simulation.
  * - WHEN `syncContactShielded` runs, THE pump module SHALL shield all nuclei whose own site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero wire sites outside the electrode; `Engine.refreshElectrodes()` calls it so flags exist at construction.
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
@@ -623,7 +623,7 @@ export class ElectronPump {
 
       // First-principles Neutral Ohmic Contact Recirculator:
       // Maintain voltage-scaled charge-neutral contact capacitance bounds strictly inside the contact pad across all contact sizes (1..N).
-      const frac = Math.min(0.45, Math.max(0.10, 0.06 + 0.06 * deltaV));
+      const frac = Math.min(0.30, Math.max(0.10, 0.06 + 0.06 * deltaV));
       const minHighKeep = Math.max(1, Math.floor(highSites * (1 - frac)));
       const maxLowAllow = Math.ceil(lowSites * (1 + frac));
       const availHigh = Math.max(0, highFree - minHighKeep);
@@ -647,47 +647,52 @@ export class ElectronPump {
         let nbrDx = 0;
         let nbrDy = 0;
         let hasConductorNbr = false;
+        const needsInteriorReplenish =
+          (engine.world.fermiPressure ?? 0) > 0 &&
+          lowFree + t < Math.floor(lowSites * 0.72);
 
-        if (lowElec.boundaryEdges && lowElec.boundaryEdges.length > 0) {
-          const edge = lowElec.boundaryEdges[Math.floor(rng.next() * lowElec.boundaryEdges.length)];
-          chosenSite = { i: edge.i, j: edge.j };
-          nbrDx = edge.nx;
-          nbrDy = edge.ny;
-          hasConductorNbr = true;
-        } else {
-          for (let attempt = 0; attempt < 8; attempt++) {
-            const candSite = destSites[Math.floor(rng.next() * destSites.length)];
-            for (const [di, dj] of DIRS) {
-              const ni = candSite.i + di;
-              const nj = candSite.j + dj;
-              if (ni >= 0 && ni < engine.scene.width && nj >= 0 && nj < engine.scene.height) {
-                const code = siteMaterial(engine.scene, ni, nj);
-                if (
-                  code === MaterialCode.Metal ||
-                  code === MaterialCode.Silicon ||
-                  code === MaterialCode.Donor ||
-                  code === MaterialCode.Acceptor ||
-                  (code === MaterialCode.Switch && !engine.scene.switchOpen)
-                ) {
-                  chosenSite = candSite;
-                  nbrDx = di;
-                  nbrDy = dj;
-                  hasConductorNbr = true;
-                  break;
+        if (!needsInteriorReplenish) {
+          if (lowElec.boundaryEdges && lowElec.boundaryEdges.length > 0) {
+            const edge = lowElec.boundaryEdges[Math.floor(rng.next() * lowElec.boundaryEdges.length)];
+            chosenSite = { i: edge.i, j: edge.j };
+            nbrDx = edge.nx;
+            nbrDy = edge.ny;
+            hasConductorNbr = true;
+          } else {
+            for (let attempt = 0; attempt < 8; attempt++) {
+              const candSite = destSites[Math.floor(rng.next() * destSites.length)];
+              for (const [di, dj] of DIRS) {
+                const ni = candSite.i + di;
+                const nj = candSite.j + dj;
+                if (ni >= 0 && ni < engine.scene.width && nj >= 0 && nj < engine.scene.height) {
+                  const code = siteMaterial(engine.scene, ni, nj);
+                  if (
+                    code === MaterialCode.Metal ||
+                    code === MaterialCode.Silicon ||
+                    code === MaterialCode.Donor ||
+                    code === MaterialCode.Acceptor ||
+                    (code === MaterialCode.Switch && !engine.scene.switchOpen)
+                  ) {
+                    chosenSite = candSite;
+                    nbrDx = di;
+                    nbrDy = dj;
+                    hasConductorNbr = true;
+                    break;
+                  }
                 }
               }
+              if (hasConductorNbr) break;
             }
-            if (hasConductorNbr) break;
           }
         }
 
         const offsetDist = 0.42;
         const destX = hasConductorNbr
           ? chosenSite.i + 0.5 + offsetDist * nbrDx + (rng.next() - 0.5) * 0.1
-          : chosenSite.i + rng.next();
+          : chosenSite.i + 0.15 + rng.next() * 0.7;
         const destY = hasConductorNbr
           ? chosenSite.j + 0.5 + offsetDist * nbrDy + (rng.next() - 0.5) * 0.1
-          : chosenSite.j + rng.next();
+          : chosenSite.j + 0.15 + rng.next() * 0.7;
         const vDrift = Math.min(1.2, 0.35 * Math.sqrt(Math.max(0.1, deltaV)));
         const normX = rng.normal();
         const normY = rng.normal();

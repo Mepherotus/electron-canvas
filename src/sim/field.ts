@@ -32,6 +32,7 @@ export class FieldGrid {
   readonly phi: Float64Array;
   readonly phiPrev: Float64Array;
   readonly electrodeId: Int32Array;
+  readonly conductingSite: Uint8Array;
   readonly nodeElectrodeId: Int32Array;
   readonly electrodeVoltages: Float64Array;
   sourceOn: boolean = true;
@@ -71,6 +72,7 @@ export class FieldGrid {
     this.phi = new Float64Array((this.nx + 1) * (this.ny + 1));
     this.phiPrev = new Float64Array((this.nx + 1) * (this.ny + 1));
     this.electrodeId = new Int32Array(widthSites * heightSites);
+    this.conductingSite = new Uint8Array(widthSites * heightSites);
     this.nodeElectrodeId = new Int32Array((this.nx + 1) * (this.ny + 1));
     this.electrodeVoltages = new Float64Array(16);
 
@@ -141,6 +143,45 @@ export class FieldGrid {
     if (voltages) {
       this.electrodeVoltages.set(voltages);
     }
+  }
+
+  setConductingSites(materials: ArrayLike<number>, switchOpen: boolean): void {
+    const n = Math.min(this.conductingSite.length, materials.length);
+    for (let idx = 0; idx < n; idx++) {
+      const m = materials[idx];
+      this.conductingSite[idx] =
+        m === 1 || m === 3 || m === 4 || m === 5 || (m === 8 && !switchOpen) ? 1 : 0;
+    }
+  }
+
+  sampleRho(x: number, y: number): number {
+    const nx = this.nx;
+    const ny = this.ny;
+    const dx = this.dx;
+
+    const u = x / dx;
+    const v = y / dx;
+
+    const i0 = nx > 0 ? Math.max(0, Math.min(nx - 1, Math.floor(u))) : 0;
+    const i1 = nx > 0 ? Math.min(nx, i0 + 1) : 0;
+    const fx = nx > 0 ? u - i0 : 0;
+
+    const j0 = ny > 0 ? Math.max(0, Math.min(ny - 1, Math.floor(v))) : 0;
+    const j1 = ny > 0 ? Math.min(ny, j0 + 1) : 0;
+    const fy = ny > 0 ? v - j0 : 0;
+
+    const stride = nx + 1;
+    const r00 = this.rho[j0 * stride + i0];
+    const r10 = this.rho[j0 * stride + i1];
+    const r01 = this.rho[j1 * stride + i0];
+    const r11 = this.rho[j1 * stride + i1];
+
+    return (
+      (1 - fx) * (1 - fy) * r00 +
+      fx * (1 - fy) * r10 +
+      (1 - fx) * fy * r01 +
+      fx * fy * r11
+    );
   }
 
   samplePhi(x: number, y: number): number {

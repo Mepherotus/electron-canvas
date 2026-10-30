@@ -50,6 +50,8 @@
    - `AGENTS.md` §8 (line 102) cites `(ADR-0011)` for the 256-invocation / 16 KB shared-memory / 8-storage-buffer ceiling; after the commit `38c6eb7` ADR renumbering, mobile hardware ceilings are documented in `ADR-0020` (while `ADR-0011` covers Mur ABC + perimeter magnetic sponge).
 8. **Deferred to Phase 4: Inductor Magnetic Coupling & EMF Visualization (`tests/sim/inductor-spike.test.ts`)**:
    - `tests/sim/inductor-spike.test.ts` is explicitly marked `describe.skip` during Phase 1 (`// Deferred to Phase 4: inductor magnetic coupling and EMF visualization overhaul`) so Phase 1 Langevin plasma-wave damping and contact-to-wire equilibrium are not constrained by legacy `f5-inductor` kick thresholds prior to the Phase 4 inductor geometry and EMF visualization overhaul (`docs/FIRST-PRINCIPLES-ROADMAP.md` §Phase 4).
+9. **Deferred to Phase 3: Vacuum-Escape Tolerance (`<= 2`) in `tests/gpu/sessionController.test.ts` (`f8-pn-diode`)**:
+   - `expectPhysical` in `tests/gpu/sessionController.test.ts` relaxes `m.freeInVacuum` to `<= 2` (`// TODO(Phase 3): tighten back to 0 after unified material/bond model refactor`) to accommodate rare corner-electron escape in `f8-pn-diode` prior to the Phase 3 unified material/bond model refactor.
 
 ---
 

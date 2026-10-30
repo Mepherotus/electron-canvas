@@ -1020,11 +1020,14 @@ export async function initApp(): Promise<void> {
   // Re-evaluates the electrode drive at the current CPU clock (electrode nodes
   // only; CPU rho is frozen while the GPU steps) and pushes it to the GPU.
   function refreshGpuElectrodes() {
+    const wasPinned = gpuEngine?.state.params.usePinnedPhi === 1;
     const prevLowId = cpuEngine.pump.activeLowId;
     const prevHighId = cpuEngine.pump.activeHighId;
     cpuEngine.refreshElectrodes(false);
     pushGpuElectrodeState(
-      cpuEngine.pump.activeLowId !== prevLowId || cpuEngine.pump.activeHighId !== prevHighId,
+      !wasPinned ||
+        cpuEngine.pump.activeLowId !== prevLowId ||
+        cpuEngine.pump.activeHighId !== prevHighId,
     );
   }
 
@@ -1114,6 +1117,10 @@ export async function initApp(): Promise<void> {
     cpuEngine.grid.setElectrodes(
       cpuEngine.pump.electrodeIdOfSite,
       voltages,
+    );
+    cpuEngine.grid.setConductingSites?.(
+      session.scene.materials,
+      session.scene.switchOpen,
     );
     relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
@@ -2085,6 +2092,7 @@ export async function initApp(): Promise<void> {
   function frame() {
     if (session.running) {
       if (gpuEngine) {
+        const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
         const prevLowId = cpuEngine.pump.activeLowId;
         const prevHighId = cpuEngine.pump.activeHighId;
 
@@ -2101,6 +2109,7 @@ export async function initApp(): Promise<void> {
         gpuEngine.setSource(effectiveV, session.scene.source.on);
         gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
         if (
+          !wasPinned ||
           cpuEngine.pump.activeLowId !== prevLowId ||
           cpuEngine.pump.activeHighId !== prevHighId
         ) {

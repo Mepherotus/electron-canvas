@@ -589,26 +589,65 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     let sj = i32(floor(e.pos.y));
     let eMat = siteAt(si, sj).x;
     if (eMat == 6 || eMat == 7) {
+      let uRho = e.pos.x / params.dx;
+      let vRho = e.pos.y / params.dx;
+      let i0Rho = clamp(i32(floor(uRho)), 0, max(0, i32(params.nx) - 1));
+      let j0Rho = clamp(i32(floor(vRho)), 0, max(0, i32(params.ny) - 1));
+      let i1Rho = min(i32(params.nx), i0Rho + 1);
+      let j1Rho = min(i32(params.ny), j0Rho + 1);
+      let fxRho = clamp(uRho - f32(i0Rho), 0.0, 1.0);
+      let fyRho = clamp(vRho - f32(j0Rho), 0.0, 1.0);
+      let strideRho = params.nx + 1u;
+      let r00c = rho[u32(j0Rho) * strideRho + u32(i0Rho)];
+      let r10c = rho[u32(j0Rho) * strideRho + u32(i1Rho)];
+      let r01c = rho[u32(j1Rho) * strideRho + u32(i0Rho)];
+      let r11c = rho[u32(j1Rho) * strideRho + u32(i1Rho)];
+      let localRho =
+        (1.0 - fxRho) * (1.0 - fyRho) * r00c +
+        fxRho * (1.0 - fyRho) * r10c +
+        (1.0 - fxRho) * fyRho * r01c +
+        fxRho * fyRho * r11c;
+
       if (e.pos.x > f32(si) + 0.5) {
         let mR = select(0, siteAt(si + 1, sj).x, si + 1 < i32(params.sceneW));
         if (!(isConductorCode(mR) || isSemiconductorCode(mR))) {
           eSample.x = 0.0;
+        } else if (mR != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+          if (eSample.x < 0.0) {
+            eSample.x = 0.0;
+          }
+          eSample.x = eSample.x + min(1.5, 2.0 * localRho);
         }
       } else if (e.pos.x < f32(si) + 0.5) {
         let mL = select(0, siteAt(si - 1, sj).x, si - 1 >= 0);
         if (!(isConductorCode(mL) || isSemiconductorCode(mL))) {
           eSample.x = 0.0;
+        } else if (mL != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+          if (eSample.x > 0.0) {
+            eSample.x = 0.0;
+          }
+          eSample.x = eSample.x - min(1.5, 2.0 * localRho);
         }
       }
       if (e.pos.y > f32(sj) + 0.5) {
         let mU = select(0, siteAt(si, sj + 1).x, sj + 1 < i32(params.sceneH));
         if (!(isConductorCode(mU) || isSemiconductorCode(mU))) {
           eSample.y = 0.0;
+        } else if (mU != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+          if (eSample.y < 0.0) {
+            eSample.y = 0.0;
+          }
+          eSample.y = eSample.y + min(1.5, 2.0 * localRho);
         }
       } else if (e.pos.y < f32(sj) + 0.5) {
         let mD = select(0, siteAt(si, sj - 1).x, sj - 1 >= 0);
         if (!(isConductorCode(mD) || isSemiconductorCode(mD))) {
           eSample.y = 0.0;
+        } else if (mD != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+          if (eSample.y > 0.0) {
+            eSample.y = 0.0;
+          }
+          eSample.y = eSample.y - min(1.5, 2.0 * localRho);
         }
       }
     }

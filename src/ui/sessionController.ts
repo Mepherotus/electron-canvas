@@ -191,6 +191,10 @@ export function applyElectrodeConfigPatch(
     cpuEngine.pump.electrodeIdOfSite,
     voltages,
   );
+  cpuEngine.grid.setConductingSites?.(
+    session.scene.materials,
+    session.scene.switchOpen,
+  );
   relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
   const effectiveV = computeEffectivePSUVoltage(
@@ -1033,10 +1037,12 @@ export class SimulationController {
    * the pump terminals when the active low/high electrodes changed.
    */
   private refreshGpuElectrodes(): void {
+    const wasPinned = this.gpuEngine?.state.params.usePinnedPhi === 1;
     const prevLowId = this.cpuEngine.pump.activeLowId;
     const prevHighId = this.cpuEngine.pump.activeHighId;
     this.cpuEngine.refreshElectrodes(false);
     const contactsChanged =
+      !wasPinned ||
       this.cpuEngine.pump.activeLowId !== prevLowId ||
       this.cpuEngine.pump.activeHighId !== prevHighId;
     this.pushGpuElectrodeState(contactsChanged);

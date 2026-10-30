@@ -6,7 +6,7 @@
  * - THE stages/pump module SHALL execute `pump` on a single workgroup of 64 threads using 768 bytes of `var<workgroup>` memory (well below the 16 KB mobile ceiling).
  * - THE stages/pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free electrons within the source contact slice (`sinkOffset..sinkOffset+sinkCount`) without selecting electrons outside `highElec.sites` and forbidding `bound == 2u` reservoir consumption.
  * - THE stages/pump module SHALL operate purely on local contact site fields and terminal potentials without global topology sniffing (`hasDiode`, `isReverseBiasedDiode`).
- * - WHEN transferring in PSU mode, THE stages/pump module SHALL place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`), syncing `oldPos = pos`.
+ * - WHEN transferring in PSU mode, THE stages/pump module SHALL replenish a uniformly chosen interior site from `minusSites` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `lowFree + t < lowSites`, and otherwise place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`), syncing `oldPos = pos`.
  * - WHEN `params.sourceOn == 0u`, THE stages/pump module SHALL reset `stepState.hasSmoothed = 0u` and perform zero electron transfers.
  * @see ../../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
@@ -178,7 +178,7 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
       let lowSites = i32(destCount);
       let highFree = i32(totalCandidates);
       let lowFree = i32(totalDestFree);
-      let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.45);
+      let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.30);
       let minHighKeep = max(1, i32(floor(f32(highSites) * (1.0 - frac))));
       let maxLowAllow = i32(ceil(f32(lowSites) * (1.0 + frac)));
       let availHigh = u32(max(0, highFree - minHighKeep));
@@ -236,8 +236,9 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
           var nbrDx = 0;
           var nbrDy = 0;
           var hasConductorNbr = false;
+          let needsInteriorReplenish = isPsu && params.fermiPressure > 0.0 && ((lowFree + i32(t)) < i32(floor(f32(lowSites) * 0.72)));
 
-          if (isPsu) {
+          if (isPsu && !needsInteriorReplenish) {
             if (destEdgeCount > 0u) {
               // Uniform pick over the destination's boundary edges (always
               // conductor-facing when the contact touches a conductor).
@@ -282,8 +283,16 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
             }
           }
 
-          var destX = f32(chosenSite.x) + uniform01(r4.z);
-          var destY = f32(chosenSite.y) + uniform01(r4.w);
+          var destX = select(
+            f32(chosenSite.x) + uniform01(r4.z),
+            f32(chosenSite.x) + 0.15 + uniform01(r4.z) * 0.7,
+            isPsu
+          );
+          var destY = select(
+            f32(chosenSite.y) + uniform01(r4.w),
+            f32(chosenSite.y) + 0.15 + uniform01(r4.w) * 0.7,
+            isPsu
+          );
 
           let v4 = rand4(STREAM_PUMP, 1000u + t);
           let norm = normal2(v4.xy);

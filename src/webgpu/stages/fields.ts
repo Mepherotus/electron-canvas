@@ -41,6 +41,10 @@ fn isElectrodeMat(m: i32) -> bool {
   return m == 6 || m == 7;
 }
 
+fn isConductingMat(m: i32) -> bool {
+  return m == 1 || (m == 8 && params.switchOpen == 0u);
+}
+
 @compute @workgroup_size(64)
 fn halfB(@builtin(global_invocation_id) id: vec3<u32>) {
   let idx = id.x;
@@ -386,8 +390,29 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
       let rowPhi = j * stride;
       let gradNew = -(phi[rowPhi + i + 1u] - phi[rowPhi + i]) / params.dx;
       let gradOld = -(phiPrev[rowPhi + i + 1u] - phiPrev[rowPhi + i]) / params.dx;
-      let alpha = select(0.0, 0.55, e0 > 0 || e1 > 0);
-      fieldEB[idx] = (1.0 - alpha) * (fieldEB[idx] - gradOld) + gradNew;
+      // TODO: Longitudinal deficit replenishment is a pragmatic workaround for unclosed pump teleportation current (J_pump = 0);
+      // a future pass should either close the return current divergence or explicitly split E = -grad(phi) + E_rot
+      // so rotational fields inside current-carrying conductors remain undamped.
+      if (e0 > 0 || e1 > 0) {
+        fieldEB[idx] = (1.0 - 0.55) * (fieldEB[idx] - gradOld) + gradNew;
+      } else {
+        var exVal = fieldEB[idx] + (gradNew - gradOld);
+        let si = i32(floor((f32(i) + 0.5) * params.dx));
+        let sj0 = i32(floor((f32(j) - 0.5) * params.dx));
+        let sj1 = i32(floor((f32(j) + 0.5) * params.dx));
+        let isCond = isConductingMat(siteMatAt(si, sj0)) || isConductingMat(siteMatAt(si, sj1));
+        if (params.sourceOn != 0u && (isCond || abs(fieldJ[idx]) > 1e-6)) {
+          let gx = gradNew;
+          let g2 = gx * gx;
+          let eDotG = exVal * gx;
+          if (g2 > 1e-6 && eDotG < g2) {
+            // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+            let scale = 0.05 * (g2 - eDotG) / g2;
+            exVal = exVal + scale * gx;
+          }
+        }
+        fieldEB[idx] = exVal;
+      }
     }
   } else {
     let eyIdx = idx - nEx;
@@ -405,8 +430,26 @@ fn couplePhiToE(@builtin(global_invocation_id) id: vec3<u32>) {
       let rowPhiNext = (j + 1u) * stride;
       let gradNew = -(phi[rowPhiNext + i] - phi[rowPhi + i]) / params.dx;
       let gradOld = -(phiPrev[rowPhiNext + i] - phiPrev[rowPhi + i]) / params.dx;
-      let alpha = select(0.0, 0.55, e0 > 0 || e1 > 0);
-      fieldEB[nEx + eyIdx] = (1.0 - alpha) * (fieldEB[nEx + eyIdx] - gradOld) + gradNew;
+      if (e0 > 0 || e1 > 0) {
+        fieldEB[nEx + eyIdx] = (1.0 - 0.55) * (fieldEB[nEx + eyIdx] - gradOld) + gradNew;
+      } else {
+        var eyVal = fieldEB[nEx + eyIdx] + (gradNew - gradOld);
+        let sj = i32(floor((f32(j) + 0.5) * params.dx));
+        let si0 = i32(floor((f32(i) - 0.5) * params.dx));
+        let si1 = i32(floor((f32(i) + 0.5) * params.dx));
+        let isCond = isConductingMat(siteMatAt(si0, sj)) || isConductingMat(siteMatAt(si1, sj));
+        if (params.sourceOn != 0u && (isCond || abs(fieldJ[nEx + eyIdx]) > 1e-6)) {
+          let gy = gradNew;
+          let g2 = gy * gy;
+          let eDotG = eyVal * gy;
+          if (g2 > 1e-6 && eDotG < g2) {
+            // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+            let scale = 0.05 * (g2 - eDotG) / g2;
+            eyVal = eyVal + scale * gy;
+          }
+        }
+        fieldEB[nEx + eyIdx] = eyVal;
+      }
     }
   }
 }

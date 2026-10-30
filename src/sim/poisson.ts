@@ -5,7 +5,7 @@
  * @invariants
  * - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
  * - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely using the 4-color 9-point isotropic Mehrstellen stencil without artificial potential clamping.
- * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) in the interior while zeroing fields strictly inside equipotential electrodes.
+ * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries, J/conductor-gated longitudinal cleaning (`alpha = 0.15`) on active current-carrying/conducting edges, and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -258,7 +258,19 @@ export function relaxDirichletPhi(
   }
 
   // 3. Couple boundary and domain E toward -grad phi (curl-preserving longitudinal divergence cleaning)
+  // TODO: Longitudinal deficit replenishment is a pragmatic workaround for unclosed pump teleportation current (J_pump = 0);
+  // a future pass should either close the return current divergence or explicitly split E = -grad(phi) + E_rot
+  // so rotational fields inside current-carrying conductors remain undamped.
   if (shouldCouple) {
+    let hasActiveSource = false;
+    for (let e = 1; e < g.electrodeVoltages.length; e++) {
+      if (Math.abs(g.electrodeVoltages[e]) > 1e-9) {
+        hasActiveSource = true;
+        break;
+      }
+    }
+    const jAlpha = 0.15;
+
     for (let j = 0; j <= ny; j++) {
       const rowPhi = j * stride;
       const rowEx = j * nx;
@@ -275,7 +287,18 @@ export function relaxDirichletPhi(
         } else {
           const gradNew = -(phi[rowPhi + i + 1] - phi[rowPhi + i]) / dx;
           const gradOld = -(g.phiPrev[rowPhi + i + 1] - g.phiPrev[rowPhi + i]) / dx;
-          g.ex[rowEx + i] += (gradNew - gradOld);
+          let exVal = g.ex[rowEx + i] + (gradNew - gradOld);
+          if (hasActiveSource) {
+            const gx = gradNew;
+            const g2 = gx * gx;
+            const eDotG = exVal * gx;
+            if (g2 > 1e-6 && eDotG < g2) {
+              // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+              const scale = (jAlpha * (g2 - eDotG)) / g2;
+              exVal += scale * gx;
+            }
+          }
+          g.ex[rowEx + i] = exVal;
         }
       }
     }
@@ -297,7 +320,18 @@ export function relaxDirichletPhi(
         } else {
           const gradNew = -(phi[rowPhiNext + i] - phi[rowPhi + i]) / dx;
           const gradOld = -(g.phiPrev[rowPhiNext + i] - g.phiPrev[rowPhi + i]) / dx;
-          g.ey[rowEy + i] += (gradNew - gradOld);
+          let eyVal = g.ey[rowEy + i] + (gradNew - gradOld);
+          if (hasActiveSource) {
+            const gy = gradNew;
+            const g2 = gy * gy;
+            const eDotG = eyVal * gy;
+            if (g2 > 1e-6 && eDotG < g2) {
+              // Only replenish the deficit along g; never damp perpendicular or thermal fluctuations
+              const scale = (jAlpha * (g2 - eDotG)) / g2;
+              eyVal += scale * gy;
+            }
+          }
+          g.ey[rowEy + i] = eyVal;
         }
       }
     }
