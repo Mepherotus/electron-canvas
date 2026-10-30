@@ -1,0 +1,2138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Electron Canvas — Phase 5 Interactive Reference Mockup (v2.1 Full Parity)</title>
+  <style>
+    :root {
+      --bg-app: #080d18;
+      --bg-panel: #0e1626;
+      --bg-card: #141e33;
+      --bg-card-hover: #1b2844;
+      --border: #243454;
+      --border-bright: #3b5586;
+      --text-main: #e6eefc;
+      --text-muted: #8ea3c8;
+      --accent-cyan: #38bdf8;
+      --accent-blue: #3b82f6;
+      --accent-amber: #f59e0b;
+      --accent-coral: #fb7185;
+      --accent-emerald: #10b981;
+      --accent-purple: #a855f7;
+      --panel-pad: 6px 8px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      line-height: 1.25;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ==================== 1. SINGLE-ROW TOP BAR (44px, ZERO WRAPPING) ==================== */
+    #top-bar {
+      height: 44px;
+      min-height: 44px;
+      max-height: 44px;
+      background: linear-gradient(180deg, #111b2f 0%, #0b1220 100%);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      z-index: 100;
+    }
+
+    .top-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.02em;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-right: 2px;
+    }
+
+    .brand-badge {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-family: var(--font-mono);
+    }
+
+    .btn, select.compact-select {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 11.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+      white-space: nowrap;
+    }
+
+    .btn:hover, select.compact-select:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-bright);
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent-cyan);
+      color: #fff;
+    }
+
+    .btn.teacher-active {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--accent-amber);
+      color: #fde68a;
+    }
+
+    /* Consolidated Transport Pill */
+    .transport-pill {
+      display: inline-flex;
+      align-items: center;
+      background: #09101d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px;
+      gap: 1px;
+    }
+
+    .transport-pill .btn,
+    .transport-pill select.compact-select {
+      border: none;
+      height: 24px;
+      border-radius: 4px;
+      background: transparent;
+      padding: 0 7px;
+    }
+
+    .transport-pill .btn:hover,
+    .transport-pill select.compact-select:hover {
+      background: var(--bg-card-hover);
+    }
+
+    .transport-pill .btn.play-active {
+      background: rgba(16, 185, 129, 0.22);
+      color: #6ee7b7;
+    }
+
+    .transport-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border);
+    }
+
+    #experiment-select {
+      max-width: 265px;
+      font-weight: 600;
+    }
+
+    /* ==================== 2. 3-COLUMN WORKSPACE SHELL ==================== */
+    #workspace-shell {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .sidebar {
+      background: var(--bg-panel);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 6px;
+      overflow: hidden; /* Strict zero-scrollbar guarantee */
+      flex-shrink: 0;
+      transition: width 0.16s ease, padding 0.16s ease;
+    }
+
+    #panel-brushes {
+      width: 256px;
+      border-right: 1px solid var(--border);
+    }
+
+    #panel-params {
+      width: 298px;
+      border-left: 1px solid var(--border);
+    }
+
+    .sidebar.collapsed {
+      width: 0 !important;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+      border: none !important;
+    }
+
+    .panel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: var(--panel-pad);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .card-collapse-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      line-height: 1;
+      padding: 0 3px;
+    }
+
+    /* ==================== LEFT SIDEBAR: GRID, BRUSHES & MATERIAL EDITOR ==================== */
+    .grid-preset-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px;
+    }
+
+    .custom-grid-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+    }
+
+    .custom-grid-row input[type="number"] {
+      width: 46px;
+      height: 22px;
+      background: #09101d;
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 4px;
+      padding: 0 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .brush-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+    }
+
+    .brush-btn {
+      height: 28px;
+      padding: 0 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: #0d1525;
+      color: var(--text-main);
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .brush-btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-bright);
+    }
+
+    .brush-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent-cyan);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .shape-bar {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px;
+    }
+
+    .shape-bar .btn {
+      height: 24px;
+      padding: 0 2px;
+      justify-content: center;
+      font-size: 10.5px;
+    }
+
+    .compact-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .compact-row select {
+      height: 22px;
+      font-size: 11px;
+      padding: 0 4px;
+    }
+
+    /* Teacher Material Properties Drawer */
+    #material-editor-drawer {
+      background: #0b1322;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 5px;
+      padding: 5px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* ==================== RIGHT SIDEBAR: PARAMS, LAYERS & PROBES ==================== */
+    .param-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .param-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+    }
+
+    .param-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: #09101d;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: 2px solid #080d18;
+      cursor: pointer;
+    }
+
+    .layer-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 3px 6px;
+    }
+
+    .layer-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      padding: 2px 3px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .layer-row:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .layer-row input[type="checkbox"] {
+      width: 13px;
+      height: 13px;
+      accent-color: var(--accent-cyan);
+      cursor: pointer;
+    }
+
+    .probe-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .probe-btn-grid .btn {
+      height: 25px;
+      padding: 0 4px;
+      justify-content: center;
+      font-size: 10.5px;
+    }
+
+    /* ==================== 3. CENTER COLUMN: CANVAS + DOCK ==================== */
+    #center-column {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* On-Rails Step Scrubber Bar (Top of Canvas) */
+    #step-scrubber-bar {
+      height: 34px;
+      background: rgba(14, 22, 38, 0.94);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      gap: 8px;
+      z-index: 20;
+    }
+
+    .step-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .step-pill {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s;
+    }
+
+    .step-pill:hover {
+      color: var(--text-main);
+      border-color: var(--border-bright);
+    }
+
+    .step-pill.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent-cyan);
+      color: #fff;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+    }
+
+    /* Teacher Keyframe Recorder Bar */
+    #teacher-keyframe-bar {
+      height: 32px;
+      background: rgba(45, 29, 8, 0.92);
+      border-bottom: 1px solid rgba(245, 158, 11, 0.5);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      gap: 6px;
+      z-index: 20;
+    }
+
+    #teacher-keyframe-bar.visible {
+      display: flex;
+    }
+
+    #canvas-container {
+      flex: 1;
+      position: relative;
+      background: radial-gradient(circle at 50% 50%, #0b1528 0%, #050912 100%);
+      overflow: hidden;
+    }
+
+    #sim-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    /* Glassmorphic Draggable Callout Cards */
+    .callout-card {
+      position: absolute;
+      width: 285px;
+      background: rgba(13, 22, 39, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text-main);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      z-index: 30;
+      transition: left 0.32s cubic-bezier(0.22, 1, 0.36, 1), top 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .callout-card.dragging {
+      transition: none !important;
+      border-color: var(--accent-amber);
+    }
+
+    .callout-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 11.5px;
+      color: var(--accent-cyan);
+      margin-bottom: 4px;
+      cursor: grab;
+    }
+
+    .callout-body {
+      font-size: 11px;
+      color: #d1e0f8;
+      line-height: 1.38;
+    }
+
+    /* Prediction Challenge inside Callout */
+    #prediction-card {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+
+    .pred-opt {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 4px 6px;
+      margin-top: 4px;
+      font-size: 10.5px;
+      background: rgba(15, 25, 45, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text-main);
+      cursor: pointer;
+    }
+
+    .pred-opt:hover {
+      border-color: var(--accent-cyan);
+    }
+
+    .pred-opt.correct {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: var(--accent-emerald);
+      color: #a7f3d0;
+    }
+
+    .pred-opt.wrong {
+      background: rgba(251, 113, 133, 0.2);
+      border-color: var(--accent-coral);
+    }
+
+    /* Bottom-Left Status & Hover Cell Inspector */
+    #status-bar {
+      position: absolute;
+      left: 10px;
+      bottom: 8px;
+      background: rgba(10, 16, 29, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 25;
+      pointer-events: none;
+    }
+
+    #backend-badge {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      z-index: 25;
+    }
+
+    /* PSU Electrode AC/DC Popover */
+    #psu-electrode-popover {
+      position: absolute;
+      left: 140px;
+      top: 90px;
+      width: 245px;
+      background: rgba(14, 22, 38, 0.96);
+      border: 1px solid var(--accent-amber);
+      border-radius: 8px;
+      padding: 8px 10px;
+      z-index: 45;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    /* ==================== 4. BOTTOM DOCK (OSCILLOSCOPE + 1D BAND PROFILE) ==================== */
+    #scope-dock {
+      height: 205px;
+      min-height: 205px;
+      background: #0a101d;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transition: height 0.16s ease, min-height 0.16s ease;
+    }
+
+    #scope-dock.collapsed {
+      height: 32px !important;
+      min-height: 32px !important;
+    }
+
+    .dock-header {
+      height: 32px;
+      min-height: 32px;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #0e1626;
+    }
+
+    .dock-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .dock-tab {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .dock-tab.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent-cyan);
+      color: #fff;
+    }
+
+    .dock-body {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+    }
+
+    .dock-pane {
+      width: 100%;
+      height: 100%;
+      display: none;
+    }
+
+    .dock-pane.active {
+      display: block;
+    }
+
+    /* ==================== 5. MODALS (WHY THIS WORLD, WORLD SETTINGS, AUTHOR LESSON) ==================== */
+    dialog.modal-dialog {
+      margin: auto;
+      width: 640px;
+      max-width: 92vw;
+      max-height: 84vh;
+      background: #0f182a;
+      color: var(--text-main);
+      border: 1px solid var(--border-bright);
+      border-radius: 10px;
+      padding: 14px 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+    }
+
+    dialog.modal-dialog::backdrop {
+      background: rgba(4, 8, 16, 0.72);
+      backdrop-filter: blur(3px);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .setting-card {
+      background: #152238;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .setting-card input, .author-field input, .author-field textarea, .author-field select {
+      background: #09101d;
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 4px;
+      padding: 4px 6px;
+      font-size: 11.5px;
+      font-family: var(--font-sans);
+    }
+
+    .stability-banner {
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      margin-bottom: 10px;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+    }
+
+    .stability-banner.warn {
+      border-color: rgba(251, 113, 133, 0.55);
+      background: rgba(251, 113, 133, 0.16);
+      color: #fda4af;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 1. SINGLE-ROW TOP BAR ==================== -->
+  <header id="top-bar">
+    <div class="top-group">
+      <button id="btn-toggle-left-sidebar" class="btn" title="Toggle Brushes Sidebar">◧ Brushes</button>
+      <div class="brand-title">
+        <span>⚡ Electron Canvas</span>
+        <span class="brand-badge">PIC v2.1</span>
+      </div>
+
+      <!-- Consolidated Transport Pill -->
+      <div class="transport-pill">
+        <button id="btn-play" class="btn play-active">⏸ Pause</button>
+        <div class="transport-divider"></div>
+        <button id="btn-step" class="btn">⏭ Step</button>
+        <div class="transport-divider"></div>
+        <button id="btn-reset" class="btn">↺ Reset</button>
+        <div class="transport-divider"></div>
+        <select id="speed-select" class="compact-select" title="Simulation Speed">
+          <option value="1">Slow (0.25×)</option>
+          <option value="2">Half (0.5×)</option>
+          <option value="4" selected>Normal (1×)</option>
+          <option value="12">Fast (3×)</option>
+          <option value="36">Turbo (9×)</option>
+        </select>
+      </div>
+
+      <!-- Canonical 11-Preset Lesson Selector -->
+      <select id="experiment-select" class="compact-select" title="Choose Curriculum Lesson">
+        <option value="f2-field-before-flow">1. Field Before Flow (First Lesson)</option>
+        <option value="f1-wide-vs-narrow">2. Wide vs. Narrow Wire (Resistance &amp; Heating)</option>
+        <option value="f3-energy-through-field">3. Energy Travels Through the Field (Poynting Flow)</option>
+        <option value="f4-capacitor">4. Capacitor &amp; Dielectric Polarization</option>
+        <option value="f5-inductor">5. Spiral Coil Inductor &amp; Magnetic Kick</option>
+        <option value="f6-metal-temperature">6. Conductor Resistance vs. Temperature</option>
+        <option value="f7-silicon-temperature">7. Intrinsic Silicon &amp; Temperature (Thermistor)</option>
+        <option value="f7b-extrinsic-doping">8. N-Type vs. P-Type Doping (Majority Carriers)</option>
+        <option value="f8-pn-diode" selected>9. PN Junction &amp; Diode (Depletion &amp; Rectification)</option>
+        <option value="f9-mosfet-transistor">10. Field-Effect Transistor (N-Channel MOSFET)</option>
+        <option value="sandbox-editor">11. Open Sandbox Editor (Teacher / Authoring Mode)</option>
+      </select>
+    </div>
+
+    <div class="top-group">
+      <button id="btn-undo" class="btn" title="Undo Paint Stroke (Ctrl+Z)">↶ Undo</button>
+      <button id="btn-redo" class="btn" title="Redo Paint Stroke (Ctrl+Y)">↷ Redo</button>
+      <button id="btn-share" class="btn" title="Copy Shareable URL Link">🔗 Share Link</button>
+      <button id="btn-save-json" class="btn" title="Export Lesson JSON">💾 Save JSON</button>
+      <button id="btn-load-json" class="btn" title="Import Lesson JSON">📂 Load JSON</button>
+      <input type="file" id="file-load-json" accept=".json" hidden />
+      <button id="btn-why-world" class="btn" title="Pedagogical Simulation Liberties">❓ Why this world?</button>
+      <button id="btn-teacher-toggle" class="btn" title="Switch between Student &amp; Teacher Unlock">🎓 Student Mode</button>
+      <button id="btn-edit-lesson" class="btn" style="display:none;" title="Open Lesson Metadata &amp; Profile Editor">✏️ Edit Lesson</button>
+      <button id="btn-toggle-right-sidebar" class="btn" title="Toggle Controls Sidebar">◨ Controls</button>
+    </div>
+  </header>
+
+  <!-- ==================== 2. 3-COLUMN WORKSPACE SHELL ==================== -->
+  <div id="workspace-shell">
+
+    <!-- ==================== LEFT SIDEBAR: BRUSHES, GRID SIZE & MATERIAL EDITOR ==================== -->
+    <aside id="panel-brushes" class="sidebar">
+      <!-- Card 1: Dynamic Grid Size & Anchor Switcher -->
+      <section class="panel-card" id="card-grid-size">
+        <div class="card-header">
+          <span>Grid Size (nx × ny)</span>
+          <span id="grid-badge-label" style="color:var(--accent-cyan);font-family:var(--font-mono);">70×40</span>
+        </div>
+        <div class="grid-preset-row">
+          <select id="grid-size-select" class="compact-select">
+            <option value="36x20">Micro (36 × 20) — Junction Zoom</option>
+            <option value="70x40" selected>Standard (70 × 40) — Default</option>
+            <option value="112x64">Large (112 × 64) — Snubber / RC</option>
+            <option value="140x80">XL (140 × 80) — Bridge Rectifier</option>
+            <option value="custom">Custom (W × H)...</option>
+          </select>
+          <select id="grid-anchor-select" class="compact-select" title="Non-Destructive Resize Anchor">
+            <option value="center" selected>Anchor: Center</option>
+            <option value="top-left">Anchor: Top-Left</option>
+          </select>
+        </div>
+        <div id="custom-grid-controls" class="custom-grid-row" style="display:none;">
+          <span>W:</span><input type="number" id="input-grid-w" value="96" min="20" max="180" step="2" />
+          <span>H:</span><input type="number" id="input-grid-h" value="56" min="12" max="100" step="2" />
+          <button id="btn-apply-custom-grid" class="btn" style="height:22px;padding:0 6px;">Apply</button>
+        </div>
+      </section>
+
+      <!-- Card 2: Material Brushes & CAD Palette -->
+      <section class="panel-card" id="card-brushes">
+        <div class="card-header">
+          <span>Material Brushes</span>
+          <button class="card-collapse-btn" data-collapse-target="card-brushes" title="Collapse Section">−</button>
+        </div>
+        <div class="brush-grid">
+          <button class="brush-btn" data-brush="psu"><span class="swatch" style="background:#f59e0b;"></span>⚡ PSU Electrode</button>
+          <button class="brush-btn" data-brush="metal"><span class="swatch" style="background:#94a3b8;"></span>Metal Wire</button>
+          <button class="brush-btn" data-brush="silicon"><span class="swatch" style="background:#475569;"></span>Intrinsic Si</button>
+          <button class="brush-btn active" data-brush="acceptor"><span class="swatch" style="background:#fb7185;"></span>P-Silicon (B⁻)</button>
+          <button class="brush-btn" data-brush="donor"><span class="swatch" style="background:#38bdf8;"></span>N-Silicon (P⁺)</button>
+          <button class="brush-btn" data-brush="insulator"><span class="swatch" style="background:#a855f7;"></span>Dielectric / Ox</button>
+          <button class="brush-btn" data-brush="switch"><span class="swatch" style="background:#10b981;"></span>Switch Gate</button>
+          <button class="brush-btn" data-brush="eraser"><span class="swatch" style="background:#1e293b;border:1px dashed #64748b;"></span>Vacuum / Erase</button>
+          <!-- Hidden legacy brush buttons preserved for tests/ui/tooltips.test.ts contract -->
+          <button class="brush-btn" data-brush="contactPlus" hidden>+ Contact</button>
+          <button class="brush-btn" data-brush="contactMinus" hidden>− Contact</button>
+        </div>
+
+        <!-- Shape & Stamp Tools -->
+        <div class="shape-bar">
+          <button id="btn-paint-pen" class="btn active" data-shape="pen" title="Freehand Brush">✏️ Pen</button>
+          <button id="btn-paint-box" class="btn" data-shape="box" title="Filled Rectangle">▭ Box</button>
+          <button id="btn-paint-wire" class="btn" data-shape="wire" title="Orthogonal L-Wire">┗ Wire</button>
+          <button id="btn-paint-loop" class="btn" data-shape="loop" title="Hollow-Core Inductor Loop">◎ Loop</button>
+          <select id="stamp-select" class="compact-select" style="height:24px;padding:0 3px;font-size:10.5px;" title="Place Component Stamp">
+            <option value="">Stamps ▾</option>
+            <option value="pn-diode">P-N Diode Bar</option>
+            <option value="capacitor">Parallel Plate Cap</option>
+            <option value="hollow-coil">Hollow Inductor</option>
+            <option value="mosfet">MOSFET Channel</option>
+          </select>
+        </div>
+
+        <div class="compact-row">
+          <label for="brush-size-select">Brush Size</label>
+          <select id="brush-size-select" class="compact-select">
+            <option value="1">1 × 1 (Atom)</option>
+            <option value="2" selected>2 × 2 sites</option>
+            <option value="4">4 × 4 sites</option>
+            <option value="8">8 × 8 sites</option>
+          </select>
+        </div>
+
+        <div class="compact-row">
+          <label for="select-dopant-stride">Doping Ratio</label>
+          <select id="select-dopant-stride" class="compact-select">
+            <option value="3">Low (1:9 Sparse)</option>
+            <option value="2" selected>Med (1:4 Standard)</option>
+            <option value="1">High (1:2 Heavy)</option>
+          </select>
+        </div>
+
+        <div class="compact-row">
+          <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" id="chk-auto-insulate" checked />
+            <span>Auto-Insulate Wire</span>
+          </label>
+          <div style="display:flex;gap:3px;">
+            <button id="btn-fit-camera" class="btn" style="height:22px;padding:0 6px;">Fit View</button>
+            <button id="btn-clear-canvas" class="btn" style="height:22px;padding:0 6px;">🗑️ Clear</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Phase 3 Teacher-Mode Material Properties Editor -->
+      <section class="panel-card" id="card-material-editor">
+        <div class="compact-row">
+          <span style="font-weight:700;font-size:10.5px;color:var(--text-muted);text-transform:uppercase;">Material Physics</span>
+          <button id="btn-edit-material" class="btn" style="height:22px;padding:0 7px;font-size:10.5px;">Edit Material... ▾</button>
+        </div>
+        <div id="material-editor-drawer">
+          <div class="compact-row">
+            <strong id="material-editor-title" style="color:#fde68a;font-size:11px;">Silicon / P-Acceptor</strong>
+            <button id="btn-reset-material" class="btn" style="height:20px;padding:0 5px;font-size:10px;">Reset</button>
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>Valence Electrons</span><span id="val-mat-valence" class="param-val">1</span></div>
+            <input type="range" id="mat-valence-electrons" min="0" max="2" step="1" value="1" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>Bond Slots</span><span id="val-mat-slots" class="param-val">1</span></div>
+            <input type="range" id="mat-bond-slots" min="0" max="1" step="1" value="1" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>Binding Energy (E_b)</span><span id="val-mat-binding" class="param-val">1.10 eV</span></div>
+            <input type="range" id="mat-binding-energy" min="0.1" max="6.0" step="0.1" value="1.1" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>Spring K / WorkFunc</span><span id="val-mat-spring" class="param-val">1.20 / 0.15</span></div>
+            <input type="range" id="mat-spring-k" min="0.2" max="4.0" step="0.1" value="1.2" />
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ==================== CENTER COLUMN: SCRUBBER + CANVAS + DOCK ==================== -->
+    <main id="center-column">
+
+      <!-- Student Multi-Step On-Rails Scrubber Bar -->
+      <div id="step-scrubber-bar">
+        <div class="step-pills">
+          <span style="font-size:11px;font-weight:700;color:var(--text-muted);margin-right:2px;">STORYBOARD:</span>
+          <button class="step-pill active" data-step="0">1. Covalent Silicon Lattice</button>
+          <button class="step-pill" data-step="1">2. Doping &amp; Depletion Dipole</button>
+          <button class="step-pill" data-step="2">3. Forward Bias Injection (+6V)</button>
+          <button class="step-pill" data-step="3">4. Reverse Bias Blocking (−6V)</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <button id="btn-prev-step" class="btn" style="height:24px;padding:0 7px;">◀ Prev</button>
+          <button id="btn-next-step" class="btn" style="height:24px;padding:0 7px;">Next ▶</button>
+        </div>
+      </div>
+
+      <!-- Teacher Keyframe Recorder Bar (Toggled on in Teacher Mode) -->
+      <div id="teacher-keyframe-bar">
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span style="font-weight:700;color:#fde68a;font-size:11px;">✎ KEYFRAME RECORDER:</span>
+          <button id="btn-update-keyframe" class="btn teacher-active" style="height:22px;">● Update Step from Current View</button>
+          <button id="btn-add-step" class="btn" style="height:22px;">+ Record Step</button>
+          <button id="btn-add-callout" class="btn" style="height:22px;">💬 + Add Floating Text Window</button>
+          <button id="btn-toggle-spotlight" class="btn active" style="height:22px;">🎯 Spotlight Box</button>
+        </div>
+        <span id="camera-zoom-readout" style="font-family:var(--font-mono);font-size:11px;color:#fde68a;">🔍 Camera: 3.2× | Drag callouts or 🎯 pins</span>
+      </div>
+
+      <!-- Interactive Canvas Container -->
+      <div id="canvas-container">
+        <canvas id="sim-canvas" hidden></canvas>
+        <canvas id="overlay-canvas" hidden></canvas>
+
+        <!-- Interactive SVG PIC Canvas & Overlay -->
+        <svg id="sim-svg" viewBox="0 0 700 400" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <marker id="arrow-cyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8" />
+            </marker>
+            <marker id="arrow-efield" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#facc15" />
+            </marker>
+            <marker id="arrow-jfield" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#fb923c" />
+            </marker>
+          </defs>
+
+          <g id="camera-world-group">
+            <!-- 1. Background Grid -->
+            <g id="svg-grid-lines" opacity="0.22"></g>
+
+            <!-- 2. Voltage / Space-Charge Heatmap Layer -->
+            <g id="svg-voltage-map"></g>
+
+            <!-- 3. Circuit Loop & Semiconductor Bar Tiles -->
+            <g id="svg-circuit-tiles"></g>
+
+            <!-- 4. Surface Charge (+/-) Wire-Boundary Layer -->
+            <g id="svg-surface-charge"></g>
+
+            <!-- 5. Fixed Dopant Ions (Recessed Background Markers) & Lattice Nuclei -->
+            <g id="svg-dopants-and-nuclei"></g>
+
+            <!-- 6. Electric Field (E), Magnetic Field (B), Energy Flow (S) & Current Density (J) -->
+            <g id="svg-vector-fields"></g>
+
+            <!-- 7. Covalent Bond Pairs, Mobile Holes (Hollow Coral Rings) & Free Electrons (Glowing Cyan) -->
+            <g id="svg-particles"></g>
+
+            <!-- 8. Spotlight Dimming Mask -->
+            <path id="svg-spotlight-mask" fill="rgba(4, 8, 16, 0.64)" fill-rule="evenodd" pointer-events="none" />
+
+            <!-- 9. De-Collided Measurement Probes (Voltmeter above, Ammeter below, Thermometer) -->
+            <g id="svg-probes"></g>
+
+            <!-- 10. Ghost Brush Preview & Dimension Badge -->
+            <g id="svg-ghost-preview" pointer-events="none"></g>
+
+            <!-- 11. Callout Leader Arrows & Draggable Target Pins (🎯) -->
+            <g id="svg-leader-lines"></g>
+          </g>
+        </svg>
+
+        <!-- Primary Callout Window (Bound to #guidance-banner & #prediction-card for test parity) -->
+        <div id="guidance-banner" class="callout-card" style="left: 28px; top: 22px;">
+          <div id="guidance-header" class="callout-header">
+            <span id="callout-1-title">1. Covalent Silicon Lattice</span>
+            <button id="btn-toggle-guidance" class="card-collapse-btn" title="Minimize Guidance">−</button>
+          </div>
+          <div id="guidance-text" class="callout-body">
+            Each intrinsic <strong>Silicon</strong> atom shares valence electrons in paired covalent bond slots (<code>slotOccupant ≥ 0</code>). At low temperature, all bond slots are full and no free carriers exist.
+          </div>
+          <!-- Prediction Challenge Card (Visible in Step 4) -->
+          <div id="prediction-card" style="display:none;">
+            <div id="prediction-prompt" style="font-weight:700;font-size:11px;color:#fde68a;">
+              Prediction: What happens when bias flips to −6.0 V?
+            </div>
+            <div id="prediction-options">
+              <button class="pred-opt" data-idx="0">Depletion zone widens and blocks steady current</button>
+              <button class="pred-opt" data-idx="1">Current flows equally in reverse like a metal wire</button>
+              <button class="pred-opt" data-idx="2">All covalent silicon bonds immediately break</button>
+            </div>
+            <div id="prediction-explanation" style="display:none;margin-top:5px;font-size:10.5px;color:#6ee7b7;">
+              ✓ Correct! Reverse bias pulls mobile electrons and holes away from the junction, uncovering fixed donor/acceptor ions and widening the insulating barrier.
+            </div>
+          </div>
+        </div>
+
+        <!-- Secondary Floating Callout Card (Visible in Steps 2 & 3) -->
+        <div id="callout-secondary" class="callout-card" style="left: 720px; top: 38px; display:none;">
+          <div class="callout-header">
+            <span id="callout-2-title">Built-In Depletion Field (E_int)</span>
+            <span style="font-size:10px;color:var(--text-muted);">🎯 Pin</span>
+          </div>
+          <div id="callout-2-body" class="callout-body">
+            Uncovered <strong>Acceptor (⊖)</strong> and <strong>Donor (⊕)</strong> ions create an electric field pointing from N → P that opposes further diffusion and bends the energy bands by <code>qV_bi</code>.
+          </div>
+        </div>
+
+        <!-- PSU Electrode AC/DC Popover (Opens when clicking a PSU terminal on canvas) -->
+        <div id="psu-electrode-popover" hidden>
+          <div class="compact-row" style="margin-bottom:5px;">
+            <strong style="color:#fde68a;">⚡ PSU Electrode #1</strong>
+            <button id="btn-close-popover" class="card-collapse-btn">✕</button>
+          </div>
+          <div class="compact-row" style="margin-bottom:4px;">
+            <label for="popover-mode">Drive Mode</label>
+            <select id="popover-mode" class="compact-select">
+              <option value="dc" selected>DC Voltage</option>
+              <option value="ac">AC Sine Wave</option>
+            </select>
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>DC Offset</span><span id="val-popover-dc" class="param-val">+6.0 V</span></div>
+            <input type="range" id="slider-popover-dc" min="-20" max="20" step="0.5" value="6" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>AC Amplitude</span><span class="param-val">0.0 V</span></div>
+            <input type="range" id="slider-popover-ac-amp" min="0" max="10" step="0.5" value="0" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>AC Frequency</span><span class="param-val">0.20 Hz</span></div>
+            <input type="range" id="slider-popover-ac-freq" min="0.02" max="1.5" step="0.02" value="0.2" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>AC Phase</span><span class="param-val">0°</span></div>
+            <input type="range" id="slider-popover-ac-phase" min="-180" max="180" step="15" value="0" />
+          </div>
+          <div class="param-group">
+            <div class="param-header"><span>Work Function (Φ_W)</span><span class="param-val">0.15 eV</span></div>
+            <input type="range" id="slider-popover-workfunc" min="0.01" max="0.5" step="0.01" value="0.15" />
+          </div>
+        </div>
+
+        <!-- Bottom-Left Hover Cell Inspector & Status Pill -->
+        <div id="status-bar">
+          <span id="status-grid-dim">Grid: 70×40</span>
+          <span>|</span>
+          <span id="status-cell-coord">Cell (35, 26)</span>
+          <span>|</span>
+          <span id="status-cell-mat" style="color:var(--accent-coral);">P-Silicon (Acceptor)</span>
+          <span>|</span>
+          <span id="status-cell-phi" style="color:var(--accent-cyan);">φ = +0.42 V</span>
+          <span>|</span>
+          <span id="status-cell-efield" style="color:#facc15;">|E| = 0.38 V/cell</span>
+        </div>
+
+        <div id="backend-badge">WebGPU Zero-Readback • 60 FPS</div>
+      </div>
+
+      <!-- ==================== 4. BOTTOM DOCK (OSCILLOSCOPE & 1D BAND PROFILE) ==================== -->
+      <section id="scope-dock">
+        <div class="dock-header">
+          <div class="dock-tabs">
+            <button class="dock-tab active" data-dock-tab="scope">📈 Oscilloscope (V &amp; I)</button>
+            <button class="dock-tab" data-dock-tab="band">⚡ 1D Band &amp; Potential Profile</button>
+            <span id="scope-legend" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);margin-left:8px;">
+              <span style="color:#38bdf8;">━ V_diode: <strong id="legend-v">+0.00 V</strong></span> &nbsp;
+              <span style="color:#fb7185;">━ I_diode: <strong id="legend-i">0.00 A</strong></span> &nbsp;
+              <span style="color:#a855f7;">┄ Ghost Trace (Fwd)</span>
+            </span>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div class="transport-pill" style="height:24px;">
+              <button id="btn-scope-yt" class="btn active" style="height:20px;font-size:10.5px;">Y-T Time</button>
+              <button id="btn-scope-xy" class="btn" style="height:20px;font-size:10.5px;">X-Y (I-V Curve)</button>
+            </div>
+            <label for="scope-avg-select" style="font-size:10.5px;color:var(--text-muted);">Avg</label>
+            <select id="scope-avg-select" class="compact-select" style="height:22px;font-size:10.5px;">
+              <option value="1">Off (1×)</option>
+              <option value="16">Light (16×)</option>
+              <option value="64">Medium (64×)</option>
+              <option value="128" selected>Smooth (128×)</option>
+              <option value="256">Ultra (256×)</option>
+            </select>
+            <label for="scope-timediv-select" style="font-size:10.5px;color:var(--text-muted);">Time/div</label>
+            <select id="scope-timediv-select" class="compact-select" style="height:22px;font-size:10.5px;">
+              <option value="0.5">0.5 t/div</option>
+              <option value="1" selected>1.0 t/div</option>
+              <option value="2">2.0 t/div</option>
+              <option value="5">5.0 t/div</option>
+              <option value="10">10.0 t/div</option>
+            </select>
+            <button id="btn-toggle-scope" class="btn" style="height:22px;padding:0 7px;" title="Collapse/Expand Bottom Dock">−</button>
+          </div>
+        </div>
+
+        <div class="dock-body">
+          <!-- Tab 1: Oscilloscope SVG + Canvas -->
+          <div id="dock-pane-scope" class="dock-pane active">
+            <canvas id="scope-canvas" hidden></canvas>
+            <svg id="scope-svg" viewBox="0 0 1350 170" preserveAspectRatio="none" style="width:100%;height:100%;display:block;"></svg>
+          </div>
+          <!-- Tab 2: 1D Energy Band & Potential Profile -->
+          <div id="dock-pane-band" class="dock-pane">
+            <svg id="band-svg" viewBox="0 0 1350 170" preserveAspectRatio="none" style="width:100%;height:100%;display:block;"></svg>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== RIGHT SIDEBAR: CIRCUIT PARAMS, 10 LAYERS & PROBES ==================== -->
+    <aside id="panel-params" class="sidebar">
+
+      <!-- Card 1: Circuit Parameters -->
+      <section class="panel-card" id="card-params">
+        <div class="card-header">
+          <span>Circuit Parameters</span>
+          <button class="card-collapse-btn" data-collapse-target="card-params" title="Collapse Section">−</button>
+        </div>
+
+        <div id="group-source-toggle" class="compact-row">
+          <label for="toggle-source" style="font-weight:600;">Battery Power (PSU)</label>
+          <input type="checkbox" id="toggle-source" checked style="width:14px;height:14px;accent-color:var(--accent-emerald);" />
+        </div>
+
+        <div id="group-voltage" class="param-group">
+          <div class="param-header">
+            <label for="slider-voltage">Source Voltage (V_src)</label>
+            <span id="val-voltage" class="param-val">0.0 V</span>
+          </div>
+          <input type="range" id="slider-voltage" min="-20" max="20" step="0.5" value="0" />
+          <button id="btn-flip-polarity" class="btn" style="height:22px;justify-content:center;margin-top:2px;font-size:11px;">⇄ Flip Polarity (+ / −)</button>
+        </div>
+
+        <div id="group-gate-voltage" class="param-group" hidden style="display:none;">
+          <div class="param-header">
+            <label for="slider-gate-voltage" id="label-gate-voltage">Gate V<sub>G</sub></label>
+            <span id="val-gate-voltage" class="param-val">0.0 V</span>
+          </div>
+          <input type="range" id="slider-gate-voltage" min="-4" max="6" step="0.1" value="0" />
+        </div>
+
+        <div id="group-temp" class="param-group">
+          <div class="param-header">
+            <label for="slider-temp">Surroundings Temp (k_B T)</label>
+            <span id="val-temp" class="param-val">0.25 eV</span>
+          </div>
+          <input type="range" id="slider-temp" min="0.05" max="1.5" step="0.05" value="0.25" />
+        </div>
+
+        <div id="group-switch" class="compact-row">
+          <button id="btn-switch" class="btn active" style="flex:1;height:24px;justify-content:center;">Switch: CLOSED</button>
+          <input type="checkbox" id="toggle-switch" checked hidden />
+        </div>
+
+        <div id="group-world-settings">
+          <button id="btn-open-world-settings" class="btn" style="width:100%;height:24px;justify-content:center;">⚙️ World Settings &amp; Stability...</button>
+        </div>
+      </section>
+
+      <!-- Card 2: Visualization Layers (All 8 Production Layers + 2 New Phase 5 Layers = 10) -->
+      <section class="panel-card" id="card-layers">
+        <div class="card-header">
+          <span>Visualization Layers</span>
+          <button class="card-collapse-target card-collapse-btn" data-collapse-target="card-layers" title="Collapse Section">−</button>
+        </div>
+
+        <div class="layer-grid">
+          <label class="layer-row"><input type="checkbox" data-layer="freeElectrons" /><span>Free Electrons (•)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="bondingElectrons" checked /><span>Bonding e⁻ (∞)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="vacancies" checked /><span>Holes (◯ Vac)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="nucleiVibration" checked /><span>Nuclei (Heat)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="electricField" checked /><span>E-Field (Log)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="magneticField" /><span>B-Field (⊙/⊗)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="voltageMap" checked /><span>Potential / ρ Map</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="energyFlow" /><span>Poynting Flux (S)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="surfaceCharge" checked /><span>Surface Q (+/−)</span></label>
+          <label class="layer-row"><input type="checkbox" data-layer="currentDensity" /><span>Current (J)</span></label>
+        </div>
+
+        <!-- Voltage / Charge Map Sub-Controls (Preserved from index.html:1322-1350) -->
+        <div id="group-voltage-map-settings" style="border-top:1px solid var(--border);padding-top:4px;display:flex;flex-direction:column;gap:3px;">
+          <div class="compact-row">
+            <label for="select-voltage-mode">Heatmap Mode</label>
+            <select id="select-voltage-mode" class="compact-select">
+              <option value="potential" selected>Electric Potential (φ)</option>
+              <option value="rho">Space Charge (ρ)</option>
+            </select>
+          </div>
+          <div class="param-group">
+            <div class="param-header">
+              <label for="slider-voltage-blur">Spatial Blur Radius</label>
+              <span id="val-voltage-blur" class="param-val">4 cells</span>
+            </div>
+            <input type="range" id="slider-voltage-blur" min="0" max="16" step="1" value="4" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Measurement Probes -->
+      <section class="panel-card" id="card-probes">
+        <div class="card-header">
+          <span>Measurement Probes</span>
+          <button class="card-collapse-btn" data-collapse-target="card-probes" title="Collapse Section">−</button>
+        </div>
+        <div class="probe-btn-grid">
+          <button id="btn-add-voltmeter" class="btn" title="Add Differential Voltmeter">+ Volt</button>
+          <button id="btn-add-ammeter" class="btn" title="Add Cross-Section Ammeter">+ Amp</button>
+          <button id="btn-add-thermometer" class="btn" title="Add Lattice Thermometer">+ Temp</button>
+          <button id="btn-clear-probes" class="btn" title="Remove All Probes">Clear</button>
+        </div>
+        <div style="font-size:10.5px;color:var(--text-muted);">
+          Drag <strong>(+) / (−)</strong> pins or cut-line on canvas. Badges auto-offset to prevent overlap.
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- ==================== 5. MODALS ==================== -->
+
+  <!-- Modal 1: Why This World? (6 Pedagogical Liberties) -->
+  <dialog id="dialog-why-world" class="modal-dialog">
+    <div class="modal-header">
+      <span>❓ Why This World? — First-Principles Liberties for Visual Clarity</span>
+      <button id="btn-close-why-world" class="btn">Close</button>
+    </div>
+    <div id="why-world-list" style="display:flex;flex-direction:column;gap:8px;font-size:11.5px;line-height:1.45;">
+      <div class="setting-card"><strong>1. Slowed Speed of Light (c = 5):</strong> Lets you watch electromagnetic wave fronts and Poynting energy flux propagate along wires before electrons drift a single cell.</div>
+      <div class="setting-card"><strong>2. Heavy Electrons &amp; Softened Nuclei:</strong> Resolves plasma oscillations (ω_p Δt ≤ 0.2) and thermal lattice vibrations at 60 FPS withoutfemtosecond sub-stepping.</div>
+      <div class="setting-card"><strong>3. 2D Percolating Dopant Sublattice (1:4):</strong> P-type Acceptor and N-type Donor ions sit on a 25% sparse sublattice so majority carriers and depletion dipoles are countable by eye.</div>
+      <div class="setting-card"><strong>4. Non-Particle Holes (Empty Bond Slots):</strong> Holes are emergent valence vacancies (<code>slotOccupant == -1</code>), never fictitious positive particles (ADR-0005).</div>
+      <div class="setting-card"><strong>5. 2DEG Fermi Degeneracy Pressure:</strong> Prevents artificial clumping in metallic leads while preserving closed-box energy conservation when <code>fermiPressure = 0</code>.</div>
+      <div class="setting-card"><strong>6. Curl-Preserving longitudinal Potential Coupling:</strong> Couples only incremental −∇(φ − φ_prev) at electrode boundaries so inductive Faraday back-EMF (−∂_t B) is never damped out.</div>
+    </div>
+  </dialog>
+
+  <!-- Modal 2: World Settings & Live Numerical Stability Gate -->
+  <dialog id="dialog-world-settings" class="modal-dialog">
+    <div class="modal-header">
+      <span>⚙️ World Physics Constants &amp; Numerical Stability Gate</span>
+      <button id="btn-close-world-settings" class="btn">✕</button>
+    </div>
+    <div id="world-settings-live-status" class="stability-banner">
+      ✓ STABLE — Courant: <span id="metric-courant">0.354</span> ≤ 1.00 | Debye Δx/λ_D: <span id="metric-debye">0.348</span> ≤ 1.00 | Plasma ω_pΔt: <span id="metric-plasma">0.025</span> ≤ 0.20
+    </div>
+    <div class="settings-grid">
+      <div class="setting-card"><label>Speed of Light (c)</label><input id="setting-c" type="number" step="1" value="5" /></div>
+      <div class="setting-card"><label>Grid Spacing (Δx)</label><input id="setting-dx" type="number" step="0.05" value="0.5" /></div>
+      <div class="setting-card"><label>Time Step (Δt)</label><input id="setting-dt" type="number" step="0.005" value="0.025" /></div>
+      <div class="setting-card"><label>Heat Exchange Rate</label><input id="setting-heat" type="number" step="0.01" value="0.1" /></div>
+      <div class="setting-card"><label>Fermi Pressure</label><input id="setting-fermi" type="number" step="0.05" value="0.6" /></div>
+      <div class="setting-card"><label>Core Repulsion</label><input id="setting-repulsion" type="number" step="0.05" value="0.45" /></div>
+      <div class="setting-card"><label>Relaxation Coupling</label><input id="setting-coupling" type="number" step="0.01" value="0.02" /></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:6px;">
+      <button id="btn-reset-world-settings" class="btn">Reset Defaults</button>
+      <button id="btn-apply-world-settings" class="btn active">Apply Constants</button>
+    </div>
+  </dialog>
+
+  <!-- Modal 3: Lesson Authoring & Student Profile Editor -->
+  <dialog id="dialog-author-lesson" class="modal-dialog">
+    <div class="modal-header">
+      <span>✏️ Author Lesson Metadata, Prediction &amp; Student UI Profile</span>
+      <button id="btn-author-close" class="btn">✕</button>
+    </div>
+    <div class="settings-grid author-field">
+      <div class="setting-card" style="grid-column: span 2;">
+        <label>Lesson Title</label>
+        <input id="author-title" type="text" value="9. PN Junction &amp; Diode (Depletion &amp; Rectification)" />
+      </div>
+      <div class="setting-card" style="grid-column: span 2;">
+        <label>Student Guidance Text</label>
+        <textarea id="author-guidance" rows="2">Examine the continuous Silicon crystal bar doped with P-type Acceptor ions on the left and N-type Donor ions on the right.</textarea>
+      </div>
+      <div class="setting-card" style="grid-column: span 2;">
+        <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="author-prediction-enabled" checked /> Enable Prediction Challenge</label>
+        <input id="author-prediction-prompt" type="text" value="What happens when you flip the battery polarity from forward bias to reverse bias?" />
+        <input id="author-opt-0" type="text" value="Mobile electrons and holes are pulled away, widening the depletion barrier" />
+        <input id="author-opt-1" type="text" value="Current flows equally well in the opposite direction" />
+        <input id="author-opt-2" type="text" value="All covalent bonds immediately break" />
+        <div class="compact-row">
+          <span>Correct Option Index:</span>
+          <select id="author-correct-idx"><option value="0" selected>Option 0</option><option value="1">Option 1</option><option value="2">Option 2</option></select>
+        </div>
+        <input id="author-prediction-explanation" type="text" value="Reverse bias uncovers fixed donor and acceptor ions, widening the insulating depletion zone." />
+      </div>
+      <div class="setting-card" style="grid-column: span 2;">
+        <strong>Student Sidebar Visibility Profile:</strong>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px;">
+          <label><input type="checkbox" id="author-show-voltage" checked /> Voltage</label>
+          <label><input type="checkbox" id="author-show-gate-voltage" /> Gate V_G</label>
+          <label><input type="checkbox" id="author-show-temp" checked /> Temperature</label>
+          <label><input type="checkbox" id="author-show-switch" /> Switch</label>
+          <label><input type="checkbox" id="author-show-probes" checked /> Probes</label>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:6px;">
+      <button id="btn-author-apply" class="btn active">Apply Lesson Profile</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== 6. INTERACTIVE SIMULATION & STORYBOARD ENGINE ==================== -->
+  <script>
+    (() => {
+      // --- State ---
+      const state = {
+        running: true,
+        teacherMode: false,
+        gridW: 70,
+        gridH: 40,
+        anchor: 'center',
+        stepIdx: 0,
+        voltage: 0.0,
+        gateVoltage: 0.0,
+        temp: 0.25,
+        sourceOn: true,
+        switchClosed: true,
+        selectedBrush: 'acceptor',
+        paintShape: 'pen',
+        brushSize: 2,
+        dockTab: 'scope',
+        scopeMode: 'yt',
+        spotlightOn: true,
+        hoverCell: { x: 35, y: 26 },
+        camera: { x0: 27, y0: 19, x1: 43, y1: 32, zoom: 3.2 },
+        layers: {
+          freeElectrons: false,
+          bondingElectrons: true,
+          vacancies: true,
+          nucleiVibration: true,
+          electricField: true,
+          magneticField: false,
+          voltageMap: true,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false
+        },
+        probes: {
+          volt: { ax: 26, ay: 26, bx: 44, by: 26 },
+          amp:  { x0: 35, y0: 21, x1: 35, y1: 31 },
+          temp: { x: 39, y: 24 }
+        },
+        callouts: [
+          { id: 'guidance-banner', x: 24, y: 18, targetX: 33, targetY: 25 },
+          { id: 'callout-secondary', x: 690, y: 24, targetX: 36, targetY: 26 }
+        ],
+        undoStack: [],
+        redoStack: [],
+        paintedOverrides: new Map()
+      };
+
+      // --- 4-Step Storyboard Definition for Lesson 9 (PN Junction & Diode) ---
+      const STEPS = [
+        {
+          title: '1. Covalent Silicon Lattice',
+          body: 'Each intrinsic <strong>Silicon</strong> atom shares valence electrons in paired covalent bond slots (<code>slotOccupant ≥ 0</code>). At <code>V = 0.0 V</code> before doping, every bond slot is full and no mobile carriers exist.',
+          secondaryVisible: false,
+          predictionVisible: false,
+          voltage: 0.0,
+          camera: { x0: 27, y0: 19, x1: 43, y1: 32, zoom: 3.2 },
+          spotlight: { x0: 28, y0: 21, x1: 42, y1: 30 },
+          dockTab: 'scope',
+          dopingActive: false,
+          layers: { bondingElectrons: true, freeElectrons: false, vacancies: false, electricField: false, currentDensity: false, voltageMap: false },
+          target1: { x: 33, y: 25 }
+        },
+        {
+          title: '2. Doping & Depletion Dipole (V = 0 V)',
+          body: 'Left side morphs to <strong>P-Silicon (Acceptor ⊖)</strong> with mobile ring <strong>Holes (◯)</strong>; right side morphs to <strong>N-Silicon (Donor ⊕)</strong> with <strong>Free Electrons (•)</strong>. Carrier diffusion across <code>x = 35</code> leaves uncovered fixed ions!',
+          secondaryVisible: true,
+          secondaryTitle: 'Built-In Potential Barrier (qV_bi)',
+          secondaryBody: 'Uncovered <strong>Acceptor (⊖)</strong> and <strong>Donor (⊕)</strong> ions establish an internal electric field (N → P) and bend the Conduction/Valence bands in the bottom dock.',
+          predictionVisible: false,
+          voltage: 0.0,
+          camera: { x0: 20, y0: 16, x1: 50, y1: 34, zoom: 2.0 },
+          spotlight: { x0: 22, y0: 20, x1: 48, y1: 31 },
+          dockTab: 'band',
+          dopingActive: true,
+          layers: { bondingElectrons: true, freeElectrons: true, vacancies: true, electricField: true, currentDensity: false, voltageMap: true },
+          target1: { x: 31, y: 25 },
+          target2: { x: 37, y: 26 }
+        },
+        {
+          title: '3. Forward Bias Injection (+6.0 V)',
+          body: 'Positive terminal on P-side pushes <strong>Holes (◯)</strong> right while negative terminal on N-side injects <strong>Free Electrons (•)</strong> left, compressing the depletion zone and driving steady recombination current (<code>I_diode = +1.85 A</code>).',
+          secondaryVisible: true,
+          secondaryTitle: 'Hole Injection & Recombination',
+          secondaryBody: 'Notice amber <strong>Current Density (J)</strong> streamlines flowing continuously through the narrowed barrier at <code>x = 35</code>.',
+          predictionVisible: false,
+          voltage: 6.0,
+          camera: { x0: 0, y0: 0, x1: 70, y1: 40, zoom: 1.0 },
+          spotlight: null,
+          dockTab: 'scope',
+          dopingActive: true,
+          layers: { bondingElectrons: false, freeElectrons: true, vacancies: true, electricField: true, currentDensity: true, voltageMap: true },
+          target1: { x: 27, y: 25 },
+          target2: { x: 35, y: 26 }
+        },
+        {
+          title: '4. Reverse Bias Blocking (−6.0 V)',
+          body: 'Flipping battery polarity to <strong>−6.0 V</strong> pulls mobile carriers away from the junction, widening the carrier-free depletion zone (<code>W_dep</code>) and shutting off steady current (<code>I_diode ≈ 0.00 A</code>).',
+          secondaryVisible: false,
+          predictionVisible: true,
+          voltage: -6.0,
+          camera: { x0: 0, y0: 0, x1: 70, y1: 40, zoom: 1.0 },
+          spotlight: { x0: 23, y0: 20, x1: 47, y1: 31 },
+          dockTab: 'scope',
+          dopingActive: true,
+          layers: { bondingElectrons: true, freeElectrons: true, vacancies: true, electricField: true, currentDensity: false, voltageMap: true },
+          target1: { x: 35, y: 25 }
+        }
+      ];
+
+      // --- Particle Pool for Live Animation ---
+      const freeElec = [];
+      const holes = [];
+      for (let k = 0; k < 28; k++) {
+        freeElec.push({ x: 36 + (k % 11), y: 22.5 + (k % 6) * 1.1, vx: (Math.random() - 0.5) * 0.12 });
+        holes.push({ x: 23 + (k % 11), y: 22.5 + ((k + 3) % 6) * 1.1, vx: (Math.random() - 0.5) * 0.10 });
+      }
+
+      // --- DOM Helpers ---
+      const $ = (id) => document.getElementById(id);
+
+      // --- Apply Storyboard Step ---
+      function applyStep(idx) {
+        state.stepIdx = Math.max(0, Math.min(STEPS.length - 1, idx));
+        const s = STEPS[state.stepIdx];
+
+        document.querySelectorAll('.step-pill').forEach((btn, i) => {
+          btn.classList.toggle('active', i === state.stepIdx);
+        });
+
+        state.voltage = s.voltage;
+        $('slider-voltage').value = String(s.voltage);
+        $('val-voltage').textContent = (s.voltage > 0 ? '+' : '') + s.voltage.toFixed(1) + ' V';
+
+        // Update layers
+        Object.assign(state.layers, s.layers);
+        document.querySelectorAll('input[data-layer]').forEach((chk) => {
+          const key = chk.getAttribute('data-layer');
+          if (key in state.layers) chk.checked = !!state.layers[key];
+        });
+
+        // Update Camera viewBox smoothly
+        state.camera = { ...s.camera };
+        updateCameraViewBox();
+
+        // Update Callouts
+        $('callout-1-title').textContent = s.title;
+        $('guidance-text').innerHTML = s.body;
+        $('prediction-card').style.display = s.predictionVisible ? 'block' : 'none';
+        state.callouts[0].targetX = s.target1.x;
+        state.callouts[0].targetY = s.target1.y;
+
+        const sec = $('callout-secondary');
+        if (s.secondaryVisible) {
+          sec.style.display = 'block';
+          $('callout-2-title').textContent = s.secondaryTitle;
+          $('callout-2-body').innerHTML = s.secondaryBody;
+          state.callouts[1].targetX = s.target2.x;
+          state.callouts[1].targetY = s.target2.y;
+        } else {
+          sec.style.display = 'none';
+        }
+
+        // Switch Dock Tab
+        setDockTab(s.dockTab);
+        renderAll();
+      }
+
+      function updateCameraViewBox() {
+        const svg = $('sim-svg');
+        const scaleX = 10;
+        const scaleY = 10;
+        const x0 = state.camera.x0 * scaleX;
+        const y0 = state.camera.y0 * scaleY;
+        const w = (state.camera.x1 - state.camera.x0) * scaleX;
+        const h = (state.camera.y1 - state.camera.y0) * scaleY;
+        svg.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`);
+        $('camera-zoom-readout').textContent = `🔍 Camera: ${state.camera.zoom.toFixed(1)}× | Drag callouts or 🎯 pins`;
+      }
+
+      function setDockTab(tab) {
+        state.dockTab = tab;
+        document.querySelectorAll('.dock-tab').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-dock-tab') === tab);
+        });
+        $('dock-pane-scope').classList.toggle('active', tab === 'scope');
+        $('dock-pane-band').classList.toggle('active', tab === 'band');
+      }
+
+      // --- Render SVG Canvas ---
+      function renderAll() {
+        const S = 10; // 10 SVG units per grid cell
+        const W = state.gridW;
+        const H = state.gridH;
+        const s = STEPS[state.stepIdx];
+
+        // 1. Grid lines
+        let gridHtml = '';
+        for (let i = 0; i <= W; i += 2) {
+          gridHtml += `<line x1="${i * S}" y1="0" x2="${i * S}" y2="${H * S}" stroke="#334155" stroke-width="0.5"/>`;
+        }
+        for (let j = 0; j <= H; j += 2) {
+          gridHtml += `<line x1="0" y1="${j * S}" x2="${W * S}" y2="${j * S}" stroke="#334155" stroke-width="0.5"/>`;
+        }
+        $('svg-grid-lines').innerHTML = gridHtml;
+
+        // 2. Voltage / Space-Charge Heatmap
+        let vmapHtml = '';
+        if (state.layers.voltageMap) {
+          const isForward = state.voltage > 0.5;
+          const isReverse = state.voltage < -0.5;
+          const depHalf = isReverse ? 75 : isForward ? 22 : 45;
+          vmapHtml += `
+            <rect x="220" y="220" width="${130 - depHalf / 2}" height="70" fill="${isReverse ? 'rgba(56,189,248,0.22)' : 'rgba(251,113,133,0.18)'}" rx="2"/>
+            <rect x="${350 - depHalf / 2}" y="220" width="${depHalf}" height="70" fill="rgba(250,204,21,0.14)"/>
+            <rect x="${350 + depHalf / 2}" y="220" width="${130 - depHalf / 2}" height="70" fill="${isReverse ? 'rgba(251,113,133,0.22)' : 'rgba(56,189,248,0.18)'}" rx="2"/>
+          `;
+        }
+        $('svg-voltage-map').innerHTML = vmapHtml;
+
+        // 3. Circuit Loop & Semiconductor Bar
+        let tilesHtml = `
+          <!-- Outer Metal Loop -->
+          <rect x="140" y="90" width="420" height="20" fill="#334155" stroke="#64748b" stroke-width="0.8"/>
+          <rect x="140" y="90" width="20" height="190" fill="#334155" stroke="#64748b" stroke-width="0.8"/>
+          <rect x="540" y="90" width="20" height="190" fill="#334155" stroke="#64748b" stroke-width="0.8"/>
+          <rect x="140" y="245" width="80" height="25" fill="#475569"/>
+          <rect x="480" y="245" width="80" height="25" fill="#475569"/>
+          <!-- PSU Battery Terminals at Top Center (Click for AC/DC Popover) -->
+          <rect id="svg-psu-left" x="320" y="84" width="24" height="32" rx="3" fill="${state.voltage >= 0 ? '#ef4444' : '#3b82f6'}" stroke="#fde68a" stroke-width="1.2" style="cursor:pointer;"/>
+          <text x="332" y="104" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" pointer-events="none">${state.voltage >= 0 ? '+' : '−'}</text>
+          <rect id="svg-psu-right" x="356" y="84" width="24" height="32" rx="3" fill="${state.voltage >= 0 ? '#3b82f6' : '#ef4444'}" stroke="#fde68a" stroke-width="1.2" style="cursor:pointer;"/>
+          <text x="368" y="104" fill="#fff" font-size="11" font-weight="bold" text-anchor="middle" pointer-events="none">${state.voltage >= 0 ? '−' : '+'}</text>
+        `;
+
+        if (!s.dopingActive) {
+          // Step 1: Intrinsic Silicon Bar
+          tilesHtml += `<rect x="220" y="220" width="260" height="70" fill="#1e293b" stroke="#64748b" stroke-width="1.2"/>`;
+        } else {
+          // Steps 2-4: P-Silicon (left) + N-Silicon (right)
+          tilesHtml += `
+            <rect x="220" y="220" width="130" height="70" fill="rgba(136, 19, 55, 0.36)" stroke="#fb7185" stroke-width="1"/>
+            <rect x="350" y="220" width="130" height="70" fill="rgba(12, 74, 110, 0.36)" stroke="#38bdf8" stroke-width="1"/>
+            <line x1="350" y1="218" x2="350" y2="292" stroke="#facc15" stroke-width="1.2" stroke-dasharray="3,2"/>
+          `;
+        }
+
+        // User-painted override tiles
+        state.paintedOverrides.forEach((mat, key) => {
+          const [cx, cy] = key.split(',').map(Number);
+          const color = mat === 'acceptor' ? '#fb7185' : mat === 'donor' ? '#38bdf8' : mat === 'metal' ? '#94a3b8' : mat === 'insulator' ? '#a855f7' : '#475569';
+          tilesHtml += `<rect x="${cx * S}" y="${cy * S}" width="${S}" height="${S}" fill="${color}" opacity="0.65"/>`;
+        });
+        $('svg-circuit-tiles').innerHTML = tilesHtml;
+
+        // Bind PSU Popover click
+        const psuL = $('svg-psu-left');
+        const psuR = $('svg-psu-right');
+        if (psuL) psuL.onclick = () => { $('psu-electrode-popover').hidden = false; };
+        if (psuR) psuR.onclick = () => { $('psu-electrode-popover').hidden = false; };
+
+        // 4. Surface Charge (+/-) Wire-Boundary Layer
+        let surfHtml = '';
+        if (state.layers.surfaceCharge && Math.abs(state.voltage) > 0.1) {
+          const leftColor = state.voltage > 0 ? '#fb7185' : '#38bdf8';
+          const rightColor = state.voltage > 0 ? '#38bdf8' : '#fb7185';
+          surfHtml += `
+            <line x1="140" y1="90" x2="320" y2="90" stroke="${leftColor}" stroke-width="2.4" stroke-dasharray="4,3"/>
+            <line x1="140" y1="245" x2="220" y2="245" stroke="${leftColor}" stroke-width="2.4" stroke-dasharray="4,3"/>
+            <line x1="380" y1="90" x2="560" y2="90" stroke="${rightColor}" stroke-width="2.4" stroke-dasharray="4,3"/>
+            <line x1="480" y1="245" x2="560" y2="245" stroke="${rightColor}" stroke-width="2.4" stroke-dasharray="4,3"/>
+          `;
+        }
+        $('svg-surface-charge').innerHTML = surfHtml;
+
+        // 5. Recessed Dopant Ions (⊖ / ⊕) & Lattice Nuclei
+        let dopHtml = '';
+        for (let gx = 23; gx <= 47; gx += 2) {
+          for (let gy = 23; gy <= 28; gy += 2) {
+            const jx = state.layers.nucleiVibration ? (Math.sin(Date.now() * 0.01 + gx * 1.7 + gy) * 0.9) : 0;
+            const jy = state.layers.nucleiVibration ? (Math.cos(Date.now() * 0.012 + gx + gy * 2.1) * 0.9) : 0;
+            const cx = gx * S + 5 + jx;
+            const cy = gy * S + 5 + jy;
+            if (s.dopingActive && gx < 35) {
+              // Recessed P-type Acceptor ion (⊖)
+              dopHtml += `
+                <circle cx="${cx}" cy="${cy}" r="3.4" fill="rgba(251,113,133,0.16)" stroke="rgba(251,113,133,0.45)" stroke-width="0.9"/>
+                <line x1="${cx - 1.8}" y1="${cy}" x2="${cx + 1.8}" y2="${cy}" stroke="rgba(251,113,133,0.65)" stroke-width="0.9"/>
+              `;
+            } else if (s.dopingActive && gx > 35) {
+              // Recessed N-type Donor ion (⊕)
+              dopHtml += `
+                <circle cx="${cx}" cy="${cy}" r="3.4" fill="rgba(56,189,248,0.16)" stroke="rgba(56,189,248,0.45)" stroke-width="0.9"/>
+                <line x1="${cx - 1.8}" y1="${cy}" x2="${cx + 1.8}" y2="${cy}" stroke="rgba(56,189,248,0.65)" stroke-width="0.9"/>
+                <line x1="${cx}" y1="${cy - 1.8}" x2="${cx}" y2="${cy + 1.8}" stroke="rgba(56,189,248,0.65)" stroke-width="0.9"/>
+              `;
+            } else {
+              // Host Silicon nucleus
+              dopHtml += `<circle cx="${cx}" cy="${cy}" r="2.2" fill="#64748b" opacity="0.6"/>`;
+            }
+          }
+        }
+        $('svg-dopants-and-nuclei').innerHTML = dopHtml;
+
+        // 6. Vector Fields (Log E-Field arrows & Current Density J streamlines)
+        let vecHtml = '';
+        if (state.layers.electricField && s.dopingActive) {
+          const span = state.voltage < -0.5 ? 5 : state.voltage > 0.5 ? 1 : 3;
+          for (let gx = 35 - span; gx <= 35 + span; gx += 2) {
+            for (let gy = 23; gy <= 28; gy += 2) {
+              vecHtml += `<line x1="${(gx + 0.9) * S}" y1="${(gy + 0.5) * S}" x2="${(gx - 0.5) * S}" y2="${(gy + 0.5) * S}" stroke="#facc15" stroke-width="1.2" marker-end="url(#arrow-efield)" opacity="0.85"/>`;
+            }
+          }
+        }
+        if (state.layers.currentDensity && state.voltage > 0.5) {
+          for (let gy = 23.5; gy <= 28; gy += 2) {
+            for (let gx = 24; gx <= 45; gx += 5) {
+              vecHtml += `<line x1="${gx * S}" y1="${gy * S}" x2="${(gx + 3.2) * S}" y2="${gy * S}" stroke="#fb923c" stroke-width="1.6" marker-end="url(#arrow-jfield)"/>`;
+            }
+          }
+        }
+        $('svg-vector-fields').innerHTML = vecHtml;
+
+        // 7. Particles: Bonding Electron Pairs, Hollow Coral Ring Holes & Glowing Cyan Free Electrons
+        let partHtml = '';
+        if (state.layers.bondingElectrons) {
+          for (let gx = 24; gx <= 46; gx += 2) {
+            for (let gy = 23; gy <= 28; gy += 2) {
+              partHtml += `
+                <circle cx="${gx * S + 2.5}" cy="${gy * S + 5}" r="1.4" fill="#93c5fd" opacity="0.75"/>
+                <circle cx="${gx * S + 7.5}" cy="${gy * S + 5}" r="1.4" fill="#93c5fd" opacity="0.75"/>
+              `;
+            }
+          }
+        }
+
+        const depEdge = state.voltage < -0.5 ? 6.5 : state.voltage > 0.5 ? 0.8 : 3.2;
+        if (state.layers.vacancies && s.dopingActive) {
+          holes.forEach((h) => {
+            const hx = Math.min(35 - depEdge, Math.max(22.5, h.x));
+            partHtml += `<circle cx="${hx * S}" cy="${h.y * S}" r="3.3" fill="none" stroke="#fb7185" stroke-width="2.0"/>`;
+          });
+        }
+        if (state.layers.freeElectrons && s.dopingActive) {
+          freeElec.forEach((e) => {
+            const ex = Math.max(35 + depEdge, Math.min(47.5, e.x));
+            partHtml += `<circle cx="${ex * S}" cy="${e.y * S}" r="2.7" fill="#38bdf8" stroke="#e0f2fe" stroke-width="0.7"/>`;
+          });
+        }
+        $('svg-particles').innerHTML = partHtml;
+
+        // 8. Spotlight Dimming Mask
+        const maskEl = $('svg-spotlight-mask');
+        if (state.spotlightOn && s.spotlight) {
+          const sp = s.spotlight;
+          maskEl.setAttribute('d', `M 0 0 H ${W * S} V ${H * S} H 0 Z M ${sp.x0 * S} ${sp.y0 * S} V ${sp.y1 * S} H ${sp.x1 * S} V ${sp.y0 * S} Z`);
+        } else {
+          maskEl.setAttribute('d', '');
+        }
+
+        // 9. De-Collided Probes: Voltmeter badge ABOVE line, Ammeter badge BELOW bottom endpoint
+        const vp = state.probes.volt;
+        const ap = state.probes.amp;
+        const tp = state.probes.temp;
+        const vMidX = ((vp.ax + vp.bx) / 2) * S;
+        const vMidY = ((vp.ay + vp.by) / 2) * S - 24; // Strictly offset ABOVE
+        const aBotX = ap.x1 * S;
+        const aBotY = ap.y1 * S + 18; // Strictly anchored BELOW
+        const vReadout = (state.voltage > 0 ? '+0.68 V' : state.voltage < 0 ? '-6.00 V' : '+0.00 V');
+        const iReadout = (state.voltage > 0 ? '+1.85 A' : '0.00 A');
+        $('legend-v').textContent = vReadout;
+        $('legend-i').textContent = iReadout;
+
+        $('svg-probes').innerHTML = `
+          <!-- Voltmeter differential line & pins -->
+          <line x1="${vp.ax * S}" y1="${vp.ay * S}" x2="${vp.bx * S}" y2="${vp.by * S}" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="3,2"/>
+          <circle cx="${vp.ax * S}" cy="${vp.ay * S}" r="4.5" fill="#0284c7" stroke="#fff" stroke-width="1"/>
+          <text x="${vp.ax * S}" y="${vp.ay * S + 3}" fill="#fff" font-size="8" text-anchor="middle">+</text>
+          <circle cx="${vp.bx * S}" cy="${vp.by * S}" r="4.5" fill="#0369a1" stroke="#fff" stroke-width="1"/>
+          <text x="${vp.bx * S}" y="${vp.by * S + 3}" fill="#fff" font-size="8" text-anchor="middle">−</text>
+          <!-- Voltmeter Badge (Offset Above) -->
+          <rect x="${vMidX - 42}" y="${vMidY - 10}" width="84" height="16" rx="4" fill="#082f49" stroke="#38bdf8" stroke-width="1"/>
+          <text x="${vMidX}" y="${vMidY + 1}" fill="#e0f2fe" font-family="monospace" font-size="8.5" text-anchor="middle">V_diode: ${vReadout}</text>
+
+          <!-- Ammeter cut-line & Badge (Offset Below) -->
+          <line x1="${ap.x0 * S}" y1="${ap.y0 * S}" x2="${ap.x1 * S}" y2="${ap.y1 * S}" stroke="#fb7185" stroke-width="2"/>
+          <rect x="${aBotX - 42}" y="${aBotY - 8}" width="84" height="16" rx="4" fill="#4c0519" stroke="#fb7185" stroke-width="1"/>
+          <text x="${aBotX}" y="${aBotY + 3}" fill="#ffe4e6" font-family="monospace" font-size="8.5" text-anchor="middle">I_diode: ${iReadout}</text>
+
+          <!-- Thermometer Probe -->
+          <circle cx="${tp.x * S}" cy="${tp.y * S}" r="3.8" fill="#10b981" stroke="#fff" stroke-width="0.9"/>
+          <text x="${tp.x * S + 6}" y="${tp.y * S - 4}" fill="#6ee7b7" font-family="monospace" font-size="7.5">T=${state.temp.toFixed(2)}eV</text>
+        `;
+
+        // 10. Leader lines from Callout Cards to Target Cells (🎯)
+        const c1 = state.callouts[0];
+        let leaderHtml = `
+          <circle class="leader-pin" data-callout="0" cx="${c1.targetX * S}" cy="${c1.targetY * S}" r="4.5" fill="rgba(56,189,248,0.25)" stroke="#38bdf8" stroke-width="1.3" style="cursor:move;"/>
+        `;
+        if (s.secondaryVisible) {
+          const c2 = state.callouts[1];
+          leaderHtml += `
+            <circle class="leader-pin" data-callout="1" cx="${c2.targetX * S}" cy="${c2.targetY * S}" r="4.5" fill="rgba(245,158,11,0.25)" stroke="#f59e0b" stroke-width="1.3" style="cursor:move;"/>
+          `;
+        }
+        $('svg-leader-lines').innerHTML = leaderHtml;
+
+        renderDockPlots();
+      }
+
+      // --- Render Bottom Dock Plots (Oscilloscope & 1D Energy Band Profile) ---
+      function renderDockPlots() {
+        const scopeSvg = $('scope-svg');
+        const bandSvg = $('band-svg');
+
+        if (state.scopeMode === 'yt') {
+          const vY = state.voltage > 0 ? 48 : state.voltage < 0 ? 132 : 90;
+          const iY = state.voltage > 0 ? 58 : 90;
+          scopeSvg.innerHTML = `
+            <!-- 0V / 0A Baseline & Grid -->
+            <line x1="45" y1="90" x2="1330" y2="90" stroke="#334155" stroke-width="1" stroke-dasharray="4,4"/>
+            <text x="8" y="93" fill="#94a3b8" font-family="monospace" font-size="11">0V / 0A</text>
+            <text x="8" y="32" fill="#38bdf8" font-family="monospace" font-size="10">+10V</text>
+            <text x="8" y="152" fill="#38bdf8" font-family="monospace" font-size="10">−10V</text>
+
+            <!-- Polarity Flip Vertical Event Marker -->
+            <line x1="680" y1="10" x2="680" y2="160" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3"/>
+            <text x="686" y="22" fill="#fde68a" font-family="monospace" font-size="10">⚡ Bias Step Event</text>
+
+            <!-- Faint Ghost Trace (Forward Reference) -->
+            <path d="M 45 90 L 320 90 Q 360 48, 420 48 L 1330 48" fill="none" stroke="#a855f7" stroke-width="1.4" stroke-dasharray="5,4" opacity="0.55"/>
+
+            <!-- Active V_diode (Cyan) & I_diode (Coral) Traces -->
+            <path d="M 45 90 L 680 90 Q 710 ${vY}, 760 ${vY} L 1330 ${vY}" fill="none" stroke="#38bdf8" stroke-width="2.2"/>
+            <path d="M 45 90 L 680 90 Q 700 ${iY - 12}, 740 ${iY} L 1330 ${iY}" fill="none" stroke="#fb7185" stroke-width="2.2"/>
+
+            <!-- Peak / Min Badge -->
+            <rect x="1120" y="10" width="205" height="22" rx="4" fill="#131e33" stroke="#243454"/>
+            <text x="1222" y="25" fill="#e2e8f0" font-family="monospace" font-size="10.5" text-anchor="middle">Peak I: +1.85A | V_bi: 0.68V</text>
+          `;
+        } else {
+          // X-Y (I-V Characteristic Curve)
+          const dotX = state.voltage > 0 ? 920 : state.voltage < 0 ? 340 : 675;
+          const dotY = state.voltage > 0 ? 38 : 120;
+          scopeSvg.innerHTML = `
+            <line x1="675" y1="10" x2="675" y2="160" stroke="#334155" stroke-width="1"/>
+            <line x1="60" y1="120" x2="1290" y2="120" stroke="#334155" stroke-width="1"/>
+            <text x="682" y="22" fill="#94a3b8" font-family="monospace" font-size="10">+I_diode (A)</text>
+            <text x="1210" y="114" fill="#94a3b8" font-family="monospace" font-size="10">+V_diode (V)</text>
+            <path d="M 180 122 L 675 120 L 820 116 Q 885 110, 940 20" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
+            <circle cx="${dotX}" cy="${dotY}" r="6" fill="#fb7185" stroke="#fff" stroke-width="1.5"/>
+            <text x="${dotX + 12}" y="${dotY + 4}" fill="#fff" font-family="monospace" font-size="11">Operating Point (${state.voltage.toFixed(1)}V)</text>
+          `;
+        }
+
+        // 1D Energy Band & Potential Profile along Voltmeter Probe
+        const drop = state.voltage > 0 ? 18 : state.voltage < 0 ? 74 : 44;
+        const depW = state.voltage > 0 ? 90 : state.voltage < 0 ? 280 : 170;
+        const xL = 675 - depW / 2;
+        const xR = 675 + depW / 2;
+        bandSvg.innerHTML = `
+          <!-- Shaded Depletion Zone W_dep -->
+          <rect x="${xL}" y="12" width="${depW}" height="145" fill="rgba(250, 204, 21, 0.09)" stroke="rgba(250, 204, 21, 0.35)" stroke-dasharray="3,3"/>
+          <text x="675" y="26" fill="#fde68a" font-family="monospace" font-size="10.5" text-anchor="middle">Depletion Width W_dep (${(depW / 20).toFixed(1)} cells)</text>
+
+          <!-- Conduction Band E_C(x) -->
+          <path d="M 80 36 L ${xL} 36 C 660 36, 690 ${36 + drop}, ${xR} ${36 + drop} L 1270 ${36 + drop}" fill="none" stroke="#38bdf8" stroke-width="2.4"/>
+          <text x="90" y="30" fill="#38bdf8" font-family="monospace" font-size="11">E_C(x) Conduction Band</text>
+
+          <!-- Fermi Level E_F -->
+          <line x1="80" y1="82" x2="${xL}" y2="82" stroke="#10b981" stroke-width="1.5" stroke-dasharray="5,4"/>
+          <line x1="${xR}" y1="${58 + drop}" x2="1270" y2="${58 + drop}" stroke="#10b981" stroke-width="1.5" stroke-dasharray="5,4"/>
+          <text x="1160" y="${52 + drop}" fill="#6ee7b7" font-family="monospace" font-size="10.5">E_F (Fermi Level)</text>
+
+          <!-- Valence Band E_V(x) -->
+          <path d="M 80 94 L ${xL} 94 C 660 94, 690 ${94 + drop}, ${xR} ${94 + drop} L 1270 ${94 + drop}" fill="none" stroke="#fb7185" stroke-width="2.4"/>
+          <text x="90" y="110" fill="#fb7185" font-family="monospace" font-size="11">E_V(x) Valence Band (E_gap = 1.1 eV)</text>
+        `;
+      }
+
+      // --- Event Bindings ---
+      // 1. Sidebar Toggles
+      $('btn-toggle-left-sidebar').onclick = () => $('panel-brushes').classList.toggle('collapsed');
+      $('btn-toggle-right-sidebar').onclick = () => $('panel-params').classList.toggle('collapsed');
+
+      // 2. Transport Controls
+      $('btn-play').onclick = () => {
+        state.running = !state.running;
+        $('btn-play').textContent = state.running ? '⏸ Pause' : '▶ Play';
+        $('btn-play').classList.toggle('play-active', state.running);
+      };
+      $('btn-step').onclick = () => {
+        state.running = false;
+        $('btn-play').textContent = '▶ Play';
+        $('btn-play').classList.remove('play-active');
+        tickParticles();
+        renderAll();
+      };
+      $('btn-reset').onclick = () => {
+        state.paintedOverrides.clear();
+        applyStep(state.stepIdx);
+      };
+
+      // 3. Teacher Mode & Modals
+      $('btn-teacher-toggle').onclick = () => {
+        state.teacherMode = !state.teacherMode;
+        const btn = $('btn-teacher-toggle');
+        btn.textContent = state.teacherMode ? '✎ Teacher Mode (Unlocked)' : '🎓 Student Mode';
+        btn.classList.toggle('teacher-active', state.teacherMode);
+        $('teacher-keyframe-bar').classList.toggle('visible', state.teacherMode);
+        $('btn-edit-lesson').style.display = state.teacherMode ? 'inline-flex' : 'none';
+      };
+
+      $('btn-why-world').onclick = () => $('dialog-why-world').showModal();
+      $('btn-close-why-world').onclick = () => $('dialog-why-world').close();
+
+      $('btn-open-world-settings').onclick = () => $('dialog-world-settings').showModal();
+      $('btn-close-world-settings').onclick = () => $('dialog-world-settings').close();
+      $('btn-apply-world-settings').onclick = () => $('dialog-world-settings').close();
+
+      $('btn-edit-lesson').onclick = () => $('dialog-author-lesson').showModal();
+      $('btn-author-close').onclick = () => $('dialog-author-lesson').close();
+      $('btn-author-apply').onclick = () => {
+        $('guidance-text').textContent = $('author-guidance').value;
+        $('group-voltage').style.display = $('author-show-voltage').checked ? 'flex' : 'none';
+        $('group-gate-voltage').style.display = $('author-show-gate-voltage').checked ? 'flex' : 'none';
+        $('group-temp').style.display = $('author-show-temp').checked ? 'flex' : 'none';
+        $('group-switch').style.display = $('author-show-switch').checked ? 'flex' : 'none';
+        $('card-probes').style.display = $('author-show-probes').checked ? 'flex' : 'none';
+        $('dialog-author-lesson').close();
+      };
+
+      $('btn-close-popover').onclick = () => { $('psu-electrode-popover').hidden = true; };
+
+      // Live World Settings Stability Check
+      ['setting-c', 'setting-dx', 'setting-dt'].forEach((id) => {
+        $(id).oninput = () => {
+          const c = parseFloat($('setting-c').value) || 5;
+          const dx = parseFloat($('setting-dx').value) || 0.5;
+          const dt = parseFloat($('setting-dt').value) || 0.025;
+          const courant = (c * dt * Math.SQRT2) / dx;
+          $('metric-courant').textContent = courant.toFixed(3);
+          const banner = $('world-settings-live-status');
+          banner.classList.toggle('warn', courant > 1.0);
+        };
+      });
+
+      // 4. Dynamic Grid Size Switcher
+      $('grid-size-select').onchange = (e) => {
+        const val = e.target.value;
+        if (val === 'custom') {
+          $('custom-grid-controls').style.display = 'flex';
+          return;
+        }
+        $('custom-grid-controls').style.display = 'none';
+        const [w, h] = val.split('x').map(Number);
+        resizeGridNonDestructive(w, h);
+      };
+      $('btn-apply-custom-grid').onclick = () => {
+        const w = Math.max(20, Math.min(180, parseInt($('input-grid-w').value, 10) || 70));
+        const h = Math.max(12, Math.min(100, parseInt($('input-grid-h').value, 10) || 40));
+        resizeGridNonDestructive(w, h);
+      };
+
+      function resizeGridNonDestructive(newW, newH) {
+        state.gridW = newW;
+        state.gridH = newH;
+        $('grid-badge-label').textContent = `${newW}×${newH}`;
+        $('status-grid-dim').textContent = `Grid: ${newW}×${newH}`;
+        state.camera = { x0: 0, y0: 0, x1: newW, y1: newH, zoom: 1.0 };
+        updateCameraViewBox();
+        renderAll();
+      }
+
+      // 5. Brushes, Shape Tools & Material Editor Drawer
+      document.querySelectorAll('.brush-btn').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('.brush-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.selectedBrush = btn.getAttribute('data-brush');
+          $('material-editor-title').textContent = btn.textContent.trim();
+        };
+      });
+
+      document.querySelectorAll('[data-shape]').forEach((btn) => {
+        btn.onclick = () => {
+          document.querySelectorAll('[data-shape]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.paintShape = btn.getAttribute('data-shape');
+        };
+      });
+
+      $('btn-edit-material').onclick = () => {
+        const d = $('material-editor-drawer');
+        d.style.display = d.style.display === 'none' ? 'flex' : 'none';
+      };
+      $('mat-binding-energy').oninput = (e) => {
+        $('val-mat-binding').textContent = parseFloat(e.target.value).toFixed(2) + ' eV';
+      };
+
+      // 6. Step Scrubber & Keyframe Recorder Controls
+      document.querySelectorAll('.step-pill').forEach((btn) => {
+        btn.onclick = () => applyStep(parseInt(btn.getAttribute('data-step'), 10));
+      });
+      $('btn-prev-step').onclick = () => applyStep(state.stepIdx - 1);
+      $('btn-next-step').onclick = () => applyStep(state.stepIdx + 1);
+      $('btn-toggle-spotlight').onclick = () => {
+        state.spotlightOn = !state.spotlightOn;
+        $('btn-toggle-spotlight').classList.toggle('active', state.spotlightOn);
+        renderAll();
+      };
+
+      // 7. Prediction Challenge Options
+      document.querySelectorAll('.pred-opt').forEach((btn) => {
+        btn.onclick = () => {
+          const idx = parseInt(btn.getAttribute('data-idx'), 10);
+          btn.classList.add(idx === 0 ? 'correct' : 'wrong');
+          $('prediction-explanation').style.display = 'block';
+        };
+      });
+
+      // 8. Circuit Parameters & Layer Checkboxes
+      $('slider-voltage').oninput = (e) => {
+        state.voltage = parseFloat(e.target.value);
+        $('val-voltage').textContent = (state.voltage > 0 ? '+' : '') + state.voltage.toFixed(1) + ' V';
+        renderAll();
+      };
+      $('btn-flip-polarity').onclick = () => {
+        state.voltage = -state.voltage || -6.0;
+        $('slider-voltage').value = String(state.voltage);
+        $('val-voltage').textContent = (state.voltage > 0 ? '+' : '') + state.voltage.toFixed(1) + ' V';
+        renderAll();
+      };
+      $('slider-temp').oninput = (e) => {
+        state.temp = parseFloat(e.target.value);
+        $('val-temp').textContent = state.temp.toFixed(2) + ' eV';
+        renderAll();
+      };
+      $('btn-switch').onclick = () => {
+        state.switchClosed = !state.switchClosed;
+        $('btn-switch').textContent = state.switchClosed ? 'Switch: CLOSED' : 'Switch: OPEN';
+        $('btn-switch').classList.toggle('active', state.switchClosed);
+      };
+      $('experiment-select').onchange = (e) => {
+        const isMosfet = e.target.value === 'f9-mosfet-transistor';
+        $('group-gate-voltage').hidden = !isMosfet;
+        $('group-gate-voltage').style.display = isMosfet ? 'flex' : 'none';
+      };
+
+      document.querySelectorAll('input[data-layer]').forEach((chk) => {
+        chk.onchange = () => {
+          state.layers[chk.getAttribute('data-layer')] = chk.checked;
+          renderAll();
+        };
+      });
+      $('slider-voltage-blur').oninput = (e) => {
+        $('val-voltage-blur').textContent = e.target.value + ' cells';
+      };
+
+      // 9. Bottom Dock Controls
+      document.querySelectorAll('.dock-tab').forEach((btn) => {
+        btn.onclick = () => setDockTab(btn.getAttribute('data-dock-tab'));
+      });
+      $('btn-scope-yt').onclick = () => {
+        state.scopeMode = 'yt';
+        $('btn-scope-yt').classList.add('active');
+        $('btn-scope-xy').classList.remove('active');
+        renderDockPlots();
+      };
+      $('btn-scope-xy').onclick = () => {
+        state.scopeMode = 'xy';
+        $('btn-scope-xy').classList.add('active');
+        $('btn-scope-yt').classList.remove('active');
+        renderDockPlots();
+      };
+      $('btn-toggle-scope').onclick = () => {
+        const dock = $('scope-dock');
+        dock.classList.toggle('collapsed');
+        $('btn-toggle-scope').textContent = dock.classList.contains('collapsed') ? '+' : '−';
+      };
+
+      // 10. Canvas Hover Ghost Preview, Paint & Callout Dragging
+      const svgEl = $('sim-svg');
+      svgEl.addEventListener('mousemove', (e) => {
+        const rect = svgEl.getBoundingClientRect();
+        const vb = svgEl.viewBox.baseVal;
+        const svgX = vb.x + ((e.clientX - rect.left) / rect.width) * vb.width;
+        const svgY = vb.y + ((e.clientY - rect.top) / rect.height) * vb.height;
+        const cellX = Math.max(0, Math.min(state.gridW - 1, Math.floor(svgX / 10)));
+        const cellY = Math.max(0, Math.min(state.gridH - 1, Math.floor(svgY / 10)));
+        state.hoverCell = { x: cellX, y: cellY };
+
+        $('status-cell-coord').textContent = `Cell (${cellX}, ${cellY})`;
+        const sz = parseInt($('brush-size-select').value, 10) || 2;
+        $('svg-ghost-preview').innerHTML = `
+          <rect x="${cellX * 10}" y="${cellY * 10}" width="${sz * 10}" height="${sz * 10}" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" stroke-width="0.9" stroke-dasharray="2,2"/>
+          <rect x="${cellX * 10}" y="${cellY * 10 - 11}" width="44" height="10" rx="2" fill="#09101d" stroke="#38bdf8" stroke-width="0.6"/>
+          <text x="${cellX * 10 + 22}" y="${cellY * 10 - 3.5}" fill="#38bdf8" font-family="monospace" font-size="6.5" text-anchor="middle">${sz}×${sz} ${state.selectedBrush}</text>
+        `;
+
+        if (e.buttons === 1 && !draggingCallout) {
+          state.paintedOverrides.set(`${cellX},${cellY}`, state.selectedBrush);
+          renderAll();
+        }
+      });
+
+      // Draggable Callout Cards
+      let draggingCallout = null;
+      let dragOffset = { x: 0, y: 0 };
+      ['guidance-banner', 'callout-secondary'].forEach((id) => {
+        const el = $(id);
+        el.addEventListener('mousedown', (e) => {
+          if (e.target.tagName === 'BUTTON') return;
+          draggingCallout = el;
+          el.classList.add('dragging');
+          dragOffset.x = e.clientX - el.offsetLeft;
+          dragOffset.y = e.clientY - el.offsetTop;
+        });
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!draggingCallout) return;
+        draggingCallout.style.left = Math.max(8, e.clientX - dragOffset.x) + 'px';
+        draggingCallout.style.top = Math.max(8, e.clientY - dragOffset.y) + 'px';
+      });
+      window.addEventListener('mouseup', () => {
+        if (draggingCallout) {
+          draggingCallout.classList.remove('dragging');
+          draggingCallout = null;
+        }
+      });
+
+      // --- Animation Loop ---
+      function tickParticles() {
+        const drift = state.voltage * 0.015;
+        freeElec.forEach((e) => {
+          e.x -= drift + (Math.random() - 0.5) * 0.08;
+          if (e.x > 47.5) e.x = 36.5;
+          if (e.x < 35.5) e.x = 47.0;
+        });
+        holes.forEach((h) => {
+          h.x += drift + (Math.random() - 0.5) * 0.08;
+          if (h.x < 22.5) h.x = 33.5;
+          if (h.x > 34.5) h.x = 23.0;
+        });
+      }
+
+      setInterval(() => {
+        if (state.running) {
+          tickParticles();
+          renderAll();
+        }
+      }, 65);
+
+      // Initialize Step 1
+      applyStep(0);
+    })();
+  </script>
+</body>
+</html>
