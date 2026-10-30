@@ -1,11 +1,12 @@
 /**
- * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Langevin thermalization of nuclei and bound electrons, plus step counter advancement and diagnostic probe reductions.
+ * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Ornstein-Uhlenbeck (Langevin) thermalization of nuclei, bound electrons, and conduction electrons, plus step counter advancement and diagnostic probe reductions.
  * @scope Owns `WGSL_THERMOSTAT` (`thermostatNuclei`, `thermostatElectrons`, `finishStep`, `reduceDiagnostics`) and `ThermostatStage`.
  * @anti-scope Must never apply thermal kicks to dormant reservoir electrons (`bound == 2u`); must never share mutable RNG state across threads.
  * @invariants
  * - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
- * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply thermal damping/kicks strictly to bound electrons (`bound == 1u`). Free electrons (`bound == 0u`) are never damped.
+ * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply Ornstein-Uhlenbeck damping and Fluctuation-Dissipation thermal kicks to bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply Ornstein-Uhlenbeck damping and thermal kicks (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
  * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics`.
+ * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  */
 
 import type { GpuState } from '../state.js';
@@ -69,7 +70,7 @@ fn thermostatElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   if (e.bound == 2u) {
     return;
   }
-  if (e.bound == 1u) {
+  if (e.bound == 1u || (e.bound == 0u && paramDampedWall())) {
     let gamma = params.heatExchangeRate;
     let dt = params.dt;
     let gDt = gamma * dt;
@@ -78,7 +79,8 @@ fn thermostatElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let noiseSigmaE = select(0.0, sqrt(factor / params.electronMass), factor > 0.0 && params.electronMass > 0.0);
 
-    let r4 = rand4(STREAM_THERMO_BOUND, i);
+    let stream = select(STREAM_THERMO_FREE, STREAM_THERMO_BOUND, e.bound == 1u);
+    let r4 = rand4(stream, i);
     let norm = normal2(r4.xy);
 
     e.vel = e.vel * damping + noiseSigmaE * norm;

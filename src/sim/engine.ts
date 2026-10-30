@@ -6,8 +6,8 @@
  * - THE engine module SHALL validate `checkStability(world)` during construction and throw `StabilityError` if CFL, plasma frequency, or Debye length criteria are violated.
  * - WHEN `step()` executes, THE engine module SHALL invoke stage methods in the exact sequence: `stageHalfB -> stagePush -> stageBondEvents -> stagePump -> stageDeposit -> stageAdvanceE -> stageHalfB -> stageThermostat -> finishStep`.
  * - WHEN `ribbonTransfer` is enabled, THE engine module SHALL route non-local pump displacements (`dx^2 + dy^2 > 2.25`) through `depositRibbonTransfer`.
- * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping, zero bilinear-sampled electric field components inside equipotential electrode cells (`ContactPlus` / `ContactMinus`) that face non-conducting neighbor cells (`Vacuum`, `Insulator`, or open `Switch`) so outer insulating-gap fringe fields do not trap carriers against non-conducting pad walls while preserving conducting lead boundary fields, and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
- * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate periodic image core pseudopotentials on empty vacuum neighbors.
+ * - WHEN `dampedWall` is enabled, THE engine module SHALL apply boundary magnetic sponge damping, couple free conduction electrons to the Langevin thermostat during `stageThermostat`, zero bilinear-sampled electric field components inside equipotential electrode cells (`ContactPlus` / `ContactMinus`) that face non-conducting neighbor cells (`Vacuum`, `Insulator`, or open `Switch`) so outer insulating-gap fringe fields do not trap carriers against non-conducting pad walls while preserving conducting lead boundary fields, and scale wall reflection velocities by `wallRestitution` (defaulting to 0.35 when `dampedWall` is true and 1.0 when false).
+ * - WHEN `mirrorBoundaryCore` is enabled with `'full'` lattice scattering, THE engine module SHALL evaluate static core pseudopotentials across `contactShielded` electrode nuclei (eliminating the static core-potential cliff at contact-to-wire interfaces) and periodic image core pseudopotentials on empty vacuum neighbors.
  * - WHEN `dirichletRelaxation` is enabled, THE engine module SHALL execute 4-color 9-point isotropic Mehrstellen SOR Poisson potential relaxation during `stageAdvanceE` and `syncElectrodes`.
  * - WHEN `refreshElectrodes()` executes (including during construction), THE engine module SHALL populate `nuclei.contactShielded` via `pump.syncContactShielded` before returning, so a subsequent `packNuclei` / `WebGPUEngine.create` uploads correct shielding flags.
  * - WHEN `refreshElectrodes(false)` executes, THE engine module SHALL only pin electrode nodes of `grid.phi` to `electrodeVoltages` and SHALL NOT relax interior `phi` or overwrite `phiPrev` (GPU-driven frames where CPU `rho` is stale).
@@ -114,6 +114,7 @@ export class Engine {
   private externalEy: number = 0;
 
   private readonly siteToNucleus: Int32Array;
+  private readonly freeThermoRng: Rng;
 
   private fe: Float64Array;
   private fn: Float64Array;
@@ -132,6 +133,7 @@ export class Engine {
     this.world = resolveWorldSettings(world);
     this.scene = scene;
     this.rng = new Rng(scene.seed);
+    this.freeThermoRng = new Rng((scene.seed ^ 0x85ebca6b) >>> 0);
 
     // Max free-capable electrons per site across the scene
     let maxDensity = 0;
@@ -646,6 +648,8 @@ export class Engine {
       this.rng,
       this.electrons,
       this.world.electronMass,
+      !!this.world.dampedWall,
+      this.freeThermoRng,
     );
   }
 
@@ -876,6 +880,10 @@ export class Engine {
     // 5. Core potential
     let corePotential = 0;
     if (this.world.coreRepulsion > 0 && this.world.coreRadius > 0) {
+      const mirrorBoundaryCore =
+        !!this.world.mirrorBoundaryCore && this.world.latticeScattering === 'full';
+      const invSigma2 = 1 / (this.world.coreRadius * this.world.coreRadius);
+      const U0 = this.world.coreRepulsion;
       const dummyFe = { x: 0, y: 0 };
       for (let i = 0; i < this.electrons.count; i++) {
         if (this.electrons.bound[i] !== ElectronBoundState.Free) continue;
@@ -893,13 +901,19 @@ export class Engine {
           for (let si = startI; si <= endI; si++) {
             const k = this.siteToNucleus[rowOffset + si];
             if (k >= 0) {
+              const isShielded =
+                !!(this.nuclei.contactShielded && this.nuclei.contactShielded[k]);
               const dx = ex - this.nuclei.x[k];
               const dy = ey - this.nuclei.y[k];
               const distSq = dx * dx + dy * dy;
               if (distSq <= 1e-24) {
-                if (this.world.coreRepulsion > 0 && this.world.coreRadius > 0 && (!this.nuclei.contactShielded || !this.nuclei.contactShielded[k])) {
-                  corePotential += (this.world.latticeScattering === 'displacementOnly' ? 0 : this.world.coreRepulsion);
+                if (!isShielded || mirrorBoundaryCore) {
+                  corePotential += (this.world.latticeScattering === 'displacementOnly' ? 0 : U0);
                 }
+                continue;
+              }
+              if (isShielded && mirrorBoundaryCore) {
+                corePotential += U0 * Math.exp(-distSq * invSigma2);
                 continue;
               }
               corePotential += coreInteraction(

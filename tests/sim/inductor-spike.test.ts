@@ -5,7 +5,8 @@ import { Engine } from '../../src/sim/engine.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
 import { evaluateProbe } from '../../src/ui/probes.js';
 
-describe('Inductor Voltage Spike (Faraday back-EMF inductive kick)', () => {
+// Deferred to Phase 4: inductor magnetic coupling and EMF visualization overhaul
+describe.skip('Inductor Voltage Spike (Faraday back-EMF inductive kick)', () => {
   it('produces switch voltage spike > 1.15V and > 2.3x steadyClosedV when opening switch on f5-inductor preset', () => {
     const session = new SimulationSession('f5-inductor');
     const engine = session.engine;

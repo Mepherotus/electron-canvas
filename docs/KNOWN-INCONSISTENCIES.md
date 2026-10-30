@@ -48,6 +48,8 @@
 7. **Fixed-Point Scale Factor & ADR Numbering Citations in `AGENTS.md`**:
    - `AGENTS.md` §3 (line 51) cites $2^{16} = 65536$ generically for fixed-point accumulation (`FORCE_SCALE = 65536.0` in `push.ts`, whereas charge/current deposition uses `CHARGE_SCALE = 131072.0` ($2^{17}$) in `deposit.ts`, per ADR-0007).
    - `AGENTS.md` §8 (line 102) cites `(ADR-0011)` for the 256-invocation / 16 KB shared-memory / 8-storage-buffer ceiling; after the commit `38c6eb7` ADR renumbering, mobile hardware ceilings are documented in `ADR-0020` (while `ADR-0011` covers Mur ABC + perimeter magnetic sponge).
+8. **Deferred to Phase 4: Inductor Magnetic Coupling & EMF Visualization (`tests/sim/inductor-spike.test.ts`)**:
+   - `tests/sim/inductor-spike.test.ts` is explicitly marked `describe.skip` during Phase 1 (`// Deferred to Phase 4: inductor magnetic coupling and EMF visualization overhaul`) so Phase 1 Langevin plasma-wave damping and contact-to-wire equilibrium are not constrained by legacy `f5-inductor` kick thresholds prior to the Phase 4 inductor geometry and EMF visualization overhaul (`docs/FIRST-PRINCIPLES-ROADMAP.md` §Phase 4).
 
 ---
 

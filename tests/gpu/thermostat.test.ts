@@ -157,21 +157,22 @@ describe('ThermostatStage and finishStep', () => {
     }
   });
 
-  it('leaves free electrons untouched regardless of coreRadius (heat bath restricted to nuclei & bound)', async () => {
-    const scene = createScene(10, 10, 1);
-    paintRect(scene, 2, 2, 8, 8, MaterialCode.Metal);
+  it('damps and thermalizes free electrons in dampedWall regime (coreRadius = 0.5) while leaving them untouched in legacy regime (coreRadius = 0.3)', async () => {
+    const scene = createScene(20, 20, 1);
+    paintRect(scene, 2, 2, 18, 18, MaterialCode.Metal);
 
-    // 1. Delocalized world: coreRadius = 0.50 -> free electrons remain UNTOUCHED
+    // 1. Delocalized / dampedWall world: coreRadius = 0.50 -> free electrons ARE Langevin-damped and thermalized
+    const gamma = 2.0;
+    const T = 0.25;
     const cpuDamped = new Engine(scene, {
       coreRadius: 0.5,
-      heatExchangeRate: 2.0,
-      surroundingsTemperature: 0.25,
+      heatExchangeRate: gamma,
+      surroundingsTemperature: T,
     });
     for (let i = 0; i < cpuDamped.electrons.count; i++) {
       if (cpuDamped.electrons.bound[i] === 0) {
         cpuDamped.electrons.vx[i] = 1.5;
         cpuDamped.electrons.vy[i] = 0.0;
-        break;
       }
     }
 
@@ -182,21 +183,32 @@ describe('ThermostatStage and finishStep', () => {
       gpuDamped.runStages(['thermostat']);
 
       const snapDamped = await gpuDamped.readSnapshot();
-      let freeIdx = -1;
+      const dt = cpuDamped.world.dt;
+      const gDt = gamma * dt;
+      const expectedMeanVx = 1.5 * Math.exp(-gDt);
+      const expectedVar = (1 - Math.exp(-2 * gDt)) * (T / cpuDamped.world.electronMass);
+
+      let count = 0;
+      let cpuSumVx = 0;
+      let gpuSumVx = 0;
+      let gpuSumVy2 = 0;
       for (let i = 0; i < cpuDamped.electrons.count; i++) {
         if (cpuDamped.electrons.bound[i] === 0) {
-          freeIdx = i;
-          break;
+          count++;
+          cpuSumVx += cpuDamped.electrons.vx[i];
+          gpuSumVx += snapDamped.electrons.vx[i];
+          gpuSumVy2 += snapDamped.electrons.vy[i] * snapDamped.electrons.vy[i];
         }
       }
-      expect(freeIdx).toBeGreaterThanOrEqual(0);
-      expect(cpuDamped.electrons.vx[freeIdx]).toBe(1.5);
-      expect(snapDamped.electrons.vx[freeIdx]).toBe(1.5);
+      expect(count).toBeGreaterThan(100);
+      expect(Math.abs(cpuSumVx / count - expectedMeanVx)).toBeLessThan(0.05);
+      expect(Math.abs(gpuSumVx / count - expectedMeanVx)).toBeLessThan(0.05);
+      expect(Math.abs(gpuSumVy2 / count - expectedVar) / expectedVar).toBeLessThan(0.25);
     } finally {
       gpuDamped.destroy();
     }
 
-    // 2. Standard world: coreRadius = 0.30 (DEFAULT_WORLD) -> free electrons UNTOUCHED
+    // 2. Standard world: coreRadius = 0.30 (DEFAULT_WORLD, dampedWall = false) -> free electrons UNTOUCHED
     const cpuStandard = new Engine(scene, {
       coreRadius: 0.3,
       heatExchangeRate: 2.0,

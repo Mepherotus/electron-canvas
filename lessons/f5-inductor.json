@@ -70,6 +70,8 @@
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "relaxCoupling": 0.05
+    "relaxCoupling": 0.05,
+    "heatExchangeRate": 0.02,
+    "fermiPressure": 0.6
   }
 }

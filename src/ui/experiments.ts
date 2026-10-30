@@ -3,7 +3,7 @@
  * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `ExperimentPreset`, `ExperimentDefinition`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
  * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
  * @invariants
- * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`).
+ * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` (`0.02`–`0.05`) and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) to damp macroscopic plasma oscillations.
  * - THE ui/experiments module SHALL configure conductor circuit presets (`f1`, `f2`, `f3`, `f4`, `sandbox`) with grid-matched pseudopotential parameters (`latticeScattering: 'full'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`) so `>98%` of conduction electrons delocalize, while `f5-inductor` uses `displacementOnly` and `coreRepulsion: 0.25` for low-resistance solenoidal coil current buildup.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL fall back deterministically to `STAGE1_EXPERIMENTS[0]` (`f2-field-before-flow`).
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -392,6 +392,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       c: 5,
+      heatExchangeRate: 0.005,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -441,7 +442,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
-      heatExchangeRate: 0.05,
+      heatExchangeRate: 0.025,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -495,6 +496,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
+      heatExchangeRate: 0.025,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -548,6 +550,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
+      heatExchangeRate: 0.05,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -601,6 +604,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 8,
       relaxCoupling: 0.05,
+      heatExchangeRate: 0.02,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -706,6 +711,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 6,
+      heatExchangeRate: 0.02,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -760,6 +766,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 4,
+      heatExchangeRate: 0.02,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -821,6 +828,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       surroundingsTemperature: 0.25,
       pumpRate: 4,
       c: 5,
+      heatExchangeRate: 0.02,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -882,6 +890,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 2,
+      heatExchangeRate: 0.02,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
@@ -941,6 +950,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       coreRadius: 0.5,
       surroundingsTemperature: 0.25,
       pumpRate: 8,
+      heatExchangeRate: 0.05,
       fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: DEFAULT_LAYERS,

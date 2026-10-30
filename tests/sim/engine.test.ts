@@ -179,5 +179,88 @@ describe('Engine orchestration, thermostat, and energy accounting', () => {
     expect(e.electrons.vx[0]).toBeLessThan(-1.0);
     expect(e.electrons.vx[0]).toBeGreaterThan(-1.4);
   });
+
+  test('zero-bias conducting loop with Langevin thermostat damps macroscopic plasma oscillations and equilibrates electron kinetic energy to k_B T', () => {
+    const s = createScene(24, 14, 42);
+    // Closed rectangular conducting loop with ContactMinus and ContactPlus at 0 V
+    paintRect(s, 3, 2, 21, 5, MaterialCode.Metal);
+    paintRect(s, 3, 9, 21, 12, MaterialCode.Metal);
+    paintRect(s, 3, 5, 6, 9, MaterialCode.ContactMinus);
+    paintRect(s, 18, 5, 21, 9, MaterialCode.ContactPlus);
+    s.source = { voltage: 0, on: false };
+
+    const targetT = 0.25;
+    const e = new Engine(s, {
+      c: 5,
+      coreRadius: 0.5,
+      coreRepulsion: 0.45,
+      latticeScattering: 'displacementOnly',
+      surroundingsTemperature: targetT,
+      heatExchangeRate: 0.2,
+      fermiPressure: 0.6,
+    });
+
+    // Inject an initial coherent macroscopic plasma sloshing velocity across the top wire
+    let topCount = 0;
+    for (let i = 0; i < e.electrons.count; i++) {
+      if (e.electrons.bound[i] === 0 && e.electrons.y[i] >= 9) {
+        e.electrons.vx[i] += 1.2;
+        topCount++;
+      }
+    }
+    expect(topCount).toBeGreaterThan(20);
+
+    // Measure initial coherent drift speed in top wire
+    let initSumVx = 0;
+    for (let i = 0; i < e.electrons.count; i++) {
+      if (e.electrons.bound[i] === 0 && e.electrons.y[i] >= 9) {
+        initSumVx += e.electrons.vx[i];
+      }
+    }
+    const initMeanVx = initSumVx / topCount;
+    expect(initMeanVx).toBeGreaterThan(0.8);
+
+    // Run 400 steps (t = 10.0, gamma * t = 2.0) and sample late-time drift & mean kinetic energy
+    let lateAbsMeanVxAccum = 0;
+    let lateMeanKeAccum = 0;
+    let lateSamples = 0;
+    const me = e.world.electronMass;
+
+    for (let step = 0; step < 400; step++) {
+      e.step();
+      if (step >= 250) {
+        let stepTopVx = 0;
+        let stepTopN = 0;
+        let stepKe = 0;
+        let freeN = 0;
+        for (let i = 0; i < e.electrons.count; i++) {
+          if (e.electrons.bound[i] === 0) {
+            const vx = e.electrons.vx[i];
+            const vy = e.electrons.vy[i];
+            stepKe += 0.5 * me * (vx * vx + vy * vy);
+            freeN++;
+            if (e.electrons.y[i] >= 9) {
+              stepTopVx += vx;
+              stepTopN++;
+            }
+          }
+        }
+        lateAbsMeanVxAccum += Math.abs(stepTopVx / Math.max(1, stepTopN));
+        lateMeanKeAccum += stepKe / Math.max(1, freeN);
+        lateSamples++;
+      }
+    }
+
+    const avgLateAbsDrift = lateAbsMeanVxAccum / lateSamples;
+    const avgLateKe = lateMeanKeAccum / lateSamples;
+
+    // Coherent plasma wave drift is damped by >5x toward zero-bias thermal noise floor
+    expect(avgLateAbsDrift).toBeLessThan(0.18);
+    // In 2D Maxwell-Boltzmann equilibrium, <1/2 m_e (vx^2 + vy^2)> = k_B T = targetT (0.25)
+    expect(avgLateKe).toBeGreaterThan(targetT * 0.75);
+    expect(avgLateKe).toBeLessThan(targetT * 1.35);
+    // Zero battery transfers at 0 V
+    expect(e.pump.transfers).toBe(0);
+  });
 });
 
