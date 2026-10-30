@@ -5,7 +5,7 @@
  * @invariants
  * - THE forces module SHALL conserve kinetic energy `0.5 * m * (vx^2 + vy^2)` to machine precision during magnetic rotation in `borisPush` when `Ex === 0` and `Ey === 0`.
  * - WHEN `coreInteraction` is called, THE forces module SHALL enforce exact Hamiltonian canonical forces (`Fe = -dU/dr_e = fR - fS` and `Fn = -dU/dR_k = -fR`, with `+fS` absorbed by the fixed crystal frame `s_k` in `'displacementOnly'` mode and `Fn = -Fe = -fR` in `'full'` mode).
- * - WHEN `junctionBarriers` is enabled, THE forces module SHALL enforce the +1.0 eV barrier for conductor-to-P-doped transitions in `transitionDelta` while keeping ohmic and intra-semiconductor transitions barrier-free.
+ * - WHEN `junctionBarriers` is enabled, THE forces module SHALL enforce the +6.0 eV barrier for conductor-to-P-doped transitions in `transitionDelta` while keeping ohmic and intra-semiconductor transitions barrier-free.
  * - IF a free electron encounters an impassable material potential barrier (`eKinNormal <= delta`), THEN THE forces module SHALL reflect the coordinate elastically and specularly back into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]` so floating-point rounding never leaks the particle across the cell edge.
  * - WHEN `fermiDegeneracyForce` is evaluated, THE forces module SHALL bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` (clamping neighbor coordinates to `[0, nx]` x `[0, ny]`) to eliminate 45-degree Nyquist checkerboard modes and single-node self-force.
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -409,7 +409,7 @@ export function materialTransitionDelta(
   }
   if (dampedWall) {
     if (isConductorMaterial(mFrom, scene.switchOpen) && mTo === MaterialCode.Acceptor) {
-      return 1.0;
+      return 6.0;
     }
     if (
       (isConductorMaterial(mFrom, scene.switchOpen) || isSemiconductorMaterial(mFrom)) &&
@@ -452,9 +452,9 @@ export function siteTransitionDelta(
       return 6.0;
     }
     if (dampedWall) {
-      // Conductor -> P-doped region has +1.0 eV barrier (blocks free electrons in negative metal contact from flooding P-type in reverse bias)
+      // Conductor -> P-doped region has +6.0 eV barrier (blocks free electrons in negative metal contact from flooding P-type in reverse bias)
       if (isConductorMaterial(mFrom, scene.switchOpen) && isPDopedSite(scene, iTo, jTo)) {
-        return 1.0;
+        return 6.0;
       }
       // Ohmic N-contact (Conductor <-> Donor/Silicon), P-contact extraction (P-doped -> Conductor), and intra-semiconductor (Donor <-> Silicon <-> Acceptor) have zero step
       if (

@@ -261,39 +261,49 @@ function buildSandboxScene(seed = 1): Scene {
 }
 
 /**
- * Builds F8-style PN junction diode: a continuous host Silicon crystal bar [15..55) x [22..30)
- * doped with sparse P-type Acceptor ions on the left [16..34) and sparse N-type Donor ions
- * on the right [36..54), with an intrinsic Silicon transition zone [34..36) at the junction.
+ * Builds F8-style PN junction diode: a compact 20-cell host Silicon crystal bar [25..45) x [23..30)
+ * doped with sparse P-type Acceptor ions on the left [25..35) and sparse N-type Donor ions
+ * on the right [35..45), fed by Metal wire leads connected to compact bottom battery pads.
  */
-function buildF8DiodeScene(seed: number = 1, voltage: number = 4.0): Scene {
+function buildF8DiodeScene(seed: number = 1, voltage: number = 6.0): Scene {
   const s = createScene(70, 40, seed);
   s.fieldBoundary = 'absorbing';
 
-  // 1. Continuous host Silicon semiconductor bar: [15..55) x [22..30)
-  paintRect(s, 15, 22, 55, 30, MaterialCode.Silicon);
+  // 1. Compact 20-cell host Silicon semiconductor bar: [25..45) x [23..30)
+  paintRect(s, 25, 23, 45, 30, MaterialCode.Silicon);
 
-  // 2. Sparse P-type Acceptor dopant ions embedded in left half [16..34) x [23..30)
+  // 2. Sparse P-type Acceptor dopant ions in P-region [25..35) x [23..30)
+  // Placed at i = 26, 28, 30, 32, 34 so all x = 25 (y = 23..29) interface cells are within
+  // isPDopedSite radius and no immobilized (-1, +1) dipole sits on the x = 25 anode contact.
   for (let j = 23; j < 30; j += 2) {
-    for (let i = 16; i < 34; i += 2) {
+    for (let i = 26; i < 35; i += 2) {
       s.materials[j * s.width + i] = MaterialCode.Acceptor;
     }
   }
 
-  // 3. Sparse N-type Donor dopant ions embedded in right half [36..55) x [23..30)
+  // 3. Sparse N-type Donor dopant ions in N-region [35..45) x [23..30)
+  // Placed at i = 36, 38, 40, 42, 44 so all x = 44 (y = 23..29) interface cells are within
+  // isNDopedSite radius right up to the x = 45 Metal cathode contact.
   for (let j = 23; j < 30; j += 2) {
-    for (let i = 36; i < 55; i += 2) {
+    for (let i = 36; i < 45; i += 2) {
       s.materials[j * s.width + i] = MaterialCode.Donor;
     }
   }
 
-  // 4. Left and right vertical PSU leads
-  paintRect(s, 6, 6, 15, 30, MaterialCode.ContactPlus);
-  paintRect(s, 55, 6, 64, 30, MaterialCode.ContactMinus);
+  // 4. Real Metal wire leads connecting bottom battery pads to the top diode bar
+  // Left vertical leg and top-left horizontal lead:
+  paintRect(s, 8, 6, 18, 13, MaterialCode.Metal);
+  paintRect(s, 8, 13, 15, 30, MaterialCode.Metal);
+  paintRect(s, 15, 23, 25, 30, MaterialCode.Metal);
 
-  // 5. Bottom wire with PSU electrodes: ContactPlus on left (P-side), ContactMinus on right (N-side)
-  paintRect(s, 6, 6, 34, 14, MaterialCode.ContactPlus);
-  paintRect(s, 34, 6, 36, 14, MaterialCode.Insulator);
-  paintRect(s, 36, 6, 64, 14, MaterialCode.ContactMinus);
+  // Right vertical leg and top-right horizontal lead:
+  paintRect(s, 52, 6, 62, 13, MaterialCode.Metal);
+  paintRect(s, 55, 13, 62, 30, MaterialCode.Metal);
+  paintRect(s, 45, 23, 55, 30, MaterialCode.Metal);
+
+  // 5. Compact bottom battery contacts (9x7 = 63 sites each) with wide 16-cell separation [27..43)
+  paintRect(s, 18, 6, 27, 13, MaterialCode.ContactPlus);
+  paintRect(s, 43, 6, 52, 13, MaterialCode.ContactMinus);
 
   s.source = { voltage, on: true };
   return s;
@@ -762,8 +772,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       explanation:
         'In reverse bias, the positive terminal attracts free electrons away from the junction on the N-side while the negative terminal fills vacancies near the contact on the P-side. Uncovered donor and acceptor ions left behind at the junction widen the carrier-free depletion zone and reinforce the internal electrostatic barrier, blocking steady current so the P-N diode acts as a one-way electronic valve.',
     },
-    buildScene: () => buildF8DiodeScene(1, 4.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4 },
+    buildScene: () => buildF8DiodeScene(1, 6.0),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4, junctionBarriers: true },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: false,
@@ -791,8 +801,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'v1', type: 'voltmeter', label: 'V_diode', ax: 50, ay: 26, bx: 20, by: 26 },
-      { id: 'a1', type: 'ammeter', label: 'I_diode', x0: 35, y0: 22, x1: 35, y1: 30 },
+      { id: 'v1', type: 'voltmeter', label: 'V_diode', ax: 24, ay: 26, bx: 46, by: 26 },
+      { id: 'a1', type: 'ammeter', label: 'I_diode', x0: 35, y0: 22, x1: 35, y1: 31 },
     ],
   },
 

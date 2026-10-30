@@ -241,7 +241,17 @@ export function bondForces(
     const springU = 0.5 * k * distSq;
 
     if (t.spotDir[spot] === 4) {
-      if (distSq < 1.6 * 1.6) {
+      if (k < 3.5) {
+        totalBondPotential += springU + 2 * k * distSq * distSq * distSq;
+        const kEff = k * (1 + 12 * distSq * distSq);
+        const fx = -kEff * dx;
+        const fy = -kEff * dy;
+        fe[2 * i] += fx;
+        fe[2 * i + 1] += fy;
+        const nA = t.spotA[spot];
+        fn[2 * nA] -= fx;
+        fn[2 * nA + 1] -= fy;
+      } else if (distSq < 1.6 * 1.6) {
         totalBondPotential += springU;
         const fx = -k * dx;
         const fy = -k * dy;
@@ -319,8 +329,14 @@ export function applyFreeing(
     const distSq = dx * dx + dy * dy;
 
     if (dampedWall) {
+      const si = Math.floor(anc.x);
+      const sj = Math.floor(anc.y);
+      const inDoped =
+        scene !== undefined &&
+        (isNDopedSite(scene, si, sj) || isPDopedSite(scene, si, sj));
+
       const springU = 0.5 * k * distSq;
-      if (springU >= Ef) {
+      if (!inDoped && springU >= Ef) {
         e.bound[i] = 0;
         e.slot[i] = -1;
         t.slotOccupant[slot] = -1;
@@ -336,8 +352,8 @@ export function applyFreeing(
         const nA = t.spotA[spot];
         let freed = false;
 
-        // 1. Endothermic thermal lattice excitation (Ef < 3.0: Silicon valence electron)
-        if (Ef < 3.0) {
+        // 1. Endothermic thermal lattice excitation (Ef < 3.0: intrinsic Silicon valence electron)
+        if (!inDoped && Ef < 3.0) {
           const MA = n.mass[nA];
           const Knuc = 0.5 * MA * (n.vx[nA] * n.vx[nA] + n.vy[nA] * n.vy[nA]);
           const T = w ? w.surroundingsTemperature : 0.5;
@@ -361,14 +377,13 @@ export function applyFreeing(
 
         // 2. P-Contact Hole Injection at P-doped Semiconductor <-> Conductor Interface
         if (!freed && scene) {
-          const si = Math.floor(anc.x);
-          const sj = Math.floor(anc.y);
           const hostMat = siteMaterial(scene, si, sj);
           if (
             Math.floor(e.x[i]) === si &&
             Math.floor(e.y[i]) === sj &&
             (isPDopedSite(scene, si, sj) ||
-              (hostMat === MaterialCode.Silicon && !isNDopedSite(scene, si, sj)))
+              (!grid && hostMat === MaterialCode.Silicon)) &&
+            !isNDopedSite(scene, si, sj)
           ) {
             if (grid) {
               grid.sampleE(e.x[i], e.y[i], eSample);
@@ -380,7 +395,10 @@ export function applyFreeing(
               const isCond = isConductorMaterial(scene, nm);
               const cellDx = e.x[i] - (si + 0.5);
               const cellDy = e.y[i] - (sj + 0.5);
-              const fieldOk = !grid || -(eSample.x * di + eSample.y * dj) >= 0.01;
+              const fieldOk =
+                !grid ||
+                (-(eSample.x * di + eSample.y * dj) >= 0.01 &&
+                  grid.samplePhi(ni + 0.5, nj + 0.5) > 0.05);
               if (
                 isCond &&
                 fieldOk &&
@@ -612,9 +630,19 @@ export function applyCapture(
               canCapture = false;
             }
             const isSemiSpot = freeing[s] < 3.0;
+            const ancSi = Math.floor(captureAnc.x);
+            const ancSj = Math.floor(captureAnc.y);
+            const blockConductorCapture =
+              fromConductor &&
+              (isNDopedSite(scene, ancSi, ancSj) ||
+                (mat === MaterialCode.Metal &&
+                  isPDopedSite(scene, ancSi, ancSj) &&
+                  (Boolean(w.junctionBarriers) ||
+                    siteMaterial(scene, ancSi, ancSj) === MaterialCode.Silicon)));
             if (
               fromConductor &&
-              (distSq >= 0.54 * 0.54 ||
+              (blockConductorCapture ||
+                distSq >= 0.54 * 0.54 ||
                 (isSemiSpot && grid && eSample.x * dx + eSample.y * dy <= 0.005))
             ) {
               canCapture = false;
@@ -651,9 +679,19 @@ export function applyCapture(
               canCapture = false;
             }
             const isSemiSpot = freeing[s] < 3.0;
+            const ancSi = Math.floor(captureAnc.x);
+            const ancSj = Math.floor(captureAnc.y);
+            const blockConductorCapture =
+              fromConductor &&
+              (isNDopedSite(scene, ancSi, ancSj) ||
+                (mat === MaterialCode.Metal &&
+                  isPDopedSite(scene, ancSi, ancSj) &&
+                  (Boolean(w.junctionBarriers) ||
+                    siteMaterial(scene, ancSi, ancSj) === MaterialCode.Silicon)));
             if (
               fromConductor &&
-              (distSq >= 0.54 * 0.54 ||
+              (blockConductorCapture ||
+                distSq >= 0.54 * 0.54 ||
                 (isSemiSpot && grid && eSample.x * dx + eSample.y * dy <= 0.005))
             ) {
               canCapture = false;
@@ -956,10 +994,9 @@ export function applyHopping(
       if (bestSlot < 0 && grid && scene) {
         const si = Math.floor(anc.x);
         const sj = Math.floor(anc.y);
-        const hostMat = siteMaterial(scene, si, sj);
         if (
-          isPDopedSite(scene, si, sj) ||
-          (hostMat === MaterialCode.Silicon && !isNDopedSite(scene, si, sj))
+          isPDopedSite(scene, si, sj) &&
+          !isNDopedSite(scene, si, sj)
         ) {
           for (const [di, dj] of DIRS) {
             const nm = siteMaterial(scene, si + di, sj + dj);

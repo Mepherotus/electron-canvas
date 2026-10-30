@@ -535,36 +535,40 @@ describe('Stage-1 Classroom Experiments', () => {
     const scene = preset.buildScene();
     expect(scene.width).toBe(70);
     expect(scene.height).toBe(40);
-    expect(scene.source.voltage).toBe(4.0);
+    expect(scene.source.voltage).toBe(6.0);
     expect(scene.source.on).toBe(true);
+    expect(preset.worldOverrides?.junctionBarriers).toBe(true);
 
     let siliconCount = 0;
     let acceptorCount = 0;
     let donorCount = 0;
+    let metalCount = 0;
     let contactPlusCount = 0;
     let contactMinusCount = 0;
     for (const mat of scene.materials) {
       if (mat === MaterialCode.Silicon) siliconCount++;
       if (mat === MaterialCode.Acceptor) acceptorCount++;
       if (mat === MaterialCode.Donor) donorCount++;
+      if (mat === MaterialCode.Metal) metalCount++;
       if (mat === MaterialCode.ContactPlus) contactPlusCount++;
       if (mat === MaterialCode.ContactMinus) contactMinusCount++;
     }
     expect(siliconCount).toBeGreaterThan(acceptorCount + donorCount);
     expect(acceptorCount).toBeGreaterThan(0);
     expect(donorCount).toBeGreaterThan(0);
-    expect(contactPlusCount).toBeGreaterThan(0);
-    expect(contactMinusCount).toBeGreaterThan(0);
+    expect(metalCount).toBeGreaterThan(200);
+    expect(contactPlusCount).toBe(63);
+    expect(contactMinusCount).toBe(63);
   });
 
   it('demonstrates unilateral rectification in f8-pn-diode preset under forward vs reverse bias with zero vacuum escape', () => {
     const preset = getExperimentById('f8-pn-diode');
     const fwdScene = preset.buildScene();
-    fwdScene.source = { voltage: 4.0, on: true };
+    fwdScene.source = { voltage: 6.0, on: true };
     const fwdEngine = new Engine(fwdScene, preset.worldOverrides);
 
     const revScene = preset.buildScene();
-    revScene.source = { voltage: -4.0, on: true };
+    revScene.source = { voltage: -6.0, on: true };
     const revEngine = new Engine(revScene, preset.worldOverrides);
 
     // Settle initial RC lead-charging transient over 500 steps
@@ -573,6 +577,8 @@ describe('Stage-1 Classroom Experiments', () => {
 
     const fwdTrans500 = fwdEngine.pump.transfers;
     const revTrans500 = revEngine.pump.transfers;
+    let fwdTrans900 = fwdTrans500;
+    let revTrans900 = revTrans500;
 
     let fwdJunctionCurrentSum = 0;
     let revJunctionCurrentSum = 0;
@@ -580,12 +586,18 @@ describe('Stage-1 Classroom Experiments', () => {
 
     for (let s = 500; s < 1500; s += 10) {
       fwdEngine.run(10);
-      fwdJunctionCurrentSum += lineCurrent(fwdEngine.grid, 35, 22, 35, 30);
+      fwdJunctionCurrentSum += lineCurrent(fwdEngine.grid, 35, 22, 35, 31);
       samples++;
+      if (s + 10 === 900) {
+        fwdTrans900 = fwdEngine.pump.transfers;
+      }
     }
     for (let s = 500; s < 1500; s += 10) {
       revEngine.run(10);
-      revJunctionCurrentSum += lineCurrent(revEngine.grid, 35, 22, 35, 30);
+      revJunctionCurrentSum += lineCurrent(revEngine.grid, 35, 22, 35, 31);
+      if (s + 10 === 900) {
+        revTrans900 = revEngine.pump.transfers;
+      }
     }
 
     let fwdInVacuum = 0;
@@ -616,9 +628,12 @@ describe('Stage-1 Classroom Experiments', () => {
     const revMeanJ = Math.abs(revJunctionCurrentSum / samples);
     const fwdTransfers = fwdEngine.pump.transfers - fwdTrans500;
     const revTransfers = revEngine.pump.transfers - revTrans500;
+    const fwdSteadyTransfers = fwdEngine.pump.transfers - fwdTrans900;
+    const revSteadyTransfers = revEngine.pump.transfers - revTrans900;
 
-    expect(fwdMeanJ).toBeGreaterThan(0.10);
-    expect(fwdMeanJ).toBeGreaterThan(5 * Math.max(1e-4, revMeanJ));
-    expect(fwdTransfers).toBeGreaterThanOrEqual(revTransfers);
+    expect(fwdMeanJ).toBeGreaterThan(0.35);
+    expect(fwdMeanJ).toBeGreaterThan(8 * Math.max(1e-4, revMeanJ));
+    expect(fwdTransfers).toBeGreaterThanOrEqual(2 * Math.max(1, revTransfers));
+    expect(fwdSteadyTransfers).toBeGreaterThanOrEqual(4 * Math.max(1, revSteadyTransfers));
   });
 });

@@ -542,32 +542,43 @@ describe('SimulationController live interactions on the GPU', () => {
     }
   });
 
-  it('f8-pn-diode exhibits > 5x forward-vs-reverse bias rectification across the PN junction with 0 electrons in vacuum on GPU', async () => {
+  it('f8-pn-diode exhibits > 8x forward-vs-reverse bias rectification across the PN junction with 0 electrons in vacuum on GPU', async () => {
     const fwdCtrl = await makeController('f8-pn-diode');
     const revCtrl = await makeController('f8-pn-diode');
     try {
-      fwdCtrl.setSource(4.0, true);
-      revCtrl.setSource(-4.0, true);
+      fwdCtrl.setSource(6.0, true);
+      revCtrl.setSource(-6.0, true);
 
       // Settle RC lead-charging transient over 125 frames (500 steps)
       await runFrames(fwdCtrl, 125);
       await runFrames(revCtrl, 125);
 
+      const fwdSnap500 = await snapshot(fwdCtrl);
+      const revSnap500 = await snapshot(revCtrl);
+      const fwdTrans500 = fwdSnap500.stepState.transfers;
+      const revTrans500 = revSnap500.stepState.transfers;
+      let fwdTrans900 = fwdTrans500;
+      let revTrans900 = revTrans500;
+
       const dx = fwdCtrl.cpuEngine.grid.dx;
       const nx = fwdCtrl.cpuEngine.grid.nx;
       const gi = Math.round(35 / dx);
       const gj0 = Math.round(22 / dx);
-      const gj1 = Math.round(30 / dx);
+      const gj1 = Math.round(31 / dx);
 
       let fwdJ = 0;
       let revJ = 0;
       let samples = 0;
 
-      for (let f = 0; f < 200; f += 20) {
+      for (let f = 0; f < 250; f += 20) {
         await runFrames(fwdCtrl, 20);
         await runFrames(revCtrl, 20);
         const fSnap = await snapshot(fwdCtrl);
         const rSnap = await snapshot(revCtrl);
+        if (f + 20 === 100) {
+          fwdTrans900 = fSnap.stepState.transfers;
+          revTrans900 = rSnap.stepState.transfers;
+        }
         let fLine = 0;
         let rLine = 0;
         for (let gj = gj0; gj < gj1; gj++) {
@@ -587,8 +598,14 @@ describe('SimulationController live interactions on the GPU', () => {
 
       const meanFwdJ = fwdJ / samples;
       const meanRevJ = Math.abs(revJ / samples);
-      expect(meanFwdJ).toBeGreaterThan(0.05);
-      expect(meanFwdJ).toBeGreaterThan(5 * Math.max(1e-4, meanRevJ));
+      const fwdTransfers = fwdEnd.transfers - fwdTrans500;
+      const revTransfers = revEnd.transfers - revTrans500;
+      const fwdSteadyTransfers = fwdEnd.transfers - fwdTrans900;
+      const revSteadyTransfers = revEnd.transfers - revTrans900;
+      expect(meanFwdJ).toBeGreaterThan(0.35);
+      expect(meanFwdJ).toBeGreaterThan(8 * Math.max(1e-4, meanRevJ));
+      expect(fwdTransfers).toBeGreaterThanOrEqual(2 * Math.max(1, revTransfers));
+      expect(fwdSteadyTransfers).toBeGreaterThanOrEqual(4 * Math.max(1, revSteadyTransfers));
     } finally {
       fwdCtrl.gpuEngine?.destroy();
       revCtrl.gpuEngine?.destroy();

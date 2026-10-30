@@ -172,7 +172,7 @@ fn transitionDeltaMat(mFrom: u32, mTo: u32, switchOpen: u32, dampedWall: bool) -
   }
   if (dampedWall) {
     if (isConductorCode(i32(mFrom)) && isPAcceptorCode(i32(mTo))) {
-      return 1.0;
+      return 6.0;
     }
     if (
       (isConductorCode(i32(mFrom)) || isSemiconductorCode(i32(mFrom))) &&
@@ -201,7 +201,7 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
     }
     if (paramJunctionBarriers()) {
       if (isConductorCode(mFrom) && isPDopedSite(iTo, jTo)) {
-        return 1.0;
+        return 6.0;
       }
       if (
         (isConductorCode(mFrom) || isSemiconductorCode(mFrom)) &&
@@ -532,8 +532,9 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     let springU = 0.5 * k * distSq;
 
     if (sp.dir == 4u) {
-      if (distSq < 1.6 * 1.6) {
-        let fBond = -k * d;
+      if (k < 3.5 || distSq < 1.6 * 1.6) {
+        let kEff = select(k, k * (1.0 + 12.0 * distSq * distSq), k < 3.5);
+        let fBond = -kEff * d;
         fe = fe + fBond;
         let nA = sp.a;
         let rx = -fBond.x;

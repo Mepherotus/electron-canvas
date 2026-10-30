@@ -22,7 +22,319 @@ import {
 } from '../wgsl/common.js';
 import { createComputePipelines } from '../compile.js';
 
-const WGSL_BONDS = `
+const WGSL_BOND_HELPERS = `
+fn isConductorCode(code: i32) -> bool {
+  if (code <= 0 || (code == 8 && params.switchOpen != 0u)) {
+    return false;
+  }
+  let u = u32(code);
+  return matHasNucleus(u) && matBondSlots(u) == 0u && matValenceElectrons(u) > 0u;
+}
+
+fn isPAcceptorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) < matBondSlots(u);
+}
+
+fn isIntrinsicSemiconductorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) == matBondSlots(u);
+}
+
+fn isNDonorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) > matBondSlots(u);
+}
+
+fn isPDopedSite(i: i32, j: i32) -> bool {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return false;
+  }
+  let code = siteAt(i, j).x;
+  if (isPAcceptorCode(code)) {
+    return true;
+  }
+  if (isIntrinsicSemiconductorCode(code)) {
+    for (var dj = -1; dj <= 1; dj = dj + 1) {
+      for (var di = -1; di <= 1; di = di + 1) {
+        if (di == 0 && dj == 0) {
+          continue;
+        }
+        let ni = i + di;
+        let nj = j + dj;
+        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
+          if (isPAcceptorCode(siteAt(ni, nj).x)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+fn isNDopedSite(i: i32, j: i32) -> bool {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return false;
+  }
+  let code = siteAt(i, j).x;
+  if (isNDonorCode(code)) {
+    return true;
+  }
+  if (isIntrinsicSemiconductorCode(code)) {
+    for (var dj = -2; dj <= 2; dj = dj + 1) {
+      for (var di = -2; di <= 2; di = di + 1) {
+        if (di == 0 && dj == 0) {
+          continue;
+        }
+        let ni = i + di;
+        let nj = j + dj;
+        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
+          if (isNDonorCode(siteAt(ni, nj).x)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+fn spotEffectiveFreeingEnergy(sp: Spot) -> f32 {
+  if (sp.dir == 4u && sp.a >= 0 && sp.freeingEnergy < 5.5) {
+    let siteIdx = nuclei[u32(sp.a)].siteIndex;
+    let code = u32(max(sites[siteIdx].x, 0));
+    return matBindingEnergy(code);
+  }
+  return sp.freeingEnergy;
+}
+`;
+
+export const WGSL_FREEING = `
+${WGSL_STRUCTS}
+${WGSL_GROUP0}
+
+@group(1) @binding(0) var<storage, read_write> electrons: array<Electron>;
+@group(1) @binding(1) var<storage, read_write> nuclei: array<Nucleus>;
+@group(1) @binding(2) var<storage, read> spots: array<Spot>;
+@group(1) @binding(3) var<storage, read_write> slotOccupant: array<i32>;
+@group(1) @binding(4) var<storage, read> sites: array<vec2<i32>>;
+@group(1) @binding(5) var<storage, read> fieldPhi: array<f32>;
+@group(1) @binding(6) var<storage, read> fieldEB: array<f32>;
+
+${WGSL_SITES}
+${WGSL_SLOT_ANCHOR}
+${WGSL_FIELD_SAMPLE}
+${WGSL_BOND_HELPERS}
+
+fn samplePhi(p: vec2<f32>) -> f32 {
+  let nx = params.nx;
+  let ny = params.ny;
+  let dx = params.dx;
+  let u = p.x / dx;
+  let v = p.y / dx;
+  var i0: u32 = 0u;
+  var i1: u32 = 0u;
+  var fx: f32 = 0.0;
+  if (nx > 0u) {
+    let clamped = clamp(i32(floor(u)), 0, i32(nx - 1u));
+    i0 = u32(clamped);
+    i1 = min(nx, i0 + 1u);
+    fx = u - f32(i0);
+  }
+  var j0: u32 = 0u;
+  var j1: u32 = 0u;
+  var fy: f32 = 0.0;
+  if (ny > 0u) {
+    let clamped = clamp(i32(floor(v)), 0, i32(ny - 1u));
+    j0 = u32(clamped);
+    j1 = min(ny, j0 + 1u);
+    fy = v - f32(j0);
+  }
+  let stride = nx + 1u;
+  let p00 = fieldPhi[j0 * stride + i0];
+  let p10 = fieldPhi[j0 * stride + i1];
+  let p01 = fieldPhi[j1 * stride + i0];
+  let p11 = fieldPhi[j1 * stride + i1];
+  return (1.0 - fx) * (1.0 - fy) * p00 +
+         fx * (1.0 - fy) * p10 +
+         (1.0 - fx) * fy * p01 +
+         fx * fy * p11;
+}
+
+@compute @workgroup_size(64)
+fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  if (idx >= params.electronCount) {
+    return;
+  }
+  var e = electrons[idx];
+  if (e.bound != 1u || e.slot < 0) {
+    return;
+  }
+  let slot = e.slot;
+  let spot = u32(slot / 2);
+  let sp = spots[spot];
+  let k = sp.stiffness;
+  let Ef = spotEffectiveFreeingEnergy(sp);
+
+  let anc = slotAnchor(slot);
+  let d = e.pos - anc.pos;
+  let distSq = dot(d, d);
+
+  if (paramDampedWall()) {
+    let si = i32(floor(anc.pos.x));
+    let sj = i32(floor(anc.pos.y));
+    let inDoped = isNDopedSite(si, sj) || isPDopedSite(si, sj);
+
+    let springU = 0.5 * k * distSq;
+    if (!inDoped && springU >= Ef) {
+      e.bound = 0u;
+      e.slot = -1;
+      electrons[idx] = e;
+      slotOccupant[u32(slot)] = -1;
+      return;
+    }
+
+    let dv = e.vel - anc.vel;
+    let dotAdv = dot(d, dv);
+    if (dotAdv >= 0.0 && distSq < 0.36) {
+      let nA = sp.a;
+      var freed = false;
+
+      // 1. Endothermic thermal lattice excitation (Ef < 3.0: intrinsic Silicon valence electron)
+      if (!inDoped && Ef < 3.0) {
+        var nuc = nuclei[u32(nA)];
+        let Knuc = 0.5 * nuc.mass * dot(nuc.vel, nuc.vel);
+        let thermoScale = clamp((params.surroundingsT - 0.25) * 4.0, 0.0, 1.0);
+        let dEneed = Ef - springU;
+        let dEneedThr = Ef - thermoScale * springU;
+        if (springU >= select(0.65, 0.25, thermoScale > 0.0) * Ef && Knuc > dEneedThr) {
+          let scale = sqrt(max(0.0, (Knuc - dEneed) / Knuc));
+          nuc.vel = nuc.vel * scale;
+          nuclei[u32(nA)] = nuc;
+
+          let dist = sqrt(distSq);
+          var uNorm = vec2<f32>(1.0, 0.0);
+          if (dist > 1e-4) {
+            uNorm = d / dist;
+          }
+          let vOut = max(0.5, sqrt(2.0 * dEneed / params.electronMass));
+          e.vel = e.vel + uNorm * vOut;
+          freed = true;
+        }
+      }
+
+      // 2. P-Contact Hole Injection at P-doped Semiconductor <-> Conductor Interface
+      if (!freed) {
+        if (
+          i32(floor(e.pos.x)) == si &&
+          i32(floor(e.pos.y)) == sj &&
+          isPDopedSite(si, sj) &&
+          !isNDopedSite(si, sj)
+        ) {
+          let dirs = array<vec2<i32>, 4>(
+            vec2<i32>(1, 0),
+            vec2<i32>(-1, 0),
+            vec2<i32>(0, 1),
+            vec2<i32>(0, -1)
+          );
+          let eField = sampleE(e.pos);
+          for (var dIdx = 0u; dIdx < 4u; dIdx = dIdx + 1u) {
+            let dir = dirs[dIdx];
+            let ni = si + dir.x;
+            let nj = sj + dir.y;
+            let code = siteAt(ni, nj).x;
+            let isCond = isConductorCode(code);
+            let dirF = vec2<f32>(f32(dir.x), f32(dir.y));
+            let cellOff = e.pos - vec2<f32>(f32(si) + 0.5, f32(sj) + 0.5);
+            let fieldOk = -dot(eField, dirF) >= 0.01 &&
+              samplePhi(vec2<f32>(f32(ni) + 0.5, f32(nj) + 0.5)) > 0.05;
+            if (isCond && fieldOk && dot(dirF, cellOff) > 0.08 && dot(dirF, d) > 0.08 && dot(dirF, dv) >= 0.0) {
+              let deltaPhi = siteOffset(si, sj) - siteOffset(ni, nj);
+              let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
+              let vVec = dirF * vInject;
+              e.vel = e.vel + vVec;
+              var nuc = nuclei[u32(nA)];
+              nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
+              nuclei[u32(nA)] = nuc;
+              freed = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (freed) {
+        e.bound = 0u;
+        e.slot = -1;
+        electrons[idx] = e;
+        slotOccupant[u32(slot)] = -1;
+      }
+    }
+  } else {
+    var intoConductor = false;
+    var condDir = vec2<i32>(0, 0);
+    var condI = 0;
+    var condJ = 0;
+    let si = i32(floor(anc.pos.x));
+    let sj = i32(floor(anc.pos.y));
+    let hostCode = u32(max(siteAt(si, sj).x, 0));
+    if (matBondSlots(hostCode) > 0u && matValenceElectrons(hostCode) < matBondSlots(hostCode)) {
+      let dirs = array<vec2<i32>, 4>(
+        vec2<i32>(-1, 0),
+        vec2<i32>(1, 0),
+        vec2<i32>(0, -1),
+        vec2<i32>(0, 1)
+      );
+      for (var dIdx = 0u; dIdx < 4u; dIdx = dIdx + 1u) {
+        let dir = dirs[dIdx];
+        let ni = si + dir.x;
+        let nj = sj + dir.y;
+        let code = siteAt(ni, nj).x;
+        let isCond = isConductorCode(code);
+        if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.12)) {
+          intoConductor = true;
+          condDir = dir;
+          condI = ni;
+          condJ = nj;
+          break;
+        }
+      }
+    }
+
+    if (intoConductor || 0.5 * k * distSq >= Ef) {
+      e.bound = 0u;
+      e.slot = -1;
+      if (intoConductor) {
+        let deltaPhi = siteOffset(si, sj) - siteOffset(condI, condJ);
+        let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
+        let vVec = vec2<f32>(vInject * f32(condDir.x), vInject * f32(condDir.y));
+        e.vel = e.vel + vVec;
+        let nA = sp.a;
+        if (nA >= 0) {
+          var nuc = nuclei[u32(nA)];
+          nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
+          nuclei[u32(nA)] = nuc;
+        }
+      }
+      electrons[idx] = e;
+      slotOccupant[u32(slot)] = -1;
+    }
+  }
+}
+`;
+
+export const WGSL_BONDS = `
 ${WGSL_STRUCTS}
 ${WGSL_GROUP0}
 
@@ -38,6 +350,8 @@ ${WGSL_GROUP0}
 ${WGSL_SITES}
 ${WGSL_SLOT_ANCHOR}
 ${WGSL_FIELD_SAMPLE}
+${WGSL_BOND_HELPERS}
+
 
 // Lattice neighbour of nucleus nA that absorbs capture binding energy (mirrors
 // capturePartner in src/sim/bondDynamics.ts): the four neighbouring sites in
@@ -145,260 +459,6 @@ fn pairKickNuclei(a: i32, b: i32, E: f32) {
   nuclei[u32(b)] = nucB;
 }
 
-fn isConductorCode(code: i32) -> bool {
-  if (code <= 0 || (code == 8 && params.switchOpen != 0u)) {
-    return false;
-  }
-  let u = u32(code);
-  return matHasNucleus(u) && matBondSlots(u) == 0u && matValenceElectrons(u) > 0u;
-}
-
-fn isPAcceptorCode(code: i32) -> bool {
-  if (code <= 0) {
-    return false;
-  }
-  let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) < matBondSlots(u);
-}
-
-fn isIntrinsicSemiconductorCode(code: i32) -> bool {
-  if (code <= 0) {
-    return false;
-  }
-  let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) == matBondSlots(u);
-}
-
-fn isNDonorCode(code: i32) -> bool {
-  if (code <= 0) {
-    return false;
-  }
-  let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) > matBondSlots(u);
-}
-
-fn isPDopedSite(i: i32, j: i32) -> bool {
-  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
-    return false;
-  }
-  let code = siteAt(i, j).x;
-  if (isPAcceptorCode(code)) {
-    return true;
-  }
-  if (isIntrinsicSemiconductorCode(code)) {
-    for (var dj = -1; dj <= 1; dj = dj + 1) {
-      for (var di = -1; di <= 1; di = di + 1) {
-        if (di == 0 && dj == 0) {
-          continue;
-        }
-        let ni = i + di;
-        let nj = j + dj;
-        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
-          if (isPAcceptorCode(siteAt(ni, nj).x)) {
-            return true;
-          }
-        }
-      }
-    }
-  }
-  return false;
-}
-
-fn isNDopedSite(i: i32, j: i32) -> bool {
-  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
-    return false;
-  }
-  let code = siteAt(i, j).x;
-  if (isNDonorCode(code)) {
-    return true;
-  }
-  if (isIntrinsicSemiconductorCode(code)) {
-    for (var dj = -2; dj <= 2; dj = dj + 1) {
-      for (var di = -2; di <= 2; di = di + 1) {
-        if (di == 0 && dj == 0) {
-          continue;
-        }
-        let ni = i + di;
-        let nj = j + dj;
-        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
-          if (isNDonorCode(siteAt(ni, nj).x)) {
-            return true;
-          }
-        }
-      }
-    }
-  }
-  return false;
-}
-
-fn spotEffectiveFreeingEnergy(sp: Spot) -> f32 {
-  if (sp.dir == 4u && sp.a >= 0 && sp.freeingEnergy < 5.5) {
-    let siteIdx = nuclei[u32(sp.a)].siteIndex;
-    let code = u32(max(sites[siteIdx].x, 0));
-    return matBindingEnergy(code);
-  }
-  return sp.freeingEnergy;
-}
-
-@compute @workgroup_size(64)
-fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
-  let idx = id.x;
-  if (idx >= params.electronCount) {
-    return;
-  }
-  var e = electrons[idx];
-  if (e.bound != 1u || e.slot < 0) {
-    return;
-  }
-  let slot = e.slot;
-  let spot = u32(slot / 2);
-  let sp = spots[spot];
-  let k = sp.stiffness;
-  let Ef = spotEffectiveFreeingEnergy(sp);
-
-  let anc = slotAnchor(slot);
-  let d = e.pos - anc.pos;
-  let distSq = dot(d, d);
-
-  if (paramDampedWall()) {
-    let springU = 0.5 * k * distSq;
-    if (springU >= Ef) {
-      e.bound = 0u;
-      e.slot = -1;
-      electrons[idx] = e;
-      slotOccupant[u32(slot)] = -1;
-      return;
-    }
-
-    let dv = e.vel - anc.vel;
-    let dotAdv = dot(d, dv);
-    if (dotAdv >= 0.0 && distSq < 0.36) {
-      let nA = sp.a;
-      var freed = false;
-
-      // 1. Endothermic thermal lattice excitation (Ef < 3.0: Silicon valence electron)
-      if (Ef < 3.0) {
-        var nuc = nuclei[u32(nA)];
-        let Knuc = 0.5 * nuc.mass * dot(nuc.vel, nuc.vel);
-        let thermoScale = clamp((params.surroundingsT - 0.25) * 4.0, 0.0, 1.0);
-        let dEneed = Ef - springU;
-        let dEneedThr = Ef - thermoScale * springU;
-        if (springU >= select(0.65, 0.25, thermoScale > 0.0) * Ef && Knuc > dEneedThr) {
-          let scale = sqrt(max(0.0, (Knuc - dEneed) / Knuc));
-          nuc.vel = nuc.vel * scale;
-          nuclei[u32(nA)] = nuc;
-
-          let dist = sqrt(distSq);
-          var uNorm = vec2<f32>(1.0, 0.0);
-          if (dist > 1e-4) {
-            uNorm = d / dist;
-          }
-          let vOut = max(0.5, sqrt(2.0 * dEneed / params.electronMass));
-          e.vel = e.vel + uNorm * vOut;
-          freed = true;
-        }
-      }
-
-      // 2. P-Contact Hole Injection at P-doped Semiconductor <-> Conductor Interface
-      if (!freed) {
-        let si = i32(floor(anc.pos.x));
-        let sj = i32(floor(anc.pos.y));
-        let hostCode = siteAt(si, sj).x;
-        if (
-          i32(floor(e.pos.x)) == si &&
-          i32(floor(e.pos.y)) == sj &&
-          (isPDopedSite(si, sj) || (isIntrinsicSemiconductorCode(hostCode) && !isNDopedSite(si, sj)))
-        ) {
-          let dirs = array<vec2<i32>, 4>(
-            vec2<i32>(1, 0),
-            vec2<i32>(-1, 0),
-            vec2<i32>(0, 1),
-            vec2<i32>(0, -1)
-          );
-          let eField = sampleE(e.pos);
-          for (var dIdx = 0u; dIdx < 4u; dIdx = dIdx + 1u) {
-            let dir = dirs[dIdx];
-            let ni = si + dir.x;
-            let nj = sj + dir.y;
-            let code = siteAt(ni, nj).x;
-            let isCond = isConductorCode(code);
-            let dirF = vec2<f32>(f32(dir.x), f32(dir.y));
-            let cellOff = e.pos - vec2<f32>(f32(si) + 0.5, f32(sj) + 0.5);
-            let fieldOk = -dot(eField, dirF) >= 0.01;
-            if (isCond && fieldOk && dot(dirF, cellOff) > 0.08 && dot(dirF, d) > 0.08 && dot(dirF, dv) >= 0.0) {
-              let deltaPhi = siteOffset(si, sj) - siteOffset(ni, nj);
-              let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
-              let vVec = dirF * vInject;
-              e.vel = e.vel + vVec;
-              var nuc = nuclei[u32(nA)];
-              nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
-              nuclei[u32(nA)] = nuc;
-              freed = true;
-              break;
-            }
-          }
-        }
-      }
-
-      if (freed) {
-        e.bound = 0u;
-        e.slot = -1;
-        electrons[idx] = e;
-        slotOccupant[u32(slot)] = -1;
-      }
-    }
-  } else {
-    var intoConductor = false;
-    var condDir = vec2<i32>(0, 0);
-    var condI = 0;
-    var condJ = 0;
-    let si = i32(floor(anc.pos.x));
-    let sj = i32(floor(anc.pos.y));
-    let hostCode = u32(max(siteAt(si, sj).x, 0));
-    if (matBondSlots(hostCode) > 0u && matValenceElectrons(hostCode) < matBondSlots(hostCode)) {
-      let dirs = array<vec2<i32>, 4>(
-        vec2<i32>(-1, 0),
-        vec2<i32>(1, 0),
-        vec2<i32>(0, -1),
-        vec2<i32>(0, 1)
-      );
-      for (var dIdx = 0u; dIdx < 4u; dIdx = dIdx + 1u) {
-        let dir = dirs[dIdx];
-        let ni = si + dir.x;
-        let nj = sj + dir.y;
-        let code = siteAt(ni, nj).x;
-        let isCond = isConductorCode(code);
-        if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.12)) {
-          intoConductor = true;
-          condDir = dir;
-          condI = ni;
-          condJ = nj;
-          break;
-        }
-      }
-    }
-
-    if (intoConductor || 0.5 * k * distSq >= Ef) {
-      e.bound = 0u;
-      e.slot = -1;
-      if (intoConductor) {
-        let deltaPhi = siteOffset(si, sj) - siteOffset(condI, condJ);
-        let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
-        let vVec = vec2<f32>(vInject * f32(condDir.x), vInject * f32(condDir.y));
-        e.vel = e.vel + vVec;
-        let nA = sp.a;
-        if (nA >= 0) {
-          var nuc = nuclei[u32(nA)];
-          nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
-          nuclei[u32(nA)] = nuc;
-        }
-      }
-      electrons[idx] = e;
-      slotOccupant[u32(slot)] = -1;
-    }
-  }
-}
-
 @compute @workgroup_size(64)
 fn resetClaims(@builtin(global_invocation_id) id: vec3<u32>) {
   let idx = id.x;
@@ -425,12 +485,13 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   let dampedWall = paramDampedWall();
   let fromConductor = !isBondedAt(e.pos);
   var eFieldCap = vec2<f32>(0.0, 0.0);
+  var eMatCode: i32 = 0;
   if (fromConductor) {
     if (!dampedWall) {
       return;
     }
-    let code = siteAt(i32(floor(e.pos.x)), i32(floor(e.pos.y))).x;
-    if (!isConductorCode(code)) {
+    eMatCode = siteAt(i32(floor(e.pos.x)), i32(floor(e.pos.y))).x;
+    if (!isConductorCode(eMatCode)) {
       return;
     }
     eFieldCap = sampleE(e.pos);
@@ -454,6 +515,13 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
       let siteInfo = siteAt(si, sj);
       let k = siteInfo.y;
       if (k >= 0) {
+        let blockCondSite = fromConductor && (
+          isNDopedSite(si, sj) ||
+          (eMatCode == 1 && isPDopedSite(si, sj) && (paramJunctionBarriers() || isIntrinsicSemiconductorCode(siteInfo.x)))
+        );
+        if (blockCondSite) {
+          continue;
+        }
         let nuc = nuclei[u32(k)];
         for (var dir = 0; dir < 4; dir = dir + 1) {
           let s = nuc.spots[dir];
@@ -786,8 +854,9 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
               let dNew = distance(e.pos, candAnc.pos);
               let uNew = 0.5 * adjSp.stiffness * dNew * dNew;
               if (uNew <= uCurr && dNew <= 0.55) {
-                let score = dot(e.pos - anc.pos, uNorm) + 0.18 * dot(e.vel - anc.vel, uNorm);
-                if (score > 0.012 && score > bestScore) {
+                let vRel = dot(e.vel - anc.vel, uNorm);
+                let score = dot(e.pos - anc.pos, uNorm) + 0.18 * vRel;
+                if (vRel >= -0.02 && score > 0.012 && score > bestScore) {
                   bestScore = score;
                   bestSlot = candSlot;
                 }
@@ -842,8 +911,7 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     if (bestSlot < 0) {
       let si = i32(floor(anc.pos.x));
       let sj = i32(floor(anc.pos.y));
-      let hostCode = siteAt(si, sj).x;
-      if (isPDopedSite(si, sj) || (isIntrinsicSemiconductorCode(hostCode) && !isNDopedSite(si, sj))) {
+      if (isPDopedSite(si, sj) && !isNDopedSite(si, sj)) {
         let dirs = array<vec2<i32>, 4>(
           vec2<i32>(1, 0),
           vec2<i32>(-1, 0),
@@ -1037,6 +1105,74 @@ export class BondStage {
       ],
     });
 
+    const freeingGroup1Layout = device.createBindGroupLayout({
+      label: 'bondFreeingGroup1Layout',
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 3,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 4,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 5,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 6,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+      ],
+    });
+
+    const freeingGroup1 = device.createBindGroup({
+      label: 'bondFreeingGroup1',
+      layout: freeingGroup1Layout,
+      entries: [
+        { binding: 0, resource: { buffer: state.buffers.electrons } },
+        { binding: 1, resource: { buffer: state.buffers.nuclei } },
+        { binding: 2, resource: { buffer: state.buffers.spots } },
+        { binding: 3, resource: { buffer: state.buffers.slotOccupant } },
+        { binding: 4, resource: { buffer: state.buffers.sites } },
+        { binding: 5, resource: { buffer: state.buffers.phi } },
+        { binding: 6, resource: { buffer: state.buffers.fieldEB } },
+      ],
+    });
+
+    const freeingPipelineLayout = device.createPipelineLayout({
+      label: 'bondFreeingPipelineLayout',
+      bindGroupLayouts: [state.group0Layout, freeingGroup1Layout],
+    });
+
+    const freeingPipelines = await createComputePipelines(
+      device,
+      'bondsFreeing',
+      WGSL_FREEING,
+      freeingPipelineLayout,
+      ['freeing'],
+    );
+
     const pipelineLayout = device.createPipelineLayout({
       label: 'bondPipelineLayout',
       bindGroupLayouts: [state.group0Layout, group1Layout],
@@ -1048,7 +1184,6 @@ export class BondStage {
       WGSL_BONDS,
       pipelineLayout,
       [
-        'freeing',
         'resetClaims',
         'captureChoose',
         'captureApply',
@@ -1060,7 +1195,8 @@ export class BondStage {
     return new BondStage(
       state,
       group1,
-      pipelines.freeing,
+      freeingGroup1,
+      freeingPipelines.freeing,
       pipelines.resetClaims,
       pipelines.captureChoose,
       pipelines.captureApply,
@@ -1071,6 +1207,7 @@ export class BondStage {
 
   readonly state: GpuState;
   readonly group1: GPUBindGroup;
+  readonly freeingGroup1: GPUBindGroup;
   readonly pipelineFreeing: GPUComputePipeline;
   readonly pipelineResetClaims: GPUComputePipeline;
   readonly pipelineCaptureChoose: GPUComputePipeline;
@@ -1081,6 +1218,7 @@ export class BondStage {
   constructor(
     state: GpuState,
     group1: GPUBindGroup,
+    freeingGroup1: GPUBindGroup,
     pipelineFreeing: GPUComputePipeline,
     pipelineResetClaims: GPUComputePipeline,
     pipelineCaptureChoose: GPUComputePipeline,
@@ -1090,6 +1228,7 @@ export class BondStage {
   ) {
     this.state = state;
     this.group1 = group1;
+    this.freeingGroup1 = freeingGroup1;
     this.pipelineFreeing = pipelineFreeing;
     this.pipelineResetClaims = pipelineResetClaims;
     this.pipelineCaptureChoose = pipelineCaptureChoose;
@@ -1104,7 +1243,7 @@ export class BondStage {
     if (workgroups > 0) {
       pass.setPipeline(this.pipelineFreeing);
       pass.setBindGroup(0, this.state.group0);
-      pass.setBindGroup(1, this.group1);
+      pass.setBindGroup(1, this.freeingGroup1);
       pass.dispatchWorkgroups(workgroups);
     }
   }
