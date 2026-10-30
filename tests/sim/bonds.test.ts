@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
+import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
 import { Rng } from '../../src/sim/rng.js';
 import {
@@ -372,6 +373,75 @@ describe('Bond topology, population, and dynamics', () => {
     expect(bonds.slotOccupant[vacSlot]).toBe(feIdx);
     expect(electrons.bound[feIdx]).toBe(1);
     expect(electrons.slot[feIdx]).toBe(vacSlot);
+  });
+
+  test('Phase 3 parameterized Material: modifying (valenceElectrons, bondSlots, bindingEnergy) transitions Silicon between metal, intrinsic, N-type, and P-type while staying charge-neutral', () => {
+    const w: WorldSettings = {
+      ...DEFAULT_WORLD,
+      coreRadius: 0.5,
+      dampedWall: true,
+      surroundingsTemperature: 0.02,
+    };
+    const s = createScene(6, 6, 42);
+    paintRect(s, 1, 1, 5, 5, MaterialCode.Silicon); // 4x4 = 16 sites
+
+    try {
+      // 1. Metal behavior: bondSlots = 0, bindingEnergy = 0, valenceElectrons = 1
+      resetMaterialsToDefault();
+      updateMaterialSpec(MaterialCode.Silicon, {
+        valenceElectrons: 1,
+        bondSlots: 0,
+        bindingEnergy: 0,
+      });
+      const metalPop = populate(s, w, new Rng(1));
+      expect(metalPop.bonds.spotCount).toBe(0);
+      expect(metalPop.electrons.count).toBe(16);
+      const metalFree = Array.from(metalPop.electrons.bound.subarray(0, metalPop.electrons.count)).filter((b) => b === 0).length;
+      expect(metalFree).toBe(16);
+      expect(totalCharge(metalPop.nuclei, metalPop.electrons)).toBe(0);
+
+      // 2. Intrinsic semiconductor behavior: valenceElectrons = 1, bondSlots = 1, bindingEnergy = 0.8
+      resetMaterialsToDefault();
+      updateMaterialSpec(MaterialCode.Silicon, {
+        valenceElectrons: 1,
+        bondSlots: 1,
+        bindingEnergy: 0.8,
+      });
+      const intrinsicPop = populate(s, w, new Rng(1));
+      expect(intrinsicPop.bonds.spotCount).toBe(16);
+      const intrinsicFree = Array.from(intrinsicPop.electrons.bound.subarray(0, intrinsicPop.electrons.count)).filter((b) => b === 0).length;
+      expect(intrinsicFree).toBe(0);
+      expect(vacancySlots(intrinsicPop.bonds)).toHaveLength(0);
+      expect(totalCharge(intrinsicPop.nuclei, intrinsicPop.electrons)).toBe(0);
+
+      // 3. N-type behavior: valenceElectrons = 2, bondSlots = 1, bindingEnergy = 0.8 (25% sparse dopant sublattice)
+      resetMaterialsToDefault();
+      updateMaterialSpec(MaterialCode.Silicon, {
+        valenceElectrons: 2,
+        bondSlots: 1,
+        bindingEnergy: 0.8,
+      });
+      const nTypePop = populate(s, w, new Rng(1));
+      expect(nTypePop.bonds.spotCount).toBe(16);
+      const nTypeFree = Array.from(nTypePop.electrons.bound.subarray(0, nTypePop.electrons.count)).filter((b) => b === 0).length;
+      expect(nTypeFree).toBeGreaterThan(0);
+      expect(totalCharge(nTypePop.nuclei, nTypePop.electrons)).toBe(0);
+
+      // 4. P-type behavior: valenceElectrons = 0, bondSlots = 1, bindingEnergy = 0.8 (25% sparse dopant sublattice creates mobile holes)
+      resetMaterialsToDefault();
+      updateMaterialSpec(MaterialCode.Silicon, {
+        valenceElectrons: 0,
+        bondSlots: 1,
+        bindingEnergy: 0.8,
+      });
+      const pTypePop = populate(s, w, new Rng(1));
+      expect(pTypePop.bonds.spotCount).toBe(16);
+      const pTypeHoles = vacancySlots(pTypePop.bonds).length;
+      expect(pTypeHoles).toBeGreaterThan(0);
+      expect(totalCharge(pTypePop.nuclei, pTypePop.electrons)).toBe(0);
+    } finally {
+      resetMaterialsToDefault();
+    }
   });
 });
 

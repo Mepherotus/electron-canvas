@@ -30,10 +30,16 @@ import {
 } from '../sim/world.js';
 import {
   MaterialCode,
+  MATERIALS,
   siteMaterial,
   type Scene,
   type ElectrodeConfig,
 } from '../sim/scene.js';
+import {
+  updateMaterialSpec,
+  resetMaterialsToDefault,
+  type MaterialPatch,
+} from '../sim/materials.js';
 import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.js';
 import { relaxDirichletPhi } from '../sim/poisson.js';
 import { WebGPUEngine } from '../webgpu/engine.js';
@@ -241,6 +247,8 @@ export class SimulationSession {
   predictionChoice: number | null;
   predictionRevealed: boolean;
   unlockAllControls: boolean;
+  materialEditorOpen: boolean = false;
+  private lastEditableMaterial: MaterialCode = MaterialCode.Metal;
   sceneDirtyForRebuild: boolean;
   sceneVersion: number = 0;
   voltageKernelRadius: number = 3;
@@ -496,6 +504,95 @@ export class SimulationSession {
 
   setTeacherUnlock(unlock: boolean): void {
     this.unlockAllControls = unlock;
+    if (!unlock) {
+      this.materialEditorOpen = false;
+    }
+  }
+
+  toggleMaterialEditor(force?: boolean): boolean {
+    if (!this.unlockAllControls) {
+      this.materialEditorOpen = false;
+      return false;
+    }
+    this.materialEditorOpen =
+      force !== undefined ? Boolean(force) : !this.materialEditorOpen;
+    return this.materialEditorOpen;
+  }
+
+  isMaterialEditorVisible(): boolean {
+    return this.unlockAllControls && this.materialEditorOpen;
+  }
+
+  getEditableMaterialCode(brush: BrushTool = this.selectedBrush): MaterialCode {
+    switch (brush) {
+      case 'metal':
+        this.lastEditableMaterial = MaterialCode.Metal;
+        break;
+      case 'insulator':
+        this.lastEditableMaterial = MaterialCode.Insulator;
+        break;
+      case 'silicon':
+        this.lastEditableMaterial = MaterialCode.Silicon;
+        break;
+      case 'donor':
+        this.lastEditableMaterial = MaterialCode.Donor;
+        break;
+      case 'acceptor':
+        this.lastEditableMaterial = MaterialCode.Acceptor;
+        break;
+      default:
+        break;
+    }
+    return this.lastEditableMaterial;
+  }
+
+  updateMaterialParameters(
+    code: MaterialCode,
+    patch: MaterialPatch,
+  ): { structuralChange: boolean } {
+    const prev = MATERIALS[code];
+    const structuralChange =
+      (patch.valenceElectrons !== undefined &&
+        Math.round(patch.valenceElectrons) !== prev.valenceElectrons) ||
+      (patch.bondSlots !== undefined &&
+        Math.round(patch.bondSlots) !== prev.bondSlots);
+
+    updateMaterialSpec(code, patch);
+
+    if (structuralChange) {
+      this.sceneVersion++;
+      this.buildEngine();
+    } else if (patch.bindingEnergy !== undefined) {
+      const bonds = this.engine.bonds;
+      const nuclei = this.engine.nuclei;
+      const width = this.scene.width;
+      const newMat = MATERIALS[code];
+      for (let s = 0; s < bonds.spotCount; s++) {
+        const nA = bonds.spotA[s];
+        if (nA < 0) continue;
+        const siteIdx = nuclei.site[nA];
+        const si = siteIdx % width;
+        const sj = Math.floor(siteIdx / width);
+        if (siteMaterial(this.scene, si, sj) === code) {
+          if (
+            bonds.spotDir[s] === 4 &&
+            bonds.spotFreeingEnergy[s] >= 5.5 &&
+            newMat.valenceElectrons !== newMat.bondSlots
+          ) {
+            continue;
+          }
+          bonds.spotFreeingEnergy[s] = newMat.bindingEnergy;
+        }
+      }
+    }
+
+    return { structuralChange };
+  }
+
+  resetMaterialParameters(code?: MaterialCode): void {
+    resetMaterialsToDefault(code);
+    this.sceneVersion++;
+    this.buildEngine();
   }
 
   getElectrodeConfig(id: number): ElectrodeConfig | undefined {
@@ -1188,6 +1285,23 @@ export class SimulationController {
 
   async clearScene(): Promise<void> {
     this.session.clearScene();
+    await this.rebuildEngines(this.device);
+  }
+
+  async updateMaterialParameters(
+    code: MaterialCode,
+    patch: MaterialPatch,
+  ): Promise<void> {
+    const { structuralChange } = this.session.updateMaterialParameters(code, patch);
+    if (structuralChange) {
+      await this.rebuildEngines(this.device);
+    } else {
+      this.gpuEngine?.updateMaterialTable();
+    }
+  }
+
+  async resetMaterialParameters(code?: MaterialCode): Promise<void> {
+    this.session.resetMaterialParameters(code);
     await this.rebuildEngines(this.device);
   }
 

@@ -1280,6 +1280,124 @@ describe('Review Focus: World Settings & History Edge Cases', () => {
   });
 });
 
+describe('Phase 3 Teacher-Mode Material Editor UI', () => {
+  it('is hidden in Student Mode, collapsed by default in Teacher Mode, and reveals controls only when Edit Material is clicked', async () => {
+    const { MATERIALS, MaterialCode } = await import('../../src/sim/scene.js');
+    const { resetMaterialsToDefault } = await import('../../src/sim/materials.js');
+
+    try {
+      resetMaterialsToDefault();
+      const session = new SimulationSession('f2-field-before-flow');
+      let rebuildCalls = 0;
+      let updateMatTableCalls = 0;
+      const mockGpu = {
+        updateMaterialTable: () => {
+          updateMatTableCalls++;
+        },
+      } as unknown as WebGPUEngine;
+      const app = new BrowserApp(session, mockGpu, async () => {
+        rebuildCalls++;
+      });
+
+      const elements: Record<string, any> = {
+        'btn-edit-material': {
+          hidden: false,
+          style: { display: '' },
+          attributes: {} as Record<string, string>,
+          setAttribute(k: string, v: string) {
+            this.attributes[k] = v;
+          },
+          classList: {
+            active: false,
+            toggle(cls: string, force?: boolean) {
+              if (cls === 'active') this.active = Boolean(force);
+            },
+          },
+        },
+        'material-editor-drawer': {
+          hidden: false,
+          style: { display: '' },
+        },
+        'material-editor-title': { textContent: '' },
+        'mat-valence-electrons': { value: '' },
+        'val-mat-valence-electrons': { textContent: '' },
+        'mat-bond-slots': { value: '' },
+        'val-mat-bond-slots': { textContent: '' },
+        'mat-binding-energy': { value: '' },
+        'val-mat-binding-energy': { textContent: '' },
+        'btn-reset-material': { hidden: false },
+      };
+
+      const mockDoc = {
+        getElementById(id: string) {
+          return elements[id] ?? null;
+        },
+      };
+
+      // 1. Student Mode (default): both button and drawer are hidden
+      expect(session.unlockAllControls).toBe(false);
+      app.applyUIProfile(session.getEffectiveUIProfile(), mockDoc as any);
+      expect(elements['btn-edit-material'].hidden).toBe(true);
+      expect(elements['btn-edit-material'].style.display).toBe('none');
+      expect(elements['material-editor-drawer'].hidden).toBe(true);
+      expect(elements['material-editor-drawer'].style.display).toBe('none');
+
+      // Clicking toggle in Student Mode does not open the drawer
+      expect(app.toggleMaterialEditor(mockDoc as any)).toBe(false);
+      expect(elements['material-editor-drawer'].hidden).toBe(true);
+
+      // 2. Teacher Mode: Edit Material button is visible, but drawer starts collapsed by default
+      session.setTeacherUnlock(true);
+      session.selectedBrush = 'silicon';
+      app.applyUIProfile(session.getEffectiveUIProfile(), mockDoc as any);
+      expect(elements['btn-edit-material'].hidden).toBe(false);
+      expect(elements['btn-edit-material'].style.display).toBe('inline-flex');
+      expect(elements['btn-edit-material'].attributes['aria-expanded']).toBe('false');
+      expect(elements['material-editor-drawer'].hidden).toBe(true);
+      expect(elements['material-editor-drawer'].style.display).toBe('none');
+
+      // 3. Clicking Edit Material reveals the parameter drawer with Silicon's active-shell values
+      expect(app.toggleMaterialEditor(mockDoc as any)).toBe(true);
+      expect(elements['btn-edit-material'].attributes['aria-expanded']).toBe('true');
+      expect(elements['material-editor-drawer'].hidden).toBe(false);
+      expect(elements['material-editor-drawer'].style.display).toBe('block');
+      expect(elements['material-editor-title'].textContent).toContain('Silicon');
+      expect(elements['mat-valence-electrons'].value).toBe('1');
+      expect(elements['mat-bond-slots'].value).toBe('1');
+      expect(elements['mat-binding-energy'].value).toBe('0.80');
+
+      // 4. Live synchronization: adjusting Binding Energy updates descriptor and calls updateMaterialTable() without rebuilding
+      await app.applyMaterialParameterPatch({ bindingEnergy: 1.45 }, mockDoc as any);
+      expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBeCloseTo(1.45);
+      expect(updateMatTableCalls).toBe(1);
+      expect(rebuildCalls).toBe(0);
+      expect(elements['mat-binding-energy'].value).toBe('1.45');
+
+      // Adjusting Valence Electrons updates descriptor, calls updateMaterialTable(), and rebuilds engines
+      await app.applyMaterialParameterPatch({ valenceElectrons: 2 }, mockDoc as any);
+      expect(MATERIALS[MaterialCode.Silicon].valenceElectrons).toBe(2);
+      expect(updateMatTableCalls).toBe(2);
+      expect(rebuildCalls).toBe(1);
+      expect(elements['mat-valence-electrons'].value).toBe('2');
+
+      // Reset Material restores canonical defaults
+      await app.resetActiveMaterial(mockDoc as any);
+      expect(MATERIALS[MaterialCode.Silicon].valenceElectrons).toBe(1);
+      expect(MATERIALS[MaterialCode.Silicon].bondSlots).toBe(1);
+      expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBeCloseTo(0.8);
+      expect(rebuildCalls).toBe(2);
+
+      // Switching back to Student Mode hides both button and drawer
+      session.setTeacherUnlock(false);
+      app.applyUIProfile(session.getEffectiveUIProfile(), mockDoc as any);
+      expect(elements['btn-edit-material'].hidden).toBe(true);
+      expect(elements['material-editor-drawer'].hidden).toBe(true);
+    } finally {
+      resetMaterialsToDefault();
+    }
+  });
+});
+
 
 
 

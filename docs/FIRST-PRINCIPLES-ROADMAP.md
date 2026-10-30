@@ -1,6 +1,6 @@
 # First-Principles Refactoring Roadmap (4-Phase Plan)
 
-**Status:** Active (Phase 1 Implemented October 2026)  
+**Status:** Active (Phases 1–3 Implemented October 2026)  
 **Scope:** `src/sim/`, `src/webgpu/`, `src/ui/`, `lessons/*.json`
 
 ---
@@ -65,14 +65,15 @@ A comprehensive audit of the CPU simulation core (`src/sim/`), WebGPU compute pi
 
 ---
 
-## Phase 3: Unified Parameterized Material Model (`valenceElectrons`, `bondSlots`, `bindingEnergy`)
+## Phase 3: Unified Parameterized Material Model (`valenceElectrons`, `bondSlots`, `bindingEnergy`) + Teacher-Mode Material Editor UI (Implemented)
 
 ### 3.1 Table-Driven Material Descriptors in CPU & 144-Byte WebGPU Uniform
-- **Files:** `src/sim/materials.ts`, `src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, `src/webgpu/layout.ts`, `src/webgpu/wgsl/common.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`.
+- **Files:** `src/sim/materials.ts`, `src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, `src/webgpu/layout.ts`, `src/webgpu/wgsl/common.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`, `src/webgpu/state.ts`, `src/webgpu/engine.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts`.
 - **Mechanism:**
-  - Extend `Material` in `src/sim/materials.ts` with explicit active-shell parameters `(valenceElectrons, bondSlots, bindingEnergy, bondStiffness, energyOffset)` and derive neutral core charge automatically where applicable.
-  - Pack `(energyOffset, bondStiffness, bindingEnergy, packedValenceAndSlots)` into the existing 144-byte `MaterialTable` (`array<vec4<f32>, 9>`) in `packMaterialTable` (`src/webgpu/layout.ts:418-434`), utilizing the currently unused `.w` component without changing the 144-byte uniform buffer size or alignment.
-  - Replace scattered `MaterialCode` branches in bond capture/hop/freeing shaders with table lookups while preserving the 25% sparse dopant sublattice (`isDopantIon`) in `dampedWall` mode so Debye length and plasma frequency stability criteria remain satisfied.
+  - Extend `Material` in `src/sim/materials.ts` with explicit active-shell parameters `(valenceElectrons, bondSlots, bindingEnergy, bondStiffness, energyOffset)` and runtime mutation/reset helpers (`updateMaterialSpec`, `resetMaterialsToDefault`).
+  - Pack `(energyOffset, bondStiffness, bindingEnergy, packedFlagsAndValence)` into the existing 144-byte `MaterialTable` (`array<vec4<f32>, 9>`) in `packMaterialTable` (`src/webgpu/layout.ts`) and expose WGSL helpers (`matEnergyOffset`, `matBondStiffness`, `matBindingEnergy`, `matHasNucleus`, `matBondSlots`, `matValenceElectrons`) in `src/webgpu/wgsl/common.ts`, without changing `MATERIAL_TABLE_SIZE = 144` or 16-byte alignment.
+  - Replace scattered `MaterialCode` branches in bond capture/hop/freeing and push stages with table lookups while preserving the 25% sparse dopant sublattice (`isDopantIon`) in `dampedWall` mode when `valenceElectrons !== bondSlots` so Debye length and plasma frequency stability criteria remain satisfied.
+  - Provide a clutter-free Teacher-Mode Material Editor UI inside `#card-brushes` (`#btn-edit-material` + `#material-editor-drawer`), hidden in Student Mode and collapsed by default in Teacher Mode, with live GPU/CPU synchronization.
 
 ---
 

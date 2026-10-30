@@ -98,11 +98,27 @@ fn computeDelta(offNew: f32, offOld: f32) -> f32 {
 }
 
 fn isConductorCode(code: i32) -> bool {
-  return code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u);
+  if (code <= 0 || (code == 8 && params.switchOpen != 0u)) {
+    return false;
+  }
+  let u = u32(code);
+  return matHasNucleus(u) && matBondSlots(u) == 0u && matValenceElectrons(u) > 0u;
 }
 
 fn isSemiconductorCode(code: i32) -> bool {
-  return code == 3 || code == 4 || code == 5;
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0;
+}
+
+fn isPAcceptorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) < matBondSlots(u);
 }
 
 fn isPDopedSite(i: i32, j: i32) -> bool {
@@ -110,14 +126,14 @@ fn isPDopedSite(i: i32, j: i32) -> bool {
     return false;
   }
   let code = siteAt(i, j).x;
-  if (code == 5) {
+  if (isPAcceptorCode(code)) {
     return true;
   }
-  if (code == 3) {
-    if (siteAt(i + 1, j).x == 5 || siteAt(i - 1, j).x == 5 ||
-        siteAt(i, j + 1).x == 5 || siteAt(i, j - 1).x == 5 ||
-        siteAt(i + 1, j + 1).x == 5 || siteAt(i - 1, j + 1).x == 5 ||
-        siteAt(i + 1, j - 1).x == 5 || siteAt(i - 1, j - 1).x == 5) {
+  if (isSemiconductorCode(code)) {
+    if (isPAcceptorCode(siteAt(i + 1, j).x) || isPAcceptorCode(siteAt(i - 1, j).x) ||
+        isPAcceptorCode(siteAt(i, j + 1).x) || isPAcceptorCode(siteAt(i, j - 1).x) ||
+        isPAcceptorCode(siteAt(i + 1, j + 1).x) || isPAcceptorCode(siteAt(i - 1, j + 1).x) ||
+        isPAcceptorCode(siteAt(i + 1, j - 1).x) || isPAcceptorCode(siteAt(i - 1, j - 1).x)) {
       return true;
     }
   }
@@ -128,7 +144,7 @@ fn effectiveOffset(mat: u32) -> f32 {
   if (mat == 8u) {
     return 0.0;
   }
-  return materials.m[mat].x;
+  return matEnergyOffset(mat);
 }
 
 fn transitionDeltaMat(mFrom: u32, mTo: u32, switchOpen: u32, dampedWall: bool) -> f32 {
@@ -139,7 +155,7 @@ fn transitionDeltaMat(mFrom: u32, mTo: u32, switchOpen: u32, dampedWall: bool) -
     return 6.0;
   }
   if (dampedWall) {
-    if (isConductorCode(i32(mFrom)) && mTo == 5u) {
+    if (isConductorCode(i32(mFrom)) && isPAcceptorCode(i32(mTo))) {
       return 1.0;
     }
     if (
@@ -409,7 +425,11 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     let spotIdx = u32(slot / 2);
     let sp = spots[spotIdx];
     let k = sp.stiffness;
-    let Ef = sp.freeingEnergy;
+    var Ef = sp.freeingEnergy;
+    if (sp.dir == 4u && sp.a >= 0 && sp.freeingEnergy < 5.5) {
+      let siteIdx = nuclei[u32(sp.a)].siteIndex;
+      Ef = matBindingEnergy(u32(max(sites[siteIdx].x, 0)));
+    }
 
     let anc = slotAnchor(slot);
     let d = e.pos - anc.pos;

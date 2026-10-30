@@ -496,14 +496,17 @@ describe('MaterialTable packing', () => {
     expect(buf.byteLength).toBe(MATERIAL_TABLE_SIZE);
 
     const f32 = new Float32Array(buf);
-    // Each material takes 4 f32s (16 bytes)
+    // Each material takes 4 f32s (16 bytes): (energyOffset, bondStiffness, bindingEnergy, packedFlagsAndValence)
     for (let code = 0; code < 9; code++) {
       const mat = MATERIALS[code as MaterialCode];
       const offset = code * 4;
       expect(f32[offset + 0]).toBeCloseTo(mat.energyOffset);
-      expect(f32[offset + 1]).toBe(mat.bondStiffness > 0 ? 1 : 0);
-      expect(f32[offset + 2]).toBe(mat.hasNucleus ? 1 : 0);
-      expect(f32[offset + 3]).toBe(0);
+      expect(f32[offset + 1]).toBeCloseTo(mat.bondSlots > 0 ? mat.bondStiffness : 0);
+      expect(f32[offset + 2]).toBeCloseTo(mat.bindingEnergy);
+      const packed = Math.round(f32[offset + 3]) >>> 0;
+      expect((packed & 1) !== 0).toBe(mat.hasNucleus);
+      expect((packed >>> 1) & 0x7).toBe(mat.bondSlots);
+      expect((packed >>> 4) & 0x7).toBe(mat.valenceElectrons);
     }
   });
 

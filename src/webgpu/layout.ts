@@ -415,6 +415,39 @@ export function packSpots(t: BondTopology): ArrayBuffer {
   return buf;
 }
 
+export interface UnpackedMaterialSpec {
+  energyOffset: number;
+  bondStiffness: number;
+  bindingEnergy: number;
+  hasNucleus: boolean;
+  bondSlots: number;
+  valenceElectrons: number;
+}
+
+export function packMaterialFlagsAndValence(
+  hasNucleus: boolean,
+  bondSlots: number,
+  valenceElectrons: number,
+): number {
+  const nucBit = hasNucleus ? 1 : 0;
+  const slotsBits = Math.max(0, Math.min(7, Math.round(bondSlots))) & 0x7;
+  const valBits = Math.max(0, Math.min(7, Math.round(valenceElectrons))) & 0x7;
+  return nucBit | (slotsBits << 1) | (valBits << 4);
+}
+
+export function unpackMaterialFlagsAndValence(packed: number): {
+  hasNucleus: boolean;
+  bondSlots: number;
+  valenceElectrons: number;
+} {
+  const word = Math.round(packed) >>> 0;
+  return {
+    hasNucleus: (word & 1) !== 0,
+    bondSlots: (word >>> 1) & 0x7,
+    valenceElectrons: (word >>> 4) & 0x7,
+  };
+}
+
 export function packMaterialTable(): ArrayBuffer {
   const buf = new ArrayBuffer(MATERIAL_TABLE_SIZE);
   const dv = new DataView(buf);
@@ -422,15 +455,40 @@ export function packMaterialTable(): ArrayBuffer {
     const mat = MATERIALS[code as MaterialCode];
     const offset = code * 16;
     const energyOffset = mat?.energyOffset ?? 0;
-    const isBonded = (mat?.bondStiffness ?? 0) > 0 ? 1.0 : 0.0;
-    const hasNucleus = mat?.hasNucleus ? 1.0 : 0.0;
+    const bondStiffness = (mat?.bondSlots ?? 0) > 0 ? (mat?.bondStiffness ?? 0) : 0;
+    const bindingEnergy = mat?.bindingEnergy ?? 0;
+    const packedFlagsAndValence = packMaterialFlagsAndValence(
+      Boolean(mat?.hasNucleus),
+      mat?.bondSlots ?? 0,
+      mat?.valenceElectrons ?? 0,
+    );
 
     dv.setFloat32(offset + 0, energyOffset, true);
-    dv.setFloat32(offset + 4, isBonded, true);
-    dv.setFloat32(offset + 8, hasNucleus, true);
-    dv.setFloat32(offset + 12, 0.0, true);
+    dv.setFloat32(offset + 4, bondStiffness, true);
+    dv.setFloat32(offset + 8, bindingEnergy, true);
+    dv.setFloat32(offset + 12, packedFlagsAndValence, true);
   }
   return buf;
+}
+
+export function unpackMaterialTable(b: ArrayBuffer): UnpackedMaterialSpec[] {
+  const dv = new DataView(b);
+  const out: UnpackedMaterialSpec[] = [];
+  for (let code = 0; code < 9; code++) {
+    const offset = code * 16;
+    const energyOffset = dv.getFloat32(offset + 0, true);
+    const bondStiffness = dv.getFloat32(offset + 4, true);
+    const bindingEnergy = dv.getFloat32(offset + 8, true);
+    const packed = dv.getFloat32(offset + 12, true);
+    const flags = unpackMaterialFlagsAndValence(packed);
+    out.push({
+      energyOffset,
+      bondStiffness,
+      bindingEnergy,
+      ...flags,
+    });
+  }
+  return out;
 }
 
 export function packCounterLines(

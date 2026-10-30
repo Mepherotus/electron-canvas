@@ -54,7 +54,8 @@ export function isDopantIon(
   j: number,
   m: MaterialCode,
 ): boolean {
-  if (m !== MaterialCode.Donor && m !== MaterialCode.Acceptor) {
+  const mat = MATERIALS[m];
+  if (!mat || !isBonded(m) || mat.valenceElectrons === mat.bondSlots) {
     return false;
   }
   let sameNeighbors = 0;
@@ -75,11 +76,9 @@ export function isHostSilicon(
 ): boolean {
   if (i < 0 || i >= scene.width || j < 0 || j >= scene.height) return false;
   const m = siteMaterial(scene, i, j);
-  if (m === MaterialCode.Silicon) return true;
-  if ((m === MaterialCode.Donor || m === MaterialCode.Acceptor) && !isDopantIon(scene, i, j, m)) {
-    return true;
-  }
-  return false;
+  const mat = MATERIALS[m];
+  if (!mat || !isBonded(m) || mat.bindingEnergy >= 3.0) return false;
+  return !isDopantIon(scene, i, j, m);
 }
 
 export function hasHostSiliconNeighbor8(
@@ -151,35 +150,32 @@ export function buildBondTopology(
         const m = siteMaterial(scene, i, j);
         if (!isBonded(m)) continue;
 
+        const mat = MATERIALS[m];
         const k = nucleusAtSite[j * width + i];
         const s = currentSpot++;
         siteToSpot[j * width + i] = s;
         spotA[s] = k;
         spotB[s] = -1;
         spotDir[s] = 4;
-        spotCapacity[s] = 1;
+        spotCapacity[s] = Math.max(1, mat.bondSlots);
 
-        if (m === MaterialCode.Insulator) {
-          spotStiffness[s] = 4.0;
-          spotFreeingEnergy[s] = 5.0;
-        } else {
-          const dopant = isDopantIon(scene, i, j, m);
-          if (m === MaterialCode.Donor && dopant) {
+        const hostStiffness = mat.bindingEnergy >= 3.0 ? mat.bondStiffness : mat.bondStiffness * 0.75;
+        const hostFreeing = mat.bindingEnergy;
+        const dopant = isDopantIon(scene, i, j, m);
+        if (dopant && mat.valenceElectrons > mat.bondSlots) {
+          spotStiffness[s] = 3.0;
+          spotFreeingEnergy[s] = Math.max(6.0, hostFreeing);
+        } else if (dopant && mat.valenceElectrons < mat.bondSlots) {
+          if (hasHostSiliconNeighbor8(scene, i, j)) {
             spotStiffness[s] = 3.0;
-            spotFreeingEnergy[s] = 6.0;
-          } else if (m === MaterialCode.Acceptor && dopant) {
-            if (hasHostSiliconNeighbor8(scene, i, j)) {
-              spotStiffness[s] = 3.0;
-              spotFreeingEnergy[s] = 6.0;
-            } else {
-              spotStiffness[s] = 1.5;
-              spotFreeingEnergy[s] = 0.8;
-            }
+            spotFreeingEnergy[s] = Math.max(6.0, hostFreeing);
           } else {
-            // Host Silicon
-            spotStiffness[s] = 1.5;
-            spotFreeingEnergy[s] = 0.8;
+            spotStiffness[s] = hostStiffness;
+            spotFreeingEnergy[s] = hostFreeing;
           }
+        } else {
+          spotStiffness[s] = hostStiffness;
+          spotFreeingEnergy[s] = hostFreeing;
         }
       }
     }
@@ -479,32 +475,25 @@ export function populate(
   const dampedWall = !!(w.dampedWall ?? resolveWorldSettings(w).dampedWall);
 
   if (dampedWall) {
-    // 1. Create nuclei for dampedWall (1-valence silicon and embedded static dopants)
+    // 1. Create nuclei for dampedWall (active-shell valence and embedded static dopants)
     for (let j = 0; j < height; j++) {
       for (let i = 0; i < width; i++) {
         const m = siteMaterial(scene, i, j);
-        if (
-          m === MaterialCode.Silicon ||
-          m === MaterialCode.Donor ||
-          m === MaterialCode.Acceptor
-        ) {
-          let coreCharge = 1;
-          if (m === MaterialCode.Donor && isDopantIon(scene, i, j, m)) {
-            coreCharge = 2;
-          } else if (m === MaterialCode.Acceptor && isDopantIon(scene, i, j, m)) {
-            coreCharge = hasHostSiliconNeighbor8(scene, i, j) ? 0 : 1;
+        const mat = MATERIALS[m];
+        if (!mat || !mat.hasNucleus) continue;
+        if (isBonded(m)) {
+          let coreCharge = mat.bondSlots;
+          const dopant = isDopantIon(scene, i, j, m);
+          if (dopant && mat.valenceElectrons > mat.bondSlots) {
+            coreCharge = mat.valenceElectrons;
+          } else if (dopant && mat.valenceElectrons < mat.bondSlots) {
+            coreCharge = hasHostSiliconNeighbor8(scene, i, j) ? mat.valenceElectrons : mat.bondSlots;
           }
           const k = nuclei.add(i, j, coreCharge, w.nucleusMass, width);
           siteToNucleus[j * width + i] = k;
-        } else if (m === MaterialCode.Insulator) {
-          const k = nuclei.add(i, j, 1, w.nucleusMass, width);
-          siteToNucleus[j * width + i] = k;
         } else {
-          const mat = MATERIALS[m];
-          if (mat.hasNucleus) {
-            const k = nuclei.add(i, j, mat.coreCharge, w.nucleusMass, width);
-            siteToNucleus[j * width + i] = k;
-          }
+          const k = nuclei.add(i, j, mat.valenceElectrons, w.nucleusMass, width);
+          siteToNucleus[j * width + i] = k;
         }
       }
     }
@@ -563,15 +552,18 @@ export function populate(
   const sigmaE = T > 0 ? Math.sqrt(T / w.electronMass) : 0;
 
   if (dampedWall) {
-    // Mark host Silicon sites that have their valence electron absorbed by an adjacent Acceptor ion
+    // Mark host semiconductor sites that have their valence electron absorbed by an adjacent P-type dopant ion
     const absorbedByAcceptor = new Uint8Array(width * height);
     for (let j = 0; j < height; j++) {
       for (let i = 0; i < width; i++) {
         const m = siteMaterial(scene, i, j);
+        const mat = MATERIALS[m];
         const k = siteToNucleus[j * width + i];
         if (
           k >= 0 &&
-          m === MaterialCode.Acceptor &&
+          mat &&
+          isBonded(m) &&
+          mat.valenceElectrons < mat.bondSlots &&
           isDopantIon(scene, i, j, m) &&
           nuclei.charge[k] === 0
         ) {
@@ -617,6 +609,7 @@ export function populate(
       for (let i = 0; i < width; i++) {
         const m = siteMaterial(scene, i, j);
         if (!isBonded(m)) continue;
+        const mat = MATERIALS[m];
         const k = siteToNucleus[j * width + i];
         let s = -1;
         for (let sp = 0; sp < bonds.spotCount; sp++) {
@@ -631,7 +624,8 @@ export function populate(
         const bvx = T > 0 ? anc.vx + rng.normal() * sigmaE * 0.5 : anc.vx;
         const bvy = T > 0 ? anc.vy + rng.normal() * sigmaE * 0.5 : anc.vy;
 
-        if (m === MaterialCode.Insulator) {
+        const dopant = isDopantIon(scene, i, j, m);
+        if (mat.bindingEnergy >= 3.0 && !dopant) {
           const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
           electrons.bound[eIdx] = 1;
           electrons.slot[eIdx] = targetSlot;
@@ -645,18 +639,21 @@ export function populate(
             electrons.slot[eIdx] = targetSlot;
             bonds.slotOccupant[targetSlot] = eIdx;
           }
-        } else if (m === MaterialCode.Donor && isDopantIon(scene, i, j, m)) {
+        } else if (dopant && mat.valenceElectrons > mat.bondSlots) {
           const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
           electrons.bound[eIdx] = 1;
           electrons.slot[eIdx] = targetSlot;
           bonds.slotOccupant[targetSlot] = eIdx;
 
-          const posX = i + 0.5;
-          const posY = j + 0.5;
-          const vx = rng.normal() * sigmaE;
-          const vy = rng.normal() * sigmaE;
-          electrons.add(posX, posY, vx, vy);
-        } else if (m === MaterialCode.Acceptor && isDopantIon(scene, i, j, m)) {
+          const extraFree = mat.valenceElectrons - mat.bondSlots;
+          for (let l = 0; l < extraFree; l++) {
+            const posX = i + 0.5;
+            const posY = j + 0.5;
+            const vx = rng.normal() * sigmaE;
+            const vy = rng.normal() * sigmaE;
+            electrons.add(posX, posY, vx, vy);
+          }
+        } else if (dopant && mat.valenceElectrons < mat.bondSlots) {
           if (nuclei.charge[k] === 0) {
             const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
             electrons.bound[eIdx] = 1;
@@ -669,15 +666,15 @@ export function populate(
       }
     }
 
-    // Process non-bonded sites with nuclei (metal, contacts, switch)
+    // Process non-bonded sites with nuclei (metal, contacts, switch, or custom 0-slot materials)
     for (let j = 0; j < height; j++) {
       for (let i = 0; i < width; i++) {
         const m = siteMaterial(scene, i, j);
         if (isBonded(m)) continue;
 
         const mat = MATERIALS[m];
-        if (mat.hasNucleus && mat.valence > 0) {
-          for (let l = 0; l < mat.valence; l++) {
+        if (mat.hasNucleus && mat.valenceElectrons > 0) {
+          for (let l = 0; l < mat.valenceElectrons; l++) {
             const posX = i + 0.5 + (rng.next() - 0.5) * 0.15;
             const posY = j + 0.5 + (rng.next() - 0.5) * 0.15;
             const vx = rng.normal() * sigmaE;

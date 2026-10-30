@@ -17,10 +17,12 @@ import { Engine } from '../sim/engine.js';
 import { DEFAULT_WORLD, DEFAULT_RELAX_COUPLING, checkStability, type WorldSettings, type StabilityReport } from '../sim/world.js';
 import {
   MaterialCode,
+  MATERIALS,
   siteMaterial,
   type Scene,
   type ElectrodeConfig,
 } from '../sim/scene.js';
+import { type MaterialPatch } from '../sim/materials.js';
 import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.js';
 import { relaxDirichletPhi } from '../sim/poisson.js';
 import { WebGPUEngine } from '../webgpu/engine.js';
@@ -111,6 +113,14 @@ export {
 
 
 
+
+const MATERIAL_EDITOR_LABELS: Partial<Record<MaterialCode, string>> = {
+  [MaterialCode.Metal]: 'Metal',
+  [MaterialCode.Insulator]: 'Insulator',
+  [MaterialCode.Silicon]: 'Silicon',
+  [MaterialCode.Donor]: 'N-Dopant',
+  [MaterialCode.Acceptor]: 'P-Dopant',
+};
 
 /**
  * Application controller managing browser DOM bindings, UI profile progressive disclosure,
@@ -219,7 +229,162 @@ export class BrowserApp {
   }
 
   set unlockAllControls(unlock: boolean) {
-    this.session.unlockAllControls = unlock;
+    this.session.setTeacherUnlock(unlock);
+  }
+
+  ensureMaterialEditorDOM(
+    doc?: Document | { getElementById(id: string): HTMLElement | null; createElement?: (tag: string) => HTMLElement } | null,
+  ): void {
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (!targetDoc || typeof targetDoc.createElement !== 'function') return;
+    if (targetDoc.getElementById('btn-edit-material')) return;
+
+    const cardBrushes = targetDoc.getElementById('card-brushes');
+    if (!cardBrushes) return;
+    const container =
+      (cardBrushes.querySelector?.('.panel-card-body') as HTMLElement | null) ?? cardBrushes;
+
+    const toggleRow = targetDoc.createElement('div');
+    toggleRow.className = 'control-group compact material-editor-toggle-row';
+
+    const btnEdit = targetDoc.createElement('button') as HTMLButtonElement;
+    btnEdit.id = 'btn-edit-material';
+    btnEdit.type = 'button';
+    btnEdit.className = 'btn-secondary btn-small';
+    btnEdit.textContent = 'Edit Material...';
+    btnEdit.hidden = true;
+    btnEdit.style.display = 'none';
+    btnEdit.setAttribute('aria-expanded', 'false');
+    btnEdit.setAttribute('aria-controls', 'material-editor-drawer');
+    toggleRow.appendChild(btnEdit);
+    container.appendChild(toggleRow);
+
+    const drawer = targetDoc.createElement('div');
+    drawer.id = 'material-editor-drawer';
+    drawer.className = 'material-editor-drawer';
+    drawer.hidden = true;
+    drawer.style.display = 'none';
+    drawer.innerHTML = `
+      <div class="control-group compact">
+        <div class="slider-header">
+          <strong id="material-editor-title">Material: Metal</strong>
+          <button id="btn-reset-material" type="button" class="btn-secondary btn-small">Reset Material</button>
+        </div>
+      </div>
+      <div class="control-group compact">
+        <div class="slider-header">
+          <label for="mat-valence-electrons">Valence Electrons</label>
+          <span id="val-mat-valence-electrons" class="slider-val">1</span>
+        </div>
+        <input id="mat-valence-electrons" type="range" min="0" max="2" step="1" value="1" />
+      </div>
+      <div class="control-group compact">
+        <div class="slider-header">
+          <label for="mat-bond-slots">Bond Slots</label>
+          <span id="val-mat-bond-slots" class="slider-val">0</span>
+        </div>
+        <input id="mat-bond-slots" type="range" min="0" max="1" step="1" value="0" />
+      </div>
+      <div class="control-group compact">
+        <div class="slider-header">
+          <label for="mat-binding-energy">Binding Energy</label>
+          <span id="val-mat-binding-energy" class="slider-val">0.00 eV</span>
+        </div>
+        <input id="mat-binding-energy" type="range" min="0" max="6" step="0.05" value="0" />
+      </div>
+    `;
+    container.appendChild(drawer);
+  }
+
+  syncMaterialEditorUI(
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): void {
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (!targetDoc) return;
+
+    const showToggle = this.session.unlockAllControls;
+    const showDrawer = this.session.isMaterialEditorVisible();
+
+    const btnEdit = targetDoc.getElementById('btn-edit-material') as HTMLButtonElement | null;
+    if (btnEdit) {
+      btnEdit.hidden = !showToggle;
+      btnEdit.style.display = showToggle ? 'inline-flex' : 'none';
+      btnEdit.setAttribute('aria-expanded', showDrawer ? 'true' : 'false');
+      btnEdit.classList.toggle('active', showDrawer);
+    }
+
+    const drawer = targetDoc.getElementById('material-editor-drawer');
+    if (drawer) {
+      drawer.hidden = !showDrawer;
+      drawer.style.display = showDrawer ? 'block' : 'none';
+    }
+
+    const code = this.session.getEditableMaterialCode();
+    const mat = MATERIALS[code];
+    if (!mat) return;
+
+    const titleEl = targetDoc.getElementById('material-editor-title');
+    if (titleEl) {
+      titleEl.textContent = `Material: ${MATERIAL_EDITOR_LABELS[code] ?? 'Custom'}`;
+    }
+
+    const valElectronsInput = targetDoc.getElementById('mat-valence-electrons') as HTMLInputElement | null;
+    const valElectronsSpan = targetDoc.getElementById('val-mat-valence-electrons');
+    if (valElectronsInput) {
+      valElectronsInput.value = String(mat.valenceElectrons);
+    }
+    if (valElectronsSpan) {
+      valElectronsSpan.textContent = String(mat.valenceElectrons);
+    }
+
+    const bondSlotsInput = targetDoc.getElementById('mat-bond-slots') as HTMLInputElement | null;
+    const bondSlotsSpan = targetDoc.getElementById('val-mat-bond-slots');
+    if (bondSlotsInput) {
+      bondSlotsInput.value = String(mat.bondSlots);
+    }
+    if (bondSlotsSpan) {
+      bondSlotsSpan.textContent = String(mat.bondSlots);
+    }
+
+    const bindingInput = targetDoc.getElementById('mat-binding-energy') as HTMLInputElement | null;
+    const bindingSpan = targetDoc.getElementById('val-mat-binding-energy');
+    if (bindingInput) {
+      bindingInput.value = mat.bindingEnergy.toFixed(2);
+    }
+    if (bindingSpan) {
+      bindingSpan.textContent = `${mat.bindingEnergy.toFixed(2)} eV`;
+    }
+  }
+
+  toggleMaterialEditor(
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): boolean {
+    const open = this.session.toggleMaterialEditor();
+    this.syncMaterialEditorUI(doc);
+    return open;
+  }
+
+  async applyMaterialParameterPatch(
+    patch: MaterialPatch,
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): Promise<void> {
+    const code = this.session.getEditableMaterialCode();
+    const { structuralChange } = this.session.updateMaterialParameters(code, patch);
+    if (structuralChange) {
+      await this.rebuildEngines(false);
+    }
+    this.gpuEngine?.updateMaterialTable();
+    this.syncMaterialEditorUI(doc);
+  }
+
+  async resetActiveMaterial(
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): Promise<void> {
+    const code = this.session.getEditableMaterialCode();
+    this.session.resetMaterialParameters(code);
+    await this.rebuildEngines(false);
+    this.gpuEngine?.updateMaterialTable();
+    this.syncMaterialEditorUI(doc);
   }
 
   applyUIProfile(
@@ -277,6 +442,7 @@ export class BrowserApp {
     }
 
     this.syncPaintModeUI(targetDoc);
+    this.syncMaterialEditorUI(targetDoc);
   }
 
   setPaintMode(
@@ -1662,6 +1828,52 @@ export async function initApp(): Promise<void> {
     chkAutoInsulate.checked = session.autoInsulate;
     chkAutoInsulate.addEventListener('change', () => {
       session.setAutoInsulate(chkAutoInsulate.checked);
+    });
+  }
+
+  // Teacher-Mode Material Editor UI inside MATERIAL BRUSHES panel
+  browserApp.ensureMaterialEditorDOM(document);
+  const btnEditMaterial = document.getElementById('btn-edit-material') as HTMLButtonElement | null;
+  const inputMatValence = document.getElementById('mat-valence-electrons') as HTMLInputElement | null;
+  const inputMatBondSlots = document.getElementById('mat-bond-slots') as HTMLInputElement | null;
+  const inputMatBindingEnergy = document.getElementById('mat-binding-energy') as HTMLInputElement | null;
+  const btnResetMaterial = document.getElementById('btn-reset-material') as HTMLButtonElement | null;
+
+  if (btnEditMaterial) {
+    btnEditMaterial.addEventListener('click', () => {
+      browserApp.toggleMaterialEditor(document);
+    });
+  }
+  if (inputMatBindingEnergy) {
+    inputMatBindingEnergy.addEventListener('input', async () => {
+      const bindingEnergy = parseFloat(inputMatBindingEnergy.value);
+      if (Number.isFinite(bindingEnergy)) {
+        await browserApp.applyMaterialParameterPatch({ bindingEnergy }, document);
+      }
+    });
+  }
+  if (inputMatValence) {
+    inputMatValence.addEventListener('change', async () => {
+      const valenceElectrons = parseInt(inputMatValence.value, 10);
+      if (Number.isFinite(valenceElectrons)) {
+        await browserApp.applyMaterialParameterPatch({ valenceElectrons }, document);
+        updateUI();
+      }
+    });
+  }
+  if (inputMatBondSlots) {
+    inputMatBondSlots.addEventListener('change', async () => {
+      const bondSlots = parseInt(inputMatBondSlots.value, 10);
+      if (Number.isFinite(bondSlots)) {
+        await browserApp.applyMaterialParameterPatch({ bondSlots }, document);
+        updateUI();
+      }
+    });
+  }
+  if (btnResetMaterial) {
+    btnResetMaterial.addEventListener('click', async () => {
+      await browserApp.resetActiveMaterial(document);
+      updateUI();
     });
   }
 

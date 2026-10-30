@@ -357,6 +357,10 @@ export class WebGPUEngine {
     this.state.updateSiteMaterials(materials);
   }
 
+  updateMaterialTable(): void {
+    this.state.updateMaterialTable();
+  }
+
   updatePumpContacts(pump: ElectronPump): void {
     this.state.updatePumpContacts(pump);
   }

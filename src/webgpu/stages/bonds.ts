@@ -142,6 +142,31 @@ fn pairKickNuclei(a: i32, b: i32, E: f32) {
   nuclei[u32(b)] = nucB;
 }
 
+fn isConductorCode(code: i32) -> bool {
+  if (code <= 0 || (code == 8 && params.switchOpen != 0u)) {
+    return false;
+  }
+  let u = u32(code);
+  return matHasNucleus(u) && matBondSlots(u) == 0u && matValenceElectrons(u) > 0u;
+}
+
+fn isHoleInjectingSemiconductorCode(code: i32) -> bool {
+  if (code <= 0) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) <= matBondSlots(u);
+}
+
+fn spotEffectiveFreeingEnergy(sp: Spot) -> f32 {
+  if (sp.dir == 4u && sp.a >= 0 && sp.freeingEnergy < 5.5) {
+    let siteIdx = nuclei[u32(sp.a)].siteIndex;
+    let code = u32(max(sites[siteIdx].x, 0));
+    return matBindingEnergy(code);
+  }
+  return sp.freeingEnergy;
+}
+
 @compute @workgroup_size(64)
 fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
   let idx = id.x;
@@ -156,7 +181,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
   let spot = u32(slot / 2);
   let sp = spots[spot];
   let k = sp.stiffness;
-  let Ef = sp.freeingEnergy;
+  let Ef = spotEffectiveFreeingEnergy(sp);
 
   let anc = slotAnchor(slot);
   let d = e.pos - anc.pos;
@@ -199,12 +224,12 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
         }
       }
 
-      // 2. P-Contact Hole Injection at Silicon/Dopant <-> Conductor Interface
+      // 2. P-Contact Hole Injection at Semiconductor <-> Conductor Interface
       if (!freed) {
         let si = i32(floor(anc.pos.x));
         let sj = i32(floor(anc.pos.y));
         let hostCode = siteAt(si, sj).x;
-        if (hostCode == 3 || hostCode == 5) { // Silicon (3) or Acceptor (5)
+        if (isHoleInjectingSemiconductorCode(hostCode)) {
           let dirs = array<vec2<i32>, 4>(
             vec2<i32>(1, 0),
             vec2<i32>(-1, 0),
@@ -216,7 +241,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
             let ni = si + dir.x;
             let nj = sj + dir.y;
             let code = siteAt(ni, nj).x;
-            let isCond = (code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u));
+            let isCond = isConductorCode(code);
             if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.08)) {
               let deltaPhi = siteOffset(si, sj) - siteOffset(ni, nj);
               let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
@@ -246,7 +271,8 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
     var condJ = 0;
     let si = i32(floor(anc.pos.x));
     let sj = i32(floor(anc.pos.y));
-    if (siteAt(si, sj).x == 5) {
+    let hostCode = u32(max(siteAt(si, sj).x, 0));
+    if (matBondSlots(hostCode) > 0u && matValenceElectrons(hostCode) < matBondSlots(hostCode)) {
       let dirs = array<vec2<i32>, 4>(
         vec2<i32>(-1, 0),
         vec2<i32>(1, 0),
@@ -258,7 +284,7 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
         let ni = si + dir.x;
         let nj = sj + dir.y;
         let code = siteAt(ni, nj).x;
-        let isCond = (code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u));
+        let isCond = isConductorCode(code);
         if (isCond && (f32(dir.x) * d.x + f32(dir.y) * d.y > 0.12)) {
           intoConductor = true;
           condDir = dir;
@@ -319,8 +345,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
       return;
     }
     let code = siteAt(i32(floor(e.pos.x)), i32(floor(e.pos.y))).x;
-    let isCond = (code == 1 || code == 6 || code == 7 || (code == 8 && params.switchOpen == 0u));
-    if (!isCond) {
+    if (!isConductorCode(code)) {
       return;
     }
   }
@@ -347,8 +372,9 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
           let s = nuc.spots[dir];
           if (s >= 0) {
             let sp = spots[u32(s)];
-            if (sp.stiffness > 0.0) {
-              let rCap = sqrt((2.0 * sp.freeingEnergy) / sp.stiffness);
+            let spEf = spotEffectiveFreeingEnergy(sp);
+            if (sp.stiffness > 0.0 && spEf > 0.0) {
+              let rCap = sqrt((2.0 * spEf) / sp.stiffness);
 
               // Check slot 0
               let slot0 = 2 * s;
@@ -362,7 +388,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                     canCap0 = false;
                   }
                   let dv0 = e.vel - anc0.vel;
-                  if (0.5 * params.electronMass * dot(dv0, dv0) + 0.5 * sp.stiffness * d0 * d0 >= sp.freeingEnergy) {
+                  if (0.5 * params.electronMass * dot(dv0, dv0) + 0.5 * sp.stiffness * d0 * d0 >= spEf) {
                     canCap0 = false;
                   }
                 }
@@ -385,7 +411,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                       canCap1 = false;
                     }
                     let dv1 = e.vel - anc1.vel;
-                    if (0.5 * params.electronMass * dot(dv1, dv1) + 0.5 * sp.stiffness * d1 * d1 >= sp.freeingEnergy) {
+                    if (0.5 * params.electronMass * dot(dv1, dv1) + 0.5 * sp.stiffness * d1 * d1 >= spEf) {
                       canCap1 = false;
                     }
                   }
@@ -402,12 +428,13 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
         // In dampedWall on-site spot mode: also check k's own spot if k < params.spotCount and spots[k].a == k
         if (dampedWall && u32(k) < params.spotCount) {
           let spK = spots[u32(k)];
-          if (spK.a == k && spK.stiffness > 0.0) {
+          let spKEf = spotEffectiveFreeingEnergy(spK);
+          if (spK.a == k && spK.stiffness > 0.0 && spKEf > 0.0) {
             let slotK = 2 * k;
             if (slotOccupant[u32(slotK)] == -1) {
               let ancK = slotAnchor(slotK);
               let dK = distance(e.pos, ancK.pos);
-              let rCapK = sqrt((2.0 * spK.freeingEnergy) / spK.stiffness);
+              let rCapK = sqrt((2.0 * spKEf) / spK.stiffness);
               var canCapK = (dK < rCapK);
               if (canCapK) {
                 let dotDvK = dot(e.pos - ancK.pos, e.vel - ancK.vel);
@@ -415,7 +442,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
                   canCapK = false;
                 }
                 let dvK = e.vel - ancK.vel;
-                if (0.5 * params.electronMass * dot(dvK, dvK) + 0.5 * spK.stiffness * dK * dK >= spK.freeingEnergy) {
+                if (0.5 * params.electronMass * dot(dvK, dvK) + 0.5 * spK.stiffness * dK * dK >= spKEf) {
                   canCapK = false;
                 }
               }
@@ -481,7 +508,7 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
   if (wonSlot && wonA && wonB && wonP) {
     let anc = slotAnchor(bestSlot);
     let k = sp.stiffness;
-    let Ef = sp.freeingEnergy;
+    let Ef = spotEffectiveFreeingEnergy(sp);
     var e = electrons[i];
     let d = distance(e.pos, anc.pos);
 
@@ -635,7 +662,7 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   let dampedWall = paramDampedWall();
 
   if (dampedWall) {
-    if (currSp.freeingEnergy >= 3.0) {
+    if (spotEffectiveFreeingEnergy(currSp) >= 3.0) {
       return;
     }
 
@@ -652,7 +679,7 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
       let adjSpot = nuc.spots[dir];
       if (adjSpot >= 0 && adjSpot != i32(currentSpot)) {
         let adjSp = spots[u32(adjSpot)];
-        if (adjSp.freeingEnergy < 3.0) {
+        if (spotEffectiveFreeingEnergy(adjSp) < 3.0) {
           let candSlot = 2 * adjSpot;
           if (slotOccupant[u32(candSlot)] == -1) {
             let candAnc = slotAnchor(candSlot);

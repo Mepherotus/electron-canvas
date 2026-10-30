@@ -17,8 +17,15 @@ import {
   packStepState,
   type StepStateValues,
   packMaterialTable,
+  unpackMaterialTable,
   packCounterLines,
 } from '../../src/webgpu/layout.js';
+import {
+  MATERIALS,
+  MaterialCode,
+  updateMaterialSpec,
+  resetMaterialsToDefault,
+} from '../../src/sim/materials.js';
 import {
   WGSL_STRUCTS,
   WGSL_GROUP0,
@@ -560,5 +567,128 @@ fn main() {
     expect(outFloats[5]).toBeCloseTo(0.85);
     // toFixed(1.5, 100.0) = 150
     expect(outFloats[6]).toBe(150);
+  });
+
+  it('packMaterialTable round-trips (energyOffset, bondStiffness, bindingEnergy, valenceElectrons, bondSlots) in 144-byte MaterialTable and matches WGSL mat* helpers', async () => {
+    try {
+      resetMaterialsToDefault();
+      const buf = packMaterialTable();
+      expect(buf.byteLength).toBe(MATERIAL_TABLE_SIZE);
+      expect(buf.byteLength).toBe(144);
+
+      const unpacked = unpackMaterialTable(buf);
+      expect(unpacked).toHaveLength(9);
+      for (let code = 0; code < 9; code++) {
+        const mat = MATERIALS[code as MaterialCode];
+        expect(unpacked[code].energyOffset).toBeCloseTo(mat.energyOffset);
+        expect(unpacked[code].bondStiffness).toBeCloseTo(mat.bondSlots > 0 ? mat.bondStiffness : 0);
+        expect(unpacked[code].bindingEnergy).toBeCloseTo(mat.bindingEnergy);
+        expect(unpacked[code].hasNucleus).toBe(mat.hasNucleus);
+        expect(unpacked[code].bondSlots).toBe(mat.bondSlots);
+        expect(unpacked[code].valenceElectrons).toBe(mat.valenceElectrons);
+      }
+
+      // Mutate Silicon via updateMaterialSpec and verify round-trip + WGSL helper readback on GPU
+      updateMaterialSpec(MaterialCode.Silicon, {
+        valenceElectrons: 2,
+        bondSlots: 1,
+        bindingEnergy: 1.25,
+        bondStiffness: 2.5,
+        energyOffset: 1.75,
+      });
+
+      const customBuf = packMaterialTable();
+      const customUnpacked = unpackMaterialTable(customBuf);
+      expect(customUnpacked[MaterialCode.Silicon].energyOffset).toBeCloseTo(1.75);
+      expect(customUnpacked[MaterialCode.Silicon].bondStiffness).toBeCloseTo(2.5);
+      expect(customUnpacked[MaterialCode.Silicon].bindingEnergy).toBeCloseTo(1.25);
+      expect(customUnpacked[MaterialCode.Silicon].bondSlots).toBe(1);
+      expect(customUnpacked[MaterialCode.Silicon].valenceElectrons).toBe(2);
+      expect(customUnpacked[MaterialCode.Silicon].hasNucleus).toBe(true);
+
+      const matProbeWgsl = `
+${WGSL_STRUCTS}
+${WGSL_GROUP0}
+@group(1) @binding(0) var<storage, read_write> out: array<f32, 54>;
+
+@compute @workgroup_size(1)
+fn main() {
+  for (var c: u32 = 0u; c < 9u; c = c + 1u) {
+    let base = c * 6u;
+    out[base + 0u] = matEnergyOffset(c);
+    out[base + 1u] = matBondStiffness(c);
+    out[base + 2u] = matBindingEnergy(c);
+    out[base + 3u] = select(0.0, 1.0, matHasNucleus(c));
+    out[base + 4u] = f32(matBondSlots(c));
+    out[base + 5u] = f32(matValenceElectrons(c));
+  }
+}
+`;
+      const bgl0 = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        ],
+      });
+      const bgl1 = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        ],
+      });
+      const pipelineLayout = device.createPipelineLayout({
+        bindGroupLayouts: [bgl0, bgl1],
+      });
+      const pipelines = await createComputePipelines(device, 'matProbe', matProbeWgsl, pipelineLayout, ['main']);
+
+      const gParams = device.createBuffer({ size: SIM_PARAMS_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const gLines = device.createBuffer({ size: COUNTER_LINES_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const gMats = device.createBuffer({ size: MATERIAL_TABLE_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(gMats, 0, customBuf);
+
+      const outBytes = 54 * 4;
+      const gOut = device.createBuffer({ size: outBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const gRead = device.createBuffer({ size: outBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+
+      const bg0 = device.createBindGroup({
+        layout: bgl0,
+        entries: [
+          { binding: 0, resource: { buffer: gParams } },
+          { binding: 1, resource: { buffer: gLines } },
+          { binding: 2, resource: { buffer: gMats } },
+        ],
+      });
+      const bg1 = device.createBindGroup({
+        layout: bgl1,
+        entries: [{ binding: 0, resource: { buffer: gOut } }],
+      });
+
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginComputePass();
+      pass.setPipeline(pipelines.main);
+      pass.setBindGroup(0, bg0);
+      pass.setBindGroup(1, bg1);
+      pass.dispatchWorkgroups(1);
+      pass.end();
+      enc.copyBufferToBuffer(gOut, 0, gRead, 0, outBytes);
+      device.queue.submit([enc.finish()]);
+
+      await gRead.mapAsync(GPUMapMode.READ);
+      const gpuOut = new Float32Array(gRead.getMappedRange().slice(0));
+      gRead.unmap();
+
+      for (let c = 0; c < 9; c++) {
+        const m = MATERIALS[c as MaterialCode];
+        const base = c * 6;
+        expect(gpuOut[base + 0]).toBeCloseTo(m.energyOffset);
+        expect(gpuOut[base + 1]).toBeCloseTo(m.bondSlots > 0 ? m.bondStiffness : 0);
+        expect(gpuOut[base + 2]).toBeCloseTo(m.bindingEnergy);
+        expect(gpuOut[base + 3]).toBe(m.hasNucleus ? 1 : 0);
+        expect(gpuOut[base + 4]).toBe(m.bondSlots);
+        expect(gpuOut[base + 5]).toBe(m.valenceElectrons);
+      }
+    } finally {
+      resetMaterialsToDefault();
+    }
   });
 });

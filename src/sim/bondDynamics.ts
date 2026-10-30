@@ -18,6 +18,7 @@ import {
   type Scene,
   siteMaterial,
   MaterialCode,
+  MATERIALS,
   materialAt,
   isBonded,
   effectiveOffset,
@@ -25,6 +26,24 @@ import {
 import type { Electrons, Nuclei } from './particles.js';
 import { resolveWorldSettings, type WorldSettings } from './world.js';
 import { type BondTopology, slotAnchor } from './bonds.js';
+
+function isConductorMaterial(scene: Scene | undefined, m: MaterialCode): boolean {
+  if (m === MaterialCode.Vacuum || (m === MaterialCode.Switch && scene?.switchOpen)) {
+    return false;
+  }
+  const mat = MATERIALS[m];
+  return Boolean(mat && mat.hasNucleus && !isBonded(m) && mat.valenceElectrons > 0);
+}
+
+function isHoleInjectingSemiconductor(m: MaterialCode): boolean {
+  const mat = MATERIALS[m];
+  return Boolean(
+    mat &&
+      isBonded(m) &&
+      mat.bindingEnergy < 3.0 &&
+      mat.valenceElectrons <= mat.bondSlots,
+  );
+}
 
 const DIRS = [
   [1, 0],
@@ -343,21 +362,17 @@ export function applyFreeing(
           }
         }
 
-        // 2. P-Contact Hole Injection at Silicon/Dopant <-> Conductor Interface
+        // 2. P-Contact Hole Injection at Semiconductor <-> Conductor Interface
         if (!freed && scene) {
           const si = Math.floor(anc.x);
           const sj = Math.floor(anc.y);
           const hostMat = siteMaterial(scene, si, sj);
-          if (hostMat === MaterialCode.Acceptor || hostMat === MaterialCode.Silicon) {
+          if (isHoleInjectingSemiconductor(hostMat)) {
             for (const [di, dj] of DIRS) {
               const ni = si + di;
               const nj = sj + dj;
               const nm = siteMaterial(scene, ni, nj);
-              const isCond =
-                nm === MaterialCode.Metal ||
-                nm === MaterialCode.ContactPlus ||
-                nm === MaterialCode.ContactMinus ||
-                (nm === MaterialCode.Switch && !scene.switchOpen);
+              const isCond = isConductorMaterial(scene, nm);
               if (isCond && di * dx + dj * dy > 0.08) {
                 const deltaPhi =
                   effectiveOffset(scene, hostMat) -
@@ -394,16 +409,13 @@ export function applyFreeing(
         const si = Math.floor(anc.x);
         const sj = Math.floor(anc.y);
         hostMat = siteMaterial(scene, si, sj);
-        if (hostMat === MaterialCode.Acceptor) {
+        const hDesc = MATERIALS[hostMat];
+        if (hDesc && isBonded(hostMat) && hDesc.valenceElectrons < hDesc.bondSlots) {
           for (const [di, dj] of DIRS) {
             const ni = si + di;
             const nj = sj + dj;
             const nm = siteMaterial(scene, ni, nj);
-            const isCond =
-              nm === MaterialCode.Metal ||
-              nm === MaterialCode.ContactPlus ||
-              nm === MaterialCode.ContactMinus ||
-              (nm === MaterialCode.Switch && !scene.switchOpen);
+            const isCond = isConductorMaterial(scene, nm);
             if (isCond && di * dx + dj * dy > 0.12) {
               intoConductor = true;
               condDi = di;
@@ -541,11 +553,7 @@ export function applyCapture(
     if (ex < minX || ex > maxX || ey < minY || ey > maxY) continue;
 
     const mat = materialAt(scene, ex, ey);
-    const isCond =
-      mat === MaterialCode.Metal ||
-      mat === MaterialCode.ContactPlus ||
-      mat === MaterialCode.ContactMinus ||
-      (mat === MaterialCode.Switch && !scene.switchOpen);
+    const isCond = isConductorMaterial(scene, mat);
     if (!isBonded(mat)) {
       if (!dampedWall || !isCond) continue;
     }

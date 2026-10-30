@@ -60,7 +60,7 @@ struct CounterLines {
 };
 
 struct MaterialTable {
-  m: array<vec4<f32>, 9>,     // offset 0, size 144 (per MaterialCode: x energyOffset, y isBonded, z hasNucleus, w 0 -> 144 bytes)
+  m: array<vec4<f32>, 9>,     // offset 0, size 144 (per MaterialCode: x energyOffset, y bondStiffness, z bindingEnergy, w packedFlagsAndValence -> 144 bytes)
 };
 
 struct Electron {
@@ -155,6 +155,27 @@ fn paramWallRestitution() -> f32 {
   }
   return select(1.0, 0.35, paramDampedWall());
 }
+fn matEnergyOffset(mat: u32) -> f32 {
+  return materials.m[min(mat, 8u)].x;
+}
+fn matBondStiffness(mat: u32) -> f32 {
+  return materials.m[min(mat, 8u)].y;
+}
+fn matBindingEnergy(mat: u32) -> f32 {
+  return materials.m[min(mat, 8u)].z;
+}
+fn matPackedFlags(mat: u32) -> u32 {
+  return u32(round(materials.m[min(mat, 8u)].w));
+}
+fn matHasNucleus(mat: u32) -> bool {
+  return (matPackedFlags(mat) & 1u) != 0u;
+}
+fn matBondSlots(mat: u32) -> u32 {
+  return (matPackedFlags(mat) >> 1u) & 7u;
+}
+fn matValenceElectrons(mat: u32) -> u32 {
+  return (matPackedFlags(mat) >> 4u) & 7u;
+}
 `;
 
 export const WGSL_SITES = `
@@ -173,12 +194,13 @@ fn siteOffset(i: i32, j: i32) -> f32 {
   if (code == 8) {
     return 0.0;
   }
-  return materials.m[code].x;
+  return matEnergyOffset(u32(max(code, 0)));
 }
 
 fn isBondedAt(p: vec2<f32>) -> bool {
   let s = siteAt(i32(floor(p.x)), i32(floor(p.y)));
-  return materials.m[s.x].y > 0.5;
+  let u = u32(max(s.x, 0));
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0;
 }
 `;
 

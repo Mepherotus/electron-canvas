@@ -129,8 +129,11 @@ describe('materials and scene painting', () => {
       hasNucleus: false,
       coreCharge: 0,
       valence: 0,
+      valenceElectrons: 0,
+      bondSlots: 0,
       bondStiffness: 0,
       freeingEnergy: 0,
+      bindingEnergy: 0,
       energyOffset: 6.0,
     });
     expect(MATERIALS[MaterialCode.Metal]).toEqual({
@@ -138,8 +141,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 1,
       valence: 1,
+      valenceElectrons: 1,
+      bondSlots: 0,
       bondStiffness: 0,
       freeingEnergy: 0,
+      bindingEnergy: 0,
       energyOffset: 0,
     });
     expect(MATERIALS[MaterialCode.Insulator]).toEqual({
@@ -147,8 +153,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 4,
       valence: 4,
+      valenceElectrons: 1,
+      bondSlots: 1,
       bondStiffness: 4.0,
       freeingEnergy: 5.0,
+      bindingEnergy: 5.0,
       energyOffset: 4.0,
     });
     expect(MATERIALS[MaterialCode.Silicon]).toEqual({
@@ -156,8 +165,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 4,
       valence: 4,
+      valenceElectrons: 1,
+      bondSlots: 1,
       bondStiffness: 2.0,
       freeingEnergy: 1.5,
+      bindingEnergy: 0.8,
       energyOffset: 1.0,
     });
     expect(MATERIALS[MaterialCode.Donor]).toEqual({
@@ -165,8 +177,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 5,
       valence: 5,
+      valenceElectrons: 2,
+      bondSlots: 1,
       bondStiffness: 2.0,
       freeingEnergy: 1.5,
+      bindingEnergy: 0.8,
       energyOffset: 1.0,
     });
     expect(MATERIALS[MaterialCode.Acceptor]).toEqual({
@@ -174,8 +189,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 3,
       valence: 3,
+      valenceElectrons: 0,
+      bondSlots: 1,
       bondStiffness: 2.0,
       freeingEnergy: 1.5,
+      bindingEnergy: 0.8,
       energyOffset: 1.0,
     });
     expect(MATERIALS[MaterialCode.ContactPlus]).toEqual({
@@ -183,8 +201,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 1,
       valence: 1,
+      valenceElectrons: 1,
+      bondSlots: 0,
       bondStiffness: 0,
       freeingEnergy: 0,
+      bindingEnergy: 0,
       energyOffset: 0,
     });
     expect(MATERIALS[MaterialCode.ContactMinus]).toEqual({
@@ -192,8 +213,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 1,
       valence: 1,
+      valenceElectrons: 1,
+      bondSlots: 0,
       bondStiffness: 0,
       freeingEnergy: 0,
+      bindingEnergy: 0,
       energyOffset: 0,
     });
     expect(MATERIALS[MaterialCode.Switch]).toEqual({
@@ -201,8 +225,11 @@ describe('materials and scene painting', () => {
       hasNucleus: true,
       coreCharge: 1,
       valence: 1,
+      valenceElectrons: 1,
+      bondSlots: 0,
       bondStiffness: 0,
       freeingEnergy: 0,
+      bindingEnergy: 0,
       energyOffset: 0,
     });
   });

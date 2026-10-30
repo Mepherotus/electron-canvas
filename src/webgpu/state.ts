@@ -802,6 +802,16 @@ export class GpuState {
     this.device.queue.writeBuffer(this.buffers.params, 0, buf);
   }
 
+  updateMaterialTable(): void {
+    this.device.queue.writeBuffer(this.buffers.materials, 0, packMaterialTable());
+    if (this.sourceEngine && this.counts.spots > 0) {
+      const spotsBuf = packSpots(this.sourceEngine.bonds);
+      if (spotsBuf.byteLength <= this.buffers.spots.size) {
+        this.device.queue.writeBuffer(this.buffers.spots, 0, spotsBuf);
+      }
+    }
+  }
+
   uploadParticles(
     engine: Engine,
     old?: {

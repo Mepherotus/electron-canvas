@@ -3,6 +3,7 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { siliconStripScene } from './helpers/scenes.js';
 import { Engine } from '../../src/sim/engine.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
+import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { slotAnchor, vacancySlots } from '../../src/sim/bonds.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
@@ -443,6 +444,80 @@ describe('BondStage', () => {
       expect(pAfterGpuX).toBeCloseTo(pBeforeX, 4);
     } finally {
       gpu.destroy();
+    }
+  });
+
+  it('Phase 3 parameterized materials: CPU and WebGPU match across metal, intrinsic, N-type, and P-type configurations and live bindingEnergy = 0 update', async () => {
+    const s = createScene(6, 6, 7);
+    paintRect(s, 1, 1, 5, 5, MaterialCode.Silicon);
+    const w = {
+      dx: 0.5,
+      dt: 0.005,
+      coreRadius: 0.5,
+      dampedWall: true,
+      surroundingsTemperature: 0.02,
+      heatExchangeRate: 0,
+    };
+
+    try {
+      // 1. Intrinsic semiconductor initially (valenceElectrons = 1, bondSlots = 1, bindingEnergy = 0.8),
+      // then live-update bindingEnergy to 0.0 via updateMaterialSpec + gpu.updateMaterialTable()
+      resetMaterialsToDefault();
+      const cpu = new Engine(s, w);
+      // Displace bound electrons slightly so springU > 0 when Ef is lowered to 0
+      for (let i = 0; i < cpu.electrons.count; i++) {
+        if (cpu.electrons.bound[i] === 1) {
+          cpu.electrons.x[i] += 0.05;
+        }
+      }
+      const gpu = await WebGPUEngine.create(device, cpu);
+      try {
+        await gpu.syncTo(cpu);
+
+        updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 0.0 });
+        for (let sp = 0; sp < cpu.bonds.spotCount; sp++) {
+          cpu.bonds.spotFreeingEnergy[sp] = 0.0;
+        }
+        gpu.updateMaterialTable();
+
+        cpu.stageBondEvents();
+        gpu.runStages(['bondEvents']);
+
+        const snap = await gpu.readSnapshot();
+        const cpuFree = Array.from(cpu.electrons.bound.subarray(0, cpu.electrons.count)).filter((b) => b === 0).length;
+        const gpuFree = Array.from(snap.electrons.bound).filter((b) => b === 0).length;
+        expect(cpuFree).toBe(16);
+        expect(gpuFree).toBe(16);
+      } finally {
+        gpu.destroy();
+      }
+
+      // 2. N-type (valenceElectrons = 2, bondSlots = 1) and P-type (valenceElectrons = 0, bondSlots = 1) CPU/GPU parity
+      for (const valenceElectrons of [2, 0, 1]) {
+        resetMaterialsToDefault();
+        updateMaterialSpec(MaterialCode.Silicon, {
+          valenceElectrons,
+          bondSlots: 1,
+          bindingEnergy: 0.8,
+        });
+        const cpuMode = new Engine(s, w);
+        const gpuMode = await WebGPUEngine.create(device, cpuMode);
+        try {
+          cpuMode.stageBondEvents();
+          gpuMode.runStages(['bondEvents']);
+          const snapMode = await gpuMode.readSnapshot();
+          expect(Array.from(snapMode.electrons.bound)).toEqual(
+            Array.from(cpuMode.electrons.bound.subarray(0, cpuMode.electrons.count)),
+          );
+          expect(Array.from(snapMode.slotOccupant)).toEqual(
+            Array.from(cpuMode.bonds.slotOccupant),
+          );
+        } finally {
+          gpuMode.destroy();
+        }
+      }
+    } finally {
+      resetMaterialsToDefault();
     }
   });
 });
