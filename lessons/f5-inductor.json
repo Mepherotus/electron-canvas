@@ -65,13 +65,14 @@
   },
   "worldOverrides": {
     "c": 5,
+    "epsilon0": 1,
     "latticeScattering": "displacementOnly",
     "coreRepulsion": 0.25,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "relaxCoupling": 0.05,
-    "heatExchangeRate": 0.02,
-    "fermiPressure": 0.6
+    "heatExchangeRate": 0.1,
+    "fermiPressure": 0.6,
+    "relaxCoupling": 0.05
   }
 }

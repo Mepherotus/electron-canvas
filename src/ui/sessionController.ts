@@ -1118,13 +1118,7 @@ export class SimulationController {
           ring.push(this.simTime, val);
         }
       }
-      for (const probe of this.session.probes) {
-        const ring = this.getProbeRing(probe.id);
-        this.latestProbeValues.set(
-          probe.id,
-          computeLatestAveragedValue(ring, this.scopeAveragingWindow),
-        );
-      }
+      this.probeManager.refresh(this.session.probes, this.cpuEngine);
     }
   }
 

@@ -4,6 +4,8 @@ import { mixedScene } from './helpers/scenes.js';
 import { Engine } from '../../src/sim/engine.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
+import { evaluateProbe, ProbeManager, type AmmeterProbe } from '../../src/ui/probes.js';
+import { CANONICAL_LESSON_WORLD } from '../../src/ui/experiments.js';
 
 let device: GPUDevice;
 
@@ -241,6 +243,97 @@ describe('ThermostatStage and finishStep', () => {
       expect(snapStandard.electrons.vx[freeIdx]).toBe(1.5);
     } finally {
       gpuStandard.destroy();
+    }
+  });
+
+  it('ammeter probe reduction matches CPU 5-slice Gaussian-weighted Eulerian jx/jy band integral', async () => {
+    const scene = createScene(24, 24, 42);
+    paintRect(scene, 4, 4, 20, 20, MaterialCode.Metal);
+    const cpu = new Engine(scene, CANONICAL_LESSON_WORLD);
+
+    // Populate spatially varying jx and jy fields
+    for (let j = 0; j <= cpu.grid.ny; j++) {
+      for (let i = 0; i < cpu.grid.nx; i++) {
+        cpu.grid.jx[j * cpu.grid.nx + i] =
+          0.4 + 0.25 * Math.cos(0.2 * i) * Math.sin(0.15 * j);
+      }
+    }
+    for (let j = 0; j < cpu.grid.ny; j++) {
+      for (let i = 0; i <= cpu.grid.nx; i++) {
+        cpu.grid.jy[j * (cpu.grid.nx + 1) + i] =
+          -0.3 + 0.2 * Math.sin(0.25 * i + 0.1 * j);
+      }
+    }
+
+    const ammeterV: AmmeterProbe = {
+      id: 'aV',
+      type: 'ammeter',
+      label: 'I_v',
+      x0: 12,
+      y0: 6,
+      x1: 12,
+      y1: 18,
+    };
+    const ammeterH: AmmeterProbe = {
+      id: 'aH',
+      type: 'ammeter',
+      label: 'I_h',
+      x0: 6,
+      y0: 12,
+      x1: 18,
+      y1: 12,
+    };
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      gpu.updateProbes([ammeterV, ammeterH]);
+      gpu.runDiagnostics();
+      const diag = await gpu.flushDiagnostics();
+
+      const cpuIV = evaluateProbe(ammeterV, cpu);
+      const cpuIH = evaluateProbe(ammeterH, cpu);
+
+      expect(diag.probeResults[0]).toBeCloseTo(cpuIV, 4);
+      expect(diag.probeResults[1]).toBeCloseTo(cpuIH, 4);
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('ammeter at 0.0 V with ProbeManager EMA smoothing stays near 0.00 A under thermal noise', async () => {
+    const scene = createScene(32, 20, 7);
+    paintRect(scene, 4, 4, 28, 8, MaterialCode.Metal);
+    paintRect(scene, 4, 4, 8, 16, MaterialCode.Metal);
+    paintRect(scene, 24, 4, 28, 16, MaterialCode.Metal);
+    paintRect(scene, 4, 12, 13, 16, MaterialCode.ContactMinus);
+    paintRect(scene, 13, 12, 19, 16, MaterialCode.Insulator);
+    paintRect(scene, 19, 12, 28, 16, MaterialCode.ContactPlus);
+    scene.source = { voltage: 0.0, on: true };
+
+    const cpu = new Engine(scene, CANONICAL_LESSON_WORLD);
+    const gpu = await WebGPUEngine.create(device, cpu);
+    const manager = new ProbeManager(128);
+    const ammeter: AmmeterProbe = {
+      id: 'a0',
+      type: 'ammeter',
+      label: 'I_0V',
+      x0: 16,
+      y0: 4,
+      x1: 16,
+      y1: 8,
+    };
+
+    try {
+      gpu.updateProbes([ammeter]);
+      for (let f = 0; f < 30; f++) {
+        gpu.step(4);
+        const diag = await gpu.flushDiagnostics();
+        manager.sample([ammeter], (f + 1) * 4 * cpu.world.dt, cpu, diag);
+      }
+      const smoothed0V = manager.latestValues.get('a0') ?? 0;
+      expect(Math.abs(smoothed0V)).toBeLessThan(0.05);
+    } finally {
+      gpu.destroy();
     }
   });
 });

@@ -119,10 +119,10 @@ export class WebGPUEngine {
         p.type === 2 || typeStr === 'ammeter' || p.type === PROBE_KIND_AMMETER;
       if (isAmmeter) {
         const assignedIdx = p.counterIndex ?? ammeterCount++;
-        const x0 = p.x0;
-        const y0 = p.y0;
-        const x1 = p.x1;
-        const y1 = p.y1;
+        let x0 = p.x0;
+        let y0 = p.y0;
+        let x1 = p.x1;
+        let y1 = p.y1;
         if (
           x0 !== undefined &&
           y0 !== undefined &&
@@ -133,8 +133,16 @@ export class WebGPUEngine {
             currentLines[assignedIdx] = [x0, y0, x1, y1] as const;
             hasLineUpdates = true;
           }
+        } else if (assignedIdx < currentLines.length) {
+          const line = currentLines[assignedIdx];
+          if (line) {
+            x0 = x0 ?? line[0];
+            y0 = y0 ?? line[1];
+            x1 = x1 ?? line[2];
+            y1 = y1 ?? line[3];
+          }
         }
-        return { ...p, counterIndex: assignedIdx };
+        return { ...p, x0, y0, x1, y1, counterIndex: assignedIdx };
       }
       return p;
     });

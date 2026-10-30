@@ -2129,13 +2129,7 @@ export async function initApp(): Promise<void> {
             ring.push(simTime, val);
           }
         }
-        for (const probe of session.probes) {
-          const ring = getProbeRing(probe.id);
-          latestProbeValues.set(
-            probe.id,
-            computeLatestAveragedValue(ring, scopeAveragingWindow),
-          );
-        }
+        probeManager.refresh(session.probes, cpuEngine);
       }
     }
 

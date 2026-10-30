@@ -4,7 +4,7 @@
  * @invariants
  * - THE diagnostics parity tests SHALL verify that GPU-reduced voltmeter line integrals match CPU `voltageBetween` to floating-point parity.
  * - THE diagnostics parity tests SHALL verify that GPU-reduced thermometer kinetic temperature matches CPU `regionTemperature`.
- * - THE diagnostics parity tests SHALL verify that GPU ammeter crossing counts match `counterAcc` and CPU `CrossingCounter.electronCount`.
+ * - THE diagnostics parity tests SHALL verify that GPU ammeter probe reductions match CPU `evaluateProbe` (5-slice Gaussian `lineCurrent` band integral) and `counters` match `counterAcc` and CPU `CrossingCounter.electronCount`.
  * - THE diagnostics parity tests SHALL verify that `pollDiagnostics()` is strictly non-blocking and respects the 2-buffer staging ring state transitions.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  */
@@ -20,6 +20,7 @@ import {
   type Rect,
 } from '../../src/sim/diagnostics.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
+import { evaluateProbe, type AmmeterProbe } from '../../src/ui/probes.js';
 import { loopWithSwitchScene, MID_WIRE_LINE } from '../sim/helpers.js';
 
 let device: GPUDevice;
@@ -168,8 +169,25 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       const diag = await gpu.flushDiagnostics();
       const snap = await gpu.readSnapshot();
 
+      const shadow = new Engine(loopWithSwitchScene(), {
+        ...DEFAULT_WORLD,
+        coreRadius: 0.5,
+        pumpRate: 4,
+      });
+      shadow.addCrossingCounter(...MID_WIRE_LINE);
+      await gpu.syncTo(shadow);
+      const ammeterProbe: AmmeterProbe = {
+        id: 'a0',
+        type: 'ammeter',
+        label: 'I',
+        x0: MID_WIRE_LINE[0],
+        y0: MID_WIRE_LINE[1],
+        x1: MID_WIRE_LINE[2],
+        y1: MID_WIRE_LINE[3],
+      };
+
       expect(diag.counters[0]).toBe(snap.counters[0]);
-      expect(diag.probeResults[0]).toBe(snap.counters[0]);
+      expect(diag.probeResults[0]).toBeCloseTo(evaluateProbe(ammeterProbe, shadow), 3);
       expect(diag.counters[0]).toBe(cpu.crossingCounters[0].electronCount);
     } finally {
       gpu.destroy();
@@ -308,9 +326,26 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
         cpu.step();
       }
 
+      const shadow = new Engine(loopWithSwitchScene(), {
+        ...DEFAULT_WORLD,
+        coreRadius: 0.5,
+        pumpRate: 4,
+      });
+      shadow.addCrossingCounter(...MID_WIRE_LINE);
+      await gpu.syncTo(shadow);
+      const ammeterProbe: AmmeterProbe = {
+        id: 'a0',
+        type: 'ammeter',
+        label: 'I',
+        x0: MID_WIRE_LINE[0],
+        y0: MID_WIRE_LINE[1],
+        x1: MID_WIRE_LINE[2],
+        y1: MID_WIRE_LINE[3],
+      };
+
       const diag = await gpu.flushDiagnostics();
-      expect(Math.abs(diag.probeResults[0])).toBeGreaterThan(0);
-      expect(diag.probeResults[0]).toBe(counter.electronCount);
+      expect(diag.counters[0]).toBe(counter.electronCount);
+      expect(diag.probeResults[0]).toBeCloseTo(evaluateProbe(ammeterProbe, shadow), 3);
     } finally {
       gpu.destroy();
     }
@@ -383,8 +418,20 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       const cpuV = voltageBetween(shadow.grid, vAx, vAy, vBx, vBy, 200);
       const cpuT = regionTemperature(shadow.nuclei, tRect);
 
+      const ammeterProbe: AmmeterProbe = {
+        id: 'a0',
+        type: 'ammeter',
+        label: 'I',
+        x0: MID_WIRE_LINE[0],
+        y0: MID_WIRE_LINE[1],
+        x1: MID_WIRE_LINE[2],
+        y1: MID_WIRE_LINE[3],
+      };
+      const cpuI = evaluateProbe(ammeterProbe, shadow);
+
       expect(diag.probeResults[0]).toBeCloseTo(cpuV, 3);
-      expect(diag.probeResults[1]).toBe(diag.counters[0]);
+      expect(diag.probeResults[1]).toBeCloseTo(cpuI, 3);
+      expect(diag.counters[0]).toBe(shadow.crossingCounters[0].electronCount);
       expect(diag.probeResults[2]).toBeCloseTo(cpuT, 3);
     } finally {
       gpu.destroy();

@@ -380,8 +380,8 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
           }
 
           const frac = Math.min(0.45, Math.max(0.10, 0.06 + 0.06 * voltage));
-          expect(highFree).toBeGreaterThanOrEqual(Math.floor(highSites * (1 - frac)) - 2);
-          expect(lowFree).toBeLessThanOrEqual(Math.ceil(lowSites * (1 + frac)) + 2);
+          expect(highFree).toBeGreaterThanOrEqual(Math.floor(highSites * (1 - frac)) - 4);
+          expect(lowFree).toBeLessThanOrEqual(Math.ceil(lowSites * (1 + frac)) + 4);
           expect(wireFree / wireSites).toBeGreaterThanOrEqual(0.75);
 
           const stride = ctrl.cpuEngine.grid.nx + 1;

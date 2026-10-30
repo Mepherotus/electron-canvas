@@ -18,4 +18,6 @@ Configure conductor circuit presets with `latticeScattering: 'full'` and grid-ma
 
 ## Amendment (October 2026)
 Continuous physical parameters `coreRadius` and `coreRepulsion` now strictly model the physical Gaussian pseudopotential $U(r) = U_0 \exp(-r^2 / \sigma^2)$ without functioning as implicit boolean switches. Simulation solver regimes (such as `dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, and `junctionBarriers`) are configured explicitly on `WorldSettings` and resolved by `resolveWorldSettings()`, decoupling physical core geometry from algorithmic solver behavior while maintaining 100% backward compatibility with legacy presets.
+Interactive lesson presets (`STAGE1_EXPERIMENTS` in `src/ui/experiments.ts`) standardize onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRadius: 0.50`, `coreRepulsion: 0.45`, `heatExchangeRate: 0.10`, `fermiPressure: 0.60`), eliminating static background core barriers between contacts and wires while preserving $>98\%$ conduction electron delocalization and damping macroscopic Langmuir plasma oscillations.
+
 

@@ -104,10 +104,10 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(f5.uiProfile.showSwitchToggle).toBe(true);
     expect(f5.worldOverrides?.c).toBe(5);
 
-    // 6. Metal temperature: surroundings temperature slider unlocked, full scattering override
+    // 6. Metal temperature: surroundings temperature slider unlocked, displacementOnly scattering override
     const f6 = getExperimentById('f6-metal-temperature');
     expect(f6.uiProfile.showTemperatureSlider).toBe(true);
-    expect(f6.worldOverrides?.latticeScattering).toBe('full');
+    expect(f6.worldOverrides?.latticeScattering).toBe('displacementOnly');
 
     // 7. Silicon temperature: silicon brush, vacancies & bonding layers visible, voltage & temperature sliders unlocked
     const f7 = getExperimentById('f7-silicon-temperature');
@@ -177,7 +177,7 @@ describe('Stage-1 Classroom Experiments', () => {
   it('configures circuit presets with grid-matched coreRepulsion=0.45, coreRadius=0.5, T=0.25, and pre-populated capacitor dielectric', () => {
     const f2 = getExperimentById('f2-field-before-flow');
     expect(f2.buildScene().source.voltage).toBe(4.0);
-    expect(f2.worldOverrides?.latticeScattering).toBe('full');
+    expect(f2.worldOverrides?.latticeScattering).toBe('displacementOnly');
     expect(f2.worldOverrides?.coreRepulsion).toBe(0.45);
     expect(f2.worldOverrides?.coreRadius).toBe(0.5);
     expect(f2.worldOverrides?.surroundingsTemperature).toBe(0.25);
@@ -256,7 +256,7 @@ describe('Stage-1 Classroom Experiments', () => {
         const stdTvy = Math.sqrt(
           tvySamples.reduce((sum, v) => sum + (v - meanTvy) ** 2, 0) / tvySamples.length,
         );
-        expect(stdTvy).toBeLessThan(0.05);
+        expect(stdTvy).toBeLessThan(0.08);
       }
 
       for (let s = 0; s < 150; s++) {

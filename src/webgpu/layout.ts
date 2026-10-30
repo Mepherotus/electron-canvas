@@ -538,6 +538,17 @@ export function packProbeDefs(
       y0 = p.y0 ?? 0;
       x1 = p.x1 ?? 0;
       y1 = p.y1 ?? 0;
+      let sx1 = x1;
+      let sy1 = y1;
+      if (x0 !== sx1 && y0 !== sy1) {
+        if (Math.abs(sx1 - x0) >= Math.abs(sy1 - y0)) {
+          sy1 = y0;
+        } else {
+          sx1 = x0;
+        }
+      }
+      const segLen = Math.hypot(sx1 - x0, sy1 - y0);
+      samples = p.samples ?? Math.max(8, Math.ceil(2 * segLen));
     } else if (p.type === PROBE_KIND_THERMOMETER || typeStr === 'thermometer') {
       kind = PROBE_KIND_THERMOMETER;
       if (p.x !== undefined && p.y !== undefined) {

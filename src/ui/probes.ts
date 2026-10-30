@@ -9,7 +9,7 @@
  * - Must never issue blocking GPU buffer readbacks directly; consumes non-blocking cached GPU diagnostics (`sampleGpu`) or evaluates CPU Engine state (`sample`).
  * @invariants
  * - THE probes module SHALL feed `ProbeManager` from cached GPU diagnostic reductions (`sampleGpu`) when `gpuEngine` is active, retaining direct `cpuEngine` evaluation (`sample` / `evaluateProbe`) for CPU fallback mode and headless unit tests.
- * - THE probes module SHALL sample ammeter current on CPU fallback using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) to filter discrete PIC shot noise.
+ * - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) and exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager` so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
  * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied screen/world `hitRadius` (defaulting to a 24 px radius / 48 px diameter touch target in the UI).
  * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -304,10 +304,13 @@ export function evaluateProbe(
 export class ProbeManager {
   readonly rings = new Map<string, TimeSeriesRing>();
   readonly latestValues = new Map<string, number>();
+  readonly emaValues = new Map<string, number>();
   averagingWindow: number;
+  ammeterEmaAlpha: number;
 
-  constructor(averagingWindow: number = 128) {
+  constructor(averagingWindow: number = 128, ammeterEmaAlpha: number = 0.15) {
     this.averagingWindow = averagingWindow;
+    this.ammeterEmaAlpha = ammeterEmaAlpha;
   }
 
   getRing(probeId: string, capacity: number = DEFAULT_SCOPE_RING_CAPACITY): TimeSeriesRing {
@@ -322,6 +325,14 @@ export class ProbeManager {
   clear(): void {
     this.rings.clear();
     this.latestValues.clear();
+    this.emaValues.clear();
+  }
+
+  private smoothAmmeterValue(probeId: string, windowAvg: number): number {
+    const prev = this.emaValues.get(probeId) ?? 0;
+    const nextEma = prev + this.ammeterEmaAlpha * (windowAvg - prev);
+    this.emaValues.set(probeId, nextEma);
+    return Math.abs(nextEma) < 0.005 ? 0 : nextEma;
   }
 
   sample(
@@ -335,9 +346,12 @@ export class ProbeManager {
       const val = evaluateProbe(probe, engine, gpuDiagnostics, i);
       const ring = this.getRing(probe.id);
       ring.push(time, val);
+      const windowAvg = computeLatestAveragedValue(ring, this.averagingWindow);
       this.latestValues.set(
         probe.id,
-        computeLatestAveragedValue(ring, this.averagingWindow),
+        probe.type === 'ammeter'
+          ? this.smoothAmmeterValue(probe.id, windowAvg)
+          : windowAvg,
       );
     }
   }
@@ -351,13 +365,21 @@ export class ProbeManager {
       const probe = probes[i];
       const ring = this.getRing(probe.id);
       if (ring.count > 0) {
+        const windowAvg = computeLatestAveragedValue(ring, this.averagingWindow);
         this.latestValues.set(
           probe.id,
-          computeLatestAveragedValue(ring, this.averagingWindow),
+          probe.type === 'ammeter'
+            ? this.smoothAmmeterValue(probe.id, windowAvg)
+            : windowAvg,
         );
       } else {
         const val = evaluateProbe(probe, engine, gpuDiagnostics, i);
-        this.latestValues.set(probe.id, val);
+        this.latestValues.set(
+          probe.id,
+          probe.type === 'ammeter'
+            ? this.smoothAmmeterValue(probe.id, val)
+            : val,
+        );
       }
     }
   }

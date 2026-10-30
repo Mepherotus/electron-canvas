@@ -5,8 +5,10 @@
  * @invariants
  * - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
  * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply Ornstein-Uhlenbeck damping and Fluctuation-Dissipation thermal kicks to bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply Ornstein-Uhlenbeck damping and thermal kicks (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
- * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics`.
+ * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics`, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ` matching CPU `evaluateProbe`.
  * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
+ * @see ../../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
+ * @see ../../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 import type { GpuState } from '../state.js';
@@ -14,7 +16,7 @@ import { WGSL_STRUCTS, WGSL_GROUP0, WGSL_FIELD_SAMPLE } from '../wgsl/common.js'
 import { WGSL_RNG } from '../wgsl/rng.js';
 import { createComputePipelines } from '../compile.js';
 
-const WGSL_THERMOSTAT = `
+export const WGSL_THERMOSTAT = `
 ${WGSL_STRUCTS}
 ${WGSL_GROUP0}
 
@@ -24,10 +26,86 @@ ${WGSL_GROUP0}
 @group(1) @binding(3) var<uniform> probeDefs: ProbeDefs;
 @group(1) @binding(4) var<storage, read_write> probeResults: array<vec4<f32>, 16>;
 @group(1) @binding(5) var<storage, read> fieldEB: array<f32>;
-@group(1) @binding(6) var<storage, read_write> counterAcc: array<atomic<i32>>;
+@group(1) @binding(6) var<storage, read> fieldJ: array<f32>;
 
 ${WGSL_RNG}
 ${WGSL_FIELD_SAMPLE}
+
+fn sampleJx(x: f32, y: f32) -> f32 {
+  let nx = i32(params.nx);
+  let ny = i32(params.ny);
+  let dx = params.dx;
+
+  let ux = x / dx - 0.5;
+  let vx = y / dx;
+
+  var i0x: i32 = 0;
+  var i1x: i32 = 0;
+  var fx: f32 = 0.0;
+  if (nx > 1) {
+    i0x = clamp(i32(floor(ux)), 0, nx - 2);
+    i1x = i0x + 1;
+    fx = clamp(ux - f32(i0x), 0.0, 1.0);
+  }
+
+  var j0x: i32 = 0;
+  var j1x: i32 = 0;
+  var fyX: f32 = 0.0;
+  if (ny > 0) {
+    j0x = clamp(i32(floor(vx)), 0, ny - 1);
+    j1x = j0x + 1;
+    fyX = clamp(vx - f32(j0x), 0.0, 1.0);
+  }
+
+  let jx00 = fieldJ[u32(j0x * nx + i0x)];
+  let jx10 = fieldJ[u32(j0x * nx + i1x)];
+  let jx01 = fieldJ[u32(j1x * nx + i0x)];
+  let jx11 = fieldJ[u32(j1x * nx + i1x)];
+
+  return (1.0 - fx) * (1.0 - fyX) * jx00 +
+         fx * (1.0 - fyX) * jx10 +
+         (1.0 - fx) * fyX * jx01 +
+         fx * fyX * jx11;
+}
+
+fn sampleJy(x: f32, y: f32) -> f32 {
+  let nx = i32(params.nx);
+  let ny = i32(params.ny);
+  let dx = params.dx;
+
+  let uy = x / dx;
+  let vy = y / dx - 0.5;
+
+  var i0y: i32 = 0;
+  var i1y: i32 = 0;
+  var fxY: f32 = 0.0;
+  if (nx > 0) {
+    i0y = clamp(i32(floor(uy)), 0, nx - 1);
+    i1y = i0y + 1;
+    fxY = clamp(uy - f32(i0y), 0.0, 1.0);
+  }
+
+  var j0y: i32 = 0;
+  var j1y: i32 = 0;
+  var fyY: f32 = 0.0;
+  if (ny > 1) {
+    j0y = clamp(i32(floor(vy)), 0, ny - 2);
+    j1y = j0y + 1;
+    fyY = clamp(vy - f32(j0y), 0.0, 1.0);
+  }
+
+  let baseEy = params.nx * (params.ny + 1u);
+  let strideEy = params.nx + 1u;
+  let jy00 = fieldJ[baseEy + u32(j0y) * strideEy + u32(i0y)];
+  let jy10 = fieldJ[baseEy + u32(j0y) * strideEy + u32(i1y)];
+  let jy01 = fieldJ[baseEy + u32(j1y) * strideEy + u32(i0y)];
+  let jy11 = fieldJ[baseEy + u32(j1y) * strideEy + u32(i1y)];
+
+  return (1.0 - fxY) * (1.0 - fyY) * jy00 +
+         fxY * (1.0 - fyY) * jy10 +
+         (1.0 - fxY) * fyY * jy01 +
+         fxY * fyY * jy11;
+}
 
 @compute @workgroup_size(64)
 fn thermostatNuclei(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -164,13 +242,77 @@ fn reduceDiagnostics(
 
   // --- AMMETER ---
   if (probe.kind == PROBE_TYPE_AMMETER) {
-    if (tid == 0u) {
-      let cIdx = probe.counterIdx;
-      var countVal: f32 = 0.0;
-      if (cIdx < 8u) {
-        countVal = f32(atomicLoad(&counterAcc[cIdx]));
+    var x0 = probe.bounds.x;
+    var y0 = probe.bounds.y;
+    var x1 = probe.bounds.z;
+    var y1 = probe.bounds.w;
+
+    if (x0 != x1 && y0 != y1) {
+      if (abs(x1 - x0) >= abs(y1 - y0)) {
+        y1 = y0;
+      } else {
+        x1 = x0;
       }
-      probeResults[probeIdx] = vec4<f32>(countVal, 0.0, 0.0, 0.0);
+    }
+
+    let isVertical = x0 == x1;
+    let segLen = select(abs(x1 - x0), abs(y1 - y0), isVertical);
+    if (segLen == 0.0) {
+      if (tid == 0u) {
+        probeResults[probeIdx] = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+      }
+      return;
+    }
+
+    let autoSamples = max(8u, u32(ceil(2.0 * segLen)));
+    let samples = select(autoSamples, probe.samples, probe.samples > 0u);
+    let ds = segLen / f32(samples);
+    let worldW = f32(params.sceneW);
+    let worldH = f32(params.sceneH);
+    let offsets = array<f32, 5>(-2.0, -1.0, 0.0, 1.0, 2.0);
+    let weights = array<f32, 5>(0.1, 0.2, 0.4, 0.2, 0.1);
+
+    var threadSum: f32 = 0.0;
+    if (isVertical) {
+      let sign = select(-1.0, 1.0, y1 >= y0);
+      let yMin = min(y0, y1);
+      for (var k = tid; k < samples; k += 64u) {
+        let y = yMin + (f32(k) + 0.5) * ds;
+        var sliceSum: f32 = 0.0;
+        for (var s: u32 = 0u; s < 5u; s++) {
+          let sx = clamp(x0 + offsets[s], 0.0, worldW);
+          sliceSum += weights[s] * sampleJx(sx, y);
+        }
+        threadSum += sign * sliceSum * ds;
+      }
+    } else {
+      let sign = select(1.0, -1.0, x1 >= x0);
+      let xMin = min(x0, x1);
+      for (var k = tid; k < samples; k += 64u) {
+        let x = xMin + (f32(k) + 0.5) * ds;
+        var sliceSum: f32 = 0.0;
+        for (var s: u32 = 0u; s < 5u; s++) {
+          let sy = clamp(y0 + offsets[s], 0.0, worldH);
+          sliceSum += weights[s] * sampleJy(x, sy);
+        }
+        threadSum += sign * sliceSum * ds;
+      }
+    }
+
+    s_vx[tid] = threadSum;
+    workgroupBarrier();
+
+    for (var stride: u32 = 32u; stride > 0u; stride >>= 1u) {
+      if (tid < stride) {
+        s_vx[tid] += s_vx[tid + stride];
+      }
+      workgroupBarrier();
+    }
+
+    if (tid == 0u) {
+      let rawI = s_vx[0];
+      let current = select(rawI, 0.0, abs(rawI) < 1e-12);
+      probeResults[probeIdx] = vec4<f32>(current, f32(samples), 0.0, 0.0);
     }
     return;
   }
@@ -301,7 +443,7 @@ export class ThermostatStage {
         {
           binding: 6,
           visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'storage' },
+          buffer: { type: 'read-only-storage' },
         },
       ],
     });
@@ -316,7 +458,7 @@ export class ThermostatStage {
         { binding: 3, resource: { buffer: state.buffers.probeDefs } },
         { binding: 4, resource: { buffer: state.buffers.probeResults } },
         { binding: 5, resource: { buffer: state.buffers.fieldEB } },
-        { binding: 6, resource: { buffer: state.buffers.counterAcc } },
+        { binding: 6, resource: { buffer: state.buffers.fieldJ } },
       ],
     });
 

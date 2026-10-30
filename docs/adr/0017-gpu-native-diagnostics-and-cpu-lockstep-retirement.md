@@ -52,3 +52,7 @@ However, per-frame dual-engine stepping created significant architectural fricti
 - NEVER overwrite the GPU's live interior `phi` or `phiPrev` with frozen CPU potential during frame stepping; always upload electrode drive using `uploadPhi(phi, true)`.
 - If `gpuEngine` is unavailable, the session controller falls back gracefully to stepping `cpuEngine.step()` across frame sub-steps.
 - `src/ui/sessionController.ts` must maintain zero DOM dependencies.
+
+## Amendment (October 2026)
+- In `src/webgpu/stages/thermostat.ts` (`reduceDiagnostics`), `PROBE_TYPE_AMMETER` reduces the 5-slice Gaussian-weighted (`weights = [0.1, 0.2, 0.4, 0.2, 0.1]`, `offsets = [-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ` (`sampleJx`, `sampleJy`) matching CPU `evaluateProbe` (`src/ui/probes.ts`), replacing discrete 1D crossing counter (`counterAcc`) lookups for ammeter probe readouts while retaining `counterAcc` in `DecodedDiagnostics.counters` for direct particle crossing count queries.
+

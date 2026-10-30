@@ -1,10 +1,10 @@
 /**
  * @module src/ui/experiments.ts — Defines the 11 curated classroom experiment presets (`f1` through `f9` plus `sandbox`), progressive disclosure profiles, and prediction questions.
- * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `ExperimentPreset`, `ExperimentDefinition`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
+ * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `ExperimentPreset`, `ExperimentDefinition`, `CANONICAL_LESSON_WORLD`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
  * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
  * @invariants
- * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` (`0.02`–`0.05`) and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) to damp macroscopic plasma oscillations.
- * - THE ui/experiments module SHALL configure conductor circuit presets (`f1`, `f2`, `f3`, `f4`, `sandbox`) with grid-matched pseudopotential parameters (`latticeScattering: 'full'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`) so `>98%` of conduction electrons delocalize, while `f5-inductor` uses `displacementOnly` and `coreRepulsion: 0.25` for low-resistance solenoidal coil current buildup.
+ * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` (`0.08`–`0.15`, canonical `0.10`) and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
+ * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f5-inductor` uses `coreRepulsion: 0.25` for low-resistance solenoidal coil current buildup.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL fall back deterministically to `STAGE1_EXPERIMENTS[0]` (`f2-field-before-flow`).
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -57,6 +57,18 @@ export interface ExperimentPreset {
 }
 
 export type ExperimentDefinition = ExperimentPreset;
+
+export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
+  c: 5,
+  epsilon0: 1.0,
+  latticeScattering: 'displacementOnly',
+  coreRepulsion: 0.45,
+  coreRadius: 0.5,
+  surroundingsTemperature: 0.25,
+  pumpRate: 8,
+  heatExchangeRate: 0.1,
+  fermiPressure: DEFAULT_FERMI_PRESSURE,
+};
 
 /**
  * Builds F1-style circuit scene: length 40 test wire of specified width,
@@ -385,15 +397,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'An electric circuit is driven by the electromagnetic field, not mechanical domino collisions. The field wave propagates along the wire at the speed of light and exerts an immediate longitudinal force on the degenerate electron sea at every location it reaches, initiating smooth collective drift across the entire wire while individual electrons drift at a fraction of the wave speed.',
     },
     buildScene: () => buildF2Scene(1, 4.0),
-    worldOverrides: {
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
-      c: 5,
-      heatExchangeRate: 0.005,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, fermiPressure: 0 },
     defaultLayers: {
       freeElectrons: true,
       electricField: true,
@@ -435,16 +439,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'Doubling the conductor cross-section provides twice as many parallel atomic lanes for the Fermi electron sea to drift through under the same electric field. Because electrical conductance scales with cross-sectional area (G ∝ A / L), total current roughly doubles while the resistance halves.',
     },
     buildScene: () => buildF1Scene(3, 1, 4.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
-      heatExchangeRate: 0.025,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       nucleiVibration: true,
@@ -489,16 +484,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'By Maxwell’s equations, electromagnetic power flux is given by the Poynting vector S = (E × B) / μ₀. Surface charges on the conductors establish E in the surrounding space while the current creates B; their cross product channels energy through the field outside the wires and radially inward across the resistor surface where it becomes Joule heat.',
     },
     buildScene: () => buildF1Scene(3, 1, 4.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
-      heatExchangeRate: 0.025,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       energyFlow: true,
       electricField: true,
@@ -543,16 +529,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'When the electric field polarizes the dielectric, bound electrons shift slightly toward the positive plate without breaking free. This induced dipole layer creates an internal counter-field that lowers the voltage for a given plate charge, allowing the battery to pump additional charge onto the plates (increasing capacitance C = Q / V).',
     },
     buildScene: () => buildF4Scene(true, 1, 4.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
-      heatExchangeRate: 0.05,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: true,
@@ -597,15 +574,9 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     },
     buildScene: () => buildF5SpiralScene(1, 8.0),
     worldOverrides: {
-      c: 5,
-      latticeScattering: 'displacementOnly',
+      ...CANONICAL_LESSON_WORLD,
       coreRepulsion: 0.25,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
       relaxCoupling: 0.05,
-      heatExchangeRate: 0.02,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -650,16 +621,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'In a classical plasma/lattice simulation, electrons move at thermal speeds v_th ∝ √T. Heating the wire gives classical electrons higher kinetic energy relative to the fixed Gaussian core potential hills, reducing large-angle Rutherford/core deflections and increasing drift current. In real quantum metals, Pauli exclusion already locks conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance.',
     },
     buildScene: () => buildF1Scene(3, 1, 3.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
-      heatExchangeRate: 0.02,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       nucleiVibration: true,
@@ -704,16 +666,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'In an intrinsic semiconductor, charge carriers must be thermally excited across the bond ionization threshold. Raising the temperature exponentially increases the rate at which covalent bonds break into free electron–hole pairs, multiplying mobile carrier density and turning the semiconductor into a much better conductor (negative temperature coefficient thermistor).',
     },
     buildScene: () => buildF7Scene(1, 3.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 6,
-      heatExchangeRate: 0.02,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 6 },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: true,
@@ -759,16 +712,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'A hole is not a separate positive particle—it is an empty covalent bond slot in the crystal lattice. Under an electric field, a neighboring bound valence electron hops into the vacant slot, filling it and leaving a new vacancy behind at its previous bond site. As electrons step leftward from bond to bond, the vacancy propagates rightward just like a positive charge carrier.',
     },
     buildScene: () => buildF7bScene(1, 2.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 4,
-      heatExchangeRate: 0.02,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4 },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: true,
@@ -821,16 +765,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'In reverse bias, the positive terminal attracts free electrons away from the junction on the N-side while the negative terminal fills vacancies near the contact on the P-side. Uncovered donor and acceptor ions left behind at the junction widen the carrier-free depletion zone and reinforce the internal electrostatic barrier, blocking steady current so the P-N diode acts as a one-way electronic valve.',
     },
     buildScene: () => buildF8DiodeScene(1, 4.0),
-    worldOverrides: {
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 4,
-      c: 5,
-      heatExchangeRate: 0.02,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4 },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: false,
@@ -883,16 +818,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     },
     defaultGateVoltage: 0.0,
     buildScene: () => buildF9MosfetScene(1, 2.0),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 2,
-      heatExchangeRate: 0.02,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 2 },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: false,
@@ -943,16 +869,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     guidance:
       'Paint, probe, and test custom circuits and semiconductor devices with every brush, field visualization layer, and physics parameter unlocked. Combine Metal leads, Insulator dielectrics, Switches, and Silicon/Donor/Acceptor regions, place Voltmeters, Ammeters, and Thermometers anywhere on the canvas, and export or share your custom lesson via URL or JSON.',
     buildScene: () => buildSandboxScene(1),
-    worldOverrides: {
-      c: 5,
-      latticeScattering: 'full',
-      coreRepulsion: 0.45,
-      coreRadius: 0.5,
-      surroundingsTemperature: 0.25,
-      pumpRate: 8,
-      heatExchangeRate: 0.05,
-      fermiPressure: DEFAULT_FERMI_PRESSURE,
-    },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: DEFAULT_LAYERS,
     uiProfile: {
       visibleBrushes: [
