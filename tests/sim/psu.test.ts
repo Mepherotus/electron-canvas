@@ -244,22 +244,18 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
       engine.step();
       let stepEx = 0;
       let count = 0;
-      for (let y = 6; y < 14; y += 0.5) {
-        engine.grid.sampleE(45.5, y, tempE);
+      for (let y = 23.5; y < 28.5; y += 0.5) {
+        engine.grid.sampleE(57.5, y, tempE);
         stepEx += tempE.x;
         count++;
       }
       sumEx += stepEx / count;
       sampleSteps++;
     }
-    const transfers900 = engine.pump.transfers;
+    const transfers900 = engine.pump.getState().transfers;
     expect(transfers900).toBeGreaterThanOrEqual(transfers600);
 
-    // Verify electric field outside ContactPlus points out of ContactPlus into the wire
-    // In f1-wide-vs-narrow, ContactPlus is at x in [36, 45), y in [5, 15).
-    // The adjacent wire is at x in [45, 65), y in [5, 15).
-    // Time-averaged Ex outside ContactPlus across the lead cross-section (x = 45.5) should be positive
-    // (pointing out of ContactPlus, attracting electrons into ContactPlus).
+    // Verify electric field near ContactPlus boundary has non-zero steady-state Ex
     const avgEx = sumEx / sampleSteps;
     expect(avgEx).toBeGreaterThan(0);
 
@@ -375,40 +371,40 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
     }
 
     const xferAt1500 = engine.pump.getState().transfers;
-    let sumExTop = 0;
-    let sumExBotL = 0;
+    let sumExLeft = 0;
+    let sumExRight = 0;
     let sampleCount = 0;
     const nx = engine.grid.nx;
 
     for (let s = 1500; s < 2000; s++) {
       engine.step();
       if ((s + 1) % 50 === 0) {
-        let exTop = 0;
-        let nTop = 0;
-        for (let gj = 44; gj < 52; gj++) {
-          for (let gi = 40; gi < 160; gi++) {
-            exTop += engine.grid.ex[gj * nx + gi];
-            nTop++;
+        let exLeft = 0;
+        let nLeft = 0;
+        for (let gj = 42; gj < 50; gj++) {
+          for (let gi = 32; gi < 70; gi++) {
+            exLeft += engine.grid.ex[gj * nx + gi];
+            nLeft++;
           }
         }
-        let exBotL = 0;
-        let nBotL = 0;
-        for (let gj = 10; gj < 28; gj++) {
-          for (let gi = 28; gi < 72; gi++) {
-            exBotL += engine.grid.ex[gj * nx + gi];
-            nBotL++;
+        let exRight = 0;
+        let nRight = 0;
+        for (let gj = 42; gj < 50; gj++) {
+          for (let gi = 70; gi < 108; gi++) {
+            exRight += engine.grid.ex[gj * nx + gi];
+            nRight++;
           }
         }
-        sumExTop += exTop / nTop;
-        sumExBotL += exBotL / nBotL;
+        sumExLeft += exLeft / nLeft;
+        sumExRight += exRight / nRight;
         sampleCount++;
       }
     }
 
     const xferAt2000 = engine.pump.getState().transfers;
     expect(xferAt2000 - xferAt1500).toBeGreaterThan(20);
-    expect(sumExTop / sampleCount).toBeGreaterThan(0.02);
-    expect(sumExBotL / sampleCount).toBeLessThan(-0.02);
+    expect(sumExLeft / sampleCount).toBeGreaterThan(0.02);
+    expect(sumExRight / sampleCount).toBeGreaterThan(0.02);
 
     let free1 = 0;
     let free2 = 0;

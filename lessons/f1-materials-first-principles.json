@@ -1,0 +1,302 @@
+{
+  "v": 1,
+  "presetId": "f1-materials-first-principles",
+  "title": "0. Conductors, Insulators, Semiconductors & Semimetals",
+  "subtitle": "How covalent bond slots and binding energy alone govern electrical conduction",
+  "scene": {
+    "w": 70,
+    "h": 40,
+    "seed": 1,
+    "vSrc": 6,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wD_AP8A_wD_AP8AVgAIByoACAYMAAgHKgEIBgwACAcqAQgGDAAIByoBCAYMAAgHKgEIBgwACAcqAQgGDAAIByoACAb_AP8AxAA"
+  },
+  "layers": 31,
+  "probes": [
+    {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_bar",
+      "ax": 21,
+      "ay": 26.5,
+      "bx": 48,
+      "by": 26.5
+    },
+    {
+      "id": "a1",
+      "type": "ammeter",
+      "label": "I_bar",
+      "x0": 35,
+      "y0": 23,
+      "x1": 35,
+      "y1": 30
+    }
+  ],
+  "guidance": "Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist even at cryogenic temperature, while a Semiconductor (E_b = 1.10 eV) requires thermal excitation.",
+  "prediction": {
+    "prompt": "What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and a cold semiconductor?",
+    "options": [
+      "Its covalent bond energy gap vanishes so mobile free electrons and mobile bond vacancies (holes) coexist even near absolute zero",
+      "Its atomic nuclei become mobile and carry the electric current",
+      "It blocks all electric current until the voltage exceeds 100 V"
+    ],
+    "correctIndex": 0,
+    "explanation": "When a crystal has covalent bond slots (bondSlots > 0) but a nearly zero binding energy (E_b ≈ 0.04 eV), the conduction band (E_C) and valence band (E_V) touch. Even tiny thermal or zero-point fluctuations excite electrons out of bond slots, creating coexisting populations of mobile conduction electrons and mobile holes at cryogenic temperatures where a normal semiconductor (E_b = 1.10 eV) is frozen out."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": true,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "metal",
+      "insulator",
+      "silicon",
+      "eraser"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "vacancies",
+      "nucleiVibration",
+      "electricField",
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "epsilon0": 1,
+    "latticeScattering": "displacementOnly",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "surroundingsTemperature": 0.25,
+    "pumpRate": 8,
+    "heatExchangeRate": 0.1,
+    "fermiPressure": 0.6
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Inside a Conductor (Metal)",
+      "cameraRect": {
+        "x0": 20,
+        "y0": 20,
+        "x1": 50,
+        "y1": 33
+      },
+      "spotlightRect": {
+        "x0": 22,
+        "y0": 24,
+        "x1": 47,
+        "y1": 29
+      },
+      "protectRects": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29,
+          "material": "metal"
+        }
+      ],
+      "sourceVoltage": 0,
+      "temperature": 0.15,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": true,
+        "electricField": false,
+        "voltageMap": false
+      },
+      "activeDockTab": "band",
+      "callouts": [
+        {
+          "id": "c1-metal",
+          "title": "1. Inside a Conductor (Metal)",
+          "bodyHtml": "In a <b>Metal</b> (<code>bondSlots = 0, E<sub>b</sub> = 0.0 eV</code>), valence electrons are unbound and roam freely in a gapless conduction sea even at <b>0 V</b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Inside an Insulator (Wide Bandgap)",
+      "cameraRect": {
+        "x0": 20,
+        "y0": 20,
+        "x1": 50,
+        "y1": 33
+      },
+      "spotlightRect": {
+        "x0": 22,
+        "y0": 24,
+        "x1": 47,
+        "y1": 29
+      },
+      "protectRects": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29,
+          "material": "insulator"
+        }
+      ],
+      "materialOverrides": {
+        "2": {
+          "bondSlots": 1,
+          "bindingEnergy": 4.5
+        }
+      },
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "electricField": true
+      },
+      "activeDockTab": "band",
+      "callouts": [
+        {
+          "id": "c2-insulator",
+          "title": "2. Inside an Insulator (Wide Bandgap)",
+          "bodyHtml": "Morphing the bar to an <b>Insulator</b> (<code>bondSlots = 1, E<sub>b</sub> = 4.50 eV</code>) locks electrons into stiff covalent springs across a wide <b>4.50 eV</b> energy gap, blocking steady current (<b>I ≈ 0.00 A</b>).",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Semiconductor vs. Semimetal (Closing the Gap)",
+      "cameraRect": {
+        "x0": 20,
+        "y0": 20,
+        "x1": 50,
+        "y1": 33
+      },
+      "spotlightRect": {
+        "x0": 22,
+        "y0": 24,
+        "x1": 47,
+        "y1": 29
+      },
+      "protectRects": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29,
+          "material": "silicon"
+        }
+      ],
+      "materialOverrides": {
+        "3": {
+          "bindingEnergy": 0.04
+        }
+      },
+      "sourceVoltage": 4,
+      "temperature": 0.05,
+      "layers": {
+        "freeElectrons": true,
+        "vacancies": true,
+        "bondingElectrons": true,
+        "electricField": true
+      },
+      "activeDockTab": "band",
+      "callouts": [
+        {
+          "id": "c3-semimetal",
+          "title": "3. Semiconductor vs. Semimetal (Closing the Gap)",
+          "bodyHtml": "Collapsing the Silicon bandgap to <code>E<sub>b</sub> = 0.04 eV</code> creates a <b>semimetal</b>: conduction and valence bands nearly touch so mobile <b>Free e⁻</b> and <b>Holes</b> coexist even at cryogenic <code>T = 0.05 eV</code>.",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Interactive Bandgap Explorer",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 70,
+        "y1": 40
+      },
+      "spotlightRect": null,
+      "cellPatches": [
+        {
+          "x0": 22,
+          "y0": 24,
+          "x1": 47,
+          "y1": 29,
+          "material": "silicon"
+        }
+      ],
+      "materialOverrides": {
+        "3": {
+          "bindingEnergy": 1.1
+        }
+      },
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "vacancies": true,
+        "bondingElectrons": true,
+        "electricField": true
+      },
+      "activeDockTab": "band",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-explorer",
+          "title": "4. Interactive Bandgap Explorer",
+          "bodyHtml": "At <code>E<sub>b</sub> = 1.10 eV</code> (Silicon), thermal vibrations excite moderate carrier pairs. Open the <b>Material</b> editor to sweep <code>E<sub>b</sub></code> live between semimetal (<code>0.00 eV</code>), semiconductor (<code>1.10 eV</code>), and insulator (<code>4.00 eV</code>).",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -95,14 +95,15 @@ describe('Lesson Serialization & Export Engine', () => {
   });
 
   describe('exportAllLessonsToDirectory', () => {
-    it('writes all 11 lesson JSON files and index.json to target directory', () => {
+    it('writes all 12 lesson JSON files and index.json to target directory', () => {
       const result = exportAllLessonsToDirectory(tempDir);
 
-      expect(result.writtenFiles.length).toBe(12);
-      expect(result.manifest.count).toBe(11);
-      expect(result.manifest.lessons.length).toBe(11);
+      expect(result.writtenFiles.length).toBe(13);
+      expect(result.manifest.count).toBe(12);
+      expect(result.manifest.lessons.length).toBe(12);
 
       const expectedIds = [
+        'f1-materials-first-principles',
         'f1-wide-vs-narrow',
         'f2-field-before-flow',
         'f3-energy-through-field',
@@ -130,8 +131,8 @@ describe('Lesson Serialization & Export Engine', () => {
       expect(fs.existsSync(indexPath), 'Expected index.json to exist').toBe(true);
 
       const indexContent = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-      expect(indexContent.count).toBe(11);
-      expect(indexContent.lessons.length).toBe(11);
+      expect(indexContent.count).toBe(12);
+      expect(indexContent.lessons.length).toBe(12);
       expect(indexContent.lessons.map((l: { id: string }) => l.id).sort()).toEqual(
         [...expectedIds].sort(),
       );

@@ -241,7 +241,7 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     expect(html).toContain('id="btn-step-add-callout"');
     expect(html).toContain('id="btn-step-delete"');
 
-    const session = new SimulationSession('f2-field-before-flow');
+    const session = new SimulationSession('sandbox-editor');
     const camera = new ViewportCamera(session.scene.width, session.scene.height, 1376, 826, 1.0);
     const safe = computeSafeRect(1376, 826, true);
     camera.fitToRect({ x0: 10, y0: 8, x1: 40, y1: 28 }, safe);

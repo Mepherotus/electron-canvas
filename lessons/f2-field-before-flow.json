@@ -4,18 +4,18 @@
   "title": "1. Field Before Flow (First Lesson)",
   "subtitle": "Electromagnetic waves propagate much faster than electron drift",
   "scene": {
-    "w": 100,
-    "h": 32,
+    "w": 70,
+    "h": 40,
     "seed": 1,
     "vSrc": 4,
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "_wD7ACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMACABCwcCAgsGIAEMAAgBSAAIAQwACAFIAAgBDAAIAUgACAEMAAgBSAAIAQwACAFIAAgBDAAIAUgACAEMAAgBSAAIAQwACAFIAAgBDABYAQwAWAEMAFgBDABYAf8A_wBgAA"
+    "m": "_wD_AP8A_wD_ADsACwcoAAsGCAALBygACwYIAAsHKAELBggACwcoAQsGCAALBygBCwYIAAsHKAELBggACwcoAAsGCAALBygACwYIAAsHKAALBv8A_wD_AE8A"
   },
   "layers": 17,
   "probes": [],
-  "guidance": "Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the top wire, conduction electrons everywhere begin drifting smoothly and simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.",
+  "guidance": "Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the straight horizontal wire, conduction electrons everywhere begin drifting smoothly from left (−) to right (+) simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.",
   "prediction": {
     "prompt": "When the battery is switched on, which electrons in the circuit start moving first?",
     "options": [
@@ -38,7 +38,8 @@
       "electricField",
       "voltageMap",
       "surfaceCharge",
-      "currentDensity"
+      "currentDensity",
+      "energyFlow"
     ]
   },
   "worldOverrides": {
@@ -51,5 +52,177 @@
     "pumpRate": 8,
     "heatExchangeRate": 0.1,
     "fermiPressure": 0
-  }
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Thermal Motion vs. Net Current (0 V)",
+      "cameraRect": {
+        "x0": 19,
+        "y0": 16,
+        "x1": 51,
+        "y1": 32
+      },
+      "spotlightRect": {
+        "x0": 15,
+        "y0": 21,
+        "x1": 55,
+        "y1": 25
+      },
+      "protectRects": [
+        {
+          "x0": 15,
+          "y0": 21,
+          "x1": 55,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": 0,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "currentDensity": true,
+        "nucleiVibration": true,
+        "electricField": false,
+        "surfaceCharge": false,
+        "voltageMap": false,
+        "energyFlow": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-thermal",
+          "title": "1. Thermal Motion vs. Net Current (0 V)",
+          "bodyHtml": "At <b>0 V</b>, conduction electrons zip around at high random thermal speed (<code>v<sub>th</sub></code>), but leftward and rightward motions cancel so net current is <b>I = 0.00 A</b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 23
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Surface Charges Steer the Interior Field",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 70,
+        "y1": 40
+      },
+      "spotlightRect": {
+        "x0": 15,
+        "y0": 21,
+        "x1": 55,
+        "y1": 25
+      },
+      "protectRects": [
+        {
+          "x0": 15,
+          "y0": 21,
+          "x1": 55,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": 8,
+      "temperature": 0.25,
+      "layers": {
+        "surfaceCharge": true,
+        "electricField": true,
+        "voltageMap": true,
+        "freeElectrons": false,
+        "currentDensity": false,
+        "energyFlow": false
+      },
+      "activeDockTab": "band",
+      "callouts": [
+        {
+          "id": "c2-surface",
+          "title": "2. Surface Charges Steer the Interior Field",
+          "bodyHtml": "Applying <b>+8 V</b> establishes a spatial gradient of <b>Surface +/−</b> charges along the conductor boundaries at light speed (<code>c</code>), steering the interior electric field <b>E = −∇φ</b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 23
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Slow Electron Drift Inside a Fast Field",
+      "cameraRect": {
+        "x0": 10,
+        "y0": 14,
+        "x1": 60,
+        "y1": 34
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 15,
+          "y0": 21,
+          "x1": 55,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": 8,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "currentDensity": true,
+        "electricField": true,
+        "energyFlow": true,
+        "surfaceCharge": false,
+        "voltageMap": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-drift",
+          "title": "3. Slow Electron Drift Inside a Fast Field",
+          "bodyHtml": "While electromagnetic energy (<b>Poynting S = E × B</b>) races through the field at speed <code>c</code>, individual electrons drift smoothly from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.",
+          "targetCell": {
+            "x": 35,
+            "y": 23
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Scaling Voltage & Reversing Polarity",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 70,
+        "y1": 40
+      },
+      "spotlightRect": null,
+      "sourceVoltage": 14,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "currentDensity": true,
+        "electricField": true,
+        "surfaceCharge": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "ghostTraceId": "step-3",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-scale",
+          "title": "4. Scaling Voltage & Reversing Polarity",
+          "bodyHtml": "Stepping source voltage to <b>+14 V</b> strengthens the longitudinal field and boosts drift current relative to the <b>Ghost Trace</b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 23
+          }
+        }
+      ]
+    }
+  ]
 }

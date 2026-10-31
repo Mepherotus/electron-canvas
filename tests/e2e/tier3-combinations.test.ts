@@ -354,7 +354,7 @@ describe('Tier 3: Pairwise Feature Combinations & Interactions', () => {
   describe('Pair 10: Dual-Engine Parity + Lesson Corpus Export', () => {
     test('C10.1: Exported lessons instantiate in Engine without structural error', () => {
       const result = exportAllLessonsToDirectory('/tmp/test-lessons-tier3');
-      expect(result.manifest.lessons.length).toBe(11);
+      expect(result.manifest.lessons.length).toBe(12);
       for (const entry of result.manifest.lessons) {
         const preset = getExperimentById(entry.id);
         const scene = preset.buildScene();

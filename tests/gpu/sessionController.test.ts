@@ -281,14 +281,13 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
       for (let k = 0; k < n.charge.length; k++) {
         totalNuclearCharge += n.charge[k];
       }
-      // In buildF2Scene: ContactMinus is x in [38, 49), y in [5, 14);
-      // Insulator is x in [49, 51), y in [5, 14);
-      // ContactPlus (PSU #2) is x in [51, 62), y in [5, 14);
-      // Right wire segment adjacent to PSU #2 is x in [62, 74), y in [5, 14).
+      // In buildF2Scene (70x40): ContactMinus (PSU #1) is x in [4, 15), y in [19, 28);
+      // Horizontal wire is x in [15, 55), y in [21, 25);
+      // ContactPlus (PSU #2) is x in [55, 66), y in [19, 28).
       let inPsu2 = 0;
-      let inAdjacentRightWire = 0;
+      let inAdjacentWire = 0;
       let inPsu1Total = 0;
-      let inPsu1RightEdgeCol = 0; // rightmost column i == 48 facing the insulator gap
+      let inPsu1LeftEdgeCol = 0; // leftmost non-conducting column i == 4 of PSU #1
 
       for (let i = 0; i < e.x.length; i++) {
         if (e.bound[i] !== 2) {
@@ -299,47 +298,45 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
         const y = e.y[i];
         const si = Math.floor(x);
         const sj = Math.floor(y);
-        if (sj >= 5 && sj < 14) {
-          if (si >= 51 && si < 62) {
+        if (sj >= 19 && sj < 28) {
+          if (si >= 55 && si < 66) {
             inPsu2++;
-          } else if (si >= 62 && si < 74) {
-            inAdjacentRightWire++;
-          } else if (si >= 38 && si < 49) {
+          } else if (si >= 25 && si < 55 && sj >= 21 && sj < 25) {
+            inAdjacentWire++;
+          } else if (si >= 4 && si < 15) {
             inPsu1Total++;
-            if (si === 48) {
-              inPsu1RightEdgeCol++;
+            if (si === 4) {
+              inPsu1LeftEdgeCol++;
             }
           }
         }
       }
 
       expect(activeElectrons).toBe(totalNuclearCharge);
-      // PSU #2 (99 sites) and its adjacent 12-column right wire segment (108 sites) must not be stripped bare
+      // PSU #2 (99 sites) and its adjacent 30-column wire segment (120 sites) must not be stripped bare
       expect(inPsu2).toBeGreaterThan(40);
-      expect(inAdjacentRightWire).toBeGreaterThan(60);
-      // Electrons inside PSU #1 must not pile up in a vertical sheet on the non-conducting right edge (i == 48)
-      expect(inPsu1RightEdgeCol).toBeLessThanOrEqual(Math.max(18, Math.ceil(0.25 * inPsu1Total)));
+      expect(inAdjacentWire).toBeGreaterThan(60);
+      // Electrons inside PSU #1 must not pile up in a vertical sheet on the non-conducting left edge (i == 4)
+      expect(inPsu1LeftEdgeCol).toBeLessThanOrEqual(Math.max(18, Math.ceil(0.25 * inPsu1Total)));
     } finally {
       ctrl.gpuEngine?.destroy();
     }
   });
 
-  it('f2-field-before-flow (120 frames, 11x9 and 3x3 contacts at 1.0 V and 4.0 V) preserves contact neutrality, wire density >= 0.75, and forward potential gradient', async () => {
+  it('f2-field-before-flow (120 frames, 11x9 and 3x4 contacts at 1.0 V and 4.0 V) preserves contact neutrality, wire density >= 0.75, and forward potential gradient', async () => {
     for (const smallContacts of [false, true]) {
       for (const voltage of [1.0, 4.0]) {
         const ctrl = new SimulationController({ presetId: 'f2-field-before-flow', device });
         const scene = ctrl.session.scene;
-        const psu1RightEdge = 62;
-        const psu2LeftEdge = 38;
-        const wireY0 = 5;
-        const wireY1 = 14;
+        const psuMinusRightEdge = 15;
+        const psuPlusLeftEdge = 55;
+        const wireY0 = 21;
+        const wireY1 = 25;
         if (smallContacts) {
-          paintRect(scene, 38, 5, 62, 14, MaterialCode.Vacuum);
-          paintRect(scene, 38, 8, 45, 11, MaterialCode.Metal);
-          paintRect(scene, 45, 8, 48, 11, MaterialCode.ContactMinus);
-          paintRect(scene, 48, 8, 52, 11, MaterialCode.Insulator);
-          paintRect(scene, 52, 8, 55, 11, MaterialCode.ContactPlus);
-          paintRect(scene, 55, 8, 62, 11, MaterialCode.Metal);
+          paintRect(scene, 4, 19, 15, 28, MaterialCode.Vacuum);
+          paintRect(scene, 55, 19, 66, 28, MaterialCode.Vacuum);
+          paintRect(scene, 12, 21, 15, 25, MaterialCode.ContactMinus);
+          paintRect(scene, 55, 21, 58, 25, MaterialCode.ContactPlus);
           delete scene.electrodes;
         }
         scene.source.voltage = voltage;
@@ -374,7 +371,7 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
             const eId = eIdMap[sj * scene.width + si];
             if (eId === highId) highFree++;
             else if (eId === lowId) lowFree++;
-            if (si >= psu1RightEdge && si < psu1RightEdge + 3 && sj >= wireY0 && sj < wireY1) {
+            if (si >= psuPlusLeftEdge - 3 && si < psuPlusLeftEdge && sj >= wireY0 && sj < wireY1) {
               wireFree++;
             }
           }
@@ -385,20 +382,20 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
           expect(wireFree / wireSites).toBeGreaterThanOrEqual(0.75);
 
           const stride = ctrl.cpuEngine.grid.nx + 1;
-          let phiNearPsu1 = 0;
-          let phiFarRight = 0;
-          let phiNearPsu2 = 0;
+          let phiNearPlus = 0;
+          let phiMidWire = 0;
+          let phiNearMinus = 0;
           let nPhi = 0;
           for (let gy = 2 * wireY0 + 1; gy < 2 * wireY1; gy++) {
             for (let d = 0; d < 6; d++) {
-              phiNearPsu1 += phi[gy * stride + (2 * psu1RightEdge + d)];
-              phiFarRight += phi[gy * stride + (2 * (psu1RightEdge + 8) + d)];
-              phiNearPsu2 += phi[gy * stride + (2 * (psu2LeftEdge - 3) + d)];
+              phiNearPlus += phi[gy * stride + (2 * (psuPlusLeftEdge - 3) + d)];
+              phiMidWire += phi[gy * stride + (2 * 33 + d)];
+              phiNearMinus += phi[gy * stride + (2 * psuMinusRightEdge + d)];
               nPhi++;
             }
           }
-          expect(phiNearPsu1 / nPhi).toBeGreaterThan(phiNearPsu2 / nPhi);
-          expect(phiNearPsu1 / nPhi).toBeGreaterThan(phiFarRight / nPhi);
+          expect(phiNearPlus / nPhi).toBeGreaterThan(phiNearMinus / nPhi);
+          expect(phiNearPlus / nPhi).toBeGreaterThan(phiMidWire / nPhi);
         } finally {
           ctrl.gpuEngine?.destroy();
         }
@@ -500,24 +497,24 @@ describe('SimulationController live interactions on the GPU', () => {
       expect(xfer2000 - xfer1500).toBeGreaterThan(20);
 
       const nx = ctrl.cpuEngine.grid.nx;
-      let exTop = 0;
-      let nTop = 0;
-      for (let gj = 44; gj < 52; gj++) {
-        for (let gi = 40; gi < 160; gi++) {
-          exTop += snap2000.ex[gj * nx + gi];
-          nTop++;
+      let exLeft = 0;
+      let nLeft = 0;
+      for (let gj = 42; gj < 50; gj++) {
+        for (let gi = 32; gi < 70; gi++) {
+          exLeft += snap2000.ex[gj * nx + gi];
+          nLeft++;
         }
       }
-      let exBotL = 0;
-      let nBotL = 0;
-      for (let gj = 10; gj < 28; gj++) {
-        for (let gi = 28; gi < 72; gi++) {
-          exBotL += snap2000.ex[gj * nx + gi];
-          nBotL++;
+      let exRight = 0;
+      let nRight = 0;
+      for (let gj = 42; gj < 50; gj++) {
+        for (let gi = 70; gi < 108; gi++) {
+          exRight += snap2000.ex[gj * nx + gi];
+          nRight++;
         }
       }
-      expect(exTop / nTop).toBeGreaterThan(0.015);
-      expect(exBotL / nBotL).toBeLessThan(-0.015);
+      expect(exLeft / nLeft).toBeGreaterThan(0.015);
+      expect(exRight / nRight).toBeGreaterThan(0.015);
 
       const w = ctrl.session.scene.width;
       const h = ctrl.session.scene.height;

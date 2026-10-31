@@ -1095,7 +1095,11 @@ export class SimulationSession {
    * Tapping a switch site while running toggles switchOpen without pausing or marking scene dirty.
    * Otherwise delegates to paint stroke, which pauses and marks scene dirty if modified.
    */
-  onSiteInteract(siteI: number, siteJ: number): 'switch-toggled' | 'electrode-selected' | 'painted' | 'noop' {
+  onSiteInteract(
+    siteI: number,
+    siteJ: number,
+    allowPaint = true,
+  ): 'switch-toggled' | 'electrode-selected' | 'painted' | 'noop' {
     const ci = Math.round(siteI);
     const cj = Math.round(siteJ);
     const centerMat = siteMaterial(this.scene, ci, cj);
@@ -1129,6 +1133,10 @@ export class SimulationSession {
         this.activeElectrodeId = electrodeId;
         return 'electrode-selected';
       }
+    }
+
+    if (!allowPaint || (this.allowBrushes().length === 0 && this.selectedBrush !== 'eraser')) {
+      return 'noop';
     }
 
     const changed = this.onPaintStroke(siteI, siteJ, siteI, siteJ);

@@ -11,10 +11,11 @@ import {
 import { evaluateProbe } from '../../src/ui/probes.js';
 
 describe('Stage-1 Classroom Experiments', () => {
-  it('defines exactly 11 curated classroom presets in STAGE1_EXPERIMENTS', () => {
-    expect(STAGE1_EXPERIMENTS).toHaveLength(11);
+  it('defines exactly 12 curated classroom presets in STAGE1_EXPERIMENTS', () => {
+    expect(STAGE1_EXPERIMENTS).toHaveLength(12);
     const ids = STAGE1_EXPERIMENTS.map((e) => e.id);
     expect(ids).toEqual([
+      'f1-materials-first-principles',
       'f2-field-before-flow',
       'f1-wide-vs-narrow',
       'f3-energy-through-field',
@@ -52,6 +53,7 @@ describe('Stage-1 Classroom Experiments', () => {
 
   it('includes educational prediction questions on all guided classroom experiments', () => {
     const guidedIds = [
+      'f1-materials-first-principles',
       'f2-field-before-flow',
       'f1-wide-vs-narrow',
       'f3-energy-through-field',
@@ -189,10 +191,10 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(f4Scene.source.voltage).toBe(4.0);
     expect(f4.worldOverrides?.coreRepulsion).toBe(0.45);
     expect(f4.worldOverrides?.coreRadius).toBe(0.5);
-    // Verify dielectric (Insulator) sites exist inside the capacitor gap y in [18, 21)
+    // Verify dielectric (Insulator) sites exist inside the capacitor gap x in [33, 37), y in [15, 25)
     let gapInsulatorCount = 0;
-    for (let y = 18; y < 21; y++) {
-      for (let x = 20; x < 40; x++) {
+    for (let y = 15; y < 25; y++) {
+      for (let x = 33; x < 37; x++) {
         if (f4Scene.materials[y * f4Scene.width + x] === MaterialCode.Insulator) {
           gapInsulatorCount++;
         }
@@ -211,8 +213,8 @@ describe('Stage-1 Classroom Experiments', () => {
         new Set<string>([`${Math.floor(engine.electrons.x[i])},${Math.floor(engine.electrons.y[i])}`]),
       );
 
-      const yMin = id === 'f2-field-before-flow' ? 22 : 25;
-      const yMax = id === 'f2-field-before-flow' ? 26 : 28;
+      const yMin = id === 'f2-field-before-flow' ? 21 : 25;
+      const yMax = id === 'f2-field-before-flow' ? 25 : 28;
       const wireIndices: number[] = [];
       for (let i = 0; i < engine.electrons.count; i++) {
         if (
@@ -283,8 +285,8 @@ describe('Stage-1 Classroom Experiments', () => {
     }
   });
 
-  it('builds valid scenes, passes numerical stability, has valid probes, and steps cleanly for all 11 presets', () => {
-    expect(STAGE1_EXPERIMENTS).toHaveLength(11);
+  it('builds valid scenes, passes numerical stability, has valid probes, and steps cleanly for all 12 presets', () => {
+    expect(STAGE1_EXPERIMENTS).toHaveLength(12);
     for (const preset of STAGE1_EXPERIMENTS) {
       const scene = preset.buildScene();
       expect(scene.width).toBeGreaterThan(0);
@@ -360,8 +362,8 @@ describe('Stage-1 Classroom Experiments', () => {
   it('builds f5-inductor spiral coil scene with switch, hollow magnetic core, and default probes', () => {
     const preset = getExperimentById('f5-inductor');
     const scene = preset.buildScene();
-    expect(scene.width).toBe(60);
-    expect(scene.height).toBe(60);
+    expect(scene.width).toBe(70);
+    expect(scene.height).toBe(40);
     expect(scene.source.voltage).toBe(8.0);
     expect(scene.source.on).toBe(true);
     expect(scene.switchOpen).toBe(false);
@@ -378,13 +380,13 @@ describe('Stage-1 Classroom Experiments', () => {
       if (mat === MaterialCode.ContactMinus) contactMinusCount++;
     }
     expect(metalCount).toBeGreaterThan(100);
-    expect(switchCount).toBe(6); // 2x3 Switch sites [10..12) x [14..17)
-    expect(contactPlusCount).toBe(15); // [24..27) x [29..34)
-    expect(contactMinusCount).toBe(25); // [4..9) x [13..18)
+    expect(switchCount).toBe(6); // 2x3 Switch sites [10..12) x [6..9)
+    expect(contactPlusCount).toBe(12); // [24..27) x [19..23)
+    expect(contactMinusCount).toBe(25); // [4..9) x [5..10)
 
-    // Central magnetic core [27..37) x [27..37) is hollow Vacuum
-    for (let y = 28; y < 36; y++) {
-      for (let x = 28; x < 36; x++) {
+    // Central magnetic core [27..45) x [18..23) is hollow Vacuum
+    for (let y = 18; y < 23; y++) {
+      for (let x = 27; x < 45; x++) {
         expect(scene.materials[y * scene.width + x]).toBe(MaterialCode.Vacuum);
       }
     }
@@ -453,6 +455,7 @@ describe('Stage-1 Classroom Experiments', () => {
 
   it('configures circuit presets with smooth propagation speed c: 5', () => {
     const circuitPresets = [
+      'f1-materials-first-principles',
       'f2-field-before-flow',
       'f1-wide-vs-narrow',
       'f3-energy-through-field',

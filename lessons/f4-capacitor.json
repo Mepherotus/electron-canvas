@@ -4,14 +4,14 @@
   "title": "4. Capacitor & Dielectric Polarization",
   "subtitle": "Charge separation on parallel plates and dielectric bound charge shift",
   "scene": {
-    "w": 60,
-    "h": 36,
+    "w": 70,
+    "h": 40,
     "seed": 1,
     "vSrc": 4,
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "_wB1AAkBCAcCAggGCQEYAAkBCAcCAggGCQEYAAkBCAcCAggGCQEYAAkBCAcCAggGCQEYAAQBHAAEARgABAEcAAQBGAAEARwABAEYAAQBHAAEARgABAEcAAQBGAAEARwABAEYABwBBAAEARgAHAEEAAQBIAAUAgQABAEgABQCBAAEASAAFAIEAAQBIAAcASAAHAH_AP8A_wAbAA"
+    "m": "_wD_AP8A_wA-AAEBBAIBAUAAAQEEAgEBQAABAQQCAQE0AAgHBAABAQQCAQEEAAgGKAAIBwUBBAIFAQgGKAAIBwUBBAIFAQgGKAAIBwQAAQEEAgEBBAAIBjQAAQEEAgEBQAABAQQCAQFAAAEBBAIBAf8A_wD_AP8APgA"
   },
   "layers": 19,
   "probes": [
@@ -19,22 +19,22 @@
       "id": "v1",
       "type": "voltmeter",
       "label": "V_cap",
-      "ax": 30,
-      "ay": 17,
-      "bx": 30,
-      "by": 22
+      "ax": 32.5,
+      "ay": 20,
+      "bx": 37.5,
+      "by": 20
     },
     {
       "id": "a1",
       "type": "ammeter",
       "label": "I_in",
-      "x0": 41,
-      "y0": 21,
-      "x1": 41,
-      "y1": 23
+      "x0": 30,
+      "y0": 18,
+      "x1": 30,
+      "y1": 22
     }
   ],
-  "guidance": "Watch conduction electrons surge onto the bottom negative plate while leaving uncompensated positive nuclei on the top plate, building a strong vertical electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).",
+  "guidance": "Watch conduction electrons surge onto the left negative plate while leaving uncompensated positive nuclei on the right positive plate, building a strong horizontal electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).",
   "prediction": {
     "prompt": "What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?",
     "options": [
@@ -74,5 +74,224 @@
     "pumpRate": 8,
     "heatExchangeRate": 0.1,
     "fermiPressure": 0.6
-  }
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Transient Charging Surge (RC Exponential)",
+      "cameraRect": {
+        "x0": 16,
+        "y0": 10,
+        "x1": 54,
+        "y1": 30
+      },
+      "spotlightRect": {
+        "x0": 32,
+        "y0": 15,
+        "x1": 38,
+        "y1": 25
+      },
+      "protectRects": [
+        {
+          "x0": 32,
+          "y0": 15,
+          "x1": 38,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": 4,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "dc"
+        },
+        {
+          "role": "minus",
+          "mode": "dc"
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "surfaceCharge": true,
+        "electricField": true,
+        "bondingElectrons": false,
+        "voltageMap": false,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-rc-charge",
+          "title": "1. Transient Charging Surge (RC Exponential)",
+          "bodyHtml": "Under DC bias, electrons pile onto the left negative plate while depleting the right positive plate until gap voltage <b>V<sub>cap</sub></b> balances the source and charging current <b>I<sub>in</sub></b> decays toward zero.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Electrostatic Energy Stored in the Gap",
+      "cameraRect": {
+        "x0": 24,
+        "y0": 12,
+        "x1": 46,
+        "y1": 28
+      },
+      "spotlightRect": {
+        "x0": 32,
+        "y0": 15,
+        "x1": 38,
+        "y1": 25
+      },
+      "protectRects": [
+        {
+          "x0": 32,
+          "y0": 15,
+          "x1": 38,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": 4,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "dc"
+        },
+        {
+          "role": "minus",
+          "mode": "dc"
+        }
+      ],
+      "layers": {
+        "electricField": true,
+        "voltageMap": true,
+        "bondingElectrons": true,
+        "freeElectrons": true,
+        "surfaceCharge": false,
+        "currentDensity": false
+      },
+      "activeDockTab": "band",
+      "callouts": [
+        {
+          "id": "c2-gap-energy",
+          "title": "2. Electrostatic Energy Stored in the Gap",
+          "bodyHtml": "Inside the insulating dielectric gap, bound valence electrons stretch rightward toward the positive plate, polarizing the crystal and storing electrostatic energy across the potential drop in the <b>1D Band Profile</b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Discharging & Polarity Reversal",
+      "cameraRect": {
+        "x0": 16,
+        "y0": 10,
+        "x1": 54,
+        "y1": 30
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 32,
+          "y0": 15,
+          "x1": 38,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": -4,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "dc"
+        },
+        {
+          "role": "minus",
+          "mode": "dc"
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "surfaceCharge": true,
+        "electricField": true,
+        "bondingElectrons": true,
+        "currentDensity": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "ghostTraceId": "step-1",
+      "callouts": [
+        {
+          "id": "c3-discharge",
+          "title": "3. Discharging & Polarity Reversal",
+          "bodyHtml": "Flipping source polarity reverses the electric field and drives a transient discharge/recharge current surge compared against the <b>Ghost Trace</b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. AC Displacement Current Across an Insulator",
+      "cameraRect": {
+        "x0": 16,
+        "y0": 10,
+        "x1": 54,
+        "y1": 30
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 32,
+          "y0": 15,
+          "x1": 38,
+          "y1": 25
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "ac",
+          "acAmp": 8,
+          "acFreq": 0.25
+        },
+        {
+          "role": "minus",
+          "mode": "ac",
+          "acAmp": 8,
+          "acFreq": 0.25
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "electricField": true,
+        "currentDensity": true,
+        "surfaceCharge": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-ac-displacement",
+          "title": "4. AC Displacement Current Across an Insulator",
+          "bodyHtml": "Switching the supply to an <b>AC Sine Wave</b> (<code>8 V, f = 0.25</code>) continuously sloshes charge onto and off the plates so alternating current flows via Maxwell displacement current (<b>ε₀ ∂E/∂t</b>) without electrons crossing the insulator.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    }
+  ]
 }

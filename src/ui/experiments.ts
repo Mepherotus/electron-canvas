@@ -3,9 +3,9 @@
  * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `LessonCallout`, `ElectrodeStepOverride`, `CellPatch`, `LessonStep`, `ExperimentPreset`, `ExperimentDefinition`, `CANONICAL_LESSON_WORLD`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
  * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
  * @invariants
- * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` (`0.08`–`0.15`, canonical `0.10`) and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
- * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f5-inductor` uses `coreRepulsion: 0.20` for low-resistance solenoidal coil current buildup.
- * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL fall back deterministically to `STAGE1_EXPERIMENTS[0]` (`f2-field-before-flow`).
+ * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
+ * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `coreRepulsion: 0.20` for low-resistance solenoidal coil current buildup.
+ * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  */
@@ -135,10 +135,55 @@ export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
 };
 
 /**
- * Builds F1-style circuit scene: length 40 test wire of specified width,
- * with leads (width 10) connecting through a DC pump battery.
+ * Builds L01 first-principles materials bar scene (70x40, left-to-right rail):
+ * ContactMinus on the left [6..14) x [23..30), Metal leads [14..22) & [47..56) x [24..29),
+ * central test bar [22..47) x [24..29) (Metal by default), and ContactPlus on the right [56..64) x [23..30).
  */
-function buildF1Scene(segmentWidth: number, seed = 1, voltage = 1.0): Scene {
+function buildL01MaterialsScene(seed = 1, voltage = 6.0): Scene {
+  const width = 70;
+  const height = 40;
+  const scene = createScene(width, height, seed);
+
+  paintRect(scene, 6, 23, 14, 30, MaterialCode.ContactMinus);
+  paintRect(scene, 14, 24, 22, 29, MaterialCode.Metal);
+  paintRect(scene, 22, 24, 47, 29, MaterialCode.Metal);
+  paintRect(scene, 47, 24, 56, 29, MaterialCode.Metal);
+  paintRect(scene, 56, 23, 64, 30, MaterialCode.ContactPlus);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds F1-style wide-vs-narrow constriction scene (70x40, left-to-right rail):
+ * ContactMinus on the left [4..12) x [23..29), wide Metal wire [12..32) x [23..29) (width 6),
+ * narrow Metal neck [32..52) x [25..25+segmentWidth) (width 3), right Metal shoulder [52..58) x [23..29),
+ * and ContactPlus on the right [58..66) x [23..29).
+ */
+function buildF1Scene(segmentWidth: number, seed = 1, voltage = 4.0): Scene {
+  const width = 70;
+  const height = 40;
+  const scene = createScene(width, height, seed);
+
+  paintRect(scene, 4, 23, 12, 29, MaterialCode.ContactMinus);
+  paintRect(scene, 12, 23, 32, 29, MaterialCode.Metal);
+
+  const segY0 = 25;
+  const segY1 = segY0 + segmentWidth;
+  paintRect(scene, 32, segY0, 52, segY1, MaterialCode.Metal);
+
+  paintRect(scene, 52, 23, 58, 29, MaterialCode.Metal);
+  paintRect(scene, 58, 23, 66, 29, MaterialCode.ContactPlus);
+
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+/**
+ * Builds closed-loop F1 circuit scene for Poynting energy-flow (`f3`) and classical temperature (`f6`):
+ * length 40 test wire of specified width at y in [25, 25+segmentWidth), returning through bottom battery.
+ */
+function buildF1LoopScene(segmentWidth: number, seed = 1, voltage = 1.0): Scene {
   const width = 70;
   const height = 40;
   const scene = createScene(width, height, seed);
@@ -165,110 +210,87 @@ function buildF1Scene(segmentWidth: number, seed = 1, voltage = 1.0): Scene {
 }
 
 /**
- * Builds F2-style long straight run scene: 80-long wire run along top,
- * returning through a DC pump battery along bottom.
+ * Builds F2-style straight horizontal conduction rail (70x40, left-to-right):
+ * ContactMinus on the left [4..15) x [19..28) (99 sites), straight Metal wire [15..55) x [21..25) (length 40, width 4),
+ * and ContactPlus on the right [55..66) x [19..28) (99 sites).
  */
 function buildF2Scene(seed = 1, voltage = 4.0): Scene {
-  const width = 100;
-  const height = 32;
+  const width = 70;
+  const height = 40;
   const scene = createScene(width, height, seed);
 
-  // Top straight run: x in [14, 86), y in [22, 26) (length 72, width 4)
-  paintRect(scene, 14, 22, 86, 26, MaterialCode.Metal);
-
-  // Left lead (width 8): x in [6, 14), y in [5, 26)
-  paintRect(scene, 6, 5, 14, 26, MaterialCode.Metal);
-
-  // Right lead (width 8): x in [86, 94), y in [5, 26)
-  paintRect(scene, 86, 5, 94, 26, MaterialCode.Metal);
-
-  // Bottom lead with high-capacity battery (height 9: y in [5, 14)):
-  paintRect(scene, 6, 5, 38, 14, MaterialCode.Metal);
-  paintRect(scene, 38, 5, 49, 14, MaterialCode.ContactMinus);
-  paintRect(scene, 49, 5, 51, 14, MaterialCode.Insulator);
-  paintRect(scene, 51, 5, 62, 14, MaterialCode.ContactPlus);
-  paintRect(scene, 62, 5, 94, 14, MaterialCode.Metal);
+  paintRect(scene, 4, 19, 15, 28, MaterialCode.ContactMinus);
+  paintRect(scene, 15, 21, 55, 25, MaterialCode.Metal);
+  paintRect(scene, 55, 19, 66, 28, MaterialCode.ContactPlus);
 
   scene.source = { voltage, on: true };
   return scene;
 }
 
 /**
- * Builds F4-style parallel-plate capacitor scene.
+ * Builds F4-style parallel-plate capacitor scene (70x40, left-to-right rail):
+ * Left ContactMinus [20..28) x [18..22), short left Metal lead [28..32) x [19..21),
+ * vertical left Metal plate [32..33) x [15..25), dielectric Insulator gap [33..37) x [15..25),
+ * vertical right Metal plate [37..38) x [15..25), short right Metal lead [38..42) x [19..21),
+ * and right ContactPlus [42..50) x [18..22).
  */
-function buildF4Scene(hasDielectric: boolean, seed = 1, voltage = 1.0): Scene {
-  const width = 60;
-  const height = 36;
+function buildF4Scene(hasDielectric: boolean, seed = 1, voltage = 4.0): Scene {
+  const width = 70;
+  const height = 40;
   const scene = createScene(width, height, seed);
 
-  // Top plate (+ plate): y in [21, 23) (thickness 2)
-  paintRect(scene, 20, 21, 40, 23, MaterialCode.Metal);
+  paintRect(scene, 20, 18, 28, 22, MaterialCode.ContactMinus);
+  paintRect(scene, 28, 19, 32, 21, MaterialCode.Metal);
+  paintRect(scene, 32, 15, 33, 25, MaterialCode.Metal);
 
-  // Dielectric slab in gap if requested: y in [18, 21)
   if (hasDielectric) {
-    paintRect(scene, 20, 18, 40, 21, MaterialCode.Insulator);
+    paintRect(scene, 33, 15, 37, 25, MaterialCode.Insulator);
   }
 
-  // Bottom plate (- plate): y in [16, 18) (thickness 2)
-  paintRect(scene, 20, 16, 40, 18, MaterialCode.Metal);
-
-  // Symmetrically centered bottom PSU electrodes: y in [6, 10)
-  paintRect(scene, 21, 6, 29, 10, MaterialCode.ContactMinus);
-  paintRect(scene, 29, 6, 31, 10, MaterialCode.Insulator);
-  paintRect(scene, 31, 6, 39, 10, MaterialCode.ContactPlus);
-
-  // Symmetric lead to bottom plate (- plate):
-  paintRect(scene, 12, 6, 21, 10, MaterialCode.Metal);
-  paintRect(scene, 12, 10, 16, 18, MaterialCode.Metal);
-  paintRect(scene, 16, 16, 20, 18, MaterialCode.Metal);
-
-  // Symmetric lead to top plate (+ plate):
-  paintRect(scene, 39, 6, 48, 10, MaterialCode.Metal);
-  paintRect(scene, 44, 10, 48, 23, MaterialCode.Metal);
-  paintRect(scene, 40, 21, 44, 23, MaterialCode.Metal);
+  paintRect(scene, 37, 15, 38, 25, MaterialCode.Metal);
+  paintRect(scene, 38, 19, 42, 21, MaterialCode.Metal);
+  paintRect(scene, 42, 18, 50, 22, MaterialCode.ContactPlus);
 
   scene.source = { voltage, on: true };
   return scene;
 }
 
 /**
- * Builds F5-style 3-turn square spiral coil inductor with switch and battery.
- * Configured with a hollow Vacuum magnetic core (not covered by ContactPlus)
- * where Bz builds freely to produce a strong inductive kick when switch opens.
+ * Builds F5-style 3-turn rectangular spiral coil inductor with switch and battery (70x40).
+ * Configured with ContactMinus and Switch on the bottom-left and a hollow Vacuum magnetic core
+ * [27..45) x [18..23) where Bz builds freely to produce a >= 5x Faraday flyback kick when the switch opens.
  */
 export function buildF5SpiralScene(seed = 1, voltage = 8.0): Scene {
-  const width = 60;
-  const height = 60;
+  const width = 70;
+  const height = 40;
   const scene = createScene(width, height, seed);
 
-  // ContactMinus pad [4..9) x [13..18) and Metal lead [9..10) x [14..17):
-  paintRect(scene, 4, 13, 9, 18, MaterialCode.ContactMinus);
-  paintRect(scene, 9, 14, 10, 17, MaterialCode.Metal);
-  // Switch (2 sites long) [10..12) x [14..17) and Metal entrance [12..14) x [14..17):
-  paintRect(scene, 10, 14, 12, 17, MaterialCode.Switch);
-  paintRect(scene, 12, 14, 14, 17, MaterialCode.Metal);
+  // ContactMinus pad [4..9) x [5..10) and Metal lead [9..10) x [6..9):
+  paintRect(scene, 4, 5, 9, 10, MaterialCode.ContactMinus);
+  paintRect(scene, 9, 6, 10, 9, MaterialCode.Metal);
+  // Switch (2 sites long) [10..12) x [6..9) and Metal entrance [12..14) x [6..9):
+  paintRect(scene, 10, 6, 12, 9, MaterialCode.Switch);
+  paintRect(scene, 12, 6, 14, 9, MaterialCode.Metal);
 
-  // Turn 1 (outermost, bounds [14, 50) x [14, 50), width 3):
-  paintRect(scene, 14, 14, 50, 17, MaterialCode.Metal);
-  paintRect(scene, 47, 17, 50, 50, MaterialCode.Metal);
-  paintRect(scene, 14, 47, 47, 50, MaterialCode.Metal);
-  paintRect(scene, 14, 19, 17, 47, MaterialCode.Metal);
+  // Turn 1 (outermost, bounds [14, 58) x [6, 35), width 3):
+  paintRect(scene, 14, 6, 58, 9, MaterialCode.Metal);
+  paintRect(scene, 55, 9, 58, 35, MaterialCode.Metal);
+  paintRect(scene, 14, 32, 55, 35, MaterialCode.Metal);
+  paintRect(scene, 14, 11, 17, 32, MaterialCode.Metal);
 
-  // Turn 2 (bounds [19, 45) x [19, 45), width 3):
-  paintRect(scene, 17, 19, 45, 22, MaterialCode.Metal);
-  paintRect(scene, 42, 22, 45, 45, MaterialCode.Metal);
-  paintRect(scene, 19, 42, 42, 45, MaterialCode.Metal);
-  paintRect(scene, 19, 24, 22, 42, MaterialCode.Metal);
+  // Turn 2 (bounds [19, 53) x [11, 30), width 3):
+  paintRect(scene, 17, 11, 53, 14, MaterialCode.Metal);
+  paintRect(scene, 50, 14, 53, 30, MaterialCode.Metal);
+  paintRect(scene, 19, 27, 50, 30, MaterialCode.Metal);
+  paintRect(scene, 19, 16, 22, 27, MaterialCode.Metal);
 
-  // Turn 3 (bounds [24, 40) x [24, 40), width 3):
-  paintRect(scene, 22, 24, 40, 27, MaterialCode.Metal);
-  paintRect(scene, 37, 27, 40, 40, MaterialCode.Metal);
-  paintRect(scene, 24, 37, 37, 40, MaterialCode.Metal);
-  // Turn 3 Left side lead into ContactPlus:
-  paintRect(scene, 24, 34, 27, 37, MaterialCode.Metal);
-  // Innermost terminal connects to ContactPlus pad [24..27) x [29..34),
-  // leaving the central magnetic core [27..37) x [27..37) as pure Vacuum:
-  paintRect(scene, 24, 29, 27, 34, MaterialCode.ContactPlus);
+  // Turn 3 (bounds [24, 48) x [16, 25)):
+  paintRect(scene, 22, 16, 48, 18, MaterialCode.Metal);
+  paintRect(scene, 45, 18, 48, 25, MaterialCode.Metal);
+  paintRect(scene, 24, 23, 45, 25, MaterialCode.Metal);
+  // Innermost terminal connects to ContactPlus pad [24..27) x [19..23),
+  // leaving the central magnetic core [27..45) x [18..23) as pure Vacuum:
+  paintRect(scene, 24, 19, 27, 23, MaterialCode.ContactPlus);
 
   scene.source = { voltage, on: true };
   scene.switchOpen = false;
@@ -452,11 +474,191 @@ function buildF9MosfetScene(seed: number = 1, voltage: number = 2.0): Scene {
 
 export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
   {
+    id: 'f1-materials-first-principles',
+    title: '0. Conductors, Insulators, Semiconductors & Semimetals',
+    subtitle: 'How covalent bond slots and binding energy alone govern electrical conduction',
+    guidance:
+      'Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist even at cryogenic temperature, while a Semiconductor (E_b = 1.10 eV) requires thermal excitation.',
+    prediction: {
+      prompt:
+        'What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and a cold semiconductor?',
+      options: [
+        'Its covalent bond energy gap vanishes so mobile free electrons and mobile bond vacancies (holes) coexist even near absolute zero',
+        'Its atomic nuclei become mobile and carry the electric current',
+        'It blocks all electric current until the voltage exceeds 100 V',
+      ],
+      correctIndex: 0,
+      explanation:
+        'When a crystal has covalent bond slots (bondSlots > 0) but a nearly zero binding energy (E_b ≈ 0.04 eV), the conduction band (E_C) and valence band (E_V) touch. Even tiny thermal or zero-point fluctuations excite electrons out of bond slots, creating coexisting populations of mobile conduction electrons and mobile holes at cryogenic temperatures where a normal semiconductor (E_b = 1.10 eV) is frozen out.',
+    },
+    buildScene: () => buildL01MaterialsScene(1, 6.0),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: true,
+      vacancies: true,
+      nucleiVibration: true,
+      electricField: true,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['metal', 'insulator', 'silicon', 'eraser'],
+      showVoltageSlider: true,
+      showTemperatureSlider: true,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'vacancies',
+        'nucleiVibration',
+        'electricField',
+        'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 21, ay: 26.5, bx: 48, by: 26.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_bar', x0: 35, y0: 23, x1: 35, y1: 30 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Inside a Conductor (Metal)',
+        cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
+        spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
+        protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'metal' }],
+        sourceVoltage: 0.0,
+        temperature: 0.15,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: true,
+          electricField: false,
+          voltageMap: false,
+        },
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c1-metal',
+            title: '1. Inside a Conductor (Metal)',
+            bodyHtml:
+              'In a <b>Metal</b> (<code>bondSlots = 0, E<sub>b</sub> = 0.0 eV</code>), valence electrons are unbound and roam freely in a gapless conduction sea even at <b>0 V</b>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Inside an Insulator (Wide Bandgap)',
+        cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
+        spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
+        protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'insulator' }],
+        materialOverrides: {
+          [MaterialCode.Insulator]: {
+            bondSlots: 1,
+            bindingEnergy: 4.5,
+          },
+        },
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          electricField: true,
+        },
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c2-insulator',
+            title: '2. Inside an Insulator (Wide Bandgap)',
+            bodyHtml:
+              'Morphing the bar to an <b>Insulator</b> (<code>bondSlots = 1, E<sub>b</sub> = 4.50 eV</code>) locks electrons into stiff covalent springs across a wide <b>4.50 eV</b> energy gap, blocking steady current (<b>I ≈ 0.00 A</b>).',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Semiconductor vs. Semimetal (Closing the Gap)',
+        cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
+        spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
+        protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'silicon' }],
+        materialOverrides: {
+          [MaterialCode.Silicon]: {
+            bindingEnergy: 0.04,
+          },
+        },
+        sourceVoltage: 4.0,
+        temperature: 0.05,
+        layers: {
+          freeElectrons: true,
+          vacancies: true,
+          bondingElectrons: true,
+          electricField: true,
+        },
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c3-semimetal',
+            title: '3. Semiconductor vs. Semimetal (Closing the Gap)',
+            bodyHtml:
+              'Collapsing the Silicon bandgap to <code>E<sub>b</sub> = 0.04 eV</code> creates a <b>semimetal</b>: conduction and valence bands nearly touch so mobile <b>Free e⁻</b> and <b>Holes</b> coexist even at cryogenic <code>T = 0.05 eV</code>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Interactive Bandgap Explorer',
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: null,
+        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'silicon' }],
+        materialOverrides: {
+          [MaterialCode.Silicon]: {
+            bindingEnergy: 1.1,
+          },
+        },
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          vacancies: true,
+          bondingElectrons: true,
+          electricField: true,
+        },
+        activeDockTab: 'band',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-explorer',
+            title: '4. Interactive Bandgap Explorer',
+            bodyHtml:
+              'At <code>E<sub>b</sub> = 1.10 eV</code> (Silicon), thermal vibrations excite moderate carrier pairs. Open the <b>Material</b> editor to sweep <code>E<sub>b</sub></code> live between semimetal (<code>0.00 eV</code>), semiconductor (<code>1.10 eV</code>), and insulator (<code>4.00 eV</code>).',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+    ],
+  },
+
+  {
     id: 'f2-field-before-flow',
     title: '1. Field Before Flow (First Lesson)',
     subtitle: 'Electromagnetic waves propagate much faster than electron drift',
     guidance:
-      'Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the top wire, conduction electrons everywhere begin drifting smoothly and simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.',
+      'Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the straight horizontal wire, conduction electrons everywhere begin drifting smoothly from left (−) to right (+) simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.',
     prediction: {
       prompt: 'When the battery is switched on, which electrons in the circuit start moving first?',
       options: [
@@ -488,10 +690,130 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       showTemperatureSlider: false,
       showSwitchToggle: false,
       showWorldSettings: false,
-      visibleLayers: ['freeElectrons', 'electricField', 'voltageMap', 'surfaceCharge', 'currentDensity'],
+      visibleLayers: [
+        'freeElectrons',
+        'electricField',
+        'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
+        'energyFlow',
+      ],
       allowProbes: false,
     },
     defaultProbes: [],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Thermal Motion vs. Net Current (0 V)',
+        cameraRect: { x0: 19, y0: 16, x1: 51, y1: 32 },
+        spotlightRect: { x0: 15, y0: 21, x1: 55, y1: 25 },
+        protectRects: [{ x0: 15, y0: 21, x1: 55, y1: 25 }],
+        sourceVoltage: 0.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          currentDensity: true,
+          nucleiVibration: true,
+          electricField: false,
+          surfaceCharge: false,
+          voltageMap: false,
+          energyFlow: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-thermal',
+            title: '1. Thermal Motion vs. Net Current (0 V)',
+            bodyHtml:
+              'At <b>0 V</b>, conduction electrons zip around at high random thermal speed (<code>v<sub>th</sub></code>), but leftward and rightward motions cancel so net current is <b>I = 0.00 A</b>.',
+            targetCell: { x: 35, y: 23 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Surface Charges Steer the Interior Field',
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: { x0: 15, y0: 21, x1: 55, y1: 25 },
+        protectRects: [{ x0: 15, y0: 21, x1: 55, y1: 25 }],
+        sourceVoltage: 8.0,
+        temperature: 0.25,
+        layers: {
+          surfaceCharge: true,
+          electricField: true,
+          voltageMap: true,
+          freeElectrons: false,
+          currentDensity: false,
+          energyFlow: false,
+        },
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c2-surface',
+            title: '2. Surface Charges Steer the Interior Field',
+            bodyHtml:
+              'Applying <b>+8 V</b> establishes a spatial gradient of <b>Surface +/−</b> charges along the conductor boundaries at light speed (<code>c</code>), steering the interior electric field <b>E = −∇φ</b>.',
+            targetCell: { x: 35, y: 23 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Slow Electron Drift Inside a Fast Field',
+        cameraRect: { x0: 10, y0: 14, x1: 60, y1: 34 },
+        spotlightRect: null,
+        protectRects: [{ x0: 15, y0: 21, x1: 55, y1: 25 }],
+        sourceVoltage: 8.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          currentDensity: true,
+          electricField: true,
+          energyFlow: true,
+          surfaceCharge: false,
+          voltageMap: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-drift',
+            title: '3. Slow Electron Drift Inside a Fast Field',
+            bodyHtml:
+              'While electromagnetic energy (<b>Poynting S = E × B</b>) races through the field at speed <code>c</code>, individual electrons drift smoothly from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.',
+            targetCell: { x: 35, y: 23 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Scaling Voltage & Reversing Polarity',
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: null,
+        sourceVoltage: 14.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          currentDensity: true,
+          electricField: true,
+          surfaceCharge: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        ghostTraceId: 'step-3',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-scale',
+            title: '4. Scaling Voltage & Reversing Polarity',
+            bodyHtml:
+              'Stepping source voltage to <b>+14 V</b> strengthens the longitudinal field and boosts drift current relative to the <b>Ghost Trace</b>.',
+            targetCell: { x: 35, y: 23 },
+          },
+        ],
+      },
+    ],
   },
 
   {
@@ -499,7 +821,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '2. Wide vs. Narrow Wire (Resistance & Heating)',
     subtitle: 'Current capacity and resistance scale with conductor cross-section',
     guidance:
-      'Observe how the narrow 3-site test wire bottlenecks conduction electrons, concentrating the electric field and heating the atomic lattice via electron-nucleus collisions. Pause the simulation and paint with the Metal brush to widen the bottleneck from 3 to 6 sites: watch the parallel conduction channels double the ammeter current (I_wire) while reducing local Joule heating.',
+      'Observe how the narrow 3-site test wire bottlenecks conduction electrons drifting from left (−) to right (+), concentrating the electric field and heating the atomic lattice via electron-nucleus collisions. Pause the simulation and paint with the Metal brush to widen the bottleneck from 3 to 6 sites: watch the parallel conduction channels boost the ammeter current while reducing local Joule heating.',
     prediction: {
       prompt:
         'If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?',
@@ -513,7 +835,14 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'Doubling the conductor cross-section provides twice as many parallel atomic lanes for the Fermi electron sea to drift through under the same electric field. Because electrical conductance scales with cross-sectional area (G ∝ A / L), total current roughly doubles while the resistance halves.',
     },
     buildScene: () => buildF1Scene(3, 1, 4.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD },
+    worldOverrides: {
+      ...CANONICAL_LESSON_WORLD,
+      latticeScattering: 'full',
+      coreRepulsion: 0.55,
+      nucleusMass: 0.9,
+      nucleusSpring: 25,
+      heatExchangeRate: 0.01,
+    },
     defaultLayers: {
       freeElectrons: true,
       nucleiVibration: true,
@@ -543,9 +872,117 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'v1', type: 'voltmeter', label: 'V_wire', ax: 15, ay: 26.5, bx: 55, by: 26.5 },
-      { id: 'a1', type: 'ammeter', label: 'I_wire', x0: 35, y0: 25, x1: 35, y1: 28 },
-      { id: 't1', type: 'thermometer', label: 'T_wire', x: 35, y: 26.5, rx: 18, ry: 2 },
+      { id: 'v1', type: 'voltmeter', label: 'V_wire', ax: 18, ay: 26.5, bx: 52, by: 26.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_wide', x0: 22, y0: 22, x1: 22, y1: 30 },
+      { id: 'a2', type: 'ammeter', label: 'I_narrow', x0: 42, y0: 24, x1: 42, y1: 29 },
+      { id: 't1', type: 'thermometer', label: 'T_wire', x: 42, y: 26.5, rx: 8, ry: 1.5 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Current Continuity: Wide vs. Narrow',
+        cameraRect: { x0: 10, y0: 16, x1: 60, y1: 36 },
+        spotlightRect: { x0: 12, y0: 23, x1: 52, y1: 29 },
+        protectRects: [{ x0: 12, y0: 23, x1: 52, y1: 29 }],
+        sourceVoltage: 8.0,
+        layers: {
+          freeElectrons: true,
+          currentDensity: true,
+          nucleiVibration: false,
+          electricField: false,
+          voltageMap: false,
+          surfaceCharge: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-continuity',
+            title: '1. Current Continuity: Wide vs. Narrow',
+            bodyHtml:
+              'By charge conservation, total steady current entering the wide rail (<b>I<sub>wide</sub></b>) equals total current through the narrow neck (<b>I<sub>narrow</sub></b>), forcing electrons to drift faster inside the constriction.',
+            targetCell: { x: 32, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Concentration of Voltage Drop & Electric Field',
+        cameraRect: { x0: 10, y0: 16, x1: 60, y1: 36 },
+        spotlightRect: { x0: 32, y0: 25, x1: 52, y1: 28 },
+        protectRects: [{ x0: 32, y0: 25, x1: 52, y1: 28 }],
+        sourceVoltage: 8.0,
+        layers: {
+          voltageMap: true,
+          electricField: true,
+          surfaceCharge: true,
+          freeElectrons: false,
+          currentDensity: false,
+          nucleiVibration: false,
+        },
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c2-field-drop',
+            title: '2. Concentration of Voltage Drop & Electric Field',
+            bodyHtml:
+              'Inspect the <b>1D Band &amp; Potential Profile</b>: because resistance scales inversely with width (<code>R ∝ L / A</code>), the potential slope and electric field <b>E</b> are steepest inside the narrow bottleneck.',
+            targetCell: { x: 42, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Microscopic Collisions & Joule Heating',
+        cameraRect: { x0: 28, y0: 20, x1: 56, y1: 33 },
+        spotlightRect: { x0: 32, y0: 25, x1: 52, y1: 28 },
+        protectRects: [{ x0: 32, y0: 25, x1: 52, y1: 28 }],
+        sourceVoltage: 8.0,
+        layers: {
+          freeElectrons: true,
+          nucleiVibration: true,
+          electricField: true,
+          voltageMap: false,
+          surfaceCharge: false,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-joule',
+            title: '3. Microscopic Collisions & Joule Heating',
+            bodyHtml:
+              'Accelerated electrons scatter off atomic cores inside the narrow neck, transferring kinetic energy into lattice vibrations and raising neck temperature <b>T<sub>wire</sub></b> via Joule heating (<b>J · E</b>).',
+            targetCell: { x: 42, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: "4. Ohm's Law & Metallic Temperature Coefficient",
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: null,
+        sourceVoltage: 8.0,
+        layers: {
+          freeElectrons: true,
+          nucleiVibration: true,
+          electricField: true,
+          currentDensity: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'xy',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-ohm',
+            title: "4. Ohm's Law & Metallic Temperature Coefficient",
+            bodyHtml:
+              'Switch to <b>X-Y (I-V)</b> scope mode or paint with the <b>Metal</b> brush to widen the constriction and watch how doubling the cross-section doubles conductance.',
+            targetCell: { x: 42, y: 26 },
+          },
+        ],
+      },
     ],
   },
 
@@ -566,7 +1003,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       explanation:
         'By Maxwell’s equations, electromagnetic power flux is given by the Poynting vector S = (E × B) / μ₀. Surface charges on the conductors establish E in the surrounding space while the current creates B; their cross product channels energy through the field outside the wires and radially inward across the resistor surface where it becomes Joule heat.',
     },
-    buildScene: () => buildF1Scene(3, 1, 4.0),
+    buildScene: () => buildF1LoopScene(3, 1, 4.0),
     worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       energyFlow: true,
@@ -600,7 +1037,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '4. Capacitor & Dielectric Polarization',
     subtitle: 'Charge separation on parallel plates and dielectric bound charge shift',
     guidance:
-      'Watch conduction electrons surge onto the bottom negative plate while leaving uncompensated positive nuclei on the top plate, building a strong vertical electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).',
+      'Watch conduction electrons surge onto the left negative plate while leaving uncompensated positive nuclei on the right positive plate, building a strong horizontal electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).',
     prediction: {
       prompt:
         'What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?',
@@ -644,8 +1081,133 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'v1', type: 'voltmeter', label: 'V_cap', ax: 30, ay: 17, bx: 30, by: 22 },
-      { id: 'a1', type: 'ammeter', label: 'I_in', x0: 41, y0: 21, x1: 41, y1: 23 },
+      { id: 'v1', type: 'voltmeter', label: 'V_cap', ax: 32.5, ay: 20, bx: 37.5, by: 20 },
+      { id: 'a1', type: 'ammeter', label: 'I_in', x0: 30, y0: 18, x1: 30, y1: 22 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Transient Charging Surge (RC Exponential)',
+        cameraRect: { x0: 16, y0: 10, x1: 54, y1: 30 },
+        spotlightRect: { x0: 32, y0: 15, x1: 38, y1: 25 },
+        protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
+        sourceVoltage: 4.0,
+        electrodeOverrides: [
+          { role: 'plus', mode: 'dc' },
+          { role: 'minus', mode: 'dc' },
+        ],
+        layers: {
+          freeElectrons: true,
+          surfaceCharge: true,
+          electricField: true,
+          bondingElectrons: false,
+          voltageMap: false,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-rc-charge',
+            title: '1. Transient Charging Surge (RC Exponential)',
+            bodyHtml:
+              'Under DC bias, electrons pile onto the left negative plate while depleting the right positive plate until gap voltage <b>V<sub>cap</sub></b> balances the source and charging current <b>I<sub>in</sub></b> decays toward zero.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Electrostatic Energy Stored in the Gap',
+        cameraRect: { x0: 24, y0: 12, x1: 46, y1: 28 },
+        spotlightRect: { x0: 32, y0: 15, x1: 38, y1: 25 },
+        protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
+        sourceVoltage: 4.0,
+        electrodeOverrides: [
+          { role: 'plus', mode: 'dc' },
+          { role: 'minus', mode: 'dc' },
+        ],
+        layers: {
+          electricField: true,
+          voltageMap: true,
+          bondingElectrons: true,
+          freeElectrons: true,
+          surfaceCharge: false,
+          currentDensity: false,
+        },
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c2-gap-energy',
+            title: '2. Electrostatic Energy Stored in the Gap',
+            bodyHtml:
+              'Inside the insulating dielectric gap, bound valence electrons stretch rightward toward the positive plate, polarizing the crystal and storing electrostatic energy across the potential drop in the <b>1D Band Profile</b>.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Discharging & Polarity Reversal',
+        cameraRect: { x0: 16, y0: 10, x1: 54, y1: 30 },
+        spotlightRect: null,
+        protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
+        sourceVoltage: -4.0,
+        electrodeOverrides: [
+          { role: 'plus', mode: 'dc' },
+          { role: 'minus', mode: 'dc' },
+        ],
+        layers: {
+          freeElectrons: true,
+          surfaceCharge: true,
+          electricField: true,
+          bondingElectrons: true,
+          currentDensity: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        ghostTraceId: 'step-1',
+        callouts: [
+          {
+            id: 'c3-discharge',
+            title: '3. Discharging & Polarity Reversal',
+            bodyHtml:
+              'Flipping source polarity reverses the electric field and drives a transient discharge/recharge current surge compared against the <b>Ghost Trace</b>.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. AC Displacement Current Across an Insulator',
+        cameraRect: { x0: 16, y0: 10, x1: 54, y1: 30 },
+        spotlightRect: null,
+        protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: [
+          { role: 'plus', mode: 'ac', acAmp: 8.0, acFreq: 0.25 },
+          { role: 'minus', mode: 'ac', acAmp: 8.0, acFreq: 0.25 },
+        ],
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          electricField: true,
+          currentDensity: true,
+          surfaceCharge: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-ac-displacement',
+            title: '4. AC Displacement Current Across an Insulator',
+            bodyHtml:
+              'Switching the supply to an <b>AC Sine Wave</b> (<code>8 V, f = 0.25</code>) continuously sloshes charge onto and off the plates so alternating current flows via Maxwell displacement current (<b>ε₀ ∂E/∂t</b>) without electrons crossing the insulator.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
     ],
   },
 
@@ -701,8 +1263,122 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'a1', type: 'ammeter', label: 'I_coil', x0: 32, y0: 17, x1: 32, y1: 14 },
-      { id: 'v1', type: 'voltmeter', label: 'V_switch', ax: 9.5, ay: 15.5, bx: 12.5, by: 15.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_coil', x0: 35, y0: 9, x1: 35, y1: 6 },
+      { id: 'v1', type: 'voltmeter', label: 'V_switch', ax: 10.2, ay: 7.5, bx: 11.8, by: 7.5 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Ramping Current & Building Magnetic Flux (B_z)',
+        cameraRect: { x0: 6, y0: 3, x1: 64, y1: 37 },
+        spotlightRect: { x0: 14, y0: 6, x1: 58, y1: 35 },
+        protectRects: [{ x0: 14, y0: 6, x1: 58, y1: 35 }],
+        sourceVoltage: 8.0,
+        switchClosed: true,
+        layers: {
+          magneticField: true,
+          currentDensity: true,
+          freeElectrons: true,
+          electricField: false,
+          energyFlow: false,
+          voltageMap: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-ramp',
+            title: '1. Ramping Current & Building Magnetic Flux (B_z)',
+            bodyHtml:
+              'With the <b>Switch CLOSED</b>, electrons enter at the bottom-left and circulate around the 3-turn coil, building out-of-plane magnetic flux <b>B<sub>z</sub></b> inside the hollow vacuum core.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Steady-State Magnetic Energy Storage',
+        cameraRect: { x0: 18, y0: 10, x1: 54, y1: 31 },
+        spotlightRect: { x0: 27, y0: 18, x1: 45, y1: 23 },
+        protectRects: [{ x0: 27, y0: 18, x1: 45, y1: 23 }],
+        sourceVoltage: 8.0,
+        switchClosed: true,
+        warmupSteps: 220,
+        layers: {
+          magneticField: true,
+          energyFlow: true,
+          freeElectrons: true,
+          electricField: false,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c2-storage',
+            title: '2. Steady-State Magnetic Energy Storage',
+            bodyHtml:
+              'In steady state, dense magnetic flux <b>B<sub>z</sub></b> fills the hollow core (storing magnetic energy <code>B² / 2μ₀</code>) while the closed switch drops almost zero voltage.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Opening the Switch: Faraday Flyback Spike',
+        cameraRect: { x0: 4, y0: 4, x1: 50, y1: 30 },
+        spotlightRect: { x0: 9, y0: 5, x1: 14, y1: 10 },
+        protectRects: [
+          { x0: 9, y0: 5, x1: 14, y1: 10 },
+          { x0: 27, y0: 18, x1: 45, y1: 23 },
+        ],
+        sourceVoltage: 8.0,
+        switchClosed: false,
+        layers: {
+          electricField: true,
+          magneticField: true,
+          voltageMap: true,
+          freeElectrons: true,
+          energyFlow: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-flyback',
+            title: '3. Opening the Switch: Faraday Flyback Spike',
+            bodyHtml:
+              'Opening the switch interrupts coil current; the rapidly collapsing core flux (<b>−∂B<sub>z</sub>/∂t</b>) induces a rotational Faraday EMF (<b>∇ × E = −∂B/∂t</b>) that fires a <b>&gt;5×</b> flyback voltage spike across <b>V<sub>switch</sub></b>!',
+            targetCell: { x: 11, y: 7 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Prediction: Inductive Kick & Snubbing',
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: null,
+        sourceVoltage: 8.0,
+        switchClosed: false,
+        layers: {
+          freeElectrons: true,
+          magneticField: true,
+          electricField: true,
+          energyFlow: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-kick-predict',
+            title: '4. Prediction: Inductive Kick & Snubbing',
+            bodyHtml:
+              'Toggle the <b>Switch</b> open and closed to observe repeated magnetic charging and Faraday flyback spikes, then test your understanding in the prediction challenge.',
+            targetCell: { x: 35, y: 20 },
+          },
+        ],
+      },
     ],
   },
 
@@ -723,7 +1399,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       explanation:
         'In a classical plasma/lattice simulation, electrons move at thermal speeds v_th ∝ √T. Heating the wire gives classical electrons higher kinetic energy relative to the fixed Gaussian core potential hills, reducing large-angle Rutherford/core deflections and increasing drift current. In real quantum metals, Pauli exclusion already locks conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance.',
     },
-    buildScene: () => buildF1Scene(3, 1, 3.0),
+    buildScene: () => buildF1LoopScene(3, 1, 3.0),
     worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,

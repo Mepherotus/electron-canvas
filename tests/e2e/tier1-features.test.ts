@@ -992,16 +992,16 @@ describe('Tier 1: Feature Coverage (Features 1 to 18)', () => {
   // Feature 17: Lesson Corpus Export & Verification (M5 / §R4)
   // =========================================================================
   describe('Feature 17: Lesson Corpus Export & Verification', () => {
-    test('F17.1: exportAllLessonsToDirectory exports all 11 curriculum presets', () => {
+    test('F17.1: exportAllLessonsToDirectory exports all 12 curriculum presets', () => {
       const result = exportAllLessonsToDirectory('/tmp/test-lessons-tier1');
-      expect(result.manifest.count).toBe(11);
-      expect(result.writtenFiles.length).toBeGreaterThanOrEqual(11);
+      expect(result.manifest.count).toBe(12);
+      expect(result.writtenFiles.length).toBeGreaterThanOrEqual(12);
     });
 
     test('F17.2: Manifest lessons/index.json has version=1 and valid preset list', () => {
       const result = exportAllLessonsToDirectory('/tmp/test-lessons-tier1');
       expect(result.manifest.version).toBe(1);
-      expect(result.manifest.lessons).toHaveLength(11);
+      expect(result.manifest.lessons).toHaveLength(12);
     });
 
     test('F17.3: Every exported preset builds a valid scene with positive dimensions', () => {
@@ -1044,7 +1044,7 @@ describe('Tier 1: Feature Coverage (Features 1 to 18)', () => {
     });
 
     test('F18.2: Category-partition coverage maps to all requirements in ORIGINAL_REQUEST', () => {
-      expect(STAGE1_EXPERIMENTS.length).toBe(11);
+      expect(STAGE1_EXPERIMENTS.length).toBe(12);
     });
 
     test('F18.3: Independent test state setup and teardown across separate engine instances', () => {

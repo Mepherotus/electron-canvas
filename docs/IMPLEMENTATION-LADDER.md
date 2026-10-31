@@ -53,11 +53,14 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
 | **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `7A` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`6A`** | `READY` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **9** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
+| **8** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
+| **9** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
 | **10** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B` | `6D` | Gemini Argon | `Normal` | `High` |
-| **11** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `7A` | Gemini Argon | `Normal` | `High` |
-| **12** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **11** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **12** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`–`6D` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **13** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **14** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2` | `7A` | Gemini Argon | `Normal` | `High` |
+| **15** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-1`–`PHYS-3` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -408,13 +411,15 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6.0-1`:** Review `docs/CURRICULUM-GEOMETRIES.md` after Phase `6.0` completes to confirm that BJT base recombination does not starve collector current on WebGPU and that the `140x80` astable oscillator period fits within `1–2 s/div` on the oscilloscope (`~150–400` simulation steps per cycle).
+  * **[Handoff Note]:** Enforce Left-to-Right Electron Flow Topology: place ContactMinus (Source/Emitter/Cathode) on the LEFT and ContactPlus (Drain/Collector/Anode) on the RIGHT (no closed return loops) so electrons drift left-to-right under V > 0 and align 1:1 with the 1D Band Profile.
+
 
 ---
 
 ## Phase `6A`: Curriculum Block A — Foundations of Electrodynamics (`Lessons L01 – L05`)
 
 * **Phase ID:** `6A`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `5A`–`5F`
 * **Depended On By (Downstream):** `6B`, `6C`, `6D`
 * **Functional Description:**
@@ -468,6 +473,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-1`:** Ensure `tests/ui/lessons.test.ts` and `tests/ui/tooltips.test.ts` are updated cleanly when adding new curriculum preset IDs to `#experiment-select` and `lessons/index.json`.
+  * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, electrons moving left-to-right for V > 0, no bottom return loop) for L01, L02, L03, and L04 (only L05 inductor keeps a 2D hollow coil loop for Bz flux), and update any affected geometry assertions in tests/ui/experiments.test.ts.
+
   * **[Handoff Note]:** Use LessonStep[], morphSceneCells (src/sim/morph.ts), and applyLessonStep (src/ui/storyboard.ts) following the f8-pn-diode reference storyboard.
 
   * **[Handoff Note]:** Layers surfaceCharge (bit 8) and currentDensity (bit 9) are available in LayerVisibility and packLayerFlags for L02 and L04 storyboards.
@@ -478,7 +485,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** BLOCKED (5F, 6A)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5F`, `6A`
 * **Depended On By (Downstream):** `6C`, `6D`
 * **Functional Description:**
@@ -518,6 +525,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6B-1`:** Verify in `L08` Step 1 (`V = 0 V`) and Step 4 (`V = -6 V`) that the shaded depletion width $W_{\text{dep}}$ in `bandProfile.ts` visibly widens by $\ge 1.6\times$ when switching from `0 V` to `-6 V`.
+  * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, no bottom return loop) for L06, L07, and L08 so electrons drift left-to-right under V > 0 and the 1D Band Profile aligns vertically with the bar.
+
 
 ---
 
@@ -564,6 +573,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6C-1`:** Ensure that when `L09` (`BJT`) or `L11` (`JFET`) is loaded, the `npn-bjt` and `jfet` prefabs in `#stamp-select` match the lesson's verified geometry so students can stamp additional transistors in Sandbox Mode.
+  * **[Handoff Note]:** Enforce Left-to-Right Electron Flow for all 3 transistors (L09 NPN BJT, L10 MOSFET, L11 JFET): Emitter/Source (ContactMinus) on LEFT, Base/Gate in CENTER, Collector/Drain (ContactPlus) on RIGHT so electrons flow left-to-right.
+
 
 ---
 
@@ -572,7 +583,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `6D`
 * **Status:** BLOCKED (5F, 6.0, 6C)
 * **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6C`
-* **Depended On By (Downstream):** `7A`
+* **Depended On By (Downstream):** `PHYS-1`, `7A`
 * **Functional Description:**
   * **Lesson `L12`: RC Low-Pass Filter (`f10-rc-lowpass`, Grid `112x64`)**
     * *Core Phenomenon:* A series resistive constriction ($R$) followed by a shunt parallel-plate capacitor ($C$) passes slow DC / low-frequency AC signals to the output ($V_{\text{out}} \approx V_{\text{in}}$) while shunting rapid high-frequency AC fluctuations before the capacitor can charge ($V_{\text{out}} \to 0$).
@@ -617,16 +628,125 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6D-1`:** After completing Phase `6D`, run a full 15-lesson browser walkthrough (`L01` through `L15`) at `1920x1080` to verify that every step's callout cards obey `protectRects` avoidance and never obscure active circuit branches.
+  * **[Handoff Note]:** Enforce Left-to-Right Topology for L12-L15: place input/negative supply terminals on the left and output/positive supply terminals on the right so electron drift and signal propagation flow left-to-right.
+
 
 ---
 
-# PART III: Open-Source Licensing & Public Release (`7A`)
+# PART III: Phase PHYS — First-Principles Magic-Number Elimination & Solver De-Calibration (`PHYS-1` – `PHYS-3`)
+
+## Phase `PHYS-1`: Tier 1 Magic-Number Elimination — Relativistic Boris Push, Unified `relaxCoupling` & Contact/Turn-On De-Tuning
+
+* **Phase ID:** `PHYS-1`
+* **Status:** BLOCKED (6D)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`
+* **Depended On By (Downstream):** `PHYS-2`, `7A`
+* **Functional Description:**
+  * Eliminates the Tier 1 redundant speed clamps, dead parameters, and CPU/WebGPU tuning drift accumulated during earlier calibration loops without altering macroscopic lesson behavior.
+  * Retires `MAX_FREE_ELECTRON_SPEED = 3.4` (`0.68c`) by activating the existing relativistic proper-velocity Boris integrator (`u = gamma * v`), which naturally bounds carrier speeds strictly below `world.c`.
+  * Unifies CPU and WebGPU longitudinal relaxation (`jAlpha`) and contact-edge space-charge thresholds (`localRho`) so `WorldSettings.relaxCoupling` is no longer a dead `void relaxCoupling` parameter.
+* **Architectural / Design Description:**
+  * **Relativistic Boris Push (`src/sim/forces.ts:31, 135-162`, `src/sim/engine.ts:491`, `src/webgpu/stages/push.ts:46, 52-72, 716`):** Pass `this.world.c` (CPU) and `params.c` (WebGPU) into `borisPush(...)` instead of `0.0`, and remove the post-push `clampElectronSpeed(tempV, MAX_FREE_ELECTRON_SPEED)` hard clamp.
+  * **Unified `relaxCoupling` (`src/sim/poisson.ts:252, 285`, `src/webgpu/stages/fields.ts:404, 434`, `src/webgpu/layout.ts`):** Remove `void relaxCoupling;` in `relaxDirichletPhi` and unify the hardcoded CPU (`jAlpha = 0.15`) and WebGPU (`0.05`) longitudinal replenishment factors onto `relaxCoupling`.
+  * **Contact Space-Charge Threshold Parity (`src/sim/engine.ts:424`, `src/webgpu/stages/push.ts:682`):** Unify the split CPU (`localRho > 0.35`) and WebGPU (`localRho > 0.45`) contact-to-wire space-charge unsticking threshold onto a single grid-derived threshold.
+  * **Transit-Time PSU Turn-On Ramp (`src/sim/psu.ts:294`):** Replace the hardcoded `min(1.0, 0.35 + 0.65 * (time / 1.5))` startup ramp with a smooth light-transit ramp parameterized by `c * time / max(width, height)`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase PHYS-1: Tier 1 Magic-Number Elimination — Relativistic Boris Push, Unified `relaxCoupling` & Contact/Turn-On De-Tuning**.
+
+  1. **Relativistic Boris Push Integration (`forces.ts`, `engine.ts`, `stages/push.ts`):**
+     - Pass `this.world.c` (CPU) and `params.c` (WebGPU) to `borisPush(...)` instead of `0.0`.
+     - Remove the post-push hard clamp `clampElectronSpeed(tempV, MAX_FREE_ELECTRON_SPEED)` and retire `MAX_FREE_ELECTRON_SPEED = 3.4` across CPU and WebGPU.
+  2. **Unified `relaxCoupling` Factor (`poisson.ts`, `stages/fields.ts`, `layout.ts`):**
+     - Remove `void relaxCoupling;` in `relaxDirichletPhi`.
+     - Parameterize CPU `jAlpha = 0.15` and WebGPU `0.05` longitudinal replenishment factors from `WorldSettings.relaxCoupling`.
+  3. **Contact Space-Charge Threshold Parity (`engine.ts`, `stages/push.ts`):**
+     - Unify split CPU (`localRho > 0.35`) and WebGPU (`localRho > 0.45`) contact-to-wire space-charge unsticking threshold onto a single grid-derived threshold.
+  4. **Transit-Time PSU Turn-On Ramp (`psu.ts`):**
+     - Replace hardcoded `min(1.0, 0.35 + 0.65 * (time / 1.5))` with smooth light-transit ramp parameterized by `c * time / max(width, height)`.
+  5. **Verification Gate:**
+     - Validate WGSL with `electron-canvas_wgsl-tools`.
+     - Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-1-1`:** Confirm that relativistic Boris integration at `c = 5` preserves all 15 lesson quantitative targets (`tests/ui/lessons.test.ts` and `tests/feasibility/curriculum-devices.test.ts`) with zero Courant or CFL violations.
+
+---
+
+## Phase `PHYS-2`: Tier 2 Field & Contact De-Calibration — Helmholtz Longitudinal Projection, Field-Driven Ohmic Contacts & Boltzmann Bound Scaling
+
+* **Phase ID:** `PHYS-2`
+* **Status:** BLOCKED (PHYS-1)
+* **Depends On (Upstream):** `PHYS-1`
+* **Depended On By (Downstream):** `PHYS-3`, `7A`
+* **Functional Description:**
+  * Eliminates the Tier 2 field-coupling and battery-pump magic numbers that were originally introduced to compensate for 6-sweep SOR potential lag and non-local carrier teleportation.
+  * Makes the Yee electric field longitudinal component match `-grad(phi)` by construction so `-int E · dl` and `phi(b) - phi(a)` agree without one-way `jAlpha` boosts.
+* **Architectural / Design Description:**
+  * **Helmholtz Longitudinal/Transverse Field Projection (`src/sim/poisson.ts:300-374`, `src/webgpu/stages/fields.ts:380-450`):** Decompose the electric field update into transverse Faraday induction (`E_trans = E + grad(phiPrev)`) and exact longitudinal electrostatic gradient (`-grad(phi)`), retiring the hardcoded `alpha = 0.55` electrode factor and `jAlpha` one-way rectifier while preserving open-switch rotational Faraday induction (`-dB/dt`) in `L05`.
+  * **Field-Driven Neutral Ohmic Contact Reservoirs (`src/sim/pump.ts:609-689`, `src/webgpu/stages/pump.ts:196-292`):** Replace the 5 empirical pump constants (`frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.30)`, `0.72` interior threshold, `0.42` edge offset, `vDrift = min(1.2, 0.35 * sqrt(deltaV))`, `cooldown = 5`) with local charge-neutral Ohmic contact replenishment driven directly by the boundary electric field `-grad(phi)`.
+  * **Boltzmann-Derived Bound-Electron Thermostat Scaling (`src/sim/thermostat.ts:55`, `src/sim/bonds.ts:593`, `src/webgpu/stages/thermostat.ts:193`):** Replace `boundScale = clamp((T - 0.25) * 1.5 + 0.20, 0.20, 1.0)` with a parameterless Boltzmann factor derived from `T / bindingEnergy`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase PHYS-2: Tier 2 Field & Contact De-Calibration — Helmholtz Longitudinal Projection, Field-Driven Ohmic Contacts & Boltzmann Bound Scaling**.
+
+  1. **Helmholtz Longitudinal/Transverse Field Projection (`poisson.ts`, `stages/fields.ts`):**
+     - Decompose the electric field update into transverse Faraday induction (`E_trans = E + grad(phiPrev)`) and exact longitudinal electrostatic gradient (`-grad(phi)`).
+     - Retire the hardcoded `alpha = 0.55` electrode factor and `jAlpha` one-way rectifier while preserving open-switch rotational Faraday induction (`-dB/dt`) in `L05`.
+  2. **Field-Driven Neutral Ohmic Contact Reservoirs (`pump.ts`, `stages/pump.ts`):**
+     - Replace the 5 empirical injection heuristics (`frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.30)`, `0.72` interior threshold, `0.42` edge offset, `vDrift = min(1.2, 0.35 * sqrt(deltaV))`, `cooldown = 5`) with local charge-neutral Ohmic contact replenishment driven directly by the boundary electric field `-grad(phi)`.
+  3. **Boltzmann-Derived Bound-Electron Thermostat Scaling (`thermostat.ts`, `bonds.ts`, `stages/thermostat.ts`):**
+     - Replace `boundScale = clamp((T - 0.25) * 1.5 + 0.20, 0.20, 1.0)` with a parameterless Boltzmann factor derived from `T / bindingEnergy`.
+  4. **Verification Gate:**
+     - Validate WGSL with `electron-canvas_wgsl-tools`.
+     - Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-2-1`:** Verify that `voltageBetween` (`-int E · dl`) and `samplePhi(b) - samplePhi(a)` agree within `<= 10%` across `L01`–`L15` and that `f5-inductor` retains its `>= 5x` open-switch flyback spike.
+
+---
+
+## Phase `PHYS-3`: Tier 3 Semiconductor Bond & Interface De-Calibration — Continuous Orbital Potential & Energy-Conserving Band Transitions
+
+* **Phase ID:** `PHYS-3`
+* **Status:** BLOCKED (PHYS-2)
+* **Depends On (Upstream):** `PHYS-2`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * Replaces the Tier 3 piecewise semiconductor state-machine thresholds (~15 magic numbers across `bondDynamics.ts`, `bonds.ts`, `forces.ts`, and `stages/bonds.ts`) with a continuous saturating orbital potential and a unified energy-conservation law for ionization, capture, vacancy hopping, and metal-semiconductor contacts.
+* **Architectural / Design Description:**
+  * **Continuous Saturating Orbital Well (`src/sim/bonds.ts:162-171`, `src/sim/bondDynamics.ts:240, 331-342`, `src/webgpu/stages/bonds.ts`):** Replace the `0.75` host stiffness multiplier, `1 + 12 * distSq^2` anharmonic wall, `thermoScale = clamp((T - 0.25) * 4.0, 0, 1)`, and `0.25`/`0.65 * Ef` ionization gates with a single continuous saturating orbital potential `U(r) = E_b * (1 - exp(-k * r^2 / (2 * E_b)))` parameterized strictly by `(bindingEnergy, bondStiffness)`.
+  * **Unified Energy-Conserving Capture, Hopping & Contact Injection (`src/sim/bondDynamics.ts:368-375, 539-572, 772-867`, `src/sim/forces.ts:390, 426`, `src/webgpu/stages/bonds.ts`, `src/webgpu/stages/push.ts`):** Replace the ad-hoc geometric/velocity gates (`dotDv > -0.10`, `dist < 0.54`, `efScale = 0.55`, `dNew <= 0.55`, `0.18 * vRel`, `score > 0.012`, `vTarget` saddle kick, and the hardcoded `+6.0 eV` conductor-to-P barrier) with a local two-band energy-and-momentum conservation criterion (`Delta E_band + Delta U_orbital + q * Delta phi <= E_kin`) on both CPU and WebGPU while keeping `maxStorageBuffersPerShaderStage <= 8`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase PHYS-3: Tier 3 Semiconductor Bond & Interface De-Calibration — Continuous Orbital Potential & Energy-Conserving Band Transitions**.
+
+  1. **Continuous Saturating Orbital Well (`bonds.ts`, `bondDynamics.ts`, `stages/bonds.ts`):**
+     - Replace the `0.75` host stiffness multiplier, `1 + 12 * distSq^2` anharmonic wall, `thermoScale = clamp((T - 0.25) * 4.0, 0, 1)`, and `0.25`/`0.65 * Ef` ionization gates with a single continuous saturating orbital potential `U(r) = E_b * (1 - exp(-k * r^2 / (2 * E_b)))` parameterized strictly by `(bindingEnergy, bondStiffness)`.
+  2. **Unified Energy-Conserving Capture, Hopping & Contact Injection (`bondDynamics.ts`, `forces.ts`, `stages/bonds.ts`, `stages/push.ts`):**
+     - Replace the ad-hoc geometric/velocity gates (`dotDv > -0.10`, `dist < 0.54`, `efScale = 0.55`, `dNew <= 0.55`, `0.18 * vRel`, `score > 0.012`, `vTarget` saddle kick, and hardcoded `+6.0 eV` conductor-to-P barrier) with a local two-band energy-and-momentum conservation criterion (`Delta E_band + Delta U_orbital + q * Delta phi <= E_kin`) on both CPU and WebGPU while keeping `maxStorageBuffersPerShaderStage <= 8`.
+  3. **Verification Gate:**
+     - Validate WGSL with `electron-canvas_wgsl-tools`.
+     - Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-3-1`:** Confirm that PN diode rectification (`L08`), NPN BJT current gain `beta > 2.5` (`L09`), MOSFET inversion (`L10`), and JFET pinch-off (`L11`) emerge from the unified orbital potential without per-device threshold branches.
+
+---
+
+# PART IV: Open-Source Licensing & Public Release (`7A`)
 
 ## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
 
 * **Phase ID:** `7A`
-* **Status:** BLOCKED (5F, 6D)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`
+* **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-1`–`PHYS-3`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.

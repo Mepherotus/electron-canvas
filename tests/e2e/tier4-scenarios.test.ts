@@ -67,7 +67,7 @@ describe('Tier 4: Real-World Curriculum Scenarios & Full Workloads', () => {
       const preset = getExperimentById('f2-field-before-flow');
       const scene = preset.buildScene();
       const engine = new Engine(scene, preset.worldOverrides);
-      const counter = engine.addCrossingCounter(50, 22, 50, 26);
+      const counter = engine.addCrossingCounter(35, 22, 35, 26);
       engine.run(400);
       expect(typeof counter.electronCount).toBe('number');
     });
@@ -83,8 +83,8 @@ describe('Tier 4: Real-World Curriculum Scenarios & Full Workloads', () => {
       let rightCount = 0;
       for (let i = 0; i < engine.electrons.count; i++) {
         const x = engine.electrons.x[i];
-        if (x < 30) leftCount++;
-        else if (x < 70) midCount++;
+        if (x < 25) leftCount++;
+        else if (x < 45) midCount++;
         else rightCount++;
       }
       expect(leftCount).toBeGreaterThan(0);
@@ -125,8 +125,8 @@ describe('Tier 4: Real-World Curriculum Scenarios & Full Workloads', () => {
       const scene = preset.buildScene();
       const engine = new Engine(scene, preset.worldOverrides);
       engine.run(200);
-      // Test segment is at x in [15, 55), y in [25, 28)
-      const T = regionTemperature(engine.nuclei, { x0: 15, y0: 25, x1: 55, y1: 28 });
+      // Test segment is at x in [32, 52), y in [25, 28)
+      const T = regionTemperature(engine.nuclei, { x0: 32, y0: 25, x1: 52, y1: 28 });
       expect(T).toBeGreaterThan(0);
       expect(Number.isFinite(T)).toBe(true);
     });
@@ -136,7 +136,7 @@ describe('Tier 4: Real-World Curriculum Scenarios & Full Workloads', () => {
       const scene = preset.buildScene();
       const engine = new Engine(scene, preset.worldOverrides);
       engine.run(150);
-      const tLead = regionTemperature(engine.nuclei, { x0: 5, y0: 5, x1: 15, y1: 15 });
+      const tLead = regionTemperature(engine.nuclei, { x0: 12, y0: 23, x1: 32, y1: 29 });
       expect(tLead).toBeGreaterThan(0);
     });
   });
@@ -266,16 +266,16 @@ describe('Tier 4: Real-World Curriculum Scenarios & Full Workloads', () => {
 
     test('S6.1: Full curriculum exports cleanly to JSON corpus and manifest index.json', () => {
       const result = exportAllLessonsToDirectory(exportDir);
-      expect(result.manifest.count).toBe(11);
-      expect(result.manifest.lessons.length).toBe(11);
-      expect(result.writtenFiles.length).toBe(12); // 11 lessons + index.json
+      expect(result.manifest.count).toBe(12);
+      expect(result.manifest.lessons.length).toBe(12);
+      expect(result.writtenFiles.length).toBe(13); // 12 lessons + index.json
       expect(fs.existsSync(path.join(exportDir, 'index.json'))).toBe(true);
     });
 
     test('S6.2: Each exported lesson file is valid JSON and reconstructs into a working Engine', () => {
       const manifestPath = path.join(exportDir, 'index.json');
       const manifestContent = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      expect(manifestContent.lessons.length).toBe(11);
+      expect(manifestContent.lessons.length).toBe(12);
 
       for (const entry of manifestContent.lessons) {
         const filePath = path.join(exportDir, entry.file);

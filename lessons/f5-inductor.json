@@ -4,14 +4,14 @@
   "title": "5. Spiral Coil Inductor & Magnetic Kick",
   "subtitle": "Magnetic induction opposes current changes and produces an inductive kick",
   "scene": {
-    "w": 60,
-    "h": 60,
+    "w": 70,
+    "h": 40,
     "seed": 1,
     "vSrc": 8,
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "_wD_AP8AEwAFBzcABQcBAQIIJgEOAAUHAQECCCYBDgAFBwEBAggmAQ4ABQcmAAMBOQADARgAHwECAAMBGAAfAQIAAwEYAB8BAgADARgAAwEZAAMBAgADARgAAwEZAAMBAgADARgAAwECABUBAgADAQIAAwEYAAMBAgAVAQIAAwECAAMBGAADAQIAFQECAAMBAgADARgAAwECAAMBDwADAQIAAwECAAMBGAADAQIAAwEPAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwYKAAMBAgADAQIAAwEYAAMBAgADAQIAAwEKAAMBAgADAQIAAwEYAAMBAgADAQIAAwEKAAMBAgADAQIAAwEYAAMBAgADAQIAAwEKAAMBAgADAQIAAwEYAAMBAgADAQIAEAECAAMBAgADARgAAwECAAMBAgAQAQIAAwECAAMBGAADAQIAAwECABABAgADAQIAAwEYAAMBAgADARQAAwECAAMBGAADAQIAAwEUAAMBAgADARgAAwECABoBAgADARgAAwECABoBAgADARgAAwECABoBAgADARgAAwEeAAMBGAADAR4AAwEYACQBGAAkARgAJAH_AP8AZAA"
+    "m": "_wBjAAUHQQAFBwEBAgguARAABQcBAQIILgEQAAUHAQECCC4BEAAFBy4AAwFDAAMBGgAnAQIAAwEaACcBAgADARoAJwECAAMBGgADASEAAwECAAMBGgADASEAAwECAAMBGgADAQIAHQECAAMBAgADARoAAwECAB0BAgADAQIAAwEaAAMBAgADARcAAwECAAMBAgADARoAAwECAAMBAgADBhIAAwECAAMBAgADARoAAwECAAMBAgADBhIAAwECAAMBAgADARoAAwECAAMBAgADBhIAAwECAAMBAgADARoAAwECAAMBAgADBhIAAwECAAMBAgADARoAAwECAAMBAgAYAQIAAwECAAMBGgADAQIAAwECABgBAgADAQIAAwEaAAMBAgADARwAAwECAAMBGgADAQIAAwEcAAMBAgADARoAAwECACIBAgADARoAAwECACIBAgADARoAAwECACIBAgADARoAAwEmAAMBGgADASYAAwEaACwBGgAsARoALAH_AGsA"
   },
   "layers": 49,
   "probes": [
@@ -19,19 +19,19 @@
       "id": "a1",
       "type": "ammeter",
       "label": "I_coil",
-      "x0": 32,
-      "y0": 17,
-      "x1": 32,
-      "y1": 14
+      "x0": 35,
+      "y0": 9,
+      "x1": 35,
+      "y1": 6
     },
     {
       "id": "v1",
       "type": "voltmeter",
       "label": "V_switch",
-      "ax": 9.5,
-      "ay": 15.5,
-      "bx": 12.5,
-      "by": 15.5
+      "ax": 10.2,
+      "ay": 7.5,
+      "bx": 11.8,
+      "by": 7.5
     }
   ],
   "guidance": "As current spirals through the 3-turn coil, out-of-plane magnetic flux (Bz) builds up inside the hollow core. By Faraday’s law (∇ × E = −∂B/∂t), the rising magnetic flux induces a rotational back-EMF that opposes sudden current changes. Once coil current (I_coil) is established, flip the Switch toggle open to interrupt the path and watch the collapsing magnetic field generate a sharp inductive voltage spike on V_switch!",
@@ -76,5 +76,186 @@
     "heatExchangeRate": 0.1,
     "fermiPressure": 0.6,
     "relaxCoupling": 0.05
-  }
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Ramping Current & Building Magnetic Flux (B_z)",
+      "cameraRect": {
+        "x0": 6,
+        "y0": 3,
+        "x1": 64,
+        "y1": 37
+      },
+      "spotlightRect": {
+        "x0": 14,
+        "y0": 6,
+        "x1": 58,
+        "y1": 35
+      },
+      "protectRects": [
+        {
+          "x0": 14,
+          "y0": 6,
+          "x1": 58,
+          "y1": 35
+        }
+      ],
+      "sourceVoltage": 8,
+      "switchClosed": true,
+      "layers": {
+        "magneticField": true,
+        "currentDensity": true,
+        "freeElectrons": true,
+        "electricField": false,
+        "energyFlow": false,
+        "voltageMap": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-ramp",
+          "title": "1. Ramping Current & Building Magnetic Flux (B_z)",
+          "bodyHtml": "With the <b>Switch CLOSED</b>, electrons enter at the bottom-left and circulate around the 3-turn coil, building out-of-plane magnetic flux <b>B<sub>z</sub></b> inside the hollow vacuum core.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Steady-State Magnetic Energy Storage",
+      "cameraRect": {
+        "x0": 18,
+        "y0": 10,
+        "x1": 54,
+        "y1": 31
+      },
+      "spotlightRect": {
+        "x0": 27,
+        "y0": 18,
+        "x1": 45,
+        "y1": 23
+      },
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 18,
+          "x1": 45,
+          "y1": 23
+        }
+      ],
+      "sourceVoltage": 8,
+      "switchClosed": true,
+      "warmupSteps": 220,
+      "layers": {
+        "magneticField": true,
+        "energyFlow": true,
+        "freeElectrons": true,
+        "electricField": false,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c2-storage",
+          "title": "2. Steady-State Magnetic Energy Storage",
+          "bodyHtml": "In steady state, dense magnetic flux <b>B<sub>z</sub></b> fills the hollow core (storing magnetic energy <code>B² / 2μ₀</code>) while the closed switch drops almost zero voltage.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Opening the Switch: Faraday Flyback Spike",
+      "cameraRect": {
+        "x0": 4,
+        "y0": 4,
+        "x1": 50,
+        "y1": 30
+      },
+      "spotlightRect": {
+        "x0": 9,
+        "y0": 5,
+        "x1": 14,
+        "y1": 10
+      },
+      "protectRects": [
+        {
+          "x0": 9,
+          "y0": 5,
+          "x1": 14,
+          "y1": 10
+        },
+        {
+          "x0": 27,
+          "y0": 18,
+          "x1": 45,
+          "y1": 23
+        }
+      ],
+      "sourceVoltage": 8,
+      "switchClosed": false,
+      "layers": {
+        "electricField": true,
+        "magneticField": true,
+        "voltageMap": true,
+        "freeElectrons": true,
+        "energyFlow": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-flyback",
+          "title": "3. Opening the Switch: Faraday Flyback Spike",
+          "bodyHtml": "Opening the switch interrupts coil current; the rapidly collapsing core flux (<b>−∂B<sub>z</sub>/∂t</b>) induces a rotational Faraday EMF (<b>∇ × E = −∂B/∂t</b>) that fires a <b>&gt;5×</b> flyback voltage spike across <b>V<sub>switch</sub></b>!",
+          "targetCell": {
+            "x": 11,
+            "y": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Prediction: Inductive Kick & Snubbing",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 70,
+        "y1": 40
+      },
+      "spotlightRect": null,
+      "sourceVoltage": 8,
+      "switchClosed": false,
+      "layers": {
+        "freeElectrons": true,
+        "magneticField": true,
+        "electricField": true,
+        "energyFlow": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-kick-predict",
+          "title": "4. Prediction: Inductive Kick & Snubbing",
+          "bodyHtml": "Toggle the <b>Switch</b> open and closed to observe repeated magnetic charging and Faraday flyback spikes, then test your understanding in the prediction challenge.",
+          "targetCell": {
+            "x": 35,
+            "y": 20
+          }
+        }
+      ]
+    }
+  ]
 }

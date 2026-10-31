@@ -306,7 +306,7 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     // Tier 4: Guided-lesson lock (allowBrushes().length === 0)
     // Permits Switch click and PSU electrode click; otherwise pans the camera.
     if (session.allowBrushes().length === 0) {
-      const action = session.onSiteInteract(world.x, world.y);
+      const action = session.onSiteInteract(world.x, world.y, false);
       if (action === 'switch-toggled') {
         activeTouches.delete(e.pointerId);
         options.syncGpuParams();

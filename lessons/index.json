@@ -1,7 +1,15 @@
 {
   "version": 1,
-  "count": 11,
+  "count": 12,
   "lessons": [
+    {
+      "id": "f1-materials-first-principles",
+      "title": "0. Conductors, Insulators, Semiconductors & Semimetals",
+      "subtitle": "How covalent bond slots and binding energy alone govern electrical conduction",
+      "file": "f1-materials-first-principles.json",
+      "hasPrediction": true,
+      "probesCount": 2
+    },
     {
       "id": "f2-field-before-flow",
       "title": "1. Field Before Flow (First Lesson)",
@@ -16,7 +24,7 @@
       "subtitle": "Current capacity and resistance scale with conductor cross-section",
       "file": "f1-wide-vs-narrow.json",
       "hasPrediction": true,
-      "probesCount": 3
+      "probesCount": 4
     },
     {
       "id": "f3-energy-through-field",

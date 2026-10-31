@@ -31,8 +31,8 @@ describe('Inductor Voltage Spike (Faraday back-EMF inductive kick)', () => {
     const steadyI = Math.abs(evaluateProbe(coilCurrentProbe!, engine));
     expect(steadyI).toBeGreaterThan(0.5);
 
-    // Non-zero magnetic flux |Bz| inside the hollow core (center at x = 32, y = 32)
-    const coreBz = Math.abs(engine.grid.sampleB(32, 32));
+    // Non-zero magnetic flux |Bz| inside the hollow core (center at x = 35, y = 20.5)
+    const coreBz = Math.abs(engine.grid.sampleB(35, 20.5));
     expect(coreBz).toBeGreaterThan(0.01);
 
     // Steady-state closed switch voltage drop should be minimal (< 0.25 * V_source)

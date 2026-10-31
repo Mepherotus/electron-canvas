@@ -775,7 +775,7 @@ describe('Tier 2: Boundary & Corner Conditions (Features 1 to 18)', () => {
   describe('Boundary Feature 17: Lesson Export Extremes', () => {
     test('B17.1: Export to custom sub-directory path', () => {
       const result = exportAllLessonsToDirectory('/tmp/test-lessons-tier2');
-      expect(result.writtenFiles.length).toBeGreaterThanOrEqual(11);
+      expect(result.writtenFiles.length).toBeGreaterThanOrEqual(12);
     });
 
     test('B17.2: Presets with empty default probes array', () => {
@@ -795,11 +795,11 @@ describe('Tier 2: Boundary & Corner Conditions (Features 1 to 18)', () => {
       expect(r1.manifest.version).toBe(r2.manifest.version);
     });
 
-    test('B17.5: Extreme scene aspect ratio handling (100x32 wide strip)', () => {
+    test('B17.5: Standardized 70x40 scene aspect ratio handling', () => {
       const preset = getExperimentById('f2-field-before-flow');
       const scene = preset.buildScene();
-      expect(scene.width).toBe(100);
-      expect(scene.height).toBe(32);
+      expect(scene.width).toBe(70);
+      expect(scene.height).toBe(40);
     });
   });
 

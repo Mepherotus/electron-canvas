@@ -11,7 +11,7 @@
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "_wBkABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKABQBCQcCAgkGFAEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoACgEoAAoBCgAKASgACgEKAAoBKAAKAQoAPAEKADwBCgA8AQoACgEoAAoBCgAKASgACgEKAAoBKAAKAf8A_wB9AA"
+    "m": "_wD_AP8A_wD_AP8AVAAIBxQBFAAGAQgGCAAIBxQBFAAGAQgGCAAIBy4BCAYIAAgHLgEIBggACAcuAQgGCAAIBxQBFAAGAQgG_wD_AP8ACQA"
   },
   "layers": 25,
   "probes": [
@@ -19,31 +19,40 @@
       "id": "v1",
       "type": "voltmeter",
       "label": "V_wire",
-      "ax": 15,
+      "ax": 18,
       "ay": 26.5,
-      "bx": 55,
+      "bx": 52,
       "by": 26.5
     },
     {
       "id": "a1",
       "type": "ammeter",
-      "label": "I_wire",
-      "x0": 35,
-      "y0": 25,
-      "x1": 35,
-      "y1": 28
+      "label": "I_wide",
+      "x0": 22,
+      "y0": 22,
+      "x1": 22,
+      "y1": 30
+    },
+    {
+      "id": "a2",
+      "type": "ammeter",
+      "label": "I_narrow",
+      "x0": 42,
+      "y0": 24,
+      "x1": 42,
+      "y1": 29
     },
     {
       "id": "t1",
       "type": "thermometer",
       "label": "T_wire",
-      "x": 35,
+      "x": 42,
       "y": 26.5,
-      "rx": 18,
-      "ry": 2
+      "rx": 8,
+      "ry": 1.5
     }
   ],
-  "guidance": "Observe how the narrow 3-site test wire bottlenecks conduction electrons, concentrating the electric field and heating the atomic lattice via electron-nucleus collisions. Pause the simulation and paint with the Metal brush to widen the bottleneck from 3 to 6 sites: watch the parallel conduction channels double the ammeter current (I_wire) while reducing local Joule heating.",
+  "guidance": "Observe how the narrow 3-site test wire bottlenecks conduction electrons drifting from left (−) to right (+), concentrating the electric field and heating the atomic lattice via electron-nucleus collisions. Pause the simulation and paint with the Metal brush to widen the bottleneck from 3 to 6 sites: watch the parallel conduction channels boost the ammeter current while reducing local Joule heating.",
   "prediction": {
     "prompt": "If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?",
     "options": [
@@ -76,12 +85,185 @@
   "worldOverrides": {
     "c": 5,
     "epsilon0": 1,
-    "latticeScattering": "displacementOnly",
-    "coreRepulsion": 0.45,
+    "latticeScattering": "full",
+    "coreRepulsion": 0.55,
     "coreRadius": 0.5,
     "surroundingsTemperature": 0.25,
     "pumpRate": 8,
-    "heatExchangeRate": 0.1,
-    "fermiPressure": 0.6
-  }
+    "heatExchangeRate": 0.01,
+    "fermiPressure": 0.6,
+    "nucleusMass": 0.9,
+    "nucleusSpring": 25
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Current Continuity: Wide vs. Narrow",
+      "cameraRect": {
+        "x0": 10,
+        "y0": 16,
+        "x1": 60,
+        "y1": 36
+      },
+      "spotlightRect": {
+        "x0": 12,
+        "y0": 23,
+        "x1": 52,
+        "y1": 29
+      },
+      "protectRects": [
+        {
+          "x0": 12,
+          "y0": 23,
+          "x1": 52,
+          "y1": 29
+        }
+      ],
+      "sourceVoltage": 8,
+      "layers": {
+        "freeElectrons": true,
+        "currentDensity": true,
+        "nucleiVibration": false,
+        "electricField": false,
+        "voltageMap": false,
+        "surfaceCharge": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-continuity",
+          "title": "1. Current Continuity: Wide vs. Narrow",
+          "bodyHtml": "By charge conservation, total steady current entering the wide rail (<b>I<sub>wide</sub></b>) equals total current through the narrow neck (<b>I<sub>narrow</sub></b>), forcing electrons to drift faster inside the constriction.",
+          "targetCell": {
+            "x": 32,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Concentration of Voltage Drop & Electric Field",
+      "cameraRect": {
+        "x0": 10,
+        "y0": 16,
+        "x1": 60,
+        "y1": 36
+      },
+      "spotlightRect": {
+        "x0": 32,
+        "y0": 25,
+        "x1": 52,
+        "y1": 28
+      },
+      "protectRects": [
+        {
+          "x0": 32,
+          "y0": 25,
+          "x1": 52,
+          "y1": 28
+        }
+      ],
+      "sourceVoltage": 8,
+      "layers": {
+        "voltageMap": true,
+        "electricField": true,
+        "surfaceCharge": true,
+        "freeElectrons": false,
+        "currentDensity": false,
+        "nucleiVibration": false
+      },
+      "activeDockTab": "band",
+      "callouts": [
+        {
+          "id": "c2-field-drop",
+          "title": "2. Concentration of Voltage Drop & Electric Field",
+          "bodyHtml": "Inspect the <b>1D Band &amp; Potential Profile</b>: because resistance scales inversely with width (<code>R ∝ L / A</code>), the potential slope and electric field <b>E</b> are steepest inside the narrow bottleneck.",
+          "targetCell": {
+            "x": 42,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Microscopic Collisions & Joule Heating",
+      "cameraRect": {
+        "x0": 28,
+        "y0": 20,
+        "x1": 56,
+        "y1": 33
+      },
+      "spotlightRect": {
+        "x0": 32,
+        "y0": 25,
+        "x1": 52,
+        "y1": 28
+      },
+      "protectRects": [
+        {
+          "x0": 32,
+          "y0": 25,
+          "x1": 52,
+          "y1": 28
+        }
+      ],
+      "sourceVoltage": 8,
+      "layers": {
+        "freeElectrons": true,
+        "nucleiVibration": true,
+        "electricField": true,
+        "voltageMap": false,
+        "surfaceCharge": false,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-joule",
+          "title": "3. Microscopic Collisions & Joule Heating",
+          "bodyHtml": "Accelerated electrons scatter off atomic cores inside the narrow neck, transferring kinetic energy into lattice vibrations and raising neck temperature <b>T<sub>wire</sub></b> via Joule heating (<b>J · E</b>).",
+          "targetCell": {
+            "x": 42,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Ohm's Law & Metallic Temperature Coefficient",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 70,
+        "y1": 40
+      },
+      "spotlightRect": null,
+      "sourceVoltage": 8,
+      "layers": {
+        "freeElectrons": true,
+        "nucleiVibration": true,
+        "electricField": true,
+        "currentDensity": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "xy",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-ohm",
+          "title": "4. Ohm's Law & Metallic Temperature Coefficient",
+          "bodyHtml": "Switch to <b>X-Y (I-V)</b> scope mode or paint with the <b>Metal</b> brush to widen the constriction and watch how doubling the cross-section doubles conductance.",
+          "targetCell": {
+            "x": 42,
+            "y": 26
+          }
+        }
+      ]
+    }
+  ]
 }
