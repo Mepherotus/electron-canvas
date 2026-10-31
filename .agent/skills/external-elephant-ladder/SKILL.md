@@ -100,9 +100,15 @@ npm run elephant:pack -- --phase <NEXT_ID>
 npx tsx scripts/ladder.ts pack for elephant phase <NEXT_ID>
 ```
 
-- **Optional flags:**
-  - `--include-spec`: Embed `docs/UI-UX-SPEC.md` in Section 4 alongside `docs/IMPLEMENTATION-LADDER.md`.
-  - `--since <git-ref>`: Customize the git diff base (defaults to `HEAD~1` plus any dirty working tree changes).
-  - `--files <path1,path2,...>`: Explicitly include additional source or test files in Section 4.
-  - `--clip`: Copy the full artifact to the Windows clipboard via `clip.exe`.
+- **Default Content:** Includes `docs/IMPLEMENTATION-LADDER.md`, `docs/UI-UX-SPEC.md`, `index.html`, and full `src/` tree in inward layer order (`src/sim` -> `src/webgpu` -> `src/ui`), plus any phase-referenced test/doc files mentioned in backticks and git-modified files.
+- **Opt-In Reduction & Filtering Flags:**
+  - `--diff-only` (or `--changed-only`): Minimal delta mode (only ladder spec, UI/UX spec, git-modified files, and explicit `--files`).
+  - `--smart` (or `--phase-only`): Includes specs, git-modified files, and any files referenced in backticks inside the target phase's 1-hop brief + upstream/downstream phases.
+  - `--only <prefixes>`: Restricts code extracts to matching path prefixes (e.g. `--only src/webgpu,src/ui,index.html`).
+  - `--exclude <prefixes>`: Excludes matching path prefixes (e.g. `--exclude src/sim`).
+  - `--no-spec`: Omits `docs/UI-UX-SPEC.md`.
+  - `--include-tests` / `--include-scripts`: Includes `tests/**/*.ts` or `scripts/**/*.ts`.
+  - `--since <git-ref>`: Customizes the git diff base (defaults to `HEAD~1` plus dirty working tree changes).
+  - `--files <path1,path2,...>`: Explicitly includes additional files in Section 4.
+  - `--clip`: Copies the full artifact to Windows clipboard via `clip.exe`.
 - **Output:** Writes `artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md` (git-ignored). Upload `artifacts/elephant-pack-latest.md` into a fresh External Elephant chat to review the completed phase extract and refine the next phase's prompt before running `/ladder execute phase <NEXT_ID>`.

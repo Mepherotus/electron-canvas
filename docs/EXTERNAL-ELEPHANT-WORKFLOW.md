@@ -74,7 +74,16 @@ This writes both a timestamped/phase archive (`artifacts/elephant-pack-<NEXT_ID>
 - **Section 1:** External Elephant Bootstrap Prompt & Non-Negotiable Invariants.
 - **Section 2:** Live Ladder DAG State, Implementable Nodes, and the 1-Hop Brief of `<NEXT_ID>`.
 - **Section 3:** Recent Git Commits & Diff Stat (`git --no-optional-locks`).
-- **Section 4:** Targeted Code Extract (`docs/IMPLEMENTATION-LADDER.md`, optional `docs/UI-UX-SPEC.md` via `--include-spec`, and modified files in `src/`, `scripts/`, or `index.html`).
+- **Section 4:** **Production Code & Context Extract:**
+  - **Default (Full Production Code):** Includes `docs/IMPLEMENTATION-LADDER.md`, `docs/UI-UX-SPEC.md`, `index.html`, full `src/` tree organized in deterministic inward layer order (`src/sim/**` -> `src/webgpu/**` -> `src/ui/**`), phase-relevant test/doc files mentioned in backticks in the target phase, and git-modified files since `sinceRef`.
+  - **Opt-In Reduction & Filtering Flags:**
+    - `--diff-only` (or `--changed-only`): Minimal delta mode (only ladder spec, UI/UX spec, git-modified files, and explicit `--files`).
+    - `--smart` (or `--phase-only`): Includes specs, git-modified files, and any files referenced in backticks inside the target phase's 1-hop brief + upstream/downstream phases.
+    - `--only <prefixes>`: Restricts code extracts to matching path prefixes (e.g. `--only src/webgpu,src/ui,index.html`).
+    - `--exclude <prefixes>`: Excludes matching path prefixes (e.g. `--exclude src/sim`).
+    - `--no-spec`: Omits `docs/UI-UX-SPEC.md`.
+    - `--include-tests` / `--include-scripts`: Includes `tests/**/*.ts` or `scripts/**/*.ts`.
+    - `--clip`: Copies the generated pack to Windows clipboard via `clip.exe`.
 
 ### Step 4 — Consult External Elephant (Fresh Chat)
 Open a **fresh chat** in the **Google Gemini App** (or ChatGPT / Claude Web) and upload or paste `artifacts/elephant-pack-latest.md` with a prompt such as:

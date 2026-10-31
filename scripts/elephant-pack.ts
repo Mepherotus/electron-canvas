@@ -1,21 +1,23 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/elephant-pack.ts — External Elephant context artifact generator for Electron Canvas.
- * @scope Assembles a self-contained Markdown artifact (`artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`) containing the External Elephant bootstrap prompt, live DAG state, 1-hop phase brief(s), recent git activity (`--no-optional-locks`), and targeted source extracts.
+ * @scope Assembles a self-contained Markdown artifact (`artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`) containing the External Elephant bootstrap prompt, live DAG state, 1-hop phase brief(s), recent git activity (`--no-optional-locks`), and production code / context extracts.
  * @anti-scope Must never modify source files under `src/` or `tests/` or invoke git operations without `--no-optional-locks`.
  * @invariants
- * - THE generator SHALL import `parseLadder`, `validateLadder`, and `formatBriefEnvelope` from `./ladder.js` with zero external npm dependencies and zero `any`.
+ * - THE generator SHALL import `parseLadder`, `validateLadder`, `extractReferencedPhaseIds`, and `formatBriefEnvelope` from `./ladder.js` with zero external npm dependencies and zero `any`.
+ * - THE generator SHALL include full production code (`index.html` + `src/**` in inward layer order `src/sim` -> `src/webgpu` -> `src/ui`) and `docs/UI-UX-SPEC.md` by default unless opt-in reduction flags (`--diff-only`, `--smart`, `--no-spec`, `--only`, `--exclude`) are passed.
  * - THE generator SHALL always execute read-only git commands with `--no-optional-locks` (and `GIT_OPTIONAL_LOCKS=0`) so `.git/index.lock` never fails in sandboxed WSL2 environments.
  * - THE generator SHALL write both `artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`, print file/line/token telemetry to stdout, and optionally copy to Windows clipboard when `--clip` is passed.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LADDER_PATH,
   type PhaseNode,
+  extractReferencedPhaseIds,
   formatBriefEnvelope,
   formatDagStatusTable,
   formatImplementableNodesReport,
@@ -27,12 +29,19 @@ import {
   validateLadder,
 } from './ladder.js';
 
+export type PackMode = 'full' | 'smart' | 'diff';
+
 export interface ElephantPackOptions {
   phaseId?: string;
   sinceRef?: string;
   explicitFiles: string[];
   includeSpec: boolean;
   clip: boolean;
+  mode: PackMode;
+  onlyPrefixes: string[];
+  excludePrefixes: string[];
+  includeTests: boolean;
+  includeScripts: boolean;
 }
 
 export interface ElephantPackResult {
@@ -42,7 +51,10 @@ export interface ElephantPackResult {
   lineCount: number;
   charCount: number;
   approxTokens: number;
+  mode: PackMode;
 }
+
+const CODE_EXTENSIONS = new Set<string>(['.ts', '.wgsl']);
 
 function runGitReadOnly(gitArgs: readonly string[]): string {
   const res = spawnSync('git', ['--no-optional-locks', ...gitArgs], {
@@ -70,8 +82,13 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
   let phaseId: string | undefined;
   let sinceRef: string | undefined;
   const explicitFiles: string[] = [];
-  let includeSpec = false;
+  let includeSpec = true;
   let clip = false;
+  let mode: PackMode = 'full';
+  const onlyPrefixes: string[] = [];
+  const excludePrefixes: string[] = [];
+  let includeTests = false;
+  let includeScripts = false;
 
   let i = 0;
   while (i < argv.length) {
@@ -117,6 +134,63 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
       i++;
       continue;
     }
+    if (arg === '--no-spec') {
+      includeSpec = false;
+      i++;
+      continue;
+    }
+    if (arg === '--diff-only' || arg === '--changed-only') {
+      mode = 'diff';
+      i++;
+      continue;
+    }
+    if (arg === '--smart' || arg === '--phase-only') {
+      mode = 'smart';
+      i++;
+      continue;
+    }
+    if (arg === '--only' && i + 1 < argv.length) {
+      for (const part of argv[i + 1]!.split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) onlyPrefixes.push(trimmed);
+      }
+      i += 2;
+      continue;
+    }
+    if (arg.startsWith('--only=')) {
+      for (const part of arg.slice('--only='.length).split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) onlyPrefixes.push(trimmed);
+      }
+      i++;
+      continue;
+    }
+    if (arg === '--exclude' && i + 1 < argv.length) {
+      for (const part of argv[i + 1]!.split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) excludePrefixes.push(trimmed);
+      }
+      i += 2;
+      continue;
+    }
+    if (arg.startsWith('--exclude=')) {
+      for (const part of arg.slice('--exclude='.length).split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) excludePrefixes.push(trimmed);
+      }
+      i++;
+      continue;
+    }
+    if (arg === '--include-tests') {
+      includeTests = true;
+      i++;
+      continue;
+    }
+    if (arg === '--include-scripts') {
+      includeScripts = true;
+      i++;
+      continue;
+    }
     if (arg === '--clip') {
       clip = true;
       i++;
@@ -129,7 +203,7 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
     }
     if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--include-spec] [--clip]',
+        'Usage: npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--no-spec] [--include-tests] [--include-scripts] [--clip]',
       );
       process.exit(0);
     }
@@ -148,6 +222,11 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
     explicitFiles,
     includeSpec,
     clip,
+    mode,
+    onlyPrefixes,
+    excludePrefixes,
+    includeTests,
+    includeScripts,
   };
 }
 
@@ -188,7 +267,7 @@ function chooseSafeFence(content: string): string {
   return '`'.repeat(Math.max(3, maxBackticks + 1));
 }
 
-function isAutoExtractEligible(relPath: string): boolean {
+function isEligibleExtractedFile(relPath: string): boolean {
   const norm = relPath.replace(/\\/g, '/');
   if (
     norm === 'package-lock.json' ||
@@ -196,14 +275,25 @@ function isAutoExtractEligible(relPath: string): boolean {
     norm.startsWith('node_modules/') ||
     norm.startsWith('lessons/') ||
     norm.startsWith('artifacts/') ||
-    norm.startsWith('.agent/')
+    norm.startsWith('.agent/') ||
+    norm.startsWith('.git/') ||
+    norm.startsWith('.codegraph/') ||
+    norm.startsWith('.graphify')
   ) {
     return false;
   }
+  return true;
+}
+
+function isAutoExtractEligibleForGit(relPath: string): boolean {
+  if (!isEligibleExtractedFile(relPath)) return false;
+  const norm = relPath.replace(/\\/g, '/');
   return (
     norm === 'index.html' ||
     norm.startsWith('src/') ||
-    norm.startsWith('scripts/')
+    norm.startsWith('scripts/') ||
+    norm.startsWith('tests/') ||
+    norm.startsWith('docs/')
   );
 }
 
@@ -221,11 +311,94 @@ function collectModifiedGitFiles(sinceRef: string): string[] {
     ...workingTreeOut.split(/\r?\n/),
   ]) {
     const trimmed = raw.trim();
-    if (trimmed && isAutoExtractEligible(trimmed)) {
+    if (trimmed && isAutoExtractEligibleForGit(trimmed)) {
       combined.add(trimmed);
     }
   }
   return Array.from(combined);
+}
+
+function walkFilesRecursively(dir: string, validExts: Set<string>): string[] {
+  const absDir = resolve(process.cwd(), dir);
+  if (!existsSync(absDir)) return [];
+  const entries = readdirSync(absDir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = resolve(absDir, entry.name);
+    const rel = relative(process.cwd(), fullPath).replace(/\\/g, '/');
+    if (entry.isDirectory()) {
+      files.push(...walkFilesRecursively(rel, validExts));
+    } else if (entry.isFile()) {
+      const ext = extname(entry.name).toLowerCase();
+      if (validExts.has(ext)) {
+        files.push(rel);
+      }
+    }
+  }
+  return files;
+}
+
+function extractBacktickedFilePaths(text: string): string[] {
+  const matches = new Set<string>();
+  const regex = /`([0-9A-Za-z_.\-\/]+(?::[0-9\-]+)?)`/g;
+  for (const m of text.matchAll(regex)) {
+    const raw = m[1];
+    if (!raw) continue;
+    const cleanPath = raw.split(':')[0]!.trim();
+    if (!cleanPath || cleanPath.startsWith('-') || cleanPath.startsWith('.')) {
+      continue;
+    }
+    if (
+      cleanPath === 'index.html' ||
+      cleanPath.includes('/') ||
+      cleanPath.endsWith('.ts') ||
+      cleanPath.endsWith('.js') ||
+      cleanPath.endsWith('.json') ||
+      cleanPath.endsWith('.html') ||
+      cleanPath.endsWith('.md') ||
+      cleanPath.endsWith('.wgsl')
+    ) {
+      const abs = resolve(process.cwd(), cleanPath);
+      if (existsSync(abs)) {
+        try {
+          if (statSync(abs).isFile()) {
+            const rel = relative(process.cwd(), abs).replace(/\\/g, '/');
+            if (isEligibleExtractedFile(rel)) {
+              matches.add(rel);
+            }
+          }
+        } catch {
+          // ignore stat errors
+        }
+      }
+    }
+  }
+  return Array.from(matches).sort();
+}
+
+function matchesPrefix(filePath: string, prefixes: readonly string[]): boolean {
+  const norm = filePath.replace(/\\/g, '/');
+  return prefixes.some((p) => {
+    const clean = p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
+    return norm === clean || norm.startsWith(`${clean}/`);
+  });
+}
+
+function resolveTargetPhase(
+  phases: readonly PhaseNode[],
+  requestedPhaseId: string | undefined,
+): PhaseNode | undefined {
+  if (requestedPhaseId) {
+    return phases.find(
+      (p) => p.id.toLowerCase() === requestedPhaseId.toLowerCase(),
+    );
+  }
+  return (
+    phases.find((p) => isPhaseInProgress(p)) ??
+    phases.find((p) => isPhaseUnblocked(p, phases)) ??
+    phases.find((p) => !isPhaseDone(p)) ??
+    phases[phases.length - 1]
+  );
 }
 
 function buildBootstrapPromptSection(): string {
@@ -363,6 +536,7 @@ export function generateElephantPack(
   const sinceRef = options.sinceRef || 'HEAD~1';
   const ladderMd = readFileSync(LADDER_PATH, 'utf8');
   const phases = parseLadder(ladderMd);
+  const targetPhase = resolveTargetPhase(phases, options.phaseId);
 
   const section1 = buildBootstrapPromptSection();
   const { sectionText: section2, resolvedSlug } = buildDagAndBriefSection(
@@ -372,36 +546,121 @@ export function generateElephantPack(
   );
   const section3 = buildGitActivitySection(sinceRef);
 
-  // Assemble ordered list of unique relative file paths for Section 4
+  // Ordered candidate file collector
+  const candidates: string[] = [];
+
+  // 1. Always include docs/IMPLEMENTATION-LADDER.md
+  candidates.push('docs/IMPLEMENTATION-LADDER.md');
+
+  // 2. Include docs/UI-UX-SPEC.md (default true unless --no-spec)
+  if (options.includeSpec) {
+    candidates.push('docs/UI-UX-SPEC.md');
+  }
+
+  // 3. Mode-specific code extraction
+  if (options.mode === 'full') {
+    // Include index.html
+    candidates.push('index.html');
+
+    // Inward-layer production code: src/sim/** -> src/webgpu/** -> src/ui/** -> other src/**
+    const simFiles = walkFilesRecursively('src/sim', CODE_EXTENSIONS).sort();
+    const webgpuFiles = walkFilesRecursively('src/webgpu', CODE_EXTENSIONS).sort();
+    const uiFiles = walkFilesRecursively('src/ui', CODE_EXTENSIONS).sort();
+    const otherSrcFiles = walkFilesRecursively('src', CODE_EXTENSIONS)
+      .filter(
+        (f) =>
+          !f.startsWith('src/sim/') &&
+          !f.startsWith('src/webgpu/') &&
+          !f.startsWith('src/ui/'),
+      )
+      .sort();
+    candidates.push(...simFiles, ...webgpuFiles, ...uiFiles, ...otherSrcFiles);
+
+    // Auto-extract phase-referenced files mentioned in backticks in the target phase
+    if (targetPhase) {
+      candidates.push(...extractBacktickedFilePaths(targetPhase.rawBlock));
+    }
+  } else if (options.mode === 'smart') {
+    // Smart mode: Extract files referenced in target phase + its 1-hop upstream and downstream phases
+    if (targetPhase) {
+      const upstreamIds = extractReferencedPhaseIds(targetPhase.dependsOn, phases);
+      const downstreamIds = extractReferencedPhaseIds(targetPhase.dependedOnBy, phases);
+      const byId = new Map<string, PhaseNode>(
+        phases.map((p) => [p.id.toUpperCase(), p]),
+      );
+
+      const relevantTexts: string[] = [targetPhase.rawBlock];
+      for (const uid of upstreamIds) {
+        const node = byId.get(uid.toUpperCase());
+        if (node) relevantTexts.push(node.rawBlock);
+      }
+      for (const did of downstreamIds) {
+        const node = byId.get(did.toUpperCase());
+        if (node) relevantTexts.push(node.rawBlock);
+      }
+
+      candidates.push(
+        ...extractBacktickedFilePaths(relevantTexts.join('\n\n')),
+      );
+    }
+  }
+
+  // 4. In all modes, include modified git files since sinceRef
+  candidates.push(...collectModifiedGitFiles(sinceRef));
+
+  // 5. Opt-in tests and scripts flags
+  if (options.includeTests) {
+    candidates.push(
+      ...walkFilesRecursively('tests', new Set(['.ts'])).sort(),
+    );
+  }
+  if (options.includeScripts) {
+    candidates.push(
+      ...walkFilesRecursively('scripts', new Set(['.ts'])).sort(),
+    );
+  }
+
+  // 6. Explicitly passed files (--files or positional)
+  candidates.push(...options.explicitFiles);
+
+  // Filter, validate existence, deduplicate while preserving inward order
   const orderedRelPaths: string[] = [];
   const seenPaths = new Set<string>();
 
-  const addFileCandidate = (rawPath: string): void => {
+  for (const rawPath of candidates) {
     const abs = resolve(process.cwd(), rawPath);
-    if (!existsSync(abs)) {
-      return;
+    if (!existsSync(abs)) continue;
+    let isFile = false;
+    try {
+      isFile = statSync(abs).isFile();
+    } catch {
+      continue;
     }
+    if (!isFile) continue;
+
     const rel = relative(process.cwd(), abs).replace(/\\/g, '/');
+    if (!isEligibleExtractedFile(rel)) continue;
+
+    // Apply --exclude prefix filter (excludes matching files)
+    if (options.excludePrefixes.length > 0 && matchesPrefix(rel, options.excludePrefixes)) {
+      continue;
+    }
+
+    // Apply --only prefix filter to code files (preserving ladder spec unless explicitly excluded)
+    const isSpecDoc =
+      rel === 'docs/IMPLEMENTATION-LADDER.md' || rel === 'docs/UI-UX-SPEC.md';
+    if (
+      options.onlyPrefixes.length > 0 &&
+      !isSpecDoc &&
+      !matchesPrefix(rel, options.onlyPrefixes)
+    ) {
+      continue;
+    }
+
     if (!seenPaths.has(rel)) {
       seenPaths.add(rel);
       orderedRelPaths.push(rel);
     }
-  };
-
-  // Always include docs/IMPLEMENTATION-LADDER.md first (and docs/UI-UX-SPEC.md if --include-spec)
-  addFileCandidate('docs/IMPLEMENTATION-LADDER.md');
-  if (options.includeSpec) {
-    addFileCandidate('docs/UI-UX-SPEC.md');
-  }
-
-  // Add explicitly requested files (--files or positional args)
-  for (const explicit of options.explicitFiles) {
-    addFileCandidate(explicit);
-  }
-
-  // Add modified files in src/, scripts/, or index.html from git diff
-  for (const modFile of collectModifiedGitFiles(sinceRef)) {
-    addFileCandidate(modFile);
   }
 
   const fileBlocks: string[] = [];
@@ -422,9 +681,9 @@ export function generateElephantPack(
   }
 
   const section4 = [
-    '## Section 4 — Targeted Code Extract',
+    '## Section 4 — Production Code & Context Extract',
     '',
-    `Included files (${orderedRelPaths.length}): ${orderedRelPaths.map((p) => `\`${p}\``).join(', ')}`,
+    `Included files (${orderedRelPaths.length}, mode: \`${options.mode}\`): ${orderedRelPaths.map((p) => `\`${p}\``).join(', ')}`,
     '',
     fileBlocks.join('\n\n'),
   ].join('\n');
@@ -432,7 +691,7 @@ export function generateElephantPack(
   const fullArtifact = [
     `# Electron Canvas — External Elephant Context Pack (${options.phaseId ? `Phase ${options.phaseId}` : resolvedSlug})`,
     '',
-    `> Generated: \`${new Date().toISOString()}\` | Git Base: \`${sinceRef}\` | Included Files: \`${orderedRelPaths.length}\``,
+    `> Generated: \`${new Date().toISOString()}\` | Mode: \`${options.mode}\` | Git Base: \`${sinceRef}\` | Included Files: \`${orderedRelPaths.length}\``,
     '',
     section1,
     '',
@@ -472,6 +731,7 @@ export function generateElephantPack(
   console.log('\n🐘 EXTERNAL ELEPHANT CONTEXT ARTIFACT GENERATED');
   console.log(`  - Archive Path:   ${relArchive}`);
   console.log(`  - Latest Pointer: ${relLatest}`);
+  console.log(`  - Mode:           ${options.mode}`);
   console.log(
     `  - Included Files (${orderedRelPaths.length}): ${orderedRelPaths.join(', ')}`,
   );
@@ -494,6 +754,7 @@ export function generateElephantPack(
     lineCount,
     charCount,
     approxTokens,
+    mode: options.mode,
   };
 }
 

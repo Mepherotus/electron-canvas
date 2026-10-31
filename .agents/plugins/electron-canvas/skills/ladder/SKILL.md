@@ -39,9 +39,10 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
 ### 4. External Elephant Artifact Pack (`pack [for] elephant [phase <ID>]` | `checkpoint [<ID>]`)
 1. Run:
    ```bash
-   npx tsx scripts/elephant-pack.ts [--phase <ID>] [--include-spec] [--clip]
+   npx tsx scripts/elephant-pack.ts [--phase <ID>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--no-spec] [--include-tests] [--include-scripts] [--clip]
    # or: npx tsx scripts/ladder.ts pack for elephant [phase <ID>]
    ```
+   (By default includes full production code `index.html` + `src/**` in inward layer order and `docs/UI-UX-SPEC.md`; reduction modes `--diff-only` and `--smart` are opt-in).
 2. Print the generated artifact paths (`artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`), included file list, line count, and approximate token count.
 
 ### 5. Scaffold & Enrich New Phase (`add phase <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"]` | `scaffold <ID> ...`)
