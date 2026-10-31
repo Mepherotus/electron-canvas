@@ -373,6 +373,15 @@ export class SimulationSession {
   voltageKernelRadius: number = 3;
   voltageMapMode: 'potential' | 'rho' = 'potential';
   activeElectrodeId: number | null = null;
+  activeDockTab: 'scope' | 'band' = 'scope';
+  scopeMode: 'yt' | 'xy' = 'yt';
+  ghostSeries: Array<{
+    label: string;
+    color: string;
+    unit: string;
+    times: Float64Array;
+    values: Float64Array;
+  }> | null = null;
   engine: Engine;
 
   readonly history: SceneHistoryStack = new SceneHistoryStack(32);
@@ -686,6 +695,40 @@ export class SimulationSession {
     this.activeTeacherTab = tab;
     this.materialEditorOpen = tab === 'material';
     return true;
+  }
+
+  setDockTab(tab: 'scope' | 'band'): void {
+    this.activeDockTab = tab === 'band' ? 'band' : 'scope';
+  }
+
+  setScopeMode(mode: 'yt' | 'xy'): void {
+    this.scopeMode = mode === 'xy' ? 'xy' : 'yt';
+  }
+
+  snapshotGhostTrace(
+    series?: ReadonlyArray<{
+      label: string;
+      color: string;
+      unit: string;
+      times: Float64Array;
+      values: Float64Array;
+    }> | null,
+  ): boolean {
+    if (series === null) {
+      this.ghostSeries = null;
+      return false;
+    }
+    if (series && series.length > 0) {
+      this.ghostSeries = series.map((s) => ({
+        label: s.label,
+        color: s.color,
+        unit: s.unit,
+        times: new Float64Array(s.times),
+        values: new Float64Array(s.values),
+      }));
+      return true;
+    }
+    return this.ghostSeries !== null;
   }
 
   setTeacherDrawerOpen(open: boolean): void {
@@ -1325,7 +1368,7 @@ export class SimulationSession {
     session.sceneVersion++;
     session.layers = unpackLayerFlags(state.layers);
     session.probes = state.probes.map((p) => ({ ...p }));
-    session.unlockAllControls = state.unlockAll ?? false;
+    session.setTeacherUnlock(state.unlockAll ?? false);
     if (state.title !== undefined) {
       session.customTitle = state.title;
     }

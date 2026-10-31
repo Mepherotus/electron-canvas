@@ -336,4 +336,59 @@ describe('ThermostatStage and finishStep', () => {
       gpu.destroy();
     }
   });
+
+  it('workgroup 16u of reduceDiagnostics samples 32-point spatial (phi, eTangential) bandProfile matching CPU FieldGrid', async () => {
+    const scene = createScene(24, 16, 99);
+    paintRect(scene, 2, 4, 22, 12, MaterialCode.Silicon);
+    const cpu = new Engine(scene, CANONICAL_LESSON_WORLD);
+
+    // Populate linearly varying phi and E fields on the CPU grid
+    const nx = cpu.grid.nx;
+    const ny = cpu.grid.ny;
+    const dx = cpu.grid.dx;
+    for (let j = 0; j <= ny; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const x = i * dx;
+        const y = j * dx;
+        cpu.grid.phi[j * (nx + 1) + i] = -2.0 + 0.15 * x + 0.05 * y;
+      }
+    }
+    cpu.grid.ex.fill(-0.15);
+    cpu.grid.ey.fill(-0.05);
+
+    const voltmeter = {
+      id: 'v1',
+      type: 'voltmeter' as const,
+      label: 'V_1',
+      ax: 4,
+      ay: 8,
+      bx: 20,
+      by: 8,
+    };
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      gpu.updateProbes([voltmeter]);
+      gpu.runDiagnostics();
+      const diag = await gpu.flushDiagnostics();
+
+      expect(diag.bandProfile).toBeDefined();
+      expect(diag.bandProfile!.length).toBe(64);
+
+      const eOut = { x: 0, y: 0 };
+      for (let k = 0; k < 32; k++) {
+        const t = k / 31;
+        const x = voltmeter.ax + t * (voltmeter.bx - voltmeter.ax);
+        const y = voltmeter.ay + t * (voltmeter.by - voltmeter.ay);
+        const cpuPhi = cpu.grid.samplePhi(x, y);
+        cpu.grid.sampleE(x, y, eOut);
+        const cpuETang = eOut.x; // horizontal segment -> unitDir = (1, 0)
+
+        expect(diag.bandProfile![2 * k]).toBeCloseTo(cpuPhi, 4);
+        expect(diag.bandProfile![2 * k + 1]).toBeCloseTo(cpuETang, 4);
+      }
+    } finally {
+      gpu.destroy();
+    }
+  });
 });

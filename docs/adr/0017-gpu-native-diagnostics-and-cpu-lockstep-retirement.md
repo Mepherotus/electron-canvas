@@ -55,4 +55,5 @@ However, per-frame dual-engine stepping created significant architectural fricti
 
 ## Amendment (October 2026)
 - In `src/webgpu/stages/thermostat.ts` (`reduceDiagnostics`), `PROBE_TYPE_AMMETER` reduces the 5-slice Gaussian-weighted (`weights = [0.1, 0.2, 0.4, 0.2, 0.1]`, `offsets = [-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ` (`sampleJx`, `sampleJy`) matching CPU `evaluateProbe` (`src/ui/probes.ts`), replacing discrete 1D crossing counter (`counterAcc`) lookups for ammeter probe readouts while retaining `counterAcc` in `DecodedDiagnostics.counters` for direct particle crossing count queries.
+- `PROBE_RESULTS_SIZE` is expanded from 256 bytes (`16 * vec4<f32>`) to 512 bytes (`32 * vec4<f32>`, `DIAGNOSTIC_STAGING_SIZE = 544` bytes). Workgroup `16u` of `reduceDiagnostics` binds `state.buffers.phi` at `@group(1) @binding(7)` (`7/8` total storage buffers) and samples 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline `(0.15 * W, 0.5 * H) -> (0.85 * W, 0.5 * H)`) into `probeResults[16..31]` (`DecodedDiagnostics.bandProfile`, length 64) at zero additional readback cost.
 

@@ -94,8 +94,9 @@ export class WebGPUEngine {
   private lastReceivedDiagnosticSeq = 0;
   private cachedDiagnostics: DecodedDiagnostics = {
     probeResults: new Float32Array(MAX_PROBES),
-    rawResults: new Float32Array(MAX_PROBES * 4),
+    rawResults: new Float32Array(PROBE_RESULTS_SIZE / 4),
     counters: new Int32Array(8),
+    bandProfile: new Float32Array(64),
   };
 
   constructor(state: GpuState) {

@@ -1623,6 +1623,51 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     );
     expect(statusBar.textContent).toBe(cellText);
   });
+
+  it('Phase 5D: pins #workspace-shell grid columns 1..4, defines dock/scope buttons in index.html, and hydrates teacherDrawerOpen on fromSerializedState', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('#workspace-shell > #panel-brushes { grid-column: 1; }');
+    expect(html).toContain('#workspace-shell > #teacher-drawer { grid-column: 2; }');
+    expect(html).toContain('#workspace-shell > #center-column { grid-column: 3; min-width: 0; }');
+    expect(html).toContain('#workspace-shell > #panel-params { grid-column: 4; }');
+    expect(html).toContain('.scope-legend-item');
+    expect(html).toContain('.scope-legend-dot');
+    expect(html).toContain('id="btn-dock-scope"');
+    expect(html).toContain('id="btn-dock-band"');
+    expect(html).toContain('id="btn-scope-yt"');
+    expect(html).toContain('id="btn-scope-xy"');
+    expect(html).toContain('id="btn-scope-ghost"');
+
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true);
+    const state = session.toSerializedState();
+    const restored = SimulationSession.fromSerializedState(state);
+    expect(restored.unlockAllControls).toBe(true);
+    expect(restored.teacherDrawerOpen).toBe(true);
+
+    expect(restored.activeDockTab).toBe('scope');
+    restored.setDockTab('band');
+    expect(restored.activeDockTab).toBe('band');
+
+    expect(restored.scopeMode).toBe('yt');
+    restored.setScopeMode('xy');
+    expect(restored.scopeMode).toBe('xy');
+
+    expect(
+      restored.snapshotGhostTrace([
+        {
+          label: 'V_1',
+          color: '#38bdf8',
+          unit: 'V',
+          times: new Float64Array([0, 1]),
+          values: new Float64Array([1.5, 1.5]),
+        },
+      ]),
+    ).toBe(true);
+    expect(restored.ghostSeries).toHaveLength(1);
+    expect(restored.snapshotGhostTrace(null)).toBe(false);
+    expect(restored.ghostSeries).toBeNull();
+  });
 });
 
 

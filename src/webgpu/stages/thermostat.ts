@@ -5,7 +5,7 @@
  * @invariants
  * - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
  * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply Ornstein-Uhlenbeck damping and Fluctuation-Dissipation thermal kicks to bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply Ornstein-Uhlenbeck damping and thermal kicks (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
- * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics`, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ` matching CPU `evaluateProbe`.
+ * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ` matching CPU `evaluateProbe`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
  * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  * @see ../../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
  * @see ../../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -24,12 +24,50 @@ ${WGSL_GROUP0}
 @group(1) @binding(1) var<storage, read_write> electrons: array<Electron>;
 @group(1) @binding(2) var<storage, read_write> stepState: StepState;
 @group(1) @binding(3) var<uniform> probeDefs: ProbeDefs;
-@group(1) @binding(4) var<storage, read_write> probeResults: array<vec4<f32>, 16>;
+@group(1) @binding(4) var<storage, read_write> probeResults: array<vec4<f32>, 32>;
 @group(1) @binding(5) var<storage, read> fieldEB: array<f32>;
 @group(1) @binding(6) var<storage, read> fieldJ: array<f32>;
+@group(1) @binding(7) var<storage, read> fieldPhi: array<f32>;
 
 ${WGSL_RNG}
 ${WGSL_FIELD_SAMPLE}
+
+fn samplePhi(p: vec2<f32>) -> f32 {
+  let nx = i32(params.nx);
+  let ny = i32(params.ny);
+  let dx = params.dx;
+  let u = p.x / dx;
+  let v = p.y / dx;
+
+  var i0: i32 = 0;
+  var i1: i32 = 0;
+  var fx: f32 = 0.0;
+  if (nx > 0) {
+    i0 = clamp(i32(floor(u)), 0, nx - 1);
+    i1 = i0 + 1;
+    fx = clamp(u - f32(i0), 0.0, 1.0);
+  }
+
+  var j0: i32 = 0;
+  var j1: i32 = 0;
+  var fy: f32 = 0.0;
+  if (ny > 0) {
+    j0 = clamp(i32(floor(v)), 0, ny - 1);
+    j1 = j0 + 1;
+    fy = clamp(v - f32(j0), 0.0, 1.0);
+  }
+
+  let stride = u32(nx + 1);
+  let p00 = fieldPhi[u32(j0) * stride + u32(i0)];
+  let p10 = fieldPhi[u32(j0) * stride + u32(i1)];
+  let p01 = fieldPhi[u32(j1) * stride + u32(i0)];
+  let p11 = fieldPhi[u32(j1) * stride + u32(i1)];
+
+  return (1.0 - fx) * (1.0 - fy) * p00 +
+         fx * (1.0 - fy) * p10 +
+         (1.0 - fx) * fy * p01 +
+         fx * fy * p11;
+}
 
 fn sampleJx(x: f32, y: f32) -> f32 {
   let nx = i32(params.nx);
@@ -192,10 +230,48 @@ fn reduceDiagnostics(
   @builtin(local_invocation_id) lid: vec3<u32>
 ) {
   let probeIdx = wid.x;
-  if (probeIdx >= 16u) {
+  let tid = lid.x;
+
+  if (probeIdx == 16u) {
+    if (tid < 16u) {
+      var ax = 0.15 * f32(params.sceneW);
+      var ay = 0.5 * f32(params.sceneH);
+      var bx = 0.85 * f32(params.sceneW);
+      var by = 0.5 * f32(params.sceneH);
+      for (var pIdx: u32 = 0u; pIdx < 16u; pIdx = pIdx + 1u) {
+        let cand = probeDefs.probes[pIdx];
+        if (cand.kind == PROBE_TYPE_VOLTMETER) {
+          ax = cand.bounds.x;
+          ay = cand.bounds.y;
+          bx = cand.bounds.z;
+          by = cand.bounds.w;
+          break;
+        }
+      }
+      let segVec = vec2<f32>(bx - ax, by - ay);
+      let segLen = length(segVec);
+      let unitDir = select(vec2<f32>(1.0, 0.0), segVec / segLen, segLen > 1e-6);
+
+      let k0 = 2u * tid;
+      let t0 = f32(k0) / 31.0;
+      let p0 = vec2<f32>(ax + t0 * segVec.x, ay + t0 * segVec.y);
+      let phi0 = samplePhi(p0);
+      let eTang0 = dot(sampleE(p0), unitDir);
+
+      let k1 = 2u * tid + 1u;
+      let t1 = f32(k1) / 31.0;
+      let p1 = vec2<f32>(ax + t1 * segVec.x, ay + t1 * segVec.y);
+      let phi1 = samplePhi(p1);
+      let eTang1 = dot(sampleE(p1), unitDir);
+
+      probeResults[16u + tid] = vec4<f32>(phi0, eTang0, phi1, eTang1);
+    }
     return;
   }
-  let tid = lid.x;
+
+  if (probeIdx > 16u) {
+    return;
+  }
   let probe = probeDefs.probes[probeIdx];
 
   if (probe.kind == PROBE_TYPE_NONE) {
@@ -447,6 +523,11 @@ export class ThermostatStage {
           visibility: GPUShaderStage.COMPUTE,
           buffer: { type: 'read-only-storage' },
         },
+        {
+          binding: 7,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
       ],
     });
 
@@ -461,6 +542,7 @@ export class ThermostatStage {
         { binding: 4, resource: { buffer: state.buffers.probeResults } },
         { binding: 5, resource: { buffer: state.buffers.fieldEB } },
         { binding: 6, resource: { buffer: state.buffers.fieldJ } },
+        { binding: 7, resource: { buffer: state.buffers.phi } },
       ],
     });
 
@@ -546,7 +628,7 @@ export class ThermostatStage {
     pass.setPipeline(this.pipelineDiagnostics);
     pass.setBindGroup(0, this.state.group0);
     pass.setBindGroup(1, this.group1);
-    pass.dispatchWorkgroups(16);
+    pass.dispatchWorkgroups(17);
   }
 
   encodeFinishStep(pass: GPUComputePassEncoder): void {

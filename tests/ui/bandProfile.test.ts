@@ -1,0 +1,136 @@
+import { describe, test, expect, vi } from 'vitest';
+import {
+  BAND_PROFILE_SAMPLE_COUNT,
+  BAND_PROFILE_EMA_ALPHA,
+  createBandProfileState,
+  sampleBandProfile,
+  renderBandProfile,
+} from '../../src/ui/bandProfile.js';
+import { createScene, paintRect, MaterialCode, MATERIALS } from '../../src/sim/scene.js';
+import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
+import { Engine } from '../../src/sim/engine.js';
+import type { VoltmeterProbe } from '../../src/ui/probes.js';
+
+describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
+  test('samples 32 points along primary voltmeter or horizontal midline when no voltmeter is placed', () => {
+    const scene = createScene(40, 20, 42);
+    paintRect(scene, 6, 4, 20, 16, MaterialCode.Acceptor);
+    paintRect(scene, 20, 4, 34, 16, MaterialCode.Donor);
+    const engine = new Engine(scene);
+
+    // 1. No voltmeter -> defaults to horizontal midline (0.15*W, 0.5*H) -> (0.85*W, 0.5*H)
+    const midlineData = sampleBandProfile(scene, engine, []);
+    expect(midlineData.ax).toBeCloseTo(6);
+    expect(midlineData.ay).toBeCloseTo(10);
+    expect(midlineData.bx).toBeCloseTo(34);
+    expect(midlineData.by).toBeCloseTo(10);
+    expect(midlineData.samples).toHaveLength(BAND_PROFILE_SAMPLE_COUNT);
+
+    // 2. With voltmeter -> uses voltmeter coordinates
+    const vProbe: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V_1',
+      ax: 8,
+      ay: 10,
+      bx: 32,
+      by: 10,
+    };
+    const vData = sampleBandProfile(scene, engine, [vProbe]);
+    expect(vData.ax).toBe(8);
+    expect(vData.bx).toBe(32);
+    expect(vData.sourceLabel).toContain('V_1');
+  });
+
+  test('applies EMA smoothing (alpha = 0.15) and reflects live E_bind changes in E_C - E_V gap', () => {
+    resetMaterialsToDefault();
+    try {
+      const scene = createScene(30, 16, 7);
+      paintRect(scene, 4, 2, 26, 14, MaterialCode.Silicon);
+      const engine = new Engine(scene);
+      const state = createBandProfileState();
+
+      // Step 1: initial phi = 0
+      engine.grid.phi.fill(0);
+      const d0 = sampleBandProfile(scene, engine, [], null, state);
+      expect(d0.samples[16].phi).toBeCloseTo(0, 5);
+      expect(d0.samples[16].ec - d0.samples[16].ev).toBeCloseTo(
+        MATERIALS[MaterialCode.Silicon].bindingEnergy,
+        5,
+      );
+
+      // Step 2: step phi to +2.0 V -> EMA alpha = 0.15 yields phiEma = 0.30 V, qPhi = -0.30 eV
+      engine.grid.phi.fill(2.0);
+      const d1 = sampleBandProfile(scene, engine, [], null, state);
+      expect(d1.samples[16].phi).toBeCloseTo(2.0 * BAND_PROFILE_EMA_ALPHA, 5);
+      expect(d1.samples[16].qPhi).toBeCloseTo(-2.0 * BAND_PROFILE_EMA_ALPHA, 5);
+
+      // Step 3: live update Silicon bindingEnergy to 1.60 eV -> E_C - E_V widens immediately
+      updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 1.6 });
+      const d2 = sampleBandProfile(scene, engine, [], null, state);
+      expect(d2.samples[16].ec - d2.samples[16].ev).toBeCloseTo(1.6, 5);
+    } finally {
+      resetMaterialsToDefault();
+    }
+  });
+
+  test('identifies semiconductor depletion spans where |E_t(x)| > 0.08 V/cell and computes W_dep', () => {
+    const scene = createScene(40, 20, 11);
+    paintRect(scene, 4, 2, 36, 18, MaterialCode.Silicon);
+    const engine = new Engine(scene);
+
+    // Inject strong electric field (|E_x| = 0.25 V/cell > 0.08) in middle 8 samples (k = 12..19)
+    const bandProfile = new Float32Array(64);
+    for (let k = 0; k < 32; k++) {
+      bandProfile[2 * k] = (k - 16) * 0.1; // phi
+      bandProfile[2 * k + 1] = k >= 12 && k <= 19 ? -0.25 : 0.01; // eTangential
+    }
+
+    const data = sampleBandProfile(scene, engine, [], {
+      probeResults: new Float32Array(16),
+      rawResults: new Float32Array(128),
+      counters: new Int32Array(8),
+      bandProfile,
+    });
+
+    expect(data.depletionSpans).toHaveLength(1);
+    expect(data.depletionSpans[0].startIndex).toBe(12);
+    expect(data.depletionSpans[0].endIndex).toBe(19);
+    expect(data.depletionWidthCells).toBeGreaterThan(5);
+  });
+
+  test('renderBandProfile draws E_C, E_V, E_F, -q*phi curves and W_dep badge onto canvas context', () => {
+    const scene = createScene(40, 20, 11);
+    paintRect(scene, 4, 2, 36, 18, MaterialCode.Silicon);
+    const engine = new Engine(scene);
+    engine.grid.ex.fill(-0.2);
+
+    const data = sampleBandProfile(scene, engine, []);
+    const texts: string[] = [];
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      setLineDash: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillText: vi.fn((t: string) => texts.push(t)),
+      measureText: vi.fn((t: string) => ({ width: t.length * 7 })),
+    } as unknown as CanvasRenderingContext2D;
+
+    renderBandProfile(mockCtx, 600, 110, data);
+
+    expect(mockCtx.fillRect).toHaveBeenCalledWith(0, 0, 600, 110);
+    expect(mockCtx.stroke).toHaveBeenCalled();
+    expect(texts.some((t) => t.includes('E_C (Conduction)'))).toBe(true);
+    expect(texts.some((t) => t.includes('E_V (Valence)'))).toBe(true);
+    expect(texts.some((t) => t.includes('E_F (Fermi)'))).toBe(true);
+    expect(texts.some((t) => t.includes('W_dep ='))).toBe(true);
+  });
+});

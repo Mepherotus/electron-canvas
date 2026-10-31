@@ -56,6 +56,7 @@ import {
 } from './layers.js';
 import {
   type Probe,
+  type OscilloscopeEventMarker,
   TimeSeriesRing,
   DEFAULT_SCOPE_RING_CAPACITY,
   computeLatestAveragedValue,
@@ -67,6 +68,23 @@ import {
   resolveProbeColor,
   resolveProbeColors,
 } from './probes.js';
+import {
+  createBandProfileState,
+  sampleBandProfile,
+  renderBandProfile,
+  type BandProfileState,
+  type BandProfileData,
+  type BandProfileSample,
+} from './bandProfile.js';
+
+export {
+  createBandProfileState,
+  sampleBandProfile,
+  renderBandProfile,
+  type BandProfileState,
+  type BandProfileData,
+  type BandProfileSample,
+};
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
@@ -1326,6 +1344,16 @@ export async function initApp(): Promise<void> {
     }
   }
   window.addEventListener('resize', resizeCanvas);
+  const canvasContainerEl =
+    document.getElementById('canvas-container') ??
+    canvas.parentElement ??
+    canvas;
+  if (typeof ResizeObserver !== 'undefined' && canvasContainerEl) {
+    const ro = new ResizeObserver(() => {
+      resizeCanvas();
+    });
+    ro.observe(canvasContainerEl);
+  }
   resizeCanvas();
   fitCameraToSafeRect();
 
@@ -1340,6 +1368,11 @@ export async function initApp(): Promise<void> {
   const btnToggleScope = document.getElementById('btn-toggle-scope') as HTMLButtonElement | null;
   const scopeDock = document.getElementById('scope-dock') as HTMLElement | null;
   const scopeHeader = document.getElementById('scope-header') as HTMLElement | null;
+  const btnDockScope = document.getElementById('btn-dock-scope') as HTMLButtonElement | null;
+  const btnDockBand = document.getElementById('btn-dock-band') as HTMLButtonElement | null;
+  const btnScopeYt = document.getElementById('btn-scope-yt') as HTMLButtonElement | null;
+  const btnScopeXy = document.getElementById('btn-scope-xy') as HTMLButtonElement | null;
+  const btnScopeGhost = document.getElementById('btn-scope-ghost') as HTMLButtonElement | null;
 
   let scopeAveragingWindow = scopeAvgSelect?.value ? parseInt(scopeAvgSelect.value, 10) : 128;
   if (isNaN(scopeAveragingWindow) || scopeAveragingWindow <= 0) {
@@ -1347,12 +1380,22 @@ export async function initApp(): Promise<void> {
   }
   let scopeTimePerDiv = 1.0;
 
-  // Oscilloscope ring buffers per probe
+  // Oscilloscope ring buffers per probe, event markers, and 1D Band Profile EMA state
   const probeManager = new ProbeManager(scopeAveragingWindow);
   const probeRings = probeManager.rings;
   const latestProbeValues = probeManager.latestValues;
   const scopeLegendEl = document.getElementById('scope-legend');
+  const scopeEvents: OscilloscopeEventMarker[] = [];
+  const bandProfileState: BandProfileState = createBandProfileState();
+  let latestGpuDiagnostics: DecodedDiagnostics | null = null;
   let simTime = 0;
+
+  function recordScopeEvent(label: string, color?: string) {
+    scopeEvents.push({ time: simTime, label, color });
+    if (scopeEvents.length > 32) {
+      scopeEvents.shift();
+    }
+  }
 
   function syncScopeLegend() {
     if (!scopeLegendEl) return;
@@ -1385,6 +1428,9 @@ export async function initApp(): Promise<void> {
 
   function refreshProbeValues(diag?: DecodedDiagnostics | null) {
     const d = diag ?? (gpuEngine ? gpuEngine.pollDiagnostics() : null);
+    if (d) {
+      latestGpuDiagnostics = d;
+    }
     probeManager.refresh(session.probes, cpuEngine, d);
     syncScopeLegend();
   }
@@ -1396,6 +1442,9 @@ export async function initApp(): Promise<void> {
     }
     probeRings.clear();
     probeManager.clear();
+    scopeEvents.length = 0;
+    bandProfileState.initialized = false;
+    latestGpuDiagnostics = null;
     simTime = 0;
     cpuEngine = session.buildEngine();
     gpuEngine = await WebGPUEngine.create(device, cpuEngine);
@@ -1843,6 +1892,32 @@ export async function initApp(): Promise<void> {
       btnRedo.disabled = !session.canRedo();
     }
 
+    if (btnDockScope) {
+      const isScope = session.activeDockTab === 'scope';
+      btnDockScope.classList.toggle('active', isScope);
+      btnDockScope.setAttribute('aria-pressed', isScope ? 'true' : 'false');
+    }
+    if (btnDockBand) {
+      const isBand = session.activeDockTab === 'band';
+      btnDockBand.classList.toggle('active', isBand);
+      btnDockBand.setAttribute('aria-pressed', isBand ? 'true' : 'false');
+    }
+    if (btnScopeYt) {
+      const isYt = session.scopeMode === 'yt';
+      btnScopeYt.classList.toggle('active', isYt);
+      btnScopeYt.setAttribute('aria-pressed', isYt ? 'true' : 'false');
+    }
+    if (btnScopeXy) {
+      const isXy = session.scopeMode === 'xy';
+      btnScopeXy.classList.toggle('active', isXy);
+      btnScopeXy.setAttribute('aria-pressed', isXy ? 'true' : 'false');
+    }
+    if (btnScopeGhost) {
+      const hasGhost = session.ghostSeries !== null && session.ghostSeries.length > 0;
+      btnScopeGhost.classList.toggle('active', hasGhost);
+      btnScopeGhost.setAttribute('aria-pressed', hasGhost ? 'true' : 'false');
+    }
+
     syncPopoverToActiveElectrode();
     updateCanvasCursor();
   }
@@ -1872,6 +1947,7 @@ export async function initApp(): Promise<void> {
       if (gpuEngine) {
         refreshGpuElectrodes();
         gpuEngine.step(1);
+        simTime += cpuEngine.world.dt;
         cpuEngine.time += cpuEngine.world.dt;
         cpuEngine.stepCount += 1;
         await gpuEngine.flushDiagnostics();
@@ -1879,8 +1955,10 @@ export async function initApp(): Promise<void> {
         refreshProbeValues(diag);
       } else {
         cpuEngine.step();
+        simTime += cpuEngine.world.dt;
         refreshProbeValues();
       }
+      recordScopeEvent('Step', '#38bdf8');
       updateUI();
     });
   }
@@ -2369,6 +2447,7 @@ export async function initApp(): Promise<void> {
         }
         gpuEngine.updateSiteMaterials(session.scene.materials);
         pushGpuElectrodeState(true);
+        recordScopeEvent('Flip ±', '#f59e0b');
         saveStorageState(session.toSerializedState());
         updateUI();
       }
@@ -2387,6 +2466,7 @@ export async function initApp(): Promise<void> {
   if (switchBtn) {
     switchBtn.addEventListener('click', () => {
       session.setSwitchOpen(!session.scene.switchOpen);
+      recordScopeEvent(session.scene.switchOpen ? 'Sw OPEN' : 'Sw CLOSED', '#fbbf24');
       syncGpuParams();
       updateUI();
     });
@@ -2589,6 +2669,52 @@ export async function initApp(): Promise<void> {
   }
 
   // Oscilloscope controls wiring
+  if (btnDockScope) {
+    btnDockScope.addEventListener('click', () => {
+      session.setDockTab('scope');
+      updateUI();
+    });
+  }
+  if (btnDockBand) {
+    btnDockBand.addEventListener('click', () => {
+      session.setDockTab('band');
+      updateUI();
+    });
+  }
+  if (btnScopeYt) {
+    btnScopeYt.addEventListener('click', () => {
+      session.setScopeMode('yt');
+      updateUI();
+    });
+  }
+  if (btnScopeXy) {
+    btnScopeXy.addEventListener('click', () => {
+      session.setScopeMode('xy');
+      updateUI();
+    });
+  }
+  if (btnScopeGhost) {
+    btnScopeGhost.addEventListener('click', () => {
+      if (session.ghostSeries && session.ghostSeries.length > 0) {
+        session.snapshotGhostTrace(null);
+      } else {
+        const colors = resolveProbeColors(session.probes);
+        const snap = session.probes.map((p, idx) => {
+          const r = getProbeRing(p.id).values();
+          return {
+            label: p.label,
+            color: colors[idx] ?? '#38bdf8',
+            unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
+            times: r.times,
+            values: r.values,
+          };
+        });
+        session.snapshotGhostTrace(snap);
+      }
+      updateUI();
+    });
+  }
+
   if (scopeAvgSelect) {
     scopeAvgSelect.addEventListener('change', () => {
       const parsed = parseInt(scopeAvgSelect.value, 10);
@@ -2764,6 +2890,7 @@ export async function initApp(): Promise<void> {
         cpuEngine.time += session.stepsPerFrame * cpuEngine.world.dt;
         cpuEngine.stepCount += session.stepsPerFrame;
         const diag = gpuEngine.pollDiagnostics();
+        latestGpuDiagnostics = diag;
 
         // Feed ProbeManager from cached GPU diagnostic results
         probeManager.sample(session.probes, simTime, cpuEngine, diag);
@@ -2852,19 +2979,35 @@ export async function initApp(): Promise<void> {
       hudZoomEl.textContent = `${Math.round(rel * 100)}%`;
     }
 
-    // Render Oscilloscope (skip when collapsed)
+    // Render Bottom Dock (Oscilloscope or 1D Band & Potential Profile; skip when collapsed)
     if (scopeCtx && scopeCanvas && !scopeDock?.classList.contains('collapsed')) {
-      const series = session.probes.map((p, idx) => ({
-        label: p.label,
-        color: activeProbeColors[idx] ?? '#38bdf8',
-        unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
-        ring: getProbeRing(p.id),
-        latestValue: latestProbeValues.get(p.id),
-      }));
-      renderOscilloscope(scopeCtx, scopeCanvas.width, scopeCanvas.height, series, {
-        averagingWindow: scopeAveragingWindow,
-        timePerDiv: scopeTimePerDiv,
-      });
+      if (session.activeDockTab === 'band') {
+        const diag = gpuEngine ? gpuEngine.pollDiagnostics() : latestGpuDiagnostics;
+        if (diag) latestGpuDiagnostics = diag;
+        const bandData = sampleBandProfile(
+          session.scene,
+          cpuEngine,
+          session.probes,
+          latestGpuDiagnostics,
+          bandProfileState,
+        );
+        renderBandProfile(scopeCtx, scopeCanvas.width, scopeCanvas.height, bandData);
+      } else {
+        const series = session.probes.map((p, idx) => ({
+          label: p.label,
+          color: activeProbeColors[idx] ?? '#38bdf8',
+          unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
+          ring: getProbeRing(p.id),
+          latestValue: latestProbeValues.get(p.id),
+        }));
+        renderOscilloscope(scopeCtx, scopeCanvas.width, scopeCanvas.height, series, {
+          averagingWindow: scopeAveragingWindow,
+          timePerDiv: scopeTimePerDiv,
+          mode: session.scopeMode,
+          events: scopeEvents,
+          ghostSeries: session.ghostSeries ?? undefined,
+        });
+      }
     }
 
     requestAnimationFrame(frame);
@@ -3040,6 +3183,7 @@ export async function initApp(): Promise<void> {
       if (gpuEngine) {
         refreshGpuElectrodes();
         gpuEngine.step(1);
+        simTime += cpuEngine.world.dt;
         cpuEngine.time += cpuEngine.world.dt;
         cpuEngine.stepCount += 1;
         await gpuEngine.flushDiagnostics();
@@ -3047,8 +3191,10 @@ export async function initApp(): Promise<void> {
         refreshProbeValues(diag);
       } else {
         cpuEngine.step();
+        simTime += cpuEngine.world.dt;
         refreshProbeValues();
       }
+      recordScopeEvent('Step', '#38bdf8');
       updateUI();
       return;
     }
@@ -3104,6 +3250,8 @@ export async function initApp(): Promise<void> {
 
   browserApp.updateHoverStatusBar(null, document);
   updateUI();
+  resizeCanvas();
+  fitCameraToSafeRect();
   requestAnimationFrame(frame);
 }
 

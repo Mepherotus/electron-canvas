@@ -17,3 +17,32 @@ Observations, ergonomics discoveries, and failure-mode postmortems collected whi
   * Switched `scripts/elephant-pack.ts` to support full-codebase/phase-targeted packing (`mode: full`) that bundles the complete current source of all phase hook-point files alongside the 1-hop DAG slice.
   * Inspecting the full pack before executing Phase `5C` immediately exposed the untouched `src/ui/strings.ts` tooltip keys (`'layer:surfaceCharge'`, `'layer:currentDensity'`), the `ExperimentPreset.defaultLayers` exhaustive object literals across all presets in `src/ui/experiments.ts`, and the exact `@group(1) @binding(2)` slot for `fieldJ` in `src/webgpu/renderer.ts` while keeping every shader stage strictly `<= 4/8` storage buffers.
   * **Design Rule for Standalone Tool:** Default `elephant-pack` to resolve file paths referenced in the target phase's **Architectural Hook Points & File Touchpoints** + their 1-hop CodeGraph imports (`mode: full` for target slice), rather than relying solely on `git diff HEAD~N`.
+
+---
+
+## Entry #2 — Phase `5C` Live Browser Verification: CSS Grid Auto-Placement Trap & Teacher Drawer Hydration
+
+* **Date:** 2026-10-31
+* **Phase:** `5C` -> `5D` Pre-Flight
+* **Symptom:**
+  * In headless unit tests (`tests/ui/app.test.ts`), all 470 tests passed, yet opening `http://localhost:8124/` in a live browser in Student Mode showed `#sim-canvas` collapsed into a `0px`-wide track and refreshing after enabling Teacher Mode closed `#teacher-drawer`.
+* **Root Cause:**
+  * `#workspace-shell` defined 4 tracks (`grid-template-columns: var(--lw) var(--tw) minmax(0, 1fr) var(--rw)`), where `--tw: 0px` in Student Mode. Because `#teacher-drawer[hidden]` had `display: none !important;` and the 4 child elements lacked explicit `grid-column` assignments, CSS Grid auto-placement shifted `#center-column` (child #3) into column 2 (`--tw = 0px`) whenever `#teacher-drawer` was hidden.
+  * Additionally, `SimulationSession.fromSerializedState` assigned `session.unlockAllControls = state.unlockAll ?? false` directly instead of calling `session.setTeacherUnlock(...)`, leaving `session.teacherDrawerOpen = false` on page reload.
+* **Fix & Takeaway for Standalone Extraction:**
+  * Explicitly pinned `#workspace-shell > #panel-brushes { grid-column: 1; }`, `#teacher-drawer { grid-column: 2; }`, `#center-column { grid-column: 3; min-width: 0; }`, and `#panel-params { grid-column: 4; }` in `index.html`, routed `fromSerializedState` through `session.setTeacherUnlock(...)`, and attached a `ResizeObserver` on the canvas container in `initApp()`.
+  * **Design Rule for Standalone Tool:** Every UI/UX phase verification gate in `IMPLEMENTATION-LADDER.md` should pair unit/GPU tests with a layout-geometry assertion (or headless computed-box check) verifying `canvas.clientWidth > 0` across both Student and Teacher modes.
+
+---
+
+## Entry #3 — Dual `full` + `delta` Artifact Pack Architecture (~85% Turn 2+ Token Reduction)
+
+* **Date:** 2026-10-31
+* **Phase:** `5D` (*Hardware-Style Oscilloscope & Live 1D Band & Potential Profile Dock*)
+* **Symptom:**
+  * Re-uploading the entire `mode: full` pack (~360k tokens) on every subsequent turn in an active External Elephant session wasted ~85% of context tokens on unchanged `src/sim/**`, `src/webgpu/**`, and `docs/UI-UX-SPEC.md` files that were already loaded in Turn 1.
+* **Root Cause:**
+  * Turn 1 of an External Elephant session needs the full repository baseline (`elephant-pack-<slug>-full.md`), whereas Turn 2+ inside the same conversation only needs the updated DAG table, unified `git diff`, modified files, and the next phase's 1-hop hook-point files (`elephant-pack-<slug>-delta.md`).
+* **Fix & Takeaway for Standalone Extraction:**
+  * Upgraded `generateElephantPack` in `scripts/elephant-pack.ts` to emit **both** `elephant-pack-<slug>-full.md` (`elephant-pack-latest-full.md` / `elephant-pack-latest.md`) and `elephant-pack-<slug>-delta.md` (`elephant-pack-latest-delta.md`) on every invocation, with `--clip-delta` support for one-command clipboard handoff on Turn 2+.
+  * **Design Rule for Standalone Tool:** Always generate dual `full` (Turn 1 cold-start) and `delta` (Turn 2+ warm-session) context artifacts simultaneously so the human operator can pick the right artifact without re-running the CLI with different flags.

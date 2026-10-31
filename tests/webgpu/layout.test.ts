@@ -55,9 +55,9 @@ describe('Layout constants & sizes', () => {
     expect(MAX_PROBES).toBe(16);
     expect(PROBE_DEF_STRIDE).toBe(32);
     expect(PROBE_DEFS_SIZE).toBe(512);
-    expect(PROBE_RESULTS_SIZE).toBe(256);
+    expect(PROBE_RESULTS_SIZE).toBe(512);
     expect(COUNTER_ACC_SIZE).toBe(32);
-    expect(DIAGNOSTIC_STAGING_SIZE).toBe(288);
+    expect(DIAGNOSTIC_STAGING_SIZE).toBe(544);
 
     expect(ELECTRON_STRIDE % 16).toBe(0);
     expect(NUCLEUS_STRIDE % 16).toBe(0);
@@ -681,15 +681,21 @@ describe('packProbeDefs and unpackProbeDefs', () => {
     expect(unpacked[2].type).toBe(PROBE_KIND_NONE);
   });
 
-  it('unpacks diagnostics staging buffer with probeResults and counterAcc', () => {
-    const stagingBuf = new ArrayBuffer(DIAGNOSTIC_STAGING_SIZE); // 288 bytes
-    const fView = new Float32Array(stagingBuf, 0, 64);
+  it('unpacks diagnostics staging buffer with probeResults, counterAcc, and 32-point bandProfile', () => {
+    const stagingBuf = new ArrayBuffer(DIAGNOSTIC_STAGING_SIZE); // 544 bytes
+    const fView = new Float32Array(stagingBuf, 0, 128);
     const iView = new Int32Array(stagingBuf, PROBE_RESULTS_SIZE, 8);
 
     // Set probe 0 to 3.14 V
     fView[0] = 3.14;
     // Set probe 1 to 0.42 K
     fView[4] = 0.42;
+    // Set bandProfile sample 0 (phi = -1.25, eTang = 0.15) at fView[64..65]
+    fView[64] = -1.25;
+    fView[65] = 0.15;
+    // Set bandProfile sample 31 (phi = 1.25, eTang = -0.05) at fView[126..127]
+    fView[126] = 1.25;
+    fView[127] = -0.05;
     // Set counter 0 to 17 crossings
     iView[0] = 17;
     // Set counter 1 to -5 crossings
@@ -702,6 +708,12 @@ describe('packProbeDefs and unpackProbeDefs', () => {
     expect(decoded.counters.length).toBe(8);
     expect(decoded.counters[0]).toBe(17);
     expect(decoded.counters[1]).toBe(-5);
+    expect(decoded.bandProfile).toBeDefined();
+    expect(decoded.bandProfile!.length).toBe(64);
+    expect(decoded.bandProfile![0]).toBeCloseTo(-1.25);
+    expect(decoded.bandProfile![1]).toBeCloseTo(0.15);
+    expect(decoded.bandProfile![62]).toBeCloseTo(1.25);
+    expect(decoded.bandProfile![63]).toBeCloseTo(-0.05);
   });
 });
 

@@ -1,10 +1,11 @@
 /**
  * @module src/webgpu/layout.ts — Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 WebGPU buffer layouts.
- * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`, `MAX_PROBES = 16`, `PROBE_DEF_STRIDE = 32`, `PROBE_DEFS_SIZE = 512`, `PROBE_RESULTS_SIZE = 256`), `fieldLayout`, and binary packing/unpacking functions.
+ * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`, `MAX_PROBES = 16`, `PROBE_DEF_STRIDE = 32`, `PROBE_DEFS_SIZE = 512`, `PROBE_RESULTS_SIZE = 512`, `DIAGNOSTIC_STAGING_SIZE = 544`), `fieldLayout`, and binary packing/unpacking functions.
  * @anti-scope Must never allocate WebGPU device objects (`GPUBuffer`, `GPUDevice`); must never import UI or DOM modules; must never define struct strides that are not exact multiples of 16 bytes.
  * @invariants
  * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
  * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
+ * - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
  * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 pump reverse regulation), so params whose regime equals the default pack as `0`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
@@ -25,9 +26,9 @@ export const STEP_STATE_SIZE = 32;
 export const MAX_PROBES = 16;
 export const PROBE_DEF_STRIDE = 32;
 export const PROBE_DEFS_SIZE = MAX_PROBES * PROBE_DEF_STRIDE; // 512 bytes
-export const PROBE_RESULTS_SIZE = 256; // 16 probes * 16 bytes = 256 bytes
+export const PROBE_RESULTS_SIZE = 512; // 32 vec4<f32> slots * 16 bytes = 512 bytes (slots 0..15: probes, slots 16..31: 32-pt band profile)
 export const COUNTER_ACC_SIZE = 32; // 8 counters * 4 bytes = 32 bytes
-export const DIAGNOSTIC_STAGING_SIZE = PROBE_RESULTS_SIZE + COUNTER_ACC_SIZE; // 288 bytes
+export const DIAGNOSTIC_STAGING_SIZE = PROBE_RESULTS_SIZE + COUNTER_ACC_SIZE; // 544 bytes
 
 export const PROBE_KIND_NONE = 0;
 export const PROBE_KIND_VOLTMETER = 1;
@@ -666,19 +667,24 @@ export interface DecodedDiagnostics {
   probeResults: Float32Array;
   rawResults: Float32Array;
   counters: Int32Array;
+  bandProfile?: Float32Array;
 }
 
 export function unpackDiagnostics(b: ArrayBuffer): DecodedDiagnostics {
-  const rawResults = new Float32Array(
-    b.slice(0, PROBE_RESULTS_SIZE),
-  );
+  const resultsByteLen =
+    b.byteLength >= DIAGNOSTIC_STAGING_SIZE ? PROBE_RESULTS_SIZE : 256;
+  const rawResults = new Float32Array(b.slice(0, resultsByteLen));
   const counters = new Int32Array(
-    b.slice(PROBE_RESULTS_SIZE, PROBE_RESULTS_SIZE + COUNTER_ACC_SIZE),
+    b.slice(resultsByteLen, resultsByteLen + COUNTER_ACC_SIZE),
   );
   const probeResults = new Float32Array(MAX_PROBES);
   for (let i = 0; i < MAX_PROBES; i++) {
     probeResults[i] = rawResults[i * 4];
   }
-  return { probeResults, rawResults, counters };
+  const bandProfile = new Float32Array(64);
+  if (rawResults.length >= 128) {
+    bandProfile.set(rawResults.subarray(64, 128));
+  }
+  return { probeResults, rawResults, counters, bandProfile };
 }
 

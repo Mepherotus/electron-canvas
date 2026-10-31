@@ -237,6 +237,11 @@
       overflow: hidden;
     }
 
+    #workspace-shell > #panel-brushes { grid-column: 1; }
+    #workspace-shell > #teacher-drawer { grid-column: 2; }
+    #workspace-shell > #center-column { grid-column: 3; min-width: 0; }
+    #workspace-shell > #panel-params { grid-column: 4; }
+
     body.teacher.drawer-open #workspace-shell,
     #workspace-shell.teacher.drawer-open {
       --tw: 264px;
@@ -472,6 +477,25 @@
       flex-shrink: 0;
     }
 
+    .scope-dock-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .scope-dock-tabs button,
+    #btn-scope-yt,
+    #btn-scope-xy,
+    #btn-scope-ghost {
+      min-height: 28px;
+      height: 28px;
+      min-width: 0;
+      padding: 0 8px;
+      font-size: 0.74rem;
+      border-radius: 5px;
+    }
+
     .scope-legend {
       display: flex;
       align-items: center;
@@ -485,7 +509,8 @@
       overflow: hidden;
     }
 
-    .scope-legend-chip {
+    .scope-legend-chip,
+    .scope-legend-item {
       display: inline-flex;
       align-items: center;
       gap: 5px;
@@ -496,7 +521,8 @@
       white-space: nowrap;
     }
 
-    .scope-legend-swatch {
+    .scope-legend-swatch,
+    .scope-legend-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
@@ -1835,9 +1861,15 @@
       <!-- Bottom Oscilloscope Dock -->
       <section class="scope-dock" id="scope-dock" aria-label="Oscilloscope">
         <div class="scope-header" id="scope-header">
-          <span class="scope-title">📈 Oscilloscope</span>
+          <div class="scope-dock-tabs">
+            <button type="button" id="btn-dock-scope" class="btn-secondary active" data-dock-tab="scope" aria-pressed="true">📈 Oscilloscope</button>
+            <button type="button" id="btn-dock-band" class="btn-secondary" data-dock-tab="band" aria-pressed="false">⚡ 1D Band &amp; Potential Profile</button>
+          </div>
           <div id="scope-legend" class="scope-legend"></div>
-          <div class="scope-controls">
+          <div class="scope-controls" id="scope-controls">
+            <button type="button" id="btn-scope-yt" class="btn-secondary active" data-scope-mode="yt" aria-pressed="true">Y-T Time</button>
+            <button type="button" id="btn-scope-xy" class="btn-secondary" data-scope-mode="xy" aria-pressed="false">X-Y (I-V)</button>
+            <button type="button" id="btn-scope-ghost" class="btn-secondary" aria-pressed="false" title="Capture/toggle reference Ghost Trace">👻 Ghost</button>
             <label class="scope-ctrl-label" for="scope-avg-select">Avg</label>
             <select id="scope-avg-select" aria-label="Oscilloscope Averaging">
               <option value="1">Off (1×)</option>

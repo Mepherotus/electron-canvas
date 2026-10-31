@@ -37,6 +37,7 @@ export interface ElephantPackOptions {
   explicitFiles: string[];
   includeSpec: boolean;
   clip: boolean;
+  clipDelta?: boolean;
   mode: PackMode;
   onlyPrefixes: string[];
   excludePrefixes: string[];
@@ -47,10 +48,18 @@ export interface ElephantPackOptions {
 export interface ElephantPackResult {
   archivePath: string;
   latestPath: string;
+  fullArchivePath: string;
+  fullLatestPath: string;
+  deltaArchivePath: string;
+  deltaLatestPath: string;
   includedFiles: string[];
+  deltaIncludedFiles: string[];
   lineCount: number;
   charCount: number;
   approxTokens: number;
+  deltaLineCount: number;
+  deltaCharCount: number;
+  deltaApproxTokens: number;
   mode: PackMode;
 }
 
@@ -84,6 +93,7 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
   const explicitFiles: string[] = [];
   let includeSpec = true;
   let clip = false;
+  let clipDelta = false;
   let mode: PackMode = 'full';
   const onlyPrefixes: string[] = [];
   const excludePrefixes: string[] = [];
@@ -196,14 +206,20 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
       i++;
       continue;
     }
+    if (arg === '--clip-delta') {
+      clipDelta = true;
+      i++;
+      continue;
+    }
     if (arg === '--no-clip') {
       clip = false;
+      clipDelta = false;
       i++;
       continue;
     }
     if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--no-spec] [--include-tests] [--include-scripts] [--clip]',
+        'Usage: npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--no-spec] [--include-tests] [--include-scripts] [--clip] [--clip-delta]',
       );
       process.exit(0);
     }
@@ -222,6 +238,7 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
     explicitFiles,
     includeSpec,
     clip,
+    clipDelta,
     mode,
     onlyPrefixes,
     excludePrefixes,
@@ -688,10 +705,11 @@ export function generateElephantPack(
     fileBlocks.join('\n\n'),
   ].join('\n');
 
+  const nowIso = new Date().toISOString();
   const fullArtifact = [
-    `# Electron Canvas — External Elephant Context Pack (${options.phaseId ? `Phase ${options.phaseId}` : resolvedSlug})`,
+    `# Electron Canvas — External Elephant Context Pack (${options.phaseId ? `Phase ${options.phaseId}` : resolvedSlug}) [FULL]`,
     '',
-    `> Generated: \`${new Date().toISOString()}\` | Mode: \`${options.mode}\` | Git Base: \`${sinceRef}\` | Included Files: \`${orderedRelPaths.length}\``,
+    `> Generated: \`${nowIso}\` | Mode: \`${options.mode}\` | Git Base: \`${sinceRef}\` | Included Files: \`${orderedRelPaths.length}\``,
     '',
     section1,
     '',
@@ -709,40 +727,175 @@ export function generateElephantPack(
     '',
   ].join('\n');
 
+  // Build Delta + 1-Hop Pack (Sections 1-3 + unified git diff + Section 4 with only docs/IMPLEMENTATION-LADDER.md, git-modified production files, and target-phase backticked production files)
+  const deltaCandidates: string[] = ['docs/IMPLEMENTATION-LADDER.md'];
+  deltaCandidates.push(...collectModifiedGitFiles(sinceRef));
+  if (targetPhase) {
+    deltaCandidates.push(...extractBacktickedFilePaths(targetPhase.rawBlock));
+  } else {
+    deltaCandidates.push(...extractBacktickedFilePaths(section2));
+  }
+  deltaCandidates.push(...options.explicitFiles);
+
+  const deltaOrderedRelPaths: string[] = [];
+  const deltaSeenPaths = new Set<string>();
+  for (const rawPath of deltaCandidates) {
+    const abs = resolve(process.cwd(), rawPath);
+    if (!existsSync(abs)) continue;
+    let isFile = false;
+    try {
+      isFile = statSync(abs).isFile();
+    } catch {
+      continue;
+    }
+    if (!isFile) continue;
+    const rel = relative(process.cwd(), abs).replace(/\\/g, '/');
+    if (!isEligibleExtractedFile(rel)) continue;
+    // Omit docs/UI-UX-SPEC.md, docs/mockups/**, and tests/** from lightweight delta pack unless explicitly requested
+    if (
+      (rel === 'docs/UI-UX-SPEC.md' ||
+        rel.startsWith('docs/mockups/') ||
+        (!options.includeTests && rel.startsWith('tests/'))) &&
+      !options.explicitFiles.includes(rel)
+    ) {
+      continue;
+    }
+    if (!deltaSeenPaths.has(rel)) {
+      deltaSeenPaths.add(rel);
+      deltaOrderedRelPaths.push(rel);
+    }
+  }
+
+  const unifiedGitDiff =
+    runGitReadOnly(['diff', sinceRef]) ||
+    runGitReadOnly(['diff', `${sinceRef}..HEAD`]) ||
+    '(No unified diff changes since ' + sinceRef + ')';
+  const diffFence = chooseSafeFence(unifiedGitDiff);
+  const deltaDiffSection = [
+    `### Unified Git Diff (\`git --no-optional-locks diff ${sinceRef}\`)`,
+    `${diffFence}diff`,
+    unifiedGitDiff,
+    diffFence,
+  ].join('\n');
+
+  const deltaFileBlocks: string[] = [];
+  for (const relPath of deltaOrderedRelPaths) {
+    const absPath = resolve(process.cwd(), relPath);
+    const content = readFileSync(absPath, 'utf8');
+    const fence = chooseSafeFence(content);
+    const lang = inferCodeFenceLanguage(relPath);
+    const lines = content.split(/\r?\n/).length;
+    deltaFileBlocks.push(
+      [
+        `### File: \`${relPath}\` (${lines} lines)`,
+        `${fence}${lang}`,
+        content.trimEnd(),
+        fence,
+      ].join('\n'),
+    );
+  }
+
+  const deltaSection4 = [
+    '## Section 4 — Delta & 1-Hop Context Extract',
+    '',
+    `Included files (${deltaOrderedRelPaths.length}, mode: \`delta+1-hop\`): ${deltaOrderedRelPaths.map((p) => `\`${p}\``).join(', ')}`,
+    '',
+    deltaFileBlocks.join('\n\n'),
+  ].join('\n');
+
+  const deltaArtifact = [
+    `# Electron Canvas — External Elephant Context Pack (${options.phaseId ? `Phase ${options.phaseId}` : resolvedSlug}) [DELTA + 1-HOP]`,
+    '',
+    `> Generated: \`${nowIso}\` | Mode: \`delta+1-hop\` | Git Base: \`${sinceRef}\` | Included Files: \`${deltaOrderedRelPaths.length}\``,
+    '',
+    section1,
+    '',
+    '---',
+    '',
+    section2,
+    '',
+    '---',
+    '',
+    section3,
+    '',
+    deltaDiffSection,
+    '',
+    '---',
+    '',
+    deltaSection4,
+    '',
+  ].join('\n');
+
   const artifactsDir = resolve(process.cwd(), 'artifacts');
   mkdirSync(artifactsDir, { recursive: true });
 
+  const fullArchivePath = resolve(
+    artifactsDir,
+    `elephant-pack-${resolvedSlug}-full.md`,
+  );
   const archivePath = resolve(
     artifactsDir,
     `elephant-pack-${resolvedSlug}.md`,
   );
+  const fullLatestPath = resolve(artifactsDir, 'elephant-pack-latest-full.md');
   const latestPath = resolve(artifactsDir, 'elephant-pack-latest.md');
 
+  const deltaArchivePath = resolve(
+    artifactsDir,
+    `elephant-pack-${resolvedSlug}-delta.md`,
+  );
+  const deltaLatestPath = resolve(artifactsDir, 'elephant-pack-latest-delta.md');
+
+  writeFileSync(fullArchivePath, fullArtifact, 'utf8');
   writeFileSync(archivePath, fullArtifact, 'utf8');
+  writeFileSync(fullLatestPath, fullArtifact, 'utf8');
   writeFileSync(latestPath, fullArtifact, 'utf8');
+
+  writeFileSync(deltaArchivePath, deltaArtifact, 'utf8');
+  writeFileSync(deltaLatestPath, deltaArtifact, 'utf8');
 
   const lineCount = fullArtifact.split(/\r?\n/).length;
   const charCount = fullArtifact.length;
   const approxTokens = Math.round(charCount / 4);
 
-  const relArchive = relative(process.cwd(), archivePath).replace(/\\/g, '/');
+  const deltaLineCount = deltaArtifact.split(/\r?\n/).length;
+  const deltaCharCount = deltaArtifact.length;
+  const deltaApproxTokens = Math.round(deltaCharCount / 4);
+
+  const relFullArchive = relative(process.cwd(), fullArchivePath).replace(/\\/g, '/');
+  const relFullLatest = relative(process.cwd(), fullLatestPath).replace(/\\/g, '/');
   const relLatest = relative(process.cwd(), latestPath).replace(/\\/g, '/');
+  const relDeltaArchive = relative(process.cwd(), deltaArchivePath).replace(/\\/g, '/');
+  const relDeltaLatest = relative(process.cwd(), deltaLatestPath).replace(/\\/g, '/');
 
-  console.log('\n🐘 EXTERNAL ELEPHANT CONTEXT ARTIFACT GENERATED');
-  console.log(`  - Archive Path:   ${relArchive}`);
-  console.log(`  - Latest Pointer: ${relLatest}`);
-  console.log(`  - Mode:           ${options.mode}`);
+  console.log('\n🐘 EXTERNAL ELEPHANT CONTEXT ARTIFACTS GENERATED (FULL + DELTA)');
+  console.log(`  - Full Archive:   ${relFullArchive}`);
+  console.log(`  - Full Latest:    ${relFullLatest} (and ${relLatest})`);
   console.log(
-    `  - Included Files (${orderedRelPaths.length}): ${orderedRelPaths.join(', ')}`,
+    `  - Full Files (${orderedRelPaths.length}): ${orderedRelPaths.join(', ')}`,
   );
   console.log(
-    `  - Size Metrics:   ${lineCount} lines │ ${charCount} chars │ ~${approxTokens} tokens`,
+    `  - Full Metrics:   ${lineCount} lines │ ${charCount} chars │ ~${approxTokens} tokens`,
+  );
+  console.log(`  - Delta Archive:  ${relDeltaArchive}`);
+  console.log(`  - Delta Latest:   ${relDeltaLatest}`);
+  console.log(
+    `  - Delta Files (${deltaOrderedRelPaths.length}): ${deltaOrderedRelPaths.join(', ')}`,
+  );
+  console.log(
+    `  - Delta Metrics:  ${deltaLineCount} lines │ ${deltaCharCount} chars │ ~${deltaApproxTokens} tokens`,
   );
 
-  if (options.clip) {
+  if (options.clipDelta) {
+    tryCopyToClipboard(
+      deltaArtifact,
+      `External Elephant Delta Pack (${relDeltaLatest})`,
+      false,
+    );
+  } else if (options.clip) {
     tryCopyToClipboard(
       fullArtifact,
-      `External Elephant Pack (${relLatest})`,
+      `External Elephant Full Pack (${relLatest})`,
       false,
     );
   }
@@ -750,10 +903,18 @@ export function generateElephantPack(
   return {
     archivePath,
     latestPath,
+    fullArchivePath,
+    fullLatestPath,
+    deltaArchivePath,
+    deltaLatestPath,
     includedFiles: orderedRelPaths,
+    deltaIncludedFiles: deltaOrderedRelPaths,
     lineCount,
     charCount,
     approxTokens,
+    deltaLineCount,
+    deltaCharCount,
+    deltaApproxTokens,
     mode: options.mode,
   };
 }

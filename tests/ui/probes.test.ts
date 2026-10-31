@@ -884,6 +884,93 @@ describe('renderOscilloscope', () => {
     const iStart = moveCalls[moveCalls.length - 1];
     expect(Math.abs((iStart.args[1] as number) - expectedCenterZeroY)).toBeLessThan(1e-4);
   });
+
+  test('renders left/right axis ticks, Peak/Min badge, event markers, and Ghost Trace overlay in Y-T mode (Phase 5D)', () => {
+    const ctx = createMockContext();
+    const setLineDash = vi.fn();
+    (ctx as unknown as { setLineDash: typeof setLineDash }).setLineDash = setLineDash;
+
+    const ringV = new TimeSeriesRing(16);
+    ringV.push(0.0, -3.5);
+    ringV.push(1.0, 4.25);
+
+    const ringI = new TimeSeriesRing(16);
+    ringI.push(0.0, -0.2);
+    ringI.push(1.0, 0.8);
+
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [
+        { label: 'V_1', color: '#38bdf8', unit: 'V', ring: ringV },
+        { label: 'I_1', color: '#fb7185', unit: 'A', ring: ringI },
+      ],
+      {
+        averagingWindow: 1,
+        mode: 'yt',
+        events: [{ time: 0.5, label: 'Flip ±', color: '#f59e0b' }],
+        ghostSeries: [
+          {
+            label: 'V_1',
+            color: '#38bdf8',
+            unit: 'V',
+            times: new Float64Array([0.0, 1.0]),
+            values: new Float64Array([0.0, 2.0]),
+          },
+        ],
+      },
+    );
+
+    const texts = ctx.calls
+      .filter((c) => c.method === 'fillText')
+      .map((c) => c.args[0] as string);
+
+    expect(texts).toContain('0V');
+    expect(texts).toContain('0A');
+    expect(texts).toContain('Flip ±');
+    expect(texts.some((t) => t.includes('Peak: +4.25 V | Min: -3.50 V'))).toBe(true);
+    expect(setLineDash).toHaveBeenCalledWith([5, 4]);
+    expect(setLineDash).toHaveBeenCalledWith([4, 3]);
+  });
+
+  test('renders X-Y (I-V) curve tracer mode with crosshairs and operating-point disc (Phase 5D)', () => {
+    const ctx = createMockContext();
+    const arc = vi.fn();
+    const fill = vi.fn();
+    (ctx as unknown as { arc: typeof arc; fill: typeof fill }).arc = arc;
+    (ctx as unknown as { arc: typeof arc; fill: typeof fill }).fill = fill;
+
+    const ringV = new TimeSeriesRing(16);
+    const ringI = new TimeSeriesRing(16);
+    ringV.push(0.0, 0.0);
+    ringV.push(0.5, 2.0);
+    ringV.push(1.0, 4.0);
+    ringI.push(0.0, 0.0);
+    ringI.push(0.5, 0.15);
+    ringI.push(1.0, 0.65);
+
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [
+        { label: 'V_1', color: '#38bdf8', unit: 'V', ring: ringV },
+        { label: 'I_1', color: '#fb7185', unit: 'A', ring: ringI },
+      ],
+      { averagingWindow: 1, mode: 'xy' },
+    );
+
+    const texts = ctx.calls
+      .filter((c) => c.method === 'fillText')
+      .map((c) => c.args[0] as string);
+
+    expect(texts).toContain('X-Y (I-V)');
+    expect(texts).toContain('0V');
+    expect(texts).toContain('0A');
+    expect(arc).toHaveBeenCalled();
+    expect(fill).toHaveBeenCalled();
+  });
 });
 
 describe('Oscilloscope Signal Averaging and Constants', () => {
