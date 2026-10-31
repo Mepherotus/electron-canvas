@@ -68,3 +68,22 @@ Observations, ergonomics discoveries, and failure-mode postmortems collected whi
   * Added `git ls-files --others --exclude-standard` to `collectModifiedGitFiles` in `scripts/elephant-pack.ts`.
   * Extracted `renderShaders.ts` (re-exported from `renderer.ts`), `materialEditor.ts`, and `modals.ts` with zero broken imports and 100% API compatibility on `BrowserApp`.
   * **Design Rule for Standalone Tool:** Viewport transform matrices must consume instantaneous element geometry (`getBoundingClientRect`) to remain affine-accurate during CSS layout transitions, and delta context generators must include untracked new files.
+
+---
+
+## Entry #5 — `initApp()` Lexical TDZ & Class-Isolation Test Blindspots
+
+* **Date:** 2026-10-31
+* **Phase:** `5E` Pre-Flight
+* **Symptom:**
+  * When opening the app in a live browser, `initApp()` threw an uncaught runtime exception (`ReferenceError: Cannot access 'browserApp' before initialization`) and aborted initialization at `resizeCanvas()`.
+  * Despite this critical startup failure, the entire unit test suite (850+ tests) passed with 100% green status.
+* **Root Cause:**
+  * `resizeCanvas()` invokes `browserApp?.storyboard?.layoutCalloutsAndLeaders()`. In JavaScript/TypeScript, even with optional chaining (`?.`), accessing a `const` or `let` variable prior to its declaration statement triggers a Temporal Dead Zone (`TDZ`) `ReferenceError`.
+  * `resizeCanvas()` was called immediately during canvas setup at line ~826, while `const browserApp = new BrowserApp(...)` was not declared until line ~976.
+  * Unit tests isolated and instantiated `new BrowserApp(...)` and its individual helper methods directly against mock sessions and mock DOMs, completely bypassing top-level `initApp()` execution and its lexical declaration sequence.
+* **Fix & Takeaway for Standalone Extraction:**
+  * Hoisted `let browserApp: BrowserApp | undefined;` and `let workspaceController: WorkspaceEventsController | undefined;` to the very top of `initApp()`, assigned `browserApp = new BrowserApp(...)` later in sequence, and removed the duplicate lower-scope declaration of `workspaceController`.
+  * Added initial step state dispatch (`browserApp.applyLessonStep(session.activeStepIndex)`) upon multi-step lesson load/reset and hid `#step-scrubber-bar` when inactive.
+  * Added lexical ordering assertions in `tests/ui/app.test.ts` verifying that `initApp` declares top-level controller variables before `resizeCanvas()` and has zero duplicate lower declarations.
+  * **Design Rule for Standalone Tool:** Class-isolated unit tests create blind spots around entrypoint orchestration; every application entrypoint must be protected either through end-to-end smoke mounting or AST/source-level declaration ordering assertions preventing lexical TDZ traps.

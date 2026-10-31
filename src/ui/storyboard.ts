@@ -433,6 +433,13 @@ export class StoryboardUI {
     const steps = session.getEffectiveSteps();
     const activeIdx = Math.max(0, Math.min(steps.length - 1, session.activeStepIndex));
 
+    if (steps.length <= 1 && !session.unlockAllControls) {
+      bar.hidden = true;
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+
     bar.hidden = false;
     bar.style.display = '';
     bar.innerHTML = '';

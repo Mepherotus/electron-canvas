@@ -705,6 +705,11 @@ export async function initApp(): Promise<void> {
   }
   const overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
 
+  let browserApp: BrowserApp | undefined;
+  let workspaceController: WorkspaceEventsController | undefined;
+  let boxStart: { x: number; y: number } | null = null;
+  let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
   // Check URL hash for shared experiment or load from localStorage
   let session: SimulationSession;
   const urlHash = window.location.hash;
@@ -905,145 +910,7 @@ export async function initApp(): Promise<void> {
   }
   refreshProbeValues();
 
-  async function rebuildEngines(fitCamera: boolean = false) {
-    if (gpuEngine) {
-      gpuEngine.destroy();
-    }
-    probeRings.clear();
-    probeManager.clear();
-    scopeEvents.length = 0;
-    bandProfileState.initialized = false;
-    latestGpuDiagnostics = null;
-    simTime = 0;
-    cpuEngine = session.buildEngine();
-    gpuEngine = await WebGPUEngine.create(device, cpuEngine);
-    renderer.rebindState(gpuEngine.state);
-    syncGpuProbes();
-    if (fitCamera) {
-      fitCameraToSafeRect();
-    }
-    browserApp.gpuEngine = gpuEngine;
-    browserApp.session = session;
-    session.sceneDirtyForRebuild = false;
-    refreshProbeValues();
-    updateUI();
-  }
-
-  // Synchronize GPU uniforms and CPU engine for live controls without rebuilding
-  function syncGpuParams() {
-    cpuEngine.setSource(session.scene.source.voltage, session.scene.source.on);
-    cpuEngine.setSwitchOpen(session.scene.switchOpen);
-    cpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
-
-    gpuEngine.setSwitchOpen(session.scene.switchOpen);
-    gpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
-    pushGpuElectrodeState(true);
-  }
-
-  // Pushes the CPU-evaluated electrode drive to the GPU as pin targets only
-  // (never the interior potential): setSource -> uploadPhi(phi, true) ->
-  // optional updatePumpContacts. See SimulationController.pushGpuElectrodeState.
-  function pushGpuElectrodeState(updateContacts: boolean) {
-    if (!gpuEngine) return;
-    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
-    gpuEngine.setSource(effectiveV, session.scene.source.on);
-    gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
-    if (updateContacts) gpuEngine.updatePumpContacts(cpuEngine.pump);
-  }
-
-  // Re-evaluates the electrode drive at the current CPU clock (electrode nodes
-  // only; CPU rho is frozen while the GPU steps) and pushes it to the GPU.
-  function refreshGpuElectrodes() {
-    const wasPinned = gpuEngine?.state.params.usePinnedPhi === 1;
-    const prevLowId = cpuEngine.pump.activeLowId;
-    const prevHighId = cpuEngine.pump.activeHighId;
-    cpuEngine.refreshElectrodes(false);
-    pushGpuElectrodeState(
-      !wasPinned ||
-        cpuEngine.pump.activeLowId !== prevLowId ||
-        cpuEngine.pump.activeHighId !== prevHighId,
-    );
-  }
-
-  function syncWorldParams(world: WorldSettings) {
-    cpuEngine.syncWorldParams(world);
-    if (gpuEngine) {
-      gpuEngine.setWorldParams(world);
-    }
-  }
-
   // DOM element references
-  const browserApp = new BrowserApp(session, gpuEngine, rebuildEngines, syncWorldParams, undefined, camera);
-
-  function showToast(msg: string) {
-    const toastEl = document.getElementById('toast');
-    if (!toastEl) return;
-    toastEl.textContent = msg;
-    toastEl.classList.add('visible');
-    window.setTimeout(() => {
-      toastEl.classList.remove('visible');
-    }, 1800);
-  }
-
-  function snapshotCurrentScopeForGhost() {
-    const colors = resolveProbeColors(session.probes);
-    const snap = session.probes
-      .map((p, idx) => {
-        const r = getProbeRing(p.id).values();
-        return {
-          label: p.label,
-          color: colors[idx] ?? '#38bdf8',
-          unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
-          times: r.times,
-          values: r.values,
-        };
-      })
-      .filter((s) => s.times.length > 0);
-    return snap.length > 0 ? snap : null;
-  }
-
-  const storyboard = new StoryboardUI({
-    getSession: () => session,
-    getCamera: () => camera,
-    onSelectStep: (idx: number) => {
-      browserApp.applyLessonStep(idx);
-    },
-    onStepsMutated: () => {
-      saveStorageState(session.toSerializedState());
-      updateUI();
-    },
-    showToast,
-  });
-  browserApp.storyboard = storyboard;
-  browserApp.applyLessonStepFn = (stepIndex: number) => {
-    const safe = computeSafeRect(
-      camera.viewportWidth,
-      camera.viewportHeight,
-      session.unlockAllControls && session.teacherDrawerOpen,
-    );
-    const ghostSnap = snapshotCurrentScopeForGhost();
-    if (ghostSnap) {
-      session.snapshotGhostTrace(ghostSnap);
-    }
-    const step = session.applyLessonStep(stepIndex, {
-      gpuEngine,
-      probeRings,
-      camera,
-      safeRect: safe,
-    });
-    if (step) {
-      cpuEngine = session.engine;
-      syncGpuProbes();
-      syncGpuParams();
-      refreshProbeValues();
-      recordScopeEvent(`Step ${stepIndex + 1}`, '#38bdf8');
-      saveStorageState(session.toSerializedState());
-    }
-    updateUI();
-    storyboard.syncAll();
-    return step;
-  };
-  storyboard.bindControls();
   const playBtn = document.getElementById('btn-play') as HTMLButtonElement | null;
   const stepBtn = document.getElementById('btn-step') as HTMLButtonElement | null;
   const resetBtn = document.getElementById('btn-reset') as HTMLButtonElement | null;
@@ -1125,6 +992,149 @@ export async function initApp(): Promise<void> {
   const inputGridH = document.getElementById('input-grid-h') as HTMLInputElement | null;
   const btnApplyCustomGrid = document.getElementById('btn-apply-custom-grid') as HTMLButtonElement | null;
 
+  // Modals
+  const dialogWhyWorld = document.getElementById('dialog-why-world') as HTMLDialogElement | null;
+  const dialogWorldSettings = document.getElementById('dialog-world-settings') as HTMLDialogElement | null;
+
+  async function rebuildEngines(fitCamera: boolean = false) {
+    if (gpuEngine) {
+      gpuEngine.destroy();
+    }
+    probeRings.clear();
+    probeManager.clear();
+    scopeEvents.length = 0;
+    bandProfileState.initialized = false;
+    latestGpuDiagnostics = null;
+    simTime = 0;
+    cpuEngine = session.buildEngine();
+    gpuEngine = await WebGPUEngine.create(device, cpuEngine);
+    renderer.rebindState(gpuEngine.state);
+    syncGpuProbes();
+    if (fitCamera) {
+      fitCameraToSafeRect();
+    }
+    browserApp!.gpuEngine = gpuEngine;
+    browserApp!.session = session;
+    session.sceneDirtyForRebuild = false;
+    refreshProbeValues();
+    updateUI();
+  }
+
+  // Synchronize GPU uniforms and CPU engine for live controls without rebuilding
+  function syncGpuParams() {
+    cpuEngine.setSource(session.scene.source.voltage, session.scene.source.on);
+    cpuEngine.setSwitchOpen(session.scene.switchOpen);
+    cpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
+
+    gpuEngine.setSwitchOpen(session.scene.switchOpen);
+    gpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
+    pushGpuElectrodeState(true);
+  }
+
+  // Pushes the CPU-evaluated electrode drive to the GPU as pin targets only
+  // (never the interior potential): setSource -> uploadPhi(phi, true) ->
+  // optional updatePumpContacts. See SimulationController.pushGpuElectrodeState.
+  function pushGpuElectrodeState(updateContacts: boolean) {
+    if (!gpuEngine) return;
+    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
+    gpuEngine.setSource(effectiveV, session.scene.source.on);
+    gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
+    if (updateContacts) gpuEngine.updatePumpContacts(cpuEngine.pump);
+  }
+
+  // Re-evaluates the electrode drive at the current CPU clock (electrode nodes
+  // only; CPU rho is frozen while the GPU steps) and pushes it to the GPU.
+  function refreshGpuElectrodes() {
+    const wasPinned = gpuEngine?.state.params.usePinnedPhi === 1;
+    const prevLowId = cpuEngine.pump.activeLowId;
+    const prevHighId = cpuEngine.pump.activeHighId;
+    cpuEngine.refreshElectrodes(false);
+    pushGpuElectrodeState(
+      !wasPinned ||
+        cpuEngine.pump.activeLowId !== prevLowId ||
+        cpuEngine.pump.activeHighId !== prevHighId,
+    );
+  }
+
+  function syncWorldParams(world: WorldSettings) {
+    cpuEngine.syncWorldParams(world);
+    if (gpuEngine) {
+      gpuEngine.setWorldParams(world);
+    }
+  }
+
+  browserApp = new BrowserApp(session, gpuEngine, rebuildEngines, syncWorldParams, undefined, camera);
+
+  function showToast(msg: string) {
+    const toastEl = document.getElementById('toast');
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('visible');
+    window.setTimeout(() => {
+      toastEl.classList.remove('visible');
+    }, 1800);
+  }
+
+  function snapshotCurrentScopeForGhost() {
+    const colors = resolveProbeColors(session.probes);
+    const snap = session.probes
+      .map((p, idx) => {
+        const r = getProbeRing(p.id).values();
+        return {
+          label: p.label,
+          color: colors[idx] ?? '#38bdf8',
+          unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
+          times: r.times,
+          values: r.values,
+        };
+      })
+      .filter((s) => s.times.length > 0);
+    return snap.length > 0 ? snap : null;
+  }
+
+  const storyboard = new StoryboardUI({
+    getSession: () => session,
+    getCamera: () => camera,
+    onSelectStep: (idx: number) => {
+      browserApp!.applyLessonStep(idx);
+    },
+    onStepsMutated: () => {
+      saveStorageState(session.toSerializedState());
+      updateUI();
+    },
+    showToast,
+  });
+  browserApp.storyboard = storyboard;
+  browserApp.applyLessonStepFn = (stepIndex: number) => {
+    const safe = computeSafeRect(
+      camera.viewportWidth,
+      camera.viewportHeight,
+      session.unlockAllControls && session.teacherDrawerOpen,
+    );
+    const ghostSnap = snapshotCurrentScopeForGhost();
+    if (ghostSnap) {
+      session.snapshotGhostTrace(ghostSnap);
+    }
+    const step = session.applyLessonStep(stepIndex, {
+      gpuEngine,
+      probeRings,
+      camera,
+      safeRect: safe,
+    });
+    if (step) {
+      cpuEngine = session.engine;
+      syncGpuProbes();
+      syncGpuParams();
+      refreshProbeValues();
+      recordScopeEvent(`Step ${stepIndex + 1}`, '#38bdf8');
+      saveStorageState(session.toSerializedState());
+    }
+    updateUI();
+    storyboard.syncAll();
+    return step;
+  };
+  storyboard.bindControls();
+
   function applyElectrodeConfigPatch(id: number, patch: Partial<ElectrodeConfig>) {
     session.updateElectrodeConfig(id, patch);
     cpuEngine.pump.syncFromScene(session.scene);
@@ -1204,10 +1214,6 @@ export async function initApp(): Promise<void> {
     if (groupAcPhase) groupAcPhase.style.display = cfg.mode === 'ac' ? 'flex' : 'none';
   }
 
-  // Modals
-  const dialogWhyWorld = document.getElementById('dialog-why-world') as HTMLDialogElement | null;
-  const dialogWorldSettings = document.getElementById('dialog-world-settings') as HTMLDialogElement | null;
-
   // Render "Why this world different" modal content
   const libertiesList = document.getElementById('liberties-list');
   if (libertiesList) {
@@ -1235,6 +1241,9 @@ export async function initApp(): Promise<void> {
       if (popoverEl) popoverEl.style.display = 'none';
       saveStorageState(session.toSerializedState());
       await rebuildEngines(true);
+      if (session.steps.length > 0) {
+        browserApp!.applyLessonStep(session.activeStepIndex);
+      }
     });
   }
 
@@ -1320,7 +1329,7 @@ export async function initApp(): Promise<void> {
       voltageSlider.value = session.scene.source.voltage.toString();
       if (voltageVal) voltageVal.textContent = `${session.scene.source.voltage.toFixed(1)} V`;
     }
-    browserApp.applyUIProfile();
+    browserApp!.applyUIProfile();
 
     if (tempGroup) tempGroup.style.display = session.showTemperatureSlider() ? 'block' : 'none';
     if (tempSlider) {
@@ -1512,6 +1521,9 @@ export async function initApp(): Promise<void> {
       session.reset();
       if (popoverEl) popoverEl.style.display = 'none';
       await rebuildEngines(false);
+      if (session.steps.length > 0) {
+        browserApp!.applyLessonStep(session.activeStepIndex);
+      }
       refreshProbeValues();
     });
   }
@@ -1882,9 +1894,6 @@ export async function initApp(): Promise<void> {
       }
     });
   });
-
-  let boxStart: { x: number; y: number } | null = null;
-  let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
   // Paint mode buttons (Pen, Box, Wire, Loop) and Component Stamp select
   function clearActivePreview() {
@@ -2351,7 +2360,6 @@ export async function initApp(): Promise<void> {
   );
 
   // Attach canvas workspace interaction (pointer gestures, pan/zoom, probe drag, box painting)
-  let workspaceController: WorkspaceEventsController;
   function updateCanvasCursor(): void {
     workspaceController?.updateCanvasCursor();
   }
@@ -2483,10 +2491,10 @@ export async function initApp(): Promise<void> {
 
     // Render Canvas 2D overlay (probes HUD, handles, badges, brush footprint)
     if (overlayCtx && overlayCanvas) {
-      const hoveredProbeHandle = workspaceController.getHoveredProbeHandle();
-      const activeProbeHandle = workspaceController.getActiveProbeHandle();
-      const hoverWorldPos = workspaceController.getHoverWorldPos();
-      const boxPreview = workspaceController.getBoxPreview();
+      const hoveredProbeHandle = workspaceController!.getHoveredProbeHandle();
+      const activeProbeHandle = workspaceController!.getActiveProbeHandle();
+      const hoverWorldPos = workspaceController!.getHoverWorldPos();
+      const boxPreview = workspaceController!.getBoxPreview();
       renderCanvasOverlay(
         overlayCtx,
         overlayCanvas.width,
@@ -2507,7 +2515,7 @@ export async function initApp(): Promise<void> {
           brushSize: session.brushSize,
           brushVisible: session.allowBrushes().length > 0,
           paintMode: session.paintMode,
-          wireElbow: workspaceController.getWireElbow(),
+          wireElbow: workspaceController!.getWireElbow(),
           selectedStamp: session.selectedStamp,
           dopantStride: session.dopantStride,
           spotlightRect: session.activeSpotlightRect,
@@ -2520,7 +2528,7 @@ export async function initApp(): Promise<void> {
               : null,
         },
       );
-      browserApp.updateHoverStatusBar(
+      browserApp!.updateHoverStatusBar(
         hoverWorldPos ? { i: Math.floor(hoverWorldPos.x), j: Math.floor(hoverWorldPos.y) } : null,
         document,
       );
@@ -2812,6 +2820,9 @@ export async function initApp(): Promise<void> {
   });
 
   browserApp.updateHoverStatusBar(null, document);
+  if (session.steps.length > 0) {
+    browserApp.applyLessonStep(session.activeStepIndex);
+  }
   updateUI();
   resizeCanvas();
   fitCameraToSafeRect();

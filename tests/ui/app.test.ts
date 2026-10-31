@@ -1717,6 +1717,63 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     expect(screenPoint.x).toBeCloseTo(clientX, 5);
     expect(screenPoint.y).toBeCloseTo(clientY, 5);
   });
+
+  it('declares browserApp, workspaceController, boxStart, and boxPreview before resizeCanvas in initApp to prevent TDZ', () => {
+    const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
+    const initAppIdx = appTs.indexOf('export async function initApp(): Promise<void>');
+    expect(initAppIdx).toBeGreaterThan(0);
+
+    const resizeCanvasIdx = appTs.indexOf('function resizeCanvas()', initAppIdx);
+    expect(resizeCanvasIdx).toBeGreaterThan(initAppIdx);
+
+    const browserAppDeclIdx = appTs.indexOf('let browserApp: BrowserApp | undefined;', initAppIdx);
+    expect(browserAppDeclIdx).toBeGreaterThan(initAppIdx);
+    expect(browserAppDeclIdx).toBeLessThan(resizeCanvasIdx);
+
+    const workspaceDeclIdx = appTs.indexOf(
+      'let workspaceController: WorkspaceEventsController | undefined;',
+      initAppIdx,
+    );
+    expect(workspaceDeclIdx).toBeGreaterThan(initAppIdx);
+    expect(workspaceDeclIdx).toBeLessThan(resizeCanvasIdx);
+
+    const boxStartDeclIdx = appTs.indexOf('let boxStart: { x: number; y: number } | null = null;', initAppIdx);
+    expect(boxStartDeclIdx).toBeGreaterThan(initAppIdx);
+    expect(boxStartDeclIdx).toBeLessThan(resizeCanvasIdx);
+
+    const boxPreviewDeclIdx = appTs.indexOf(
+      'let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;',
+      initAppIdx,
+    );
+    expect(boxPreviewDeclIdx).toBeGreaterThan(initAppIdx);
+    expect(boxPreviewDeclIdx).toBeLessThan(resizeCanvasIdx);
+
+    // Verify no duplicate lower-scope declarations
+    expect(appTs.indexOf('let workspaceController: WorkspaceEventsController;', initAppIdx)).toBe(-1);
+    expect(appTs.indexOf('let boxStart: { x: number; y: number } | null = null;', boxStartDeclIdx + 1)).toBe(-1);
+    expect(
+      appTs.indexOf(
+        'let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;',
+        boxPreviewDeclIdx + 1,
+      ),
+    ).toBe(-1);
+
+    // Verify DOM element queries (e.g. playBtn) are declared above browserApp, storyboard, and updateUI
+    const playBtnIdx = appTs.indexOf("const playBtn = document.getElementById('btn-play')", initAppIdx);
+    const browserAppInitIdx = appTs.indexOf('browserApp = new BrowserApp(', initAppIdx);
+    const storyboardInitIdx = appTs.indexOf('const storyboard = new StoryboardUI(', initAppIdx);
+    const updateUiIdx = appTs.indexOf('function updateUI() {', initAppIdx);
+
+    expect(playBtnIdx).toBeGreaterThan(initAppIdx);
+    expect(playBtnIdx).toBeLessThan(browserAppInitIdx);
+    expect(playBtnIdx).toBeLessThan(storyboardInitIdx);
+    expect(playBtnIdx).toBeLessThan(updateUiIdx);
+
+    // Verify startup applyLessonStep is deferred until after attachWorkspaceEvents
+    const attachWorkspaceIdx = appTs.indexOf('workspaceController = attachWorkspaceEvents(', initAppIdx);
+    const startupStepIdx = appTs.indexOf('browserApp.applyLessonStep(session.activeStepIndex);', attachWorkspaceIdx);
+    expect(startupStepIdx).toBeGreaterThan(attachWorkspaceIdx);
+  });
 });
 
 
