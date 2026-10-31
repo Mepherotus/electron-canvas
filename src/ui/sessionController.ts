@@ -16,6 +16,8 @@
  * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL dispose any active `gpuEngine`, re-instantiate `Engine` and `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
  * - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
  * - WHEN a material stroke or box paint mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
+ * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
+ * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
@@ -248,7 +250,18 @@ export class SimulationSession {
   predictionRevealed: boolean;
   unlockAllControls: boolean;
   materialEditorOpen: boolean = false;
+  teacherDrawerOpen: boolean = false;
+  activeTeacherTab: 'material' | 'lesson' | 'steps' = 'steps';
   private lastEditableMaterial: MaterialCode = MaterialCode.Metal;
+  private readonly hoverScratchE = { x: 0, y: 0 };
+  private readonly hoverScratchTelemetry = {
+    i: 0,
+    j: 0,
+    materialCode: MaterialCode.Vacuum as MaterialCode,
+    materialName: 'Vacuum',
+    phi: 0,
+    eMag: 0,
+  };
   sceneDirtyForRebuild: boolean;
   sceneVersion: number = 0;
   voltageKernelRadius: number = 3;
@@ -504,8 +517,15 @@ export class SimulationSession {
 
   setTeacherUnlock(unlock: boolean): void {
     this.unlockAllControls = unlock;
-    if (!unlock) {
+    if (unlock) {
+      this.teacherDrawerOpen = true;
+      if (!this.materialEditorOpen) {
+        this.activeTeacherTab = 'steps';
+      }
+    } else {
       this.materialEditorOpen = false;
+      this.teacherDrawerOpen = false;
+      this.activeTeacherTab = 'steps';
     }
   }
 
@@ -516,11 +536,48 @@ export class SimulationSession {
     }
     this.materialEditorOpen =
       force !== undefined ? Boolean(force) : !this.materialEditorOpen;
+    if (this.materialEditorOpen) {
+      this.teacherDrawerOpen = true;
+      this.activeTeacherTab = 'material';
+    } else if (this.activeTeacherTab === 'material') {
+      this.activeTeacherTab = 'steps';
+    }
     return this.materialEditorOpen;
+  }
+
+  setTeacherTab(tab: 'material' | 'lesson' | 'steps'): boolean {
+    if (!this.unlockAllControls) {
+      this.materialEditorOpen = false;
+      this.teacherDrawerOpen = false;
+      return false;
+    }
+    this.teacherDrawerOpen = true;
+    this.activeTeacherTab = tab;
+    this.materialEditorOpen = tab === 'material';
+    return true;
+  }
+
+  setTeacherDrawerOpen(open: boolean): void {
+    this.teacherDrawerOpen = this.unlockAllControls && Boolean(open);
+    if (!this.teacherDrawerOpen) {
+      this.materialEditorOpen = false;
+    }
   }
 
   isMaterialEditorVisible(): boolean {
     return this.unlockAllControls && this.materialEditorOpen;
+  }
+
+  setEditableMaterialCode(code: MaterialCode): void {
+    if (
+      code === MaterialCode.Metal ||
+      code === MaterialCode.Insulator ||
+      code === MaterialCode.Silicon ||
+      code === MaterialCode.Donor ||
+      code === MaterialCode.Acceptor
+    ) {
+      this.lastEditableMaterial = code;
+    }
   }
 
   getEditableMaterialCode(brush: BrushTool = this.selectedBrush): MaterialCode {
@@ -562,7 +619,10 @@ export class SimulationSession {
     if (structuralChange) {
       this.sceneVersion++;
       this.buildEngine();
-    } else if (patch.bindingEnergy !== undefined) {
+    } else if (
+      patch.bindingEnergy !== undefined ||
+      patch.bondStiffness !== undefined
+    ) {
       const bonds = this.engine.bonds;
       const nuclei = this.engine.nuclei;
       const width = this.scene.width;
@@ -582,11 +642,87 @@ export class SimulationSession {
             continue;
           }
           bonds.spotFreeingEnergy[s] = newMat.bindingEnergy;
+          bonds.spotStiffness[s] =
+            newMat.bindingEnergy >= 3.0
+              ? newMat.bondStiffness
+              : newMat.bondStiffness * 0.75;
         }
       }
     }
 
     return { structuralChange };
+  }
+
+  hasSwitchCells(): boolean {
+    const mats = this.scene.materials;
+    for (let idx = 0; idx < mats.length; idx++) {
+      if (mats[idx] === MaterialCode.Switch) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getCellTelemetry(
+    i: number,
+    j: number,
+  ): {
+    i: number;
+    j: number;
+    materialCode: MaterialCode;
+    materialName: string;
+    phi: number;
+    eMag: number;
+  } {
+    const nx = this.scene.width;
+    const ny = this.scene.height;
+    const ci = Math.max(0, Math.min(nx - 1, Math.floor(i)));
+    const cj = Math.max(0, Math.min(ny - 1, Math.floor(j)));
+    const matCode = siteMaterial(this.scene, ci, cj);
+    const matNames: Record<number, string> = {
+      [MaterialCode.Vacuum]: 'Vacuum',
+      [MaterialCode.Metal]: 'Metal',
+      [MaterialCode.Insulator]: 'Insulator',
+      [MaterialCode.Silicon]: 'Silicon',
+      [MaterialCode.Donor]: 'N-Dopant',
+      [MaterialCode.Acceptor]: 'P-Dopant',
+      [MaterialCode.ContactPlus]: '+ Contact',
+      [MaterialCode.ContactMinus]: '− Contact',
+      [MaterialCode.Switch]: 'Switch',
+    };
+    const grid = this.engine.grid;
+    const phi = grid.phi[cj * grid.nx + ci] ?? 0;
+    grid.sampleE(ci + 0.5, cj + 0.5, this.hoverScratchE);
+    const eMag = Math.hypot(this.hoverScratchE.x, this.hoverScratchE.y);
+    this.hoverScratchTelemetry.i = ci;
+    this.hoverScratchTelemetry.j = cj;
+    this.hoverScratchTelemetry.materialCode = matCode;
+    this.hoverScratchTelemetry.materialName = matNames[matCode] ?? 'Vacuum';
+    this.hoverScratchTelemetry.phi = phi;
+    this.hoverScratchTelemetry.eMag = eMag;
+    return this.hoverScratchTelemetry;
+  }
+
+  formatCellTelemetry(i?: number | null, j?: number | null): string {
+    const nx = this.scene.width;
+    const ny = this.scene.height;
+    if (
+      i === undefined ||
+      i === null ||
+      j === undefined ||
+      j === null ||
+      !Number.isFinite(i) ||
+      !Number.isFinite(j) ||
+      i < 0 ||
+      j < 0 ||
+      i >= nx ||
+      j >= ny
+    ) {
+      return `Grid ${nx}×${ny} · Cell (—, —) · — · φ = — V · |E| = — V/cell`;
+    }
+    const t = this.getCellTelemetry(i, j);
+    const phiSign = t.phi >= 0 ? '+' : '';
+    return `Grid ${nx}×${ny} · Cell (${t.i}, ${t.j}) · ${t.materialName} · φ = ${phiSign}${t.phi.toFixed(2)} V · |E| = ${t.eMag.toFixed(2)} V/cell`;
   }
 
   resetMaterialParameters(code?: MaterialCode): void {

@@ -42,8 +42,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 | Order | Phase ID | Status | Title & Scope | Upstream Deps | Downstream Deps | Model | Mode | Effort |
 | :---: | :---: | :---: | :--- | :--- | :--- | :--- | :---: | :---: |
-| **1** | **`5A`** | `READY` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **2** | **`5B`** | `BLOCKED` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **1** | **`5A`** | `DONE` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **2** | **`5B`** | `READY` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
 | **3** | **`5C`** | `BLOCKED` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `BLOCKED` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **5** | **`5E`** | `BLOCKED` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
@@ -84,7 +84,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5A`: Single-Row Top Bar, Zero-Scrollbar 4-Column Shell, `#teacher-drawer`, HUD Safe-Frame & Live Material/Cell Telemetry
 
 * **Phase ID:** `5A`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `1–4B`, `UI-UX-SPEC v2.2`
 * **Depended On By (Downstream):** `5B`, `5C`, `5D`, `5E`, `6.0`, `6A`–`6D`
 * **Functional Description:**
@@ -146,7 +146,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5B`: Camera Safe-Rect Controller, Unified `PointerArbiter`, Dynamic Grid Resizer & CAD Painter Tools
 
 * **Phase ID:** `5B`
-* **Status:** BLOCKED (5A)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`
 * **Depended On By (Downstream):** `5C`, `5D`, `5E`, `6.0`, `6A`–`6D`
 * **Functional Description:**

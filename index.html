@@ -40,42 +40,105 @@
       overflow: hidden;
     }
 
-    /* Top Navigation Bar */
-    header.app-bar {
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: safe center;
-      gap: 12px;
-      padding: 8px 16px;
+    /* Top Navigation Bar (Single 44px Row) */
+    header.app-bar,
+    #top-bar {
+      height: 44px;
+      min-height: 44px;
+      max-height: 44px;
+      display: flex;
+      align-items: center;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      overflow: hidden;
+      gap: 6px;
+      padding: 0 10px;
       background: var(--bg-panel);
       border-bottom: 1px solid var(--border-color);
       z-index: 20;
+      flex-shrink: 0;
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .brand h1 {
-      font-size: 1.15rem;
+      font-size: 0.96rem;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--accent-cyan);
+      white-space: nowrap;
     }
 
     .header-center {
       display: flex;
       align-items: safe center;
-      flex-wrap: wrap;
-      gap: 8px;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .transport-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px;
+      background: #080d1a;
+      border: 1px solid var(--border-color);
+      border-radius: 7px;
+      flex-shrink: 0;
+    }
+
+    .top-grid-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 5px;
+      background: #080d1a;
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      flex-shrink: 0;
     }
 
     .header-actions {
       display: flex;
       align-items: safe center;
-      gap: 8px;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      gap: 5px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    #top-bar button,
+    #top-bar select {
+      min-height: 28px;
+      height: 28px;
+      min-width: 28px;
+      padding: 0 9px;
+      font-size: 0.78rem;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    #top-bar select {
+      padding-right: 24px;
+      background-size: 12px;
+      background-position: right 7px center;
+    }
+
+    #experiment-select {
+      max-width: 250px;
+      text-overflow: ellipsis;
     }
 
     /* Controls & Buttons (min 48px touch target size) */
@@ -140,7 +203,7 @@
       padding-right: 32px;
     }
 
-    /* 3-Column Desktop Layout (min-width: 900px) */
+    /* 3-Column Desktop Layout (min-width: 900px) + 4-Column #workspace-shell with #teacher-drawer */
     .app-main {
       flex: 1;
       min-height: 0;
@@ -162,6 +225,33 @@
       grid-template-columns: 0px 1fr 0px;
     }
 
+    #workspace-shell {
+      --lw: 248px;
+      --tw: 0px;
+      --rw: 296px;
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: var(--lw) var(--tw) minmax(0, 1fr) var(--rw);
+      transition: grid-template-columns 160ms ease;
+      overflow: hidden;
+    }
+
+    body.teacher.drawer-open #workspace-shell,
+    #workspace-shell.teacher.drawer-open {
+      --tw: 264px;
+    }
+
+    body.left-collapsed #workspace-shell,
+    #workspace-shell.left-collapsed {
+      --lw: 0px;
+    }
+
+    body.right-collapsed #workspace-shell,
+    #workspace-shell.right-collapsed {
+      --rw: 0px;
+    }
+
     .app-main.left-collapsed aside.sidebar-left,
     .app-main.right-collapsed aside.sidebar-right {
       padding: 0;
@@ -169,27 +259,99 @@
       overflow: hidden;
     }
 
-    /* Left Sidebar: Brushes */
+    /* Left Sidebar: Brushes (Zero Nested Scrollbar on Desktop) */
     aside.sidebar-left {
       background: var(--bg-panel);
       border-right: 1px solid var(--border-color);
-      padding: 12px;
-      overflow-y: auto;
+      padding: 6px;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 6px;
+      min-width: 0;
       min-height: 0;
     }
 
-    /* Right Sidebar: Params, Layers, Probes */
+    /* Teacher Authoring Drawer (Column 2) */
+    #teacher-drawer {
+      background: #101729;
+      border-right: 1px solid rgba(245, 158, 11, 0.35);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    #teacher-drawer[hidden] {
+      display: none !important;
+    }
+
+    .drawer-tabs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 6px 0;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border-color);
+      flex-shrink: 0;
+    }
+
+    .drawer-tab {
+      min-height: 26px;
+      height: 26px;
+      min-width: 0;
+      padding: 0 8px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+      border-bottom: none;
+      border-radius: 5px 5px 0 0;
+      background: transparent;
+      color: var(--text-muted);
+    }
+
+    .drawer-tab.active {
+      background: #101729;
+      color: var(--accent-amber);
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    #btn-close-drawer {
+      margin-left: auto;
+      min-height: 22px;
+      height: 22px;
+      min-width: 22px;
+      width: 22px;
+      padding: 0;
+      font-size: 0.78rem;
+      border-radius: 4px;
+    }
+
+    .drawer-pane {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      overflow-y: auto;
+      min-height: 0;
+      flex: 1;
+    }
+
+    .drawer-pane.active {
+      display: flex;
+    }
+
+    /* Right Sidebar: Params, Layers, Probes (Zero Nested Scrollbar on Desktop) */
     aside.sidebar-right {
       background: var(--bg-panel);
       border-left: 1px solid var(--border-color);
-      padding: 12px;
-      overflow-y: auto;
+      padding: 6px;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 6px;
+      min-width: 0;
       min-height: 0;
     }
 
@@ -480,15 +642,15 @@
       color: var(--accent-rose);
     }
 
-    /* Cards in Sidebars */
+    /* Cards in Sidebars (Compact 1080p Budget) */
     .panel-card {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
-      border-radius: 10px;
-      padding: 10px 12px;
+      border-radius: 7px;
+      padding: 6px 8px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 5px;
       min-height: 0;
       flex-shrink: 0;
     }
@@ -497,20 +659,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       cursor: pointer;
       user-select: none;
     }
 
     .btn-collapse-card {
-      min-width: 32px;
-      min-height: 32px;
-      width: 32px;
-      height: 32px;
+      min-width: 22px;
+      min-height: 22px;
+      width: 22px;
+      height: 22px;
       padding: 0;
-      font-size: 1rem;
+      font-size: 0.85rem;
       line-height: 1;
-      border-radius: 6px;
+      border-radius: 4px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid var(--border-color);
       color: var(--text-main);
@@ -519,10 +681,17 @@
     .panel-card-body {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 6px;
       max-height: 38vh;
       overflow-y: auto;
       padding-right: 4px;
+    }
+
+    #workspace-shell .panel-card-body {
+      max-height: none;
+      overflow: visible;
+      padding-right: 0;
+      gap: 5px;
     }
 
     .panel-card.collapsed .panel-card-body {
@@ -531,28 +700,30 @@
 
     .panel-card h3,
     .panel-card-header h3 {
-      font-size: 0.82rem;
+      font-size: 0.72rem;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--text-muted);
       font-weight: 700;
     }
 
-    /* Brushes Grid */
-    .brushes-grid {
+    /* Brushes Grid (2-column compact) */
+    .brushes-grid,
+    .brush-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 6px;
+      gap: 4px;
     }
 
     button[data-brush] {
-      min-height: 48px;
+      min-height: 28px;
+      height: 28px;
       min-width: 48px;
-      font-size: 0.82rem;
-      padding: 4px 8px;
+      font-size: 0.76rem;
+      padding: 2px 6px;
       text-align: center;
       border: 1px solid var(--border-color);
-      border-radius: 6px;
+      border-radius: 5px;
       background: var(--bg-panel);
     }
 
@@ -563,31 +734,37 @@
       font-weight: 700;
     }
 
-    /* Form Controls & Checkboxes (min 48px touch targets) */
-    .control-row {
+    /* Form Controls & Checkboxes */
+    .control-row,
+    .control-group.compact {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
     }
 
-    .control-label-group {
+    .control-label-group,
+    .slider-header {
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      font-size: 0.84rem;
+      font-size: 0.76rem;
       color: var(--text-muted);
     }
 
-    .control-val {
+    .control-val,
+    .slider-val {
       font-weight: 600;
       color: var(--text-main);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
     }
 
     input[type="range"] {
       -webkit-appearance: none;
       appearance: none;
       width: 100%;
-      min-height: var(--touch-min);
-      height: var(--touch-min);
+      min-height: 20px;
+      height: 20px;
       cursor: grab;
       background: transparent;
       touch-action: none;
@@ -595,41 +772,57 @@
 
     input[type="range"]::-webkit-slider-runnable-track {
       width: 100%;
-      height: 8px;
+      height: 5px;
       background: var(--bg-hover);
-      border-radius: 4px;
+      border-radius: 3px;
       border: 1px solid var(--border-color);
     }
 
     input[type="range"]::-moz-range-track {
       width: 100%;
-      height: 8px;
+      height: 5px;
       background: var(--bg-hover);
-      border-radius: 4px;
+      border-radius: 3px;
       border: 1px solid var(--border-color);
     }
 
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 48px;
-      height: 48px;
+      width: 16px;
+      height: 16px;
       border-radius: 50%;
       background: var(--accent-cyan);
       border: 2px solid #FFFFFF;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
       cursor: grab;
-      margin-top: -20px;
+      margin-top: -6px;
     }
 
     input[type="range"]::-moz-range-thumb {
-      width: 48px;
-      height: 48px;
+      width: 16px;
+      height: 16px;
       border-radius: 50%;
       background: var(--accent-cyan);
       border: 2px solid #FFFFFF;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
       cursor: grab;
+    }
+
+    @media (pointer: coarse) {
+      input[type="range"] {
+        min-height: var(--touch-min);
+        height: var(--touch-min);
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        width: 24px;
+        height: 24px;
+        margin-top: -10px;
+      }
+      input[type="range"]::-moz-range-thumb {
+        width: 24px;
+        height: 24px;
+      }
     }
 
     input[type="range"]:active::-webkit-slider-thumb {
@@ -646,24 +839,33 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      min-height: var(--touch-min);
+      min-height: 26px;
+      font-size: 0.78rem;
       cursor: pointer;
       user-select: none;
     }
 
     .toggle-row input[type="checkbox"] {
-      width: 24px;
-      height: 24px;
+      width: 16px;
+      height: 16px;
       cursor: pointer;
+    }
+
+    .layer-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
     }
 
     .layer-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      min-height: var(--touch-min);
-      padding: 0 4px;
-      border-radius: 6px;
+      min-height: 26px;
+      padding: 2px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border-color);
+      background: #0d1424;
       cursor: pointer;
     }
 
@@ -674,14 +876,112 @@
     .layer-info {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 0.86rem;
+      gap: 5px;
+      font-size: 0.72rem;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .layer-badge {
-      width: 12px;
-      height: 12px;
-      border-radius: 3px;
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    #workspace-shell select,
+    #workspace-shell button:not([data-brush]):not(.btn-collapse-card) {
+      min-height: 26px;
+      height: 26px;
+      font-size: 0.76rem;
+      padding: 0 8px;
+      border-radius: 5px;
+    }
+
+    #workspace-shell button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Canvas HUD Safe-Frame Bands (#canvas-hud) */
+    #canvas-hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 6px 8px;
+    }
+
+    .hud-top-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: none;
+    }
+
+    .hud-band {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 28px;
+      pointer-events: none;
+    }
+
+    .hud-band[hidden] {
+      display: none !important;
+    }
+
+    .hud-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 26px;
+      padding: 2px 8px;
+      background: rgba(11, 16, 32, 0.86);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      font-size: 0.74rem;
+      color: var(--text-main);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    #status-bar {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: #CBD5E1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 68%;
+    }
+
+    #toast {
+      position: absolute;
+      left: 50%;
+      bottom: 38px;
+      transform: translateX(-50%);
+      background: rgba(14, 116, 144, 0.95);
+      border: 1px solid var(--accent-cyan);
+      color: #fff;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 999px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 150ms ease;
+    }
+
+    #toast.visible {
+      opacity: 1;
     }
 
     /* Probes Buttons */
@@ -1159,27 +1459,29 @@
   </style>
 </head>
 <body>
-  <!-- Top Application Bar -->
-  <header class="app-bar">
+  <!-- Single-Row 44px Top Application Bar -->
+  <header class="app-bar" id="top-bar">
     <div class="brand">
       <button type="button" id="btn-toggle-left-sidebar" class="btn-secondary" aria-expanded="true" title="Show / Hide Left Panel">◧ Brushes</button>
       <h1>Electron Canvas</h1>
     </div>
 
     <div class="header-center">
+      <div class="transport-pill" role="group" aria-label="Simulation Transport">
+        <button id="btn-play" class="btn-primary" aria-pressed="false">Run</button>
+        <button id="btn-step" class="btn-secondary">Step</button>
+        <button id="btn-reset" class="btn-secondary">Reset</button>
+        <select id="speed-select" aria-label="Simulation Speed">
+          <option value="1">Slow (0.25×)</option>
+          <option value="2">Half (0.5×)</option>
+          <option value="4" selected>Normal (1×)</option>
+          <option value="12">Fast (3×)</option>
+          <option value="36">Turbo (9×)</option>
+        </select>
+      </div>
+
       <select id="experiment-select" aria-label="Select Classroom Experiment Preset"></select>
-
-      <button id="btn-play" class="btn-primary" aria-pressed="false">Run</button>
-      <button id="btn-step" class="btn-secondary">Step</button>
-      <button id="btn-reset" class="btn-secondary">Reset</button>
-
-      <select id="speed-select" aria-label="Simulation Speed">
-        <option value="1">Slow (0.25×)</option>
-        <option value="2">Half (0.5×)</option>
-        <option value="4" selected>Normal (1×)</option>
-        <option value="12">Fast (3×)</option>
-        <option value="36">Turbo (9×)</option>
-      </select>
+      <span id="top-grid-badge" class="top-grid-badge" title="Active Grid Dimensions">64×36</span>
     </div>
 
     <div class="header-actions">
@@ -1194,17 +1496,20 @@
     </div>
   </header>
 
-  <!-- Main 3-Column Classroom Layout -->
-  <div class="app-main">
+  <!-- Main 4-Column Zero-Scrollbar Classroom Shell -->
+  <div class="app-main" id="workspace-shell">
     <!-- Left Sidebar: Brush Palette & Tools -->
     <aside class="sidebar-left" id="panel-brushes">
       <div class="panel-card" id="card-brushes">
         <div class="panel-card-header">
           <h3>Material Brushes</h3>
-          <button type="button" class="btn-collapse-card" data-collapse-target="card-brushes" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <button type="button" id="btn-edit-material" class="btn-secondary btn-small" aria-expanded="false" aria-controls="material-editor-drawer" hidden style="display: none;">Edit Material...</button>
+            <button type="button" class="btn-collapse-card" data-collapse-target="card-brushes" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
+          </div>
         </div>
         <div class="panel-card-body">
-          <div class="brushes-grid">
+          <div class="brushes-grid brush-grid">
             <button data-brush="metal" class="active" title="Conductor with abundant free electrons">Metal</button>
             <button data-brush="insulator" title="Dielectric insulator with bound valence electrons">Insulator</button>
             <button data-brush="psu" title="Power supply unit electrode (configurable DC/AC waveform)">⚡ PSU Electrode</button>
@@ -1217,37 +1522,21 @@
             <button data-brush="acceptor" title="P-type acceptor dopant creating bond vacancies">P-Dopant</button>
           </div>
 
-          <div class="control-row" style="margin-top: 8px;">
-            <div class="control-label-group"><span>Paint Mode</span></div>
-            <div class="btn-group" role="group" aria-label="Paint Mode" style="display: flex; gap: 4px; width: 100%;">
+          <div class="control-row" style="margin-top: 4px;">
+            <div class="control-label-group"><span>Paint Mode &amp; Size</span></div>
+            <div class="btn-group" role="group" aria-label="Paint Mode" style="display: flex; gap: 4px; width: 100%; align-items: center;">
               <button type="button" id="btn-paint-pen" class="btn-secondary active" style="flex: 1; min-height: 48px;" aria-pressed="true">Pen</button>
               <button type="button" id="btn-paint-box" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-pressed="false">Box</button>
+              <select id="brush-size-select" aria-label="Brush Size" style="flex: 1.2;">
+                <option value="1">1 Site (Fine)</option>
+                <option value="2" selected>2 Sites (Medium)</option>
+                <option value="4">4 Sites (Thick)</option>
+                <option value="8">8 Sites (Block)</option>
+              </select>
             </div>
           </div>
 
-          <div class="control-row" style="margin-top: 8px;">
-            <div class="control-label-group"><span>History</span></div>
-            <div class="btn-group" role="group" aria-label="History Actions" style="display: flex; gap: 4px; width: 100%;">
-              <button type="button" id="btn-undo" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-label="Undo canvas change (Ctrl+Z)" title="Undo (Ctrl+Z)" data-tooltip-key="btn-undo" disabled>↶ Undo</button>
-              <button type="button" id="btn-redo" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-label="Redo canvas change (Ctrl+Y)" title="Redo (Ctrl+Y)" data-tooltip-key="btn-redo" disabled>↷ Redo</button>
-            </div>
-          </div>
-
-          <button type="button" id="btn-clear-canvas" class="btn-secondary" style="margin-top: 8px; width: 100%; min-height: 48px;" title="Clear canvas to vacuum (undoable)" data-tooltip-key="btn-clear-canvas">🗑️ Clear Canvas</button>
-
-          <div class="control-row" style="margin-top: 8px;">
-            <div class="control-label-group">
-              <span>Brush Size</span>
-            </div>
-            <select id="brush-size-select" aria-label="Brush Size">
-              <option value="1">1 Site (Fine)</option>
-              <option value="2" selected>2 Sites (Medium)</option>
-              <option value="4">4 Sites (Thick)</option>
-              <option value="8">8 Sites (Block)</option>
-            </select>
-          </div>
-
-          <div class="control-row" id="group-dopant-stride" style="margin-top: 8px;">
+          <div class="control-row" id="group-dopant-stride" style="margin-top: 2px;">
             <div class="control-label-group">
               <span>Dopant Density</span>
             </div>
@@ -1258,22 +1547,104 @@
             </select>
           </div>
 
-          <label class="toggle-row" for="chk-auto-insulate" style="margin-top: 8px; cursor: pointer;">
+          <label class="toggle-row" for="chk-auto-insulate" style="margin-top: 2px; cursor: pointer;">
             <span>Auto-Insulate Wire</span>
             <input type="checkbox" id="chk-auto-insulate" aria-label="Auto-Insulate Wire" />
           </label>
 
-          <button id="btn-fit-camera" class="btn-secondary" style="margin-top: 6px;">Fit View</button>
+          <div style="display: flex; gap: 4px; margin-top: 2px;">
+            <button id="btn-fit-camera" class="btn-secondary" style="flex: 1;">Fit View</button>
+            <button type="button" id="btn-clear-canvas" class="btn-secondary" style="flex: 1; min-height: 48px;" title="Clear canvas to vacuum (undoable)" data-tooltip-key="btn-clear-canvas">🗑️ Clear Canvas</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Teacher Authoring Drawer (Column 2: 0px in Student Mode, 264px in Teacher Mode) -->
+    <aside id="teacher-drawer" aria-label="Teacher Authoring Drawer" hidden style="display: none;">
+      <div class="drawer-tabs" role="tablist" aria-label="Teacher Authoring Tabs">
+        <button type="button" class="drawer-tab" role="tab" data-teacher-tab="material" aria-selected="false">Material</button>
+        <button type="button" class="drawer-tab" role="tab" data-teacher-tab="lesson" aria-selected="false">Lesson</button>
+        <button type="button" class="drawer-tab active" role="tab" data-teacher-tab="steps" aria-selected="true">Steps</button>
+        <button type="button" id="btn-close-drawer" class="btn-secondary" title="Collapse Teacher Drawer" aria-label="Collapse Teacher Drawer">«</button>
+      </div>
+
+      <!-- Tab 1: Material Editor (#material-editor-drawer) -->
+      <div class="drawer-pane" data-teacher-pane="material">
+        <div id="material-editor-drawer" class="material-editor-drawer" hidden style="display: none;">
+          <div class="control-group compact">
+            <div class="slider-header">
+              <strong id="material-editor-title">Material: Metal</strong>
+              <button id="btn-reset-material" type="button" class="btn-secondary btn-small">Reset Material</button>
+            </div>
+            <select id="mat-target-select" aria-label="Target Material" style="margin-top: 4px;">
+              <option value="1">Metal</option>
+              <option value="2">Insulator</option>
+              <option value="3">Silicon</option>
+              <option value="4">N-Dopant</option>
+              <option value="5">P-Dopant</option>
+            </select>
+          </div>
+          <div class="control-group compact" style="margin-top: 6px;">
+            <div class="slider-header">
+              <label for="mat-valence-electrons">Valence Electrons</label>
+              <span id="val-mat-valence-electrons" class="slider-val">1</span>
+            </div>
+            <input id="mat-valence-electrons" type="range" min="0" max="2" step="1" value="1" />
+          </div>
+          <div class="control-group compact" style="margin-top: 4px;">
+            <div class="slider-header">
+              <label for="mat-bond-slots">Bond Slots</label>
+              <span id="val-mat-bond-slots" class="slider-val">0</span>
+            </div>
+            <input id="mat-bond-slots" type="range" min="0" max="1" step="1" value="0" />
+          </div>
+          <div class="control-group compact" style="margin-top: 4px;">
+            <div class="slider-header">
+              <label for="mat-binding-energy">Binding Energy</label>
+              <span id="val-mat-binding-energy" class="slider-val">0.00 eV</span>
+            </div>
+            <input id="mat-binding-energy" type="range" min="0" max="6" step="0.05" value="0" />
+          </div>
+          <div class="control-group compact" style="margin-top: 4px;">
+            <div class="slider-header">
+              <label for="mat-bond-stiffness">Bond Stiffness</label>
+              <span id="val-mat-bond-stiffness" class="slider-val">1.00</span>
+            </div>
+            <input id="mat-bond-stiffness" type="range" min="0" max="5" step="0.05" value="1" />
+          </div>
+          <div class="control-group compact" style="margin-top: 4px;">
+            <div class="slider-header">
+              <label for="mat-energy-offset">Energy Offset</label>
+              <span id="val-mat-energy-offset" class="slider-val">0.00 eV</span>
+            </div>
+            <input id="mat-energy-offset" type="range" min="-2" max="2" step="0.05" value="0" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Lesson Metadata & Student Visibility -->
+      <div class="drawer-pane" data-teacher-pane="lesson" hidden>
+        <p style="font-size: 0.76rem; color: var(--text-muted); line-height: 1.4;">
+          Customize lesson title, guidance narrative, prediction question, and student UI visibility profile.
+        </p>
+        <button type="button" id="btn-open-author-dialog" class="btn-secondary" style="width: 100%;">✏️ Open Lesson Editor...</button>
+      </div>
+
+      <!-- Tab 3: Multi-Step Keyframe Sequencer -->
+      <div class="drawer-pane active" data-teacher-pane="steps">
+        <div id="teacher-steps-summary" style="font-size: 0.76rem; color: var(--text-muted); line-height: 1.4;">
+          Multi-step lesson keyframes and student step locks. Click <strong>Edit Material...</strong> or the <strong>Material</strong> tab to tune atomic lattice parameters live.
         </div>
       </div>
     </aside>
 
     <!-- Center Stage: WebGPU Canvas, Guidance & Oscilloscope -->
-    <main class="stage">
+    <main class="stage" id="center-column">
       <!-- Floating Guidance & Prediction Card -->
       <div class="guidance-banner" id="guidance-banner">
         <div class="guidance-header" id="guidance-header">
-          <span class="guidance-title">💡 Mission & Prediction</span>
+          <span class="guidance-title">💡 Mission &amp; Prediction</span>
           <button id="btn-toggle-guidance" class="btn-toggle-guidance" aria-expanded="true" aria-label="Minimize question and guidance" title="Minimize question and guidance">
             <span id="guidance-toggle-icon">−</span>
           </button>
@@ -1291,9 +1662,38 @@
       </div>
 
       <!-- WebGPU Physical Simulation Canvas & Interactive HUD Overlay -->
-      <div class="canvas-viewport">
+      <div class="canvas-viewport" id="canvas-container">
         <canvas id="sim-canvas"></canvas>
         <canvas id="overlay-canvas" aria-hidden="true"></canvas>
+
+        <!-- Perimeter HUD Safe-Frame Bands (#canvas-hud) -->
+        <div id="canvas-hud">
+          <div class="hud-top-stack">
+            <div class="hud-band" id="band-t1">
+              <div id="step-scrubber-bar" class="hud-pill" hidden></div>
+              <div id="history-pills" class="hud-pill" role="group" aria-label="History Actions" style="margin-left: auto;">
+                <button type="button" id="btn-undo" class="btn-secondary" style="min-height: 48px;" aria-label="Undo canvas change (Ctrl+Z)" title="Undo (Ctrl+Z)" data-tooltip-key="btn-undo" disabled>↶ Undo</button>
+                <button type="button" id="btn-redo" class="btn-secondary" style="min-height: 48px;" aria-label="Redo canvas change (Ctrl+Y)" title="Redo (Ctrl+Y)" data-tooltip-key="btn-redo" disabled>↷ Redo</button>
+              </div>
+            </div>
+            <div class="hud-band" id="band-t2" hidden style="display: none;">
+              <div id="teacher-keyframe-bar" class="hud-pill">
+                <span style="color: var(--accent-amber); font-weight: 700;">Teacher Mode</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="toast" role="status" aria-live="polite"></div>
+
+          <div class="hud-band" id="band-b">
+            <div id="status-bar" class="hud-pill">Grid 64×36 · Cell (—, —) · — · φ = — V · |E| = — V/cell</div>
+            <div id="hud-right" class="hud-pill">
+              <span id="hud-zoom">100%</span>
+              <span>·</span>
+              <span id="backend-badge" style="color: var(--accent-emerald); font-weight: 700;">WebGPU</span>
+            </div>
+          </div>
+        </div>
 
         <!-- Interactive Per-Electrode AC/DC Config Popover -->
         <div id="psu-electrode-popover" class="psu-popover" style="display: none;">
@@ -1443,63 +1843,73 @@
           <button type="button" class="btn-collapse-card" data-collapse-target="card-layers" data-tooltip-key="collapse-card" aria-expanded="true" aria-label="Collapse section">−</button>
         </div>
         <div class="panel-card-body">
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #38BDF8;"></span>
-              <span>Free Electrons</span>
-            </div>
-            <input type="checkbox" data-layer="freeElectrons" checked />
-          </label>
+          <div class="layer-grid">
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #38BDF8;"></span>
+                <span>Free Electrons</span>
+              </div>
+              <input type="checkbox" data-layer="freeElectrons" checked />
+            </label>
 
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #60A5FA;"></span>
-              <span>Bonding Electrons</span>
-            </div>
-            <input type="checkbox" data-layer="bondingElectrons" />
-          </label>
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #60A5FA;"></span>
+                <span>Bonding Electrons</span>
+              </div>
+              <input type="checkbox" data-layer="bondingElectrons" />
+            </label>
 
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #F43F5E;"></span>
-              <span>Bond Vacancies ("Holes")</span>
-            </div>
-            <input type="checkbox" data-layer="vacancies" />
-          </label>
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #F43F5E;"></span>
+                <span>Bond Vacancies ("Holes")</span>
+              </div>
+              <input type="checkbox" data-layer="vacancies" />
+            </label>
 
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #F59E0B;"></span>
-              <span>Nuclei Vibration (Heat)</span>
-            </div>
-            <input type="checkbox" data-layer="nucleiVibration" checked />
-          </label>
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #F59E0B;"></span>
+                <span>Nuclei Vibration (Heat)</span>
+              </div>
+              <input type="checkbox" data-layer="nucleiVibration" checked />
+            </label>
 
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #38BDF8;"></span>
-              <span>Electric Field (E)</span>
-            </div>
-            <input type="checkbox" data-layer="electricField" checked />
-          </label>
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #38BDF8;"></span>
+                <span>Electric Field (E)</span>
+              </div>
+              <input type="checkbox" data-layer="electricField" checked />
+            </label>
 
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #A855F7;"></span>
-              <span>Magnetic Field (Bz)</span>
-            </div>
-            <input type="checkbox" data-layer="magneticField" />
-          </label>
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #A855F7;"></span>
+                <span>Magnetic Field (Bz)</span>
+              </div>
+              <input type="checkbox" data-layer="magneticField" />
+            </label>
 
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #EC4899;"></span>
-              <span>Voltage Map</span>
-            </div>
-            <input type="checkbox" data-layer="voltageMap" />
-          </label>
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #EC4899;"></span>
+                <span>Voltage Map</span>
+              </div>
+              <input type="checkbox" data-layer="voltageMap" />
+            </label>
 
-          <div class="control-row" id="group-voltage-map-settings" style="margin: 4px 0 8px 24px;">
+            <label class="layer-row">
+              <div class="layer-info">
+                <span class="layer-badge" style="background: #10B981;"></span>
+                <span>Energy Flow (Poynting S)</span>
+              </div>
+              <input type="checkbox" data-layer="energyFlow" />
+            </label>
+          </div>
+
+          <div class="control-row" id="group-voltage-map-settings" style="margin: 2px 0 2px 0;">
             <div class="control-label-group">
               <span>Voltage Mode</span>
             </div>
@@ -1507,20 +1917,12 @@
               <option value="potential" selected>Electrostatic Potential V(x,y)</option>
               <option value="rho">Convolved Charge Density ρ(x,y)</option>
             </select>
-            <div class="control-label-group" style="margin-top: 6px;">
+            <div class="control-label-group" style="margin-top: 2px;">
               <span>Smoothing Blur</span>
               <span class="control-val" id="val-voltage-blur">3 cells</span>
             </div>
             <input type="range" id="slider-voltage-blur" min="0" max="16" step="1" value="3" />
           </div>
-
-          <label class="layer-row">
-            <div class="layer-info">
-              <span class="layer-badge" style="background: #10B981;"></span>
-              <span>Energy Flow (Poynting S)</span>
-            </div>
-            <input type="checkbox" data-layer="energyFlow" />
-          </label>
         </div>
       </div>
 

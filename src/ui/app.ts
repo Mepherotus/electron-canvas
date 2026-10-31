@@ -7,6 +7,10 @@
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a minimum hit-test radius of `max(1.8, 24 / camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
  * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`).
+ * - WHEN Teacher Unlock is activated, THE ui/app module SHALL open `#teacher-drawer` on the `steps` tab by default while keeping `#material-editor-drawer` collapsed (`aria-expanded="false"` on `#btn-edit-material`, `hidden = true` on `#material-editor-drawer`) until `#btn-edit-material` or the `material` tab is explicitly activated.
+ * - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
+ * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
+ * - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -132,6 +136,8 @@ export class BrowserApp {
   rebuildEnginesFn?: (fitCamera?: boolean) => Promise<void>;
   syncWorldParamsFn?: (world: WorldSettings) => void;
   updateUIFn?: () => void;
+  spaceHeld: boolean = false;
+  spaceChordConsumed: boolean = false;
 
   constructor(
     session: SimulationSession,
@@ -179,6 +185,7 @@ export class BrowserApp {
     if (btnRedo) {
       btnRedo.disabled = !this.session.canRedo();
     }
+    this.syncSwitchControlState(targetDoc as Document);
   }
 
   syncWorldParams(world: WorldSettings): void {
@@ -292,6 +299,20 @@ export class BrowserApp {
         </div>
         <input id="mat-binding-energy" type="range" min="0" max="6" step="0.05" value="0" />
       </div>
+      <div class="control-group compact">
+        <div class="slider-header">
+          <label for="mat-bond-stiffness">Bond Stiffness</label>
+          <span id="val-mat-bond-stiffness" class="slider-val">0.00</span>
+        </div>
+        <input id="mat-bond-stiffness" type="range" min="0" max="5" step="0.05" value="0" />
+      </div>
+      <div class="control-group compact">
+        <div class="slider-header">
+          <label for="mat-energy-offset">Energy Offset</label>
+          <span id="val-mat-energy-offset" class="slider-val">0.00 eV</span>
+        </div>
+        <input id="mat-energy-offset" type="range" min="-2" max="2" step="0.05" value="0" />
+      </div>
     `;
     container.appendChild(drawer);
   }
@@ -304,6 +325,9 @@ export class BrowserApp {
 
     const showToggle = this.session.unlockAllControls;
     const showDrawer = this.session.isMaterialEditorVisible();
+    const showTeacherDrawer =
+      this.session.unlockAllControls && this.session.teacherDrawerOpen;
+    const activeTab = this.session.activeTeacherTab;
 
     const btnEdit = targetDoc.getElementById('btn-edit-material') as HTMLButtonElement | null;
     if (btnEdit) {
@@ -319,6 +343,49 @@ export class BrowserApp {
       drawer.style.display = showDrawer ? 'block' : 'none';
     }
 
+    const teacherDrawer = targetDoc.getElementById('teacher-drawer');
+    if (teacherDrawer) {
+      teacherDrawer.hidden = !showTeacherDrawer;
+      teacherDrawer.style.display = showTeacherDrawer ? 'flex' : 'none';
+      if (typeof teacherDrawer.querySelectorAll === 'function') {
+        teacherDrawer
+          .querySelectorAll<HTMLElement>('[data-teacher-tab]')
+          .forEach((tabBtn) => {
+            const tabName = tabBtn.getAttribute('data-teacher-tab');
+            const isActive = tabName === activeTab;
+            tabBtn.classList.toggle('active', isActive);
+            tabBtn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+          });
+        teacherDrawer
+          .querySelectorAll<HTMLElement>('[data-teacher-pane]')
+          .forEach((pane) => {
+            const paneName = pane.getAttribute('data-teacher-pane');
+            const isActive = paneName === activeTab;
+            pane.classList.toggle('active', isActive);
+            if (paneName !== 'material') {
+              pane.hidden = !isActive;
+            }
+          });
+      }
+    }
+
+    const workspaceShell = targetDoc.getElementById('workspace-shell');
+    if (workspaceShell && workspaceShell.classList) {
+      workspaceShell.classList.toggle('teacher', showToggle);
+      workspaceShell.classList.toggle('drawer-open', showTeacherDrawer);
+    }
+    const bodyEl = (targetDoc as Document).body;
+    if (bodyEl && bodyEl.classList) {
+      bodyEl.classList.toggle('teacher', showToggle);
+      bodyEl.classList.toggle('drawer-open', showTeacherDrawer);
+    }
+
+    const bandT2 = targetDoc.getElementById('band-t2');
+    if (bandT2) {
+      bandT2.hidden = !showToggle;
+      bandT2.style.display = showToggle ? 'flex' : 'none';
+    }
+
     const code = this.session.getEditableMaterialCode();
     const mat = MATERIALS[code];
     if (!mat) return;
@@ -326,6 +393,11 @@ export class BrowserApp {
     const titleEl = targetDoc.getElementById('material-editor-title');
     if (titleEl) {
       titleEl.textContent = `Material: ${MATERIAL_EDITOR_LABELS[code] ?? 'Custom'}`;
+    }
+
+    const matSelect = targetDoc.getElementById('mat-target-select') as HTMLSelectElement | null;
+    if (matSelect) {
+      matSelect.value = String(code);
     }
 
     const valElectronsInput = targetDoc.getElementById('mat-valence-electrons') as HTMLInputElement | null;
@@ -354,6 +426,41 @@ export class BrowserApp {
     if (bindingSpan) {
       bindingSpan.textContent = `${mat.bindingEnergy.toFixed(2)} eV`;
     }
+
+    const stiffnessInput = targetDoc.getElementById('mat-bond-stiffness') as HTMLInputElement | null;
+    const stiffnessSpan = targetDoc.getElementById('val-mat-bond-stiffness');
+    if (stiffnessInput) {
+      stiffnessInput.value = mat.bondStiffness.toFixed(2);
+    }
+    if (stiffnessSpan) {
+      stiffnessSpan.textContent = mat.bondStiffness.toFixed(2);
+    }
+
+    const offsetInput = targetDoc.getElementById('mat-energy-offset') as HTMLInputElement | null;
+    const offsetSpan = targetDoc.getElementById('val-mat-energy-offset');
+    if (offsetInput) {
+      offsetInput.value = mat.energyOffset.toFixed(2);
+    }
+    if (offsetSpan) {
+      offsetSpan.textContent = `${mat.energyOffset.toFixed(2)} eV`;
+    }
+  }
+
+  setTeacherTab(
+    tab: 'material' | 'lesson' | 'steps',
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): boolean {
+    const ok = this.session.setTeacherTab(tab);
+    this.syncMaterialEditorUI(doc);
+    return ok;
+  }
+
+  setTeacherDrawerOpen(
+    open: boolean,
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): void {
+    this.session.setTeacherDrawerOpen(open);
+    this.syncMaterialEditorUI(doc);
   }
 
   toggleMaterialEditor(
@@ -443,6 +550,91 @@ export class BrowserApp {
 
     this.syncPaintModeUI(targetDoc);
     this.syncMaterialEditorUI(targetDoc);
+    this.syncSwitchControlState(targetDoc);
+  }
+
+  syncSwitchControlState(
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): void {
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (!targetDoc) return;
+    const hasSwitches = this.session.hasSwitchCells();
+    const switchBtn = targetDoc.getElementById('btn-switch') as HTMLButtonElement | null;
+    if (switchBtn) {
+      switchBtn.disabled = !hasSwitches;
+      switchBtn.title = hasSwitches ? '' : 'No Switch tiles in this circuit';
+    }
+    const switchToggle = targetDoc.getElementById('toggle-switch') as HTMLInputElement | null;
+    if (switchToggle) {
+      switchToggle.disabled = !hasSwitches;
+    }
+  }
+
+  updateHoverStatusBar(
+    cell: { i: number; j: number } | null | undefined,
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): string {
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    const text = cell
+      ? this.session.formatCellTelemetry(cell.i, cell.j)
+      : this.session.formatCellTelemetry(null, null);
+    if (targetDoc) {
+      const statusBar = targetDoc.getElementById('status-bar');
+      if (statusBar) {
+        statusBar.textContent = text;
+      }
+      const topGridBadge = targetDoc.getElementById('top-grid-badge');
+      if (topGridBadge) {
+        topGridBadge.textContent = `${this.session.scene.width}×${this.session.scene.height}`;
+      }
+    }
+    return text;
+  }
+
+  handleSpaceKeyDown(e: {
+    code?: string;
+    repeat?: boolean;
+    preventDefault?: () => void;
+  }): boolean {
+    if (e.code !== 'Space') return false;
+    e.preventDefault?.();
+    if (e.repeat) return true;
+    if (!this.spaceHeld) {
+      this.spaceHeld = true;
+      this.spaceChordConsumed = false;
+    }
+    return true;
+  }
+
+  consumeSpaceChord(): void {
+    if (this.spaceHeld) {
+      this.spaceChordConsumed = true;
+    }
+  }
+
+  async handleSpaceKeyUp(
+    e: { code?: string; preventDefault?: () => void },
+    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+  ): Promise<boolean> {
+    if (e.code !== 'Space') return false;
+    e.preventDefault?.();
+    const wasHeld = this.spaceHeld;
+    const wasConsumed = this.spaceChordConsumed;
+    this.spaceHeld = false;
+    this.spaceChordConsumed = false;
+    if (!wasHeld || wasConsumed) {
+      return false;
+    }
+    if (this.session.running) {
+      this.session.pause();
+    } else {
+      if (this.session.sceneDirtyForRebuild) {
+        await this.rebuildEngines(false);
+      }
+      this.session.play();
+    }
+    this.updateUI(doc);
+    return true;
   }
 
   setPaintMode(
@@ -1617,12 +1809,20 @@ export async function initApp(): Promise<void> {
     teacherToggleBtn.addEventListener('click', () => {
       session.setTeacherUnlock(!session.unlockAllControls);
       updateUI();
+      resizeCanvas();
     });
   }
 
   const btnEditLesson = document.getElementById('btn-edit-lesson') as HTMLButtonElement | null;
   if (btnEditLesson) {
     btnEditLesson.addEventListener('click', () => {
+      browserApp.populateAuthoringModal();
+    });
+  }
+
+  const btnOpenAuthorDialog = document.getElementById('btn-open-author-dialog') as HTMLButtonElement | null;
+  if (btnOpenAuthorDialog) {
+    btnOpenAuthorDialog.addEventListener('click', () => {
       browserApp.populateAuthoringModal();
     });
   }
@@ -1831,17 +2031,29 @@ export async function initApp(): Promise<void> {
     });
   }
 
-  // Teacher-Mode Material Editor UI inside MATERIAL BRUSHES panel
+  // Teacher-Mode Material Editor UI inside MATERIAL BRUSHES panel / #teacher-drawer
   browserApp.ensureMaterialEditorDOM(document);
   const btnEditMaterial = document.getElementById('btn-edit-material') as HTMLButtonElement | null;
+  const selectMatTarget = document.getElementById('mat-target-select') as HTMLSelectElement | null;
   const inputMatValence = document.getElementById('mat-valence-electrons') as HTMLInputElement | null;
   const inputMatBondSlots = document.getElementById('mat-bond-slots') as HTMLInputElement | null;
   const inputMatBindingEnergy = document.getElementById('mat-binding-energy') as HTMLInputElement | null;
+  const inputMatBondStiffness = document.getElementById('mat-bond-stiffness') as HTMLInputElement | null;
+  const inputMatEnergyOffset = document.getElementById('mat-energy-offset') as HTMLInputElement | null;
   const btnResetMaterial = document.getElementById('btn-reset-material') as HTMLButtonElement | null;
+  const btnCloseDrawer = document.getElementById('btn-close-drawer') as HTMLButtonElement | null;
 
   if (btnEditMaterial) {
     btnEditMaterial.addEventListener('click', () => {
       browserApp.toggleMaterialEditor(document);
+      resizeCanvas();
+    });
+  }
+  if (selectMatTarget) {
+    selectMatTarget.addEventListener('change', () => {
+      const code = Number(selectMatTarget.value) as MaterialCode;
+      session.setEditableMaterialCode(code);
+      browserApp.syncMaterialEditorUI(document);
     });
   }
   if (inputMatBindingEnergy) {
@@ -1849,6 +2061,22 @@ export async function initApp(): Promise<void> {
       const bindingEnergy = parseFloat(inputMatBindingEnergy.value);
       if (Number.isFinite(bindingEnergy)) {
         await browserApp.applyMaterialParameterPatch({ bindingEnergy }, document);
+      }
+    });
+  }
+  if (inputMatBondStiffness) {
+    inputMatBondStiffness.addEventListener('input', async () => {
+      const bondStiffness = parseFloat(inputMatBondStiffness.value);
+      if (Number.isFinite(bondStiffness)) {
+        await browserApp.applyMaterialParameterPatch({ bondStiffness }, document);
+      }
+    });
+  }
+  if (inputMatEnergyOffset) {
+    inputMatEnergyOffset.addEventListener('input', async () => {
+      const energyOffset = parseFloat(inputMatEnergyOffset.value);
+      if (Number.isFinite(energyOffset)) {
+        await browserApp.applyMaterialParameterPatch({ energyOffset }, document);
       }
     });
   }
@@ -1876,6 +2104,21 @@ export async function initApp(): Promise<void> {
       updateUI();
     });
   }
+  if (btnCloseDrawer) {
+    btnCloseDrawer.addEventListener('click', () => {
+      browserApp.setTeacherDrawerOpen(false, document);
+      resizeCanvas();
+    });
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-teacher-tab]').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      const tab = tabBtn.getAttribute('data-teacher-tab') as 'material' | 'lesson' | 'steps' | null;
+      if (tab === 'material' || tab === 'lesson' || tab === 'steps') {
+        browserApp.setTeacherTab(tab, document);
+        resizeCanvas();
+      }
+    });
+  });
 
   let boxStart: { x: number; y: number } | null = null;
   let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
@@ -2242,6 +2485,7 @@ export async function initApp(): Promise<void> {
   if (btnToggleLeftSidebar && appMain) {
     btnToggleLeftSidebar.addEventListener('click', () => {
       const isCollapsed = appMain.classList.toggle('left-collapsed');
+      document.body?.classList.toggle('left-collapsed', isCollapsed);
       btnToggleLeftSidebar.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
       resizeCanvas();
     });
@@ -2250,10 +2494,19 @@ export async function initApp(): Promise<void> {
   if (btnToggleRightSidebar && appMain) {
     btnToggleRightSidebar.addEventListener('click', () => {
       const isCollapsed = appMain.classList.toggle('right-collapsed');
+      document.body?.classList.toggle('right-collapsed', isCollapsed);
       btnToggleRightSidebar.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
       resizeCanvas();
     });
   }
+
+  canvas.addEventListener(
+    'pointerdown',
+    () => {
+      browserApp.consumeSpaceChord();
+    },
+    { capture: true },
+  );
 
   // Attach canvas workspace interaction (pointer gestures, pan/zoom, probe drag, box painting)
   let workspaceController: WorkspaceEventsController;
@@ -2393,6 +2646,15 @@ export async function initApp(): Promise<void> {
               : null,
         },
       );
+      browserApp.updateHoverStatusBar(
+        hoverWorldPos ? { i: Math.floor(hoverWorldPos.x), j: Math.floor(hoverWorldPos.y) } : null,
+        document,
+      );
+    }
+
+    const hudZoomEl = document.getElementById('hud-zoom');
+    if (hudZoomEl) {
+      hudZoomEl.textContent = `${Math.round((camera.state.zoom / 10) * 100)}%`;
     }
 
     // Render Oscilloscope (skip when collapsed)
@@ -2453,18 +2715,8 @@ export async function initApp(): Promise<void> {
       }
     }
 
-    // Space -> toggle Play/Pause
-    if (e.code === 'Space') {
-      e.preventDefault();
-      if (session.running) {
-        session.pause();
-      } else {
-        if (session.sceneDirtyForRebuild) {
-          await rebuildEngines(false);
-        }
-        session.play();
-      }
-      updateUI();
+    // Space -> defer Play/Pause toggle to keyup so Space+Left-Drag pan chord can consume it
+    if (browserApp.handleSpaceKeyDown(e)) {
       return;
     }
 
@@ -2524,6 +2776,31 @@ export async function initApp(): Promise<void> {
     }
   });
 
+  window.addEventListener('keyup', async (e: KeyboardEvent) => {
+    const activeEl = document.activeElement;
+    if (activeEl) {
+      const tag = activeEl.tagName.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (activeEl as HTMLElement).isContentEditable
+      ) {
+        browserApp.spaceHeld = false;
+        browserApp.spaceChordConsumed = false;
+        return;
+      }
+    }
+    const openDialog = document.querySelector('dialog[open]');
+    if (openDialog) {
+      browserApp.spaceHeld = false;
+      browserApp.spaceChordConsumed = false;
+      return;
+    }
+    await browserApp.handleSpaceKeyUp(e, document);
+  });
+
+  browserApp.updateHoverStatusBar(null, document);
   updateUI();
   requestAnimationFrame(frame);
 }

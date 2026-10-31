@@ -1398,6 +1398,233 @@ describe('Phase 3 Teacher-Mode Material Editor UI', () => {
   });
 });
 
+describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Updates, Contextual Switch, Deferred Space Chord & Hover Telemetry', () => {
+  it('index.html defines single-row #top-bar, 4-column #workspace-shell with #teacher-drawer, and #canvas-hud bands', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('id="top-bar"');
+    expect(html).toContain('class="transport-pill"');
+    expect(html).toContain('id="workspace-shell"');
+    expect(html).toContain('id="teacher-drawer"');
+    expect(html).toContain('data-teacher-tab="material"');
+    expect(html).toContain('data-teacher-tab="lesson"');
+    expect(html).toContain('data-teacher-tab="steps"');
+    expect(html).toContain('id="mat-bond-stiffness"');
+    expect(html).toContain('id="mat-energy-offset"');
+    expect(html).toContain('id="canvas-hud"');
+    expect(html).toContain('id="band-t1"');
+    expect(html).toContain('id="band-t2"');
+    expect(html).toContain('id="band-b"');
+    expect(html).toContain('id="status-bar"');
+    expect(html).toContain('id="history-pills"');
+  });
+
+  it('updates bondStiffness and energyOffset live in-place without rebuilding engines and syncs GPU material table', async () => {
+    const { MATERIALS, resetMaterialsToDefault } = await import('../../src/sim/materials.js');
+    resetMaterialsToDefault();
+    try {
+      const session = new SimulationSession('f2-field-before-flow');
+      session.setTeacherUnlock(true);
+      session.selectedBrush = 'silicon';
+      session.paintCell(10, 10);
+      session.buildEngine();
+
+      let rebuildCalls = 0;
+      let updateMatTableCalls = 0;
+      const mockGpu = {
+        updateMaterialTable: () => {
+          updateMatTableCalls++;
+        },
+      };
+      const app = new BrowserApp(
+        session,
+        mockGpu as any,
+        async () => {
+          rebuildCalls++;
+        },
+      );
+
+      const elements: Record<string, any> = {
+        'mat-bond-stiffness': { value: '' },
+        'val-mat-bond-stiffness': { textContent: '' },
+        'mat-energy-offset': { value: '' },
+        'val-mat-energy-offset': { textContent: '' },
+      };
+      const mockDoc = {
+        getElementById(id: string) {
+          return elements[id] ?? null;
+        },
+      };
+
+      const stepCountBefore = session.engine.stepCount;
+      await app.applyMaterialParameterPatch({ bondStiffness: 2.35 }, mockDoc as any);
+      expect(MATERIALS[MaterialCode.Silicon].bondStiffness).toBeCloseTo(2.35);
+      expect(rebuildCalls).toBe(0);
+      expect(updateMatTableCalls).toBe(1);
+      expect(elements['mat-bond-stiffness'].value).toBe('2.35');
+      expect(elements['val-mat-bond-stiffness'].textContent).toBe('2.35');
+
+      // Verify existing Silicon bond spots updated spotStiffness in-place
+      const bonds = session.engine.bonds;
+      const nuclei = session.engine.nuclei;
+      const width = session.scene.width;
+      let checkedSpots = 0;
+      for (let s = 0; s < bonds.spotCount; s++) {
+        const nA = bonds.spotA[s];
+        if (nA < 0) continue;
+        const siteIdx = nuclei.site[nA];
+        const si = siteIdx % width;
+        const sj = Math.floor(siteIdx / width);
+        if (session.scene.materials[sj * width + si] === MaterialCode.Silicon) {
+          expect(bonds.spotStiffness[s]).toBeCloseTo(2.35 * 0.75);
+          checkedSpots++;
+        }
+      }
+      expect(checkedSpots).toBeGreaterThan(0);
+
+      await app.applyMaterialParameterPatch({ energyOffset: -0.45 }, mockDoc as any);
+      expect(MATERIALS[MaterialCode.Silicon].energyOffset).toBeCloseTo(-0.45);
+      expect(rebuildCalls).toBe(0);
+      expect(updateMatTableCalls).toBe(2);
+      expect(elements['mat-energy-offset'].value).toBe('-0.45');
+      expect(elements['val-mat-energy-offset'].textContent).toBe('-0.45 eV');
+      expect(session.engine.stepCount).toBe(stepCountBefore);
+    } finally {
+      resetMaterialsToDefault();
+    }
+  });
+
+  it('opens #teacher-drawer on steps tab by default in Teacher Mode while keeping #material-editor-drawer collapsed until activated', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+    const elements: Record<string, any> = {
+      'teacher-drawer': {
+        hidden: true,
+        style: { display: 'none' },
+      },
+      'btn-edit-material': {
+        hidden: true,
+        style: { display: 'none' },
+        attributes: {} as Record<string, string>,
+        setAttribute(k: string, v: string) {
+          this.attributes[k] = v;
+        },
+        classList: { toggle() {} },
+      },
+      'material-editor-drawer': {
+        hidden: true,
+        style: { display: 'none' },
+      },
+      'band-t2': {
+        hidden: true,
+        style: { display: 'none' },
+      },
+    };
+    const mockDoc = {
+      getElementById(id: string) {
+        return elements[id] ?? null;
+      },
+    };
+
+    session.setTeacherUnlock(true);
+    app.syncMaterialEditorUI(mockDoc as any);
+    expect(session.teacherDrawerOpen).toBe(true);
+    expect(session.activeTeacherTab).toBe('steps');
+    expect(elements['teacher-drawer'].hidden).toBe(false);
+    expect(elements['material-editor-drawer'].hidden).toBe(true);
+    expect(elements['btn-edit-material'].attributes['aria-expanded']).toBe('false');
+
+    // Selecting material tab opens #material-editor-drawer
+    app.setTeacherTab('material', mockDoc as any);
+    expect(session.activeTeacherTab).toBe('material');
+    expect(elements['material-editor-drawer'].hidden).toBe(false);
+    expect(elements['btn-edit-material'].attributes['aria-expanded']).toBe('true');
+
+    // Collapsing drawer closes both #teacher-drawer and #material-editor-drawer
+    app.setTeacherDrawerOpen(false, mockDoc as any);
+    expect(elements['teacher-drawer'].hidden).toBe(true);
+    expect(elements['material-editor-drawer'].hidden).toBe(true);
+  });
+
+  it('disables #btn-switch with explanatory title when scene has zero Switch cells and enables it when Switch cells exist', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+    const switchBtn = { disabled: false, title: '' };
+    const switchToggle = { disabled: false };
+    const mockDoc = {
+      getElementById(id: string) {
+        if (id === 'btn-switch') return switchBtn;
+        if (id === 'toggle-switch') return switchToggle;
+        return null;
+      },
+    };
+
+    // Clear scene -> zero Switch cells -> disabled with tooltip
+    session.clearScene();
+    expect(session.hasSwitchCells()).toBe(false);
+    app.syncSwitchControlState(mockDoc as any);
+    expect(switchBtn.disabled).toBe(true);
+    expect(switchBtn.title).toBe('No Switch tiles in this circuit');
+    expect(switchToggle.disabled).toBe(true);
+
+    // Paint a Switch cell -> enabled and tooltip cleared
+    session.selectedBrush = 'switch';
+    session.paintCell(10, 10);
+    expect(session.hasSwitchCells()).toBe(true);
+    app.syncSwitchControlState(mockDoc as any);
+    expect(switchBtn.disabled).toBe(false);
+    expect(switchBtn.title).toBe('');
+    expect(switchToggle.disabled).toBe(false);
+  });
+
+  it('defers Space Play/Pause toggle to keyup and suppresses toggle when Space+Drag pan chord consumes it', async () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+    expect(session.running).toBe(false);
+
+    // 1. Tap Space without pointer drag -> toggles Play on keyup, not keydown
+    expect(app.handleSpaceKeyDown({ code: 'Space' })).toBe(true);
+    expect(session.running).toBe(false);
+    // Repeated keydown while held is ignored
+    expect(app.handleSpaceKeyDown({ code: 'Space', repeat: true })).toBe(true);
+    expect(session.running).toBe(false);
+
+    expect(await app.handleSpaceKeyUp({ code: 'Space' })).toBe(true);
+    expect(session.running).toBe(true);
+
+    // 2. Hold Space + pointerdown pan gesture -> consumes chord -> keyup does NOT pause
+    expect(app.handleSpaceKeyDown({ code: 'Space' })).toBe(true);
+    app.consumeSpaceChord();
+    expect(await app.handleSpaceKeyUp({ code: 'Space' })).toBe(false);
+    expect(session.running).toBe(true);
+  });
+
+  it('formats live hover telemetry for #status-bar in O(1) without mutating simulation state', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+    const statusBar = { textContent: '' };
+    const topGridBadge = { textContent: '' };
+    const mockDoc = {
+      getElementById(id: string) {
+        if (id === 'status-bar') return statusBar;
+        if (id === 'top-grid-badge') return topGridBadge;
+        return null;
+      },
+    };
+
+    const idleText = app.updateHoverStatusBar(null, mockDoc as any);
+    expect(idleText).toContain(`Grid ${session.scene.width}×${session.scene.height}`);
+    expect(idleText).toContain('Cell (—, —)');
+    expect(statusBar.textContent).toBe(idleText);
+    expect(topGridBadge.textContent).toBe(`${session.scene.width}×${session.scene.height}`);
+
+    const cellText = app.updateHoverStatusBar({ i: 10, j: 10 }, mockDoc as any);
+    expect(cellText).toMatch(
+      /^Grid \d+×\d+ · Cell \(10, 10\) · .+ · φ = [+-]\d+\.\d{2} V · \|E\| = \d+\.\d{2} V\/cell$/,
+    );
+    expect(statusBar.textContent).toBe(cellText);
+  });
+});
+
 
 
 
