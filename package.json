@@ -24,6 +24,7 @@
     "ladder:next": "tsx scripts/ladder.ts next",
     "ladder:ready": "tsx scripts/ladder.ts get implementable nodes",
     "ladder:validate": "tsx scripts/ladder.ts validate",
+    "elephant:pack": "tsx scripts/elephant-pack.ts",
     "graph:sync": "codegraph sync && uv tool run --from graphifyy graphify update .",
     "graph:status": "codegraph status"
   },

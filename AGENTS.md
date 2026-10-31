@@ -9,7 +9,9 @@
 - **Run Headless GPU Tests (Parallel-Safe + NVM Auto-Resolved):** `bash scripts/test-gpu.sh` (or `npm run test:gpu`)
 - **Launch Headless Windows Chrome for Live WebGPU CDP (Port 9222):** `bash scripts/headless_chrome_debug.sh` (requires `BypassSandbox: true` if launched by an agent)
 - **Export Lesson JSON Corpus:** `npm run export:lessons`
-- **Implementation Ladder DAG CLI (Phase-Agnostic):** `npm run ladder` (`status | ready | next | validate | brief <ID> | prompt <ID> | copy <ID> | start <ID> | done <ID> | status-set <ID> <STATUS> | note <ID> "<text>"`) or `/ladder` slash command (`/ladder get dag`, `/ladder get implementable nodes`, `/ladder get prompt for phase <ID>`, `/ladder execute phase <ID>`)
+- **Implementation Ladder DAG CLI (Phase-Agnostic):** `npm run ladder` (`status | ready | next | validate | brief <ID> | prompt <ID> | copy <ID> | export-slice <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | start <ID> | done <ID> | status-set <ID> <STATUS> | note <ID> "<text>"`) or `/ladder` slash command (`/ladder get dag`, `/ladder get implementable nodes`, `/ladder get prompt for phase <ID>`, `/ladder execute phase <ID>`, `/ladder pack for elephant [phase <ID>]`, `/ladder goldfish <ID>`, `/ladder drift <ID>`, `/ladder add phase <ID> ...`)
+- **External Elephant Context Pack Generator:** `npm run elephant:pack -- [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--include-spec] [--clip]` (writes `artifacts/elephant-pack-latest.md`)
+- **WSL2 Git Sandbox Guardrail:** Always use `git --no-optional-locks` (or `GIT_OPTIONAL_LOCKS=0`) for read-only git commands (`status`, `log`, `diff`) so `.git/index.lock` never fails on sandboxed or read-only mounts.
 - **Launch Local/LAN Server:** `npm run serve:lan`
 - **Query Server Info/IP:** `npm run server:info`
 - **Sync CodeGraph & Graphify Knowledge Graphs:** `npm run graph:sync`
@@ -150,23 +152,30 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
 - Run `npm run test:gpu` whenever modifying `src/sim/` physics stages or `src/webgpu/` shaders.
 - Preserve exports (`SimulationSession`, `flipBatteryPolarity`, `mountApp`) on `src/ui/app.ts` so `npm run build` (`esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js`) succeeds.
 
-## 12. Living Implementation Ladder Workflow (Phase-Agnostic DAG Orchestrator)
-- **Canonical Spec & Mockup**:
+## 12. Living Implementation Ladder & External Elephant Workflow (Phase-Agnostic DAG Orchestrator)
+- **Canonical Specs, Workflow & Mockup**:
   - `docs/IMPLEMENTATION-LADDER.md`: Permanent, phase-agnostic living DAG specification for all past (`1`–`4B`), active (`5A`–`6D`), and future (`7A+`, `8.1`, `PERF-1`, etc.) phases with functional specs, architectural hook points, and agent prompts.
+  - `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`: Hybrid human-in-the-loop **External Elephant + Local DAG Ladder** architecture (tested and validated with the **Google Gemini App** as the External Elephant paired with **Gemini Argon** inside **Google Antigravity** as the local execution/review agent).
   - `docs/UI-UX-SPEC.md` (`v2.2`): Pixel-exact `1920x1080` shell layout, `#teacher-drawer`, HUD `safeRect`, 6-tier `PointerArbiter`, and `screenToGrid` / `gridToScreen` affine contracts.
   - `docs/mockups/ui-v2-mockup.html`: Interactive reference mockup with `#selftest` (66 synthetic-event assertions).
-- **DAG CLI (`scripts/ladder.ts`)**:
+- **WSL2 Git Sandbox Guardrail**:
+  - Always pass `--no-optional-locks` (or `GIT_OPTIONAL_LOCKS=0`) on read-only git commands (`git --no-optional-locks status`, `git --no-optional-locks log`, `git --no-optional-locks diff`) so `.git/index.lock` never fails in sandboxed WSL2 environments.
+- **DAG CLI (`scripts/ladder.ts`) & Elephant Context Generator (`scripts/elephant-pack.ts`)**:
   - `npm run ladder status` (or `npm run ladder -- get dag`): Print the dynamically sized DAG status table (`ID`, `Status`, `Upstream Deps`, `Downstream`, `Title`), status counts, and ASCII dependency edges.
   - `npm run ladder:ready` (or `npm run ladder -- get implementable nodes`): List all unblocked non-`DONE` phases ready for execution and all blocked phases with their unresolved upstream IDs.
   - `npm run ladder:validate` (or `npm run ladder validate`): Validate that every phase block has all required sections, all dependency references resolve cleanly, and the graph has zero dependency cycles.
   - `npm run ladder:next` (or `npm run ladder next`): Identify the active `IN_PROGRESS` or first unblocked `READY` phase and print its full 1-hop context brief and prompt.
   - `npm run ladder brief <ID>` / `npm run ladder prompt <ID>` / `npm run ladder copy <ID>`: Print the 1-hop context brief + specification + agent prompt (or standalone prompt) and copy to clipboard via `clip.exe` on WSL2 (pass `--no-clip` to skip clipboard copy).
+  - `npm run ladder -- export-slice <ID>`: Write isolated 1-hop phase slice to `.agent/tmp/phase-<ID>-slice.md` for zero-assumption Goldfish review.
+  - `npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"]`: Deterministically insert a new phase into the `## Master Execution Matrix` and body of `docs/IMPLEMENTATION-LADDER.md`, update upstream/downstream links, and run `validateLadder()`.
+  - `npm run elephant:pack -- [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--include-spec] [--clip]` (or `npm run ladder -- pack for elephant [phase <ID>]`): Generate self-contained External Elephant context artifact at `artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`.
   - `npm run ladder start <ID>`: Mark phase `<ID>` as `IN_PROGRESS` in `docs/IMPLEMENTATION-LADDER.md`.
   - `npm run ladder done <ID>`: Mark phase `<ID>` as `DONE` in `docs/IMPLEMENTATION-LADDER.md` and promote newly unblocked downstream phases to `READY`.
   - `npm run ladder status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE>`: Explicitly set phase `<ID>` status.
   - `npm run ladder note <ID> "<text>"`: Append `* **[Handoff Note]:** <text>` under `Missing Information / TODOs` of phase `<ID>` in `docs/IMPLEMENTATION-LADDER.md`.
-- **Harness-Agnostic `/ladder` Command & Skill (`.agents/plugins/electron-canvas/skills/ladder/SKILL.md`)**:
+- **Harness-Agnostic `/ladder` Command & Skills (`.agent/workflows/ladder.md`, `.agent/skills/external-elephant-ladder/SKILL.md`, `.agents/plugins/electron-canvas/skills/ladder/SKILL.md`)**:
   Whenever the user invokes `/ladder <arguments>` in any agent harness:
-  1. **Read-Only Queries** (`get dag`, `get implementable nodes`, `get prompt for phase <ID>`, `get brief for phase <ID>`, `status`, `ready`, `next`, `validate`): Run `npx tsx scripts/ladder.ts <arguments> --no-clip`, output the CLI result **verbatim**, and **STOP** without modifying any repository files.
+  1. **Read-Only Queries** (`get dag`, `get implementable nodes`, `get prompt for phase <ID>`, `get brief for phase <ID>`, `status`, `ready`, `next`, `validate`, `export-slice <ID>`): Run `npx tsx scripts/ladder.ts <arguments> --no-clip`, output the CLI result **verbatim**, and **STOP** without modifying any repository files.
   2. **Execution Command** (`execute [phase] <ID>` or `implement [phase] <ID>`): Run `npx tsx scripts/ladder.ts start <ID> && npx tsx scripts/ladder.ts get brief for phase <ID> --no-clip`, execute the phase implementation prompt, run its verification gate, and upon passing run `npx tsx scripts/ladder.ts done <ID>`.
   3. **State Updates** (`mark [phase] <ID> [as] <STATUS>`, `done <ID>`, `start <ID>`, `add note [to] [phase] <ID> "<text>"`): Run `npx tsx scripts/ladder.ts <arguments>` and display the confirmation output.
+  4. **Artifact Pack, Scaffolding & Goldfish/Drift Audits** (`pack for elephant [phase <ID>]`, `add phase <ID> ...`, `goldfish <ID>`, `drift <ID>`): Follow `.agent/workflows/ladder.md` and `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.

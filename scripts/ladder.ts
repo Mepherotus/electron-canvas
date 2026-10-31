@@ -1,20 +1,21 @@
 #!/usr/bin/env tsx
 /**
- * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`).
+ * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
+ * @scope Owns `PhaseNode`, `parseLadder`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, all backticked dependency tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
  * - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
- * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, or `note <ID> "<text>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md`.
+ * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const LADDER_PATH = resolve(process.cwd(), 'docs/IMPLEMENTATION-LADDER.md');
+export const LADDER_PATH = resolve(process.cwd(), 'docs/IMPLEMENTATION-LADDER.md');
 
 const HISTORICAL_BASELINE_IDS = new Set<string>([
   '1',
@@ -26,6 +27,7 @@ const HISTORICAL_BASELINE_IDS = new Set<string>([
   '1–4B',
   '1-4B',
   'UI-UX-SPEC V2.2',
+  'SPEC V2.2',
   'RELEASE V2.0',
 ]);
 
@@ -174,11 +176,11 @@ export function extractReferencedPhaseIds(
     .map((idx) => orderedIds[idx]!);
 }
 
-function isPhaseDone(phase: PhaseNode): boolean {
+export function isPhaseDone(phase: PhaseNode): boolean {
   return phase.status.toUpperCase().startsWith('DONE');
 }
 
-function isPhaseInProgress(phase: PhaseNode): boolean {
+export function isPhaseInProgress(phase: PhaseNode): boolean {
   return phase.status.toUpperCase().startsWith('IN_PROGRESS');
 }
 
@@ -199,7 +201,10 @@ export function getUnresolvedUpstreamIds(
   });
 }
 
-function isPhaseUnblocked(phase: PhaseNode, phases: readonly PhaseNode[]): boolean {
+export function isPhaseUnblocked(
+  phase: PhaseNode,
+  phases: readonly PhaseNode[],
+): boolean {
   if (isPhaseDone(phase)) return false;
   return getUnresolvedUpstreamIds(phase, phases).length === 0;
 }
@@ -392,7 +397,7 @@ export function formatBriefEnvelope(
     .join('\n');
 }
 
-function findPhaseOrExit(
+export function findPhaseOrExit(
   argId: string | undefined,
   phases: readonly PhaseNode[],
 ): PhaseNode {
@@ -434,7 +439,11 @@ function setPhaseStatusInMarkdown(
   return updateMatrixStatus(nextMd, target.id, matrixStatus);
 }
 
-function tryCopyToClipboard(text: string, label: string, noClip: boolean): void {
+export function tryCopyToClipboard(
+  text: string,
+  label: string,
+  noClip: boolean,
+): void {
   if (noClip) return;
   const clip = spawnSync('clip.exe', [], { input: text });
   if (!clip.error && clip.status === 0) {
@@ -446,7 +455,7 @@ function tryCopyToClipboard(text: string, label: string, noClip: boolean): void 
   }
 }
 
-function printDagStatus(phases: readonly PhaseNode[]): void {
+export function formatDagStatusTable(phases: readonly PhaseNode[]): string {
   let doneCount = 0;
   let inProgressCount = 0;
   let readyCount = 0;
@@ -490,38 +499,47 @@ function printDagStatus(phases: readonly PhaseNode[]): void {
     Math.max(12, ...rows.map((r) => r.downstream.length)),
   );
 
-  console.log('\n⚡ ELECTRON CANVAS — IMPLEMENTATION LADDER DAG\n');
-  console.log(
+  const lines: string[] = [];
+  lines.push('⚡ ELECTRON CANVAS — IMPLEMENTATION LADDER DAG\n');
+  lines.push(
     `Summary: ${phases.length} Phases │ DONE: ${doneCount} │ IN_PROGRESS: ${inProgressCount} │ READY: ${readyCount} │ BLOCKED: ${blockedCount}\n`,
   );
-  console.log(
+  lines.push(
     `${'ID'.padEnd(idWidth)} │ ${'Status'.padEnd(statusWidth)} │ ${'Upstream Deps'.padEnd(upWidth)} │ ${'Downstream'.padEnd(downWidth)} │ Title`,
   );
-  console.log(
+  lines.push(
     `${'─'.repeat(idWidth)}─┼─${'─'.repeat(statusWidth)}─┼─${'─'.repeat(upWidth)}─┼─${'─'.repeat(downWidth)}─┼────────────────────────────────────────`,
   );
   for (const r of rows) {
-    console.log(
+    lines.push(
       `${r.id.padEnd(idWidth)} │ ${r.status.slice(0, statusWidth).padEnd(statusWidth)} │ ${r.upstream.slice(0, upWidth).padEnd(upWidth)} │ ${r.downstream.slice(0, downWidth).padEnd(downWidth)} │ ${r.title}`,
     );
   }
 
-  console.log('\nASCII Dependency Edges (Upstream -> Downstream):');
+  lines.push('\nASCII Dependency Edges (Upstream -> Downstream):');
   for (const p of phases) {
     const downIds = extractReferencedPhaseIds(p.dependedOnBy, phases);
     const downLabel = downIds.length > 0 ? downIds.join(', ') : p.dependedOnBy;
-    const tag = !isPhaseDone(p) && !isPhaseInProgress(p) && isPhaseUnblocked(p, phases)
-      ? 'READY'
-      : p.status.split(/\s+/)[0] ?? p.status;
-    console.log(`  ${p.id.padEnd(idWidth)} [${tag.padEnd(11)}] -> ${downLabel}`);
+    const tag =
+      !isPhaseDone(p) && !isPhaseInProgress(p) && isPhaseUnblocked(p, phases)
+        ? 'READY'
+        : p.status.split(/\s+/)[0] ?? p.status;
+    lines.push(`  ${p.id.padEnd(idWidth)} [${tag.padEnd(11)}] -> ${downLabel}`);
   }
 
+  return lines.join('\n');
+}
+
+function printDagStatus(phases: readonly PhaseNode[]): void {
+  console.log(`\n${formatDagStatusTable(phases)}`);
   console.log(
-    '\nCommands: npm run ladder status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"\n',
+    '\nCommands: npm run ladder status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"\n',
   );
 }
 
-function printImplementableNodes(phases: readonly PhaseNode[]): void {
+export function formatImplementableNodesReport(
+  phases: readonly PhaseNode[],
+): string {
   const implementable = phases.filter(
     (p) => !isPhaseDone(p) && getUnresolvedUpstreamIds(p, phases).length === 0,
   );
@@ -529,28 +547,35 @@ function printImplementableNodes(phases: readonly PhaseNode[]): void {
     (p) => !isPhaseDone(p) && getUnresolvedUpstreamIds(p, phases).length > 0,
   );
 
-  console.log('\n⚡ IMPLEMENTABLE LADDER NODES (All Upstream Dependencies DONE)\n');
+  const lines: string[] = [];
+  lines.push('⚡ IMPLEMENTABLE LADDER NODES (All Upstream Dependencies DONE)\n');
   if (implementable.length === 0) {
-    console.log('  (None — all phases are either DONE or waiting on upstream dependencies.)');
+    lines.push(
+      '  (None — all phases are either DONE or waiting on upstream dependencies.)',
+    );
   } else {
     for (const p of implementable) {
       const effectiveStatus = isPhaseInProgress(p) ? p.status : 'READY';
-      console.log(`  ● Phase \`${p.id}\` [${effectiveStatus}] — ${p.title}`);
-      console.log(`    - Metadata:   ${p.modelMeta}`);
-      console.log(`    - Downstream: ${p.dependedOnBy}`);
+      lines.push(`  ● Phase \`${p.id}\` [${effectiveStatus}] — ${p.title}`);
+      lines.push(`    - Metadata:   ${p.modelMeta}`);
+      lines.push(`    - Downstream: ${p.dependedOnBy}`);
     }
   }
 
   if (blocked.length > 0) {
-    console.log('\n⏳ BLOCKED NODES (Waiting on Unresolved Upstream Phases):\n');
+    lines.push('\n⏳ BLOCKED NODES (Waiting on Unresolved Upstream Phases):\n');
     for (const p of blocked) {
       const unresolved = getUnresolvedUpstreamIds(p, phases);
-      console.log(
+      lines.push(
         `  ○ Phase \`${p.id}\` — waiting on: ${unresolved.map((id) => `\`${id}\``).join(', ')} (${p.title})`,
       );
     }
   }
-  console.log('');
+  return lines.join('\n');
+}
+
+function printImplementableNodes(phases: readonly PhaseNode[]): void {
+  console.log(`\n${formatImplementableNodesReport(phases)}\n`);
 }
 
 function applyDoneStatus(md: string, target: PhaseNode): void {
@@ -630,10 +655,363 @@ function appendHandoffNote(md: string, target: PhaseNode, noteText: string): voi
   );
 }
 
-function main(): void {
-  const rawArgs = process.argv.slice(2);
-  const noClip = rawArgs.includes('--no-clip');
-  const args = rawArgs.filter((a) => a !== '--no-clip');
+function exportPhaseSlice(target: PhaseNode, phases: readonly PhaseNode[]): string {
+  const safeId = target.id.replace(/[^0-9A-Za-z._-]/g, '_');
+  const slicePath = resolve(process.cwd(), `.agent/tmp/phase-${safeId}-slice.md`);
+  mkdirSync(dirname(slicePath), { recursive: true });
+  const content = formatBriefEnvelope(target, phases);
+  writeFileSync(slicePath, `${content}\n`, 'utf8');
+  const rel = relative(process.cwd(), slicePath).replace(/\\/g, '/');
+  console.log(`✓ Exported 1-hop phase slice for Phase ${target.id} to ${rel}`);
+  return slicePath;
+}
+
+interface ScaffoldOptions {
+  id: string;
+  title: string;
+  afterIds: string[];
+  beforeIds: string[];
+  model: string;
+}
+
+function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
+  // Strip leading `scaffold` or `add phase`
+  let idx = 0;
+  if (args[0]?.toLowerCase() === 'scaffold') {
+    idx = 1;
+  } else if (
+    args[0]?.toLowerCase() === 'add' &&
+    args[1]?.toLowerCase() === 'phase'
+  ) {
+    idx = 2;
+  }
+
+  const rawId = (args[idx] ?? '').replace(/^`|`$/g, '').trim();
+  idx++;
+
+  const titleParts: string[] = [];
+  const afterIds: string[] = [];
+  const beforeIds: string[] = [];
+  let model = 'Gemini Argon';
+
+  while (idx < args.length) {
+    const token = args[idx]!;
+    if (token === '--after' && idx + 1 < args.length) {
+      const raw = args[idx + 1]!;
+      for (const part of raw.split(',')) {
+        const cleaned = part.replace(/^`|`$/g, '').trim();
+        if (cleaned) afterIds.push(cleaned);
+      }
+      idx += 2;
+      continue;
+    }
+    if (token === '--before' && idx + 1 < args.length) {
+      const raw = args[idx + 1]!;
+      for (const part of raw.split(',')) {
+        const cleaned = part.replace(/^`|`$/g, '').trim();
+        if (cleaned) beforeIds.push(cleaned);
+      }
+      idx += 2;
+      continue;
+    }
+    if (token === '--model' && idx + 1 < args.length) {
+      model = args[idx + 1]!.replace(/^["'`]|["'`]$/g, '').trim() || model;
+      idx += 2;
+      continue;
+    }
+    titleParts.push(token);
+    idx++;
+  }
+
+  const title = titleParts.join(' ').replace(/^["']|["']$/g, '').trim();
+  if (!rawId || !title) {
+    console.error(
+      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"]',
+    );
+    process.exit(1);
+  }
+
+  return { id: rawId, title, afterIds, beforeIds, model };
+}
+
+function appendDependencyTokenToLine(
+  rawBlock: string,
+  fieldLabel: 'Depends On (Upstream)' | 'Depended On By (Downstream)',
+  newTokenId: string,
+): string {
+  const escapedLabel = fieldLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const lineRegex = new RegExp(`^(\\* \\*\\*${escapedLabel}:\\*\\*\\s*)(.+)$`, 'm');
+  const match = rawBlock.match(lineRegex);
+  if (!match?.[1] || !match[2]) return rawBlock;
+  const currentVal = match[2].trim();
+  const tokenPattern = new RegExp(
+    `\`${newTokenId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\``,
+    'i',
+  );
+  if (tokenPattern.test(currentVal)) {
+    return rawBlock;
+  }
+  const updatedVal =
+    currentVal === '—' || currentVal === '-' || !currentVal
+      ? `\`${newTokenId}\``
+      : `${currentVal}, \`${newTokenId}\``;
+  return rawBlock.replace(lineRegex, `$1${updatedVal}`);
+}
+
+function updateMasterMatrixWithScaffold(
+  md: string,
+  opts: ScaffoldOptions,
+  matrixStatus: string,
+  upstreamCell: string,
+  downstreamCell: string,
+): string {
+  const matrixSectionRegex =
+    /(^## Master Execution Matrix\r?\n[\s\S]*?\r?\n\|?\s*:?---+:?\s*\|[^\r\n]*\r?\n)((?:\|[^\r\n]*\r?\n)+)/m;
+  const match = md.match(matrixSectionRegex);
+  if (!match?.[1] || !match[2]) {
+    return md;
+  }
+
+  const headerPart = match[1];
+  const rowsBlock = match[2];
+  const rowLines = rowsBlock
+    .trimEnd()
+    .split(/\r?\n/)
+    .filter((line) => line.trim().startsWith('|'));
+
+  const newRow = `| **0** | **\`${opts.id}\`** | \`${matrixStatus}\` | ${opts.title} | ${upstreamCell} | ${downstreamCell} | ${opts.model} | \`Normal\` | \`High\` |`;
+
+  const extractRowPhaseId = (row: string): string => {
+    const m = row.match(/^\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*/);
+    return (m?.[1] ?? '').trim().toUpperCase();
+  };
+
+  let insertIndex = rowLines.length;
+  if (opts.beforeIds.length > 0) {
+    const beforeSet = new Set(opts.beforeIds.map((id) => id.toUpperCase()));
+    const foundBeforeIdx = rowLines.findIndex((r) =>
+      beforeSet.has(extractRowPhaseId(r)),
+    );
+    if (foundBeforeIdx !== -1) {
+      insertIndex = foundBeforeIdx;
+    }
+  } else if (opts.afterIds.length > 0) {
+    const afterSet = new Set(opts.afterIds.map((id) => id.toUpperCase()));
+    for (let i = 0; i < rowLines.length; i++) {
+      if (afterSet.has(extractRowPhaseId(rowLines[i]!))) {
+        insertIndex = i + 1;
+      }
+    }
+  }
+
+  rowLines.splice(insertIndex, 0, newRow);
+
+  const renumberedRows = rowLines.map((row, idx) =>
+    row.replace(/^\|\s*\*\*\d+\*\*\s*\|/, `| **${idx + 1}** |`),
+  );
+
+  return md.replace(
+    matrixSectionRegex,
+    `${headerPart}${renumberedRows.join('\n')}\n`,
+  );
+}
+
+function scaffoldPhase(
+  md: string,
+  phases: readonly PhaseNode[],
+  opts: ScaffoldOptions,
+): void {
+  const existingMap = new Map<string, PhaseNode>(
+    phases.map((p) => [p.id.toUpperCase(), p]),
+  );
+  const baselineIds = extractHistoricalBaselineIds(md);
+
+  if (existingMap.has(opts.id.toUpperCase())) {
+    console.error(`Phase "${opts.id}" already exists in docs/IMPLEMENTATION-LADDER.md.`);
+    process.exit(1);
+  }
+
+  for (const upId of opts.afterIds) {
+    const upper = upId.toUpperCase();
+    if (!existingMap.has(upper) && !baselineIds.has(upper)) {
+      console.error(
+        `Unknown --after upstream phase "${upId}". Available: ${phases.map((p) => p.id).join(', ')}`,
+      );
+      process.exit(1);
+    }
+  }
+
+  for (const downId of opts.beforeIds) {
+    const upper = downId.toUpperCase();
+    if (!existingMap.has(upper) && !baselineIds.has(upper)) {
+      console.error(
+        `Unknown --before downstream phase "${downId}". Available: ${phases.map((p) => p.id).join(', ')}`,
+      );
+      process.exit(1);
+    }
+  }
+
+  const effectiveAfter = opts.afterIds.length > 0 ? opts.afterIds : ['1–4B'];
+  const effectiveBefore =
+    opts.beforeIds.length > 0 ? opts.beforeIds : ['Release v2.0'];
+
+  const dependsOnSpec = effectiveAfter.map((id) => `\`${id}\``).join(', ');
+  const dependedOnBySpec = effectiveBefore.map((id) => `\`${id}\``).join(', ');
+
+  const unresolvedUpstreams = effectiveAfter.filter((id) => {
+    const node = existingMap.get(id.toUpperCase());
+    return node ? !isPhaseDone(node) : false;
+  });
+
+  const blockStatus =
+    unresolvedUpstreams.length === 0
+      ? 'READY'
+      : `BLOCKED (${unresolvedUpstreams.join(', ')})`;
+  const matrixStatus = unresolvedUpstreams.length === 0 ? 'READY' : 'BLOCKED';
+
+  let nextMd = md;
+
+  // 1. Update upstream phase blocks' `Depended On By (Downstream)`
+  for (const upId of opts.afterIds) {
+    const upNode = existingMap.get(upId.toUpperCase());
+    if (upNode) {
+      const updatedBlock = appendDependencyTokenToLine(
+        upNode.rawBlock,
+        'Depended On By (Downstream)',
+        opts.id,
+      );
+      nextMd = nextMd.replace(upNode.rawBlock, updatedBlock);
+      upNode.rawBlock = updatedBlock;
+    }
+  }
+
+  // 2. Update downstream phase blocks' `Depends On (Upstream)`
+  for (const downId of opts.beforeIds) {
+    const downNode = existingMap.get(downId.toUpperCase());
+    if (downNode) {
+      const updatedBlock = appendDependencyTokenToLine(
+        downNode.rawBlock,
+        'Depends On (Upstream)',
+        opts.id,
+      );
+      nextMd = nextMd.replace(downNode.rawBlock, updatedBlock);
+      downNode.rawBlock = updatedBlock;
+    }
+  }
+
+  // 3. Update Master Execution Matrix
+  nextMd = updateMasterMatrixWithScaffold(
+    nextMd,
+    opts,
+    matrixStatus,
+    dependsOnSpec,
+    dependedOnBySpec,
+  );
+
+  // 4. Construct the 9-section Phase Block
+  const newPhaseBlock = [
+    `## Phase \`${opts.id}\`: ${opts.title}`,
+    '',
+    `* **Phase ID:** \`${opts.id}\``,
+    `* **Status:** ${blockStatus}`,
+    `* **Depends On (Upstream):** ${dependsOnSpec}`,
+    `* **Depended On By (Downstream):** ${dependedOnBySpec}`,
+    `* **Functional Description:**`,
+    `  * Deliver the user-visible behavior and physics/UX requirements for Phase \`${opts.id}\` (${opts.title}).`,
+    `* **Architectural / Design Description:**`,
+    `  * Maintain strict inward layer dependency hierarchy (\`src/ui/ -> src/webgpu/ -> src/sim/\`), hardware buffer limits (\`maxStorageBuffersPerShaderStage <= 8\`, \`@workgroup_size <= 256\`), and 100% CPU/WebGPU test parity.`,
+    `* **Prompt Metadata:**`,
+    `  * **Model:** \`${opts.model}\` | **Mode:** \`Normal\` | **Effort:** \`High\` | **Budget:** \`< 140 tasks\``,
+    `* **Prompt for the Implementation Agent:**`,
+    '  ```markdown',
+    `  Keep your reasoning and output concise. Implement **Phase ${opts.id}: ${opts.title}** according to \`docs/IMPLEMENTATION-LADDER.md\` (Phase ${opts.id}) and \`docs/UI-UX-SPEC.md\`.`,
+    '',
+    `  1. Inspect all architectural hook points for Phase \`${opts.id}\` and preserve existing CPU/WebGPU physics and DOM contracts.`,
+    '  2. Add unit/integration tests covering the new behavior.',
+    '  3. Run `npm run typecheck && npm test` to confirm zero regressions.',
+    '  ```',
+    `* **Missing Information / TODOs:**`,
+    `  * **Checkpoint \`${opts.id}-1\`:** Populate concrete file/line hook points and verification assertions prior to execution.`,
+  ].join('\n');
+
+  // 5. Insert phase block in topological order
+  let inserted = false;
+  if (opts.beforeIds.length > 0) {
+    for (const downId of opts.beforeIds) {
+      const downNode = existingMap.get(downId.toUpperCase());
+      if (downNode && nextMd.includes(downNode.rawBlock)) {
+        nextMd = nextMd.replace(
+          downNode.rawBlock,
+          `${newPhaseBlock}\n\n---\n\n${downNode.rawBlock}`,
+        );
+        inserted = true;
+        break;
+      }
+    }
+  }
+  if (!inserted && opts.afterIds.length > 0) {
+    for (let i = opts.afterIds.length - 1; i >= 0; i--) {
+      const upNode = existingMap.get(opts.afterIds[i]!.toUpperCase());
+      if (upNode && nextMd.includes(upNode.rawBlock)) {
+        const trimmedRaw = upNode.rawBlock.trimEnd();
+        const suffixSeparator = trimmedRaw.endsWith('---')
+          ? `\n\n${newPhaseBlock}\n\n---\n`
+          : `\n\n---\n\n${newPhaseBlock}\n`;
+        nextMd = nextMd.replace(upNode.rawBlock, `${trimmedRaw}${suffixSeparator}`);
+        inserted = true;
+        break;
+      }
+    }
+  }
+  if (!inserted) {
+    nextMd = `${nextMd.trimEnd()}\n\n---\n\n${newPhaseBlock}\n`;
+  }
+
+  const nextPhases = parseLadder(nextMd);
+  const validation = validateLadder(nextMd, nextPhases);
+  if (!validation.valid) {
+    console.error('\n✗ Scaffold validation failed; aborting without modifying docs/IMPLEMENTATION-LADDER.md:');
+    for (const err of validation.errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+
+  writeFileSync(LADDER_PATH, nextMd, 'utf8');
+  console.log(
+    `✓ Scaffolded Phase \`${opts.id}\` ("${opts.title}") [${blockStatus}] in docs/IMPLEMENTATION-LADDER.md (Upstream: ${dependsOnSpec} -> Downstream: ${dependedOnBySpec})`,
+  );
+}
+
+function invokeElephantPackSubcommand(
+  phaseId: string | undefined,
+  extraArgs: readonly string[],
+  noClip: boolean,
+): void {
+  const packScript = resolve(process.cwd(), 'scripts/elephant-pack.ts');
+  const cliArgs: string[] = [];
+  if (phaseId) {
+    cliArgs.push('--phase', phaseId.replace(/^`|`$/g, '').trim());
+  }
+  for (const arg of extraArgs) {
+    cliArgs.push(arg);
+  }
+  if (noClip && !cliArgs.includes('--no-clip')) {
+    cliArgs.push('--no-clip');
+  }
+  const res = spawnSync(
+    process.execPath,
+    [...process.execArgv, packScript, ...cliArgs],
+    { stdio: 'inherit', cwd: process.cwd() },
+  );
+  if (res.status !== 0) {
+    process.exit(res.status ?? 1);
+  }
+}
+
+export function main(argv: readonly string[] = process.argv.slice(2)): void {
+  const noClip = argv.includes('--no-clip');
+  const args = argv.filter((a) => a !== '--no-clip');
   const joined = args.join(' ').trim();
   const lower = joined.toLowerCase();
 
@@ -692,7 +1070,42 @@ function main(): void {
     return;
   }
 
-  // 5. Prompt queries: `get prompt [for] [phase] <ID>` | `prompt <ID>`
+  // 5. Pack for Elephant / Checkpoint: `pack [for] elephant [phase <ID>]` | `checkpoint [<ID>]`
+  const packMatch = joined.match(
+    /^(?:pack(?:\s+for)?(?:\s+elephant)?|checkpoint)(?:\s+phase)?(?:\s+([^\s-]+))?(?:\s+(.*))?$/i,
+  );
+  if (
+    packMatch &&
+    (lower.startsWith('pack') || lower.startsWith('checkpoint'))
+  ) {
+    const phaseArg = packMatch[1];
+    const flagIdx = args.findIndex((a) => a.startsWith('--'));
+    const extraFlags = flagIdx !== -1 ? args.slice(flagIdx) : [];
+    invokeElephantPackSubcommand(phaseArg, extraFlags, noClip);
+    return;
+  }
+
+  // 6. Export 1-Hop Slice: `export-slice <ID>` | `export slice [for] [phase] <ID>`
+  const sliceMatch = joined.match(
+    /^(?:export-slice|export\s+slice)(?:\s+for)?(?:\s+phase)?\s+([^\s]+)$/i,
+  );
+  if (sliceMatch?.[1]) {
+    const target = findPhaseOrExit(sliceMatch[1], phases);
+    exportPhaseSlice(target, phases);
+    return;
+  }
+
+  // 7. Scaffold new phase: `scaffold <ID> "<Title>" ...` | `add phase <ID> "<Title>" ...`
+  if (
+    args[0]?.toLowerCase() === 'scaffold' ||
+    (args[0]?.toLowerCase() === 'add' && args[1]?.toLowerCase() === 'phase')
+  ) {
+    const opts = parseScaffoldArgs(args);
+    scaffoldPhase(md, phases, opts);
+    return;
+  }
+
+  // 8. Prompt queries: `get prompt [for] [phase] <ID>` | `prompt <ID>`
   const promptPhraseMatch = joined.match(
     /^(?:get\s+prompt(?:\s+for)?(?:\s+phase)?|prompt(?:\s+for)?(?:\s+phase)?)\s+([^\s]+)$/i,
   );
@@ -704,7 +1117,7 @@ function main(): void {
     return;
   }
 
-  // 6. Brief queries: `get brief [for] [phase] <ID>` | `brief <ID>`
+  // 9. Brief queries: `get brief [for] [phase] <ID>` | `brief <ID>`
   const briefPhraseMatch = joined.match(
     /^(?:get\s+brief(?:\s+for)?(?:\s+phase)?|brief(?:\s+for)?(?:\s+phase)?)\s+([^\s]+)$/i,
   );
@@ -715,7 +1128,7 @@ function main(): void {
     return;
   }
 
-  // 7. Copy queries: `copy [brief|prompt] [for] [phase] <ID>` | `copy <ID>`
+  // 10. Copy queries: `copy [brief|prompt] [for] [phase] <ID>` | `copy <ID>`
   const copyPhraseMatch = joined.match(
     /^copy(?:\s+(brief|prompt))?(?:\s+for)?(?:\s+phase)?\s+([^\s]+)$/i,
   );
@@ -735,7 +1148,7 @@ function main(): void {
     return;
   }
 
-  // 8. Start phase: `start [phase] <ID>`
+  // 11. Start phase: `start [phase] <ID>`
   const startMatch = joined.match(/^start(?:\s+phase)?\s+([^\s]+)$/i);
   if (startMatch?.[1]) {
     const target = findPhaseOrExit(startMatch[1], phases);
@@ -743,7 +1156,7 @@ function main(): void {
     return;
   }
 
-  // 9. Done phase: `done [phase] <ID>`
+  // 12. Done phase: `done [phase] <ID>`
   const doneMatch = joined.match(/^done(?:\s+phase)?\s+([^\s]+)$/i);
   if (doneMatch?.[1]) {
     const target = findPhaseOrExit(doneMatch[1], phases);
@@ -751,7 +1164,7 @@ function main(): void {
     return;
   }
 
-  // 10. Status-set / Mark phase: `mark [phase] <ID> [as] <STATUS>` | `status-set <ID> <STATUS>`
+  // 13. Status-set / Mark phase: `mark [phase] <ID> [as] <STATUS>` | `status-set <ID> <STATUS>`
   const markMatch = joined.match(
     /^(?:mark(?:\s+phase)?|status-set)\s+([^\s]+)\s+(?:as\s+)?(.+)$/i,
   );
@@ -761,7 +1174,7 @@ function main(): void {
     return;
   }
 
-  // 11. Note / Add note: `add note [to] [phase] <ID> <text>` | `note <ID> <text>`
+  // 14. Note / Add note: `add note [to] [phase] <ID> <text>` | `note <ID> <text>`
   const addNotePhraseMatch = joined.match(
     /^add\s+note(?:\s+to)?(?:\s+phase)?\s+([^\s]+)\s+([\s\S]+)$/i,
   );
@@ -779,9 +1192,15 @@ function main(): void {
   }
 
   console.error(
-    `Unknown command "${joined}". Valid commands: status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | copy <ID> | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"`,
+    `Unknown command "${joined}". Valid commands: status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | copy <ID> | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"`,
   );
   process.exit(1);
 }
 
-main();
+const isMainModule =
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+
+if (isMainModule) {
+  main();
+}

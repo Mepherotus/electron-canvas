@@ -42,11 +42,15 @@ task.md
 walkthrough.md
 *.scratchpad.md
 .antigravity/
-.agent/
+.agent/*
+!.agent/skills/
+!.agent/workflows/
+.agent/tmp/
 .agents/skills/
 .agents/rules/
 .agents/agents/
 .agents/scratch/
+artifacts/
 .gemini/
 .claude/
 .cursor/
