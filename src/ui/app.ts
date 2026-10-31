@@ -5,13 +5,13 @@
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; IF `gpuEngine` is not active, IT SHALL fall back to stepping `cpuEngine.step()` across frame sub-steps.
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
- * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a minimum hit-test radius of `max(1.8, 24 / camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
+ * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
  * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`).
  * - WHEN Teacher Unlock is activated, THE ui/app module SHALL open `#teacher-drawer` on the `steps` tab by default while keeping `#material-editor-drawer` collapsed (`aria-expanded="false"` on `#btn-edit-material`, `hidden = true` on `#material-editor-drawer`) until `#btn-edit-material` or the `material` tab is explicitly activated.
  * - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
  * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
  * - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
- * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, or mutated by paint strokes or polarity flips.
+ * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -33,7 +33,7 @@ import { WebGPUEngine } from '../webgpu/engine.js';
 import { requestSimDevice, WebGpuUnavailableError } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
 import { packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
-import { ViewportCamera, wheelZoomFactor } from './camera.js';
+import { ViewportCamera, wheelZoomFactor, computeSafeRect } from './camera.js';
 import {
   paintStroke,
   paintCell,
@@ -42,6 +42,9 @@ import {
   hitTestSwitch,
   hitTestElectrode,
   type BrushTool,
+  type PaintMode,
+  type StampId,
+  ALL_STAMP_IDS,
   STAGE1_BRUSHES,
   ALL_BRUSHES,
 } from './painter.js';
@@ -100,6 +103,7 @@ import {
   flipBatteryPolarity,
   SETTING_KEY_TO_ID,
   CANONICAL_WORLD_SETTINGS_DEFAULTS,
+  type GridAnchor,
 } from './sessionController.js';
 
 export {
@@ -138,6 +142,7 @@ export class BrowserApp {
   updateUIFn?: () => void;
   spaceHeld: boolean = false;
   spaceChordConsumed: boolean = false;
+  keyIHeld: boolean = false;
 
   constructor(
     session: SimulationSession,
@@ -587,6 +592,10 @@ export class BrowserApp {
       if (topGridBadge) {
         topGridBadge.textContent = `${this.session.scene.width}×${this.session.scene.height}`;
       }
+      const gridBadgeLabel = targetDoc.getElementById('grid-badge-label');
+      if (gridBadgeLabel) {
+        gridBadgeLabel.textContent = `${this.session.scene.width}×${this.session.scene.height}`;
+      }
     }
     return text;
   }
@@ -638,7 +647,7 @@ export class BrowserApp {
   }
 
   setPaintMode(
-    mode: 'pen' | 'box',
+    mode: PaintMode,
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): void {
     this.session.paintMode = mode;
@@ -652,6 +661,9 @@ export class BrowserApp {
     if (!targetDoc) return;
     const btnPen = targetDoc.getElementById('btn-paint-pen') as HTMLButtonElement | null;
     const btnBox = targetDoc.getElementById('btn-paint-box') as HTMLButtonElement | null;
+    const btnWire = targetDoc.getElementById('btn-paint-wire') as HTMLButtonElement | null;
+    const btnLoop = targetDoc.getElementById('btn-paint-loop') as HTMLButtonElement | null;
+    const stampSelect = targetDoc.getElementById('stamp-select') as HTMLSelectElement | null;
     if (btnPen) {
       btnPen.classList.toggle('active', this.session.paintMode === 'pen');
       btnPen.setAttribute('aria-pressed', this.session.paintMode === 'pen' ? 'true' : 'false');
@@ -659,6 +671,17 @@ export class BrowserApp {
     if (btnBox) {
       btnBox.classList.toggle('active', this.session.paintMode === 'box');
       btnBox.setAttribute('aria-pressed', this.session.paintMode === 'box' ? 'true' : 'false');
+    }
+    if (btnWire) {
+      btnWire.classList.toggle('active', this.session.paintMode === 'wire');
+      btnWire.setAttribute('aria-pressed', this.session.paintMode === 'wire' ? 'true' : 'false');
+    }
+    if (btnLoop) {
+      btnLoop.classList.toggle('active', this.session.paintMode === 'loop');
+      btnLoop.setAttribute('aria-pressed', this.session.paintMode === 'loop' ? 'true' : 'false');
+    }
+    if (stampSelect) {
+      stampSelect.value = this.session.paintMode === 'stamp' ? this.session.selectedStamp : '';
     }
   }
 
@@ -1268,6 +1291,18 @@ export async function initApp(): Promise<void> {
     dpr,
   );
 
+  function fitCameraToSafeRect() {
+    const safe = computeSafeRect(
+      camera.viewportWidth,
+      camera.viewportHeight,
+      session.unlockAllControls && session.teacherDrawerOpen,
+    );
+    camera.fitToRect(
+      { x0: 0, y0: 0, x1: session.scene.width, y1: session.scene.height },
+      safe,
+    );
+  }
+
   function resizeCanvas() {
     const curDpr = Math.min(window.devicePixelRatio || 1, 2.0);
     const rect = canvas!.getBoundingClientRect();
@@ -1275,7 +1310,7 @@ export async function initApp(): Promise<void> {
     const h = Math.floor(rect.height || 600);
     canvas!.width = Math.floor(w * curDpr);
     canvas!.height = Math.floor(h * curDpr);
-    camera.setViewport(w, h, curDpr);
+    camera.resizeViewport(w, h, curDpr);
 
     if (overlayCanvas) {
       overlayCanvas.width = Math.floor(w * curDpr);
@@ -1290,6 +1325,7 @@ export async function initApp(): Promise<void> {
   }
   window.addEventListener('resize', resizeCanvas);
   resizeCanvas();
+  fitCameraToSafeRect();
 
   // Create CPU Engine, WebGPUEngine, and CanvasRenderer
   let cpuEngine = session.buildEngine();
@@ -1344,7 +1380,7 @@ export async function initApp(): Promise<void> {
     renderer.rebindState(gpuEngine.state);
     syncGpuProbes();
     if (fitCamera) {
-      camera.fitToScene(session.scene.width, session.scene.height);
+      fitCameraToSafeRect();
     }
     browserApp.gpuEngine = gpuEngine;
     browserApp.session = session;
@@ -1467,6 +1503,17 @@ export async function initApp(): Promise<void> {
   const chkAutoInsulate = document.getElementById('chk-auto-insulate') as HTMLInputElement | null;
   const btnPaintPen = document.getElementById('btn-paint-pen') as HTMLButtonElement | null;
   const btnPaintBox = document.getElementById('btn-paint-box') as HTMLButtonElement | null;
+  const btnPaintWire = document.getElementById('btn-paint-wire') as HTMLButtonElement | null;
+  const btnPaintLoop = document.getElementById('btn-paint-loop') as HTMLButtonElement | null;
+  const stampSelect = document.getElementById('stamp-select') as HTMLSelectElement | null;
+
+  // Grid size controls
+  const gridSizeSelect = document.getElementById('grid-size-select') as HTMLSelectElement | null;
+  const gridAnchorSelect = document.getElementById('grid-anchor-select') as HTMLSelectElement | null;
+  const customGridControls = document.getElementById('custom-grid-controls') as HTMLElement | null;
+  const inputGridW = document.getElementById('input-grid-w') as HTMLInputElement | null;
+  const inputGridH = document.getElementById('input-grid-h') as HTMLInputElement | null;
+  const btnApplyCustomGrid = document.getElementById('btn-apply-custom-grid') as HTMLButtonElement | null;
 
   function applyElectrodeConfigPatch(id: number, patch: Partial<ElectrodeConfig>) {
     session.updateElectrodeConfig(id, patch);
@@ -1738,6 +1785,32 @@ export async function initApp(): Promise<void> {
       btnPaintBox.classList.toggle('active', session.paintMode === 'box');
       btnPaintBox.setAttribute('aria-pressed', session.paintMode === 'box' ? 'true' : 'false');
     }
+    if (btnPaintWire) {
+      btnPaintWire.classList.toggle('active', session.paintMode === 'wire');
+      btnPaintWire.setAttribute('aria-pressed', session.paintMode === 'wire' ? 'true' : 'false');
+    }
+    if (btnPaintLoop) {
+      btnPaintLoop.classList.toggle('active', session.paintMode === 'loop');
+      btnPaintLoop.setAttribute('aria-pressed', session.paintMode === 'loop' ? 'true' : 'false');
+    }
+    if (stampSelect) {
+      stampSelect.value = session.paintMode === 'stamp' ? session.selectedStamp : '';
+    }
+    if (gridSizeSelect && gridSizeSelect.value !== 'custom') {
+      const dimKey = `${session.scene.width}x${session.scene.height}`;
+      const knownPresets = ['36x20', '70x40', '112x64', '140x80'];
+      if (knownPresets.includes(dimKey)) {
+        gridSizeSelect.value = dimKey;
+      }
+    }
+    const topGridBadge = document.getElementById('top-grid-badge');
+    if (topGridBadge) {
+      topGridBadge.textContent = `${session.scene.width}×${session.scene.height}`;
+    }
+    const gridBadgeLabel = document.getElementById('grid-badge-label');
+    if (gridBadgeLabel) {
+      gridBadgeLabel.textContent = `${session.scene.width}×${session.scene.height}`;
+    }
 
     const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement | null;
     const btnRedo = document.getElementById('btn-redo') as HTMLButtonElement | null;
@@ -1992,7 +2065,53 @@ export async function initApp(): Promise<void> {
   // Fit camera
   if (fitCameraBtn) {
     fitCameraBtn.addEventListener('click', () => {
-      camera.fitToScene(session.scene.width, session.scene.height);
+      fitCameraToSafeRect();
+    });
+  }
+
+  // Non-destructive grid resize controls
+  async function applyGridResize(newW: number, newH: number) {
+    const anchor: GridAnchor =
+      gridAnchorSelect?.value === 'top-left' ? 'top-left' : 'center';
+    const { di, dj } = session.resizeGrid(newW, newH, anchor);
+    camera.state.centerX += di;
+    camera.state.centerY += dj;
+    saveStorageState(session.toSerializedState());
+    await rebuildEngines(true);
+  }
+
+  if (gridSizeSelect) {
+    gridSizeSelect.addEventListener('change', async () => {
+      const val = gridSizeSelect.value;
+      if (val === 'custom') {
+        if (customGridControls) {
+          customGridControls.style.display = 'flex';
+        }
+        if (inputGridW) inputGridW.value = String(session.scene.width);
+        if (inputGridH) inputGridH.value = String(session.scene.height);
+        return;
+      }
+      if (customGridControls) {
+        customGridControls.style.display = 'none';
+      }
+      const parts = val.split('x');
+      if (parts.length === 2) {
+        const w = parseInt(parts[0], 10);
+        const h = parseInt(parts[1], 10);
+        if (Number.isFinite(w) && Number.isFinite(h)) {
+          await applyGridResize(w, h);
+        }
+      }
+    });
+  }
+
+  if (btnApplyCustomGrid) {
+    btnApplyCustomGrid.addEventListener('click', async () => {
+      const w = parseInt(inputGridW?.value || '70', 10);
+      const h = parseInt(inputGridH?.value || '40', 10);
+      if (Number.isFinite(w) && Number.isFinite(h)) {
+        await applyGridResize(w, h);
+      }
     });
   }
 
@@ -2123,24 +2242,52 @@ export async function initApp(): Promise<void> {
   let boxStart: { x: number; y: number } | null = null;
   let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
-  // Paint mode buttons (Pen vs Box)
+  // Paint mode buttons (Pen, Box, Wire, Loop) and Component Stamp select
+  function clearActivePreview() {
+    boxStart = null;
+    boxPreview = null;
+    workspaceController?.setBoxStart(null);
+    workspaceController?.setBoxPreview(null);
+  }
+
   if (btnPaintPen) {
     btnPaintPen.addEventListener('click', () => {
       session.paintMode = 'pen';
-      boxStart = null;
-      boxPreview = null;
-      workspaceController?.setBoxStart(null);
-      workspaceController?.setBoxPreview(null);
+      clearActivePreview();
       updateUI();
     });
   }
   if (btnPaintBox) {
     btnPaintBox.addEventListener('click', () => {
       session.paintMode = 'box';
-      boxStart = null;
-      boxPreview = null;
-      workspaceController?.setBoxStart(null);
-      workspaceController?.setBoxPreview(null);
+      clearActivePreview();
+      updateUI();
+    });
+  }
+  if (btnPaintWire) {
+    btnPaintWire.addEventListener('click', () => {
+      session.paintMode = 'wire';
+      clearActivePreview();
+      updateUI();
+    });
+  }
+  if (btnPaintLoop) {
+    btnPaintLoop.addEventListener('click', () => {
+      session.paintMode = 'loop';
+      clearActivePreview();
+      updateUI();
+    });
+  }
+  if (stampSelect) {
+    stampSelect.addEventListener('change', () => {
+      const val = stampSelect.value as StampId | '';
+      if (val && (ALL_STAMP_IDS as readonly string[]).includes(val)) {
+        session.selectedStamp = val as StampId;
+        session.paintMode = 'stamp';
+      } else if (session.paintMode === 'stamp') {
+        session.paintMode = 'pen';
+      }
+      clearActivePreview();
       updateUI();
     });
   }
@@ -2526,6 +2673,9 @@ export async function initApp(): Promise<void> {
     updateUI,
     syncPopoverToActiveElectrode,
     saveStorageState: () => saveStorageState(session.toSerializedState()),
+    isSpaceHeld: () => browserApp.spaceHeld,
+    consumeSpaceChord: () => browserApp.consumeSpaceChord(),
+    isKeyIHeld: () => browserApp.keyIHeld,
   });
 
   // Reference contract adapter ensuring workspace event contracts match test invariants:
@@ -2555,6 +2705,8 @@ export async function initApp(): Promise<void> {
 
   // Main animation / render loop
   function frame() {
+    camera.stepAnimation(performance.now());
+
     if (session.running) {
       if (gpuEngine) {
         const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
@@ -2640,8 +2792,15 @@ export async function initApp(): Promise<void> {
           selectedBrush: session.selectedBrush,
           brushSize: session.brushSize,
           brushVisible: session.allowBrushes().length > 0,
+          paintMode: session.paintMode,
+          wireElbow: workspaceController.getWireElbow(),
+          selectedStamp: session.selectedStamp,
+          dopantStride: session.dopantStride,
           boxPreview:
-            session.paintMode === 'box' && boxPreview
+            (session.paintMode === 'box' ||
+              session.paintMode === 'wire' ||
+              session.paintMode === 'loop') &&
+            boxPreview
               ? { ...boxPreview, brush: session.selectedBrush }
               : null,
         },
@@ -2654,7 +2813,13 @@ export async function initApp(): Promise<void> {
 
     const hudZoomEl = document.getElementById('hud-zoom');
     if (hudZoomEl) {
-      hudZoomEl.textContent = `${Math.round((camera.state.zoom / 10) * 100)}%`;
+      const safe = computeSafeRect(
+        camera.viewportWidth,
+        camera.viewportHeight,
+        session.unlockAllControls && session.teacherDrawerOpen,
+      );
+      const rel = camera.zoomRel(safe, session.scene.width, session.scene.height);
+      hudZoomEl.textContent = `${Math.round(rel * 100)}%`;
     }
 
     // Render Oscilloscope (skip when collapsed)
@@ -2697,6 +2862,10 @@ export async function initApp(): Promise<void> {
 
     const isCtrlOrMeta = e.ctrlKey || e.metaKey;
     if (isCtrlOrMeta && !e.altKey) {
+      // Suppress Undo/Redo while an active stroke is in progress (UI-UX-SPEC §5.2 Rule 3)
+      if (workspaceController.getMode() === 'STROKE') {
+        return;
+      }
       if (e.key === 'z' || e.key === 'Z') {
         if (e.shiftKey) {
           e.preventDefault();
@@ -2715,8 +2884,107 @@ export async function initApp(): Promise<void> {
       }
     }
 
+    // Escape -> cancel active stroke/preview, or close PSU popover
+    if (e.code === 'Escape') {
+      if (
+        workspaceController.getMode() === 'STROKE' ||
+        workspaceController.getMode() === 'PRESS_PENDING'
+      ) {
+        e.preventDefault();
+        workspaceController.cancelActiveStroke();
+        return;
+      }
+      if (session.activeElectrodeId !== null) {
+        e.preventDefault();
+        session.activeElectrodeId = null;
+        if (popoverEl) popoverEl.style.display = 'none';
+        updateUI();
+        return;
+      }
+    }
+
     // Space -> defer Play/Pause toggle to keyup so Space+Left-Drag pan chord can consume it
     if (browserApp.handleSpaceKeyDown(e)) {
+      return;
+    }
+
+    // KeyB -> Toggle Pen / Box paint mode
+    if (e.code === 'KeyB' && !isCtrlOrMeta) {
+      e.preventDefault();
+      session.paintMode = session.paintMode === 'pen' ? 'box' : 'pen';
+      clearActivePreview();
+      updateUI();
+      return;
+    }
+
+    // KeyW -> Manhattan L-Wire paint mode
+    if (e.code === 'KeyW' && !isCtrlOrMeta) {
+      e.preventDefault();
+      session.paintMode = 'wire';
+      clearActivePreview();
+      updateUI();
+      return;
+    }
+
+    // KeyL -> Hollow-Core Inductor Loop paint mode
+    if (e.code === 'KeyL' && !isCtrlOrMeta) {
+      e.preventDefault();
+      session.paintMode = 'loop';
+      clearActivePreview();
+      updateUI();
+      return;
+    }
+
+    // KeyI -> Hold for Eyedropper
+    if (e.code === 'KeyI' && !isCtrlOrMeta) {
+      browserApp.keyIHeld = true;
+      return;
+    }
+
+    // KeyF -> Fit camera to HUD safeRect
+    if (e.code === 'KeyF' && !isCtrlOrMeta) {
+      e.preventDefault();
+      fitCameraToSafeRect();
+      return;
+    }
+
+    // + / = and - -> Zoom in / out around safeRect center
+    if (
+      (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+' || e.key === '=') &&
+      !isCtrlOrMeta
+    ) {
+      e.preventDefault();
+      const safe = computeSafeRect(
+        camera.viewportWidth,
+        camera.viewportHeight,
+        session.unlockAllControls && session.teacherDrawerOpen,
+      );
+      camera.zoomAtScreenPoint(
+        1.25,
+        safe.left + safe.width * 0.5,
+        safe.top + safe.height * 0.5,
+        session.scene.width,
+        session.scene.height,
+      );
+      return;
+    }
+    if (
+      (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-') &&
+      !isCtrlOrMeta
+    ) {
+      e.preventDefault();
+      const safe = computeSafeRect(
+        camera.viewportWidth,
+        camera.viewportHeight,
+        session.unlockAllControls && session.teacherDrawerOpen,
+      );
+      camera.zoomAtScreenPoint(
+        0.8,
+        safe.left + safe.width * 0.5,
+        safe.top + safe.height * 0.5,
+        session.scene.width,
+        session.scene.height,
+      );
       return;
     }
 
@@ -2777,6 +3045,9 @@ export async function initApp(): Promise<void> {
   });
 
   window.addEventListener('keyup', async (e: KeyboardEvent) => {
+    if (e.code === 'KeyI') {
+      browserApp.keyIHeld = false;
+    }
     const activeEl = document.activeElement;
     if (activeEl) {
       const tag = activeEl.tagName.toLowerCase();

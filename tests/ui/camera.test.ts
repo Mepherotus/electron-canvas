@@ -1,5 +1,13 @@
 import { describe, test, expect } from 'vitest';
-import { ViewportCamera, wheelZoomFactor } from '../../src/ui/camera.js';
+import {
+  ViewportCamera,
+  wheelZoomFactor,
+  computeSafeRect,
+  fitZoomForRect,
+  screenToGrid,
+  gridToScreen,
+  MAX_ZOOM,
+} from '../../src/ui/camera.js';
 
 describe('ViewportCamera', () => {
   describe('High-DPI clamping & setViewport', () => {
@@ -40,12 +48,13 @@ describe('ViewportCamera', () => {
       expect(camera.state.zoom).toBeLessThanOrEqual(120);
     });
 
-    test('fitToScene clamps zoom to [4, 120] when scene is huge or tiny', () => {
+    test('fitToScene clamps zoom to [4, 200] when scene is huge or tiny', () => {
       const camera = new ViewportCamera(10000, 10000, 800, 600);
       expect(camera.state.zoom).toBe(4);
 
       const smallCamera = new ViewportCamera(2, 2, 800, 600);
-      expect(smallCamera.state.zoom).toBe(120);
+      expect(smallCamera.state.zoom).toBe(200);
+      expect(MAX_ZOOM).toBe(200);
     });
   });
 
@@ -151,11 +160,11 @@ describe('ViewportCamera', () => {
       expect(Math.abs(worldAfter.y - worldBefore.y)).toBeLessThan(1e-6);
     });
 
-    test('clamps zoom to [4, 120]', () => {
+    test('clamps zoom to [4, 200]', () => {
       const camera = new ViewportCamera(70, 40, 800, 600);
-      camera.state.zoom = 100;
+      camera.state.zoom = 150;
       camera.zoomAtScreenPoint(2.0, 400, 300, 70, 40);
-      expect(camera.state.zoom).toBe(120);
+      expect(camera.state.zoom).toBe(200);
 
       camera.zoomAtScreenPoint(0.01, 400, 300, 70, 40);
       expect(camera.state.zoom).toBe(4);
@@ -351,6 +360,141 @@ describe('ViewportCamera', () => {
       expect(wheelZoomFactor(-1e9, 0, false)).toBe(1.0);
       expect(wheelZoomFactor(Infinity, 0, false)).toBe(0.5);
       expect(wheelZoomFactor(-Infinity, 0, false)).toBe(1.0);
+    });
+  });
+
+  describe('Phase 5B: screenToGrid, gridToScreen, safeRect, fitToRect, and animateToRect', () => {
+    test('screenToGrid and gridToScreen round-trip within < 1e-6 across 500 random samples and zoom [4, 200]', () => {
+      const camera = new ViewportCamera(140, 80, 1344, 836, 2.0);
+      const canvasRect = { left: 288, top: 44 };
+      const [scaleX, scaleY, offsetX, offsetY] = camera.toNdcTransform();
+      void scaleX;
+      void scaleY;
+      void offsetX;
+      void offsetY;
+
+      let seed = 1234567;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      for (let k = 0; k < 500; k++) {
+        camera.state.centerX = rand() * 140;
+        camera.state.centerY = rand() * 80;
+        camera.state.zoom = 4 + rand() * (200 - 4);
+
+        const wx = -20 + rand() * 180;
+        const wy = -20 + rand() * 120;
+
+        const scr = camera.gridToScreen(wx, wy, canvasRect);
+        const back = camera.screenToGrid(scr.x, scr.y, canvasRect, 140, 80);
+
+        expect(Math.abs(back.world.x - wx)).toBeLessThan(1e-6);
+        expect(Math.abs(back.world.y - wy)).toBeLessThan(1e-6);
+        expect(back.cell.i).toBe(Math.max(0, Math.min(139, Math.floor(back.world.x))));
+        expect(back.cell.j).toBe(Math.max(0, Math.min(79, Math.floor(back.world.y))));
+
+        // Standalone helper parity
+        const scr2 = gridToScreen(camera, wx, wy, canvasRect);
+        const back2 = screenToGrid(camera, scr2.x, scr2.y, canvasRect, 140, 80);
+        expect(Math.abs(back2.world.x - wx)).toBeLessThan(1e-6);
+        expect(Math.abs(back2.world.y - wy)).toBeLessThan(1e-6);
+
+        // toNdcTransform agreement (< 1e-6 NDC)
+        const [sx, sy, ox, oy] = camera.toNdcTransform();
+        const ndcX = wx * sx + ox;
+        const ndcY = wy * sy + oy;
+        const localX = scr.x - canvasRect.left;
+        const localY = scr.y - canvasRect.top;
+        const expectedNdcX = (2 * localX) / camera.viewportWidth - 1;
+        const expectedNdcY = 1 - (2 * localY) / camera.viewportHeight;
+        expect(Math.abs(ndcX - expectedNdcX)).toBeLessThan(1e-6);
+        expect(Math.abs(ndcY - expectedNdcY)).toBeLessThan(1e-6);
+      }
+    });
+
+    test('computeSafeRect and fitToRect center grid inside asymmetric HUD safeRect and reach 5.0x on 36x20', () => {
+      const camera = new ViewportCamera(36, 20, 1344, 836, 1.0);
+      const safeStudent = computeSafeRect(1344, 836, false);
+      expect(safeStudent).toEqual({
+        left: 12,
+        top: 48,
+        right: 1332,
+        bottom: 792,
+        width: 1320,
+        height: 744,
+        cx: 672,
+        cy: 420,
+      });
+
+      const safeTeacher = computeSafeRect(1080, 836, true);
+      expect(safeTeacher).toEqual({
+        left: 12,
+        top: 86,
+        right: 1068,
+        bottom: 792,
+        width: 1056,
+        height: 706,
+        cx: 540,
+        cy: 439,
+      });
+
+      const fz = fitZoomForRect(36, 20, safeStudent);
+      camera.fitToRect({ x0: 0, y0: 0, x1: 36, y1: 20 }, safeStudent);
+      expect(camera.state.zoom).toBeCloseTo(fz, 6);
+      expect(camera.zoomRel(safeStudent, 36, 20)).toBeCloseTo(1.0, 6);
+
+      // Verify grid center (18, 10) maps to the exact center of safeStudent on screen
+      const centerScreen = camera.gridToScreen(18, 10);
+      expect(centerScreen.x).toBeCloseTo(safeStudent.cx, 5);
+      expect(centerScreen.y).toBeCloseTo(safeStudent.cy, 5);
+
+      // Verify 5.0x relative zoom is reachable on 36x20 micro-grid with MAX_ZOOM = 200
+      camera.zoomAtScreenPoint(5.0, centerScreen.x, centerScreen.y, 36, 20);
+      expect(camera.zoomRel(safeStudent, 36, 20)).toBeCloseTo(5.0, 4);
+    });
+
+    test('animateToRect interpolates smoothly and cancels on manual pan or zoom', () => {
+      const camera = new ViewportCamera(70, 40, 800, 600, 1.0);
+      const safe = computeSafeRect(800, 600, false);
+
+      camera.animateToRect({ x0: 20, y0: 10, x1: 40, y1: 30 }, safe, 280, 1000);
+      expect(camera.isAnimating()).toBe(true);
+
+      camera.stepAnimation(1140);
+      expect(camera.isAnimating()).toBe(true);
+
+      camera.stepAnimation(1280);
+      expect(camera.isAnimating()).toBe(false);
+
+      // Verify target rect center (30, 20) now projects to safeRect center
+      const pt = camera.gridToScreen(30, 20);
+      expect(pt.x).toBeCloseTo(safe.left + safe.width * 0.5, 4);
+      expect(pt.y).toBeCloseTo(safe.top + safe.height * 0.5, 4);
+
+      // Manual pan interrupts active animation immediately
+      camera.animateToRect({ x0: 0, y0: 0, x1: 70, y1: 40 }, safe, 280, 2000);
+      expect(camera.isAnimating()).toBe(true);
+      camera.panByScreenDelta(10, 5, 70, 40);
+      expect(camera.isAnimating()).toBe(false);
+    });
+
+    test('resizeViewport preserves safeRect world anchor and relative zoom while clamping dpr <= 2.0', () => {
+      const camera = new ViewportCamera(70, 40, 800, 600, 1.0);
+      const prevSafe = computeSafeRect(800, 600, false);
+      const anchorBefore = camera.screenToWorld(prevSafe.cx, prevSafe.cy);
+      const relBefore = camera.zoomRel(prevSafe, 70, 40);
+
+      const res = camera.resizeViewport(1024, 768, 3.0);
+      expect(res).toEqual({ bufferWidth: 2048, bufferHeight: 1536 });
+      expect(camera.dpr).toBe(2.0);
+
+      const nextSafe = computeSafeRect(1024, 768, false);
+      const anchorAfter = camera.screenToWorld(nextSafe.cx, nextSafe.cy);
+      expect(anchorAfter.x).toBeCloseTo(anchorBefore.x, 5);
+      expect(anchorAfter.y).toBeCloseTo(anchorBefore.y, 5);
+      expect(camera.zoomRel(nextSafe, 70, 40)).toBeCloseTo(relBefore, 5);
     });
   });
 });

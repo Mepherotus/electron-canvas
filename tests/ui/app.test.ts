@@ -319,8 +319,8 @@ describe('DOM Overlay Canvas & Zoom-Aware Probe Hit Testing (Spec §5.2, §5.4 &
     expect(session.allowBrushes()).toBeDefined();
     expect(session.allowBrushes().length).toBeGreaterThan(0);
 
-    // At close zoom (e.g. 24px per site), 24 / 24 = 1.0 site, clamped to 1.8 sites minimum
-    expect(getProbeHitRadiusSites(24)).toBe(1.8);
+    // At close zoom (e.g. 24px per site), 24 / 24 = 1.0 site (exact 24px screen radius per UI-UX-SPEC §5.2 Rule 5)
+    expect(getProbeHitRadiusSites(24)).toBe(1.0);
     // At default zoom (e.g. 10px per site), 24 / 10 = 2.4 sites (yielding 24px screen radius)
     expect(getProbeHitRadiusSites(10)).toBe(2.4);
     // At far zoom (e.g. 3px per site), 24 / 3 = 8.0 sites (yielding 24px screen radius)

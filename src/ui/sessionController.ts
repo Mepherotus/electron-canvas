@@ -3,7 +3,7 @@
  * @scope
  * - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, electrode management, undo/redo history stack, and URL hash / JSON serialization.
  * - `SimulationController`: dual-engine execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping.
- * - `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, and `flipBatteryPolarity`.
+ * - `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, and `resizeSceneNonDestructive`.
  * @anti-scope
  * - Must never query or bind to DOM elements directly (`document.getElementById`, `document.querySelector`, `window`, `HTMLElement`);
  * - Must never import the Node-only `webgpu` npm package;
@@ -15,7 +15,8 @@
  * - WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode pin targets to the GPU (`cpuEngine.refreshElectrodes(false)` then `gpuEngine.uploadPhi(phi, true)`, after `setSource` and before `updatePumpContacts`) and SHALL NEVER overwrite the GPU's live interior `phi` / `phiPrev` with the CPU grid potential (whose `rho` is frozen).
  * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL dispose any active `gpuEngine`, re-instantiate `Engine` and `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
  * - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
- * - WHEN a material stroke or box paint mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
+ * - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
+ * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
@@ -50,11 +51,18 @@ import {
   paintStroke,
   paintCell,
   paintBox,
+  paintWire,
+  paintLoop,
+  paintStamp,
   hitTestSwitch,
   hitTestElectrode,
   type BrushTool,
+  type PaintMode,
+  type StampId,
   ALL_BRUSHES,
 } from './painter.js';
+
+export { type PaintMode, type StampId } from './painter.js';
 import {
   type LayerVisibility,
   packLayerFlags,
@@ -106,10 +114,105 @@ export const CANONICAL_WORLD_SETTINGS_DEFAULTS = {
 
 /**
  * Zoom-aware probe handle hit testing radius in grid site units.
- * Guarantees at least a 48px touch target diameter (24px radius) at any zoom level (AGENTS.md §3).
+ * Exact 24px screen-space radius (48px touch diameter) at all zoom levels (Spec §5.2 Rule 5).
  */
 export function getProbeHitRadiusSites(pixelsPerSite: number): number {
-  return Math.max(1.8, 24 / Math.max(1, pixelsPerSite));
+  return 24 / Math.max(1, pixelsPerSite);
+}
+
+export type GridAnchor = 'center' | 'top-left';
+
+export interface NonDestructiveResizeResult {
+  scene: Scene;
+  di: number;
+  dj: number;
+  probes: Probe[];
+}
+
+/**
+ * Resizes a `Scene` non-destructively to `(newW, newH)` using even `y`-up offsets
+ * so `1:4` sublattice dopant parity `(i % 2 === 0 && j % 2 === 0)` is strictly preserved (Spec §2.2.2).
+ */
+export function resizeSceneNonDestructive(
+  scene: Scene,
+  newW: number,
+  newH: number,
+  anchor: GridAnchor = 'center',
+  probes: Probe[] = [],
+): NonDestructiveResizeResult {
+  const w = Math.max(16, Math.min(200, Math.round(newW)));
+  const h = Math.max(12, Math.min(120, Math.round(newH)));
+  const oldW = scene.width;
+  const oldH = scene.height;
+
+  let di = 0;
+  let dj = 0;
+  if (anchor === 'top-left') {
+    di = 0;
+    dj = 2 * Math.trunc((h - oldH) / 2);
+  } else {
+    di = 2 * Math.trunc((w - oldW) / 4);
+    dj = 2 * Math.trunc((h - oldH) / 4);
+  }
+
+  const nextMaterials = new Uint8Array(w * h);
+  for (let j = 0; j < oldH; j++) {
+    const nj = j + dj;
+    if (nj < 0 || nj >= h) continue;
+    const oldRow = j * oldW;
+    const newRow = nj * w;
+    for (let i = 0; i < oldW; i++) {
+      const ni = i + di;
+      if (ni < 0 || ni >= w) continue;
+      nextMaterials[newRow + ni] = scene.materials[oldRow + i];
+    }
+  }
+
+  const nextScene: Scene = {
+    width: w,
+    height: h,
+    seed: scene.seed,
+    materials: nextMaterials,
+    source: { ...scene.source },
+    switchOpen: scene.switchOpen,
+    fieldBoundary: scene.fieldBoundary,
+    electrodes: scene.electrodes ? scene.electrodes.map((e) => ({ ...e })) : undefined,
+  };
+
+  const clampX = (x: number): number => Math.max(0, Math.min(w, x));
+  const clampY = (y: number): number => Math.max(0, Math.min(h, y));
+  const nextProbes: Probe[] = probes.map((p) => {
+    if (p.type === 'voltmeter') {
+      return {
+        ...p,
+        ax: clampX(p.ax + di),
+        ay: clampY(p.ay + dj),
+        bx: clampX(p.bx + di),
+        by: clampY(p.by + dj),
+      };
+    }
+    if (p.type === 'ammeter') {
+      return {
+        ...p,
+        x0: clampX(p.x0 + di),
+        y0: clampY(p.y0 + dj),
+        x1: clampX(p.x1 + di),
+        y1: clampY(p.y1 + dj),
+      };
+    }
+    return {
+      ...p,
+      x: clampX(p.x + di),
+      y: clampY(p.y + dj),
+    };
+  });
+
+  return {
+    scene: nextScene,
+    di,
+    dj,
+    probes: nextProbes,
+  };
 }
 
 /**
@@ -243,7 +346,10 @@ export class SimulationSession {
   brushSize: number;
   dopantStride: 1 | 2 | 3 = 2;
   autoInsulate: boolean = false;
-  paintMode: 'pen' | 'box' = 'pen';
+  paintMode: PaintMode = 'pen';
+  selectedStamp: StampId = 'pn-diode';
+  wireElbow: 'x' | 'y' = 'x';
+  gridAnchor: GridAnchor = 'center';
   layers: LayerVisibility;
   probes: Probe[];
   predictionChoice: number | null;
@@ -437,7 +543,7 @@ export class SimulationSession {
   }
 
   clearScene(): void {
-    this.history.pushCurrent(this.scene);
+    this.history.pushCurrent(this.scene, this.probes);
     this.scene.materials.fill(MaterialCode.Vacuum);
     this.scene.electrodes = [];
     this.sceneDirtyForRebuild = true;
@@ -446,7 +552,7 @@ export class SimulationSession {
 
   beginStroke(): void {
     if (!this.strokeSnapshot) {
-      this.strokeSnapshot = this.history.createSnapshot(this.scene);
+      this.strokeSnapshot = this.history.createSnapshot(this.scene, this.probes);
       this.strokeChanged = false;
     }
   }
@@ -461,6 +567,23 @@ export class SimulationSession {
     }
   }
 
+  cancelStroke(): boolean {
+    if (!this.strokeSnapshot) return false;
+    const restoredChange = this.strokeChanged;
+    this.history.restoreSnapshot(this.scene, this.strokeSnapshot);
+    if (this.strokeSnapshot.probes) {
+      this.probes = this.strokeSnapshot.probes.map((p) => ({ ...p }));
+    }
+    this.strokeSnapshot = null;
+    this.strokeChanged = false;
+    if (restoredChange) {
+      this.sceneDirtyForRebuild = true;
+      this.sceneVersion++;
+      discoverElectrodes(this.scene);
+    }
+    return restoredChange;
+  }
+
   canUndo(): boolean {
     return this.history.canUndo();
   }
@@ -470,8 +593,12 @@ export class SimulationSession {
   }
 
   undo(): boolean {
-    const ok = this.history.undo(this.scene);
+    const ok = this.history.undo(this.scene, this.probes);
     if (ok) {
+      const snap = this.history.lastAppliedSnapshot;
+      if (snap?.probes) {
+        this.probes = snap.probes.map((p) => ({ ...p }));
+      }
       this.running = false;
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
@@ -481,8 +608,12 @@ export class SimulationSession {
   }
 
   redo(): boolean {
-    const ok = this.history.redo(this.scene);
+    const ok = this.history.redo(this.scene, this.probes);
     if (ok) {
+      const snap = this.history.lastAppliedSnapshot;
+      if (snap?.probes) {
+        this.probes = snap.probes.map((p) => ({ ...p }));
+      }
       this.running = false;
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
@@ -865,8 +996,12 @@ export class SimulationSession {
       }
     }
 
-    // Tapping a switch site while running toggles switchOpen without pausing or marking scene dirty
-    if (this.running && hitTestSwitch(this.scene, siteI, siteJ)) {
+    // Tapping a switch site when not using eraser toggles switchOpen without pausing or marking scene dirty
+    if (
+      (this.running || this.selectedBrush !== 'eraser') &&
+      hitTestSwitch(this.scene, siteI, siteJ) &&
+      this.selectedBrush !== 'eraser'
+    ) {
       this.setSwitchOpen(!this.scene.switchOpen);
       return 'switch-toggled';
     }
@@ -1013,6 +1148,108 @@ export class SimulationSession {
 
   paintBox(i0: number, j0: number, i1: number, j1: number): boolean {
     return this.onPaintBox(i0, j0, i1, j1);
+  }
+
+  /**
+   * Manhattan L-wire painting from `(i0, j0)` to `(i1, j1)`.
+   */
+  onPaintWire(
+    i0: number,
+    j0: number,
+    i1: number,
+    j1: number,
+    elbowFirst: 'x' | 'y' = this.wireElbow,
+  ): boolean {
+    const snap = this.history.createSnapshot(this.scene, this.probes);
+    const changed = paintWire(
+      this.scene,
+      i0,
+      j0,
+      i1,
+      j1,
+      this.selectedBrush,
+      this.brushSize,
+      elbowFirst,
+      { dopantStride: this.dopantStride, autoInsulate: this.autoInsulate },
+    );
+    if (changed) {
+      this.history.pushSnapshot(snap);
+      this.running = false;
+      this.sceneDirtyForRebuild = true;
+      this.sceneVersion++;
+    }
+    return changed;
+  }
+
+  /**
+   * Hollow coil/loop painting from `(i0, j0)` to `(i1, j1)`.
+   */
+  onPaintLoop(i0: number, j0: number, i1: number, j1: number): boolean {
+    const snap = this.history.createSnapshot(this.scene, this.probes);
+    const changed = paintLoop(
+      this.scene,
+      i0,
+      j0,
+      i1,
+      j1,
+      this.selectedBrush,
+      this.brushSize,
+      { dopantStride: this.dopantStride, autoInsulate: this.autoInsulate },
+    );
+    if (changed) {
+      this.history.pushSnapshot(snap);
+      this.running = false;
+      this.sceneDirtyForRebuild = true;
+      this.sceneVersion++;
+    }
+    return changed;
+  }
+
+  /**
+   * Stamps a component prefab centered at `(i, j)`.
+   */
+  onPaintStamp(i: number, j: number, stampId: StampId = this.selectedStamp): boolean {
+    const snap = this.history.createSnapshot(this.scene, this.probes);
+    const changed = paintStamp(this.scene, i, j, stampId, {
+      dopantStride: this.dopantStride,
+      autoInsulate: this.autoInsulate,
+    });
+    if (changed) {
+      this.history.pushSnapshot(snap);
+      this.running = false;
+      this.sceneDirtyForRebuild = true;
+      this.sceneVersion++;
+    }
+    return changed;
+  }
+
+  /**
+   * Non-destructively resizes the simulation grid to `(newW, newH)` using even `y`-up offsets
+   * and pushes an undo snapshot with probes so Undo/Redo restores the prior grid dimensions.
+   */
+  resizeGrid(
+    newW: number,
+    newH: number,
+    anchor: GridAnchor = this.gridAnchor,
+  ): { changed: boolean; di: number; dj: number } {
+    const w = Math.max(16, Math.min(200, Math.round(newW)));
+    const h = Math.max(12, Math.min(120, Math.round(newH)));
+    this.gridAnchor = anchor;
+    if (w === this.scene.width && h === this.scene.height) {
+      return { changed: false, di: 0, dj: 0 };
+    }
+    this.history.pushCurrent(this.scene, this.probes);
+    const res = resizeSceneNonDestructive(this.scene, w, h, anchor, this.probes);
+    this.scene.width = res.scene.width;
+    this.scene.height = res.scene.height;
+    this.scene.materials = res.scene.materials;
+    this.scene.electrodes = res.scene.electrodes;
+    this.probes = res.probes;
+    this.running = false;
+    this.sceneDirtyForRebuild = true;
+    this.sceneVersion++;
+    this.buildEngine();
+    return { changed: true, di: res.di, dj: res.dj };
   }
 
   buildEngine(): Engine {
@@ -1422,6 +1659,18 @@ export class SimulationController {
   async clearScene(): Promise<void> {
     this.session.clearScene();
     await this.rebuildEngines(this.device);
+  }
+
+  async resizeGrid(
+    newW: number,
+    newH: number,
+    anchor: GridAnchor = this.session.gridAnchor,
+  ): Promise<{ changed: boolean; di: number; dj: number }> {
+    const res = this.session.resizeGrid(newW, newH, anchor);
+    if (res.changed) {
+      await this.rebuildEngines(this.device);
+    }
+    return res;
   }
 
   async updateMaterialParameters(

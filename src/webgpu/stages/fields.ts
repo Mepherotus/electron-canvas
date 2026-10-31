@@ -5,7 +5,7 @@
  * @invariants
  * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` and apply the 4-cell outer perimeter quadratic sponge when `paramDampedWall()` and `params.boundary == 0u`.
  * - WHEN `encodeAdvanceE` is dispatched with `params.boundary == 0u` (absorbing), THE stages/fields module SHALL snapshot pre-step boundary tangential fields in `saveMurPre` before `advanceEx`/`advanceEy` and apply first-order Mur updates in `applyBoundary`.
- * - WHILE `dirichletRelaxation` is enabled (`paramDirichletRelaxation()`), THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute 6 4-color 9-point isotropic Mehrstellen SOR sweeps (`relaxPhiColor0`..`relaxPhiColor3`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
+ * - WHILE `dirichletRelaxation` is enabled (`paramDirichletRelaxation()`), THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute `Math.max(6, Math.round(6 * maxSiteExtent / 70))` 4-color 9-point isotropic Mehrstellen SOR sweeps (`relaxPhiColor0`..`relaxPhiColor3`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
  * - WHEN `snapshotPhi` runs, THE stages/fields module SHALL copy `phiPrev = phi` BEFORE pinning electrode nodes; WHILE `usePinnedPhi` is set, electrode nodes SHALL be pinned to the host-provided `pinPhi` targets (binding 7) and interior nodes SHALL keep the GPU's own warm-started potential.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
@@ -673,7 +673,9 @@ export class FieldStage {
         pass.setPipeline(this.pipelineSnapshotPhi);
         pass.dispatchWorkgroups(phiWorkgroups);
 
-        for (let r = 0; r < 6; r++) {
+        const maxSiteExtent = Math.max(nx, ny) * (this.state.params.dx || 0.5);
+        const sweeps = Math.max(6, Math.round((6 * maxSiteExtent) / 70));
+        for (let r = 0; r < sweeps; r++) {
           pass.setPipeline(this.pipelineRelaxPhiColor1);
           pass.dispatchWorkgroups(phiWorkgroups);
 

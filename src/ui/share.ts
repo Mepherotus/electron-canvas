@@ -211,7 +211,7 @@ export function deserializeScene(serialized: SerializedExperimentState['scene'])
 }
 
 /**
- * Validates a parsed JSON object against the SerializedExperimentState schema.
+ * Validates a parsed JSON object against the SerializedExperimentState schema (supporting all grid sizes including `w in [16, 200]` and `h in [12, 120]`).
  * Returns the typed state if valid, or null if invalid or corrupt.
  */
 export function validateSerializedExperimentState(data: unknown): SerializedExperimentState | null {
@@ -420,6 +420,8 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
 
   return data as SerializedExperimentState;
 }
+
+export const deserializeExperimentState = validateSerializedExperimentState;
 
 /**
  * Encodes a SerializedExperimentState into a URL hash string starting with `#e=`.

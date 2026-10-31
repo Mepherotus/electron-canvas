@@ -738,7 +738,8 @@ export class Engine {
     const dampedWall = !!this.world.dampedWall;
     this.grid.advanceE(this.world.dt, dampedWall);
     if (this.world.dirichletRelaxation) {
-      relaxDirichletPhi(this.grid, 6, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+      const sweeps = Math.max(6, Math.round((6 * Math.max(this.scene.width, this.scene.height)) / 70));
+      relaxDirichletPhi(this.grid, sweeps, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
     }
   }
 
@@ -921,7 +922,8 @@ export class Engine {
     }
 
     if (this.world.dirichletRelaxation) {
-      relaxDirichletPhi(this.grid, 40, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+      const sweeps = Math.max(40, Math.round((40 * Math.max(this.scene.width, this.scene.height)) / 70));
+      relaxDirichletPhi(this.grid, sweeps, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
       this.grid.phiPrev.set(this.grid.phi);
     }
   }

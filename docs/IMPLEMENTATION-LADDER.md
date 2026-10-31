@@ -16,6 +16,10 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **Execute phase `<ID>` end-to-end** | `/ladder execute phase <ID>` | `npm run ladder -- start <ID>` |
 | **Mark phase status** | `/ladder mark <ID> as done` | `npm run ladder -- done <ID>` |
 | **Append handoff note** | `/ladder add note to <ID> "<text>"` | `npm run ladder -- note <ID> "<text>"` |
+| **Export 1-hop slice for Goldfish audit** | `/ladder goldfish <ID>` | `npm run ladder -- export-slice <ID>` |
+| **Audit completed phase code vs. spec** | `/ladder drift <ID>` | `npm run ladder -- export-slice <ID>` |
+| **Scaffold new phase into DAG** | `/ladder add phase <ID> "<Title>" --after <UP> --before <DOWN>` | `npm run ladder -- scaffold <ID> "<Title>" --after <UP> --before <DOWN>` |
+| **Pack context artifact for External Elephant** | `/ladder pack for elephant [phase <ID>]` | `npm run elephant:pack -- [--phase <ID>]` |
 
 ## Global Architectural Guardrails (Apply to All Phases)
 
@@ -43,8 +47,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | Order | Phase ID | Status | Title & Scope | Upstream Deps | Downstream Deps | Model | Mode | Effort |
 | :---: | :---: | :---: | :--- | :--- | :--- | :--- | :---: | :---: |
 | **1** | **`5A`** | `DONE` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **2** | **`5B`** | `READY` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **3** | **`5C`** | `BLOCKED` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **3** | **`5C`** | `READY` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `BLOCKED` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **5** | **`5E`** | `BLOCKED` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
 | **6** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5E` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
@@ -146,7 +150,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5B`: Camera Safe-Rect Controller, Unified `PointerArbiter`, Dynamic Grid Resizer & CAD Painter Tools
 
 * **Phase ID:** `5B`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `5A`
 * **Depended On By (Downstream):** `5C`, `5D`, `5E`, `6.0`, `6A`–`6D`
 * **Functional Description:**
@@ -195,7 +199,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5C`: Canvas Visual Hierarchy, De-Collided Multi-Probes & WebGPU Field/Charge Overlays
 
 * **Phase ID:** `5C`
-* **Status:** BLOCKED (5A, 5B)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`, `5B`
 * **Depended On By (Downstream):** `5D`, `5E`, `6.0`, `6A`–`6D`
 * **Functional Description:**

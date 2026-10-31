@@ -1,11 +1,13 @@
 /**
- * @module src/ui/camera.ts — Manages viewport pan/zoom state, screen-to-world coordinate transforms, WebGPU NDC matrices, and high-DPI render buffer clamping.
- * @scope Owns `CameraState`, `wheelZoomFactor`, `ViewportCamera` (`setViewport`, `fitToScene`, `screenToWorld`, `worldToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`), and re-exports `CameraTransform`.
+ * @module src/ui/camera.ts — Manages viewport pan/zoom state, screen-to-world coordinate transforms, safe-rect framing, WebGPU NDC matrices, and high-DPI render buffer clamping.
+ * @scope Owns `CameraState`, `GridRect`, `ScreenRect`, `GridPointResult`, `MIN_ZOOM`, `MAX_ZOOM`, `computeSafeRect`, `fitZoomForRect`, `screenToGrid`, `gridToScreen`, `wheelZoomFactor`, `ViewportCamera` (`setViewport`, `fitToScene`, `fitToRect`, `visibleGridRect`, `zoomRel`, `animateToRect`, `stepAnimation`, `cancelAnimation`, `resizeViewport`, `screenToWorld`, `worldToScreen`, `screenToGrid`, `gridToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`), and re-exports `CameraTransform`.
  * @anti-scope Must never query or mutate DOM elements directly; must never allow `dpr` to exceed `2.0`; must never allow camera center coordinates to pan outside `[0, sceneW] x [0, sceneH]`.
  * @invariants
  * - THE ui/camera module SHALL clamp device pixel ratio to `dpr = Math.min(Math.max(rawDpr || 1, 0.5), 2.0)` to prevent mobile GPU fill-rate throttling on 3x/4x Retina displays.
- * - WHEN `screenToWorld` and `worldToScreen` are composed for any point, THE ui/camera module SHALL invert coordinates losslessly (`error < 1e-9`) with world `(0, 0)` at bottom-left and `(sceneW, sceneH)` at top-right.
- * - WHEN `zoomAtScreenPoint` scales zoom within `[4, 120]`, THE ui/camera module SHALL keep the world coordinate under `(clientX, clientY)` stationary.
+ * - WHEN `screenToWorld` / `screenToGrid` and `worldToScreen` / `gridToScreen` are composed for any point, THE ui/camera module SHALL invert coordinates losslessly (`error < 1e-9`) with world `(0, 0)` at bottom-left and `(sceneW, sceneH)` at top-right.
+ * - WHEN `zoomAtScreenPoint` scales zoom within `[4, 200]`, THE ui/camera module SHALL keep the world coordinate under `(clientX, clientY)` stationary.
+ * - WHEN `fitToRect` or `animateToRect` frames a `GridRect` inside a `ScreenRect` (`safeRect`), THE ui/camera module SHALL align the world rectangle center with `(safeRect.cx, safeRect.cy)` and scale zoom to `clamp(0.94 * min(safeRect.width / rectW, safeRect.height / rectH), 4, 200)`.
+ * - WHEN `resizeViewport` resizes the viewport or toggles drawers, THE ui/camera module SHALL preserve `zoomRel` and keep the world coordinate under `(safeRect.cx, safeRect.cy)` stationary.
  * - WHEN computing `wheelZoomFactor`, THE ui/camera module SHALL normalize deltaMode line/page units to pixel equivalents and clamp the per-event zoom multiplier to `[0.5, 2.0]`.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
@@ -17,18 +19,179 @@ export { type CameraTransform } from '../webgpu/renderContracts.js';
 export interface CameraState {
   centerX: number; // world site coordinates
   centerY: number; // world site coordinates
-  zoom: number;    // CSS pixels per lattice site (clamped to [4, 120])
+  zoom: number;    // CSS pixels per lattice site (clamped to [4, 200])
 }
 
-const MIN_ZOOM = 4;
-const MAX_ZOOM = 120;
+export interface GridRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
+}
+
+export interface GridPointResult {
+  world: { x: number; y: number };
+  cell: { i: number; j: number };
+  node: { i: number; j: number };
+  inBounds: boolean;
+}
+
+interface CameraAnimation {
+  fromCenterX: number;
+  fromCenterY: number;
+  fromLnZ: number;
+  toCenterX: number;
+  toCenterY: number;
+  toLnZ: number;
+  startTimeMs: number;
+  durationMs: number;
+  started: boolean;
+  sceneW: number;
+  sceneH: number;
+}
+
+export const MIN_ZOOM = 4;
+export const MAX_ZOOM = 200;
 const MAX_DPR = 2.0;
+
+function clampVal(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/**
+ * Computes the unobscured HUD-safe rectangle inside the canvas viewport (Spec §6.3).
+ */
+export function computeSafeRect(
+  viewportW: number,
+  viewportH: number,
+  teacherMode: boolean = false,
+): ScreenRect {
+  const left = 12;
+  const top = teacherMode ? 86 : 48;
+  const right = Math.max(left + 1, viewportW - 12);
+  const bottom = Math.max(top + 1, viewportH - 44);
+  const width = Math.max(1, right - left);
+  const height = Math.max(1, bottom - top);
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width,
+    height,
+    cx: 0.5 * (left + right),
+    cy: 0.5 * (top + bottom),
+  };
+}
+
+/**
+ * Computes the baseline fit zoom (`1.0x`) for a grid of size `(nx, ny)` inside `safeRect`.
+ */
+export function fitZoomForRect(
+  nx: number,
+  ny: number,
+  safeRect: { width: number; height: number },
+): number {
+  const w = Math.max(1, safeRect.width);
+  const h = Math.max(1, safeRect.height);
+  const gx = Math.max(1e-6, nx);
+  const gy = Math.max(1e-6, ny);
+  return clampVal(0.94 * Math.min(w / gx, h / gy), MIN_ZOOM, MAX_ZOOM);
+}
+
+/**
+ * Canonical screen-to-grid coordinate transform (Spec §6.2).
+ */
+export function screenToGrid(
+  arg1: number | ViewportCamera,
+  arg2: number,
+  arg3?: { left: number; top: number } | number,
+  arg4?: ViewportCamera | { left: number; top: number },
+  arg5?: number,
+  arg6?: number,
+): GridPointResult {
+  let cam: ViewportCamera;
+  let clientX: number;
+  let clientY: number;
+  let rect: { left: number; top: number } | undefined;
+  let sceneW: number;
+  let sceneH: number;
+  if (arg1 instanceof ViewportCamera) {
+    cam = arg1;
+    clientX = arg2;
+    clientY = arg3 as number;
+    rect = arg4 as { left: number; top: number } | undefined;
+    sceneW = arg5 ?? cam.sceneWidth;
+    sceneH = arg6 ?? cam.sceneHeight;
+  } else {
+    clientX = arg1;
+    clientY = arg2;
+    rect = arg3 as { left: number; top: number } | undefined;
+    cam = arg4 as ViewportCamera;
+    sceneW = arg5 ?? cam.sceneWidth;
+    sceneH = arg6 ?? cam.sceneHeight;
+  }
+  const world = cam.screenToWorld(clientX, clientY, rect);
+  const rawI = Math.floor(world.x);
+  const rawJ = Math.floor(world.y);
+  const inBounds = world.x >= 0 && world.x < sceneW && world.y >= 0 && world.y < sceneH;
+  return {
+    world,
+    cell: {
+      i: clampVal(rawI, 0, Math.max(0, sceneW - 1)),
+      j: clampVal(rawJ, 0, Math.max(0, sceneH - 1)),
+    },
+    node: {
+      i: clampVal(Math.round(world.x), 0, Math.max(0, sceneW)),
+      j: clampVal(Math.round(world.y), 0, Math.max(0, sceneH)),
+    },
+    inBounds,
+  };
+}
+
+/**
+ * Canonical grid-to-screen coordinate transform (Spec §6.2).
+ */
+export function gridToScreen(
+  arg1: number | ViewportCamera,
+  arg2: number,
+  arg3?: { left: number; top: number } | number,
+  arg4?: ViewportCamera | { left: number; top: number },
+): { x: number; y: number } {
+  if (arg1 instanceof ViewportCamera) {
+    return arg1.worldToScreen(
+      arg2,
+      arg3 as number,
+      arg4 as { left: number; top: number } | undefined,
+    );
+  }
+  const cam = arg4 as ViewportCamera;
+  return cam.worldToScreen(
+    arg1,
+    arg2,
+    arg3 as { left: number; top: number } | undefined,
+  );
+}
 
 export class ViewportCamera implements CameraTransform {
   state: CameraState;
+  sceneWidth: number;
+  sceneHeight: number;
   viewportWidth: number;  // CSS px
   viewportHeight: number; // CSS px
   dpr: number;            // clamped: Math.min(rawDpr || 1, 2.0)
+  private animation: CameraAnimation | null = null;
 
   constructor(
     sceneW: number,
@@ -37,6 +200,8 @@ export class ViewportCamera implements CameraTransform {
     viewportH: number = 600,
     dpr: number = 1.0,
   ) {
+    this.sceneWidth = sceneW;
+    this.sceneHeight = sceneH;
     this.viewportWidth = viewportW;
     this.viewportHeight = viewportH;
     this.dpr = Math.min(dpr || 1.0, MAX_DPR);
@@ -67,6 +232,44 @@ export class ViewportCamera implements CameraTransform {
   }
 
   /**
+   * Resizes the viewport while preserving relative zoom (`zoomRel`) and keeping the world
+   * coordinate under the safeRect center stationary (Spec §6.5).
+   */
+  resizeViewport(
+    viewportW: number,
+    viewportH: number,
+    rawDpr?: number,
+    oldSafeRect?: ScreenRect,
+    newSafeRect?: ScreenRect,
+    sceneW: number = this.sceneWidth,
+    sceneH: number = this.sceneHeight,
+  ): { bufferWidth: number; bufferHeight: number } {
+    this.sceneWidth = sceneW;
+    this.sceneHeight = sceneH;
+    const prevSr = oldSafeRect ?? computeSafeRect(this.viewportWidth, this.viewportHeight, false);
+    const anchorWorld = this.screenToWorld(prevSr.cx, prevSr.cy);
+    const relZoom = this.zoomRel(prevSr, sceneW, sceneH);
+
+    const res = this.setViewport(viewportW, viewportH, rawDpr);
+    const nextSr = newSafeRect ?? computeSafeRect(this.viewportWidth, this.viewportHeight, false);
+    const nextFitZoom = fitZoomForRect(sceneW, sceneH, nextSr);
+    const nextZoom = clampVal(relZoom * nextFitZoom, MIN_ZOOM, MAX_ZOOM);
+
+    this.state.zoom = nextZoom;
+    this.state.centerX = clampVal(
+      anchorWorld.x - (nextSr.cx - this.viewportWidth * 0.5) / nextZoom,
+      0,
+      Math.max(0, sceneW),
+    );
+    this.state.centerY = clampVal(
+      anchorWorld.y + (nextSr.cy - this.viewportHeight * 0.5) / nextZoom,
+      0,
+      Math.max(0, sceneH),
+    );
+    return res;
+  }
+
+  /**
    * Returns current zoom level in CSS pixels per lattice site.
    */
   pixelsPerSite(): number {
@@ -74,9 +277,178 @@ export class ViewportCamera implements CameraTransform {
   }
 
   /**
-   * Fits and centers the camera on the scene with an optional padding factor.
+   * Returns the relative zoom multiplier (`zoom / fitZoom(sceneW, sceneH, safeRect)`).
    */
-  fitToScene(sceneW: number, sceneH: number, paddingFactor: number = 0.9): void {
+  zoomRel(
+    safeRect?: ScreenRect,
+    sceneW: number = this.sceneWidth,
+    sceneH: number = this.sceneHeight,
+  ): number {
+    const sr = safeRect ?? computeSafeRect(this.viewportWidth, this.viewportHeight, false);
+    const fz = fitZoomForRect(sceneW, sceneH, sr);
+    return this.state.zoom / Math.max(1e-6, fz);
+  }
+
+  /**
+   * Computes the target camera state that frames `worldRect` inside `safeRect`.
+   */
+  private computeFitRectTarget(
+    worldRect: GridRect,
+    safeRect?: ScreenRect,
+    sceneW: number = this.sceneWidth,
+    sceneH: number = this.sceneHeight,
+  ): CameraState {
+    const sr = safeRect ?? computeSafeRect(this.viewportWidth, this.viewportHeight, false);
+    const rectW = Math.max(1e-6, Math.abs(worldRect.x1 - worldRect.x0));
+    const rectH = Math.max(1e-6, Math.abs(worldRect.y1 - worldRect.y0));
+    const zoom = fitZoomForRect(rectW, rectH, sr);
+    const wcx = 0.5 * (worldRect.x0 + worldRect.x1);
+    const wcy = 0.5 * (worldRect.y0 + worldRect.y1);
+    const centerX = clampVal(
+      wcx - (sr.cx - this.viewportWidth * 0.5) / zoom,
+      0,
+      Math.max(0, sceneW),
+    );
+    const centerY = clampVal(
+      wcy + (sr.cy - this.viewportHeight * 0.5) / zoom,
+      0,
+      Math.max(0, sceneH),
+    );
+    return { centerX, centerY, zoom };
+  }
+
+  /**
+   * Immediately frames a world rectangle inside `safeRect` (Spec §6.3).
+   */
+  fitToRect(
+    worldRect: GridRect,
+    safeRect?: ScreenRect,
+    sceneW: number = this.sceneWidth,
+    sceneH: number = this.sceneHeight,
+  ): void {
+    this.cancelAnimation();
+    this.sceneWidth = sceneW;
+    this.sceneHeight = sceneH;
+    this.state = this.computeFitRectTarget(worldRect, safeRect, sceneW, sceneH);
+  }
+
+  /**
+   * Returns the visible world rectangle corresponding to `safeRect` (or the full viewport if omitted).
+   */
+  visibleGridRect(safeRect?: ScreenRect): GridRect {
+    const left = safeRect ? safeRect.left : 0;
+    const top = safeRect ? safeRect.top : 0;
+    const right = safeRect ? safeRect.right : this.viewportWidth;
+    const bottom = safeRect ? safeRect.bottom : this.viewportHeight;
+    const bottomLeft = this.screenToWorld(left, bottom);
+    const topRight = this.screenToWorld(right, top);
+    return {
+      x0: bottomLeft.x,
+      y0: bottomLeft.y,
+      x1: topRight.x,
+      y1: topRight.y,
+    };
+  }
+
+  /**
+   * Starts a smooth cubic-out camera animation in `(centerX, centerY, ln(zoom))` space to frame `worldRect`.
+   */
+  animateToRect(
+    worldRect: GridRect,
+    safeRect?: ScreenRect,
+    durationMs: number = 380,
+    startTimeMs: number = 0,
+    sceneW: number = this.sceneWidth,
+    sceneH: number = this.sceneHeight,
+  ): void {
+    this.sceneWidth = sceneW;
+    this.sceneHeight = sceneH;
+    const target = this.computeFitRectTarget(worldRect, safeRect, sceneW, sceneH);
+    if (durationMs <= 0) {
+      this.animation = null;
+      this.state = target;
+      return;
+    }
+    this.animation = {
+      fromCenterX: this.state.centerX,
+      fromCenterY: this.state.centerY,
+      fromLnZ: Math.log(Math.max(MIN_ZOOM, this.state.zoom)),
+      toCenterX: target.centerX,
+      toCenterY: target.centerY,
+      toLnZ: Math.log(Math.max(MIN_ZOOM, target.zoom)),
+      startTimeMs,
+      durationMs,
+      started: startTimeMs > 0,
+      sceneW,
+      sceneH,
+    };
+  }
+
+  /**
+   * Advances any active camera animation at timestamp `nowMs`. Returns true if an animation step was applied.
+   */
+  stepAnimation(nowMs: number): boolean {
+    const anim = this.animation;
+    if (!anim) return false;
+    if (!anim.started) {
+      anim.startTimeMs = nowMs;
+      anim.started = true;
+    }
+    const elapsed = Math.max(0, nowMs - anim.startTimeMs);
+    const t = anim.durationMs <= 0 ? 1 : clampVal(elapsed / anim.durationMs, 0, 1);
+    const ease = 1 - Math.pow(1 - t, 3);
+    const zoom = clampVal(
+      Math.exp(anim.fromLnZ + (anim.toLnZ - anim.fromLnZ) * ease),
+      MIN_ZOOM,
+      MAX_ZOOM,
+    );
+    const centerX = clampVal(
+      anim.fromCenterX + (anim.toCenterX - anim.fromCenterX) * ease,
+      0,
+      Math.max(0, anim.sceneW),
+    );
+    const centerY = clampVal(
+      anim.fromCenterY + (anim.toCenterY - anim.fromCenterY) * ease,
+      0,
+      Math.max(0, anim.sceneH),
+    );
+    this.state = { centerX, centerY, zoom };
+    if (t >= 1) {
+      this.animation = null;
+    }
+    return true;
+  }
+
+  /**
+   * Cancels any in-flight camera animation immediately.
+   */
+  cancelAnimation(): void {
+    this.animation = null;
+  }
+
+  /**
+   * Returns true if a camera transition animation is currently active.
+   */
+  isAnimating(): boolean {
+    return this.animation !== null;
+  }
+
+  /**
+   * Fits and centers the camera on the scene with an optional padding factor or safeRect.
+   */
+  fitToScene(
+    sceneW: number,
+    sceneH: number,
+    paddingFactor: number = 0.9,
+    safeRect?: ScreenRect,
+  ): void {
+    this.cancelAnimation();
+    this.sceneWidth = sceneW;
+    this.sceneHeight = sceneH;
+    if (safeRect) {
+      this.fitToRect({ x0: 0, y0: 0, x1: sceneW, y1: sceneH }, safeRect, sceneW, sceneH);
+      return;
+    }
     this.state.centerX = sceneW * 0.5;
     this.state.centerY = sceneH * 0.5;
     if (this.viewportWidth > 0 && this.viewportHeight > 0 && sceneW > 0 && sceneH > 0) {
@@ -121,6 +493,30 @@ export class ViewportCamera implements CameraTransform {
   }
 
   /**
+   * Canonical screen-to-grid projection returning continuous world coordinates, floor-clamped cell, and round-clamped node (Spec §6.2).
+   */
+  screenToGrid(
+    clientX: number,
+    clientY: number,
+    canvasRect?: { left: number; top: number },
+    sceneW: number = this.sceneWidth,
+    sceneH: number = this.sceneHeight,
+  ): GridPointResult {
+    return screenToGrid(clientX, clientY, canvasRect, this, sceneW, sceneH);
+  }
+
+  /**
+   * Canonical grid-to-screen projection (Spec §6.2).
+   */
+  gridToScreen(
+    worldX: number,
+    worldY: number,
+    canvasRect?: { left: number; top: number },
+  ): { x: number; y: number } {
+    return gridToScreen(worldX, worldY, canvasRect, this);
+  }
+
+  /**
    * Converts screen coordinates to discrete lattice site indices, clamped to valid site range [0, sceneW - 1] x [0, sceneH - 1].
    * inBounds indicates whether the point lies within [0, sceneW) x [0, sceneH).
    */
@@ -131,27 +527,25 @@ export class ViewportCamera implements CameraTransform {
     sceneH: number,
     canvasRect?: { left: number; top: number },
   ): { i: number; j: number; inBounds: boolean } {
-    const { x, y } = this.screenToWorld(clientX, clientY, canvasRect);
-    const inBounds = x >= 0 && x < sceneW && y >= 0 && y < sceneH;
-    const i = Math.max(0, Math.min(sceneW - 1, Math.floor(x)));
-    const j = Math.max(0, Math.min(sceneH - 1, Math.floor(y)));
-    return { i, j, inBounds };
+    const res = screenToGrid(clientX, clientY, canvasRect, this, sceneW, sceneH);
+    return { i: res.cell.i, j: res.cell.j, inBounds: res.inBounds };
   }
 
   /**
    * Pans the camera when the user drags the canvas by (dxPx, dyPx) screen pixels.
    * Dragging right (dxPx > 0) shifts centerX by -dxPx / zoom.
    * Dragging down (dyPx > 0) shifts centerY by +dyPx / zoom.
-   * Clamped to [0, sceneW] and [0, sceneH].
+   * Clamped to [0, sceneW] and [0, sceneH]. Cancels any active camera animation.
    */
   panByScreenDelta(dxPx: number, dyPx: number, sceneW: number, sceneH: number): void {
+    this.cancelAnimation();
     this.state.centerX = Math.max(0, Math.min(sceneW, this.state.centerX - dxPx / this.state.zoom));
     this.state.centerY = Math.max(0, Math.min(sceneH, this.state.centerY + dyPx / this.state.zoom));
   }
 
   /**
    * Zooms in or out keeping the world point under (clientX, clientY) stationary.
-   * Clamps zoom to [4, 120] and camera center to [0, sceneW] x [0, sceneH].
+   * Clamps zoom to [4, 200] and camera center to [0, sceneW] x [0, sceneH]. Cancels any active camera animation.
    */
   zoomAtScreenPoint(
     factor: number,
@@ -161,6 +555,7 @@ export class ViewportCamera implements CameraTransform {
     sceneH: number,
     canvasRect?: { left: number; top: number },
   ): void {
+    this.cancelAnimation();
     const worldBefore = this.screenToWorld(clientX, clientY, canvasRect);
     const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.state.zoom * factor));
     const localX = clientX - (canvasRect?.left ?? 0);

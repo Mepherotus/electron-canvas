@@ -1,15 +1,18 @@
 /**
- * @module src/ui/painter.ts — Grid-paint brush engine, Bresenham stroke interpolation, material/doping placement, and interactive switch/electrode hit-testing.
+ * @module src/ui/painter.ts — Grid-paint brush engine, Bresenham stroke interpolation, CAD box/wire/loop/stamp rasterization, material/doping placement, and interactive switch/electrode hit-testing.
  * @scope
- * - `BrushTool`, `PaintOptions`, `SwitchHit`, and `ElectrodeHit` definitions for material and component placement.
- * - `applyBrushAtSite`, `paintCell`, `paintStroke`, and `paintBox` (Bresenham line and rectangular bounding box rasterization across `Scene.materials` cells, returning a `boolean` `changed` flag).
+ * - `BrushTool`, `PaintMode`, `StampId`, `PaintOptions`, `SwitchHit`, and `ElectrodeHit` definitions for material and component placement.
+ * - `applyBrushAtSite`, `paintCell`, `paintStroke`, `paintBox`, `computeManhattanWireCells`, `paintWire`, `computeHollowCoilCells`, `paintLoop`, `computeStampCells`, and `paintStamp` (rasterization across `Scene.materials` cells, returning a `boolean` `changed` flag).
  * - `hitTestSwitch` and `hitTestElectrode` for interactive circuit switch and electrode selection on the simulation grid.
+ * - Re-exports `UndoRedoStack` from `./history.js`.
  * @anti-scope
  * - Must never execute physics time-stepping or GPU command encoding directly; mutations return `boolean` `changed` so the host session (`SimulationSession`) can rebuild topology and synchronize GPU buffers.
  * - Must never mutate particle or bond arrays directly inside `painter.ts`; particle/bond reconciliation is delegated to the host session after `Scene.materials` updates.
  * @invariants
  * - THE painter module SHALL interpolate pointer drag paths using Bresenham line rasterization (`paintStroke`) so fast pointer strokes leave no unpainted gaps between sampled frames.
- * - WHEN a cell's material or doping is modified by a brush stroke THE painter module SHALL return `true` (`changed`) so the caller can rebuild bond/electrode topology and re-equilibrate electrostatics.
+ * - WHEN a cell's material or doping is modified by a brush stroke, box, wire, loop, or stamp, THE painter module SHALL return `true` (`changed`) so the caller can rebuild bond/electrode topology and re-equilibrate electrostatics.
+ * - WHEN `donor` or `acceptor` is painted with `dopantStride > 1` across `paintStroke`, `paintBox`, `paintWire`, `paintLoop`, or `paintStamp`, THE painter module SHALL place the dopant on `(x % stride === 0 && y % stride === 0)` and fill non-dopant parity sites with host `MaterialCode.Silicon`.
+ * - WHEN `paintLoop` or the `hollow-coil` stamp is applied, THE painter module SHALL force the interior core cells to `MaterialCode.Vacuum` so magnetic flux `Bz` can build without conductor or terminal interference.
  * - WHEN `hitTestSwitch` or `hitTestElectrode` is queried THE painter module SHALL discover contiguous 4-connected switch or electrode islands around the target grid cell.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -21,6 +24,28 @@ import {
   type Scene,
 } from '../sim/scene.js';
 import { discoverElectrodes } from '../sim/psu.js';
+import { UndoRedoStack } from './history.js';
+
+export { UndoRedoStack };
+
+export type PaintMode = 'pen' | 'box' | 'wire' | 'loop' | 'stamp';
+
+export type StampId =
+  | 'pn-diode'
+  | 'capacitor'
+  | 'hollow-coil'
+  | 'mosfet'
+  | 'npn-bjt'
+  | 'jfet';
+
+export const ALL_STAMP_IDS: readonly StampId[] = [
+  'pn-diode',
+  'capacitor',
+  'hollow-coil',
+  'mosfet',
+  'npn-bjt',
+  'jfet',
+];
 
 export type BrushTool =
   | 'metal'
@@ -364,6 +389,438 @@ export function paintBox(
             changed = true;
           }
         }
+      }
+    }
+  }
+
+  return changed;
+}
+
+/**
+ * Computes the discrete lattice cells along a Manhattan L-wire from `(x0, y0)` to `(x1, y1)`
+ * with cross-section `width` (`1..8` sites) and elbow orientation `elbowFirst` (`'x'` or `'y'`).
+ */
+export function computeManhattanWireCells(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  width: number = 2,
+  elbowFirst: 'x' | 'y' = 'x',
+): Array<{ i: number; j: number }> {
+  const i0 = Math.round(x0);
+  const j0 = Math.round(y0);
+  const i1 = Math.round(x1);
+  const j1 = Math.round(y1);
+  const w = Math.max(1, Math.min(8, Math.round(width)));
+  const half = Math.floor((w - 1) / 2);
+
+  const cells: Array<{ i: number; j: number }> = [];
+  const seen = new Set<string>();
+  const add = (i: number, j: number): void => {
+    const key = `${i},${j}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      cells.push({ i, j });
+    }
+  };
+
+  const addHSeg = (xa: number, xb: number, y: number): void => {
+    const lo = Math.min(xa, xb) - half;
+    const hi = Math.max(xa, xb) - half + w - 1;
+    for (let x = lo; x <= hi; x++) {
+      for (let yy = y - half; yy < y - half + w; yy++) {
+        add(x, yy);
+      }
+    }
+  };
+
+  const addVSeg = (x: number, ya: number, yb: number): void => {
+    const lo = Math.min(ya, yb) - half;
+    const hi = Math.max(ya, yb) - half + w - 1;
+    for (let y = lo; y <= hi; y++) {
+      for (let xx = x - half; xx < x - half + w; xx++) {
+        add(xx, y);
+      }
+    }
+  };
+
+  if (elbowFirst === 'x') {
+    addHSeg(i0, i1, j0);
+    addVSeg(i1, j0, j1);
+  } else {
+    addVSeg(i0, j0, j1);
+    addHSeg(i0, i1, j1);
+  }
+
+  return cells;
+}
+
+/**
+ * Paints a Manhattan L-wire from `(x0, y0)` to `(x1, y1)` with cross-section `width`.
+ * Supports `dopantStride` (filling non-dopant parity sites with host `MaterialCode.Silicon`)
+ * and `autoInsulate` perimeter cladding for `metal`.
+ */
+export function paintWire(
+  scene: Scene,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  brush: BrushTool,
+  width: number = 2,
+  elbowFirst: 'x' | 'y' = 'x',
+  options?: PaintOptions,
+): boolean {
+  if (scene.width <= 0 || scene.height <= 0) {
+    return false;
+  }
+
+  const cells = computeManhattanWireCells(x0, y0, x1, y1, width, elbowFirst);
+  const baseOptions: PaintOptions = {
+    dopantStride: options?.dopantStride ?? 1,
+    autoInsulate: false,
+  };
+  let changed = false;
+
+  for (const c of cells) {
+    if (c.i >= 0 && c.i < scene.width && c.j >= 0 && c.j < scene.height) {
+      if (applyBrushAtSite(scene, c.i, c.j, brush, 1, baseOptions)) {
+        changed = true;
+      }
+    }
+  }
+
+  if (options?.autoInsulate && brush === 'metal') {
+    const wireSet = new Set<string>(cells.map((c) => `${c.i},${c.j}`));
+    for (const c of cells) {
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          if (di === 0 && dj === 0) continue;
+          const ni = c.i + di;
+          const nj = c.j + dj;
+          if (
+            ni >= 0 &&
+            ni < scene.width &&
+            nj >= 0 &&
+            nj < scene.height &&
+            !wireSet.has(`${ni},${nj}`)
+          ) {
+            const idx = nj * scene.width + ni;
+            if (scene.materials[idx] === MaterialCode.Vacuum) {
+              scene.materials[idx] = MaterialCode.Insulator;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return changed;
+}
+
+/**
+ * Computes the outer conductor `ring` and hollow `core` cells for an inductor loop
+ * spanning `(x0, y0)` to `(x1, y1)` with ring thickness `ringWidth`.
+ */
+export function computeHollowCoilCells(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  ringWidth: number = 2,
+): { ring: Array<{ i: number; j: number }>; core: Array<{ i: number; j: number }> } {
+  const minX = Math.min(Math.round(x0), Math.round(x1));
+  const maxX = Math.max(Math.round(x0), Math.round(x1));
+  const minY = Math.min(Math.round(y0), Math.round(y1));
+  const maxY = Math.max(Math.round(y0), Math.round(y1));
+  const rw = Math.max(1, Math.min(8, Math.round(ringWidth)));
+
+  const ring: Array<{ i: number; j: number }> = [];
+  const core: Array<{ i: number; j: number }> = [];
+
+  for (let j = minY; j <= maxY; j++) {
+    for (let i = minX; i <= maxX; i++) {
+      const inCore =
+        i >= minX + rw && i <= maxX - rw && j >= minY + rw && j <= maxY - rw;
+      if (inCore) {
+        core.push({ i, j });
+      } else {
+        ring.push({ i, j });
+      }
+    }
+  }
+
+  return { ring, core };
+}
+
+/**
+ * Paints a hollow-core coil/loop from `(x0, y0)` to `(x1, y1)` with ring thickness `ringWidth`.
+ * Forces interior `core` cells to `MaterialCode.Vacuum` so magnetic flux `Bz` can build freely.
+ */
+export function paintLoop(
+  scene: Scene,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  brush: BrushTool = 'metal',
+  ringWidth: number = 2,
+  options?: PaintOptions,
+): boolean {
+  if (scene.width <= 0 || scene.height <= 0) {
+    return false;
+  }
+
+  const { ring, core } = computeHollowCoilCells(x0, y0, x1, y1, ringWidth);
+  const baseOptions: PaintOptions = {
+    dopantStride: options?.dopantStride ?? 1,
+    autoInsulate: false,
+  };
+  let changed = false;
+
+  for (const c of ring) {
+    if (c.i >= 0 && c.i < scene.width && c.j >= 0 && c.j < scene.height) {
+      if (applyBrushAtSite(scene, c.i, c.j, brush, 1, baseOptions)) {
+        changed = true;
+      }
+    }
+  }
+
+  for (const c of core) {
+    if (c.i >= 0 && c.i < scene.width && c.j >= 0 && c.j < scene.height) {
+      const idx = c.j * scene.width + c.i;
+      if (scene.materials[idx] !== MaterialCode.Vacuum) {
+        scene.materials[idx] = MaterialCode.Vacuum;
+        changed = true;
+      }
+    }
+  }
+
+  if (options?.autoInsulate && brush === 'metal') {
+    const minX = Math.min(Math.round(x0), Math.round(x1));
+    const maxX = Math.max(Math.round(x0), Math.round(x1));
+    const minY = Math.min(Math.round(y0), Math.round(y1));
+    const maxY = Math.max(Math.round(y0), Math.round(y1));
+    const ringX0 = Math.max(0, minX - 1);
+    const ringX1 = Math.min(scene.width - 1, maxX + 1);
+    const ringY0 = Math.max(0, minY - 1);
+    const ringY1 = Math.min(scene.height - 1, maxY + 1);
+
+    for (let y = ringY0; y <= ringY1; y++) {
+      const rowOffset = y * scene.width;
+      for (let x = ringX0; x <= ringX1; x++) {
+        if (x < minX || x > maxX || y < minY || y > maxY) {
+          const idx = rowOffset + x;
+          if (scene.materials[idx] === MaterialCode.Vacuum) {
+            scene.materials[idx] = MaterialCode.Insulator;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  return changed;
+}
+
+export interface StampCell {
+  i: number;
+  j: number;
+  brush: BrushTool;
+  mat: MaterialCode;
+}
+
+function resolveDopantCell(
+  x: number,
+  y: number,
+  dopantBrush: 'donor' | 'acceptor',
+  stride: 1 | 2 | 3,
+): { brush: BrushTool; mat: MaterialCode } {
+  const isParity =
+    stride <= 1 ||
+    (((x % stride) + stride) % stride === 0 && ((y % stride) + stride) % stride === 0);
+  if (isParity) {
+    return {
+      brush: dopantBrush,
+      mat: dopantBrush === 'donor' ? MaterialCode.Donor : MaterialCode.Acceptor,
+    };
+  }
+  return {
+    brush: 'silicon',
+    mat: MaterialCode.Silicon,
+  };
+}
+
+/**
+ * Computes the cell list for one of the 6 component stamp prefabs centered at `(i, j)`.
+ * Automatically fills host `Silicon` on non-dopant parity sites when `stride > 1`.
+ */
+export function computeStampCells(
+  stampId: StampId,
+  i: number,
+  j: number,
+  stride: 1 | 2 | 3 = 2,
+): StampCell[] {
+  const ci = Math.round(i);
+  const cj = Math.round(j);
+  const cells: StampCell[] = [];
+  const pushCell = (x: number, y: number, brush: BrushTool): void => {
+    cells.push({ i: x, j: y, brush, mat: brushToMaterial(brush) });
+  };
+  const pushDoped = (x: number, y: number, dopantBrush: 'donor' | 'acceptor'): void => {
+    const resolved = resolveDopantCell(x, y, dopantBrush, stride);
+    cells.push({ i: x, j: y, brush: resolved.brush, mat: resolved.mat });
+  };
+
+  if (stampId === 'pn-diode') {
+    const w = 16;
+    const h = 8;
+    const i0 = ci - Math.floor(w / 2);
+    const j0 = cj - Math.floor(h / 2);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = i0 + dx;
+        const y = j0 + dy;
+        if (dx < 2 || dx >= w - 2) {
+          pushCell(x, y, 'metal');
+        } else if (dx < Math.floor(w / 2)) {
+          pushDoped(x, y, 'acceptor');
+        } else {
+          pushDoped(x, y, 'donor');
+        }
+      }
+    }
+  } else if (stampId === 'capacitor') {
+    const w = 14;
+    const h = 10;
+    const i0 = ci - Math.floor(w / 2);
+    const j0 = cj - Math.floor(h / 2);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = i0 + dx;
+        const y = j0 + dy;
+        if ((dx < 2 || dx >= w - 2) && dy >= 3 && dy <= 6) {
+          pushCell(x, y, 'metal');
+        } else if ((dx >= 2 && dx <= 4) || (dx >= 9 && dx <= 11)) {
+          pushCell(x, y, 'metal');
+        } else if (dx >= 5 && dx <= 8) {
+          pushCell(x, y, 'insulator');
+        }
+      }
+    }
+  } else if (stampId === 'hollow-coil') {
+    const w = 16;
+    const h = 12;
+    const i0 = ci - Math.floor(w / 2);
+    const j0 = cj - Math.floor(h / 2);
+    const { ring, core } = computeHollowCoilCells(i0, j0, i0 + w - 1, j0 + h - 1, 2);
+    for (const c of ring) {
+      pushCell(c.i, c.j, 'metal');
+    }
+    for (const c of core) {
+      pushCell(c.i, c.j, 'eraser');
+    }
+  } else if (stampId === 'mosfet') {
+    const w = 18;
+    const h = 12;
+    const i0 = ci - Math.floor(w / 2);
+    const j0 = cj - Math.floor(h / 2);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = i0 + dx;
+        const y = j0 + dy;
+        if (dy <= 6) {
+          if ((dx <= 4 || dx >= 13) && dy >= 3) {
+            pushDoped(x, y, 'donor');
+          } else {
+            pushDoped(x, y, 'acceptor');
+          }
+        } else if (dy >= 7 && dy <= 8 && dx >= 4 && dx <= 13) {
+          pushCell(x, y, 'insulator');
+        } else if (dy >= 9 && dy <= 10 && dx >= 5 && dx <= 12) {
+          pushCell(x, y, 'psu');
+        } else if (dy >= 7 && dy <= 9 && (dx <= 2 || dx >= 15)) {
+          pushCell(x, y, 'metal');
+        }
+      }
+    }
+  } else if (stampId === 'npn-bjt') {
+    const w = 18;
+    const h = 10;
+    const i0 = ci - Math.floor(w / 2);
+    const j0 = cj - Math.floor(h / 2);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = i0 + dx;
+        const y = j0 + dy;
+        if (dy <= 6) {
+          if (dx < 2 || dx >= 16) {
+            pushCell(x, y, 'metal');
+          } else if (dx >= 2 && dx <= 6) {
+            pushDoped(x, y, 'donor');
+          } else if (dx >= 7 && dx <= 10) {
+            pushDoped(x, y, 'acceptor');
+          } else {
+            pushDoped(x, y, 'donor');
+          }
+        } else if (dy >= 7 && dy <= 9 && dx >= 8 && dx <= 9) {
+          pushCell(x, y, 'metal');
+        }
+      }
+    }
+  } else if (stampId === 'jfet') {
+    const w = 18;
+    const h = 12;
+    const i0 = ci - Math.floor(w / 2);
+    const j0 = cj - Math.floor(h / 2);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const x = i0 + dx;
+        const y = j0 + dy;
+        if (dy >= 2 && dy <= 9) {
+          if ((dx < 2 || dx > 15) && dy >= 4 && dy <= 7) {
+            pushCell(x, y, 'metal');
+          } else if (dx >= 6 && dx <= 11 && (dy <= 3 || dy >= 8)) {
+            pushDoped(x, y, 'acceptor');
+          } else if (dx >= 2 && dx <= 15 && dy >= 4 && dy <= 7) {
+            pushDoped(x, y, 'donor');
+          }
+        } else if (dx >= 7 && dx <= 10 && (dy <= 1 || dy >= 10)) {
+          pushCell(x, y, 'psu');
+        }
+      }
+    }
+  }
+
+  return cells;
+}
+
+/**
+ * Stamps a prefab device centered at `(i, j)` onto `scene`.
+ */
+export function paintStamp(
+  scene: Scene,
+  i: number,
+  j: number,
+  stampId: StampId,
+  options?: PaintOptions,
+): boolean {
+  if (scene.width <= 0 || scene.height <= 0) {
+    return false;
+  }
+
+  const stride = options?.dopantStride ?? 2;
+  const cells = computeStampCells(stampId, i, j, stride);
+  let changed = false;
+
+  for (const c of cells) {
+    if (c.i >= 0 && c.i < scene.width && c.j >= 0 && c.j < scene.height) {
+      const idx = c.j * scene.width + c.i;
+      if (scene.materials[idx] !== c.mat) {
+        scene.materials[idx] = c.mat;
+        changed = true;
       }
     }
   }

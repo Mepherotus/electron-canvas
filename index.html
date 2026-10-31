@@ -1500,6 +1500,37 @@
   <div class="app-main" id="workspace-shell">
     <!-- Left Sidebar: Brush Palette & Tools -->
     <aside class="sidebar-left" id="panel-brushes">
+      <div class="panel-card" id="card-grid-size">
+        <div class="panel-card-header">
+          <h3>Grid Size</h3>
+          <span id="grid-badge-label" class="slider-val">64×36</span>
+        </div>
+        <div class="panel-card-body">
+          <div class="control-row">
+            <select id="grid-size-select" aria-label="Simulation Grid Size" title="Simulation grid nx × ny presets">
+              <option value="36x20">Micro (36 × 20) — Junction Zoom</option>
+              <option value="70x40" selected>Standard (70 × 40) — Default</option>
+              <option value="112x64">Large (112 × 64) — Snubber / RC</option>
+              <option value="140x80">XL (140 × 80) — Bridge Rectifier</option>
+              <option value="custom">Custom (W × H)…</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <select id="grid-anchor-select" aria-label="Grid Resize Anchor" title="Non-destructive resize anchor (y-up grid)">
+              <option value="center" selected>Anchor: Center (Δ even)</option>
+              <option value="top-left">Anchor: Top-Left (keeps top rows)</option>
+            </select>
+          </div>
+          <div id="custom-grid-controls" class="control-row" style="display: none; flex-direction: row; align-items: center; gap: 4px;">
+            <label for="input-grid-w" style="font-size: 0.72rem; color: var(--text-muted);">W</label>
+            <input type="number" id="input-grid-w" value="96" min="20" max="180" step="2" style="width: 52px;" />
+            <label for="input-grid-h" style="font-size: 0.72rem; color: var(--text-muted);">H</label>
+            <input type="number" id="input-grid-h" value="56" min="12" max="100" step="2" style="width: 52px;" />
+            <button type="button" id="btn-apply-custom-grid" class="btn-secondary" style="flex: 1; min-height: 48px;">Apply</button>
+          </div>
+        </div>
+      </div>
+
       <div class="panel-card" id="card-brushes">
         <div class="panel-card-header">
           <h3>Material Brushes</h3>
@@ -1525,13 +1556,26 @@
           <div class="control-row" style="margin-top: 4px;">
             <div class="control-label-group"><span>Paint Mode &amp; Size</span></div>
             <div class="btn-group" role="group" aria-label="Paint Mode" style="display: flex; gap: 4px; width: 100%; align-items: center;">
-              <button type="button" id="btn-paint-pen" class="btn-secondary active" style="flex: 1; min-height: 48px;" aria-pressed="true">Pen</button>
-              <button type="button" id="btn-paint-box" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-pressed="false">Box</button>
-              <select id="brush-size-select" aria-label="Brush Size" style="flex: 1.2;">
+              <button type="button" id="btn-paint-pen" class="btn-secondary active" style="flex: 1; min-height: 48px;" aria-pressed="true" title="Freehand Pen (B)">Pen</button>
+              <button type="button" id="btn-paint-box" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-pressed="false" title="Filled Rectangle Box">Box</button>
+              <button type="button" id="btn-paint-wire" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-pressed="false" title="Orthogonal L-Wire (W) · Shift flips elbow">Wire</button>
+              <button type="button" id="btn-paint-loop" class="btn-secondary" style="flex: 1; min-height: 48px;" aria-pressed="false" title="Hollow-Core Inductor Loop (L)">Loop</button>
+            </div>
+            <div style="display: flex; gap: 4px; width: 100%; align-items: center; margin-top: 2px;">
+              <select id="brush-size-select" aria-label="Brush Size" style="flex: 1;">
                 <option value="1">1 Site (Fine)</option>
                 <option value="2" selected>2 Sites (Medium)</option>
                 <option value="4">4 Sites (Thick)</option>
                 <option value="8">8 Sites (Block)</option>
+              </select>
+              <select id="stamp-select" aria-label="Component Stamp Library" style="flex: 1.2;" title="Place component stamp (click canvas to drop)">
+                <option value="">Stamps ▾</option>
+                <option value="pn-diode">P-N Diode Bar</option>
+                <option value="capacitor">Capacitor</option>
+                <option value="hollow-coil">Hollow Coil</option>
+                <option value="mosfet">MOSFET</option>
+                <option value="npn-bjt">NPN BJT</option>
+                <option value="jfet">JFET</option>
               </select>
             </div>
           </div>

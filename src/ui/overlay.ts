@@ -16,7 +16,12 @@ import type { Probe } from './probes.js';
 import { MaterialCode, siteMaterial, type Scene } from '../sim/scene.js';
 import {
   type BrushTool,
+  type PaintMode,
+  type StampId,
   computeBrushFootprint,
+  computeManhattanWireCells,
+  computeHollowCoilCells,
+  computeStampCells,
   BRUSH_OVERLAY_STYLES,
   hitTestSwitch,
   hitTestElectrode,
@@ -38,6 +43,10 @@ export interface OverlayRenderState {
   selectedBrush: BrushTool;
   brushSize: number;
   brushVisible: boolean;
+  paintMode?: PaintMode;
+  wireElbow?: 'x' | 'y';
+  selectedStamp?: StampId;
+  dopantStride?: 1 | 2 | 3;
   boxPreview?: { x0: number; y0: number; x1: number; y1: number; brush?: BrushTool } | null;
 }
 
@@ -432,52 +441,166 @@ export function renderCanvasOverlay(
     drawPill(ctx, cx, cy, badgeText, '#eab308', dpr, isHovered);
   }
 
-  // 2. Box paint preview, switch hover indicator, or brush footprint
+  // 2. Box/Wire/Loop paint preview, Stamp hover preview, switch hover indicator, or brush footprint
   if (state.boxPreview) {
-    const rawMinX = Math.min(Math.round(state.boxPreview.x0), Math.round(state.boxPreview.x1));
-    const rawMaxX = Math.max(Math.round(state.boxPreview.x0), Math.round(state.boxPreview.x1));
-    const rawMinY = Math.min(Math.round(state.boxPreview.y0), Math.round(state.boxPreview.y1));
-    const rawMaxY = Math.max(Math.round(state.boxPreview.y0), Math.round(state.boxPreview.y1));
+    const brush = state.boxPreview.brush ?? state.selectedBrush;
+    const style = BRUSH_OVERLAY_STYLES[brush] || BRUSH_OVERLAY_STYLES.metal;
+    const sitePx = camera.state.zoom * dpr;
 
-    if (
-      rawMaxX >= 0 &&
-      rawMinX < state.scene.width &&
-      rawMaxY >= 0 &&
-      rawMinY < state.scene.height
-    ) {
-      const minX = Math.max(0, Math.min(state.scene.width - 1, rawMinX));
-      const maxX = Math.max(0, Math.min(state.scene.width - 1, rawMaxX));
-      const minY = Math.max(0, Math.min(state.scene.height - 1, rawMinY));
-      const maxY = Math.max(0, Math.min(state.scene.height - 1, rawMaxY));
-
-      const wSites = maxX - minX + 1;
-      const hSites = maxY - minY + 1;
-
-      const brush = state.boxPreview.brush ?? state.selectedBrush;
-      const style = BRUSH_OVERLAY_STYLES[brush] || BRUSH_OVERLAY_STYLES.metal;
-
-      const [sx0, sy0] = worldToCanvas(camera, minX, maxY + 1);
-      const rectW = wSites * camera.state.zoom * dpr;
-      const rectH = hSites * camera.state.zoom * dpr;
-
+    if (state.paintMode === 'wire') {
+      const cells = computeManhattanWireCells(
+        Math.round(state.boxPreview.x0),
+        Math.round(state.boxPreview.y0),
+        Math.round(state.boxPreview.x1),
+        Math.round(state.boxPreview.y1),
+        state.brushSize,
+        state.wireElbow ?? 'x',
+      );
       ctx.save();
       ctx.fillStyle = style.fill;
-      ctx.fillRect(sx0, sy0, rectW, rectH);
-
-      ctx.beginPath();
-      ctx.setLineDash([4 * dpr, 4 * dpr]);
       ctx.strokeStyle = style.stroke;
-      ctx.lineWidth = 1.5 * dpr;
-      ctx.strokeRect(sx0, sy0, rectW, rectH);
-      ctx.setLineDash([]);
+      ctx.lineWidth = 1.25 * dpr;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const c of cells) {
+        if (c.i < 0 || c.i >= state.scene.width || c.j < 0 || c.j >= state.scene.height) {
+          continue;
+        }
+        if (c.i < minX) minX = c.i;
+        if (c.i > maxX) maxX = c.i;
+        if (c.j > maxY) maxY = c.j;
+        const [sx, sy] = worldToCanvas(camera, c.i, c.j + 1);
+        ctx.fillRect(sx, sy, sitePx, sitePx);
+        ctx.strokeRect(sx, sy, sitePx, sitePx);
+      }
       ctx.restore();
+      if (Number.isFinite(minX)) {
+        const [sx0, sy0] = worldToCanvas(camera, (minX + maxX + 1) * 0.5, maxY + 1);
+        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
+        drawPill(ctx, sx0, pillY, `L-Wire (${cells.length} sites)`, style.stroke, dpr, false);
+      }
+    } else if (state.paintMode === 'loop') {
+      const coil = computeHollowCoilCells(
+        Math.round(state.boxPreview.x0),
+        Math.round(state.boxPreview.y0),
+        Math.round(state.boxPreview.x1),
+        Math.round(state.boxPreview.y1),
+        state.brushSize,
+      );
+      ctx.save();
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const c of coil.ring) {
+        if (c.i < 0 || c.i >= state.scene.width || c.j < 0 || c.j >= state.scene.height) {
+          continue;
+        }
+        if (c.i < minX) minX = c.i;
+        if (c.i > maxX) maxX = c.i;
+        if (c.j < minY) minY = c.j;
+        if (c.j > maxY) maxY = c.j;
+        const [sx, sy] = worldToCanvas(camera, c.i, c.j + 1);
+        ctx.fillStyle = style.fill;
+        ctx.strokeStyle = style.stroke;
+        ctx.lineWidth = 1.25 * dpr;
+        ctx.fillRect(sx, sy, sitePx, sitePx);
+        ctx.strokeRect(sx, sy, sitePx, sitePx);
+      }
+      for (const c of coil.core) {
+        if (c.i < 0 || c.i >= state.scene.width || c.j < 0 || c.j >= state.scene.height) {
+          continue;
+        }
+        const [sx, sy] = worldToCanvas(camera, c.i, c.j + 1);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.fillRect(sx, sy, sitePx, sitePx);
+      }
+      ctx.restore();
+      if (Number.isFinite(minX)) {
+        const wSites = maxX - minX + 1;
+        const hSites = maxY - minY + 1;
+        const [sx0, sy0] = worldToCanvas(camera, (minX + maxX + 1) * 0.5, maxY + 1);
+        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
+        drawPill(ctx, sx0, pillY, `Hollow Loop (${wSites} × ${hSites})`, style.stroke, dpr, false);
+      }
+    } else {
+      const rawMinX = Math.min(Math.round(state.boxPreview.x0), Math.round(state.boxPreview.x1));
+      const rawMaxX = Math.max(Math.round(state.boxPreview.x0), Math.round(state.boxPreview.x1));
+      const rawMinY = Math.min(Math.round(state.boxPreview.y0), Math.round(state.boxPreview.y1));
+      const rawMaxY = Math.max(Math.round(state.boxPreview.y0), Math.round(state.boxPreview.y1));
 
-      const pillText = `${wSites} × ${hSites} sites`;
-      const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
-      drawPill(ctx, sx0 + rectW / 2, pillY, pillText, style.stroke, dpr, false);
+      if (
+        rawMaxX >= 0 &&
+        rawMinX < state.scene.width &&
+        rawMaxY >= 0 &&
+        rawMinY < state.scene.height
+      ) {
+        const minX = Math.max(0, Math.min(state.scene.width - 1, rawMinX));
+        const maxX = Math.max(0, Math.min(state.scene.width - 1, rawMaxX));
+        const minY = Math.max(0, Math.min(state.scene.height - 1, rawMinY));
+        const maxY = Math.max(0, Math.min(state.scene.height - 1, rawMaxY));
+
+        const wSites = maxX - minX + 1;
+        const hSites = maxY - minY + 1;
+
+        const [sx0, sy0] = worldToCanvas(camera, minX, maxY + 1);
+        const rectW = wSites * camera.state.zoom * dpr;
+        const rectH = hSites * camera.state.zoom * dpr;
+
+        ctx.save();
+        ctx.fillStyle = style.fill;
+        ctx.fillRect(sx0, sy0, rectW, rectH);
+
+        ctx.beginPath();
+        ctx.setLineDash([4 * dpr, 4 * dpr]);
+        ctx.strokeStyle = style.stroke;
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.strokeRect(sx0, sy0, rectW, rectH);
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        const pillText = `${wSites} × ${hSites} sites`;
+        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
+        drawPill(ctx, sx0 + rectW / 2, pillY, pillText, style.stroke, dpr, false);
+      }
     }
   } else if (state.hoverWorld && !state.activeHandle && !state.hoveredHandle) {
-    if (state.running && hitTestSwitch(state.scene, state.hoverWorld.x, state.hoverWorld.y)) {
+    if (state.paintMode === 'stamp' && state.brushVisible) {
+      const stampId = state.selectedStamp ?? 'pn-diode';
+      const cells = computeStampCells(
+        stampId,
+        Math.floor(state.hoverWorld.x),
+        Math.floor(state.hoverWorld.y),
+        state.dopantStride ?? 2,
+      );
+      const sitePx = camera.state.zoom * dpr;
+      ctx.save();
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const c of cells) {
+        if (c.i < 0 || c.i >= state.scene.width || c.j < 0 || c.j >= state.scene.height) {
+          continue;
+        }
+        if (c.i < minX) minX = c.i;
+        if (c.i > maxX) maxX = c.i;
+        if (c.j > maxY) maxY = c.j;
+        const [sx, sy] = worldToCanvas(camera, c.i, c.j + 1);
+        const style = BRUSH_OVERLAY_STYLES[c.brush] || BRUSH_OVERLAY_STYLES.metal;
+        ctx.fillStyle = style.fill;
+        ctx.strokeStyle = style.stroke;
+        ctx.lineWidth = 1 * dpr;
+        ctx.fillRect(sx, sy, sitePx, sitePx);
+        ctx.strokeRect(sx, sy, sitePx, sitePx);
+      }
+      ctx.restore();
+      if (Number.isFinite(minX)) {
+        const [sx0, sy0] = worldToCanvas(camera, (minX + maxX + 1) * 0.5, maxY + 1);
+        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
+        drawPill(ctx, sx0, pillY, `Stamp: ${stampId}`, '#38bdf8', dpr, false);
+      }
+    } else if (state.running && hitTestSwitch(state.scene, state.hoverWorld.x, state.hoverWorld.y)) {
       // Find candidate switch site
       const ci = Math.round(state.hoverWorld.x);
       const cj = Math.round(state.hoverWorld.y);
