@@ -85,3 +85,13 @@ A comprehensive audit of the CPU simulation core (`src/sim/`), WebGPU compute pi
   - Define a single `CANONICAL_LESSON_WORLD` baseline in `src/ui/experiments.ts` (`c: 5`, `epsilon0: 1.0`, `coreRadius: 0.5`, `coreRepulsion: 0.45`, `latticeScattering: 'displacementOnly'`, `surroundingsTemperature: 0.25`, `heatExchangeRate: 0.1`, `pumpRate: 8`, `fermiPressure: DEFAULT_FERMI_PRESSURE`) so individual presets only override the specific physical parameter their lesson teaches (e.g., `fermiPressure: 0` in `f2`, `coreRepulsion: 0.20` and `relaxCoupling: 0.05` in `f5`, `pumpRate` in `f7`/`f7b`/`f8`/`f9`, `junctionBarriers: true` in `f8`).
   - Gate longitudinal deficit replenishment in `relaxDirichletPhi` (`src/sim/poisson.ts`) and `couplePhiToE` (`src/webgpu/stages/fields.ts`) on `!switchOpen` and `eDotG >= 0 && eDotG < g2 && jDotG >= 0` so forward DC conduction drain is replenished without erasing opposing Faraday rotational EMFs ($\mathbf{E}_{\text{rot}}$) or open-switch charge pileup gradients during inductive flyback (`f5-inductor`).
   - Re-export `lessons/*.json` via `npm run export:lessons` and verify macroscopic didactic benchmarks across all 11 lessons on both CPU and WebGPU (`56/56` CPU test files and `20/20` GPU test files passing with 0 skipped).
+
+---
+
+## Next Stage: Phase 5 UI/UX & Phase 6 Interactive Curriculum Ladder
+
+With Phases 1–4 complete, all subsequent UI/UX, Metrology, CAD Painter, Storyboard Engine (`5A`–`5E`), and 15-Lesson First-Principles Curriculum (`6.0`, `6A`–`6D`) work is tracked in:
+- **Execution DAG & Agent Prompts:** [`docs/IMPLEMENTATION-LADDER.md`](./IMPLEMENTATION-LADDER.md)
+- **UI/UX Architecture Specification (`v2.2`):** [`docs/UI-UX-SPEC.md`](./UI-UX-SPEC.md)
+- **Interactive Reference Mockup (`66/66` `#selftest`):** [`docs/mockups/ui-v2-mockup.html`](./mockups/ui-v2-mockup.html)
+- **CLI & `/ladder` Workflow (`scripts/ladder.ts`):** `npm run ladder status | ready | next | validate | brief <ID> | prompt <ID> | copy <ID> | start <ID> | done <ID> | note <ID> "<text>"` (or `/ladder get dag`, `/ladder get implementable nodes`, `/ladder get prompt for phase <ID>`, `/ladder execute phase <ID>`)

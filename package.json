@@ -20,6 +20,10 @@
     "bench:cpu": "tsx bench/cpu-step.ts",
     "bench:serve": "esbuild bench=bench/browser.ts bench/browser.ts --bundle --format=esm --outdir=bench/dist --servedir=bench --serve=8123",
     "export:lessons": "tsx scripts/export-lessons.ts",
+    "ladder": "tsx scripts/ladder.ts",
+    "ladder:next": "tsx scripts/ladder.ts next",
+    "ladder:ready": "tsx scripts/ladder.ts get implementable nodes",
+    "ladder:validate": "tsx scripts/ladder.ts validate",
     "graph:sync": "codegraph sync && uv tool run --from graphifyy graphify update .",
     "graph:status": "codegraph status"
   },
