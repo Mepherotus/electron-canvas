@@ -20,7 +20,7 @@ import {
   type Rect,
 } from '../../src/sim/diagnostics.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
-import { evaluateProbe, type AmmeterProbe } from '../../src/ui/probes.js';
+import { evaluateProbe, type AmmeterProbe, type VoltmeterProbe } from '../../src/ui/probes.js';
 import { loopWithSwitchScene, MID_WIRE_LINE } from '../sim/helpers.js';
 
 let device: GPUDevice;
@@ -415,7 +415,16 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       await gpu.syncTo(shadow);
 
       const diag = await gpu.flushDiagnostics();
-      const cpuV = voltageBetween(shadow.grid, vAx, vAy, vBx, vBy, 200);
+      const voltmeterProbe: VoltmeterProbe = {
+        id: 'v0',
+        type: 'voltmeter',
+        label: 'V',
+        ax: vAx,
+        ay: vAy,
+        bx: vBx,
+        by: vBy,
+      };
+      const cpuV = evaluateProbe(voltmeterProbe, shadow);
       const cpuT = regionTemperature(shadow.nuclei, tRect);
 
       const ammeterProbe: AmmeterProbe = {

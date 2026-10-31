@@ -46,17 +46,18 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 | Order | Phase ID | Status | Title & Scope | Upstream Deps | Downstream Deps | Model | Mode | Effort |
 | :---: | :---: | :---: | :--- | :--- | :--- | :--- | :---: | :---: |
-| **1** | **`5A`** | `DONE` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
-| **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
-| **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
-| **6** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5E` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **7** | **`6A`** | `READY` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5E` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5E`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **9** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B` | `6D` | Gemini Argon | `Normal` | `High` |
-| **10** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `7A` | Gemini Argon | `Normal` | `High` |
-| **11** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5E`, `6.0`, `6A`–`6D` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **1** | **`5A`** | `DONE` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5F`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5F`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`–`5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
+| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **7** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
+| **8** | **`6A`** | `READY` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
+| **9** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
+| **10** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B` | `6D` | Gemini Argon | `Normal` | `High` |
+| **11** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `7A` | Gemini Argon | `Normal` | `High` |
+| **12** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -91,7 +92,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `5A`
 * **Status:** DONE
 * **Depends On (Upstream):** `1–4B`, `UI-UX-SPEC v2.2`
-* **Depended On By (Downstream):** `5B`, `5C`, `5D`, `5E`, `6.0`, `6A`–`6D`
+* **Depended On By (Downstream):** `5B`, `5C`, `5D`, `5E`, `5F`, `6.0`, `6A`–`6D`
 * **Functional Description:**
   * Consolidates `#top-bar` into a single `44px` non-wrapping row at $\ge 1280\text{ px}$ viewport width.
   * Eliminates nested vertical scrollbars in `#panel-brushes` (left) and `#panel-params` (right) on `1920x1080` screens by moving Teacher-only editors into a dedicated horizontal slide-out column (`#teacher-drawer` with `Material`, `Lesson`, and `Steps` tabs).
@@ -153,7 +154,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `5B`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`
-* **Depended On By (Downstream):** `5C`, `5D`, `5E`, `6.0`, `6A`–`6D`
+* **Depended On By (Downstream):** `5C`, `5D`, `5E`, `5F`, `6.0`, `6A`–`6D`
 * **Functional Description:**
   * Upgrades `ViewportCamera` (`src/ui/camera.ts`) so all automatic fits (`Fit View`, lesson load, grid resize, storyboard step transitions) target the HUD `safeRect` rather than the raw canvas, preventing HUD bands from ever covering the top circuit branch (`y = 23..30`).
   * Raises `MAX_ZOOM` from `120` to `200 px/site` so $5.0\times$ relative zoom (`zoomRel = zoom / fitZoom`) is reachable on `36x20` micro-grids.
@@ -202,7 +203,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `5C`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`
-* **Depended On By (Downstream):** `5D`, `5E`, `6.0`, `6A`–`6D`
+* **Depended On By (Downstream):** `5D`, `5E`, `5F`, `6.0`, `6A`–`6D`
 * **Functional Description:**
   * Visually separates fixed dopant ions (`Donor` $\oplus$, `Acceptor` $\ominus$ drawn at reduced contrast `alpha = 0.42` when neutralized, brightening to `1.0` when uncovered inside a depletion zone) from mobile carriers (`Free Electrons` solid glowing `#38bdf8` circles $\bullet$, `Bond Vacancies / Holes` hollow `#fb7185` coral rings $\bigcirc$ with `2.2px` stroke).
   * Adds two new visualization layers to `#card-layers`, `LayerVisibility`, WebGPU `renderer.ts`, and Canvas2D fallback:
@@ -251,7 +252,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `5D`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`, `5C`
-* **Depended On By (Downstream):** `5E`, `6.0`, `6A`–`6D`
+* **Depended On By (Downstream):** `5E`, `5F`, `6.0`, `6A`–`6D`
 * **Functional Description:**
   * Adds the bottom-dock tab switcher in `#scope-dock`: **`Oscilloscope`** vs. **`1D Band & Potential Profile`**.
   * Upgrades `ScopeRenderer` (`src/ui/probes.ts`):
@@ -303,7 +304,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `5E`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`, `5C`, `5D`
-* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`
+* **Depended On By (Downstream):** `5F`, `6.0`, `6A`, `6B`, `6C`, `6D`
 * **Functional Description:**
   * Implements the interactive **On-Rails Storyboard Player** (`#step-scrubber-bar` in HUD band `T1`, `[` / `]` and `ArrowLeft` / `ArrowRight` keyboard navigation) and the **Teacher Keyframe Recorder** (`#teacher-keyframe-bar` in HUD band `T2` + `Steps` tab in `#teacher-drawer`).
   * Stepping between `LessonStep` keyframes smoothly animates the camera (`animateToRect(step.cameraRect, safeRect, 380)`), updates the spotlight dimming mask (`spotlightRect`), applies surgical charge-neutral cell patches (`morphSceneCells`), updates circuit parameters (`sourceVoltage`, `gateVoltage`, `temperature`, `switchClosed`, `materialOverrides`, per-electrode AC/DC `electrodeOverrides`, `probes`), switches visualization layers, switches bottom-dock tabs (`scope` vs. `band` and `yt` vs. `xy`), snapshots the oscilloscope `Ghost Trace`, and positions glassmorphic callout cards (`LessonCallout[]`) with SVG leader arrows pinned to `targetCell`.
@@ -348,13 +349,38 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 ---
 
+## Phase `5F`: Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration
+
+* **Phase ID:** `5F`
+* **Status:** DONE
+* **Depends On (Upstream):** `5A`, `5B`, `5C`, `5D`, `5E`
+* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `7A`
+* **Functional Description:**
+  * Eliminates the ~10x voltmeter over-voltage anomaly where discrete carrier shot-noise and longitudinal field updates ratchet `-\int E \cdot dl` far above the PSU `sourceVoltage`, while strictly preserving the >5x inductive Faraday flyback spike in `f5-inductor` when the switch opens.
+* **Architectural / Design Description:**
+  * Uses zero-perturbation `samplePhi(b) - samplePhi(a)` voltmeter calibration in `evaluateProbe` (`src/ui/probes.ts`) and `reduceDiagnostics` (`src/webgpu/stages/thermostat.ts`, `PROBE_TYPE_VOLTMETER`) when the circuit switch is closed (`!switchOpen`), while retaining `voltageBetween` (`-\int E \cdot dl`) when `switchOpen` is true so open-switch Faraday inductive flyback (`-\partial_t B`) is captured in full with 100% CPU/WebGPU parity and zero perturbation to the core PIC solver (`src/sim/field.ts`, `src/sim/poisson.ts`, `src/webgpu/stages/fields.ts`).
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 70 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement and verify **Phase 5F: Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration** before starting Phase 6.0 and Phase 6A.
+
+  1. Write a reproducer and calibration test (`tests/sim/voltmeterCalibration.test.ts` and GPU parity checks in `tests/gpu/thermostat.test.ts`) measuring `evaluateProbe` (voltmeter) on `f1-wide-vs-narrow`, `f4-capacitor`, `f8-pn-diode`, and `f5-inductor`.
+  2. Calibrate `evaluateProbe` (`src/ui/probes.ts`) and `reduceDiagnostics` (`src/webgpu/stages/thermostat.ts`, `PROBE_TYPE_VOLTMETER`) to evaluate `samplePhi(b) - samplePhi(a)` when `!switchOpen` and `voltageBetween` (`-\int E \cdot dl`) when `switchOpen` is true, leaving `src/sim/field.ts`, `src/sim/poisson.ts`, and `src/webgpu/stages/fields.ts` untouched.
+  3. Run `npm run ladder:validate && npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `5F-1`:** Confirm voltmeter readings in `f1-wide-vs-narrow`, `f4-capacitor`, and `f8-pn-diode` remain bounded within `<= 1.15 * |V_source|` over 1,000 steps on both CPU and WebGPU, and `V_switch` in `f5-inductor` still spikes `>= 5 * |V_source|` when the switch opens.
+
+---
+
 # PART II: Phase 6 First-Principles Curriculum (`L01` – `L15`)
 
 ## Phase `6.0`: Headless Device & Circuit Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`)
 
 * **Phase ID:** `6.0`
 * **Status:** READY
-* **Depends On (Upstream):** `5A`–`5E`
+* **Depends On (Upstream):** `5A`–`5F`
 * **Depended On By (Downstream):** `6C`, `6D`
 * **Functional Description:**
   * Before authoring the multi-step UI storyboards for 3-terminal transistors (`6C`) and multi-component analog/digital circuits (`6D`), this phase builds a headless physics verification suite (`tests/feasibility/curriculum-devices.test.ts`) to tune and lock in exact cell coordinates, doping strides, barrier parameters, and grid dimensions (`70x40`, `112x64`, `140x80`).
@@ -389,7 +415,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 * **Phase ID:** `6A`
 * **Status:** READY
-* **Depends On (Upstream):** `5A`–`5E`
+* **Depends On (Upstream):** `5A`–`5F`
 * **Depended On By (Downstream):** `6B`, `6C`, `6D`
 * **Functional Description:**
   * **Lesson `L01`: Conductors, Insulators, Semiconductors & Semimetals (`f1-materials-first-principles`, Grid `70x40`)**
@@ -452,8 +478,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** BLOCKED (5A–5E, 6A)
-* **Depends On (Upstream):** `5A`–`5E`, `6A`
+* **Status:** BLOCKED (5F, 6A)
+* **Depends On (Upstream):** `5A`–`5F`, `6A`
 * **Depended On By (Downstream):** `6C`, `6D`
 * **Functional Description:**
   * **Lesson `L06`: Intrinsic Semiconductors, Band Gap & Thermal Activation (`f7-silicon-temperature`, Grid `70x40`)**
@@ -498,8 +524,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6C`: Curriculum Block C — Three-Terminal Transistors: `BJT`, `MOSFET` & `JFET` (`Lessons L09 – L11`)
 
 * **Phase ID:** `6C`
-* **Status:** BLOCKED (6.0, 6B)
-* **Depends On (Upstream):** `5A`–`5E`, `6.0`, `6B`
+* **Status:** BLOCKED (5F, 6.0, 6B)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6B`
 * **Depended On By (Downstream):** `6D`
 * **Functional Description:**
   * **Lesson `L09`: Bipolar Junction Transistor — NPN BJT (`f9a-bjt-transistor`, Grid `70x40`)**
@@ -544,8 +570,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6D`: Curriculum Block D — Analog Filters, Flip-Flops & Multivibrators (`Lessons L12 – L15`)
 
 * **Phase ID:** `6D`
-* **Status:** BLOCKED (6.0, 6C)
-* **Depends On (Upstream):** `5A`–`5E`, `6.0`, `6A`–`6C`
+* **Status:** BLOCKED (5F, 6.0, 6C)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6C`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Lesson `L12`: RC Low-Pass Filter (`f10-rc-lowpass`, Grid `112x64`)**
@@ -599,8 +625,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
 
 * **Phase ID:** `7A`
-* **Status:** BLOCKED (6D)
-* **Depends On (Upstream):** `5A`–`5E`, `6.0`, `6A`–`6D`
+* **Status:** BLOCKED (5F, 6D)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.

@@ -391,4 +391,52 @@ describe('ThermostatStage and finishStep', () => {
       gpu.destroy();
     }
   });
+
+  it('voltmeter probe reduction uses samplePhi(b) - samplePhi(a) when switchOpen == 0 and -int E · dl when switchOpen == 1', async () => {
+    const scene = createScene(24, 16, 77);
+    paintRect(scene, 2, 4, 8, 12, MaterialCode.ContactMinus);
+    paintRect(scene, 8, 4, 16, 12, MaterialCode.Metal);
+    paintRect(scene, 16, 4, 22, 12, MaterialCode.ContactPlus);
+    scene.source = { voltage: 4.0, on: true };
+    scene.switchOpen = false;
+
+    const cpu = new Engine(scene, CANONICAL_LESSON_WORLD);
+    // Deliberately inflate Ex above -grad(phi) to simulate longitudinal shot-noise ratchet
+    cpu.grid.ex.fill(-1.5);
+
+    const voltmeter = {
+      id: 'v1',
+      type: 'voltmeter' as const,
+      label: 'V_1',
+      ax: 6,
+      ay: 8,
+      bx: 18,
+      by: 8,
+    };
+
+    const gpu = await WebGPUEngine.create(device, cpu);
+    try {
+      gpu.updateProbes([voltmeter]);
+
+      // 1. Closed switch (switchOpen == 0): both CPU evaluateProbe and GPU reduceDiagnostics return samplePhi(b) - samplePhi(a)
+      gpu.runDiagnostics();
+      const diagClosed = await gpu.flushDiagnostics();
+      const cpuClosedV = evaluateProbe(voltmeter, cpu);
+      const expectedDPhi = cpu.grid.samplePhi(18, 8) - cpu.grid.samplePhi(6, 8);
+      expect(cpuClosedV).toBeCloseTo(expectedDPhi, 4);
+      expect(diagClosed.probeResults[0]).toBeCloseTo(expectedDPhi, 4);
+      expect(Math.abs(diagClosed.probeResults[0])).toBeLessThanOrEqual(4.0 * 1.15);
+
+      // 2. Open switch (switchOpen == 1): both CPU evaluateProbe and GPU reduceDiagnostics capture -int E · dl
+      cpu.scene.switchOpen = true;
+      gpu.setSwitchOpen(true);
+      gpu.runDiagnostics();
+      const diagOpen = await gpu.flushDiagnostics();
+      const cpuOpenV = evaluateProbe(voltmeter, cpu);
+      expect(cpuOpenV).toBeCloseTo(18.0, 3);
+      expect(diagOpen.probeResults[0]).toBeCloseTo(cpuOpenV, 3);
+    } finally {
+      gpu.destroy();
+    }
+  });
 });

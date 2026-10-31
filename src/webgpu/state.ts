@@ -118,6 +118,7 @@ export interface GpuSnapshot {
   jx: Float32Array;
   jy: Float32Array;
   rho: Float32Array;
+  phi?: Float32Array;
   stepState: StepStateValues;
   counters: Int32Array;
 }
@@ -1019,6 +1020,7 @@ export class GpuState {
     const fieldEbBuf = await this.readBuffer(this.buffers.fieldEB);
     const fieldJBuf = await this.readBuffer(this.buffers.fieldJ);
     const rhoBuf = await this.readBuffer(this.buffers.rho);
+    const phiBuf = await this.readBuffer(this.buffers.phi);
     const stepStateBuf = await this.readBuffer(this.buffers.stepState);
     const counterBuf = await this.readBuffer(this.buffers.counterAcc);
 
@@ -1046,6 +1048,9 @@ export class GpuState {
     const r = new Float32Array(rhoBuf);
     const rho = r.slice(0, this.layout.nRho);
 
+    const p = new Float32Array(phiBuf);
+    const phi = p.slice(0, this.layout.nRho);
+
     const stepState = unpackStepState(stepStateBuf);
     const counters = new Int32Array(
       counterBuf,
@@ -1063,6 +1068,7 @@ export class GpuState {
       jx,
       jy,
       rho,
+      phi,
       stepState,
       counters,
     };
@@ -1138,6 +1144,9 @@ export function applySnapshot(s: GpuSnapshot, target: Engine): void {
   target.grid.jx.set(s.jx);
   target.grid.jy.set(s.jy);
   target.grid.rho.set(s.rho);
+  if (s.phi && s.phi.length === target.grid.phi.length) {
+    target.grid.phi.set(s.phi);
+  }
 
   // Restore crossing counters
   for (let k = 0; k < target.crossingCounters.length; k++) {
