@@ -16,6 +16,7 @@
 
 import type { Scene, ElectrodeConfig } from '../sim/scene.js';
 import type { WorldSettings } from '../sim/world.js';
+import type { LessonStep } from './experiments.js';
 import type { Probe } from './probes.js';
 
 export { packLayerFlags } from './layers.js';
@@ -65,6 +66,7 @@ export interface SerializedExperimentState {
   unlockAll?: boolean;
   worldOverrides?: Partial<WorldSettings>;
   defaultGateVoltage?: number;
+  steps?: LessonStep[];
 }
 
 /**
@@ -415,6 +417,95 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
         !prof.allowedLayers.every((l) => typeof l === 'string'))
     ) {
       return null;
+    }
+  }
+
+  if (s.steps !== undefined) {
+    if (!Array.isArray(s.steps)) return null;
+    const isRect = (r: unknown): boolean => {
+      if (!r || typeof r !== 'object') return false;
+      const rect = r as Record<string, unknown>;
+      return (
+        typeof rect.x0 === 'number' &&
+        Number.isFinite(rect.x0) &&
+        typeof rect.y0 === 'number' &&
+        Number.isFinite(rect.y0) &&
+        typeof rect.x1 === 'number' &&
+        Number.isFinite(rect.x1) &&
+        typeof rect.y1 === 'number' &&
+        Number.isFinite(rect.y1)
+      );
+    };
+    for (const st of s.steps) {
+      if (!st || typeof st !== 'object') return null;
+      const step = st as Partial<LessonStep>;
+      if (typeof step.id !== 'string' || typeof step.label !== 'string') return null;
+      if (!Array.isArray(step.callouts)) return null;
+      for (const c of step.callouts) {
+        if (!c || typeof c !== 'object') return null;
+        if (typeof c.id !== 'string' || typeof c.title !== 'string' || typeof c.bodyHtml !== 'string') {
+          return null;
+        }
+        if (c.cardPos !== undefined) {
+          if (
+            !c.cardPos ||
+            typeof c.cardPos.x !== 'number' ||
+            !Number.isFinite(c.cardPos.x) ||
+            typeof c.cardPos.y !== 'number' ||
+            !Number.isFinite(c.cardPos.y)
+          ) {
+            return null;
+          }
+        }
+        if (c.cardWidth !== undefined && (typeof c.cardWidth !== 'number' || !Number.isFinite(c.cardWidth))) {
+          return null;
+        }
+        if (c.targetCell !== undefined) {
+          if (
+            !c.targetCell ||
+            typeof c.targetCell.x !== 'number' ||
+            !Number.isFinite(c.targetCell.x) ||
+            typeof c.targetCell.y !== 'number' ||
+            !Number.isFinite(c.targetCell.y)
+          ) {
+            return null;
+          }
+        }
+      }
+      if (step.cameraRect !== undefined && !isRect(step.cameraRect)) return null;
+      if (step.spotlightRect !== undefined && step.spotlightRect !== null && !isRect(step.spotlightRect)) {
+        return null;
+      }
+      if (step.protectRects !== undefined) {
+        if (!Array.isArray(step.protectRects) || !step.protectRects.every(isRect)) return null;
+      }
+      if (step.sourceVoltage !== undefined && (typeof step.sourceVoltage !== 'number' || !Number.isFinite(step.sourceVoltage))) {
+        return null;
+      }
+      if (step.gateVoltage !== undefined && (typeof step.gateVoltage !== 'number' || !Number.isFinite(step.gateVoltage))) {
+        return null;
+      }
+      if (step.temperature !== undefined && (typeof step.temperature !== 'number' || !Number.isFinite(step.temperature))) {
+        return null;
+      }
+      if (step.switchClosed !== undefined && typeof step.switchClosed !== 'boolean') return null;
+      if (step.showPrediction !== undefined && typeof step.showPrediction !== 'boolean') return null;
+      if (step.warmupSteps !== undefined && (typeof step.warmupSteps !== 'number' || !Number.isFinite(step.warmupSteps))) {
+        return null;
+      }
+      if (step.activeDockTab !== undefined && step.activeDockTab !== 'scope' && step.activeDockTab !== 'band') {
+        return null;
+      }
+      if (step.scopeMode !== undefined && step.scopeMode !== 'yt' && step.scopeMode !== 'xy') {
+        return null;
+      }
+      if (step.cellPatches !== undefined) {
+        if (!Array.isArray(step.cellPatches)) return null;
+        for (const cp of step.cellPatches) {
+          if (!isRect(cp)) return null;
+          if (typeof cp.material !== 'string' && typeof cp.material !== 'number') return null;
+        }
+      }
     }
   }
 

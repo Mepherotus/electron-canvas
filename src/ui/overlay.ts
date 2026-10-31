@@ -49,6 +49,7 @@ export interface OverlayRenderState {
   selectedStamp?: StampId;
   dopantStride?: 1 | 2 | 3;
   boxPreview?: { x0: number; y0: number; x1: number; y1: number; brush?: BrushTool } | null;
+  spotlightRect?: { x0: number; y0: number; x1: number; y1: number } | null;
 }
 
 interface ElectrodeCacheEntry {
@@ -465,6 +466,34 @@ export function renderCanvasOverlay(
   ctx.clearRect(0, 0, width, height);
 
   const dpr = camera.dpr || 1;
+  if (state.spotlightRect) {
+    const minX = Math.min(state.spotlightRect.x0, state.spotlightRect.x1);
+    const maxX = Math.max(state.spotlightRect.x0, state.spotlightRect.x1);
+    const minY = Math.min(state.spotlightRect.y0, state.spotlightRect.y1);
+    const maxY = Math.max(state.spotlightRect.y0, state.spotlightRect.y1);
+    const [sx0, sy0] = worldToCanvas(camera, minX, maxY + 1);
+    const [sx1, sy1] = worldToCanvas(camera, maxX + 1, minY);
+    const rx0 = Math.max(0, Math.min(width, Math.min(sx0, sx1)));
+    const ry0 = Math.max(0, Math.min(height, Math.min(sy0, sy1)));
+    const rx1 = Math.max(0, Math.min(width, Math.max(sx0, sx1)));
+    const ry1 = Math.max(0, Math.min(height, Math.max(sy0, sy1)));
+    const rw = Math.max(0, rx1 - rx0);
+    const rh = Math.max(0, ry1 - ry0);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 11, 22, 0.58)';
+    if (ry0 > 0) ctx.fillRect(0, 0, width, ry0);
+    if (ry1 < height) ctx.fillRect(0, ry1, width, height - ry1);
+    if (rx0 > 0 && rh > 0) ctx.fillRect(0, ry0, rx0, rh);
+    if (rx1 < width && rh > 0) ctx.fillRect(rx1, ry0, width - rx1, rh);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.strokeRect(rx0, ry0, rw, rh);
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
   const cssSafe = computeSafeRect(camera.viewportWidth, camera.viewportHeight, false);
   const safeLeft = cssSafe.left * dpr;
   const safeTop = cssSafe.top * dpr;

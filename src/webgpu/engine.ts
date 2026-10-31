@@ -366,6 +366,10 @@ export class WebGPUEngine {
     this.state.updatePumpContacts(pump);
   }
 
+  syncMorphedState(engine: Engine): void {
+    this.state.syncMorphedState(engine);
+  }
+
   /**
    * Uploads a host potential and enables pinned-electrode mode.
    *

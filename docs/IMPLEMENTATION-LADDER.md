@@ -50,9 +50,9 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
 | **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
-| **5** | **`5E`** | `READY` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
-| **6** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5E` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **7** | **`6A`** | `BLOCKED` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5E` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
+| **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
+| **6** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5E` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
+| **7** | **`6A`** | `READY` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5E` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
 | **8** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5E`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
 | **9** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B` | `6D` | Gemini Argon | `Normal` | `High` |
 | **10** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `7A` | Gemini Argon | `Normal` | `High` |
@@ -301,7 +301,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5E`: "On-Rails" Multi-Step Storyboard Player, Surgical Cell Morphing & Teacher Keyframe Recorder
 
 * **Phase ID:** `5E`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`, `5C`, `5D`
 * **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`
 * **Functional Description:**
@@ -353,7 +353,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6.0`: Headless Device & Circuit Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`)
 
 * **Phase ID:** `6.0`
-* **Status:** BLOCKED (5A–5E)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5E`
 * **Depended On By (Downstream):** `6C`, `6D`
 * **Functional Description:**
@@ -388,7 +388,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6A`: Curriculum Block A — Foundations of Electrodynamics (`Lessons L01 – L05`)
 
 * **Phase ID:** `6A`
-* **Status:** BLOCKED (5A–5E)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5E`
 * **Depended On By (Downstream):** `6B`, `6C`, `6D`
 * **Functional Description:**
@@ -442,6 +442,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-1`:** Ensure `tests/ui/lessons.test.ts` and `tests/ui/tooltips.test.ts` are updated cleanly when adding new curriculum preset IDs to `#experiment-select` and `lessons/index.json`.
+  * **[Handoff Note]:** Use LessonStep[], morphSceneCells (src/sim/morph.ts), and applyLessonStep (src/ui/storyboard.ts) following the f8-pn-diode reference storyboard.
+
   * **[Handoff Note]:** Layers surfaceCharge (bit 8) and currentDensity (bit 9) are available in LayerVisibility and packLayerFlags for L02 and L04 storyboards.
 
 

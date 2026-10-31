@@ -568,22 +568,109 @@
       display: none;
     }
 
-    /* Guidance & Prediction Banner */
-    .guidance-banner {
+    /* Callout Layer, Leaders SVG, Guidance & Prediction Banner */
+    #callout-layer {
       position: absolute;
-      top: 12px;
-      left: 16px;
-      right: 16px;
+      inset: 0;
       z-index: 10;
+      pointer-events: none;
+    }
+
+    .callout-leaders-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .guidance-banner,
+    .callout-card {
+      position: absolute;
+      top: 46px;
+      left: 16px;
+      right: auto;
+      z-index: 10;
+      pointer-events: auto;
       background: rgba(19, 26, 46, 0.92);
       backdrop-filter: blur(8px);
-      border: 1px solid var(--border-color);
+      border: 1px solid rgba(56, 189, 248, 0.45);
       border-radius: 10px;
       padding: 10px 14px;
-      max-width: 800px;
-      margin: 0 auto;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-      transition: padding 0.15s ease-in-out, width 0.15s ease-in-out;
+      width: 300px;
+      min-width: 220px;
+      max-width: 360px;
+      margin: 0;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      transition: padding 0.15s ease-in-out;
+    }
+
+    .callout-card.callout-warn,
+    .guidance-banner.callout-warn {
+      border-color: #ef4444;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35), 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .callout-warn-tag {
+      display: none;
+      color: #fca5a5;
+      font-size: 0.68rem;
+      font-weight: 700;
+      margin-left: auto;
+    }
+
+    .callout-warn .callout-warn-tag {
+      display: inline-flex;
+    }
+
+    .callout-resize-grip {
+      display: none;
+      position: absolute;
+      right: 2px;
+      bottom: 1px;
+      width: 16px;
+      height: 16px;
+      font-size: 0.72rem;
+      line-height: 16px;
+      text-align: center;
+      color: var(--accent-amber);
+      cursor: nwse-resize;
+      user-select: none;
+    }
+
+    #workspace-shell.teacher .callout-resize-grip,
+    body.teacher .callout-resize-grip {
+      display: block;
+    }
+
+    #workspace-shell.teacher .guidance-header,
+    #workspace-shell.teacher .callout-header,
+    body.teacher .guidance-header,
+    body.teacher .callout-header {
+      cursor: move;
+    }
+
+    .callout-target-pin {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      margin: -12px 0 0 -12px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      border-radius: 50%;
+      background: rgba(245, 158, 11, 0.22);
+      border: 1px solid var(--accent-amber);
+      pointer-events: auto;
+      cursor: grab;
+      user-select: none;
+    }
+
+    #workspace-shell.teacher .callout-target-pin,
+    body.teacher .callout-target-pin {
+      display: flex;
     }
 
     .guidance-header {
@@ -1009,6 +1096,104 @@
       color: var(--text-main);
       backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
+    }
+
+    .hud-pill-btn {
+      min-height: 24px;
+      height: 24px;
+      padding: 0 7px;
+      font-size: 0.72rem;
+      border-radius: 5px;
+      border: 1px solid var(--border-color);
+      background: rgba(19, 26, 46, 0.9);
+      color: var(--text-main);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .hud-pill-btn:hover:not(:disabled) {
+      border-color: var(--accent-cyan);
+      background: #0f2544;
+    }
+
+    .step-pill {
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .step-pill.active {
+      border-color: var(--accent-cyan);
+      background: #0c4a6e;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .step-pill.visited:not(.active) {
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .teacher-steps-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 0.75rem;
+    }
+
+    .step-pager {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .step-pager-label {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .teacher-step-list,
+    .teacher-callout-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .teacher-step-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border-color);
+      background: #0d1424;
+      font-size: 0.72rem;
+    }
+
+    .teacher-step-row.active {
+      border-color: var(--accent-cyan);
+      background: #10243e;
+    }
+
+    .teacher-step-label-input {
+      flex: 1;
+      min-width: 0;
+      height: 22px;
+      padding: 2px 5px;
+      font-size: 0.72rem;
+      background: #080d1a;
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+    }
+
+    .teacher-callout-summary {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     #status-bar {
@@ -1743,36 +1928,41 @@
 
     <!-- Center Stage: WebGPU Canvas, Guidance & Oscilloscope -->
     <main class="stage" id="center-column">
-      <!-- Floating Guidance & Prediction Card -->
-      <div class="guidance-banner" id="guidance-banner">
-        <div class="guidance-header" id="guidance-header">
-          <span class="guidance-title">💡 Mission &amp; Prediction</span>
-          <button id="btn-toggle-guidance" class="btn-toggle-guidance" aria-expanded="true" aria-label="Minimize question and guidance" title="Minimize question and guidance">
-            <span id="guidance-toggle-icon">−</span>
-          </button>
-        </div>
-        <div class="guidance-body" id="guidance-body">
-          <p id="guidance-text"></p>
-          <div class="prediction-card" id="prediction-card" style="display: none;">
-            <div class="prediction-prompt" id="prediction-prompt"></div>
-            <div class="prediction-options" id="prediction-options"></div>
-            <div class="prediction-explanation" id="prediction-explanation" style="display: none;">
-              <div id="prediction-explanation-text"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- WebGPU Physical Simulation Canvas & Interactive HUD Overlay -->
       <div class="canvas-viewport" id="canvas-container">
         <canvas id="sim-canvas"></canvas>
         <canvas id="overlay-canvas" aria-hidden="true"></canvas>
 
+        <!-- Floating Callouts, Leader Arrows & Prediction Layer -->
+        <div id="callout-layer">
+          <svg id="callout-leaders-svg" class="callout-leaders-svg" viewBox="0 0 1376 826"></svg>
+          <div class="guidance-banner callout-card" id="guidance-banner" data-callout-index="0">
+            <div class="guidance-header callout-header" id="guidance-header">
+              <span class="guidance-title guidance-badge" id="guidance-badge-title">💡 Mission &amp; Prediction</span>
+              <span class="callout-warn-tag" hidden>⚠ covers circuit</span>
+              <button id="btn-toggle-guidance" class="btn-toggle-guidance" aria-expanded="true" aria-label="Minimize question and guidance" title="Minimize question and guidance">
+                <span id="guidance-toggle-icon">−</span>
+              </button>
+            </div>
+            <div class="guidance-body callout-body" id="guidance-body">
+              <p id="guidance-text"></p>
+              <div class="prediction-card" id="prediction-card" style="display: none;">
+                <div class="prediction-prompt" id="prediction-prompt"></div>
+                <div class="prediction-options" id="prediction-options"></div>
+                <div class="prediction-explanation" id="prediction-explanation" style="display: none;">
+                  <div id="prediction-explanation-text"></div>
+                </div>
+              </div>
+            </div>
+            <div class="callout-resize-grip" title="Drag to resize callout width">↘</div>
+          </div>
+        </div>
+
         <!-- Perimeter HUD Safe-Frame Bands (#canvas-hud) -->
         <div id="canvas-hud">
           <div class="hud-top-stack">
             <div class="hud-band" id="band-t1">
-              <div id="step-scrubber-bar" class="hud-pill" hidden></div>
+              <div id="step-scrubber-bar" class="hud-pill"></div>
               <div id="history-pills" class="hud-pill" role="group" aria-label="History Actions" style="margin-left: auto;">
                 <button type="button" id="btn-undo" class="btn-secondary" style="min-height: 48px;" aria-label="Undo canvas change (Ctrl+Z)" title="Undo (Ctrl+Z)" data-tooltip-key="btn-undo" disabled>↶ Undo</button>
                 <button type="button" id="btn-redo" class="btn-secondary" style="min-height: 48px;" aria-label="Redo canvas change (Ctrl+Y)" title="Redo (Ctrl+Y)" data-tooltip-key="btn-redo" disabled>↷ Redo</button>
@@ -1780,7 +1970,12 @@
             </div>
             <div class="hud-band" id="band-t2" hidden style="display: none;">
               <div id="teacher-keyframe-bar" class="hud-pill">
-                <span style="color: var(--accent-amber); font-weight: 700;">Teacher Mode</span>
+                <span style="color: var(--accent-amber); font-weight: 700;">● REC</span>
+                <button type="button" id="btn-step-update" class="hud-pill-btn" title="Update active step from current view">● Update Step from View</button>
+                <button type="button" id="btn-step-record" class="hud-pill-btn" title="Record new step from current view">+ Record Step</button>
+                <button type="button" id="btn-step-spotlight" class="hud-pill-btn" title="Toggle spotlight mask to current view">⌖ Spotlight = View</button>
+                <button type="button" id="btn-step-add-callout" class="hud-pill-btn" title="Add callout card to current step">🎯 Add Callout</button>
+                <button type="button" id="btn-step-delete" class="hud-pill-btn" title="Delete current step">🗑 Delete Step</button>
               </div>
             </div>
           </div>

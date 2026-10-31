@@ -11,6 +11,7 @@
  * - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
  * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
  * - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
+ * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -33,7 +34,7 @@ import { WebGPUEngine } from '../webgpu/engine.js';
 import { requestSimDevice, WebGpuUnavailableError } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
 import { packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
-import { ViewportCamera, wheelZoomFactor, computeSafeRect } from './camera.js';
+import { ViewportCamera, wheelZoomFactor, computeSafeRect, type ScreenRect } from './camera.js';
 import {
   paintStroke,
   paintCell,
@@ -92,6 +93,10 @@ import {
   type ExperimentUIProfile,
   type ExperimentDefinition,
   type PredictionQuestion,
+  type LessonCallout,
+  type ElectrodeStepOverride,
+  type CellPatch,
+  type LessonStep,
 } from './experiments.js';
 import {
   encodeExperimentHash,
@@ -121,6 +126,7 @@ import {
   getInitialScopeAveragingWindow,
   applyElectrodeConfigPatch,
   flipBatteryPolarity,
+  morphSceneCells,
   SETTING_KEY_TO_ID,
   CANONICAL_WORLD_SETTINGS_DEFAULTS,
   type GridAnchor,
@@ -134,8 +140,37 @@ export {
   getInitialScopeAveragingWindow,
   applyElectrodeConfigPatch,
   flipBatteryPolarity,
+  morphSceneCells,
   SETTING_KEY_TO_ID,
   CANONICAL_WORLD_SETTINGS_DEFAULTS,
+};
+
+import {
+  StoryboardUI,
+  scoreCalloutPlacement,
+  computeDefaultProtectRects,
+  buildCalloutKeepOutRects,
+  clipGridRectToScene,
+  gridRectToScreenRect,
+  rectOverlapArea,
+  type ScreenBox,
+  type CalloutPlacementResult,
+} from './storyboard.js';
+
+export {
+  StoryboardUI,
+  scoreCalloutPlacement,
+  computeDefaultProtectRects,
+  buildCalloutKeepOutRects,
+  clipGridRectToScene,
+  gridRectToScreenRect,
+  rectOverlapArea,
+  type ScreenBox,
+  type CalloutPlacementResult,
+  type LessonCallout,
+  type ElectrodeStepOverride,
+  type CellPatch,
+  type LessonStep,
 };
 
 
@@ -181,9 +216,12 @@ export {
 export class BrowserApp {
   session: SimulationSession;
   gpuEngine?: WebGPUEngine;
+  camera?: ViewportCamera;
+  storyboard?: StoryboardUI;
   rebuildEnginesFn?: (fitCamera?: boolean) => Promise<void>;
   syncWorldParamsFn?: (world: WorldSettings) => void;
   updateUIFn?: () => void;
+  applyLessonStepFn?: (stepIndex: number) => LessonStep | null;
   spaceHeld: boolean = false;
   spaceChordConsumed: boolean = false;
   keyIHeld: boolean = false;
@@ -194,12 +232,71 @@ export class BrowserApp {
     rebuildEnginesFn?: (fitCamera?: boolean) => Promise<void>,
     syncWorldParamsFn?: (world: WorldSettings) => void,
     updateUIFn?: () => void,
+    camera?: ViewportCamera,
   ) {
     this.session = session;
     this.gpuEngine = gpuEngine;
     this.rebuildEnginesFn = rebuildEnginesFn;
     this.syncWorldParamsFn = syncWorldParamsFn;
     this.updateUIFn = updateUIFn;
+    this.camera = camera;
+  }
+
+  getSafeRect(): ScreenRect {
+    const vw = this.camera?.viewportWidth || 1376;
+    const vh = this.camera?.viewportHeight || 826;
+    return computeSafeRect(
+      vw,
+      vh,
+      this.session.unlockAllControls && this.session.teacherDrawerOpen,
+    );
+  }
+
+  applyLessonStep(stepIndex: number): LessonStep | null {
+    if (this.applyLessonStepFn) {
+      return this.applyLessonStepFn(stepIndex);
+    }
+    const step = this.session.applyLessonStep(stepIndex, {
+      gpuEngine: this.gpuEngine,
+      camera: this.camera,
+      safeRect: this.getSafeRect(),
+    });
+    this.updateUI();
+    this.storyboard?.syncAll();
+    return step;
+  }
+
+  handleStepShortcut(e: {
+    code?: string;
+    key?: string;
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    altKey?: boolean;
+    preventDefault?: () => void;
+  }): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const isPrev =
+      e.code === 'BracketLeft' ||
+      e.key === '[' ||
+      e.code === 'ArrowLeft' ||
+      e.key === 'ArrowLeft';
+    const isNext =
+      e.code === 'BracketRight' ||
+      e.key === ']' ||
+      e.code === 'ArrowRight' ||
+      e.key === 'ArrowRight';
+    if (!isPrev && !isNext) return false;
+    const steps = this.session.getEffectiveSteps();
+    if (steps.length <= 1) return false;
+    e.preventDefault?.();
+    const nextIdx = Math.max(
+      0,
+      Math.min(steps.length - 1, this.session.activeStepIndex + (isNext ? 1 : -1)),
+    );
+    if (nextIdx !== this.session.activeStepIndex) {
+      this.applyLessonStep(nextIdx);
+    }
+    return true;
   }
 
   async undo(): Promise<boolean> {
@@ -683,10 +780,14 @@ export async function initApp(): Promise<void> {
       camera.viewportHeight,
       session.unlockAllControls && session.teacherDrawerOpen,
     );
-    camera.fitToRect(
-      { x0: 0, y0: 0, x1: session.scene.width, y1: session.scene.height },
-      safe,
-    );
+    const activeStep = session.steps[session.activeStepIndex];
+    const targetRect = activeStep?.cameraRect ?? {
+      x0: 0,
+      y0: 0,
+      x1: session.scene.width,
+      y1: session.scene.height,
+    };
+    camera.fitToRect(targetRect, safe);
   }
 
   function resizeCanvas() {
@@ -708,6 +809,8 @@ export async function initApp(): Promise<void> {
       scopeCanvas.width = Math.max(1, Math.floor((scopeRect.width || 800) * curDpr));
       scopeCanvas.height = Math.max(1, Math.floor((scopeRect.height || 110) * curDpr));
     }
+
+    browserApp?.storyboard?.layoutCalloutsAndLeaders();
   }
   window.addEventListener('resize', resizeCanvas);
   const canvasContainerEl =
@@ -870,7 +973,77 @@ export async function initApp(): Promise<void> {
   }
 
   // DOM element references
-  const browserApp = new BrowserApp(session, gpuEngine, rebuildEngines, syncWorldParams);
+  const browserApp = new BrowserApp(session, gpuEngine, rebuildEngines, syncWorldParams, undefined, camera);
+
+  function showToast(msg: string) {
+    const toastEl = document.getElementById('toast');
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('visible');
+    window.setTimeout(() => {
+      toastEl.classList.remove('visible');
+    }, 1800);
+  }
+
+  function snapshotCurrentScopeForGhost() {
+    const colors = resolveProbeColors(session.probes);
+    const snap = session.probes
+      .map((p, idx) => {
+        const r = getProbeRing(p.id).values();
+        return {
+          label: p.label,
+          color: colors[idx] ?? '#38bdf8',
+          unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
+          times: r.times,
+          values: r.values,
+        };
+      })
+      .filter((s) => s.times.length > 0);
+    return snap.length > 0 ? snap : null;
+  }
+
+  const storyboard = new StoryboardUI({
+    getSession: () => session,
+    getCamera: () => camera,
+    onSelectStep: (idx: number) => {
+      browserApp.applyLessonStep(idx);
+    },
+    onStepsMutated: () => {
+      saveStorageState(session.toSerializedState());
+      updateUI();
+    },
+    showToast,
+  });
+  browserApp.storyboard = storyboard;
+  browserApp.applyLessonStepFn = (stepIndex: number) => {
+    const safe = computeSafeRect(
+      camera.viewportWidth,
+      camera.viewportHeight,
+      session.unlockAllControls && session.teacherDrawerOpen,
+    );
+    const ghostSnap = snapshotCurrentScopeForGhost();
+    if (ghostSnap) {
+      session.snapshotGhostTrace(ghostSnap);
+    }
+    const step = session.applyLessonStep(stepIndex, {
+      gpuEngine,
+      probeRings,
+      camera,
+      safeRect: safe,
+    });
+    if (step) {
+      cpuEngine = session.engine;
+      syncGpuProbes();
+      syncGpuParams();
+      refreshProbeValues();
+      recordScopeEvent(`Step ${stepIndex + 1}`, '#38bdf8');
+      saveStorageState(session.toSerializedState());
+    }
+    updateUI();
+    storyboard.syncAll();
+    return step;
+  };
+  storyboard.bindControls();
   const playBtn = document.getElementById('btn-play') as HTMLButtonElement | null;
   const stepBtn = document.getElementById('btn-step') as HTMLButtonElement | null;
   const resetBtn = document.getElementById('btn-reset') as HTMLButtonElement | null;
@@ -1094,8 +1267,11 @@ export async function initApp(): Promise<void> {
 
     // Prediction question
     const effectivePrediction = session.getEffectivePrediction();
+    const activeLessonStep = session.steps[session.activeStepIndex];
+    const showPredictionInStep =
+      session.steps.length === 0 || Boolean(activeLessonStep?.showPrediction);
     if (predictionCard) {
-      if (effectivePrediction) {
+      if (effectivePrediction && showPredictionInStep) {
         predictionCard.style.display = 'block';
         if (predictionPrompt) predictionPrompt.textContent = effectivePrediction.prompt;
         if (predictionOptions) {
@@ -1135,6 +1311,8 @@ export async function initApp(): Promise<void> {
         predictionCard.style.display = 'none';
       }
     }
+
+    storyboard.syncAll();
 
     // Sliders visibility & values
     if (voltageGroup) voltageGroup.style.display = session.showVoltageSlider() ? 'block' : 'none';
@@ -2231,7 +2409,11 @@ export async function initApp(): Promise<void> {
     ) {
       resizeCanvas();
     }
+    const wasAnimating = camera.isAnimating();
     camera.stepAnimation(performance.now());
+    if (wasAnimating) {
+      storyboard.layoutCalloutsAndLeaders();
+    }
 
     if (session.running) {
       if (gpuEngine) {
@@ -2328,6 +2510,7 @@ export async function initApp(): Promise<void> {
           wireElbow: workspaceController.getWireElbow(),
           selectedStamp: session.selectedStamp,
           dopantStride: session.dopantStride,
+          spotlightRect: session.activeSpotlightRect,
           boxPreview:
             (session.paintMode === 'box' ||
               session.paintMode === 'wire' ||
@@ -2454,6 +2637,11 @@ export async function initApp(): Promise<void> {
 
     // Space -> defer Play/Pause toggle to keyup so Space+Left-Drag pan chord can consume it
     if (browserApp.handleSpaceKeyDown(e)) {
+      return;
+    }
+
+    // [ / ] and ArrowLeft / ArrowRight -> Storyboard step navigation
+    if (browserApp.handleStepShortcut(e)) {
       return;
     }
 

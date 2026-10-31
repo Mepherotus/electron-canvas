@@ -249,6 +249,7 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       if (mode === 'STROKE' || mode === 'PRESS_PENDING') {
         cancelActiveStroke();
       }
+      camera.cancelAnimation();
       mode = 'PINCH';
       isPanning = false;
       isPointerDown = false;
@@ -264,6 +265,7 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       if (spaceHeld) {
         options.consumeSpaceChord?.();
       }
+      camera.cancelAnimation();
       mode = 'PAN';
       isPanning = true;
       isPointerDown = false;

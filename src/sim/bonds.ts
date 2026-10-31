@@ -862,3 +862,6 @@ export function populate(
   return { nuclei, electrons, bonds };
 }
 
+export { morphSceneCells, type MorphPatch, type MorphSceneResult } from './morph.js';
+
+

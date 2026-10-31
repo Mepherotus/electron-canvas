@@ -255,20 +255,32 @@ export class GpuState {
       GPUBufferUsage.COPY_SRC |
       GPUBufferUsage.COPY_DST;
 
-    // Buffer sizes: every buffer size MUST be Math.max(16, count * stride)
+    // Buffer sizes: every buffer size MUST be Math.max(16, count * stride),
+    // with morph headroom on non-empty scenes so live cellPatches write in-place.
+    const hasParticles = counts.electrons > 0 || counts.nuclei > 0;
+    const maxElectronsCap = hasParticles
+      ? Math.max(counts.electrons, totalSites * 2 + 128)
+      : counts.electrons;
+    const maxNucleiCap = hasParticles
+      ? Math.max(counts.nuclei, totalSites)
+      : counts.nuclei;
+    const maxSpotsCap = hasParticles
+      ? Math.max(counts.spots, totalSites * 4)
+      : counts.spots;
+
     const paramsBufSize = Math.max(16, SIM_PARAMS_SIZE);
     const counterLinesBufSize = Math.max(16, COUNTER_LINES_SIZE);
     const materialsBufSize = Math.max(16, MATERIAL_TABLE_SIZE);
-    const electronsBufSize = Math.max(ELECTRON_STRIDE, counts.electrons * ELECTRON_STRIDE);
-    const nucleiBufSize = Math.max(NUCLEUS_STRIDE, counts.nuclei * NUCLEUS_STRIDE);
-    const spotsBufSize = Math.max(SPOT_STRIDE, counts.spots * SPOT_STRIDE);
+    const electronsBufSize = Math.max(ELECTRON_STRIDE, maxElectronsCap * ELECTRON_STRIDE);
+    const nucleiBufSize = Math.max(NUCLEUS_STRIDE, maxNucleiCap * NUCLEUS_STRIDE);
+    const spotsBufSize = Math.max(SPOT_STRIDE, maxSpotsCap * SPOT_STRIDE);
     const sitesBufSize = Math.max(16, totalSites * 8); // vec2<i32> per site
-    const slotOccupantBufSize = Math.max(16, 2 * counts.spots * 4);
+    const slotOccupantBufSize = Math.max(16, 2 * maxSpotsCap * 4);
     const claimsBufSize = Math.max(
       16,
-      (2 * counts.spots + counts.nuclei) * 4,
+      (2 * maxSpotsCap + maxNucleiCap) * 4,
     );
-    const bondChoiceBufSize = Math.max(16, counts.electrons * 4);
+    const bondChoiceBufSize = Math.max(16, maxElectronsCap * 4);
     const fieldEbBufSize = Math.max(
       16,
       (layout.nEx + layout.nEy + layout.nBz) * 4,
@@ -279,7 +291,7 @@ export class GpuState {
       16,
       (layout.nEx + layout.nEy + layout.nRho) * 4,
     );
-    const nucleusForceBufSize = Math.max(16, 2 * counts.nuclei * 4);
+    const nucleusForceBufSize = Math.max(16, 2 * maxNucleiCap * 4);
     const murPrevBufSize = Math.max(16, (4 * layout.ny + 4 * layout.nx) * 4);
     const counterAccBufSize = Math.max(16, 8 * 4);
     let totalAllContactSites = engine.pump.minusSites.length + engine.pump.plusSites.length;
@@ -841,6 +853,134 @@ export class GpuState {
       );
       this.device.queue.writeBuffer(this.buffers.nuclei, 0, buf);
     }
+  }
+
+  /**
+   * Synchronizes morphed scene cells, particles, bonds, and site mappings to GPU buffers.
+   */
+  syncMorphedState(engine: Engine): boolean {
+    const storageUsage =
+      GPUBufferUsage.STORAGE |
+      GPUBufferUsage.COPY_SRC |
+      GPUBufferUsage.COPY_DST;
+
+    this.counts.electrons = engine.electrons.count;
+    this.counts.nuclei = engine.nuclei.count;
+    this.counts.spots = engine.bonds.spotCount;
+
+    this.siteToNucleus.fill(-1);
+    for (let k = 0; k < engine.nuclei.count; k++) {
+      this.siteToNucleus[engine.nuclei.site[k]] = k;
+    }
+
+    let maxMargin = 0;
+    for (let s = 0; s < engine.bonds.spotCount; s++) {
+      const k = engine.bonds.spotStiffness[s];
+      const Ef = engine.bonds.spotFreeingEnergy[s];
+      if (k > 0) {
+        const dMax = Math.sqrt((2 * Ef) / k);
+        if (dMax > maxMargin) {
+          maxMargin = dMax;
+        }
+      }
+    }
+    this.params.captureRadius = Math.max(1, Math.ceil(maxMargin + 1.62));
+    this.params.electronCount = engine.electrons.count;
+    this.params.nucleusCount = engine.nuclei.count;
+    this.params.spotCount = engine.bonds.spotCount;
+
+    let reallocated = false;
+    const ensureStorageBuffer = (
+      key: keyof GpuBuffers,
+      label: string,
+      requiredBytes: number,
+    ) => {
+      if (this.buffers[key].size < requiredBytes) {
+        this.buffers[key].destroy();
+        this.buffers[key] = this.device.createBuffer({
+          label,
+          size: Math.max(16, requiredBytes),
+          usage: storageUsage,
+        });
+        reallocated = true;
+      }
+    };
+
+    ensureStorageBuffer(
+      'electrons',
+      'electrons',
+      Math.max(ELECTRON_STRIDE, this.counts.electrons * ELECTRON_STRIDE),
+    );
+    ensureStorageBuffer(
+      'nuclei',
+      'nuclei',
+      Math.max(NUCLEUS_STRIDE, this.counts.nuclei * NUCLEUS_STRIDE),
+    );
+    ensureStorageBuffer(
+      'spots',
+      'spots',
+      Math.max(SPOT_STRIDE, this.counts.spots * SPOT_STRIDE),
+    );
+    ensureStorageBuffer(
+      'slotOccupant',
+      'slotOccupant',
+      Math.max(16, 2 * this.counts.spots * 4),
+    );
+    ensureStorageBuffer(
+      'claims',
+      'claims',
+      Math.max(16, (2 * this.counts.spots + this.counts.nuclei) * 4),
+    );
+    ensureStorageBuffer(
+      'bondChoice',
+      'bondChoice',
+      Math.max(16, this.counts.electrons * 4),
+    );
+    ensureStorageBuffer(
+      'nucleusForce',
+      'nucleusForce',
+      Math.max(16, 2 * this.counts.nuclei * 4),
+    );
+
+    this.device.queue.writeBuffer(this.buffers.materials, 0, packMaterialTable());
+    this.updateSiteMaterials(engine.scene.materials);
+    this.uploadParticles(engine);
+
+    if (this.counts.spots > 0) {
+      this.device.queue.writeBuffer(
+        this.buffers.spots,
+        0,
+        packSpots(engine.bonds),
+      );
+      this.device.queue.writeBuffer(
+        this.buffers.slotOccupant,
+        0,
+        engine.bonds.slotOccupant.buffer,
+        engine.bonds.slotOccupant.byteOffset,
+        2 * this.counts.spots * 4,
+      );
+    }
+
+    const claimsCount = Math.max(4, 2 * this.counts.spots + this.counts.nuclei);
+    if (claimsCount * 4 <= this.buffers.claims.size) {
+      const claimsData = new Uint32Array(claimsCount).fill(0xffffffff);
+      this.device.queue.writeBuffer(this.buffers.claims, 0, claimsData.buffer);
+    }
+
+    const bondChoiceCount = Math.max(4, this.counts.electrons);
+    if (bondChoiceCount * 4 <= this.buffers.bondChoice.size) {
+      const bondChoiceData = new Int32Array(bondChoiceCount);
+      this.device.queue.writeBuffer(this.buffers.bondChoice, 0, bondChoiceData.buffer);
+    }
+
+    if (this.layout.nRho > 0) {
+      const rhoData = new Float32Array(this.layout.nRho);
+      rhoData.set(engine.grid.rho, 0);
+      this.device.queue.writeBuffer(this.buffers.rho, 0, rhoData.buffer);
+    }
+
+    this.updatePumpContacts(engine.pump);
+    return reallocated;
   }
 
   runPass(encode: (pass: GPUComputePassEncoder) => void): void {

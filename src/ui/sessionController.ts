@@ -81,6 +81,8 @@ import {
   type ExperimentPreset,
   type ExperimentUIProfile,
   type PredictionQuestion,
+  type LessonStep,
+  type LessonCallout,
 } from './experiments.js';
 import {
   encodeExperimentHash,
@@ -91,6 +93,10 @@ import {
   saveStorageState,
 } from './share.js';
 import { SceneHistoryStack, type CanvasSnapshot } from './history.js';
+import { morphSceneCells } from '../sim/morph.js';
+import type { ViewportCamera, ScreenRect, GridRect } from './camera.js';
+
+export { morphSceneCells } from '../sim/morph.js';
 
 export const SETTING_KEY_TO_ID: Record<string, string> = {
   c: 'setting-c',
@@ -127,6 +133,7 @@ export interface NonDestructiveResizeResult {
   di: number;
   dj: number;
   probes: Probe[];
+  steps: LessonStep[];
 }
 
 /**
@@ -139,6 +146,7 @@ export function resizeSceneNonDestructive(
   newH: number,
   anchor: GridAnchor = 'center',
   probes: Probe[] = [],
+  steps: LessonStep[] = [],
 ): NonDestructiveResizeResult {
   const w = Math.max(16, Math.min(200, Math.round(newW)));
   const h = Math.max(12, Math.min(120, Math.round(newH)));
@@ -181,6 +189,18 @@ export function resizeSceneNonDestructive(
 
   const clampX = (x: number): number => Math.max(0, Math.min(w, x));
   const clampY = (y: number): number => Math.max(0, Math.min(h, y));
+  const clampCellX = (x: number): number => Math.max(0, Math.min(w - 1, Math.round(x)));
+  const clampCellY = (y: number): number => Math.max(0, Math.min(h - 1, Math.round(y)));
+  const shiftCellRect = <T extends { x0: number; y0: number; x1: number; y1: number }>(
+    r: T,
+  ): T => ({
+    ...r,
+    x0: clampCellX(r.x0 + di),
+    y0: clampCellY(r.y0 + dj),
+    x1: clampCellX(r.x1 + di),
+    y1: clampCellY(r.y1 + dj),
+  });
+
   const nextProbes: Probe[] = probes.map((p) => {
     if (p.type === 'voltmeter') {
       return {
@@ -207,11 +227,38 @@ export function resizeSceneNonDestructive(
     };
   });
 
+  const nextSteps: LessonStep[] = steps.map((step) => ({
+    ...step,
+    cameraRect: step.cameraRect ? shiftCellRect(step.cameraRect) : undefined,
+    spotlightRect:
+      step.spotlightRect === null
+        ? null
+        : step.spotlightRect
+          ? shiftCellRect(step.spotlightRect)
+          : undefined,
+    protectRects: step.protectRects
+      ? step.protectRects.map((pr) => shiftCellRect(pr))
+      : undefined,
+    cellPatches: step.cellPatches
+      ? step.cellPatches.map((cp) => shiftCellRect(cp))
+      : undefined,
+    callouts: step.callouts.map((c) => ({
+      ...c,
+      targetCell: c.targetCell
+        ? {
+            x: clampCellX(c.targetCell.x + di),
+            y: clampCellY(c.targetCell.y + dj),
+          }
+        : undefined,
+    })),
+  }));
+
   return {
     scene: nextScene,
     di,
     dj,
     probes: nextProbes,
+    steps: nextSteps,
   };
 }
 
@@ -382,6 +429,11 @@ export class SimulationSession {
     times: Float64Array;
     values: Float64Array;
   }> | null = null;
+  steps: LessonStep[] = [];
+  activeStepIndex: number = 0;
+  activeSpotlightRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  visitedSteps: Set<number> = new Set([0]);
+  stepPage: number = 0;
   engine: Engine;
 
   readonly history: SceneHistoryStack = new SceneHistoryStack(32);
@@ -500,6 +552,13 @@ export class SimulationSession {
     this.voltageKernelRadius = 3;
     this.voltageMapMode = 'potential';
     this.activeElectrodeId = null;
+    this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
+    this.activeStepIndex = 0;
+    this.visitedSteps = new Set([0]);
+    this.stepPage = 0;
+    this.activeSpotlightRect = this.steps[0]?.spotlightRect
+      ? { ...this.steps[0].spotlightRect }
+      : null;
     this.engine = this.buildEngine();
   }
 
@@ -523,6 +582,13 @@ export class SimulationSession {
     this.activeElectrodeId = null;
     this.layers = { ...this.preset.defaultLayers };
     this.probes = this.preset.defaultProbes.map((p) => ({ ...p }));
+    this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
+    this.activeStepIndex = 0;
+    this.visitedSteps = new Set([0]);
+    this.stepPage = 0;
+    this.activeSpotlightRect = this.steps[0]?.spotlightRect
+      ? { ...this.steps[0].spotlightRect }
+      : null;
     this.sceneVersion++;
     this.buildEngine();
 
@@ -547,6 +613,13 @@ export class SimulationSession {
     this.activeElectrodeId = null;
     this.layers = { ...this.preset.defaultLayers };
     this.probes = this.preset.defaultProbes.map((p) => ({ ...p }));
+    this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
+    this.activeStepIndex = 0;
+    this.visitedSteps = new Set([0]);
+    this.stepPage = 0;
+    this.activeSpotlightRect = this.steps[0]?.spotlightRect
+      ? { ...this.steps[0].spotlightRect }
+      : null;
     this.sceneVersion++;
     this.buildEngine();
   }
@@ -1282,17 +1355,386 @@ export class SimulationSession {
       return { changed: false, di: 0, dj: 0 };
     }
     this.history.pushCurrent(this.scene, this.probes);
-    const res = resizeSceneNonDestructive(this.scene, w, h, anchor, this.probes);
+    const res = resizeSceneNonDestructive(
+      this.scene,
+      w,
+      h,
+      anchor,
+      this.probes,
+      this.steps,
+    );
     this.scene.width = res.scene.width;
     this.scene.height = res.scene.height;
     this.scene.materials = res.scene.materials;
     this.scene.electrodes = res.scene.electrodes;
     this.probes = res.probes;
+    this.steps = res.steps;
+    if (this.activeSpotlightRect) {
+      const clampX = (x: number) => Math.max(0, Math.min(w - 1, Math.round(x)));
+      const clampY = (y: number) => Math.max(0, Math.min(h - 1, Math.round(y)));
+      this.activeSpotlightRect = {
+        x0: clampX(this.activeSpotlightRect.x0 + res.di),
+        y0: clampY(this.activeSpotlightRect.y0 + res.dj),
+        x1: clampX(this.activeSpotlightRect.x1 + res.di),
+        y1: clampY(this.activeSpotlightRect.y1 + res.dj),
+      };
+    }
     this.running = false;
     this.sceneDirtyForRebuild = true;
     this.sceneVersion++;
     this.buildEngine();
     return { changed: true, di: res.di, dj: res.dj };
+  }
+
+  getEffectiveSteps(): LessonStep[] {
+    if (this.steps.length > 0) {
+      return this.steps;
+    }
+    return [
+      {
+        id: 'step-1',
+        label: '1. Explore',
+        callouts: [
+          {
+            id: 'callout-0',
+            title: this.getEffectiveTitle(),
+            bodyHtml: this.getEffectiveGuidance(),
+          },
+        ],
+        showPrediction: Boolean(this.getEffectivePrediction()),
+      },
+    ];
+  }
+
+  ensureEditableSteps(): LessonStep[] {
+    if (this.steps.length === 0) {
+      this.steps = this.getEffectiveSteps().map((s) => structuredClone(s));
+    }
+    return this.steps;
+  }
+
+  applyLessonStep(
+    stepIndex: number,
+    options?: {
+      gpuEngine?: WebGPUEngine | null;
+      probeRings?: Map<string, TimeSeriesRing>;
+      camera?: ViewportCamera | null;
+      safeRect?: ScreenRect | null;
+      skipWarmup?: boolean;
+    },
+  ): LessonStep | null {
+    const list = this.getEffectiveSteps();
+    if (list.length === 0) return null;
+    const idx = Math.max(0, Math.min(list.length - 1, Math.floor(stepIndex)));
+    const step = list[idx];
+    this.activeStepIndex = idx;
+    this.visitedSteps.add(idx);
+
+    // 1. Snapshot current oscilloscope trace into ghostSeries before applying the new step
+    const rings = options?.probeRings;
+    if (rings && rings.size > 0) {
+      const snapped: Array<{
+        label: string;
+        color: string;
+        unit: string;
+        times: Float64Array;
+        values: Float64Array;
+      }> = [];
+      for (const p of this.probes) {
+        const r = rings.get(p.id);
+        if (r) {
+          const ordered = r.values();
+          if (ordered.times.length > 0) {
+            snapped.push({
+              label: `${p.label} (prev)`,
+              color:
+                p.type === 'voltmeter'
+                  ? '#38bdf8'
+                  : p.type === 'ammeter'
+                    ? '#fb7185'
+                    : '#fbbf24',
+              unit:
+                p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : 'eV',
+              times: ordered.times,
+              values: ordered.values,
+            });
+          }
+        }
+      }
+      if (snapped.length > 0) {
+        this.ghostSeries = snapped;
+      }
+    } else if (this.probes.length > 0 && !this.ghostSeries) {
+      this.ghostSeries = this.probes.map((p) => ({
+        label: `${p.label} (prev)`,
+        color:
+          p.type === 'voltmeter'
+            ? '#38bdf8'
+            : p.type === 'ammeter'
+              ? '#fb7185'
+              : '#fbbf24',
+        unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : 'eV',
+        times: new Float64Array([this.engine.time]),
+        values: new Float64Array([evaluateProbe(p, this.engine)]),
+      }));
+    }
+
+    // 2. Surgical cell morphing
+    if (step.cellPatches && step.cellPatches.length > 0) {
+      morphSceneCells(this.engine, step.cellPatches);
+      this.sceneVersion++;
+      options?.gpuEngine?.syncMorphedState(this.engine);
+    }
+
+    // 3. Material overrides
+    if (step.materialOverrides) {
+      for (const [rawCode, patch] of Object.entries(step.materialOverrides)) {
+        if (patch) {
+          this.updateMaterialParameters(Number(rawCode) as MaterialCode, patch);
+        }
+      }
+      options?.gpuEngine?.updateMaterialTable();
+    }
+
+    // 4. Source voltage, gate voltage, temperature, switchClosed
+    if (typeof step.sourceVoltage === 'number') {
+      this.setSourceVoltage(step.sourceVoltage);
+    }
+    if (typeof step.gateVoltage === 'number') {
+      this.setGateVoltage(step.gateVoltage);
+    }
+    if (typeof step.temperature === 'number') {
+      this.world.surroundingsTemperature = step.temperature;
+      this.engine.setSurroundingsTemperature(step.temperature);
+      options?.gpuEngine?.setSurroundingsTemperature(step.temperature);
+    }
+    if (typeof step.switchClosed === 'boolean') {
+      this.setSwitchOpen(!step.switchClosed);
+      options?.gpuEngine?.setSwitchOpen(!step.switchClosed);
+    }
+
+    // 5. Electrode overrides
+    if (step.electrodeOverrides && step.electrodeOverrides.length > 0) {
+      for (const ov of step.electrodeOverrides) {
+        let targetId: number | undefined;
+        if (ov.electrodeIndex !== undefined) {
+          const el = this.engine.electrodes[ov.electrodeIndex];
+          targetId = el?.config.id;
+        } else if (ov.role) {
+          const el = this.engine.electrodes.find((e) => {
+            if (ov.role === 'gate') return e.isInsulatedGate;
+            if (ov.role === 'plus') return !e.isInsulatedGate && e.isPlusSeed;
+            return !e.isInsulatedGate && !e.isPlusSeed;
+          });
+          targetId = el?.config.id;
+        }
+        if (targetId !== undefined) {
+          this.updateElectrodeConfig(targetId, {
+            ...(ov.mode !== undefined ? { mode: ov.mode } : {}),
+            ...(ov.dcOffset !== undefined ? { dcVoltage: ov.dcOffset } : {}),
+            ...(ov.acAmp !== undefined ? { acAmplitude: ov.acAmp } : {}),
+            ...(ov.acFreq !== undefined ? { frequency: ov.acFreq } : {}),
+            ...(ov.acPhaseDeg !== undefined
+              ? { phase: (ov.acPhaseDeg * Math.PI) / 180 }
+              : {}),
+            ...(ov.workFunction !== undefined
+              ? { workFunction: ov.workFunction }
+              : {}),
+          });
+        }
+      }
+      this.engine.refreshElectrodes(false);
+    }
+
+    // 6. Probes & Layers & Dock / Scope mode & Spotlight
+    if (step.probes) {
+      this.probes = step.probes.map((p) => ({ ...p }));
+      options?.gpuEngine?.updateProbes(this.probes);
+    }
+    if (step.layers) {
+      this.layers = { ...this.layers, ...step.layers };
+    }
+    if (step.activeDockTab) {
+      this.activeDockTab = step.activeDockTab;
+    }
+    if (step.scopeMode) {
+      this.scopeMode = step.scopeMode;
+    }
+    if (step.spotlightRect !== undefined) {
+      this.activeSpotlightRect = step.spotlightRect
+        ? { ...step.spotlightRect }
+        : null;
+    }
+
+    // 7. Warmup steps
+    if (step.warmupSteps && step.warmupSteps > 0 && !options?.skipWarmup) {
+      if (options?.gpuEngine) {
+        options.gpuEngine.step(step.warmupSteps);
+      } else {
+        this.engine.run(step.warmupSteps);
+      }
+    }
+
+    // 8. Camera transition
+    if (options?.camera) {
+      const targetRect: GridRect = step.cameraRect ?? {
+        x0: 0,
+        y0: 0,
+        x1: this.scene.width,
+        y1: this.scene.height,
+      };
+      options.camera.animateToRect(
+        targetRect,
+        options.safeRect ?? undefined,
+        380,
+      );
+    }
+
+    return step;
+  }
+
+  updateActiveStepFromView(visibleRect: GridRect): LessonStep {
+    const list = this.ensureEditableSteps();
+    const idx = Math.max(0, Math.min(list.length - 1, this.activeStepIndex));
+    const step = list[idx];
+    const clampX = (x: number) =>
+      Math.max(0, Math.min(this.scene.width, Math.round(x)));
+    const clampY = (y: number) =>
+      Math.max(0, Math.min(this.scene.height, Math.round(y)));
+    step.cameraRect = {
+      x0: clampX(Math.min(visibleRect.x0, visibleRect.x1)),
+      y0: clampY(Math.min(visibleRect.y0, visibleRect.y1)),
+      x1: clampX(Math.max(visibleRect.x0, visibleRect.x1)),
+      y1: clampY(Math.max(visibleRect.y0, visibleRect.y1)),
+    };
+    step.sourceVoltage = this.scene.source.voltage;
+    if (this.lastGateVoltage !== undefined) {
+      step.gateVoltage = this.lastGateVoltage;
+    }
+    step.temperature = this.world.surroundingsTemperature;
+    step.switchClosed = !this.scene.switchOpen;
+    step.layers = { ...this.layers };
+    step.activeDockTab = this.activeDockTab;
+    step.scopeMode = this.scopeMode;
+    return step;
+  }
+
+  recordStepFromView(visibleRect: GridRect): LessonStep {
+    const list = this.ensureEditableSteps();
+    const clampX = (x: number) =>
+      Math.max(0, Math.min(this.scene.width, Math.round(x)));
+    const clampY = (y: number) =>
+      Math.max(0, Math.min(this.scene.height, Math.round(y)));
+    const newIndex = list.length;
+    const prevStep = list[Math.max(0, Math.min(list.length - 1, this.activeStepIndex))];
+    const prevCallout = prevStep?.callouts?.[0];
+    const newStep: LessonStep = {
+      id: `step-${newIndex + 1}`,
+      label: `${newIndex + 1}. Step ${newIndex + 1}`,
+      cameraRect: {
+        x0: clampX(Math.min(visibleRect.x0, visibleRect.x1)),
+        y0: clampY(Math.min(visibleRect.y0, visibleRect.y1)),
+        x1: clampX(Math.max(visibleRect.x0, visibleRect.x1)),
+        y1: clampY(Math.max(visibleRect.y0, visibleRect.y1)),
+      },
+      spotlightRect: this.activeSpotlightRect
+        ? { ...this.activeSpotlightRect }
+        : null,
+      sourceVoltage: this.scene.source.voltage,
+      ...(this.lastGateVoltage !== undefined
+        ? { gateVoltage: this.lastGateVoltage }
+        : {}),
+      temperature: this.world.surroundingsTemperature,
+      switchClosed: !this.scene.switchOpen,
+      layers: { ...this.layers },
+      activeDockTab: this.activeDockTab,
+      scopeMode: this.scopeMode,
+      callouts: [
+        {
+          id: `callout-${newIndex + 1}-0`,
+          title: `${newIndex + 1}. Step ${newIndex + 1}`,
+          bodyHtml:
+            prevCallout?.bodyHtml ??
+            this.getEffectiveGuidance(),
+          targetCell: prevCallout?.targetCell
+            ? { ...prevCallout.targetCell }
+            : {
+                x: Math.floor(this.scene.width * 0.5),
+                y: Math.floor(this.scene.height * 0.5),
+              },
+        },
+      ],
+    };
+    list.push(newStep);
+    this.activeStepIndex = newIndex;
+    this.visitedSteps.add(newIndex);
+    return newStep;
+  }
+
+  setSpotlightFromView(visibleRect: GridRect | null): GridRect | null {
+    const list = this.ensureEditableSteps();
+    const idx = Math.max(0, Math.min(list.length - 1, this.activeStepIndex));
+    const step = list[idx];
+    if (!visibleRect) {
+      step.spotlightRect = null;
+      this.activeSpotlightRect = null;
+      return null;
+    }
+    const clampX = (x: number) =>
+      Math.max(0, Math.min(this.scene.width - 1, Math.round(x)));
+    const clampY = (y: number) =>
+      Math.max(0, Math.min(this.scene.height - 1, Math.round(y)));
+    const rect: GridRect = {
+      x0: clampX(Math.min(visibleRect.x0, visibleRect.x1)),
+      y0: clampY(Math.min(visibleRect.y0, visibleRect.y1)),
+      x1: clampX(Math.max(visibleRect.x0, visibleRect.x1)),
+      y1: clampY(Math.max(visibleRect.y0, visibleRect.y1)),
+    };
+    step.spotlightRect = rect;
+    this.activeSpotlightRect = { ...rect };
+    return rect;
+  }
+
+  addCalloutToActiveStep(targetCell?: { x: number; y: number }): LessonCallout {
+    const list = this.ensureEditableSteps();
+    const idx = Math.max(0, Math.min(list.length - 1, this.activeStepIndex));
+    const step = list[idx];
+    const cIdx = step.callouts.length;
+    const callout: LessonCallout = {
+      id: `callout-${idx + 1}-${cIdx + 1}`,
+      title: `Callout ${cIdx + 1}`,
+      bodyHtml: 'Inspect this region of the circuit.',
+      targetCell: targetCell ?? {
+        x: Math.floor(this.scene.width * 0.5),
+        y: Math.floor(this.scene.height * 0.5),
+      },
+    };
+    step.callouts.push(callout);
+    return callout;
+  }
+
+  deleteActiveStep(): boolean {
+    const list = this.ensureEditableSteps();
+    if (list.length <= 1) return false;
+    list.splice(this.activeStepIndex, 1);
+    this.activeStepIndex = Math.max(
+      0,
+      Math.min(list.length - 1, this.activeStepIndex),
+    );
+    return true;
+  }
+
+  reorderStep(index: number, delta: -1 | 1): boolean {
+    const list = this.ensureEditableSteps();
+    const target = index + delta;
+    if (index < 0 || index >= list.length || target < 0 || target >= list.length) {
+      return false;
+    }
+    const tmp = list[index];
+    list[index] = list[target];
+    list[target] = tmp;
+    this.activeStepIndex = target;
+    return true;
   }
 
   buildEngine(): Engine {
@@ -1354,6 +1796,9 @@ export class SimulationSession {
     }
     if (this.lastGateVoltage !== undefined) {
       state.defaultGateVoltage = this.lastGateVoltage;
+    }
+    if (this.steps.length > 0) {
+      state.steps = structuredClone(this.steps);
     }
     return state;
   }
@@ -1424,6 +1869,14 @@ export class SimulationSession {
     if (state.defaultGateVoltage !== undefined) {
       session.lastGateVoltage = state.defaultGateVoltage;
     }
+    if (state.steps !== undefined) {
+      session.steps = structuredClone(state.steps);
+      session.activeStepIndex = 0;
+      session.visitedSteps = new Set([0]);
+      session.activeSpotlightRect = session.steps[0]?.spotlightRect
+        ? { ...session.steps[0].spotlightRect }
+        : null;
+    }
     session.buildEngine();
     return session;
   }
@@ -1471,6 +1924,26 @@ export class SimulationController {
     }
     this.cpuEngine = this.session.buildEngine();
     this.probeManager = new ProbeManager();
+  }
+
+  applyLessonStep(
+    stepIndex: number,
+    camera?: ViewportCamera | null,
+    safeRect?: ScreenRect | null,
+    skipWarmup = false,
+  ): LessonStep | null {
+    const step = this.session.applyLessonStep(stepIndex, {
+      gpuEngine: this.gpuEngine,
+      probeRings: this.probeRings,
+      camera,
+      safeRect,
+      skipWarmup,
+    });
+    this.cpuEngine = this.session.engine;
+    this.syncGpuParams();
+    this.syncGpuProbes();
+    this.refreshProbeValues();
+    return step;
   }
 
   getProbeRing(id: string): TimeSeriesRing {

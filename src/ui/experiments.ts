@@ -1,6 +1,6 @@
 /**
- * @module src/ui/experiments.ts — Defines the 11 curated classroom experiment presets (`f1` through `f9` plus `sandbox`), progressive disclosure profiles, and prediction questions.
- * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `ExperimentPreset`, `ExperimentDefinition`, `CANONICAL_LESSON_WORLD`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
+ * @module src/ui/experiments.ts — Defines the curated classroom experiment presets (`f1` through `f9` plus `sandbox`), progressive disclosure profiles, multi-step `LessonStep` storyboards, and prediction questions.
+ * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `LessonCallout`, `ElectrodeStepOverride`, `CellPatch`, `LessonStep`, `ExperimentPreset`, `ExperimentDefinition`, `CANONICAL_LESSON_WORLD`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
  * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
  * @invariants
  * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` (`0.08`–`0.15`, canonical `0.10`) and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
@@ -42,6 +42,69 @@ export interface ExperimentUIProfile {
   readonly showGateVoltageSlider?: boolean;
 }
 
+export interface LessonCallout {
+  id: string;
+  title: string;
+  bodyHtml: string;
+  cardPos?: { x: number; y: number }; // normalized [0, 1] inside safeRect
+  cardWidth?: number; // clamped [220, 360] CSS px
+  targetCell?: { x: number; y: number }; // y-up grid cell (i, j)
+}
+
+export interface ElectrodeStepOverride {
+  electrodeIndex?: number;
+  role?: 'plus' | 'minus' | 'gate';
+  mode?: 'dc' | 'ac';
+  dcOffset?: number;
+  acAmp?: number;
+  acFreq?: number;
+  acPhaseDeg?: number;
+  workFunction?: number;
+}
+
+export interface CellPatch {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  material: MaterialCode | BrushTool | string;
+  stride?: 1 | 2 | 3;
+}
+
+export interface LessonStep {
+  id: string;
+  label: string;
+  cameraRect?: { x0: number; y0: number; x1: number; y1: number };
+  spotlightRect?: { x0: number; y0: number; x1: number; y1: number } | null;
+  protectRects?: Array<{ x0: number; y0: number; x1: number; y1: number }>;
+  sourceVoltage?: number;
+  gateVoltage?: number;
+  temperature?: number;
+  switchClosed?: boolean;
+  materialOverrides?: Partial<
+    Record<
+      MaterialCode,
+      Partial<{
+        valenceElectrons: number;
+        bondSlots: number;
+        bindingEnergy: number;
+        bondStiffness: number;
+        energyOffset: number;
+      }>
+    >
+  >;
+  electrodeOverrides?: ElectrodeStepOverride[];
+  probes?: Probe[];
+  layers?: Partial<LayerVisibility>;
+  activeDockTab?: 'scope' | 'band';
+  scopeMode?: 'yt' | 'xy';
+  ghostTraceId?: string | null;
+  cellPatches?: CellPatch[];
+  warmupSteps?: number;
+  callouts: LessonCallout[];
+  showPrediction?: boolean;
+}
+
 export interface ExperimentPreset {
   id: string;
   title: string;
@@ -54,6 +117,7 @@ export interface ExperimentPreset {
   uiProfile: ExperimentUIProfile;
   defaultProbes: Probe[];
   readonly defaultGateVoltage?: number;
+  steps?: LessonStep[];
 }
 
 export type ExperimentDefinition = ExperimentPreset;
@@ -844,6 +908,96 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     defaultProbes: [
       { id: 'v1', type: 'voltmeter', label: 'V_diode', ax: 24, ay: 26, bx: 46, by: 26 },
       { id: 'a1', type: 'ammeter', label: 'I_diode', x0: 35, y0: 22, x1: 35, y1: 31 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Diffusion & Depletion Dipole (0 V)',
+        cameraRect: { x0: 20, y0: 19, x1: 50, y1: 34 },
+        spotlightRect: { x0: 25, y0: 23, x1: 45, y1: 30 },
+        sourceVoltage: 0.0,
+        warmupSteps: 120,
+        layers: {
+          freeElectrons: true,
+          vacancies: true,
+          electricField: true,
+          voltageMap: true,
+        },
+        activeDockTab: 'scope',
+        callouts: [
+          {
+            id: 'c1-depletion',
+            title: '1. Diffusion & Depletion Dipole (0 V)',
+            bodyHtml:
+              'At zero bias (<b>0 V</b>), majority electrons from N-type silicon diffuse left across <code>x = 35</code> to fill holes in P-type silicon, leaving behind uncovered fixed <b>Acceptor (−)</b> and <b>Donor (+)</b> ions that form a carrier-free <b>depletion zone</b>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Built-In Potential Hill & Band Bending (qV_bi)',
+        cameraRect: { x0: 20, y0: 19, x1: 50, y1: 34 },
+        sourceVoltage: 0.0,
+        activeDockTab: 'band',
+        callouts: [
+          {
+            id: 'c2-band',
+            title: '2. Built-In Potential Hill & Band Bending (qV_bi)',
+            bodyHtml:
+              'Inspect the <b>1D Band &amp; Potential Profile</b> in the bottom dock: the uncovered space-charge dipole creates a built-in electric field pointing from N to P and bends the conduction and valence bands into an equilibrium potential hill <b>qV<sub>bi</sub></b>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Forward Bias (+6 V): Collapsing the Depletion Zone',
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: null,
+        sourceVoltage: 6.0,
+        layers: {
+          freeElectrons: true,
+          vacancies: true,
+          currentDensity: true,
+          electricField: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-forward',
+            title: '3. Forward Bias (+6 V): Collapsing the Depletion Zone',
+            bodyHtml:
+              'Applying <b>+6 V</b> (+ on P, − on N) opposes the built-in field, compresses the depletion barrier, and continuously drives electrons and holes into the junction where they recombine to sustain steady forward current <b>I<sub>diode</sub></b>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Reverse Bias (-6 V): Widening the Depletion Barrier',
+        cameraRect: { x0: 16, y0: 16, x1: 54, y1: 36 },
+        sourceVoltage: -6.0,
+        layers: {
+          freeElectrons: true,
+          vacancies: true,
+          electricField: true,
+          voltageMap: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'xy',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-reverse',
+            title: '4. Reverse Bias (-6 V): Widening the Depletion Barrier',
+            bodyHtml:
+              'Reversing polarity to <b>−6 V</b> pulls free electrons and holes away from <code>x = 35</code>, widening the insulating depletion zone and shutting off steady current on the <b>X-Y (I-V)</b> curve.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
     ],
   },
 

@@ -93,7 +93,7 @@ export class Engine {
   readonly grid: FieldGrid;
   readonly electrons: Electrons;
   readonly nuclei: Nuclei;
-  readonly bonds: BondTopology;
+  bonds: BondTopology;
   world: WorldSettings;
   readonly scene: Scene;
   readonly rng: Rng;
@@ -113,7 +113,7 @@ export class Engine {
   private externalEx: number = 0;
   private externalEy: number = 0;
 
-  private readonly siteToNucleus: Int32Array;
+  readonly siteToNucleus: Int32Array;
   private readonly freeThermoRng: Rng;
 
   private fe: Float64Array;

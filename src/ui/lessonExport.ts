@@ -94,6 +94,10 @@ export function exportLessonPresetToJson(preset: ExperimentPreset): SerializedEx
     state.defaultGateVoltage = preset.defaultGateVoltage;
   }
 
+  if (preset.steps && preset.steps.length > 0) {
+    state.steps = structuredClone(preset.steps);
+  }
+
   return state;
 }
 
