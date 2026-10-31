@@ -415,6 +415,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: [],
@@ -422,7 +424,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       showTemperatureSlider: false,
       showSwitchToggle: false,
       showWorldSettings: false,
-      visibleLayers: ['freeElectrons', 'electricField', 'voltageMap'],
+      visibleLayers: ['freeElectrons', 'electricField', 'voltageMap', 'surfaceCharge', 'currentDensity'],
       allowProbes: false,
     },
     defaultProbes: [],
@@ -457,6 +459,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['metal', 'eraser'],
@@ -464,7 +468,14 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       showTemperatureSlider: false,
       showSwitchToggle: false,
       showWorldSettings: false,
-      visibleLayers: ['freeElectrons', 'nucleiVibration', 'electricField', 'voltageMap'],
+      visibleLayers: [
+        'freeElectrons',
+        'nucleiVibration',
+        'electricField',
+        'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
+      ],
       allowProbes: true,
     },
     defaultProbes: [
@@ -502,6 +513,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       bondingElectrons: false,
       vacancies: false,
       voltageMap: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['metal', 'eraser'],
@@ -547,6 +560,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['insulator', 'eraser'],
@@ -554,7 +569,14 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       showTemperatureSlider: false,
       showSwitchToggle: false,
       showWorldSettings: false,
-      visibleLayers: ['freeElectrons', 'bondingElectrons', 'electricField', 'voltageMap'],
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'electricField',
+        'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
+      ],
       allowProbes: true,
     },
     defaultProbes: [
@@ -595,6 +617,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       nucleiVibration: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['metal', 'eraser', 'switch'],
@@ -602,7 +626,14 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       showTemperatureSlider: false,
       showSwitchToggle: true,
       showWorldSettings: false,
-      visibleLayers: ['freeElectrons', 'electricField', 'magneticField', 'energyFlow'],
+      visibleLayers: [
+        'freeElectrons',
+        'electricField',
+        'magneticField',
+        'energyFlow',
+        'surfaceCharge',
+        'currentDensity',
+      ],
       allowProbes: true,
     },
     defaultProbes: [
@@ -639,6 +670,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['metal', 'eraser'],
@@ -684,6 +717,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['silicon', 'metal', 'eraser'],
@@ -730,6 +765,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['silicon', 'donor', 'acceptor', 'metal', 'eraser', 'psu'],
@@ -783,6 +820,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: true,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: ['donor', 'acceptor', 'silicon', 'metal', 'eraser'],
@@ -797,6 +836,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'vacancies',
         'electricField',
         'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
       ],
       allowProbes: true,
     },
@@ -836,6 +877,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       magneticField: false,
       voltageMap: true,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     },
     uiProfile: {
       visibleBrushes: [
@@ -861,6 +904,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'electricField',
         'voltageMap',
         'nucleiVibration',
+        'surfaceCharge',
+        'currentDensity',
       ],
       allowProbes: true,
     },
@@ -906,6 +951,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'magneticField',
         'voltageMap',
         'energyFlow',
+        'surfaceCharge',
+        'currentDensity',
       ],
       allowProbes: true,
     },

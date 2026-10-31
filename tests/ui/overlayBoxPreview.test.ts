@@ -125,13 +125,13 @@ describe('renderCanvasOverlay box paint preview', () => {
 
     renderCanvasOverlay(ctx, 800, 600, camera, state);
 
-    // Badge text should reflect 11 x 6 sites
+    // Badge text should reflect [11 × 6 cells]
     const textCalls = ctx.calls.filter((c) => c.method === 'fillText');
     const badgeCall = textCalls.find(
-      (c) => typeof c.args[0] === 'string' && /11\s*[×x]\s*6\s*sites/.test(c.args[0] as string),
+      (c) => typeof c.args[0] === 'string' && /11\s*[×x]\s*6\s*cells/.test(c.args[0] as string),
     );
     expect(badgeCall).toBeDefined();
-    expect(badgeCall?.args[0]).toBe('11 × 6 sites');
+    expect(badgeCall?.args[0]).toBe('[11 × 6 cells]');
   });
 
   test('suppresses freehand hover brush footprint when boxPreview is active', () => {
@@ -197,10 +197,10 @@ describe('renderCanvasOverlay box paint preview', () => {
     expect(fillCall?.fillStyle).toBe(BRUSH_OVERLAY_STYLES.insulator.fill);
 
     const badgeCall = ctx.calls.find(
-      (c) => typeof c.args[0] === 'string' && /11\s*[×x]\s*6\s*sites/.test(c.args[0] as string),
+      (c) => typeof c.args[0] === 'string' && /11\s*[×x]\s*6\s*cells/.test(c.args[0] as string),
     );
     expect(badgeCall).toBeDefined();
-    expect(badgeCall?.args[0]).toBe('11 × 6 sites');
+    expect(badgeCall?.args[0]).toBe('[11 × 6 cells]');
   });
 
   test('safely clips box preview to scene bounds and ignores completely out-of-bounds preview', () => {
@@ -241,9 +241,9 @@ describe('renderCanvasOverlay box paint preview', () => {
     expect(fillCall).toBeDefined();
 
     const badgeCall = ctx2.calls.find(
-      (c) => typeof c.args[0] === 'string' && /6\s*[×x]\s*6\s*sites/.test(c.args[0] as string),
+      (c) => typeof c.args[0] === 'string' && /6\s*[×x]\s*6\s*cells/.test(c.args[0] as string),
     );
     expect(badgeCall).toBeDefined();
-    expect(badgeCall?.args[0]).toBe('6 × 6 sites');
+    expect(badgeCall?.args[0]).toBe('[6 × 6 cells]');
   });
 });

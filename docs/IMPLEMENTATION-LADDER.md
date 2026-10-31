@@ -48,8 +48,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | :---: | :---: | :---: | :--- | :--- | :--- | :--- | :---: | :---: |
 | **1** | **`5A`** | `DONE` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
 | **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **3** | **`5C`** | `READY` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
-| **4** | **`5D`** | `BLOCKED` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **4** | **`5D`** | `READY` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **5** | **`5E`** | `BLOCKED` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
 | **6** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5E` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6A`** | `BLOCKED` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5E` | `6B`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
@@ -199,7 +199,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5C`: Canvas Visual Hierarchy, De-Collided Multi-Probes & WebGPU Field/Charge Overlays
 
 * **Phase ID:** `5C`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`
 * **Depended On By (Downstream):** `5D`, `5E`, `6.0`, `6A`–`6D`
 * **Functional Description:**
@@ -248,7 +248,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `5D`: Hardware-Style Oscilloscope (`Y-T` / `X-Y` Curve Tracer, Multi-Trace) & Live `1D Band & Potential Profile` Dock
 
 * **Phase ID:** `5D`
-* **Status:** BLOCKED (5A, 5B, 5C)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`, `5B`, `5C`
 * **Depended On By (Downstream):** `5E`, `6.0`, `6A`–`6D`
 * **Functional Description:**
@@ -292,6 +292,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `5D-1`:** Apply an exponential moving average ($\alpha \approx 0.15$) to the 32 spatial $\phi(x)$ samples in `bandProfile.ts` so single-particle thermal fluctuations do not make the $E_C(x)$ and $E_V(x)$ curves jitter at low averaging settings.
+  * **[Handoff Note]:** Use resolveProbeColors(probes) from src/ui/probes.ts and #scope-legend in #scope-header for multi-trace Y-T and X-Y scope plotting.
+
 
 ---
 
@@ -435,6 +437,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-1`:** Ensure `tests/ui/lessons.test.ts` and `tests/ui/tooltips.test.ts` are updated cleanly when adding new curriculum preset IDs to `#experiment-select` and `lessons/index.json`.
+  * **[Handoff Note]:** Layers surfaceCharge (bit 8) and currentDensity (bit 9) are available in LayerVisibility and packLayerFlags for L02 and L04 storyboards.
+
 
 ---
 

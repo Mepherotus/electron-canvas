@@ -4,7 +4,7 @@
  * @anti-scope Must never import DOM or simulation engine modules; uniform structures must maintain parity with `src/webgpu/renderContracts.ts`.
  * @invariants
  * - THE ui/layers module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
- * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE ui/layers module SHALL round-trip all 8 boolean layer flags losslessly.
+ * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE ui/layers module SHALL round-trip all 10 boolean layer flags losslessly.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  */
 

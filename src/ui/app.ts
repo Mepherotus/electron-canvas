@@ -64,6 +64,8 @@ import {
   renderOscilloscope,
   hitTestProbeHandle,
   moveProbeHandle,
+  resolveProbeColor,
+  resolveProbeColors,
 } from './probes.js';
 import {
   STAGE1_EXPERIMENTS,
@@ -1349,8 +1351,27 @@ export async function initApp(): Promise<void> {
   const probeManager = new ProbeManager(scopeAveragingWindow);
   const probeRings = probeManager.rings;
   const latestProbeValues = probeManager.latestValues;
-  const probeColors = ['#38BDF8', '#F43F5E', '#10B981', '#F59E0B', '#A855F7', '#EC4899'];
+  const scopeLegendEl = document.getElementById('scope-legend');
   let simTime = 0;
+
+  function syncScopeLegend() {
+    if (!scopeLegendEl) return;
+    const colors = resolveProbeColors(session.probes);
+    scopeLegendEl.innerHTML = session.probes
+      .map((p, idx) => {
+        const color = colors[idx] ?? resolveProbeColor(p, session.probes);
+        const val = latestProbeValues.get(p.id) ?? 0;
+        const unit = p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°';
+        const formatted =
+          p.type === 'voltmeter'
+            ? `${val >= 0 ? '+' : ''}${val.toFixed(2)} ${unit}`
+            : p.type === 'ammeter'
+              ? `${val >= 0 ? '+' : ''}${val.toFixed(3)} ${unit}`
+              : `${val.toFixed(2)} ${unit}`;
+        return `<span class="scope-legend-item" data-probe-id="${p.id}" style="color: ${color}; border-color: ${color};"><span class="scope-legend-dot" style="background: ${color};"></span>${p.label}: ${formatted}</span>`;
+      })
+      .join('');
+  }
 
   function syncGpuProbes() {
     if (gpuEngine) {
@@ -1365,6 +1386,7 @@ export async function initApp(): Promise<void> {
   function refreshProbeValues(diag?: DecodedDiagnostics | null) {
     const d = diag ?? (gpuEngine ? gpuEngine.pollDiagnostics() : null);
     probeManager.refresh(session.probes, cpuEngine, d);
+    syncScopeLegend();
   }
   refreshProbeValues();
 
@@ -2493,10 +2515,11 @@ export async function initApp(): Promise<void> {
       const id = `v_${Date.now()}`;
       const midX = session.scene.width * 0.5;
       const midY = session.scene.height * 0.5;
+      const ordinal = session.probes.filter((p) => p.type === 'voltmeter').length + 1;
       session.probes.push({
         id,
         type: 'voltmeter',
-        label: `V${session.probes.length + 1}`,
+        label: `V_${ordinal}`,
         ax: midX - 5,
         ay: midY,
         bx: midX + 5,
@@ -2515,10 +2538,11 @@ export async function initApp(): Promise<void> {
       const id = `a_${Date.now()}`;
       const midX = session.scene.width * 0.5;
       const midY = session.scene.height * 0.5;
+      const ordinal = session.probes.filter((p) => p.type === 'ammeter').length + 1;
       session.probes.push({
         id,
         type: 'ammeter',
-        label: `I${session.probes.length + 1}`,
+        label: `I_${ordinal}`,
         x0: midX,
         y0: midY - 3,
         x1: midX,
@@ -2537,10 +2561,11 @@ export async function initApp(): Promise<void> {
       const id = `t_${Date.now()}`;
       const midX = session.scene.width * 0.5;
       const midY = session.scene.height * 0.5;
+      const ordinal = session.probes.filter((p) => p.type === 'thermometer').length + 1;
       session.probes.push({
         id,
         type: 'thermometer',
-        label: `T${session.probes.length + 1}`,
+        label: `T_${ordinal}`,
         x: midX,
         y: midY,
         radius: 2,
@@ -2767,6 +2792,11 @@ export async function initApp(): Promise<void> {
       voltageMapMode: session.voltageMapMode,
     });
 
+    const activeProbeColors = resolveProbeColors(session.probes);
+    if (session.running) {
+      syncScopeLegend();
+    }
+
     // Render Canvas 2D overlay (probes HUD, handles, badges, brush footprint)
     if (overlayCtx && overlayCanvas) {
       const hoveredProbeHandle = workspaceController.getHoveredProbeHandle();
@@ -2785,7 +2815,7 @@ export async function initApp(): Promise<void> {
           allowProbes: session.allowProbes(),
           probes: session.probes,
           probeValues: latestProbeValues,
-          probeColors,
+          probeColors: activeProbeColors,
           hoveredHandle: hoveredProbeHandle,
           activeHandle: activeProbeHandle,
           hoverWorld: hoverWorldPos,
@@ -2826,9 +2856,10 @@ export async function initApp(): Promise<void> {
     if (scopeCtx && scopeCanvas && !scopeDock?.classList.contains('collapsed')) {
       const series = session.probes.map((p, idx) => ({
         label: p.label,
-        color: probeColors[idx % probeColors.length],
+        color: activeProbeColors[idx] ?? '#38bdf8',
         unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
         ring: getProbeRing(p.id),
+        latestValue: latestProbeValues.get(p.id),
       }));
       renderOscilloscope(scopeCtx, scopeCanvas.width, scopeCanvas.height, series, {
         averagingWindow: scopeAveragingWindow,

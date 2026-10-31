@@ -68,7 +68,9 @@
       "freeElectrons",
       "nucleiVibration",
       "electricField",
-      "voltageMap"
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {

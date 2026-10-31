@@ -43,7 +43,9 @@
       "electricField",
       "magneticField",
       "voltageMap",
-      "energyFlow"
+      "energyFlow",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {

@@ -15,6 +15,8 @@ import {
   hitTestProbeHandle,
   moveProbeHandle,
   renderOscilloscope,
+  resolveProbeColor,
+  resolveProbeColors,
 } from '../../src/ui/probes.js';
 import { Engine } from '../../src/sim/engine.js';
 import { createScene } from '../../src/sim/scene.js';
@@ -1040,6 +1042,34 @@ describe('ProbeManager and GPU Diagnostic Feeding', () => {
     manager.refresh([probe], engine, mockGpuDiagnostics);
     expect(manager.latestValues.get('v1')).toBeCloseTo(1.234, 3);
     expect(manager.getRing('v1').count).toBe(0);
+  });
+
+  test('resolveProbeColor and resolveProbeColors assign per-type ordinal colors (V_1/V_2, I_1/I_2, T_1/T_2)', () => {
+    const probes: Probe[] = [
+      { id: 'v1', type: 'voltmeter', label: 'V_1', ax: 0, ay: 0, bx: 5, by: 0 },
+      { id: 'i1', type: 'ammeter', label: 'I_1', x0: 2, y0: 0, x1: 2, y1: 5 },
+      { id: 'v2', type: 'voltmeter', label: 'V_2', ax: 5, ay: 0, bx: 10, by: 0 },
+      { id: 'i2', type: 'ammeter', label: 'I_2', x0: 8, y0: 0, x1: 8, y1: 5 },
+      { id: 't1', type: 'thermometer', label: 'T_1', x: 5, y: 5, radius: 2 },
+      { id: 'v3', type: 'voltmeter', label: 'V_3', ax: 10, ay: 0, bx: 15, by: 0 },
+      { id: 'i3', type: 'ammeter', label: 'I_3', x0: 12, y0: 0, x1: 12, y1: 5 },
+      { id: 't2', type: 'thermometer', label: 'T_2', x: 10, y: 5, radius: 2 },
+    ];
+
+    const colors = resolveProbeColors(probes);
+    expect(colors).toEqual([
+      '#38bdf8', // V_1 (cyan)
+      '#fb7185', // I_1 (coral)
+      '#34d399', // V_2 (emerald)
+      '#f59e0b', // I_2 (amber)
+      '#a855f7', // T_1 (purple)
+      '#818cf8', // V_3+
+      '#f472b6', // I_3+
+      '#eab308', // T_2+
+    ]);
+
+    expect(resolveProbeColor(probes[2], probes)).toBe('#34d399');
+    expect(resolveProbeColor(probes[3], probes)).toBe('#f59e0b');
   });
 });
 

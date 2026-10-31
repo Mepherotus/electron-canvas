@@ -64,7 +64,9 @@
       "bondingElectrons",
       "vacancies",
       "electricField",
-      "voltageMap"
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {

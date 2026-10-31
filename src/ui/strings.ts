@@ -361,6 +361,14 @@ export const UI_STRINGS: UIStrings = {
       label: 'Energy Flow (Poynting S)',
       description: 'Poynting vector S = (E × B) / μ₀ showing electromagnetic energy flux through space',
     },
+    surfaceCharge: {
+      label: 'Surface Charge (+/-)',
+      description: 'Boundary surface charge density (σ) along conductor and dielectric edges that shapes internal and fringing electric fields',
+    },
+    currentDensity: {
+      label: 'Current Density (J)',
+      description: 'Macroscopic current density streamlines (J) flowing through conductors and semiconductor channels',
+    },
   },
 
   brushes: {
@@ -660,6 +668,14 @@ export const UI_STRINGS: UIStrings = {
     'layer:energyFlow': {
       title: 'Energy Flow (Poynting S) Layer',
       body: 'Show or hide Poynting vector arrows (S = E × B) illustrating how electromagnetic energy flows through space from battery to load.',
+    },
+    'layer:surfaceCharge': {
+      title: 'Surface Charge (+/-) Layer',
+      body: 'Show or hide boundary surface charge rings (+ coral / - cyan) along wire walls and capacitor plates that steer internal electric fields.',
+    },
+    'layer:currentDensity': {
+      title: 'Current Density (J) Layer',
+      body: 'Show or hide macroscopic current density streamlines (J) tracing net charge flow through wires, junctions, and channels.',
     },
 
     // Measurement Probes

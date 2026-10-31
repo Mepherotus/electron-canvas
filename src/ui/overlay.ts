@@ -4,15 +4,16 @@
  * @anti-scope Must never mutate `Scene` materials, `Probe` coordinates, or simulation engine state; must never import WebGPU modules.
  * @invariants
  * - THE ui/overlay module SHALL scale all 2D canvas drawing coordinates by `camera.dpr` (`<= 2.0`) after clearing the full physical buffer (`ctx.canvas.width x ctx.canvas.height`).
- * - WHEN rendering a brush preview at `(hoverSite.i, hoverSite.j)`, THE ui/overlay module SHALL compute the cell rectangle via `computeBrushFootprint` so the visual preview matches `paintStroke` 1-for-1.
+ * - WHEN rendering a brush preview at `(hoverSite.i, hoverSite.j)`, THE ui/overlay module SHALL floor-quantize `state.hoverWorld` (`Math.floor`) before calling `computeBrushFootprint`, `hitTestSwitch`, and `hitTestElectrode` so the Ghost Brush preview matches `PointerArbiter` (`screenToGrid().cell`) and `paintStroke` 1-for-1.
+ * - WHEN `layoutProbeBadges` positions probe and PSU badges, THE ui/overlay module SHALL offset voltmeter badges `18 * dpr` px normal to the `(-)->(+)` line, anchor ammeter badges `16 * dpr` px below the lower endpoint, anchor thermometer badges `12 * dpr` px above the sampling box, resolve overlaps via a 1-pass AABB repulsion pass, and clamp every badge inside `safeRect`.
  * - WHEN `resolveOverlayCursor` evaluates pointer state, THE ui/overlay module SHALL prioritize `'grabbing'` (active handle) > `'grab'` (hovered handle) > `'pointer'` (clickable switch/PSU) > `'crosshair'` (paintable site).
  * - WHEN discovering PSU electrodes for HUD badges, THE ui/overlay module SHALL memoize electrode discovery on sceneVersion so that the full material grid is not re-scanned when the scene is unchanged.
  * - WHEN `boxPreview` is active, THE ui/overlay module SHALL render a semi-transparent dashed rectangle preview with dimension badge and suppress the freehand brush hover footprint.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
 
-import type { ViewportCamera } from './camera.js';
-import type { Probe } from './probes.js';
+import { computeSafeRect, type ViewportCamera, type ScreenRect } from './camera.js';
+import { resolveProbeColors, type Probe } from './probes.js';
 import { MaterialCode, siteMaterial, type Scene } from '../sim/scene.js';
 import {
   type BrushTool,
@@ -168,6 +169,285 @@ function drawPill(
   ctx.restore();
 }
 
+export interface PositionedBadge {
+  id: string;
+  kind: 'voltmeter' | 'ammeter' | 'thermometer' | 'electrode';
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  text: string;
+  color: string;
+  isHighlighted: boolean;
+}
+
+export interface LayoutProbeBadgesOptions {
+  probeValues?: ReadonlyMap<string, number>;
+  probeColors?: ReadonlyArray<string>;
+  electrodes?: ReadonlyArray<{
+    id: number;
+    cx: number;
+    cy: number;
+    text: string;
+    color?: string;
+    isHovered?: boolean;
+  }>;
+  hoveredProbeId?: string | null;
+  teacherMode?: boolean;
+  safeRect?: ScreenRect;
+  measureTextWidth?: (text: string) => number;
+}
+
+function clampBadgeToSafeRect(
+  badge: { cx: number; cy: number; width: number; height: number },
+  safeLeft: number,
+  safeTop: number,
+  safeRight: number,
+  safeBottom: number,
+): void {
+  const halfW = badge.width * 0.5;
+  const halfH = badge.height * 0.5;
+  const minX = safeLeft + halfW;
+  const maxX = Math.max(minX, safeRight - halfW);
+  const minY = safeTop + halfH;
+  const maxY = Math.max(minY, safeBottom - halfH);
+  badge.cx = Math.max(minX, Math.min(maxX, badge.cx));
+  badge.cy = Math.max(minY, Math.min(maxY, badge.cy));
+}
+
+function clampPillCenter(
+  cx: number,
+  cy: number,
+  text: string,
+  dpr: number,
+  safeLeft: number,
+  safeTop: number,
+  safeRight: number,
+  safeBottom: number,
+  measureTextWidth?: (text: string) => number,
+): [number, number] {
+  const textW = measureTextWidth ? measureTextWidth(text) : text.length * 6.5 * dpr;
+  const width = textW + 16 * dpr;
+  const height = 18 * dpr;
+  const b = { cx, cy, width, height };
+  clampBadgeToSafeRect(b, safeLeft, safeTop, safeRight, safeBottom);
+  return [b.cx, b.cy];
+}
+
+/**
+ * Computes screen-space anchors for voltmeter, ammeter, thermometer, and optional PSU electrode badges,
+ * runs a 1-pass AABB repulsion pass across all badges, and clamps every badge bounding box inside `safeRect`.
+ */
+export function layoutProbeBadges(
+  camera: ViewportCamera,
+  probes: ReadonlyArray<Probe>,
+  options?: LayoutProbeBadgesOptions,
+): PositionedBadge[] {
+  const dpr = camera.dpr || 1;
+  const cssSafe =
+    options?.safeRect ??
+    computeSafeRect(
+      camera.viewportWidth,
+      camera.viewportHeight,
+      options?.teacherMode ?? false,
+    );
+  const safeLeft = cssSafe.left * dpr;
+  const safeTop = cssSafe.top * dpr;
+  const safeRight = cssSafe.right * dpr;
+  const safeBottom = cssSafe.bottom * dpr;
+
+  const colors =
+    options?.probeColors && options.probeColors.length > 0
+      ? options.probeColors
+      : resolveProbeColors(probes);
+  const defaultPalette = resolveProbeColors(probes);
+
+  const measureW =
+    options?.measureTextWidth ?? ((text: string) => Math.max(40 * dpr, text.length * 6.5 * dpr));
+  const padX = 8 * dpr;
+  const pillH = 18 * dpr;
+
+  const badges: PositionedBadge[] = [];
+
+  for (let idx = 0; idx < probes.length; idx++) {
+    const probe = probes[idx];
+    const color = defaultPalette[idx] || colors[idx % colors.length] || '#38bdf8';
+    const isHighlighted = options?.hoveredProbeId === probe.id;
+
+    if (probe.type === 'voltmeter') {
+      const [sax, say] = worldToCanvas(camera, probe.ax, probe.ay);
+      const [sbx, sby] = worldToCanvas(camera, probe.bx, probe.by);
+      const scx = (sax + sbx) * 0.5;
+      const scy = (say + sby) * 0.5;
+      const dx = sbx - sax;
+      const dy = sby - say;
+      const len = Math.hypot(dx, dy);
+      let nx = 0;
+      let ny = -1;
+      if (len > 1e-3) {
+        nx = -dy / len;
+        ny = dx / len;
+        if (ny > 0 || (Math.abs(ny) < 1e-6 && nx < 0)) {
+          nx = -nx;
+          ny = -ny;
+        }
+      }
+      const cx = scx + nx * 18 * dpr;
+      const cy = scy + ny * 18 * dpr;
+
+      const val = options?.probeValues?.get(probe.id);
+      let valStr = '--';
+      if (val !== undefined && Number.isFinite(val)) {
+        const sign = val > 0 ? '+' : '';
+        valStr = sign + (Number.isInteger(val) ? val.toString() : val.toFixed(2));
+      }
+      const text = `${probe.label || `V_${idx + 1}`}: ${valStr} V`;
+      const pillW = measureW(text) + padX * 2;
+      badges.push({
+        id: probe.id,
+        kind: 'voltmeter',
+        cx,
+        cy,
+        width: pillW,
+        height: pillH,
+        left: cx - pillW * 0.5,
+        right: cx + pillW * 0.5,
+        top: cy - pillH * 0.5,
+        bottom: cy + pillH * 0.5,
+        text,
+        color,
+        isHighlighted,
+      });
+    } else if (probe.type === 'ammeter') {
+      const [sax, say] = worldToCanvas(camera, probe.x0, probe.y0);
+      const [sbx, sby] = worldToCanvas(camera, probe.x1, probe.y1);
+      const cx = (sax + sbx) * 0.5;
+      const cy = Math.max(say, sby) + 16 * dpr;
+
+      const val = options?.probeValues?.get(probe.id);
+      let valStr = '--';
+      if (val !== undefined && Number.isFinite(val)) {
+        const sign = val > 0 ? '+' : '';
+        valStr = sign + (Number.isInteger(val) ? val.toString() : val.toFixed(2));
+      }
+      const text = `${probe.label || `I_${idx + 1}`}: ${valStr} A`;
+      const pillW = measureW(text) + padX * 2;
+      badges.push({
+        id: probe.id,
+        kind: 'ammeter',
+        cx,
+        cy,
+        width: pillW,
+        height: pillH,
+        left: cx - pillW * 0.5,
+        right: cx + pillW * 0.5,
+        top: cy - pillH * 0.5,
+        bottom: cy + pillH * 0.5,
+        text,
+        color,
+        isHighlighted,
+      });
+    } else {
+      const rx = probe.rx ?? probe.radius ?? 2;
+      const ry = probe.ry ?? probe.radius ?? 2;
+      const [, sby0] = worldToCanvas(camera, probe.x - rx, probe.y + ry);
+      const [scx] = worldToCanvas(camera, probe.x, probe.y);
+      const cx = scx;
+      const cy = sby0 - 12 * dpr;
+
+      const val = options?.probeValues?.get(probe.id);
+      let valStr = '--';
+      if (val !== undefined && Number.isFinite(val)) {
+        valStr = Number.isInteger(val) ? val.toString() : val.toFixed(2);
+      }
+      const text = `${probe.label || `T_${idx + 1}`}: ${valStr} °`;
+      const pillW = measureW(text) + padX * 2;
+      badges.push({
+        id: probe.id,
+        kind: 'thermometer',
+        cx,
+        cy,
+        width: pillW,
+        height: pillH,
+        left: cx - pillW * 0.5,
+        right: cx + pillW * 0.5,
+        top: cy - pillH * 0.5,
+        bottom: cy + pillH * 0.5,
+        text,
+        color,
+        isHighlighted,
+      });
+    }
+  }
+
+  if (options?.electrodes) {
+    for (const el of options.electrodes) {
+      const pillW = measureW(el.text) + padX * 2;
+      badges.push({
+        id: `psu_${el.id}`,
+        kind: 'electrode',
+        cx: el.cx,
+        cy: el.cy,
+        width: pillW,
+        height: pillH,
+        left: el.cx - pillW * 0.5,
+        right: el.cx + pillW * 0.5,
+        top: el.cy - pillH * 0.5,
+        bottom: el.cy + pillH * 0.5,
+        text: el.text,
+        color: el.color ?? '#eab308',
+        isHighlighted: Boolean(el.isHovered),
+      });
+    }
+  }
+
+  for (const b of badges) {
+    clampBadgeToSafeRect(b, safeLeft, safeTop, safeRight, safeBottom);
+  }
+
+  // 1-pass screen-space AABB repulsion pass across all probe/PSU badges
+  const gap = 4 * dpr;
+  for (let i = 0; i < badges.length; i++) {
+    for (let j = i + 1; j < badges.length; j++) {
+      const a = badges[i];
+      const b = badges[j];
+      const dx = b.cx - a.cx;
+      const dy = b.cy - a.cy;
+      const minW = (a.width + b.width) * 0.5 + gap;
+      const minH = (a.height + b.height) * 0.5 + gap;
+      if (Math.abs(dx) < minW && Math.abs(dy) < minH) {
+        const overlapX = minW - Math.abs(dx);
+        const overlapY = minH - Math.abs(dy);
+        if (overlapY <= overlapX * 1.5) {
+          const dirY = dy >= 0 ? 1 : -1;
+          a.cy -= dirY * (overlapY * 0.5);
+          b.cy += dirY * (overlapY * 0.5);
+        } else {
+          const dirX = dx >= 0 ? 1 : -1;
+          a.cx -= dirX * (overlapX * 0.5);
+          b.cx += dirX * (overlapX * 0.5);
+        }
+        clampBadgeToSafeRect(a, safeLeft, safeTop, safeRight, safeBottom);
+        clampBadgeToSafeRect(b, safeLeft, safeTop, safeRight, safeBottom);
+      }
+    }
+  }
+
+  for (const b of badges) {
+    clampBadgeToSafeRect(b, safeLeft, safeTop, safeRight, safeBottom);
+    b.left = b.cx - b.width * 0.5;
+    b.right = b.cx + b.width * 0.5;
+    b.top = b.cy - b.height * 0.5;
+    b.bottom = b.cy + b.height * 0.5;
+  }
+
+  return badges;
+}
+
 /**
  * Renders the 2D HUD canvas overlay (probes, handles, and snapped brush footprint preview).
  */
@@ -185,18 +465,33 @@ export function renderCanvasOverlay(
   ctx.clearRect(0, 0, width, height);
 
   const dpr = camera.dpr || 1;
+  const cssSafe = computeSafeRect(camera.viewportWidth, camera.viewportHeight, false);
+  const safeLeft = cssSafe.left * dpr;
+  const safeTop = cssSafe.top * dpr;
+  const safeRight = cssSafe.right * dpr;
+  const safeBottom = cssSafe.bottom * dpr;
+  const measureTextWidth = (text: string): number => {
+    ctx.save();
+    ctx.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
+    const w = ctx.measureText ? (ctx.measureText(text)?.width || 60 * dpr) : 60 * dpr;
+    ctx.restore();
+    return w;
+  };
+  const resolvedColors = resolveProbeColors(state.probes);
 
-  // 1. Probes rendering
+  // 1. Probes rendering (lines, pins, gates, and sampling boxes)
   if (state.allowProbes && state.probes.length > 0) {
     for (let idx = 0; idx < state.probes.length; idx++) {
       const probe = state.probes[idx];
-      const color = state.probeColors[idx % state.probeColors.length] || '#38BDF8';
+      const color =
+        resolvedColors[idx] ||
+        state.probeColors[idx % Math.max(1, state.probeColors.length)] ||
+        '#38BDF8';
 
       switch (probe.type) {
         case 'voltmeter': {
           const [sax, say] = worldToCanvas(camera, probe.ax, probe.ay);
           const [sbx, sby] = worldToCanvas(camera, probe.bx, probe.by);
-          const [scx, scy] = worldToCanvas(camera, (probe.ax + probe.bx) / 2, (probe.ay + probe.by) / 2);
 
           // Dashed lead line
           ctx.save();
@@ -262,19 +557,6 @@ export function renderCanvasOverlay(
           ctx.textBaseline = 'middle';
           ctx.fillText('+', sbx, sby);
           ctx.restore();
-
-          // Readout pill
-          const val = state.probeValues?.get(probe.id);
-          let valStr = '--';
-          if (val !== undefined) {
-            const sign = val > 0 ? '+' : '';
-            valStr = sign + (Number.isInteger(val) ? val.toString() : val.toFixed(2));
-          }
-          const readoutText = `${probe.label || `V${idx + 1}`}: ${valStr} V`;
-          const isCenterHovered =
-            (state.hoveredHandle?.probeId === probe.id && state.hoveredHandle?.handle === 'center') ||
-            (state.activeHandle?.probeId === probe.id && state.activeHandle?.handle === 'center');
-          drawPill(ctx, scx, scy, readoutText, color, dpr, isCenterHovered);
           break;
         }
 
@@ -351,19 +633,6 @@ export function renderCanvasOverlay(
           ctx.strokeStyle = color;
           ctx.lineWidth = 2 * dpr;
           ctx.stroke();
-
-          // Readout pill
-          const val = state.probeValues?.get(probe.id);
-          let valStr = '--';
-          if (val !== undefined) {
-            const sign = val > 0 ? '+' : '';
-            valStr = sign + (Number.isInteger(val) ? val.toString() : val.toFixed(2));
-          }
-          const readoutText = `${probe.label || `I${idx + 1}`}: ${valStr} A`;
-          const isCenterHovered =
-            (state.hoveredHandle?.probeId === probe.id && state.hoveredHandle?.handle === 'center') ||
-            (state.activeHandle?.probeId === probe.id && state.activeHandle?.handle === 'center');
-          drawPill(ctx, scx, scy, readoutText, color, dpr, isCenterHovered);
           break;
         }
 
@@ -404,30 +673,24 @@ export function renderCanvasOverlay(
           ctx.strokeStyle = color;
           ctx.lineWidth = 2 * dpr;
           ctx.stroke();
-
-          // Readout pill
-          const val = state.probeValues?.get(probe.id);
-          let valStr = '--';
-          if (val !== undefined) {
-            valStr = Number.isInteger(val) ? val.toString() : val.toFixed(2);
-          }
-          const readoutText = `${probe.label || `T${idx + 1}`}: ${valStr} °`;
-          const pillY = sby0 - 12 * dpr < 15 * dpr ? sby0 + boxH + 12 * dpr : sby0 - 12 * dpr;
-          drawPill(ctx, scx, pillY, readoutText, color, dpr, isCenterHovered);
           break;
         }
       }
     }
   }
 
-  // 1.5. PSU electrode badges
+  // 1.5. De-collided Probe & PSU electrode badges clamped to safeRect
   const { electrodes } = discoverElectrodesCached(state.scene, state.sceneVersion);
   const hoveredElectrodeId =
     state.hoverWorld && !state.activeHandle && !state.hoveredHandle
-      ? hitTestElectrode(state.scene, state.hoverWorld.x, state.hoverWorld.y)
+      ? hitTestElectrode(
+          state.scene,
+          Math.floor(state.hoverWorld.x),
+          Math.floor(state.hoverWorld.y),
+        )
       : 0;
 
-  for (const electrode of electrodes) {
+  const electrodeBadgeInputs = electrodes.map((electrode) => {
     const [cx, cy] = worldToCanvas(camera, electrode.centroid.x, electrode.centroid.y);
     const cfg = electrode.config;
     let badgeText: string;
@@ -437,8 +700,38 @@ export function renderCanvasOverlay(
       const sign = cfg.dcVoltage > 0 ? '+' : '';
       badgeText = `⚡ ${cfg.label}: ${sign}${cfg.dcVoltage.toFixed(1)} V`;
     }
-    const isHovered = hoveredElectrodeId === cfg.id;
-    drawPill(ctx, cx, cy, badgeText, '#eab308', dpr, isHovered);
+    return {
+      id: cfg.id,
+      cx,
+      cy,
+      text: badgeText,
+      color: '#eab308',
+      isHovered: hoveredElectrodeId === cfg.id,
+    };
+  });
+
+  const hoveredCenterProbeId =
+    state.activeHandle?.handle === 'center'
+      ? state.activeHandle.probeId
+      : state.hoveredHandle?.handle === 'center'
+        ? state.hoveredHandle.probeId
+        : null;
+
+  const laidOutBadges = layoutProbeBadges(
+    camera,
+    state.allowProbes ? state.probes : [],
+    {
+      probeValues: state.probeValues,
+      probeColors: resolvedColors,
+      electrodes: electrodeBadgeInputs,
+      hoveredProbeId: hoveredCenterProbeId,
+      safeRect: cssSafe,
+      measureTextWidth,
+    },
+  );
+
+  for (const badge of laidOutBadges) {
+    drawPill(ctx, badge.cx, badge.cy, badge.text, badge.color, dpr, badge.isHighlighted);
   }
 
   // 2. Box/Wire/Loop paint preview, Stamp hover preview, switch hover indicator, or brush footprint
@@ -449,10 +742,10 @@ export function renderCanvasOverlay(
 
     if (state.paintMode === 'wire') {
       const cells = computeManhattanWireCells(
-        Math.round(state.boxPreview.x0),
-        Math.round(state.boxPreview.y0),
-        Math.round(state.boxPreview.x1),
-        Math.round(state.boxPreview.y1),
+        Math.floor(state.boxPreview.x0),
+        Math.floor(state.boxPreview.y0),
+        Math.floor(state.boxPreview.x1),
+        Math.floor(state.boxPreview.y1),
         state.brushSize,
         state.wireElbow ?? 'x',
       );
@@ -462,6 +755,7 @@ export function renderCanvasOverlay(
       ctx.lineWidth = 1.25 * dpr;
       let minX = Infinity;
       let maxX = -Infinity;
+      let minY = Infinity;
       let maxY = -Infinity;
       for (const c of cells) {
         if (c.i < 0 || c.i >= state.scene.width || c.j < 0 || c.j >= state.scene.height) {
@@ -469,6 +763,7 @@ export function renderCanvasOverlay(
         }
         if (c.i < minX) minX = c.i;
         if (c.i > maxX) maxX = c.i;
+        if (c.j < minY) minY = c.j;
         if (c.j > maxY) maxY = c.j;
         const [sx, sy] = worldToCanvas(camera, c.i, c.j + 1);
         ctx.fillRect(sx, sy, sitePx, sitePx);
@@ -476,16 +771,30 @@ export function renderCanvasOverlay(
       }
       ctx.restore();
       if (Number.isFinite(minX)) {
+        const wCells = maxX - minX + 1;
+        const hCells = maxY - minY + 1;
+        const pillText = `L-Wire [${wCells} × ${hCells} cells]`;
         const [sx0, sy0] = worldToCanvas(camera, (minX + maxX + 1) * 0.5, maxY + 1);
-        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
-        drawPill(ctx, sx0, pillY, `L-Wire (${cells.length} sites)`, style.stroke, dpr, false);
+        const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
+        const [px, py] = clampPillCenter(
+          sx0,
+          rawY,
+          pillText,
+          dpr,
+          safeLeft,
+          safeTop,
+          safeRight,
+          safeBottom,
+          measureTextWidth,
+        );
+        drawPill(ctx, px, py, pillText, style.stroke, dpr, false);
       }
     } else if (state.paintMode === 'loop') {
       const coil = computeHollowCoilCells(
-        Math.round(state.boxPreview.x0),
-        Math.round(state.boxPreview.y0),
-        Math.round(state.boxPreview.x1),
-        Math.round(state.boxPreview.y1),
+        Math.floor(state.boxPreview.x0),
+        Math.floor(state.boxPreview.y0),
+        Math.floor(state.boxPreview.x1),
+        Math.floor(state.boxPreview.y1),
         state.brushSize,
       );
       ctx.save();
@@ -520,15 +829,27 @@ export function renderCanvasOverlay(
       if (Number.isFinite(minX)) {
         const wSites = maxX - minX + 1;
         const hSites = maxY - minY + 1;
+        const pillText = `Hollow Loop [${wSites} × ${hSites} cells]`;
         const [sx0, sy0] = worldToCanvas(camera, (minX + maxX + 1) * 0.5, maxY + 1);
-        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
-        drawPill(ctx, sx0, pillY, `Hollow Loop (${wSites} × ${hSites})`, style.stroke, dpr, false);
+        const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
+        const [px, py] = clampPillCenter(
+          sx0,
+          rawY,
+          pillText,
+          dpr,
+          safeLeft,
+          safeTop,
+          safeRight,
+          safeBottom,
+          measureTextWidth,
+        );
+        drawPill(ctx, px, py, pillText, style.stroke, dpr, false);
       }
     } else {
-      const rawMinX = Math.min(Math.round(state.boxPreview.x0), Math.round(state.boxPreview.x1));
-      const rawMaxX = Math.max(Math.round(state.boxPreview.x0), Math.round(state.boxPreview.x1));
-      const rawMinY = Math.min(Math.round(state.boxPreview.y0), Math.round(state.boxPreview.y1));
-      const rawMaxY = Math.max(Math.round(state.boxPreview.y0), Math.round(state.boxPreview.y1));
+      const rawMinX = Math.min(Math.floor(state.boxPreview.x0), Math.floor(state.boxPreview.x1));
+      const rawMaxX = Math.max(Math.floor(state.boxPreview.x0), Math.floor(state.boxPreview.x1));
+      const rawMinY = Math.min(Math.floor(state.boxPreview.y0), Math.floor(state.boxPreview.y1));
+      const rawMaxY = Math.max(Math.floor(state.boxPreview.y0), Math.floor(state.boxPreview.y1));
 
       if (
         rawMaxX >= 0 &&
@@ -560,24 +881,39 @@ export function renderCanvasOverlay(
         ctx.setLineDash([]);
         ctx.restore();
 
-        const pillText = `${wSites} × ${hSites} sites`;
-        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
-        drawPill(ctx, sx0 + rectW / 2, pillY, pillText, style.stroke, dpr, false);
+        const pillText = `[${wSites} × ${hSites} cells]`;
+        const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
+        const [px, py] = clampPillCenter(
+          sx0 + rectW / 2,
+          rawY,
+          pillText,
+          dpr,
+          safeLeft,
+          safeTop,
+          safeRight,
+          safeBottom,
+          measureTextWidth,
+        );
+        drawPill(ctx, px, py, pillText, style.stroke, dpr, false);
       }
     }
   } else if (state.hoverWorld && !state.activeHandle && !state.hoveredHandle) {
+    const hoverCellI = Math.floor(state.hoverWorld.x);
+    const hoverCellJ = Math.floor(state.hoverWorld.y);
+
     if (state.paintMode === 'stamp' && state.brushVisible) {
       const stampId = state.selectedStamp ?? 'pn-diode';
       const cells = computeStampCells(
         stampId,
-        Math.floor(state.hoverWorld.x),
-        Math.floor(state.hoverWorld.y),
+        hoverCellI,
+        hoverCellJ,
         state.dopantStride ?? 2,
       );
       const sitePx = camera.state.zoom * dpr;
       ctx.save();
       let minX = Infinity;
       let maxX = -Infinity;
+      let minY = Infinity;
       let maxY = -Infinity;
       for (const c of cells) {
         if (c.i < 0 || c.i >= state.scene.width || c.j < 0 || c.j >= state.scene.height) {
@@ -585,6 +921,7 @@ export function renderCanvasOverlay(
         }
         if (c.i < minX) minX = c.i;
         if (c.i > maxX) maxX = c.i;
+        if (c.j < minY) minY = c.j;
         if (c.j > maxY) maxY = c.j;
         const [sx, sy] = worldToCanvas(camera, c.i, c.j + 1);
         const style = BRUSH_OVERLAY_STYLES[c.brush] || BRUSH_OVERLAY_STYLES.metal;
@@ -596,14 +933,28 @@ export function renderCanvasOverlay(
       }
       ctx.restore();
       if (Number.isFinite(minX)) {
+        const wCells = maxX - minX + 1;
+        const hCells = maxY - minY + 1;
+        const pillText = `Stamp: ${stampId} [${wCells} × ${hCells} cells]`;
         const [sx0, sy0] = worldToCanvas(camera, (minX + maxX + 1) * 0.5, maxY + 1);
-        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
-        drawPill(ctx, sx0, pillY, `Stamp: ${stampId}`, '#38bdf8', dpr, false);
+        const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + 24 * dpr : sy0 - 12 * dpr;
+        const [px, py] = clampPillCenter(
+          sx0,
+          rawY,
+          pillText,
+          dpr,
+          safeLeft,
+          safeTop,
+          safeRight,
+          safeBottom,
+          measureTextWidth,
+        );
+        drawPill(ctx, px, py, pillText, '#38bdf8', dpr, false);
       }
-    } else if (state.running && hitTestSwitch(state.scene, state.hoverWorld.x, state.hoverWorld.y)) {
+    } else if (state.running && hitTestSwitch(state.scene, hoverCellI, hoverCellJ)) {
       // Find candidate switch site
-      const ci = Math.round(state.hoverWorld.x);
-      const cj = Math.round(state.hoverWorld.y);
+      const ci = hoverCellI;
+      const cj = hoverCellJ;
       let swX = ci;
       let swY = cj;
       if (siteMaterial(state.scene, ci, cj) !== MaterialCode.Switch) {
@@ -632,13 +983,25 @@ export function renderCanvasOverlay(
       ctx.lineWidth = 2 * dpr;
       ctx.strokeRect(sx0, sy0, sitePx, sitePx);
 
-      const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + sitePx + 12 * dpr : sy0 - 12 * dpr;
-      drawPill(ctx, sx0 + sitePx / 2, pillY, 'Click to toggle switch', '#f59e0b', dpr, false);
+      const pillText = 'Click to toggle switch';
+      const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + sitePx + 12 * dpr : sy0 - 12 * dpr;
+      const [px, py] = clampPillCenter(
+        sx0 + sitePx / 2,
+        rawY,
+        pillText,
+        dpr,
+        safeLeft,
+        safeTop,
+        safeRight,
+        safeBottom,
+        measureTextWidth,
+      );
+      drawPill(ctx, px, py, pillText, '#f59e0b', dpr, false);
       ctx.restore();
     } else if (state.brushVisible) {
       const fp = computeBrushFootprint(
-        state.hoverWorld.x,
-        state.hoverWorld.y,
+        hoverCellI,
+        hoverCellJ,
         state.brushSize,
         state.scene.width,
         state.scene.height,
@@ -647,8 +1010,10 @@ export function renderCanvasOverlay(
       if (fp.clippedX1 > fp.clippedX0 && fp.clippedY1 > fp.clippedY0) {
         const style = BRUSH_OVERLAY_STYLES[state.selectedBrush] || BRUSH_OVERLAY_STYLES.metal;
         const [sx0, sy0] = worldToCanvas(camera, fp.clippedX0, fp.clippedY1);
-        const rectW = (fp.clippedX1 - fp.clippedX0) * camera.state.zoom * dpr;
-        const rectH = (fp.clippedY1 - fp.clippedY0) * camera.state.zoom * dpr;
+        const wCells = fp.clippedX1 - fp.clippedX0;
+        const hCells = fp.clippedY1 - fp.clippedY0;
+        const rectW = wCells * camera.state.zoom * dpr;
+        const rectH = hCells * camera.state.zoom * dpr;
 
         ctx.save();
         // Fill footprint
@@ -696,9 +1061,20 @@ export function renderCanvasOverlay(
 
         // Label pill
         const size = Math.max(1, Math.min(8, Math.round(state.brushSize)));
-        const pillText = `${style.label} (${size}×${size})`;
-        const pillY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
-        drawPill(ctx, sx0 + rectW / 2, pillY, pillText, style.stroke, dpr, false);
+        const pillText = `${style.label} (${size}×${size}) [${wCells} × ${hCells} cells]`;
+        const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
+        const [px, py] = clampPillCenter(
+          sx0 + rectW / 2,
+          rawY,
+          pillText,
+          dpr,
+          safeLeft,
+          safeTop,
+          safeRight,
+          safeBottom,
+          measureTextWidth,
+        );
+        drawPill(ctx, px, py, pillText, style.stroke, dpr, false);
 
         ctx.restore();
       }

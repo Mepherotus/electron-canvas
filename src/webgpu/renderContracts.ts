@@ -4,7 +4,7 @@
  * @anti-scope Must never import DOM, UI components, simulation engine, or WebGPU device modules; must never alter the 64-byte std140 uniform layout without updating `RenderUniforms` WGSL structs.
  * @invariants
  * - THE webgpu/renderContracts module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
- * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE webgpu/renderContracts module SHALL round-trip all 8 boolean layer flags losslessly.
+ * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE webgpu/renderContracts module SHALL round-trip all 10 boolean layer flags losslessly.
  * - THE webgpu/renderContracts module SHALL define `CameraTransform` as the minimal viewport and projection contract required by `CanvasRenderer`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -19,6 +19,8 @@ export interface LayerVisibility {
   magneticField: boolean;
   voltageMap: boolean;
   energyFlow: boolean;
+  surfaceCharge: boolean;
+  currentDensity: boolean;
 }
 
 export const DEFAULT_LAYERS: LayerVisibility = {
@@ -30,6 +32,8 @@ export const DEFAULT_LAYERS: LayerVisibility = {
   magneticField: false,
   voltageMap: false,
   energyFlow: false,
+  surfaceCharge: false,
+  currentDensity: false,
 };
 
 export const LayerBit = {
@@ -41,6 +45,8 @@ export const LayerBit = {
   MagneticField: 1 << 5,
   VoltageMap: 1 << 6,
   EnergyFlow: 1 << 7,
+  SurfaceCharge: 1 << 8,
+  CurrentDensity: 1 << 9,
 } as const;
 
 export type LayerBit = (typeof LayerBit)[keyof typeof LayerBit];
@@ -54,7 +60,7 @@ export interface RenderUniformValues {
   viewportPx: [number, number];
   zoom: number;
   time: number;
-  layerFlags: number; // bitmask of LayerVisibility (bits 0..7)
+  layerFlags: number; // bitmask of LayerVisibility (bits 0..9)
   fieldGain: number; // default 1.0
   pointScale: number; // default 1.0
   voltageKernelRadius?: number; // 0..16 cells (default 3)
@@ -75,7 +81,7 @@ export interface CameraTransform {
 }
 
 /**
- * Packs LayerVisibility into an 8-bit unsigned integer mask.
+ * Packs LayerVisibility into a 10-bit unsigned integer mask.
  * Bit 0: freeElectrons
  * Bit 1: bondingElectrons
  * Bit 2: vacancies
@@ -84,6 +90,8 @@ export interface CameraTransform {
  * Bit 5: magneticField
  * Bit 6: voltageMap
  * Bit 7: energyFlow
+ * Bit 8: surfaceCharge
+ * Bit 9: currentDensity
  */
 export function packLayerFlags(layers: LayerVisibility): number {
   let mask = 0;
@@ -95,11 +103,13 @@ export function packLayerFlags(layers: LayerVisibility): number {
   if (layers.magneticField) mask |= 1 << 5;
   if (layers.voltageMap) mask |= 1 << 6;
   if (layers.energyFlow) mask |= 1 << 7;
+  if (layers.surfaceCharge) mask |= 1 << 8;
+  if (layers.currentDensity) mask |= 1 << 9;
   return mask >>> 0;
 }
 
 /**
- * Unpacks an 8-bit integer mask into a LayerVisibility object.
+ * Unpacks a 10-bit integer mask into a LayerVisibility object.
  */
 export function unpackLayerFlags(mask: number): LayerVisibility {
   return {
@@ -111,6 +121,8 @@ export function unpackLayerFlags(mask: number): LayerVisibility {
     magneticField: (mask & (1 << 5)) !== 0,
     voltageMap: (mask & (1 << 6)) !== 0,
     energyFlow: (mask & (1 << 7)) !== 0,
+    surfaceCharge: (mask & (1 << 8)) !== 0,
+    currentDensity: (mask & (1 << 9)) !== 0,
   };
 }
 

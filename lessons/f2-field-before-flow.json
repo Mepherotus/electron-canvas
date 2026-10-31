@@ -36,7 +36,9 @@
     "allowedLayers": [
       "freeElectrons",
       "electricField",
-      "voltageMap"
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {

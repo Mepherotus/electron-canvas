@@ -69,7 +69,9 @@
       "vacancies",
       "electricField",
       "voltageMap",
-      "nucleiVibration"
+      "nucleiVibration",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {

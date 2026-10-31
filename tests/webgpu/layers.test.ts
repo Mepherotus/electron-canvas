@@ -20,6 +20,8 @@ describe('LayerVisibility and RenderUniforms Packing', () => {
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     });
     expect(packLayerFlags(DEFAULT_LAYERS)).toBe(0x1f);
   });
@@ -34,6 +36,8 @@ describe('LayerVisibility and RenderUniforms Packing', () => {
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     };
 
     expect(packLayerFlags(allOff)).toBe(0);
@@ -46,6 +50,8 @@ describe('LayerVisibility and RenderUniforms Packing', () => {
     expect(packLayerFlags({ ...allOff, magneticField: true })).toBe(1 << 5);
     expect(packLayerFlags({ ...allOff, voltageMap: true })).toBe(1 << 6);
     expect(packLayerFlags({ ...allOff, energyFlow: true })).toBe(1 << 7);
+    expect(packLayerFlags({ ...allOff, surfaceCharge: true })).toBe(1 << 8);
+    expect(packLayerFlags({ ...allOff, currentDensity: true })).toBe(1 << 9);
 
     const allOn: LayerVisibility = {
       freeElectrons: true,
@@ -56,12 +62,14 @@ describe('LayerVisibility and RenderUniforms Packing', () => {
       magneticField: true,
       voltageMap: true,
       energyFlow: true,
+      surfaceCharge: true,
+      currentDensity: true,
     };
-    expect(packLayerFlags(allOn)).toBe(0xff);
+    expect(packLayerFlags(allOn)).toBe(0x3ff);
   });
 
-  it('round-trips all 256 possible layer flag combinations', () => {
-    for (let mask = 0; mask < 256; mask++) {
+  it('round-trips all 1024 possible layer flag combinations', () => {
+    for (let mask = 0; mask < 1024; mask++) {
       const unpacked = unpackLayerFlags(mask);
       const repacked = packLayerFlags(unpacked);
       expect(repacked).toBe(mask);

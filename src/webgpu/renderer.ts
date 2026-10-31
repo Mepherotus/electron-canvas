@@ -273,6 +273,11 @@ fn siteAt(i: i32, j: i32) -> vec2<i32> {
   return sites[u32(j) * params.sceneW + u32(i)];
 }
 
+fn isNonConductingAt(i: i32, j: i32) -> bool {
+  let m = siteAt(i, j).x;
+  return m == 0 || m == 2 || (m == 8 && params.switchOpen == 1u);
+}
+
 struct VsOutGrid {
   @builtin(position) pos: vec4<f32>, // offset 0, size 16
   @location(0) worldPos: vec2<f32>,  // offset 16, size 8
@@ -372,6 +377,59 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
     } else if (bz < 0.0) {
       color = mix(color, vec3<f32>(0.85, 0.1, 0.75), t * 0.65);
     }
+    if (abs(bz) > 0.015) {
+      let gcell = fract(vec2<f32>(wx, wy) * 0.5) * 2.0 - 1.0;
+      let gr = length(gcell);
+      let ringMask = smoothstep(0.09, 0.02, abs(gr - 0.48));
+      if (bz > 0.015) {
+        let dotMask = smoothstep(0.16, 0.06, gr);
+        let glyph = max(ringMask, dotMask) * t * 0.55;
+        color = mix(color, vec3<f32>(0.65, 1.0, 0.95), glyph);
+      } else {
+        let d1 = abs(gcell.x - gcell.y) * 0.7071;
+        let d2 = abs(gcell.x + gcell.y) * 0.7071;
+        let crossMask = smoothstep(0.08, 0.02, min(d1, d2)) * step(gr, 0.46);
+        let glyph = max(ringMask, crossMask) * t * 0.55;
+        color = mix(color, vec3<f32>(1.0, 0.65, 0.95), glyph);
+      }
+    }
+  }
+
+  if (((flags >> 8u) & 1u) == 1u) {
+    let isCond = matCode == 1 || (matCode >= 3 && matCode <= 7) || (matCode == 8 && params.switchOpen == 0u);
+    if (isCond) {
+      let fx = fract(wx);
+      let fy = fract(wy);
+      var outNormal = vec2<f32>(0.0, 0.0);
+      var edgeW: f32 = 0.0;
+      if (fx < 0.28 && isNonConductingAt(siteI - 1, siteJ)) {
+        outNormal.x = outNormal.x - 1.0;
+        edgeW = max(edgeW, (0.28 - fx) / 0.28);
+      }
+      if (fx > 0.72 && isNonConductingAt(siteI + 1, siteJ)) {
+        outNormal.x = outNormal.x + 1.0;
+        edgeW = max(edgeW, (fx - 0.72) / 0.28);
+      }
+      if (fy < 0.28 && isNonConductingAt(siteI, siteJ - 1)) {
+        outNormal.y = outNormal.y - 1.0;
+        edgeW = max(edgeW, (0.28 - fy) / 0.28);
+      }
+      if (fy > 0.72 && isNonConductingAt(siteI, siteJ + 1)) {
+        outNormal.y = outNormal.y + 1.0;
+        edgeW = max(edgeW, (fy - 0.72) / 0.28);
+      }
+      let normLen = length(outNormal);
+      if (normLen > 0.01) {
+        let unitOut = outNormal / normLen;
+        let sigma = sampleRho(vec2<f32>(wx, wy)) + 0.65 * dot(sampleE(vec2<f32>(wx, wy) + 0.35 * unitOut), unitOut) * renderParams.fieldGain;
+        let blendAmt = tanh(abs(sigma) * 2.5) * clamp(edgeW, 0.25, 1.0) * 0.85;
+        if (sigma > 0.02) {
+          color = mix(color, vec3<f32>(1.0, 0.42, 0.545), blendAmt);
+        } else if (sigma < -0.02) {
+          color = mix(color, vec3<f32>(0.22, 0.74, 0.97), blendAmt);
+        }
+      }
+    }
   }
 
   if (((flags >> 7u) & 1u) == 1u) {
@@ -456,6 +514,73 @@ struct RenderUniforms {
 
 @group(1) @binding(0) var<storage, read> fieldEB: array<f32>;
 @group(1) @binding(1) var<storage, read> sites: array<vec2<i32>>;
+@group(1) @binding(2) var<storage, read> fieldJ: array<f32>;
+
+fn sampleJ(p: vec2<f32>) -> vec2<f32> {
+  let nx = params.nx;
+  let ny = params.ny;
+  let dx = params.dx;
+  let nEx = nx * (ny + 1u);
+  let ux = p.x / dx - 0.5;
+  let vx = p.y / dx;
+  var i0x: u32 = 0u;
+  var i1x: u32 = 0u;
+  var fx: f32 = 0.0;
+  if (nx > 1u) {
+    let clamped = clamp(i32(floor(ux)), 0, i32(nx - 2u));
+    i0x = u32(clamped);
+    i1x = i0x + 1u;
+    fx = ux - f32(i0x);
+  }
+  var j0x: u32 = 0u;
+  var j1x: u32 = 0u;
+  var fyX: f32 = 0.0;
+  if (ny > 0u) {
+    let clamped = clamp(i32(floor(vx)), 0, i32(ny - 1u));
+    j0x = u32(clamped);
+    j1x = j0x + 1u;
+    fyX = vx - f32(j0x);
+  }
+  let jx00 = fieldJ[j0x * nx + i0x];
+  let jx10 = fieldJ[j0x * nx + i1x];
+  let jx01 = fieldJ[j1x * nx + i0x];
+  let jx11 = fieldJ[j1x * nx + i1x];
+  let jx = (1.0 - fx) * (1.0 - fyX) * jx00 +
+           fx * (1.0 - fyX) * jx10 +
+           (1.0 - fx) * fyX * jx01 +
+           fx * fyX * jx11;
+
+  let uy = p.x / dx;
+  let vy = p.y / dx - 0.5;
+  var i0y: u32 = 0u;
+  var i1y: u32 = 0u;
+  var fxY: f32 = 0.0;
+  if (nx > 0u) {
+    let clamped = clamp(i32(floor(uy)), 0, i32(nx - 1u));
+    i0y = u32(clamped);
+    i1y = i0y + 1u;
+    fxY = uy - f32(i0y);
+  }
+  var j0y: u32 = 0u;
+  var j1y: u32 = 0u;
+  var fyY: f32 = 0.0;
+  if (ny > 1u) {
+    let clamped = clamp(i32(floor(vy)), 0, i32(ny - 2u));
+    j0y = u32(clamped);
+    j1y = j0y + 1u;
+    fyY = vy - f32(j0y);
+  }
+  let strideEy = nx + 1u;
+  let jy00 = fieldJ[nEx + j0y * strideEy + i0y];
+  let jy10 = fieldJ[nEx + j0y * strideEy + i1y];
+  let jy01 = fieldJ[nEx + j1y * strideEy + i0y];
+  let jy11 = fieldJ[nEx + j1y * strideEy + i1y];
+  let jy = (1.0 - fxY) * (1.0 - fyY) * jy00 +
+           fxY * (1.0 - fyY) * jy10 +
+           (1.0 - fxY) * fyY * jy01 +
+           fxY * fyY * jy11;
+  return vec2<f32>(jx, jy);
+}
 
 fn sampleE(p: vec2<f32>) -> vec2<f32> {
   let nx = params.nx;
@@ -583,17 +708,21 @@ fn vsVectors(
 ) -> VsOutVectors {
   let isE = ((renderParams.layerFlags >> 4u) & 1u) == 1u;
   let isS = ((renderParams.layerFlags >> 7u) & 1u) == 1u;
-  if (!isE && !isS) {
+  let isJ = ((renderParams.layerFlags >> 9u) & 1u) == 1u;
+  if (!isE && !isS && !isJ) {
     return degenerateVector();
   }
 
-  let cellIndex = instanceIndex / 2u;
-  let kind = instanceIndex % 2u;
+  let cellIndex = instanceIndex / 3u;
+  let kind = instanceIndex % 3u;
 
   if (kind == 0u && !isE) {
     return degenerateVector();
   }
   if (kind == 1u && !isS) {
+    return degenerateVector();
+  }
+  if (kind == 2u && !isJ) {
     return degenerateVector();
   }
 
@@ -611,7 +740,7 @@ fn vsVectors(
   if (kind == 0u) {
     vecVal = sampleE(centerWorld) * renderParams.fieldGain;
     arrowColor = vec3<f32>(1.0, 0.84, 0.0);
-  } else {
+  } else if (kind == 1u) {
     // When both electric field and energy flow are on, offset Poynting arrow slightly so both are simultaneously visible
     if (isE) {
       centerWorld = centerWorld + vec2<f32>(0.3, 0.3);
@@ -620,6 +749,11 @@ fn vsVectors(
     let bz = sampleB(centerWorld) * renderParams.fieldGain;
     vecVal = vec2<f32>(e.y * bz, -e.x * bz);
     arrowColor = vec3<f32>(1.0, 0.57, 0.0); // #FF9100 for S
+  } else {
+    if (isE || isS) {
+      centerWorld = centerWorld + vec2<f32>(-0.28, -0.28);
+    }
+    vecVal = sampleJ(centerWorld) * renderParams.fieldGain;
   }
 
   let mag = length(vecVal);
@@ -631,18 +765,29 @@ fn vsVectors(
   let norm = vec2<f32>(-dir.y, dir.x);
   var lenScale: f32;
   var alpha: f32;
+  var widthFactor: f32 = 0.22;
   if (kind == 0u) {
-    // Electric field vectors: physical tanh compression
-    lenScale = tanh(mag) * 0.9 * renderParams.pointScale;
-    alpha = tanh(mag * 2.0);
-  } else {
+    // Electric field vectors: log-compressed arrow sizing so internal wire and PN junction fields remain visible alongside vacuum fringes
+    let logMag = log(1.0 + mag * 8.0) / log(9.0);
+    lenScale = clamp(logMag, 0.0, 1.25) * 0.9 * renderParams.pointScale;
+    alpha = clamp(logMag * 1.15, 0.18, 0.95);
+  } else if (kind == 1u) {
     // Poynting energy flow vectors: perceptual power-law HDR tone mapping
     lenScale = clamp(pow(max(0.0, mag * 50.0), 0.35), 0.2, 1.0) * 0.9 * renderParams.pointScale;
     alpha = clamp(pow(max(0.0, mag * 50.0), 0.35), 0.15, 1.0);
+  } else {
+    // Current density J streamlines: smooth emerald (#34d399) -> amber (#fbbf24)
+    let jNorm = clamp(log(1.0 + mag * 16.0) / log(17.0), 0.0, 1.0);
+    let emerald = vec3<f32>(52.0 / 255.0, 211.0 / 255.0, 153.0 / 255.0);
+    let amber = vec3<f32>(251.0 / 255.0, 191.0 / 255.0, 36.0 / 255.0);
+    arrowColor = mix(emerald, amber, jNorm);
+    lenScale = clamp(jNorm, 0.24, 1.15) * 0.95 * renderParams.pointScale;
+    alpha = clamp(jNorm * 1.2, 0.22, 0.92);
+    widthFactor = 0.20;
   }
 
   let arrowLen = max(0.2, lenScale);
-  let arrowWidth = 0.22 * renderParams.pointScale;
+  let arrowWidth = widthFactor * renderParams.pointScale;
 
   var corners = array<vec2<f32>, 6>(
     vec2<f32>(-1.0, -1.0),
@@ -846,11 +991,18 @@ fn vsNuclei(
   if (nucleusIndex >= params.nucleusCount) {
     return degenerateParticle();
   }
-  if (((renderParams.layerFlags >> 3u) & 1u) == 0u) {
-    return degenerateParticle();
-  }
 
   let nuc = nuclei[nucleusIndex];
+  let q = nuc.charge;
+  let isDonor = abs(q - 5.0) < 0.1 || abs(q - 2.0) < 0.1;
+  let isAcceptor = abs(q - 3.0) < 0.1 || abs(q - 0.0) < 0.1;
+  let isDopant = isDonor || isAcceptor;
+
+  let showNuclei = ((renderParams.layerFlags >> 3u) & 1u) == 1u;
+  let showCarriers = (((renderParams.layerFlags >> 0u) & 1u) == 1u) || (((renderParams.layerFlags >> 2u) & 1u) == 1u);
+  if (!showNuclei && !(isDopant && showCarriers && !isGhost)) {
+    return degenerateParticle();
+  }
 
   var corners = array<vec2<f32>, 6>(
     vec2<f32>(-1.0, -1.0),
@@ -876,18 +1028,42 @@ fn vsNuclei(
     out.color = vec4<f32>(148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.4);
     out.uv = corner;
     out.mode = 1u; // hollow ring
-    out.tailLen = 0.0;
+    out.tailLen = 0.22;
     return out;
   }
 
-  let q = nuc.charge;
   var col = vec3<f32>(148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0); // #94A3B8 for 4.0
+  var alpha: f32 = 1.0;
+  var mode: u32 = 0u;
   if (abs(q - 1.0) < 0.1) {
     col = vec3<f32>(100.0 / 255.0, 116.0 / 255.0, 139.0 / 255.0); // #64748B
-  } else if (abs(q - 5.0) < 0.1 || abs(q - 2.0) < 0.1) {
-    col = vec3<f32>(124.0 / 255.0, 212.0 / 255.0, 253.0 / 255.0); // #7CD4FD Donor
-  } else if (abs(q - 3.0) < 0.1 || abs(q - 0.0) < 0.1) {
-    col = vec3<f32>(253.0 / 255.0, 124.0 / 255.0, 143.0 / 255.0); // #FD7C8F Acceptor
+  } else if (isDonor) {
+    col = vec3<f32>(124.0 / 255.0, 212.0 / 255.0, 253.0 / 255.0); // #7CD4FD Donor (+)
+    mode = 4u;
+    var hasNearbyFree = false;
+    let nElec = params.electronCount;
+    let strideE = max(1u, nElec / 64u);
+    for (var ei: u32 = 0u; ei < nElec; ei = ei + strideE) {
+      let el = electrons[ei];
+      if (el.bound == 0u && distance(el.pos, nuc.pos) < 1.65) {
+        hasNearbyFree = true;
+        break;
+      }
+    }
+    alpha = select(0.95, 0.42, hasNearbyFree);
+  } else if (isAcceptor) {
+    col = vec3<f32>(253.0 / 255.0, 124.0 / 255.0, 143.0 / 255.0); // #FD7C8F Acceptor (-)
+    mode = 5u;
+    var hasVacancy = false;
+    let sp0 = nuc.spots.x;
+    let sp1 = nuc.spots.y;
+    let sp2 = nuc.spots.z;
+    let sp3 = nuc.spots.w;
+    if (sp0 >= 0 && slotOccupant[sp0 * 2] == -1) { hasVacancy = true; }
+    if (sp1 >= 0 && slotOccupant[sp1 * 2] == -1) { hasVacancy = true; }
+    if (sp2 >= 0 && slotOccupant[sp2 * 2] == -1) { hasVacancy = true; }
+    if (sp3 >= 0 && slotOccupant[sp3 * 2] == -1) { hasVacancy = true; }
+    alpha = select(0.95, 0.42, hasVacancy);
   }
 
   let radius = 0.30 * renderParams.pointScale;
@@ -896,9 +1072,9 @@ fn vsNuclei(
 
   var out: VsOutParticle;
   out.pos = vec4<f32>(ndcPos, 0.0, 1.0);
-  out.color = vec4<f32>(col, 1.0);
+  out.color = vec4<f32>(col, alpha);
   out.uv = corner;
-  out.mode = 0u;
+  out.mode = mode;
   out.tailLen = 0.0;
   return out;
 }
@@ -927,6 +1103,7 @@ fn vsVacancies(
 
   let anc = slotAnchor(s);
   let radius = 0.22 * renderParams.pointScale;
+  let strokeWidth = clamp(1.1 / max(4.0, renderParams.zoom * radius), 0.14, 0.32);
   var corners = array<vec2<f32>, 6>(
     vec2<f32>(-1.0, -1.0),
     vec2<f32>( 1.0, -1.0),
@@ -941,10 +1118,10 @@ fn vsVacancies(
 
   var out: VsOutParticle;
   out.pos = vec4<f32>(ndcPos, 0.0, 1.0);
-  out.color = vec4<f32>(244.0 / 255.0, 114.0 / 255.0, 182.0 / 255.0, 0.9); // #F472B6
+  out.color = vec4<f32>(251.0 / 255.0, 113.0 / 255.0, 133.0 / 255.0, 0.95); // #FB7185 coral ring
   out.uv = corner;
   out.mode = 1u;
-  out.tailLen = 0.0;
+  out.tailLen = strokeWidth;
   return out;
 }
 
@@ -1056,12 +1233,25 @@ fn fsParticle(in: VsOutParticle) -> @location(0) vec4<f32> {
     let alpha = in.color.a * smoothstep(1.0, 0.8, r);
     return vec4<f32>(in.color.rgb, alpha);
   } else if (in.mode == 1u) {
-    let ringDist = abs(r - 0.7);
-    if (ringDist > 0.3) {
+    let strokeHalf = select(0.22, in.tailLen, in.tailLen > 0.0);
+    let ringDist = abs(r - 0.72);
+    if (ringDist > strokeHalf) {
       discard;
     }
-    let alpha = in.color.a * smoothstep(0.3, 0.15, ringDist);
+    let alpha = in.color.a * smoothstep(strokeHalf, strokeHalf * 0.45, ringDist);
     return vec4<f32>(in.color.rgb, alpha);
+  } else if (in.mode == 4u || in.mode == 5u) {
+    if (r > 1.0) {
+      discard;
+    }
+    let discAlpha = in.color.a * 0.55 * smoothstep(1.0, 0.82, r);
+    let ringAlpha = in.color.a * smoothstep(0.14, 0.04, abs(r - 0.84));
+    let hBar = step(abs(in.uv.x), 0.52) * step(abs(in.uv.y), 0.14);
+    let vBar = select(0.0, step(abs(in.uv.y), 0.52) * step(abs(in.uv.x), 0.14), in.mode == 4u);
+    let symbolMask = max(hBar, vBar);
+    let outColor = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), symbolMask * 0.65);
+    let outAlpha = clamp(max(max(discAlpha, ringAlpha), in.color.a * symbolMask), 0.0, 1.0);
+    return vec4<f32>(outColor, outAlpha);
   } else if (in.mode == 3u) {
     let headRadius = 0.18 * renderParams.pointScale;
     let rHead = length(in.uv);
@@ -1205,7 +1395,7 @@ export class CanvasRenderer {
       ],
     });
 
-    // Pass B: Vectors Group 1 layout (fieldEB, sites)
+    // Pass B: Vectors Group 1 layout (fieldEB, sites, fieldJ)
     const vectorGroup1Layout = device.createBindGroupLayout({
       label: 'vectorGroup1Layout',
       entries: [
@@ -1216,6 +1406,11 @@ export class CanvasRenderer {
         },
         {
           binding: 1,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 2,
           visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
           buffer: { type: 'read-only-storage' },
         },
@@ -1458,6 +1653,7 @@ export class CanvasRenderer {
       entries: [
         { binding: 0, resource: { buffer: state.buffers.fieldEB } },
         { binding: 1, resource: { buffer: state.buffers.sites } },
+        { binding: 2, resource: { buffer: state.buffers.fieldJ } },
       ],
     });
 
@@ -1539,11 +1735,11 @@ export class CanvasRenderer {
     pass.setBindGroup(1, this.gridGroup1);
     pass.draw(6, 1);
 
-    // Pass B: Vector glyphs (electric field and/or Poynting vector, 2 instances per cell to support simultaneous E and S)
-    if (layers.electricField || layers.energyFlow) {
+    // Pass B: Vector glyphs (electric field, Poynting vector, and/or current density J: 3 instances per 2x2 cell)
+    if (layers.electricField || layers.energyFlow || layers.currentDensity) {
       const cols = Math.floor((this.state.params.sceneW + 1) / 2);
       const rows = Math.floor((this.state.params.sceneH + 1) / 2);
-      const instanceCount = cols * rows * 2;
+      const instanceCount = cols * rows * 3;
       if (instanceCount > 0) {
         pass.setPipeline(this.vectorPipeline);
         pass.setBindGroup(0, this.renderGroup0);
@@ -1562,8 +1758,11 @@ export class CanvasRenderer {
       }
     };
 
-    // Sub-draw C1: Nuclei (2 instances per nucleus: solid core + rest-position ghost ring when displaced)
-    if (layers.nucleiVibration && this.state.counts.nuclei > 0) {
+    // Sub-draw C1: Nuclei (2 instances per nucleus: solid core + rest-position ghost ring when displaced; also renders fixed dopant ions when carriers are visible)
+    if (
+      (layers.nucleiVibration || layers.freeElectrons || layers.vacancies) &&
+      this.state.counts.nuclei > 0
+    ) {
       ensurePassCBound();
       pass.setPipeline(this.nucleiPipeline);
       pass.draw(6, 2 * this.state.counts.nuclei);

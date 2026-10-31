@@ -59,7 +59,9 @@
       "freeElectrons",
       "bondingElectrons",
       "electricField",
-      "voltageMap"
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {

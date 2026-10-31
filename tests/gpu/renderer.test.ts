@@ -99,6 +99,8 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     };
 
     // Render with all layers off
@@ -226,6 +228,8 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
       magneticField: false,
       voltageMap: false,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     };
 
     renderer.renderToView(texture.createView(), camera, bondOnlyLayers);
@@ -297,6 +301,8 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
       magneticField: false,
       voltageMap: true,
       energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
     };
 
     // 1. Render in 'potential' mode with default kernel R = 3
@@ -397,6 +403,46 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
       expect(WGSL_RENDER_GRID).toContain('matCode == 6 || matCode == 7');
       expect(WGSL_RENDER_VECTORS).toContain('pow(max(0.0, mag * 50.0), 0.35)');
       expect(WGSL_RENDER_VECTORS).toContain('kind == 0u');
+    });
+
+    it('Phase 5C: renders surfaceCharge and currentDensity layers with zero WebGPU validation errors', async () => {
+      expect(WGSL_RENDER_GRID).toContain('((flags >> 8u) & 1u) == 1u');
+      expect(WGSL_RENDER_VECTORS).toContain('fieldJ');
+      expect(WGSL_RENDER_VECTORS).toContain('kind == 2u');
+      expect(WGSL_RENDER_VECTORS).toContain('log(1.0 + mag * 8.0) / log(9.0)');
+      expect(WGSL_RENDER_PARTICLES).toContain('mode = 4u');
+      expect(WGSL_RENDER_PARTICLES).toContain('mode = 5u');
+
+      const width = 256;
+      const height = 160;
+      const texture = device.createTexture({
+        size: { width, height },
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+
+      const scene = mixedScene(3);
+      const cpu = new Engine(scene);
+      const gpu = await WebGPUEngine.create(device, cpu);
+      const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+      const camera = new ViewportCamera(scene.width, scene.height, width, height, 1.0);
+
+      device.pushErrorScope('validation');
+      renderer.renderToView(texture.createView(), camera, {
+        ...DEFAULT_LAYERS,
+        surfaceCharge: true,
+        currentDensity: true,
+        magneticField: true,
+      });
+      const err = await device.popErrorScope();
+      expect(err).toBeNull();
+
+      const pixels = await readTexturePixels(texture, width, height);
+      expect(pixels.length).toBe(width * height * 4);
+
+      renderer.destroy();
+      gpu.state.destroy();
+      texture.destroy();
     });
   });
 });

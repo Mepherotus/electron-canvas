@@ -12,6 +12,7 @@
  * - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) and exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager` so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
  * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied screen/world `hitRadius` (defaulting to a 24 px radius / 48 px diameter touch target in the UI).
  * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)`.
+ * - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -60,6 +61,44 @@ export interface ThermometerProbe {
 }
 
 export type Probe = VoltmeterProbe | AmmeterProbe | ThermometerProbe;
+
+const VOLTMETER_PALETTE = ['#38bdf8', '#34d399', '#818cf8'] as const;
+const AMMETER_PALETTE = ['#fb7185', '#f59e0b', '#f472b6'] as const;
+const THERMOMETER_PALETTE = ['#a855f7', '#eab308'] as const;
+
+/**
+ * Resolves the per-type ordinal color for a probe within `allProbes`:
+ * - Voltmeters: V_1 = #38bdf8 (cyan), V_2 = #34d399 (emerald), V_3+ = #818cf8.
+ * - Ammeters: I_1 = #fb7185 (coral), I_2 = #f59e0b (amber), I_3+ = #f472b6.
+ * - Thermometers: T_1 = #a855f7 (purple), T_2+ = #eab308.
+ */
+export function resolveProbeColor(probe: Probe, allProbes: ReadonlyArray<Probe>): string {
+  let ordinal = 0;
+  for (let i = 0; i < allProbes.length; i++) {
+    const p = allProbes[i];
+    if (p.id === probe.id || p === probe) {
+      break;
+    }
+    if (p.type === probe.type) {
+      ordinal++;
+    }
+  }
+  switch (probe.type) {
+    case 'voltmeter':
+      return VOLTMETER_PALETTE[Math.min(ordinal, VOLTMETER_PALETTE.length - 1)];
+    case 'ammeter':
+      return AMMETER_PALETTE[Math.min(ordinal, AMMETER_PALETTE.length - 1)];
+    case 'thermometer':
+      return THERMOMETER_PALETTE[Math.min(ordinal, THERMOMETER_PALETTE.length - 1)];
+  }
+}
+
+/**
+ * Resolves per-type ordinal colors for all probes in `probes`.
+ */
+export function resolveProbeColors(probes: ReadonlyArray<Probe>): string[] {
+  return probes.map((p) => resolveProbeColor(p, probes));
+}
 
 export const DEFAULT_SCOPE_RING_CAPACITY = 4096;
 export const SCOPE_DIVISIONS = 10;
@@ -592,7 +631,13 @@ export function renderOscilloscope(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  series: ReadonlyArray<{ label: string; color: string; unit: string; ring: TimeSeriesRing }>,
+  series: ReadonlyArray<{
+    label: string;
+    color: string;
+    unit: string;
+    ring: TimeSeriesRing;
+    latestValue?: number;
+  }>,
   options?: OscilloscopeOptions,
 ): void {
   // Clear and fill dark slate background
@@ -617,7 +662,12 @@ export function renderOscilloscope(
   const seriesData = series.map((s) => {
     const raw = s.ring.values();
     const smoothedValues = computeAveragedSeries(raw.values, avgWindow);
-    const latestSmoothed = raw.count > 0 ? smoothedValues[raw.count - 1] : 0;
+    const latestSmoothed =
+      s.latestValue !== undefined && Number.isFinite(s.latestValue)
+        ? s.latestValue
+        : raw.count > 0
+          ? smoothedValues[raw.count - 1]
+          : 0;
     return {
       series: s,
       raw,

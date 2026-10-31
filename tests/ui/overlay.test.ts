@@ -4,10 +4,11 @@ import {
   resolveCanvasCursor,
   discoverElectrodesCached,
   clearElectrodeCache,
+  layoutProbeBadges,
   type OverlayRenderState,
 } from '../../src/ui/overlay.js';
 import * as psu from '../../src/sim/psu.js';
-import { ViewportCamera } from '../../src/ui/camera.js';
+import { ViewportCamera, computeSafeRect, screenToGrid } from '../../src/ui/camera.js';
 import { createScene, MaterialCode } from '../../src/sim/scene.js';
 import { applyBrushAtSite } from '../../src/ui/painter.js';
 import type { VoltmeterProbe, AmmeterProbe, ThermometerProbe } from '../../src/ui/probes.js';
@@ -608,6 +609,109 @@ describe('resolveCanvasCursor', () => {
       } finally {
         spy.mockRestore();
       }
+    });
+  });
+
+  describe('Phase 5C: layoutProbeBadges De-Collision & Floor-Quantized Ghost Brush', () => {
+    test('layoutProbeBadges offsets voltmeter normal by 18*dpr, anchors ammeter/thermometer, repels overlapping AABBs, and clamps inside safeRect', () => {
+      const camera = new ViewportCamera(112, 64, 1920, 1080, 1.0);
+      const safe = computeSafeRect(1920, 1080, false);
+
+      // Co-located voltmeter and ammeter near the top-left of safeRect to test both AABB repulsion and safeRect clamping
+      const v1: VoltmeterProbe = {
+        id: 'v1',
+        type: 'voltmeter',
+        label: 'V_1',
+        ax: 10,
+        ay: 5,
+        bx: 20,
+        by: 5,
+      };
+      const v2: VoltmeterProbe = {
+        id: 'v2',
+        type: 'voltmeter',
+        label: 'V_2',
+        ax: 10,
+        ay: 5,
+        bx: 20,
+        by: 5,
+      };
+      const i1: AmmeterProbe = {
+        id: 'i1',
+        type: 'ammeter',
+        label: 'I_1',
+        x0: 15,
+        y0: 4,
+        x1: 15,
+        y1: 6,
+      };
+      const t1: ThermometerProbe = {
+        id: 't1',
+        type: 'thermometer',
+        label: 'T_1',
+        x: 30,
+        y: 20,
+        radius: 2,
+      };
+
+      const values = new Map<string, number>([
+        ['v1', 2.5],
+        ['v2', 1.25],
+        ['i1', 0.125],
+        ['t1', 0.35],
+      ]);
+
+      const badges = layoutProbeBadges(camera, [v1, v2, i1, t1], {
+        probeValues: values,
+        safeRect: safe,
+      });
+      expect(badges.length).toBe(4);
+      expect(badges[0].color).toBe('#38bdf8'); // V_1
+      expect(badges[1].color).toBe('#34d399'); // V_2
+      expect(badges[2].color).toBe('#fb7185'); // I_1
+      expect(badges[3].color).toBe('#a855f7'); // T_1
+
+      // Identical co-located voltmeters V_1 and V_2 must be pushed apart by 1-pass AABB repulsion
+      const dyV12 = Math.abs(badges[0].cy - badges[1].cy);
+      const dxV12 = Math.abs(badges[0].cx - badges[1].cx);
+      expect(dxV12 + dyV12).toBeGreaterThan(10);
+
+      // Every badge bounding box must lie within safeRect
+      for (const b of badges) {
+        expect(b.left).toBeGreaterThanOrEqual(safe.left - 1e-3);
+        expect(b.top).toBeGreaterThanOrEqual(safe.top - 1e-3);
+        expect(b.right).toBeLessThanOrEqual(safe.right + 1e-3);
+        expect(b.bottom).toBeLessThanOrEqual(safe.bottom + 1e-3);
+      }
+    });
+
+    test('Ghost Brush floor-quantizes hoverWorld to match screenToGrid().cell 1-for-1', () => {
+      const ctx = createMockContext();
+      const camera = new ViewportCamera(50, 40, 800, 600, 1.0);
+      const scene = createScene(50, 40, 42);
+
+      // Pick a fractional world coordinate (12.85, 19.92) whose Math.floor is (12, 19)
+      // (whereas Math.round would have snapped to (13, 20))
+      const { x: sx, y: sy } = camera.worldToScreen(12.85, 19.92);
+      const gridHit = screenToGrid(camera, sx, sy);
+      expect(gridHit.cell).toEqual({ i: 12, j: 19 });
+
+      const state = makeDefaultState({
+        scene,
+        hoverWorld: { x: 12.85, y: 19.92 },
+        selectedBrush: 'metal',
+        brushSize: 1,
+        brushVisible: true,
+      });
+
+      renderCanvasOverlay(ctx, 800, 600, camera, state);
+
+      // Expected top-left screen position of cell (12, 19) in Y-up world coordinates is (12, 20)
+      const { x: expectedX, y: expectedY } = camera.worldToScreen(12, 20);
+      const fillRectCall = ctx.calls.find((c) => c.method === 'fillRect');
+      expect(fillRectCall).toBeDefined();
+      expect(fillRectCall!.args[0]).toBeCloseTo(expectedX, 3);
+      expect(fillRectCall!.args[1]).toBeCloseTo(expectedY, 3);
     });
   });
 });

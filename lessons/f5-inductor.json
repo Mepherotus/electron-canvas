@@ -60,7 +60,9 @@
       "freeElectrons",
       "electricField",
       "magneticField",
-      "energyFlow"
+      "energyFlow",
+      "surfaceCharge",
+      "currentDensity"
     ]
   },
   "worldOverrides": {
