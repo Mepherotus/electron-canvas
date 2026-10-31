@@ -142,12 +142,36 @@ export {
 
 
 
-const MATERIAL_EDITOR_LABELS: Partial<Record<MaterialCode, string>> = {
-  [MaterialCode.Metal]: 'Metal',
-  [MaterialCode.Insulator]: 'Insulator',
-  [MaterialCode.Silicon]: 'Silicon',
-  [MaterialCode.Donor]: 'N-Dopant',
-  [MaterialCode.Acceptor]: 'P-Dopant',
+import {
+  MATERIAL_EDITOR_LABELS,
+  ensureMaterialEditorDOM,
+  syncMaterialEditorUI,
+} from './materialEditor.js';
+import {
+  populateWorldSettingsModal,
+  updateWorldSettingsLiveStatus,
+  applyWorldSettingsModal,
+  resetWorldSettingsModal,
+  closeWorldSettingsModal,
+  populateAuthoringModal,
+  applyAuthoringModal,
+  closeAuthoringModal,
+  renderWebGpuDiagnostic,
+} from './modals.js';
+
+export {
+  MATERIAL_EDITOR_LABELS,
+  ensureMaterialEditorDOM,
+  syncMaterialEditorUI,
+  populateWorldSettingsModal,
+  updateWorldSettingsLiveStatus,
+  applyWorldSettingsModal,
+  resetWorldSettingsModal,
+  closeWorldSettingsModal,
+  populateAuthoringModal,
+  applyAuthoringModal,
+  closeAuthoringModal,
+  renderWebGpuDiagnostic,
 };
 
 /**
@@ -210,6 +234,11 @@ export class BrowserApp {
     if (btnRedo) {
       btnRedo.disabled = !this.session.canRedo();
     }
+    const brushSizeSelect = targetDoc.getElementById('brush-size-select') as HTMLElement | null;
+    if (brushSizeSelect) {
+      brushSizeSelect.style.display =
+        this.session.paintMode === 'box' || this.session.paintMode === 'stamp' ? 'none' : '';
+    }
     this.syncSwitchControlState(targetDoc as Document);
   }
 
@@ -267,208 +296,13 @@ export class BrowserApp {
   ensureMaterialEditorDOM(
     doc?: Document | { getElementById(id: string): HTMLElement | null; createElement?: (tag: string) => HTMLElement } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc || typeof targetDoc.createElement !== 'function') return;
-    if (targetDoc.getElementById('btn-edit-material')) return;
-
-    const cardBrushes = targetDoc.getElementById('card-brushes');
-    if (!cardBrushes) return;
-    const container =
-      (cardBrushes.querySelector?.('.panel-card-body') as HTMLElement | null) ?? cardBrushes;
-
-    const toggleRow = targetDoc.createElement('div');
-    toggleRow.className = 'control-group compact material-editor-toggle-row';
-
-    const btnEdit = targetDoc.createElement('button') as HTMLButtonElement;
-    btnEdit.id = 'btn-edit-material';
-    btnEdit.type = 'button';
-    btnEdit.className = 'btn-secondary btn-small';
-    btnEdit.textContent = 'Edit Material...';
-    btnEdit.hidden = true;
-    btnEdit.style.display = 'none';
-    btnEdit.setAttribute('aria-expanded', 'false');
-    btnEdit.setAttribute('aria-controls', 'material-editor-drawer');
-    toggleRow.appendChild(btnEdit);
-    container.appendChild(toggleRow);
-
-    const drawer = targetDoc.createElement('div');
-    drawer.id = 'material-editor-drawer';
-    drawer.className = 'material-editor-drawer';
-    drawer.hidden = true;
-    drawer.style.display = 'none';
-    drawer.innerHTML = `
-      <div class="control-group compact">
-        <div class="slider-header">
-          <strong id="material-editor-title">Material: Metal</strong>
-          <button id="btn-reset-material" type="button" class="btn-secondary btn-small">Reset Material</button>
-        </div>
-      </div>
-      <div class="control-group compact">
-        <div class="slider-header">
-          <label for="mat-valence-electrons">Valence Electrons</label>
-          <span id="val-mat-valence-electrons" class="slider-val">1</span>
-        </div>
-        <input id="mat-valence-electrons" type="range" min="0" max="2" step="1" value="1" />
-      </div>
-      <div class="control-group compact">
-        <div class="slider-header">
-          <label for="mat-bond-slots">Bond Slots</label>
-          <span id="val-mat-bond-slots" class="slider-val">0</span>
-        </div>
-        <input id="mat-bond-slots" type="range" min="0" max="1" step="1" value="0" />
-      </div>
-      <div class="control-group compact">
-        <div class="slider-header">
-          <label for="mat-binding-energy">Binding Energy</label>
-          <span id="val-mat-binding-energy" class="slider-val">0.00 eV</span>
-        </div>
-        <input id="mat-binding-energy" type="range" min="0" max="6" step="0.05" value="0" />
-      </div>
-      <div class="control-group compact">
-        <div class="slider-header">
-          <label for="mat-bond-stiffness">Bond Stiffness</label>
-          <span id="val-mat-bond-stiffness" class="slider-val">0.00</span>
-        </div>
-        <input id="mat-bond-stiffness" type="range" min="0" max="5" step="0.05" value="0" />
-      </div>
-      <div class="control-group compact">
-        <div class="slider-header">
-          <label for="mat-energy-offset">Energy Offset</label>
-          <span id="val-mat-energy-offset" class="slider-val">0.00 eV</span>
-        </div>
-        <input id="mat-energy-offset" type="range" min="-2" max="2" step="0.05" value="0" />
-      </div>
-    `;
-    container.appendChild(drawer);
+    ensureMaterialEditorDOM(doc);
   }
 
   syncMaterialEditorUI(
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-
-    const showToggle = this.session.unlockAllControls;
-    const showDrawer = this.session.isMaterialEditorVisible();
-    const showTeacherDrawer =
-      this.session.unlockAllControls && this.session.teacherDrawerOpen;
-    const activeTab = this.session.activeTeacherTab;
-
-    const btnEdit = targetDoc.getElementById('btn-edit-material') as HTMLButtonElement | null;
-    if (btnEdit) {
-      btnEdit.hidden = !showToggle;
-      btnEdit.style.display = showToggle ? 'inline-flex' : 'none';
-      btnEdit.setAttribute('aria-expanded', showDrawer ? 'true' : 'false');
-      btnEdit.classList.toggle('active', showDrawer);
-    }
-
-    const drawer = targetDoc.getElementById('material-editor-drawer');
-    if (drawer) {
-      drawer.hidden = !showDrawer;
-      drawer.style.display = showDrawer ? 'block' : 'none';
-    }
-
-    const teacherDrawer = targetDoc.getElementById('teacher-drawer');
-    if (teacherDrawer) {
-      teacherDrawer.hidden = !showTeacherDrawer;
-      teacherDrawer.style.display = showTeacherDrawer ? 'flex' : 'none';
-      if (typeof teacherDrawer.querySelectorAll === 'function') {
-        teacherDrawer
-          .querySelectorAll<HTMLElement>('[data-teacher-tab]')
-          .forEach((tabBtn) => {
-            const tabName = tabBtn.getAttribute('data-teacher-tab');
-            const isActive = tabName === activeTab;
-            tabBtn.classList.toggle('active', isActive);
-            tabBtn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-          });
-        teacherDrawer
-          .querySelectorAll<HTMLElement>('[data-teacher-pane]')
-          .forEach((pane) => {
-            const paneName = pane.getAttribute('data-teacher-pane');
-            const isActive = paneName === activeTab;
-            pane.classList.toggle('active', isActive);
-            if (paneName !== 'material') {
-              pane.hidden = !isActive;
-            }
-          });
-      }
-    }
-
-    const workspaceShell = targetDoc.getElementById('workspace-shell');
-    if (workspaceShell && workspaceShell.classList) {
-      workspaceShell.classList.toggle('teacher', showToggle);
-      workspaceShell.classList.toggle('drawer-open', showTeacherDrawer);
-    }
-    const bodyEl = (targetDoc as Document).body;
-    if (bodyEl && bodyEl.classList) {
-      bodyEl.classList.toggle('teacher', showToggle);
-      bodyEl.classList.toggle('drawer-open', showTeacherDrawer);
-    }
-
-    const bandT2 = targetDoc.getElementById('band-t2');
-    if (bandT2) {
-      bandT2.hidden = !showToggle;
-      bandT2.style.display = showToggle ? 'flex' : 'none';
-    }
-
-    const code = this.session.getEditableMaterialCode();
-    const mat = MATERIALS[code];
-    if (!mat) return;
-
-    const titleEl = targetDoc.getElementById('material-editor-title');
-    if (titleEl) {
-      titleEl.textContent = `Material: ${MATERIAL_EDITOR_LABELS[code] ?? 'Custom'}`;
-    }
-
-    const matSelect = targetDoc.getElementById('mat-target-select') as HTMLSelectElement | null;
-    if (matSelect) {
-      matSelect.value = String(code);
-    }
-
-    const valElectronsInput = targetDoc.getElementById('mat-valence-electrons') as HTMLInputElement | null;
-    const valElectronsSpan = targetDoc.getElementById('val-mat-valence-electrons');
-    if (valElectronsInput) {
-      valElectronsInput.value = String(mat.valenceElectrons);
-    }
-    if (valElectronsSpan) {
-      valElectronsSpan.textContent = String(mat.valenceElectrons);
-    }
-
-    const bondSlotsInput = targetDoc.getElementById('mat-bond-slots') as HTMLInputElement | null;
-    const bondSlotsSpan = targetDoc.getElementById('val-mat-bond-slots');
-    if (bondSlotsInput) {
-      bondSlotsInput.value = String(mat.bondSlots);
-    }
-    if (bondSlotsSpan) {
-      bondSlotsSpan.textContent = String(mat.bondSlots);
-    }
-
-    const bindingInput = targetDoc.getElementById('mat-binding-energy') as HTMLInputElement | null;
-    const bindingSpan = targetDoc.getElementById('val-mat-binding-energy');
-    if (bindingInput) {
-      bindingInput.value = mat.bindingEnergy.toFixed(2);
-    }
-    if (bindingSpan) {
-      bindingSpan.textContent = `${mat.bindingEnergy.toFixed(2)} eV`;
-    }
-
-    const stiffnessInput = targetDoc.getElementById('mat-bond-stiffness') as HTMLInputElement | null;
-    const stiffnessSpan = targetDoc.getElementById('val-mat-bond-stiffness');
-    if (stiffnessInput) {
-      stiffnessInput.value = mat.bondStiffness.toFixed(2);
-    }
-    if (stiffnessSpan) {
-      stiffnessSpan.textContent = mat.bondStiffness.toFixed(2);
-    }
-
-    const offsetInput = targetDoc.getElementById('mat-energy-offset') as HTMLInputElement | null;
-    const offsetSpan = targetDoc.getElementById('val-mat-energy-offset');
-    if (offsetInput) {
-      offsetInput.value = mat.energyOffset.toFixed(2);
-    }
-    if (offsetSpan) {
-      offsetSpan.textContent = `${mat.energyOffset.toFixed(2)} eV`;
-    }
+    syncMaterialEditorUI(this, doc);
   }
 
   setTeacherTab(
@@ -703,459 +537,61 @@ export class BrowserApp {
     if (stampSelect) {
       stampSelect.value = this.session.paintMode === 'stamp' ? this.session.selectedStamp : '';
     }
+    const brushSizeSelect = targetDoc.getElementById('brush-size-select') as HTMLElement | null;
+    if (brushSizeSelect) {
+      brushSizeSelect.style.display =
+        this.session.paintMode === 'box' || this.session.paintMode === 'stamp' ? 'none' : '';
+    }
   }
 
   populateAuthoringModal(
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-
-    const titleInput = targetDoc.getElementById('author-title') as HTMLInputElement | null;
-    if (titleInput) {
-      titleInput.value = this.session.getEffectiveTitle();
-    }
-
-    const guidanceInput = targetDoc.getElementById('author-guidance') as HTMLTextAreaElement | null;
-    if (guidanceInput) {
-      guidanceInput.value = this.session.getEffectiveGuidance();
-    }
-
-    const pred = this.session.getEffectivePrediction();
-    const predEnabledInput = targetDoc.getElementById('author-prediction-enabled') as HTMLInputElement | null;
-    if (predEnabledInput) {
-      predEnabledInput.checked = Boolean(pred);
-    }
-
-    const predPromptInput = targetDoc.getElementById('author-prediction-prompt') as HTMLInputElement | null;
-    if (predPromptInput) {
-      predPromptInput.value = pred ? pred.prompt : '';
-    }
-
-    const opt0Input = targetDoc.getElementById('author-opt-0') as HTMLInputElement | null;
-    if (opt0Input) {
-      opt0Input.value = pred?.options[0] ?? '';
-    }
-
-    const opt1Input = targetDoc.getElementById('author-opt-1') as HTMLInputElement | null;
-    if (opt1Input) {
-      opt1Input.value = pred?.options[1] ?? '';
-    }
-
-    const opt2Input = targetDoc.getElementById('author-opt-2') as HTMLInputElement | null;
-    if (opt2Input) {
-      opt2Input.value = pred?.options[2] ?? '';
-    }
-
-    const correctIdxSelect = targetDoc.getElementById('author-correct-idx') as HTMLSelectElement | null;
-    if (correctIdxSelect) {
-      correctIdxSelect.value = pred ? String(pred.correctIndex) : '0';
-    }
-
-    const explanationInput = targetDoc.getElementById('author-prediction-explanation') as HTMLTextAreaElement | null;
-    if (explanationInput) {
-      explanationInput.value = pred ? pred.explanation : '';
-    }
-
-    const profile = this.session.getEffectiveUIProfile();
-    const showVoltageInput = targetDoc.getElementById('author-show-voltage') as HTMLInputElement | null;
-    if (showVoltageInput) {
-      showVoltageInput.checked = Boolean(profile.showVoltageSlider);
-    }
-
-    const showGateVoltageInput = targetDoc.getElementById('author-show-gate-voltage') as HTMLInputElement | null;
-    if (showGateVoltageInput) {
-      showGateVoltageInput.checked = Boolean(profile.showGateVoltageSlider);
-    }
-
-    const showTempInput = targetDoc.getElementById('author-show-temp') as HTMLInputElement | null;
-    if (showTempInput) {
-      showTempInput.checked = Boolean(profile.showTemperatureSlider);
-    }
-
-    const showSwitchInput = targetDoc.getElementById('author-show-switch') as HTMLInputElement | null;
-    if (showSwitchInput) {
-      showSwitchInput.checked = Boolean(profile.showSwitchToggle);
-    }
-
-    const showProbesInput = targetDoc.getElementById('author-show-probes') as HTMLInputElement | null;
-    if (showProbesInput) {
-      showProbesInput.checked = Boolean(profile.allowProbes);
-    }
-
-    const dialog = targetDoc.getElementById('dialog-author-lesson') as HTMLDialogElement | null;
-    if (dialog) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-        dialog.style.display = 'block';
-      }
-    }
+    populateAuthoringModal(this.session, doc);
   }
 
   applyAuthoringModal(
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-
-    const titleInput = targetDoc.getElementById('author-title') as HTMLInputElement | null;
-    const guidanceInput = targetDoc.getElementById('author-guidance') as HTMLTextAreaElement | null;
-    const predEnabledInput = targetDoc.getElementById('author-prediction-enabled') as HTMLInputElement | null;
-    const predPromptInput = targetDoc.getElementById('author-prediction-prompt') as HTMLInputElement | null;
-    const opt0Input = targetDoc.getElementById('author-opt-0') as HTMLInputElement | null;
-    const opt1Input = targetDoc.getElementById('author-opt-1') as HTMLInputElement | null;
-    const opt2Input = targetDoc.getElementById('author-opt-2') as HTMLInputElement | null;
-    const correctIdxSelect = targetDoc.getElementById('author-correct-idx') as HTMLSelectElement | null;
-    const explanationInput = targetDoc.getElementById('author-prediction-explanation') as HTMLTextAreaElement | null;
-
-    const showVoltageInput = targetDoc.getElementById('author-show-voltage') as HTMLInputElement | null;
-    const showGateVoltageInput = targetDoc.getElementById('author-show-gate-voltage') as HTMLInputElement | null;
-    const showTempInput = targetDoc.getElementById('author-show-temp') as HTMLInputElement | null;
-    const showSwitchInput = targetDoc.getElementById('author-show-switch') as HTMLInputElement | null;
-    const showProbesInput = targetDoc.getElementById('author-show-probes') as HTMLInputElement | null;
-
-    const title = titleInput ? titleInput.value.trim() : undefined;
-    const guidance = guidanceInput ? guidanceInput.value.trim() : undefined;
-
-    let prediction: PredictionQuestion | null | undefined = undefined;
-    if (predEnabledInput) {
-      if (predEnabledInput.checked) {
-        const prompt = predPromptInput?.value.trim() || 'What do you predict will happen?';
-        const opt0 = opt0Input?.value.trim() || 'Option 1';
-        const opt1 = opt1Input?.value.trim() || 'Option 2';
-        const opt2 = opt2Input?.value.trim() || '';
-        const options = opt2 ? [opt0, opt1, opt2] : [opt0, opt1];
-        const rawIdx = correctIdxSelect ? parseInt(correctIdxSelect.value, 10) : 0;
-        const correctIndex =
-          Number.isFinite(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
-        const explanation = explanationInput?.value.trim() || '';
-        prediction = { prompt, options, correctIndex, explanation };
-      } else {
-        prediction = null;
-      }
-    }
-
-    const uiProfile: Partial<ExperimentUIProfile> = {
-      ...this.session.customUIProfile,
-      ...(showVoltageInput ? { showVoltageSlider: showVoltageInput.checked } : {}),
-      ...(showGateVoltageInput ? { showGateVoltageSlider: showGateVoltageInput.checked } : {}),
-      ...(showTempInput ? { showTemperatureSlider: showTempInput.checked } : {}),
-      ...(showSwitchInput ? { showSwitchToggle: showSwitchInput.checked } : {}),
-      ...(showProbesInput ? { allowProbes: showProbesInput.checked } : {}),
-    };
-
-    this.session.setCustomLessonMetadata({
-      title,
-      guidance,
-      prediction,
-      uiProfile,
-    });
-
-    this.closeAuthoringModal(targetDoc);
-    this.applyUIProfile(undefined, targetDoc);
-
-    const guidanceText = targetDoc.getElementById('guidance-text');
-    if (guidanceText) {
-      guidanceText.textContent = this.session.getEffectiveGuidance();
-    }
+    applyAuthoringModal(this, doc);
   }
 
   closeAuthoringModal(
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-    const dialog = targetDoc.getElementById('dialog-author-lesson') as HTMLDialogElement | null;
-    if (dialog) {
-      if (typeof dialog.close === 'function') {
-        dialog.close();
-      } else {
-        dialog.removeAttribute('open');
-        dialog.style.display = 'none';
-      }
-    }
+    closeAuthoringModal(doc);
   }
 
   resetWorldSettingsModal(
     doc?: Document | { getElementById(id: string): unknown } | null,
     settingKey?: keyof typeof CANONICAL_WORLD_SETTINGS_DEFAULTS,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-
-    if (settingKey) {
-      const inputId = SETTING_KEY_TO_ID[settingKey];
-      if (inputId) {
-        const input = targetDoc.getElementById(inputId) as HTMLInputElement | null;
-        if (input) {
-          input.value = CANONICAL_WORLD_SETTINGS_DEFAULTS[settingKey].toString();
-        }
-      }
-    } else {
-      for (const [key, id] of Object.entries(SETTING_KEY_TO_ID)) {
-        const input = targetDoc.getElementById(id) as HTMLInputElement | null;
-        if (input) {
-          const val = CANONICAL_WORLD_SETTINGS_DEFAULTS[key as keyof typeof CANONICAL_WORLD_SETTINGS_DEFAULTS];
-          input.value = val.toString();
-        }
-      }
-    }
-
-    this.updateWorldSettingsLiveStatus(targetDoc);
+    resetWorldSettingsModal(this, doc, settingKey);
   }
 
   populateWorldSettingsModal(
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-
-    const settingC = targetDoc.getElementById('setting-c') as HTMLInputElement | null;
-    if (settingC) {
-      settingC.value = this.session.world.c.toString();
-    }
-    const settingHeat = targetDoc.getElementById('setting-heat') as HTMLInputElement | null;
-    if (settingHeat) {
-      settingHeat.value = this.session.world.heatExchangeRate.toString();
-    }
-    const settingFermi = targetDoc.getElementById('setting-fermi') as HTMLInputElement | null;
-    if (settingFermi) {
-      settingFermi.value = (this.session.world.fermiPressure ?? 0).toString();
-    }
-    const settingDx = targetDoc.getElementById('setting-dx') as HTMLInputElement | null;
-    if (settingDx) {
-      settingDx.value = this.session.world.dx.toString();
-    }
-    const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
-    if (settingDt) {
-      settingDt.value = this.session.world.dt.toString();
-    }
-    const settingRepulsion = targetDoc.getElementById('setting-repulsion') as HTMLInputElement | null;
-    if (settingRepulsion) {
-      settingRepulsion.value = this.session.world.coreRepulsion.toString();
-    }
-    const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
-    if (settingCoupling) {
-      settingCoupling.value = (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING).toString();
-    }
-
-    const dialog = targetDoc.getElementById('dialog-world-settings') as HTMLDialogElement | null;
-    if (dialog) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-        dialog.style.display = 'block';
-      }
-    }
-    this.updateWorldSettingsLiveStatus(targetDoc);
+    populateWorldSettingsModal(this.session, doc);
+    this.updateWorldSettingsLiveStatus(doc);
   }
 
   updateWorldSettingsLiveStatus(
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): StabilityReport {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-
-    let settingC: HTMLInputElement | { value: string } | null = null;
-    let settingHeat: HTMLInputElement | { value: string } | null = null;
-    let settingFermi: HTMLInputElement | { value: string } | null = null;
-    let settingDx: HTMLInputElement | { value: string } | null = null;
-    let settingDt: HTMLInputElement | { value: string } | null = null;
-    let settingRepulsion: HTMLInputElement | { value: string } | null = null;
-    let settingCoupling: HTMLInputElement | { value: string } | null = null;
-
-    if (targetDoc) {
-      settingC = targetDoc.getElementById('setting-c') as (HTMLInputElement | { value: string }) | null;
-      settingHeat = targetDoc.getElementById('setting-heat') as (HTMLInputElement | { value: string }) | null;
-      settingFermi = targetDoc.getElementById('setting-fermi') as (HTMLInputElement | { value: string }) | null;
-      settingDx = targetDoc.getElementById('setting-dx') as (HTMLInputElement | { value: string }) | null;
-      settingDt = targetDoc.getElementById('setting-dt') as (HTMLInputElement | { value: string }) | null;
-      settingRepulsion = targetDoc.getElementById('setting-repulsion') as (HTMLInputElement | { value: string }) | null;
-      settingCoupling = targetDoc.getElementById('setting-coupling') as (HTMLInputElement | { value: string }) | null;
-    }
-
-    const parsedC = settingC && settingC.value && settingC.value.trim() !== '' ? parseFloat(settingC.value) : this.session.world.c;
-    const parsedHeat = settingHeat && settingHeat.value && settingHeat.value.trim() !== '' ? parseFloat(settingHeat.value) : this.session.world.heatExchangeRate;
-    const parsedFermi = settingFermi && settingFermi.value && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : (this.session.world.fermiPressure ?? 0);
-    const parsedDx = settingDx && settingDx.value && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : this.session.world.dx;
-    const parsedDt = settingDt && settingDt.value && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : this.session.world.dt;
-    const parsedRepulsion = settingRepulsion && settingRepulsion.value && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : this.session.world.coreRepulsion;
-    const parsedCoupling = settingCoupling && settingCoupling.value && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
-
-    const testWorld: WorldSettings = {
-      ...this.session.world,
-      c: Number.isFinite(parsedC) ? parsedC : this.session.world.c,
-      heatExchangeRate: Number.isFinite(parsedHeat) ? parsedHeat : this.session.world.heatExchangeRate,
-      fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : (this.session.world.fermiPressure ?? 0),
-      dx: Number.isFinite(parsedDx) ? parsedDx : this.session.world.dx,
-      dt: Number.isFinite(parsedDt) ? parsedDt : this.session.world.dt,
-      coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : this.session.world.coreRepulsion,
-      relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
-    };
-
-    const baseReport = checkStability(testWorld, 1.0);
-    const warnings = [...baseReport.warnings];
-    if (testWorld.relaxCoupling !== undefined && testWorld.relaxCoupling > 0.05) {
-      warnings.push('Faraday induction warning: relaxCoupling > 0.05 attenuates inductive back-EMF');
-    }
-
-    const report: StabilityReport = {
-      ...baseReport,
-      warnings,
-    };
-
-    if (targetDoc) {
-      const metricCourant = targetDoc.getElementById('metric-courant') as HTMLElement | { textContent: string } | null;
-      if (metricCourant) {
-        metricCourant.textContent = report.courant.toFixed(3);
-      }
-      const metricDebye = targetDoc.getElementById('metric-debye') as HTMLElement | { textContent: string } | null;
-      if (metricDebye) {
-        metricDebye.textContent = Number.isFinite(report.debyeRatio) ? report.debyeRatio.toFixed(3) : '∞';
-      }
-      const metricPlasma = targetDoc.getElementById('metric-plasma') as HTMLElement | { textContent: string } | null;
-      if (metricPlasma) {
-        metricPlasma.textContent = report.plasma.toFixed(3);
-      }
-      const metricCfl = targetDoc.getElementById('metric-cfl') as HTMLElement | { textContent: string } | null;
-      if (metricCfl) {
-        metricCfl.textContent = report.particleCfl.toFixed(3);
-      }
-
-      const statusBanner = targetDoc.getElementById('world-settings-live-status') as
-        | (HTMLElement & { className?: string; textContent?: string })
-        | ({ className?: string; textContent?: string })
-        | null;
-
-      if (statusBanner) {
-        const bannerClass = !report.ok
-          ? 'status-violation'
-          : report.warnings.length > 0
-            ? 'status-warning'
-            : 'status-stable';
-
-        if ('classList' in statusBanner && statusBanner.classList && typeof statusBanner.classList.add === 'function') {
-          statusBanner.classList.remove('status-stable', 'status-warning', 'status-violation');
-          statusBanner.classList.add(bannerClass);
-        } else {
-          statusBanner.className = bannerClass;
-        }
-
-        const statusMessage = !report.ok
-          ? `Numerical stability violation: ${report.violations.join('; ')}`
-          : report.warnings.length > 0
-            ? `Stability warning: ${report.warnings.join('; ')}`
-            : '● Numerical Stability: Nominal';
-
-        const docWithQuery = targetDoc as { querySelector?: (sel: string) => unknown };
-        const indicator = typeof docWithQuery.querySelector === 'function'
-          ? (docWithQuery.querySelector('#world-settings-live-status .status-indicator') as HTMLElement | null)
-          : null;
-
-        if (indicator) {
-          indicator.textContent = statusMessage;
-        } else {
-          statusBanner.textContent = statusMessage;
-        }
-      }
-    }
-
-    return report;
+    return updateWorldSettingsLiveStatus(this.session, doc);
   }
 
   closeWorldSettingsModal(
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): void {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return;
-    const dialog = targetDoc.getElementById('dialog-world-settings') as HTMLDialogElement | null;
-    if (dialog) {
-      if (typeof dialog.close === 'function') {
-        dialog.close();
-      } else {
-        dialog.removeAttribute('open');
-        dialog.style.display = 'none';
-      }
-    }
+    closeWorldSettingsModal(doc);
   }
 
   async applyWorldSettingsModal(
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): Promise<boolean> {
-    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    if (!targetDoc) return false;
-
-    const settingC = targetDoc.getElementById('setting-c') as HTMLInputElement | null;
-    const settingHeat = targetDoc.getElementById('setting-heat') as HTMLInputElement | null;
-    const settingFermi = targetDoc.getElementById('setting-fermi') as HTMLInputElement | null;
-    const settingDx = targetDoc.getElementById('setting-dx') as HTMLInputElement | null;
-    const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
-    const settingRepulsion = targetDoc.getElementById('setting-repulsion') as HTMLInputElement | null;
-    const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
-
-    const parsedC = settingC && settingC.value.trim() !== '' ? parseFloat(settingC.value) : this.session.world.c;
-    const parsedHeat = settingHeat && settingHeat.value.trim() !== '' ? parseFloat(settingHeat.value) : this.session.world.heatExchangeRate;
-    const parsedFermi = settingFermi && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : (this.session.world.fermiPressure ?? 0);
-    const parsedDx = settingDx && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : this.session.world.dx;
-    const parsedDt = settingDt && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : this.session.world.dt;
-    const parsedRepulsion = settingRepulsion && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : this.session.world.coreRepulsion;
-    const parsedCoupling = settingCoupling && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
-
-    const testWorld: WorldSettings = {
-      ...this.session.world,
-      c: Number.isFinite(parsedC) ? parsedC : this.session.world.c,
-      heatExchangeRate: Number.isFinite(parsedHeat) ? parsedHeat : this.session.world.heatExchangeRate,
-      fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : (this.session.world.fermiPressure ?? 0),
-      dx: Number.isFinite(parsedDx) ? parsedDx : this.session.world.dx,
-      dt: Number.isFinite(parsedDt) ? parsedDt : this.session.world.dt,
-      coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : this.session.world.coreRepulsion,
-      relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (this.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
-    };
-
-    const report = checkStability(testWorld, 1.0);
-    if (!report.ok) {
-      const msg = 'Numerical stability violated:\n' + report.violations.join('\n');
-      const alertFn =
-        typeof alert === 'function'
-          ? alert
-          : typeof window !== 'undefined' && typeof window.alert === 'function'
-            ? window.alert
-            : undefined;
-      if (alertFn) {
-        alertFn(msg);
-      }
-      return false;
-    }
-
-    const dxChanged = testWorld.dx !== this.session.world.dx;
-
-    this.session.world.c = testWorld.c;
-    this.session.world.heatExchangeRate = testWorld.heatExchangeRate;
-    this.session.world.fermiPressure = testWorld.fermiPressure;
-    this.session.world.dx = testWorld.dx;
-    this.session.world.dt = testWorld.dt;
-    this.session.world.coreRepulsion = testWorld.coreRepulsion;
-    this.session.world.relaxCoupling = testWorld.relaxCoupling;
-    this.session.worldOverrides = {
-      ...(this.session.worldOverrides ?? {}),
-      c: testWorld.c,
-      heatExchangeRate: testWorld.heatExchangeRate,
-      fermiPressure: testWorld.fermiPressure,
-      dx: testWorld.dx,
-      dt: testWorld.dt,
-      coreRepulsion: testWorld.coreRepulsion,
-      relaxCoupling: testWorld.relaxCoupling,
-    };
-
-    if (dxChanged) {
-      await this.rebuildEngines(false);
-    } else {
-      this.syncWorldParams(testWorld);
-    }
-    this.closeWorldSettingsModal(targetDoc);
-    return true;
+    return applyWorldSettingsModal(this, doc);
   }
 }
 
@@ -1196,84 +632,14 @@ export async function initApp(): Promise<void> {
 
   // WebGPU availability check
   const fallbackEl = document.getElementById('webgpu-fallback');
-  const renderWebGpuDiagnostic = (detailText: string) => {
-    if (!fallbackEl) return;
-    fallbackEl.style.display = 'flex';
-    const msgEl = fallbackEl.querySelector('.fallback-msg');
-    if (msgEl) msgEl.textContent = UI_STRINGS.webgpuUnavailable;
-    const boxEl = fallbackEl.querySelector('.fallback-box');
-    if (boxEl && !boxEl.querySelector('.fallback-diagnostic')) {
-      const diagEl = document.createElement('div');
-      diagEl.className = 'fallback-diagnostic';
-      diagEl.style.marginTop = '16px';
-      diagEl.style.paddingTop = '14px';
-      diagEl.style.borderTop = '1px solid rgba(255,255,255,0.12)';
-      diagEl.style.fontSize = '0.88rem';
-      diagEl.style.color = '#E2E8F0';
-      diagEl.style.textAlign = 'left';
-
-      const p = document.createElement('p');
-      p.style.marginBottom = '12px';
-      p.textContent = detailText;
-      diagEl.appendChild(p);
-
-      if (typeof window !== 'undefined' && window.isSecureContext === false) {
-        const portNum = parseInt(window.location.port || '8124', 10);
-        const httpsPort = isNaN(portNum) ? 8125 : portNum + 1;
-        const suffix = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-        const localhostUrl = `http://localhost:${isNaN(portNum) ? 8124 : portNum}${suffix}`;
-        const httpsUrl = `https://${window.location.hostname}:${httpsPort}${suffix}`;
-
-        const btnRow = document.createElement('div');
-        btnRow.style.display = 'flex';
-        btnRow.style.flexWrap = 'wrap';
-        btnRow.style.gap = '10px';
-        btnRow.style.marginTop = '8px';
-
-        const btnLocal = document.createElement('a');
-        btnLocal.href = localhostUrl;
-        btnLocal.textContent = `Open ${localhostUrl}`;
-        btnLocal.style.display = 'inline-flex';
-        btnLocal.style.alignItems = 'center';
-        btnLocal.style.justifyContent = 'center';
-        btnLocal.style.minHeight = '48px';
-        btnLocal.style.padding = '0 16px';
-        btnLocal.style.borderRadius = '8px';
-        btnLocal.style.background = '#0284C7';
-        btnLocal.style.color = '#FFFFFF';
-        btnLocal.style.fontWeight = '600';
-        btnLocal.style.textDecoration = 'none';
-
-        const btnHttps = document.createElement('a');
-        btnHttps.href = httpsUrl;
-        btnHttps.textContent = `Open Secure LAN (${httpsUrl})`;
-        btnHttps.style.display = 'inline-flex';
-        btnHttps.style.alignItems = 'center';
-        btnHttps.style.justifyContent = 'center';
-        btnHttps.style.minHeight = '48px';
-        btnHttps.style.padding = '0 16px';
-        btnHttps.style.borderRadius = '8px';
-        btnHttps.style.background = '#1C2640';
-        btnHttps.style.border = '1px solid #38BDF8';
-        btnHttps.style.color = '#38BDF8';
-        btnHttps.style.fontWeight = '600';
-        btnHttps.style.textDecoration = 'none';
-
-        btnRow.appendChild(btnLocal);
-        btnRow.appendChild(btnHttps);
-        diagEl.appendChild(btnRow);
-      }
-
-      boxEl.appendChild(diagEl);
-    }
-  };
+  const showWebGpuDiagnostic = (detailText: string) => renderWebGpuDiagnostic(detailText, document);
 
   if (!navigator.gpu) {
     const insecureHint =
       typeof window !== 'undefined' && window.isSecureContext === false
         ? `Insecure HTTP origin detected (${window.location.origin}). Chrome disables navigator.gpu on non-localhost HTTP IP addresses because WebGPU requires a Secure Context (HTTPS or localhost). Use one of the links below, or add ${window.location.origin} to chrome://flags/#unsafely-treat-insecure-origin-as-secure.`
         : 'navigator.gpu is undefined in this browser context. On Linux Chrome, check chrome://gpu and enable chrome://flags/#enable-unsafe-webgpu.';
-    renderWebGpuDiagnostic(insecureHint);
+    showWebGpuDiagnostic(insecureHint);
     return;
   }
 
@@ -1281,7 +647,7 @@ export async function initApp(): Promise<void> {
   try {
     device = await requestSimDevice(navigator.gpu);
   } catch (err) {
-    renderWebGpuDiagnostic(
+    showWebGpuDiagnostic(
       `WebGPU adapter initialization failed (${err instanceof Error ? err.message : String(err)}). Check chrome://gpu to verify WebGPU hardware acceleration is active.`,
     );
     console.error(err);
@@ -2856,6 +2222,15 @@ export async function initApp(): Promise<void> {
 
   // Main animation / render loop
   function frame() {
+    if (
+      canvas &&
+      canvas.clientWidth > 0 &&
+      canvas.clientHeight > 0 &&
+      (Math.floor(canvas.clientWidth) !== camera.viewportWidth ||
+        Math.floor(canvas.clientHeight) !== camera.viewportHeight)
+    ) {
+      resizeCanvas();
+    }
     camera.stepAnimation(performance.now());
 
     if (session.running) {

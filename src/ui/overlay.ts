@@ -999,10 +999,11 @@ export function renderCanvasOverlay(
       drawPill(ctx, px, py, pillText, '#f59e0b', dpr, false);
       ctx.restore();
     } else if (state.brushVisible) {
+      const effectiveBrushSize = state.paintMode === 'box' ? 1 : state.brushSize;
       const fp = computeBrushFootprint(
         hoverCellI,
         hoverCellJ,
-        state.brushSize,
+        effectiveBrushSize,
         state.scene.width,
         state.scene.height,
       );
@@ -1060,7 +1061,7 @@ export function renderCanvasOverlay(
         }
 
         // Label pill
-        const size = Math.max(1, Math.min(8, Math.round(state.brushSize)));
+        const size = Math.max(1, Math.min(8, Math.round(effectiveBrushSize)));
         const pillText = `${style.label} (${size}×${size}) [${wCells} × ${hCells} cells]`;
         const rawY = sy0 - 12 * dpr < 15 * dpr ? sy0 + rectH + 12 * dpr : sy0 - 12 * dpr;
         const [px, py] = clampPillCenter(

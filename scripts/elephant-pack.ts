@@ -321,11 +321,13 @@ function collectModifiedGitFiles(sinceRef: string): string[] {
     `${sinceRef}..HEAD`,
   ]);
   const workingTreeOut = runGitReadOnly(['diff', '--name-only', 'HEAD']);
+  const untrackedOut = runGitReadOnly(['ls-files', '--others', '--exclude-standard']);
 
   const combined = new Set<string>();
   for (const raw of [
     ...committedOut.split(/\r?\n/),
     ...workingTreeOut.split(/\r?\n/),
+    ...untrackedOut.split(/\r?\n/),
   ]) {
     const trimmed = raw.trim();
     if (trimmed && isAutoExtractEligibleForGit(trimmed)) {

@@ -46,3 +46,25 @@ Observations, ergonomics discoveries, and failure-mode postmortems collected whi
 * **Fix & Takeaway for Standalone Extraction:**
   * Upgraded `generateElephantPack` in `scripts/elephant-pack.ts` to emit **both** `elephant-pack-<slug>-full.md` (`elephant-pack-latest-full.md` / `elephant-pack-latest.md`) and `elephant-pack-<slug>-delta.md` (`elephant-pack-latest-delta.md`) on every invocation, with `--clip-delta` support for one-command clipboard handoff on Turn 2+.
   * **Design Rule for Standalone Tool:** Always generate dual `full` (Turn 1 cold-start) and `delta` (Turn 2+ warm-session) context artifacts simultaneously so the human operator can pick the right artifact without re-running the CLI with different flags.
+
+---
+
+## Entry #4 — Pre-5E Ergonomics: Viewport Transition Lag, Box Corner Footprint, Untracked Delta Inclusions & Modular Split
+
+* **Date:** 2026-10-31
+* **Phase:** `5D` -> `5E` Pre-Flight
+* **Symptom:**
+  * **Cursor Offset During Drawer Animation:** When toggling `#teacher-drawer`, `#workspace-shell` animated its grid tracks over a `160ms` CSS transition (`var(--transition-drawer)`). Pointer coordinates sampled by `screenToWorld` during this transition acquired a horizontal offset because `camera.viewportWidth` was only updated upon observer/resize events rather than matching the live `canvasRect.width` mid-flight.
+  * **Box Paint Mode Preview:** In `Box` paint mode, the hover footprint overlay displayed `state.brushSize x state.brushSize` rather than the exact `1x1` cell anchoring the initial box corner, and `#brush-size-select` remained visible despite box mode ignoring brush sizes.
+  * **Untracked File Omission in Delta Packs:** `collectModifiedGitFiles` in `scripts/elephant-pack.ts` checked only committed (`sinceRef..HEAD`) and working-tree modified files (`git diff HEAD`), omitting newly created untracked source files (`git ls-files --others --exclude-standard`) from `delta` artifacts.
+  * **Monolithic File Growth:** Prior to Phase `5E`, `src/webgpu/renderer.ts` grew past 1700 lines due to inline WGSL shader templates (`WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, `WGSL_RENDER_PARTICLES`), and `src/ui/app.ts` grew past 3200 lines containing material editor and modal dialog helpers.
+* **Root Cause:**
+  * `ViewportCamera.screenToWorld` / `worldToScreen` previously relied strictly on `this.viewportWidth` / `this.viewportHeight` instead of querying optional live `canvasRect.width` / `canvasRect.height`.
+  * `overlay.ts` directly passed `state.brushSize` to `computeBrushFootprint` without branch-checking `state.paintMode === 'box'`.
+  * `git diff` alone cannot inspect files that have not yet been added to git index.
+* **Fix & Takeaway for Standalone Extraction:**
+  * Widened `canvasRect` in `ViewportCamera` to `{ left, top, width?, height? }`, using live `width`/`height` when present in coordinate conversions, and added per-frame client dimensions check at the top of `frame()` in `initApp()`.
+  * Quantized `Box` mode hover footprint to `1x1` anchor cell (`effectiveBrushSize = state.paintMode === 'box' ? 1 : state.brushSize`) and hid `#brush-size-select` when `paintMode === 'box' || paintMode === 'stamp'`.
+  * Added `git ls-files --others --exclude-standard` to `collectModifiedGitFiles` in `scripts/elephant-pack.ts`.
+  * Extracted `renderShaders.ts` (re-exported from `renderer.ts`), `materialEditor.ts`, and `modals.ts` with zero broken imports and 100% API compatibility on `BrowserApp`.
+  * **Design Rule for Standalone Tool:** Viewport transform matrices must consume instantaneous element geometry (`getBoundingClientRect`) to remain affine-accurate during CSS layout transitions, and delta context generators must include untracked new files.

@@ -15,6 +15,7 @@ import type { WebGPUEngine } from '../../src/webgpu/engine.js';
 
 import { getExperimentById } from '../../src/ui/experiments.js';
 import { TimeSeriesRing } from '../../src/ui/probes.js';
+import { ViewportCamera } from '../../src/ui/camera.js';
 
 describe('UI Strings and Liberties (Spec §4.2 & §5.5)', () => {
   it('defines UI_STRINGS with all 6 plain-language explanations of simulated world liberties', () => {
@@ -1667,6 +1668,54 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     expect(restored.ghostSeries).toHaveLength(1);
     expect(restored.snapshotGhostTrace(null)).toBe(false);
     expect(restored.ghostSeries).toBeNull();
+  });
+
+  it('setPaintMode("box") hides #brush-size-select and restores it for "pen", "wire", and "loop"', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const app = new BrowserApp(session);
+    const brushSizeEl = { id: 'brush-size-select', style: { display: '' } };
+    const elements: Record<string, any> = {
+      'brush-size-select': brushSizeEl,
+    };
+    const mockDoc = {
+      getElementById(id: string) {
+        return elements[id] ?? null;
+      },
+    };
+
+    app.setPaintMode('box', mockDoc as any);
+    expect(session.paintMode).toBe('box');
+    expect(brushSizeEl.style.display).toBe('none');
+
+    app.setPaintMode('stamp', mockDoc as any);
+    expect(session.paintMode).toBe('stamp');
+    expect(brushSizeEl.style.display).toBe('none');
+
+    app.setPaintMode('pen', mockDoc as any);
+    expect(session.paintMode).toBe('pen');
+    expect(brushSizeEl.style.display).toBe('');
+
+    app.setPaintMode('wire', mockDoc as any);
+    expect(brushSizeEl.style.display).toBe('');
+
+    app.setPaintMode('loop', mockDoc as any);
+    expect(brushSizeEl.style.display).toBe('');
+  });
+
+  it('screenToWorld with live canvasRect.width eliminates CSS transition offset', () => {
+    const camera = new ViewportCamera(50, 40, 800, 600, 1.0);
+    const transitionCanvasRect = { left: 160, top: 0, width: 640, height: 600 };
+
+    const clientX = 480;
+    const clientY = 300;
+
+    const worldPoint = camera.screenToWorld(clientX, clientY, transitionCanvasRect);
+    expect(worldPoint.x).toBeCloseTo(camera.state.centerX, 5);
+    expect(worldPoint.y).toBeCloseTo(camera.state.centerY, 5);
+
+    const screenPoint = camera.worldToScreen(camera.state.centerX, camera.state.centerY, transitionCanvasRect);
+    expect(screenPoint.x).toBeCloseTo(clientX, 5);
+    expect(screenPoint.y).toBeCloseTo(clientY, 5);
   });
 });
 

@@ -22,6 +22,13 @@ export interface CameraState {
   zoom: number;    // CSS pixels per lattice site (clamped to [4, 200])
 }
 
+export interface CanvasRect {
+  left: number;
+  top: number;
+  width?: number;
+  height?: number;
+}
+
 export interface GridRect {
   x0: number;
   y0: number;
@@ -116,28 +123,28 @@ export function fitZoomForRect(
 export function screenToGrid(
   arg1: number | ViewportCamera,
   arg2: number,
-  arg3?: { left: number; top: number } | number,
-  arg4?: ViewportCamera | { left: number; top: number },
+  arg3?: { left: number; top: number; width?: number; height?: number } | number,
+  arg4?: ViewportCamera | { left: number; top: number; width?: number; height?: number },
   arg5?: number,
   arg6?: number,
 ): GridPointResult {
   let cam: ViewportCamera;
   let clientX: number;
   let clientY: number;
-  let rect: { left: number; top: number } | undefined;
+  let rect: { left: number; top: number; width?: number; height?: number } | undefined;
   let sceneW: number;
   let sceneH: number;
   if (arg1 instanceof ViewportCamera) {
     cam = arg1;
     clientX = arg2;
     clientY = arg3 as number;
-    rect = arg4 as { left: number; top: number } | undefined;
+    rect = arg4 as { left: number; top: number; width?: number; height?: number } | undefined;
     sceneW = arg5 ?? cam.sceneWidth;
     sceneH = arg6 ?? cam.sceneHeight;
   } else {
     clientX = arg1;
     clientY = arg2;
-    rect = arg3 as { left: number; top: number } | undefined;
+    rect = arg3 as { left: number; top: number; width?: number; height?: number } | undefined;
     cam = arg4 as ViewportCamera;
     sceneW = arg5 ?? cam.sceneWidth;
     sceneH = arg6 ?? cam.sceneHeight;
@@ -166,21 +173,21 @@ export function screenToGrid(
 export function gridToScreen(
   arg1: number | ViewportCamera,
   arg2: number,
-  arg3?: { left: number; top: number } | number,
-  arg4?: ViewportCamera | { left: number; top: number },
+  arg3?: { left: number; top: number; width?: number; height?: number } | number,
+  arg4?: ViewportCamera | { left: number; top: number; width?: number; height?: number },
 ): { x: number; y: number } {
   if (arg1 instanceof ViewportCamera) {
     return arg1.worldToScreen(
       arg2,
       arg3 as number,
-      arg4 as { left: number; top: number } | undefined,
+      arg4 as { left: number; top: number; width?: number; height?: number } | undefined,
     );
   }
   const cam = arg4 as ViewportCamera;
   return cam.worldToScreen(
     arg1,
     arg2,
-    arg3 as { left: number; top: number } | undefined,
+    arg3 as { left: number; top: number; width?: number; height?: number } | undefined,
   );
 }
 
@@ -464,13 +471,15 @@ export class ViewportCamera implements CameraTransform {
   screenToWorld(
     clientX: number,
     clientY: number,
-    canvasRect?: { left: number; top: number },
+    canvasRect?: { left: number; top: number; width?: number; height?: number },
   ): { x: number; y: number } {
     const localX = clientX - (canvasRect?.left ?? 0);
     const localY = clientY - (canvasRect?.top ?? 0);
+    const viewW = canvasRect?.width && canvasRect.width > 0 ? canvasRect.width : this.viewportWidth;
+    const viewH = canvasRect?.height && canvasRect.height > 0 ? canvasRect.height : this.viewportHeight;
     return {
-      x: this.state.centerX + (localX - this.viewportWidth * 0.5) / this.state.zoom,
-      y: this.state.centerY + (this.viewportHeight * 0.5 - localY) / this.state.zoom,
+      x: this.state.centerX + (localX - viewW * 0.5) / this.state.zoom,
+      y: this.state.centerY + (viewH * 0.5 - localY) / this.state.zoom,
     };
   }
 
@@ -480,12 +489,14 @@ export class ViewportCamera implements CameraTransform {
   worldToScreen(
     worldX: number,
     worldY: number,
-    canvasRect?: { left: number; top: number },
+    canvasRect?: { left: number; top: number; width?: number; height?: number },
   ): { x: number; y: number } {
     const rectLeft = canvasRect?.left ?? 0;
     const rectTop = canvasRect?.top ?? 0;
-    const localX = this.viewportWidth * 0.5 + (worldX - this.state.centerX) * this.state.zoom;
-    const localY = this.viewportHeight * 0.5 - (worldY - this.state.centerY) * this.state.zoom;
+    const viewW = canvasRect?.width && canvasRect.width > 0 ? canvasRect.width : this.viewportWidth;
+    const viewH = canvasRect?.height && canvasRect.height > 0 ? canvasRect.height : this.viewportHeight;
+    const localX = viewW * 0.5 + (worldX - this.state.centerX) * this.state.zoom;
+    const localY = viewH * 0.5 - (worldY - this.state.centerY) * this.state.zoom;
     return {
       x: localX + rectLeft,
       y: localY + rectTop,
@@ -498,7 +509,7 @@ export class ViewportCamera implements CameraTransform {
   screenToGrid(
     clientX: number,
     clientY: number,
-    canvasRect?: { left: number; top: number },
+    canvasRect?: { left: number; top: number; width?: number; height?: number },
     sceneW: number = this.sceneWidth,
     sceneH: number = this.sceneHeight,
   ): GridPointResult {
@@ -511,7 +522,7 @@ export class ViewportCamera implements CameraTransform {
   gridToScreen(
     worldX: number,
     worldY: number,
-    canvasRect?: { left: number; top: number },
+    canvasRect?: { left: number; top: number; width?: number; height?: number },
   ): { x: number; y: number } {
     return gridToScreen(worldX, worldY, canvasRect, this);
   }
@@ -525,7 +536,7 @@ export class ViewportCamera implements CameraTransform {
     clientY: number,
     sceneW: number,
     sceneH: number,
-    canvasRect?: { left: number; top: number },
+    canvasRect?: { left: number; top: number; width?: number; height?: number },
   ): { i: number; j: number; inBounds: boolean } {
     const res = screenToGrid(clientX, clientY, canvasRect, this, sceneW, sceneH);
     return { i: res.cell.i, j: res.cell.j, inBounds: res.inBounds };
@@ -553,17 +564,19 @@ export class ViewportCamera implements CameraTransform {
     clientY: number,
     sceneW: number,
     sceneH: number,
-    canvasRect?: { left: number; top: number },
+    canvasRect?: { left: number; top: number; width?: number; height?: number },
   ): void {
     this.cancelAnimation();
     const worldBefore = this.screenToWorld(clientX, clientY, canvasRect);
     const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.state.zoom * factor));
     const localX = clientX - (canvasRect?.left ?? 0);
     const localY = clientY - (canvasRect?.top ?? 0);
+    const viewW = canvasRect?.width && canvasRect.width > 0 ? canvasRect.width : this.viewportWidth;
+    const viewH = canvasRect?.height && canvasRect.height > 0 ? canvasRect.height : this.viewportHeight;
 
     this.state.zoom = newZoom;
-    const newCenterX = worldBefore.x - (localX - this.viewportWidth * 0.5) / newZoom;
-    const newCenterY = worldBefore.y - (this.viewportHeight * 0.5 - localY) / newZoom;
+    const newCenterX = worldBefore.x - (localX - viewW * 0.5) / newZoom;
+    const newCenterY = worldBefore.y - (viewH * 0.5 - localY) / newZoom;
 
     this.state.centerX = Math.max(0, Math.min(sceneW, newCenterX));
     this.state.centerY = Math.max(0, Math.min(sceneH, newCenterY));

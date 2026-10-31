@@ -713,5 +713,31 @@ describe('resolveCanvasCursor', () => {
       expect(fillRectCall!.args[0]).toBeCloseTo(expectedX, 3);
       expect(fillRectCall!.args[1]).toBeCloseTo(expectedY, 3);
     });
+
+    test('paintMode: "box" renders 1x1 hover footprint regardless of state.brushSize', () => {
+      const ctx = createMockContext();
+      const camera = new ViewportCamera(50, 40, 800, 600, 1.0);
+      const scene = createScene(50, 40, 42);
+
+      const state = makeDefaultState({
+        scene,
+        hoverWorld: { x: 10.5, y: 15.5 },
+        selectedBrush: 'metal',
+        brushSize: 5,
+        paintMode: 'box',
+        brushVisible: true,
+      });
+
+      renderCanvasOverlay(ctx, 800, 600, camera, state);
+
+      const fillRectCall = ctx.calls.find((c) => c.method === 'fillRect');
+      expect(fillRectCall).toBeDefined();
+      const expectedSitePx = camera.state.zoom * 1.0;
+      expect(fillRectCall!.args[2]).toBeCloseTo(expectedSitePx, 3);
+      expect(fillRectCall!.args[3]).toBeCloseTo(expectedSitePx, 3);
+
+      const textCalls = ctx.calls.filter((c) => c.method === 'fillText');
+      expect(textCalls.some((c) => String(c.args[0]).includes('(1×1)'))).toBe(true);
+    });
   });
 });

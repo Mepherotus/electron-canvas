@@ -50,12 +50,13 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5E`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
 | **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`, `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
-| **5** | **`5E`** | `READY` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **5** | **`5E`** | `READY` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
 | **6** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5E` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **7** | **`6A`** | `BLOCKED` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5E` | `6B`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
-| **8** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5E`, `6A` | `6C`, `6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **7** | **`6A`** | `BLOCKED` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5E` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
+| **8** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5E`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
 | **9** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B` | `6D` | Gemini Argon | `Normal` | `High` |
-| **10** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | Release `v2.0` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **10** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `7A` | Gemini Argon | `Normal` | `High` |
+| **11** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5E`, `6.0`, `6A`–`6D` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -314,7 +315,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Surgical Cell Morphing (`morphSceneCells` in `src/sim/bonds.ts` / `src/ui/sessionController.ts`, `docs/UI-UX-SPEC.md` Section 2.3):** Diffs modified cells $S_{\text{changed}}$ + 8-connected semiconductor halo $S_{\text{halo}}$ (`hasHostSiliconNeighbor8` in `src/sim/bonds.ts:556-607`), preserves all exterior particles' continuous positions/velocities, re-populates only $S_{\text{patch}}$ to exact local charge neutrality ($\rho = 0$), rebuilds `BondTopology` (`buildBondTopology` in `src/sim/bonds.ts:125`), and uploads modified `sites`, `nuclei`, `electrons`, `spots`, and `slotOccupant` buffers via `device.queue.writeBuffer` (`src/webgpu/state.ts:805-830`, zero storage buffer layout changes, `maxStorageBuffersPerShaderStage <= 8` preserved) without a reset shockwave.
   * **Storyboard Controller (`applyLessonStep(stepIndex: number)` in `src/ui/sessionController.ts` & `src/ui/app.ts`):** Coordinates `camera.animateToRect(step.cameraRect, safeRect, 380)`, `morphSceneCells`, parameter/layer/dock transitions, and 12-slot `protectRects` callout placement.
 * **Prompt Metadata:**
-  * **Model:** `Claude Sonnet 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Keep your reasoning and output concise. Read `docs/UI-UX-SPEC.md` (Sections 2.3, 3.2, 3.3, and 4 Phase 5E) and `docs/IMPLEMENTATION-LADDER.md` (Phase 5E), and implement **Phase 5E: "On-Rails" Multi-Step Storyboard Player, Surgical Cell Morphing (`morphSceneCells`), Callout Cards with `protectRects` Avoidance, and Teacher Keyframe Recorder**.
@@ -340,6 +341,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `5E-1`:** Any manual camera pan/zoom by the student must immediately cancel an in-flight `animateToRect` transition so the storyboard never fights the user.
+  * **[Handoff Note]:** Put surgical cell morphing (morphSceneCells) in a dedicated src/sim/morph.ts module and put storyboard/callout/protectRects/keyframe UI logic in a dedicated src/ui/storyboard.ts module so src/ui/app.ts and src/sim/bonds.ts remain compact.
+
   * **[Handoff Note]:** SimulationSession exposes activeDockTab ('scope' | 'band'), scopeMode ('yt' | 'xy'), and snapshotGhostTrace() for LessonStep transitions.
 
 
@@ -428,7 +431,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
     * `L04`: DC steady-state block $|I_{\text{DC}}(t \gg RC)| < 0.05\text{ A}$ vs. AC displacement current $|I_{\text{AC,rms}}| > 0.15\text{ A}$.
     * `L05`: open-switch inductive flyback spike $|V_{\text{peak}}| \ge 5 \cdot |V_{\text{source}}|$ ($\ge 30\text{ V}$ for $6\text{ V}$ source).
 * **Prompt Metadata:**
-  * **Model:** `Claude Sonnet 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase 6A) and implement **Phase 6A: First-Principles Electrodynamics Storyboard Curriculum (`L01` Conductors/Insulators/Semimetals, `L02` Voltage & Current, `L03` Resistance & Heating, `L04` Capacitance, `L05` Inductance & Flyback)** in `src/ui/experiments.ts` and `lessons/*.json`.
@@ -476,7 +479,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
     * `L07`: local charge neutrality $|\langle\rho\rangle| < 0.02$ after N-type and P-type `morphSceneCells` patches, with doped conductivity $\ge 3\times$ intrinsic baseline at $T = 0.12\text{ eV}$.
     * `L08`: diode rectification ratio $|I(+6\text{ V})| / \max(|I(-6\text{ V})|, 10^{-3}) \ge 8.0$ and depletion width expansion $W_{\text{dep}}(-6\text{ V}) / W_{\text{dep}}(0\text{ V}) \ge 1.6$.
 * **Prompt Metadata:**
-  * **Model:** `Claude Sonnet 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 150 tasks`
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 150 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase 6B) and implement **Phase 6B: Solid-State & PN Junction Storyboard Curriculum (`L06` Intrinsic Semiconductors & Bandgap, `L07` Extrinsic P & N Doping, `L08` PN Junction, Depletion Region & Diode Rectification)** in `src/ui/experiments.ts` and `lessons/*.json`.
@@ -541,7 +544,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `6D`
 * **Status:** BLOCKED (6.0, 6C)
 * **Depends On (Upstream):** `5A`–`5E`, `6.0`, `6A`–`6C`
-* **Depended On By (Downstream):** `Release v2.0`
+* **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Lesson `L12`: RC Low-Pass Filter (`f10-rc-lowpass`, Grid `112x64`)**
     * *Core Phenomenon:* A series resistive constriction ($R$) followed by a shunt parallel-plate capacitor ($C$) passes slow DC / low-frequency AC signals to the output ($V_{\text{out}} \approx V_{\text{in}}$) while shunting rapid high-frequency AC fluctuations before the capacitor can charge ($V_{\text{out}} \to 0$).
@@ -575,7 +578,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
     * `L14` (`f12-bistable-flipflop`, `140x80`): bistable state separation $|V_Q - V_{\bar{Q}}| \ge 3.0\text{ V}$ retained across $\ge 200$ steps after Set/Reset trigger removal.
     * `L15` (`f13-astable-multivibrator`, `140x80`): self-sustained periodic oscillation from constant DC input ($V_{\text{supply}} = +10.0\text{ V}$) with $\ge 2$ zero-crossings of $V_{\text{out1}} - V_{\text{out2}}$ and peak-to-peak swing $\ge 3.0\text{ V}$.
 * **Prompt Metadata:**
-  * **Model:** `Claude Sonnet 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 180 tasks`
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 180 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Keep your reasoning and output concise. Using the verified geometries from `docs/CURRICULUM-GEOMETRIES.md` (Phase 6.0) and the specifications in `docs/IMPLEMENTATION-LADDER.md` (Phase 6D), implement **Phase 6D: Multi-Component Analog & Digital Circuit Storyboard Curriculum (`L12` RC Low-Pass Filter, `L13` RC High-Pass Filter, `L14` Bistable Flip-Flop, `L15` Astable Multivibrator)** on `112x64` and `140x80` grids in `src/ui/experiments.ts` and `lessons/*.json`.
@@ -586,3 +589,48 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6D-1`:** After completing Phase `6D`, run a full 15-lesson browser walkthrough (`L01` through `L15`) at `1920x1080` to verify that every step's callout cards obey `protectRects` avoidance and never obscure active circuit branches.
+
+---
+
+# PART III: Open-Source Licensing & Public Release (`7A`)
+
+## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
+
+* **Phase ID:** `7A`
+* **Status:** BLOCKED (6D)
+* **Depends On (Upstream):** `5A`–`5E`, `6.0`, `6A`–`6D`
+* **Depended On By (Downstream):** `Release v2.0`
+* **Functional Description:**
+  * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
+  * Adds the canonical GNU AGPLv3 `LICENSE` file, `THIRD-PARTY-NOTICES.md`, `CONTRIBUTING.md`, `CITATION.cff`, and a comprehensive public `README.md` documenting the first-principles physics engine, 15-lesson curriculum (`L01`–`L15`), and local development/test workflows.
+  * Implements native **AGPLv3 Section 13 (Remote Network Interaction)** compliance in the WebUI by displaying an explicit open-source license notice and source-repository link inside `#dialog-why-world` so any hosted deployment automatically offers users the Corresponding Source.
+  * Audits `.gitignore`, build scripts, and tracked files to ensure zero hardcoded local filesystem paths, zero leaked scratch artifacts, and a reproducible static deployment bundle (`index.html`, `dist/app.js`, `lessons/*.json`).
+* **Architectural / Design Description:**
+  * **License & SPDX Metadata (`LICENSE`, `package.json`, `src/**`):** Full GNU AGPLv3 text in `LICENSE`, `"license": "AGPL-3.0-or-later"` in `package.json`, and `SPDX-License-Identifier: AGPL-3.0-or-later` in primary entry-point headers (`src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/ui/app.ts`, `index.html`).
+  * **AGPLv3 Section 13 UI Disclosure (`index.html`, `src/ui/strings.ts`):** Adds a dedicated footer block inside `#dialog-why-world` (`#agpl-source-notice`) stating that Electron Canvas is free and open-source software licensed under GNU AGPLv3 and linking to the public source repository.
+  * **Clean Static Bundle Verification:** Confirms `dist/app.js` bundles zero external runtime dependencies and passes a clean-tree check (`git status` + path/PII grep).
+* **Prompt Metadata:**
+  * **Model:** `Gemini 3.8 Flash` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 100 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase 7A: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging**.
+
+  1. **GNU AGPL-3.0 License & SPDX Headers (`LICENSE`, `package.json`, `THIRD-PARTY-NOTICES.md`):**
+     - Write the full canonical GNU Affero General Public License v3.0 text to `LICENSE`.
+     - Set `"license": "AGPL-3.0-or-later"` in `package.json` and add `SPDX-License-Identifier: AGPL-3.0-or-later` to the top-level module headers of `src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/ui/app.ts`, and `index.html`.
+     - Create `THIRD-PARTY-NOTICES.md` confirming zero third-party runtime dependencies in `dist/app.js` and listing dev/test toolchain licenses.
+
+  2. **AGPLv3 Section 13 Network Source Disclosure in WebUI (`index.html`, `src/ui/strings.ts`):**
+     - Add `#agpl-source-notice` inside `#dialog-why-world` in `index.html` (and `UI_STRINGS` in `src/ui/strings.ts`) clearly stating the `GNU AGPLv3` license and providing a prominent link to obtain the complete Corresponding Source code per AGPLv3 Section 13.
+
+  3. **Public Documentation, Citation & Repo Hygiene (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`, `.gitignore`):**
+     - Write a comprehensive public `README.md` covering the project mission, first-principles 2D Maxwell-PIC + covalent-bond architecture, the 15 interactive lessons (`L01`–`L15`), keyboard/mouse controls, and build/test commands.
+     - Add `CONTRIBUTING.md` (architectural invariants, CPU/WebGPU parity rules, verification gates) and `CITATION.cff`.
+     - Audit `.gitignore` and tracked files to ensure `artifacts/`, local logs, and any absolute local paths (`/home/...`) are excluded or scrubbed.
+
+  4. **Verification Gate:**
+     - Add a release-readiness unit test in `tests/ui/` verifying `LICENSE` exists with GNU AGPLv3 text, `package.json` has `"license": "AGPL-3.0-or-later"`, and `#dialog-why-world` contains `#agpl-source-notice`.
+     - Run `npm run ladder:validate && npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `7A-1`:** Confirm the canonical public Git repository URL to embed in `#agpl-source-notice`, `package.json`, and `CITATION.cff` prior to tagging `v2.0.0`.

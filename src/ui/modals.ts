@@ -1,0 +1,578 @@
+/**
+ * @module src/ui/modals.ts — Dialog handlers, form bindings, and live numerical stability telemetry for World Settings, Lesson Authoring, and WebGPU diagnostics.
+ * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, and `renderWebGpuDiagnostic`.
+ * @anti-scope Must never mutate physics state without stability validation (`checkStability`); must never bypass modal accessibility contracts (`aria-expanded`, `.showModal()`).
+ * @invariants
+ * - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
+ * - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
+ */
+
+import {
+  type WorldSettings,
+  DEFAULT_RELAX_COUPLING,
+  checkStability,
+  type StabilityReport,
+} from '../sim/world.js';
+import type {
+  SimulationSession,
+} from './sessionController.js';
+import {
+  CANONICAL_WORLD_SETTINGS_DEFAULTS,
+  SETTING_KEY_TO_ID,
+} from './sessionController.js';
+import type {
+  PredictionQuestion,
+  ExperimentUIProfile,
+} from './experiments.js';
+import { UI_STRINGS } from './strings.js';
+
+export interface WorldSettingsAppLike {
+  session: SimulationSession;
+  syncWorldParams: (world: WorldSettings) => void;
+  rebuildEngines: (fitCamera?: boolean) => Promise<void>;
+  closeWorldSettingsModal: (doc?: Document | { getElementById(id: string): unknown } | null) => void;
+  updateWorldSettingsLiveStatus: (doc?: Document | { getElementById(id: string): unknown } | null) => StabilityReport;
+}
+
+export interface AuthoringAppLike {
+  session: SimulationSession;
+  closeAuthoringModal: (doc?: Document | { getElementById(id: string): HTMLElement | null } | null) => void;
+  applyUIProfile: (profile?: ExperimentUIProfile, doc?: Document | { getElementById(id: string): HTMLElement | null } | null) => void;
+}
+
+export function populateWorldSettingsModal(
+  session: { world: WorldSettings },
+  doc?: Document | { getElementById(id: string): unknown } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+
+  const settingC = targetDoc.getElementById('setting-c') as HTMLInputElement | null;
+  if (settingC) {
+    settingC.value = session.world.c.toString();
+  }
+  const settingHeat = targetDoc.getElementById('setting-heat') as HTMLInputElement | null;
+  if (settingHeat) {
+    settingHeat.value = session.world.heatExchangeRate.toString();
+  }
+  const settingFermi = targetDoc.getElementById('setting-fermi') as HTMLInputElement | null;
+  if (settingFermi) {
+    settingFermi.value = (session.world.fermiPressure ?? 0).toString();
+  }
+  const settingDx = targetDoc.getElementById('setting-dx') as HTMLInputElement | null;
+  if (settingDx) {
+    settingDx.value = session.world.dx.toString();
+  }
+  const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
+  if (settingDt) {
+    settingDt.value = session.world.dt.toString();
+  }
+  const settingRepulsion = targetDoc.getElementById('setting-repulsion') as HTMLInputElement | null;
+  if (settingRepulsion) {
+    settingRepulsion.value = session.world.coreRepulsion.toString();
+  }
+  const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
+  if (settingCoupling) {
+    settingCoupling.value = (session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING).toString();
+  }
+
+  const dialog = targetDoc.getElementById('dialog-world-settings') as HTMLDialogElement | null;
+  if (dialog) {
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+      dialog.style.display = 'block';
+    }
+  }
+}
+
+export function updateWorldSettingsLiveStatus(
+  session: { world: WorldSettings },
+  doc?: Document | { getElementById(id: string): unknown } | null,
+): StabilityReport {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+
+  let settingC: HTMLInputElement | { value: string } | null = null;
+  let settingHeat: HTMLInputElement | { value: string } | null = null;
+  let settingFermi: HTMLInputElement | { value: string } | null = null;
+  let settingDx: HTMLInputElement | { value: string } | null = null;
+  let settingDt: HTMLInputElement | { value: string } | null = null;
+  let settingRepulsion: HTMLInputElement | { value: string } | null = null;
+  let settingCoupling: HTMLInputElement | { value: string } | null = null;
+
+  if (targetDoc) {
+    settingC = targetDoc.getElementById('setting-c') as (HTMLInputElement | { value: string }) | null;
+    settingHeat = targetDoc.getElementById('setting-heat') as (HTMLInputElement | { value: string }) | null;
+    settingFermi = targetDoc.getElementById('setting-fermi') as (HTMLInputElement | { value: string }) | null;
+    settingDx = targetDoc.getElementById('setting-dx') as (HTMLInputElement | { value: string }) | null;
+    settingDt = targetDoc.getElementById('setting-dt') as (HTMLInputElement | { value: string }) | null;
+    settingRepulsion = targetDoc.getElementById('setting-repulsion') as (HTMLInputElement | { value: string }) | null;
+    settingCoupling = targetDoc.getElementById('setting-coupling') as (HTMLInputElement | { value: string }) | null;
+  }
+
+  const parsedC = settingC && settingC.value && settingC.value.trim() !== '' ? parseFloat(settingC.value) : session.world.c;
+  const parsedHeat = settingHeat && settingHeat.value && settingHeat.value.trim() !== '' ? parseFloat(settingHeat.value) : session.world.heatExchangeRate;
+  const parsedFermi = settingFermi && settingFermi.value && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : (session.world.fermiPressure ?? 0);
+  const parsedDx = settingDx && settingDx.value && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : session.world.dx;
+  const parsedDt = settingDt && settingDt.value && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : session.world.dt;
+  const parsedRepulsion = settingRepulsion && settingRepulsion.value && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : session.world.coreRepulsion;
+  const parsedCoupling = settingCoupling && settingCoupling.value && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+
+  const testWorld: WorldSettings = {
+    ...session.world,
+    c: Number.isFinite(parsedC) ? parsedC : session.world.c,
+    heatExchangeRate: Number.isFinite(parsedHeat) ? parsedHeat : session.world.heatExchangeRate,
+    fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : (session.world.fermiPressure ?? 0),
+    dx: Number.isFinite(parsedDx) ? parsedDx : session.world.dx,
+    dt: Number.isFinite(parsedDt) ? parsedDt : session.world.dt,
+    coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : session.world.coreRepulsion,
+    relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
+  };
+
+  const baseReport = checkStability(testWorld, 1.0);
+  const warnings = [...baseReport.warnings];
+  if (testWorld.relaxCoupling !== undefined && testWorld.relaxCoupling > 0.05) {
+    warnings.push('Faraday induction warning: relaxCoupling > 0.05 attenuates inductive back-EMF');
+  }
+
+  const report: StabilityReport = {
+    ...baseReport,
+    warnings,
+  };
+
+  if (targetDoc) {
+    const metricCourant = targetDoc.getElementById('metric-courant') as HTMLElement | { textContent: string } | null;
+    if (metricCourant) {
+      metricCourant.textContent = report.courant.toFixed(3);
+    }
+    const metricDebye = targetDoc.getElementById('metric-debye') as HTMLElement | { textContent: string } | null;
+    if (metricDebye) {
+      metricDebye.textContent = Number.isFinite(report.debyeRatio) ? report.debyeRatio.toFixed(3) : '∞';
+    }
+    const metricPlasma = targetDoc.getElementById('metric-plasma') as HTMLElement | { textContent: string } | null;
+    if (metricPlasma) {
+      metricPlasma.textContent = report.plasma.toFixed(3);
+    }
+    const metricCfl = targetDoc.getElementById('metric-cfl') as HTMLElement | { textContent: string } | null;
+    if (metricCfl) {
+      metricCfl.textContent = report.particleCfl.toFixed(3);
+    }
+
+    const statusBanner = targetDoc.getElementById('world-settings-live-status') as
+      | (HTMLElement & { className?: string; textContent?: string })
+      | ({ className?: string; textContent?: string })
+      | null;
+
+    if (statusBanner) {
+      const bannerClass = !report.ok
+        ? 'status-violation'
+        : report.warnings.length > 0
+          ? 'status-warning'
+          : 'status-stable';
+
+      if ('classList' in statusBanner && statusBanner.classList && typeof statusBanner.classList.add === 'function') {
+        statusBanner.classList.remove('status-stable', 'status-warning', 'status-violation');
+        statusBanner.classList.add(bannerClass);
+      } else {
+        statusBanner.className = bannerClass;
+      }
+
+      const statusMessage = !report.ok
+        ? `Numerical stability violation: ${report.violations.join('; ')}`
+        : report.warnings.length > 0
+          ? `Stability warning: ${report.warnings.join('; ')}`
+          : '● Numerical Stability: Nominal';
+
+      const docWithQuery = targetDoc as { querySelector?: (sel: string) => unknown };
+      const indicator = typeof docWithQuery.querySelector === 'function'
+        ? (docWithQuery.querySelector('#world-settings-live-status .status-indicator') as HTMLElement | null)
+        : null;
+
+      if (indicator) {
+        indicator.textContent = statusMessage;
+      } else {
+        statusBanner.textContent = statusMessage;
+      }
+    }
+  }
+
+  return report;
+}
+
+export function closeWorldSettingsModal(
+  doc?: Document | { getElementById(id: string): unknown } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+  const dialog = targetDoc.getElementById('dialog-world-settings') as HTMLDialogElement | null;
+  if (dialog) {
+    if (typeof dialog.close === 'function') {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+      dialog.style.display = 'none';
+    }
+  }
+}
+
+export function resetWorldSettingsModal(
+  app: { updateWorldSettingsLiveStatus: (doc?: Document | { getElementById(id: string): unknown } | null) => StabilityReport },
+  doc?: Document | { getElementById(id: string): unknown } | null,
+  settingKey?: keyof typeof CANONICAL_WORLD_SETTINGS_DEFAULTS,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+
+  if (settingKey) {
+    const inputId = (SETTING_KEY_TO_ID as Record<string, string>)[settingKey];
+    if (inputId) {
+      const input = targetDoc.getElementById(inputId) as HTMLInputElement | null;
+      if (input) {
+        input.value = CANONICAL_WORLD_SETTINGS_DEFAULTS[settingKey].toString();
+      }
+    }
+  } else {
+    for (const [key, id] of Object.entries(SETTING_KEY_TO_ID)) {
+      const input = targetDoc.getElementById(id) as HTMLInputElement | null;
+      if (input) {
+        const val = CANONICAL_WORLD_SETTINGS_DEFAULTS[key as keyof typeof CANONICAL_WORLD_SETTINGS_DEFAULTS];
+        input.value = val.toString();
+      }
+    }
+  }
+
+  app.updateWorldSettingsLiveStatus(targetDoc);
+}
+
+export async function applyWorldSettingsModal(
+  app: WorldSettingsAppLike,
+  doc?: Document | { getElementById(id: string): unknown } | null,
+): Promise<boolean> {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return false;
+
+  const settingC = targetDoc.getElementById('setting-c') as HTMLInputElement | null;
+  const settingHeat = targetDoc.getElementById('setting-heat') as HTMLInputElement | null;
+  const settingFermi = targetDoc.getElementById('setting-fermi') as HTMLInputElement | null;
+  const settingDx = targetDoc.getElementById('setting-dx') as HTMLInputElement | null;
+  const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
+  const settingRepulsion = targetDoc.getElementById('setting-repulsion') as HTMLInputElement | null;
+  const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
+
+  const parsedC = settingC && settingC.value.trim() !== '' ? parseFloat(settingC.value) : app.session.world.c;
+  const parsedHeat = settingHeat && settingHeat.value.trim() !== '' ? parseFloat(settingHeat.value) : app.session.world.heatExchangeRate;
+  const parsedFermi = settingFermi && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : (app.session.world.fermiPressure ?? 0);
+  const parsedDx = settingDx && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : app.session.world.dx;
+  const parsedDt = settingDt && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : app.session.world.dt;
+  const parsedRepulsion = settingRepulsion && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : app.session.world.coreRepulsion;
+  const parsedCoupling = settingCoupling && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (app.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+
+  const testWorld: WorldSettings = {
+    ...app.session.world,
+    c: Number.isFinite(parsedC) ? parsedC : app.session.world.c,
+    heatExchangeRate: Number.isFinite(parsedHeat) ? parsedHeat : app.session.world.heatExchangeRate,
+    fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : (app.session.world.fermiPressure ?? 0),
+    dx: Number.isFinite(parsedDx) ? parsedDx : app.session.world.dx,
+    dt: Number.isFinite(parsedDt) ? parsedDt : app.session.world.dt,
+    coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : app.session.world.coreRepulsion,
+    relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (app.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
+  };
+
+  const report = checkStability(testWorld, 1.0);
+  if (!report.ok) {
+    const msg = 'Numerical stability violated:\n' + report.violations.join('\n');
+    const alertFn =
+      typeof alert === 'function'
+        ? alert
+        : typeof window !== 'undefined' && typeof window.alert === 'function'
+          ? window.alert
+          : undefined;
+    if (alertFn) {
+      alertFn(msg);
+    }
+    return false;
+  }
+
+  const dxChanged = testWorld.dx !== app.session.world.dx;
+
+  app.session.world.c = testWorld.c;
+  app.session.world.heatExchangeRate = testWorld.heatExchangeRate;
+  app.session.world.fermiPressure = testWorld.fermiPressure;
+  app.session.world.dx = testWorld.dx;
+  app.session.world.dt = testWorld.dt;
+  app.session.world.coreRepulsion = testWorld.coreRepulsion;
+  app.session.world.relaxCoupling = testWorld.relaxCoupling;
+  app.session.worldOverrides = {
+    ...(app.session.worldOverrides ?? {}),
+    c: testWorld.c,
+    heatExchangeRate: testWorld.heatExchangeRate,
+    fermiPressure: testWorld.fermiPressure,
+    dx: testWorld.dx,
+    dt: testWorld.dt,
+    coreRepulsion: testWorld.coreRepulsion,
+    relaxCoupling: testWorld.relaxCoupling,
+  };
+
+  if (dxChanged) {
+    await app.rebuildEngines(false);
+  } else {
+    app.syncWorldParams(testWorld);
+  }
+  app.closeWorldSettingsModal(targetDoc);
+  return true;
+}
+
+export function populateAuthoringModal(
+  session: SimulationSession,
+  doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+
+  const titleInput = targetDoc.getElementById('author-title') as HTMLInputElement | null;
+  if (titleInput) {
+    titleInput.value = session.getEffectiveTitle();
+  }
+
+  const guidanceInput = targetDoc.getElementById('author-guidance') as HTMLTextAreaElement | null;
+  if (guidanceInput) {
+    guidanceInput.value = session.getEffectiveGuidance();
+  }
+
+  const pred = session.getEffectivePrediction();
+  const predEnabledInput = targetDoc.getElementById('author-prediction-enabled') as HTMLInputElement | null;
+  if (predEnabledInput) {
+    predEnabledInput.checked = Boolean(pred);
+  }
+
+  const predPromptInput = targetDoc.getElementById('author-prediction-prompt') as HTMLInputElement | null;
+  if (predPromptInput) {
+    predPromptInput.value = pred ? pred.prompt : '';
+  }
+
+  const opt0Input = targetDoc.getElementById('author-opt-0') as HTMLInputElement | null;
+  if (opt0Input) {
+    opt0Input.value = pred?.options[0] ?? '';
+  }
+
+  const opt1Input = targetDoc.getElementById('author-opt-1') as HTMLInputElement | null;
+  if (opt1Input) {
+    opt1Input.value = pred?.options[1] ?? '';
+  }
+
+  const opt2Input = targetDoc.getElementById('author-opt-2') as HTMLInputElement | null;
+  if (opt2Input) {
+    opt2Input.value = pred?.options[2] ?? '';
+  }
+
+  const correctIdxSelect = targetDoc.getElementById('author-correct-idx') as HTMLSelectElement | null;
+  if (correctIdxSelect) {
+    correctIdxSelect.value = pred ? String(pred.correctIndex) : '0';
+  }
+
+  const explanationInput = targetDoc.getElementById('author-prediction-explanation') as HTMLTextAreaElement | null;
+  if (explanationInput) {
+    explanationInput.value = pred ? pred.explanation : '';
+  }
+
+  const profile = session.getEffectiveUIProfile();
+  const showVoltageInput = targetDoc.getElementById('author-show-voltage') as HTMLInputElement | null;
+  if (showVoltageInput) {
+    showVoltageInput.checked = Boolean(profile.showVoltageSlider);
+  }
+
+  const showGateVoltageInput = targetDoc.getElementById('author-show-gate-voltage') as HTMLInputElement | null;
+  if (showGateVoltageInput) {
+    showGateVoltageInput.checked = Boolean(profile.showGateVoltageSlider);
+  }
+
+  const showTempInput = targetDoc.getElementById('author-show-temp') as HTMLInputElement | null;
+  if (showTempInput) {
+    showTempInput.checked = Boolean(profile.showTemperatureSlider);
+  }
+
+  const showSwitchInput = targetDoc.getElementById('author-show-switch') as HTMLInputElement | null;
+  if (showSwitchInput) {
+    showSwitchInput.checked = Boolean(profile.showSwitchToggle);
+  }
+
+  const showProbesInput = targetDoc.getElementById('author-show-probes') as HTMLInputElement | null;
+  if (showProbesInput) {
+    showProbesInput.checked = Boolean(profile.allowProbes);
+  }
+
+  const dialog = targetDoc.getElementById('dialog-author-lesson') as HTMLDialogElement | null;
+  if (dialog) {
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+      dialog.style.display = 'block';
+    }
+  }
+}
+
+export function closeAuthoringModal(
+  doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+  const dialog = targetDoc.getElementById('dialog-author-lesson') as HTMLDialogElement | null;
+  if (dialog) {
+    if (typeof dialog.close === 'function') {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+      dialog.style.display = 'none';
+    }
+  }
+}
+
+export function applyAuthoringModal(
+  app: AuthoringAppLike,
+  doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+
+  const titleInput = targetDoc.getElementById('author-title') as HTMLInputElement | null;
+  const guidanceInput = targetDoc.getElementById('author-guidance') as HTMLTextAreaElement | null;
+  const predEnabledInput = targetDoc.getElementById('author-prediction-enabled') as HTMLInputElement | null;
+  const predPromptInput = targetDoc.getElementById('author-prediction-prompt') as HTMLInputElement | null;
+  const opt0Input = targetDoc.getElementById('author-opt-0') as HTMLInputElement | null;
+  const opt1Input = targetDoc.getElementById('author-opt-1') as HTMLInputElement | null;
+  const opt2Input = targetDoc.getElementById('author-opt-2') as HTMLInputElement | null;
+  const correctIdxSelect = targetDoc.getElementById('author-correct-idx') as HTMLSelectElement | null;
+  const explanationInput = targetDoc.getElementById('author-prediction-explanation') as HTMLTextAreaElement | null;
+
+  const showVoltageInput = targetDoc.getElementById('author-show-voltage') as HTMLInputElement | null;
+  const showGateVoltageInput = targetDoc.getElementById('author-show-gate-voltage') as HTMLInputElement | null;
+  const showTempInput = targetDoc.getElementById('author-show-temp') as HTMLInputElement | null;
+  const showSwitchInput = targetDoc.getElementById('author-show-switch') as HTMLInputElement | null;
+  const showProbesInput = targetDoc.getElementById('author-show-probes') as HTMLInputElement | null;
+
+  const title = titleInput ? titleInput.value.trim() : undefined;
+  const guidance = guidanceInput ? guidanceInput.value.trim() : undefined;
+
+  let prediction: PredictionQuestion | null | undefined = undefined;
+  if (predEnabledInput) {
+    if (predEnabledInput.checked) {
+      const prompt = predPromptInput?.value.trim() || 'What do you predict will happen?';
+      const opt0 = opt0Input?.value.trim() || 'Option 1';
+      const opt1 = opt1Input?.value.trim() || 'Option 2';
+      const opt2 = opt2Input?.value.trim() || '';
+      const options = opt2 ? [opt0, opt1, opt2] : [opt0, opt1];
+      const rawIdx = correctIdxSelect ? parseInt(correctIdxSelect.value, 10) : 0;
+      const correctIndex =
+        Number.isFinite(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
+      const explanation = explanationInput?.value.trim() || '';
+      prediction = { prompt, options, correctIndex, explanation };
+    } else {
+      prediction = null;
+    }
+  }
+
+  const uiProfile: Partial<ExperimentUIProfile> = {
+    ...app.session.customUIProfile,
+    ...(showVoltageInput ? { showVoltageSlider: showVoltageInput.checked } : {}),
+    ...(showGateVoltageInput ? { showGateVoltageSlider: showGateVoltageInput.checked } : {}),
+    ...(showTempInput ? { showTemperatureSlider: showTempInput.checked } : {}),
+    ...(showSwitchInput ? { showSwitchToggle: showSwitchInput.checked } : {}),
+    ...(showProbesInput ? { allowProbes: showProbesInput.checked } : {}),
+  };
+
+  app.session.setCustomLessonMetadata({
+    title,
+    guidance,
+    prediction,
+    uiProfile,
+  });
+
+  app.closeAuthoringModal(targetDoc);
+  app.applyUIProfile(undefined, targetDoc);
+
+  const guidanceText = targetDoc.getElementById('guidance-text');
+  if (guidanceText) {
+    guidanceText.textContent = app.session.getEffectiveGuidance();
+  }
+}
+
+export function renderWebGpuDiagnostic(
+  detailText: string,
+  doc?: Document | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+
+  const fallbackEl = targetDoc.getElementById('webgpu-fallback');
+  if (!fallbackEl) return;
+  fallbackEl.style.display = 'flex';
+  const msgEl = fallbackEl.querySelector('.fallback-msg');
+  if (msgEl) msgEl.textContent = UI_STRINGS.webgpuUnavailable;
+  const boxEl = fallbackEl.querySelector('.fallback-box');
+  if (boxEl && !boxEl.querySelector('.fallback-diagnostic')) {
+    const diagEl = targetDoc.createElement('div');
+    diagEl.className = 'fallback-diagnostic';
+    diagEl.style.marginTop = '16px';
+    diagEl.style.paddingTop = '14px';
+    diagEl.style.borderTop = '1px solid rgba(255,255,255,0.12)';
+    diagEl.style.fontSize = '0.88rem';
+    diagEl.style.color = '#E2E8F0';
+    diagEl.style.textAlign = 'left';
+
+    const p = targetDoc.createElement('p');
+    p.style.marginBottom = '12px';
+    p.textContent = detailText;
+    diagEl.appendChild(p);
+
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      const portNum = parseInt(window.location.port || '8124', 10);
+      const httpsPort = isNaN(portNum) ? 8125 : portNum + 1;
+      const suffix = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      const localhostUrl = `http://localhost:${isNaN(portNum) ? 8124 : portNum}${suffix}`;
+      const httpsUrl = `https://${window.location.hostname}:${httpsPort}${suffix}`;
+
+      const btnRow = targetDoc.createElement('div');
+      btnRow.style.display = 'flex';
+      btnRow.style.flexWrap = 'wrap';
+      btnRow.style.gap = '10px';
+      btnRow.style.marginTop = '8px';
+
+      const btnLocal = targetDoc.createElement('a');
+      btnLocal.href = localhostUrl;
+      btnLocal.textContent = `Open ${localhostUrl}`;
+      btnLocal.style.display = 'inline-flex';
+      btnLocal.style.alignItems = 'center';
+      btnLocal.style.justifyContent = 'center';
+      btnLocal.style.minHeight = '48px';
+      btnLocal.style.padding = '0 16px';
+      btnLocal.style.borderRadius = '8px';
+      btnLocal.style.background = '#0284C7';
+      btnLocal.style.color = '#FFFFFF';
+      btnLocal.style.fontWeight = '600';
+      btnLocal.style.textDecoration = 'none';
+
+      const btnHttps = targetDoc.createElement('a');
+      btnHttps.href = httpsUrl;
+      btnHttps.textContent = `Open Secure LAN (${httpsUrl})`;
+      btnHttps.style.display = 'inline-flex';
+      btnHttps.style.alignItems = 'center';
+      btnHttps.style.justifyContent = 'center';
+      btnHttps.style.minHeight = '48px';
+      btnHttps.style.padding = '0 16px';
+      btnHttps.style.borderRadius = '8px';
+      btnHttps.style.background = '#1C2640';
+      btnHttps.style.border = '1px solid #38BDF8';
+      btnHttps.style.color = '#38BDF8';
+      btnHttps.style.fontWeight = '600';
+      btnHttps.style.textDecoration = 'none';
+
+      btnRow.appendChild(btnLocal);
+      btnRow.appendChild(btnHttps);
+      diagEl.appendChild(btnRow);
+    }
+
+    boxEl.appendChild(diagEl);
+  }
+}
