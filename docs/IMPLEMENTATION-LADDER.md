@@ -61,7 +61,7 @@ Every implementation agent follows these rules for every phase. They are repeate
    * Capture before/after screenshots at 1920×1080 and at a 390×844 viewport.
 6. **Keep contracts in sync.**
    * Update the `@invariants` header of every touched file.
-   * Append `## Amendment (October 2026)` to every ADR whose contract changes; never delete ADR history.
+   * Append `## Amendment (<Month YYYY>) — <topic>` to every ADR whose contract changes; never delete ADR history.
    * Update `docs/UI-UX-SPEC.md` and the mockup for UI changes.
 7. **Verification gate:**
    * Always run `npm run typecheck && npm test`.
@@ -69,6 +69,10 @@ Every implementation agent follows these rules for every phase. They are repeate
    * Long-horizon or multi-seed targets (thousands of steps × seeds × voltages) go into the slow suite, `npm run test:long` (created by `PARITY-1`; `tests/long/**`, excluded from `npm test`), and must be run before `ladder done`. `npm test` keeps a fast smoke version of each target (each test file under about 30 s on CPU). For scale: 12,000 CPU steps take about 2–3 minutes per run.
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
+9. **Log your friction** in `docs/logs/WORKER-LOG.md`, which the elephant uses to improve the skills and directives.
+   * One entry per friction, written when it happens: ambiguous or contradictory instructions, missing hook points, broken commands, slow or misleading tests, environment problems, contract rules that were hard to follow.
+   * Use the standard format from `docs/logs/README.md`: a `### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` heading, then the **Agent**, **Task**, **Friction**, **Impact**, **Workaround**, **Suspected cause**, **Proposed fix** and **Status:** `open` bullets.
+   * Close every phase with at least one entry (severity `none` if nothing went wrong), including phases that end `BLOCKED`. Append only; never edit other entries.
 
 ## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
 

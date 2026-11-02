@@ -83,6 +83,8 @@ In a **new** Antigravity session (not the goldfish's):
 /ladder add note to <DOWNSTREAM_ID> "<interface or hook-point handoff note>"
 /ladder mark <ID> as done
 ```
+The worker also appends its friction to `docs/logs/WORKER-LOG.md` (Worker Contract item 9; the generated prompt repeats it), whether the phase ends `DONE` or `BLOCKED`.
+
 Marking `<ID>` as `DONE` automatically promotes any newly unblocked downstream phases in `docs/IMPLEMENTATION-LADDER.md` from `BLOCKED` to `READY`.
 
 ### Step 5 — Elephant Drift Audit
@@ -92,7 +94,8 @@ The drift audit also covers **references** — every place that describes the co
 1. **Module contract headers.** Run `npm run headers:audit` (it must report 0 errors) and read the `@scope`, `@anti-scope`, `@invariants` and `@see` of every module in the phase diff. Fix renamed or removed symbols, invariants the code no longer satisfies, and `@see` links that point at the wrong or a superseded ADR. Keep the format the contracts index parses: `@module <repo-relative path> — <description>`, one `@see` target per line, each invariant on a single line starting with `- ` and phrased in EARS (`WHEN … THE <module> SHALL …`).
 2. **ADRs.** If the phase changed a decision an ADR records, append a dated `## Amendment (<Month YYYY>) — <topic>` that says which earlier text it supersedes. Never rewrite history.
 3. **Docs and indexes.** Update `docs/architecture.md`, `README.md`, `docs/llms.txt` and the skills where they describe the changed behaviour; move fixed items in `docs/KNOWN-INCONSISTENCIES.md` to the resolved list and add new rule-vs-code contradictions with their owning phase. Cite symbols and files rather than copying tuned constants.
-4. **Regenerate and verify.** Run `npm run graph:docs` (or let the pre-commit hook do it) so `docs/generated/MODULE-CONTRACTS.md` matches, and `npm test`, which includes the header check.
+4. **Friction logs.** Triage every `open` entry in the three logs (§7) and log the audit's own friction in `docs/logs/ELEPHANT-LOG.md`.
+5. **Regenerate and verify.** Run `npm run graph:docs` (or let the pre-commit hook do it) so `docs/generated/MODULE-CONTRACTS.md` matches, and `npm test`, which includes the header check.
 
 With a chat elephant, generate a pack first:
 ```bash
@@ -167,7 +170,7 @@ Every reviewer appends to `.agent/tmp/phase-<ID>-goldfish.md` (git-ignored) unde
 - **Suggestion:** Name the real entry point or add the parameter to the spec explicitly.
 ```
 
-Severities: **🔴 Blocker** (the worker would build the wrong thing or break an invariant), **🟡 Major** (likely rework or an unmeasurable gate), **🟢 Nit** (wording, clarity). Goldfish reviewers report findings only; they do not edit code, the ladder, or notes.
+Severities: **🔴 Blocker** (the worker would build the wrong thing or break an invariant), **🟡 Major** (likely rework or an unmeasurable gate), **🟢 Nit** (wording, clarity). Goldfish reviewers report findings only; they do not edit code, the ladder, or notes. The one other file a goldfish writes is its friction log, `docs/logs/GOLDFISH-LOG.md` (§7).
 
 ### 5.4 Ready-to-Paste Goldfish Prompt
 Paste into a fresh Antigravity session, replacing `<ID>` and `<STAGES>`:
@@ -178,6 +181,8 @@ Read only .agent/tmp/phase-<ID>-slice.md, AGENTS.md, and the files, symbols, ADR
 (use codegraph_explore for code). Do not open docs/IMPLEMENTATION-LADDER.md or any elephant pack.
 Run stages <STAGES> from docs/EXTERNAL-ELEPHANT-WORKFLOW.md §5.2, each in its own fresh subagent if you can spawn one.
 Write findings in the §5.3 format to .agent/tmp/phase-<ID>-goldfish.md and reply with that path only.
+Then append the friction you met while reviewing (not findings about the phase) to docs/logs/GOLDFISH-LOG.md
+in the format from docs/logs/README.md, at least one entry (severity none if nothing went wrong).
 Do not edit code, the ladder, or ladder notes. Do not start implementing the phase.
 ```
 
@@ -202,3 +207,32 @@ The elephant resolves every finding before the worker starts:
 4. Allow at most one re-review by a new fresh goldfish, and only when a 🔴 Blocker changed the spec materially. Findings still open after that are recorded as accepted trade-offs.
 5. A finding that shows a physics target cannot currently be met is never resolved by softening the target; schedule a fix phase instead.
 6. Run `npx tsx scripts/ladder.ts validate`, then the human approves the resolved spec before Step 4.
+
+---
+
+## 7. Friction Logs
+
+Each role records what made its job harder than it should have been, so the skills, `AGENTS.md`, the Worker Contract, the ladder prompts and the tools can be improved from evidence rather than memory.
+
+| Role | Log | When it writes |
+| :--- | :--- | :--- |
+| Elephant | `docs/logs/ELEPHANT-LOG.md` | While writing specs and prompts, resolving goldfish findings, and running drift audits. |
+| Goldfish | `docs/logs/GOLDFISH-LOG.md` | At the end of every review, plus as friction happens. |
+| Worker | `docs/logs/WORKER-LOG.md` | During and at the end of every phase, including phases that end `BLOCKED`. |
+
+All three use the same entry format, defined with its severities and categories in `docs/logs/README.md`:
+
+```markdown
+### <YYYY-MM-DD> | <phase ID or —> | <blocker|major|minor|none> | <category>
+- **Agent:** <role> · <harness / model>
+- **Task:** <what you were doing, one sentence>
+- **Friction:** <what went wrong or cost extra effort; facts, quoted errors, file:line>
+- **Impact:** <what it cost: retries, minutes, tokens, wrong output, blocked>
+- **Workaround:** <what you did to get past it, or "none — blocked">
+- **Suspected cause:** <the skill, directive, doc section, tool or environment at fault, or "unknown">
+- **Proposed fix:** `<file or section>` → <the concrete change that would have prevented it>
+- **Status:** open
+```
+
+Rules: append to your own log only; one entry per friction, written when it happens; at least one entry per task (severity `none` if nothing went wrong); facts, not blame, and no secrets; always propose a concrete fix. Only the elephant changes **Status**, during triage at each drift audit: `adopted → <commit or file § section>`, `scheduled → <phase ID>`, `rejected: <reason>`, or `duplicate of …`. Recurring friction (same category and cause) is fixed first.
+

@@ -140,6 +140,7 @@ For module boundaries and data-flow diagrams see [docs/architecture.md](docs/arc
 | [docs/KNOWN-INCONSISTENCIES.md](docs/KNOWN-INCONSISTENCIES.md) | Where prose and code are known to disagree. Code and passing tests win. |
 | [docs/IMPLEMENTATION-LADDER.md](docs/IMPLEMENTATION-LADDER.md) | The living phase DAG: what is done, ready, blocked, and the prompt for each phase. |
 | [docs/EXTERNAL-ELEPHANT-WORKFLOW.md](docs/EXTERNAL-ELEPHANT-WORKFLOW.md) | How phases are specified, goldfish-reviewed, executed and audited. |
+| [docs/logs/](docs/logs/README.md) | Elephant, goldfish and worker friction logs used to improve the skills and directives. |
 | [docs/UI-UX-SPEC.md](docs/UI-UX-SPEC.md) | UI shell layout, pointer arbitration and coordinate contracts. |
 | [docs/generated/](docs/generated/) | Generated indexes (module contracts, WGSL, lessons, DOM). Do not edit; `npm run graph:docs` rewrites them. |
 

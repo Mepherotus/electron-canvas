@@ -28,6 +28,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
    npx tsx scripts/ladder.ts done <ID>
    ```
    (Optionally record downstream interface notes via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<summary>"`.)
+5. Append every friction met during the phase to `docs/logs/WORKER-LOG.md` in the standard format (`docs/logs/README.md`), at least one entry per phase (severity `none` if nothing went wrong). Do this even when the phase ends `BLOCKED`.
 
 ### 3. State Updates (`mark [phase] <ID> [as] <DONE|READY|IN_PROGRESS|BLOCKED>`, `done <ID>`, `start <ID>`, `status-set <ID> <STATUS>`, `add note [to] [phase] <ID> <text>`, `note <ID> <text>`)
 1. Run:
@@ -65,7 +66,8 @@ The goldfish must run in a **fresh session or subagent** that has seen nothing b
    - **G3 Physics & invariants:** check against `AGENTS.md` §3–§4, §8 and the cited ADRs.
    - **G4 Readiness:** numeric, measurable acceptance thresholds and a gate that would catch a wrong implementation.
 3. Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md` and reply with that path only.
-4. Do **not** edit code, the ladder, or ladder notes, and do not start implementing. The elephant resolves each finding (FIX / DEFER / REJECT) and records it with `npx tsx scripts/ladder.ts note <ID> "..."`; the worker then starts Phase `<ID>` in a new session.
+4. Append the friction you met while reviewing (an unclear slice, references you could not follow, failing tools) to `docs/logs/GOLDFISH-LOG.md` in the standard format, `### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` followed by the **Agent**, **Task**, **Friction**, **Impact**, **Workaround**, **Suspected cause**, **Proposed fix** and **Status: open** bullets (template and categories: `docs/logs/README.md`); end with at least one entry, severity `none` if nothing went wrong. This log is the only file a goldfish may write besides its findings report.
+5. Do **not** edit code, the ladder, or ladder notes, and do not start implementing. The elephant resolves each finding (FIX / DEFER / REJECT) and records it with `npx tsx scripts/ladder.ts note <ID> "..."`; the worker then starts Phase `<ID>` in a new session.
 
 ### 7. Post-Execution Code-vs-Spec Drift Audit (`drift <ID>`)
 1. Export `.agent/tmp/phase-<ID>-slice.md` (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (plus any working tree changes).
@@ -76,3 +78,4 @@ The goldfish must run in a **fresh session or subagent** that has seen nothing b
    - Append a dated `## Amendment (<Month YYYY>) — <topic>` to any ADR whose decision the phase changed.
    - Update `docs/architecture.md`, `README.md`, `docs/llms.txt`, the skills and `docs/KNOWN-INCONSISTENCIES.md` where they describe the changed behaviour.
    - Run `npm run graph:docs` and `npm test`.
+5. Triage the friction logs: set **Status** on every `open` entry in `docs/logs/ELEPHANT-LOG.md`, `GOLDFISH-LOG.md` and `WORKER-LOG.md` (`adopted → <commit or file § section>`, `scheduled → <phase ID>`, `rejected: <reason>`, `duplicate of …`) and turn recurring friction into skill, directive or tool fixes. Log this audit's own friction in `docs/logs/ELEPHANT-LOG.md` (format: `docs/logs/README.md`).

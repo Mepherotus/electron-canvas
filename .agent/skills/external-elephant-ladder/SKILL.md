@@ -13,6 +13,8 @@ Use this skill to orchestrate multi-phase engineering and curriculum work in **E
 
 The full loop (spec → Goldfish review → resolve → execute → drift audit) and the review protocol are defined in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
 
+**Friction logging (every role).** Each role appends what made its job harder to its own log in `docs/logs/`: the elephant to `ELEPHANT-LOG.md`, goldfish reviewers to `GOLDFISH-LOG.md`, workers to `WORKER-LOG.md`. Every entry uses the standard format, `### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` followed by the **Agent**, **Task**, **Friction**, **Impact**, **Workaround**, **Suspected cause**, **Proposed fix** and **Status: open** bullets (template and categories: `docs/logs/README.md`). Log each friction when it happens, close every task with at least one entry (severity `none` if nothing went wrong), and always name a concrete proposed fix. Only the elephant changes **Status** when it triages the logs.
+
 ---
 
 ## 1. Querying the DAG (`get dag`, `get implementable nodes`, `get brief for phase <ID>`)
@@ -53,7 +55,7 @@ Before executing a phase, run a zero-assumption **Goldfish Review** so stale ass
    - **G2 Code fit:** verify every referenced file, function signature, DOM ID, buffer binding and test name against `src/`, `index.html`, and `docs/UI-UX-SPEC.md`.
    - **G3 Physics & invariants:** check `maxStorageBuffersPerShaderStage <= 8`, `@workgroup_size <= 256`, `y-up` grid coordinates (`j = 0` at bottom), `src/ui/ -> src/webgpu/ -> src/sim/` inward dependencies, operator locality, CPU/WebGPU parity, and the ADRs the slice cites.
    - **G4 Readiness:** acceptance thresholds are numeric and measurable, and the gate would catch a wrong implementation.
-4. **Report, Don't Fix:** Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md`. The Goldfish edits neither code nor the ladder.
+4. **Report, Don't Fix:** Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md`. The Goldfish edits neither code nor the ladder; the only file it may append to is `docs/logs/GOLDFISH-LOG.md`, where it logs the friction of doing the review (not findings about the phase) in the standard format, ending with at least one entry.
 5. **Elephant Resolves:** The elephant verifies each finding, assigns FIX / DEFER / REJECT, edits the phase spec, and records one line per finding:
    ```bash
    npx tsx scripts/ladder.ts note <ID> "Goldfish G2-3 🔴 FIX: <what changed in the spec>"
@@ -83,6 +85,7 @@ Run execution in a new session that did not perform the Goldfish review, after t
      ```bash
      npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<concise downstream handoff note>"
      ```
+   - Append the friction met during the phase to `docs/logs/WORKER-LOG.md` in the standard format (at least one entry; severity `none` if nothing went wrong), also when the phase ends `BLOCKED`.
    - Mark the completed phase `DONE` (automatically promoting newly unblocked downstream phases to `READY`):
      ```bash
      npx tsx scripts/ladder.ts done <ID>
@@ -97,7 +100,8 @@ After implementation (or before closing out a milestone), verify that the actual
 1. Export the phase slice (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect the git diff (`git --no-optional-locks diff --stat HEAD~1..HEAD` or working tree diff).
 2. Check every deliverable in `Functional Description`, `Architectural / Design Description`, and `docs/UI-UX-SPEC.md` against the modified files in `src/` and `tests/`.
 3. If any drift or deferred edge case is found, either remediate it immediately in code/tests or record an explicit handoff note on the appropriate downstream phase via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<drift remediation note>"`.
-4. **Update the references in the same audit** (rules: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, Step 5): run `npm run headers:audit` (0 errors required) and correct the `@scope` / `@anti-scope` / `@invariants` / `@see` headers of every module in the diff; append a dated amendment to any ADR whose decision changed; update `docs/architecture.md`, `README.md`, `docs/llms.txt`, the skills and `docs/KNOWN-INCONSISTENCIES.md`; then run `npm run graph:docs` and `npm test`. Header format: `@module <repo-relative path> — <description>`, one `@see` target per line, each invariant on one line starting with `- ` in EARS form.
+4. **Triage the friction logs:** read every `open` entry in `docs/logs/ELEPHANT-LOG.md`, `GOLDFISH-LOG.md` and `WORKER-LOG.md`, set its **Status** (`adopted → <commit or file § section>`, `scheduled → <phase ID>`, `rejected: <reason>`, `duplicate of …`), and turn recurring friction into edits to the skills, `AGENTS.md`, the Worker Contract or the tools. Log your own friction from this audit in `ELEPHANT-LOG.md`.
+5. **Update the references in the same audit** (rules: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, Step 5): run `npm run headers:audit` (0 errors required) and correct the `@scope` / `@anti-scope` / `@invariants` / `@see` headers of every module in the diff; append a dated amendment to any ADR whose decision changed; update `docs/architecture.md`, `README.md`, `docs/llms.txt`, the skills and `docs/KNOWN-INCONSISTENCIES.md`; then run `npm run graph:docs` and `npm test`. Header format: `@module <repo-relative path> — <description>`, one `@see` target per line, each invariant on one line starting with `- ` in EARS form.
 
 ---
 

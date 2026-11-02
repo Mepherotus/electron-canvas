@@ -1,11 +1,12 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, all backticked dependency tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_FRICTION_RULE` so every worker prompt carries the friction-logging duty (Worker Contract item 9).
  * - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
  * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
  */
@@ -359,12 +360,18 @@ function formatOneHopSummary(
     .join('\n');
 }
 
+/** Appended to every worker prompt and brief (Worker Contract item 9). */
+export const WORKER_FRICTION_RULE =
+  '3. Whether the phase ends DONE or BLOCKED, append every friction you met to `docs/logs/WORKER-LOG.md` in the standard format from `docs/logs/README.md` ' +
+  '(`### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` then the Agent, Task, Friction, Impact, Workaround, Suspected cause, Proposed fix and `Status: open` bullets), ' +
+  'at least one entry per phase (severity `none` if nothing went wrong).';
+
 export function formatPromptEnvelope(target: PhaseNode): string {
   return [
     `# Phase ${target.id}: ${target.title}`,
     `- **Metadata:** ${target.modelMeta}`,
     `\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\n1. Run \`npm run ladder done ${target.id}\` when verification passes.\n2. Record downstream handoff notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).`,
+    `\n## Ladder Handoff Rule\n1. Run \`npm run ladder done ${target.id}\` when verification passes.\n2. Record downstream handoff notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_FRICTION_RULE}`,
   ].join('\n');
 }
 
@@ -391,7 +398,7 @@ export function formatBriefEnvelope(
       ? `\n## Open Checkpoints / Notes\n\n${target.todos}`
       : '',
     `\n## Agent Prompt\n\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).`,
+    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_FRICTION_RULE}`,
   ]
     .filter(Boolean)
     .join('\n');
