@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/export-graph-docs.ts — Generates the Markdown indexes under `docs/generated/` that give the Graphify knowledge graph the project layers CodeGraph does not index.
- * @scope Owns `renderLessonIndex`, `renderDomIndex`, `GRAPH_DOCS`, and the `npm run graph:docs` entry point. Writes `WGSL-INDEX.md` (shader modules embedded in template literals, via `export-wgsl-index.ts`), `LESSON-INDEX.md` (every shipped preset and storyboard step, read from `STAGE1_EXPERIMENTS`, plus drift of the exported `lessons/*.json` corpus) and `DOM-INDEX.md` (every `id` in `index.html`, grouped by its nearest identified container).
+ * @scope Owns `renderLessonIndex`, `renderDomIndex`, `parseModuleHeader`, `renderContractsIndex`, `GRAPH_DOCS`, and the `npm run graph:docs` entry point. Writes `WGSL-INDEX.md` (shader modules embedded in template literals, via `export-wgsl-index.ts`), `LESSON-INDEX.md` (every shipped preset and storyboard step, read from `STAGE1_EXPERIMENTS`, plus drift of the exported `lessons/*.json` corpus), `DOM-INDEX.md` (every `id` in `index.html`, grouped by its nearest identified container) and `MODULE-CONTRACTS.md` (the `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every `src/` and `scripts/` TypeScript file). Graphify deliberately excludes code files, which CodeGraph indexes in real time, so these indexes are how the knowledge graph links docs and ADRs to code.
  * @anti-scope Must never modify `src/`, `lessons/` or `index.html`, never run the simulation, and never emit non-deterministic content (no timestamps or commit hashes), so the files only change when their sources change.
  * @invariants
  * - THE exporter SHALL write each index only when its rendered content differs from the file on disk.
@@ -9,7 +9,7 @@
  * - THE exporter SHALL render lessons in `STAGE1_EXPERIMENTS` order and DOM ids in document order.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MaterialCode } from '../src/sim/materials.js';
@@ -167,10 +167,81 @@ export function renderDomIndex(html: string = readFileSync(join(ROOT, 'index.htm
   return lines.join('\n') + '\n';
 }
 
+interface ModuleHeader {
+  file: string;
+  module: string;
+  sections: Array<{ tag: string; lines: string[] }>;
+}
+
+function listFiles(dir: string, ext: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir).sort()) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...listFiles(full, ext));
+    else if (entry.endsWith(ext)) out.push(full);
+  }
+  return out;
+}
+
+/** Parses the leading `/** ... *\/` header block of a TypeScript file into its tagged sections. */
+export function parseModuleHeader(file: string, source: string): ModuleHeader | null {
+  const m = /^(?:#![^\n]*\n)?\s*\/\*\*([\s\S]*?)\*\//.exec(source);
+  if (!m || !m[1].includes('@module')) return null;
+  const body = m[1].split('\n').map((l) => l.replace(/^\s*\* ?/, '').trimEnd());
+  const sections: Array<{ tag: string; lines: string[] }> = [];
+  let module = '';
+  for (const line of body) {
+    const tag = /^@([a-z-]+)\s*(.*)$/.exec(line.trim());
+    if (tag) {
+      if (tag[1] === 'module') {
+        module = tag[2].replace(/^\S+\s+—\s+/, '');
+        sections.push({ tag: 'module', lines: [] });
+      } else {
+        sections.push({ tag: tag[1], lines: tag[2] ? [tag[2]] : [] });
+      }
+    } else if (line.trim() && sections.length) {
+      sections[sections.length - 1].lines.push(line.trim());
+    }
+  }
+  return { file: relative(ROOT, file).split('\\').join('/'), module, sections: sections.filter((s) => s.tag !== 'module') };
+}
+
+const TAG_TITLES: Record<string, string> = { scope: 'Scope', 'anti-scope': 'Anti-scope', invariants: 'Invariants', see: 'See' };
+
+export function renderContractsIndex(files: readonly string[] = [...listFiles(join(ROOT, 'src'), '.ts'), ...listFiles(join(ROOT, 'scripts'), '.ts')]): string {
+  const lines = HEADER(
+    'Module Contracts Index',
+    'The `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `src/` and `scripts/`. These EARS contracts are specification text that lives inside code comments. CodeGraph indexes the code itself in real time, but does not connect these contracts to the ADRs and docs they cite; this index gives the knowledge graph that link. For the current source, query CodeGraph with the file path.',
+  );
+  const headers = files.map((f) => parseModuleHeader(f, readFileSync(f, 'utf8'))).filter((h): h is ModuleHeader => h !== null);
+  const missing = files.length - headers.length;
+  lines.push(`${headers.length} module headers${missing ? `; ${missing} files have no \`@module\` header` : ''}.`);
+  for (const h of headers) {
+    lines.push('', `## Module \`${h.file}\``, '', h.module);
+    for (const s of h.sections) {
+      const title = TAG_TITLES[s.tag] ?? s.tag;
+      if (s.tag === 'see') {
+        const target = s.lines.join(' ').trim();
+        const resolved = target.startsWith('.') ? relative(ROOT, resolve(dirname(join(ROOT, h.file)), target)).split('\\').join('/') : target;
+        // Markdown links to docs become cross-document `references` edges in Graphify.
+        const link = resolved.endsWith('.md') ? `[${resolved}](${relative(OUT_DIR, join(ROOT, resolved)).split('\\').join('/')})` : `\`${resolved}\``;
+        lines.push(`- **${title}:** ${link}`);
+      } else if (s.lines.length > 1 || s.tag === 'invariants') {
+        lines.push('', `**${title}:**`, '');
+        for (const l of s.lines) lines.push(l.startsWith('- ') ? l : `- ${l}`);
+      } else {
+        lines.push(`- **${title}:** ${s.lines.join(' ')}`);
+      }
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
 export const GRAPH_DOCS: ReadonlyArray<{ file: string; render: () => string }> = [
   { file: 'WGSL-INDEX.md', render: () => renderWgslIndex(collectWgslModules()) },
   { file: 'LESSON-INDEX.md', render: () => renderLessonIndex() },
   { file: 'DOM-INDEX.md', render: () => renderDomIndex() },
+  { file: 'MODULE-CONTRACTS.md', render: () => renderContractsIndex() },
 ];
 
 export function main(argv: readonly string[] = process.argv.slice(2)): void {

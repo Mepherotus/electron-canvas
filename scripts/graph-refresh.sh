@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Keeps the generated knowledge-graph files in step with commits. Called by scripts/git-hooks/*.
 #
-#   pre-commit   Regenerate docs/generated/*.md (WGSL, lesson and DOM indexes) and
+#   pre-commit   Regenerate docs/generated/*.md (WGSL, lesson, DOM and module-contract indexes) and
 #                graphify-out/GRAPH_REPORT.md from the working tree and stage them, so the
 #                committed report describes the committed code (not the previous commit).
 #   post-commit  Refresh the local CodeGraph index in the background. Graphify already ran
@@ -63,7 +63,7 @@ case "$mode" in
       fi
     fi
     if git diff --cached --name-only | grep -q -E '^(docs/.*\.md|AGENTS\.md|GEMINI\.md|CLAUDE\.md)$'; then
-      echo "graph hook: documentation changed. The structural graph is refreshed; run '/graphify . --update' when you also want semantic (LLM) extraction of the changed docs." >&2
+      echo "graph hook: documentation changed. The structural graph is refreshed; at the end of the task run '/graphify . --update' for semantic (LLM) extraction of the changed docs. Graphify holds non-code knowledge only; CodeGraph owns code." >&2
     fi
     ;;
   post-commit)

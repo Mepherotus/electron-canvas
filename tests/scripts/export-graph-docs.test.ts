@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/export-graph-docs.test.ts — Tests for the generated knowledge-graph indexes (`npm run graph:docs`).
- * @scope Verifies WGSL module discovery and composition, the composed storage-buffer ceiling, WGSL declaration parsing, DOM id parsing, and that the lesson index covers every shipped preset.
+ * @scope Verifies WGSL module discovery and composition, the composed storage-buffer ceiling, WGSL declaration parsing, DOM id parsing, module-header parsing with Markdown ADR links, and that the lesson index covers every shipped preset.
  * @anti-scope Does not assert the byte content of `docs/generated/*.md`; the pre-commit hook regenerates those files.
  * @invariants
  * - THE graph-docs tests SHALL fail if any composed WGSL module exceeds 8 storage buffers (ADR-0020 mobile ceiling).
@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { collectWgslModules, parseWgsl } from '../../scripts/export-wgsl-index.js';
-import { parseDomIds, renderLessonIndex } from '../../scripts/export-graph-docs.js';
+import { parseDomIds, parseModuleHeader, renderContractsIndex, renderLessonIndex } from '../../scripts/export-graph-docs.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 
 describe('WGSL index', () => {
@@ -67,6 +67,21 @@ describe('DOM and lesson indexes', () => {
     ]);
     expect(nodes[1].label).toBe('Run simulation');
     expect(nodes[2].tag).toBe('input[type=range]');
+  });
+
+  it('parses module headers and links cited ADRs as Markdown so Graphify gets cross-document edges', () => {
+    const header = parseModuleHeader('/x/src/sim/demo.ts', [
+      '/**',
+      ' * @module src/sim/demo.ts — Demo module.',
+      ' * @scope Owns `demo`.',
+      ' * @invariants',
+      ' * - THE demo module SHALL demo.',
+      ' * @see ../../docs/adr/0001-demo.md',
+      ' */',
+    ].join('\n'));
+    expect(header?.module).toBe('Demo module.');
+    expect(header?.sections.map((s) => s.tag)).toEqual(['scope', 'invariants', 'see']);
+    expect(renderContractsIndex()).toMatch(/\*\*See:\*\* \[docs\/adr\/[^\]]+\.md\]\(\.\.\/adr\//);
   });
 
   it('lists every shipped preset in the lesson index', () => {

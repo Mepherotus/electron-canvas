@@ -16,7 +16,7 @@
 - **Launch Local/LAN Server:** `npm run serve:lan`
 - **Query Server Info/IP:** `npm run server:info`
 - **Sync CodeGraph & Graphify Knowledge Graphs:** `npm run graph:sync`
-- **Regenerate Graph Docs (WGSL / Lesson / DOM indexes):** `npm run graph:docs` (writes `docs/generated/WGSL-INDEX.md`, `LESSON-INDEX.md`, `DOM-INDEX.md` — the layers CodeGraph does not index; the pre-commit hook runs it)
+- **Regenerate Graph Docs (WGSL / Lesson / DOM / Module-Contract indexes):** `npm run graph:docs` (writes `docs/generated/WGSL-INDEX.md`, `LESSON-INDEX.md`, `DOM-INDEX.md`, `MODULE-CONTRACTS.md` — the layers CodeGraph does not index, which Graphify ingests; the pre-commit hook runs it)
 - **Install Versioned Git Hooks:** `npm run hooks:install` (sets `core.hooksPath = scripts/git-hooks`). `pre-commit` regenerates `docs/generated/*.md` and `graphify-out/GRAPH_REPORT.md` from the working tree and stages them, so the committed report matches the commit; `post-checkout` / `post-merge` / `post-rewrite` refresh the local CodeGraph and Graphify indexes in the background and restore the committed report so the tree stays clean. Bypass with `GRAPH_HOOKS_SKIP=1`. Semantic (LLM) extraction of changed docs stays manual: `/graphify . --update`.
 - **Query Native CodeGraph Index Status:** `npm run graph:status`
 
@@ -119,8 +119,11 @@
   - Prefer `invoke_subagent` with `TypeName: "self"` for implementation and GPU debugging tasks so the subagent inherits all MCP servers, write tools, `run_command`, and project rules automatically.
   - `TypeName: "webgpu-debugger"` is **read-only + MCP**: it can call `electron-canvas_wgsl-tools`, Chrome DevTools, and Playwright, but has **no `run_command` or file-edit tools**.
 - **Tri-Layer Context Routing Protocol** (mandatory for both lead agents and `TypeName: "self"` subagents):
-  1. **High-Level Architecture & ADR Links (`Graphify`)**: Read `graphify-out/GRAPH_REPORT.md` first to identify god nodes, Leiden module communities, and cross-modal links between `docs/adr/*.md`, `docs/KNOWN-INCONSISTENCIES.md`, `lessons/*.json`, and `src/`. Whenever an ADR or architecture doc is amended, refresh the graph via `/graphify . --update` (or `npm run graph:sync`).
-  2. **Live TypeScript Symbol & Call-Graph Exploration (`CodeGraph` MCP)**: Call `codegraph_explore` / `codegraph_context` before reading whole `.ts` files to trace callers, callees, and test blast radius across `src/ui/` -> `src/webgpu/` -> `src/sim/` and `tests/`. In cloud/CI environments where the `codegraph` MCP server is not attached (e.g., Google Jules), run `npx codegraph init && npx codegraph explore "<symbol>"` via CLI and read `graphify-out/GRAPH_REPORT.md`.
+  The two graphs are split by file type, with no overlap. **CodeGraph owns every file type it indexes** (`.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`; check `npm run graph:status`) and updates in real time through its file watcher. **Graphify owns only the delta**: everything CodeGraph does not index. Graphify is refreshed only at commit time and at the end of a task, so it must never be the source of truth for code. `.graphifyignore` enforces the split; when CodeGraph gains a language, add it there.
+  1. **Code (`CodeGraph` MCP) — always first for anything in a code file:** call `codegraph_explore` / `codegraph_context` before reading whole `.ts` files to trace symbols, callers, callees and test blast radius across `src/ui/` -> `src/webgpu/` -> `src/sim/` and `tests/`. Its results reflect the working tree as of about a second ago. In cloud/CI environments without the `codegraph` MCP server (e.g., Google Jules), run `npx codegraph init && npx codegraph explore "<symbol>"` via CLI.
+  2. **Non-code knowledge (`Graphify`) — design intent, specs and data:** read `graphify-out/GRAPH_REPORT.md` and query `graphify-out/graph.json` for ADRs, `docs/*.md` (ladder, UI/UX spec, `KNOWN-INCONSISTENCIES.md`, architecture), `AGENTS.md`, agent skills, configs, shell scripts, and the generated indexes in `docs/generated/`: `MODULE-CONTRACTS.md` (every module's `@scope` / `@anti-scope` / `@invariants` with links to the ADRs it cites), `LESSON-INDEX.md` (presets and storyboard steps as applied), `WGSL-INDEX.md` and `DOM-INDEX.md`. These indexes name code paths; open those paths through CodeGraph, never through Graphify. Within a task Graphify may lag the working tree, so treat it as the state at the last commit.
+     - **Structural refresh** (headings, links, generated indexes; free) runs automatically in the `pre-commit` hook (`npm run graph:sync` by hand).
+     - **Semantic refresh** (LLM concept extraction and cross-document `INFERRED` edges) is manual. At the end of any task that changed docs, run `/graphify . --update`; it re-extracts only the changed non-code files.
   3. **Embedded WGSL Shader Inspection (`electron-canvas_wgsl-tools` MCP)**: Neither Graphify's nor CodeGraph's Tree-sitter parser indexes WGSL inside TypeScript template literals (`WGSL_STRUCTS`, `WGSL_FIELDS`, `WGSL_PUSH`, `WGSL_PUMP`, `WGSL_BONDS`). `docs/generated/WGSL-INDEX.md` (generated by `npm run graph:docs`, ingested by Graphify) gives the graph each module's composition, entry points, bind-group layout, structs with offset comments, constants and composed storage-buffer count; for compilation and exact layouts always pair graph queries on `src/webgpu/` with `validate_and_reflect_wgsl`, `describe_buffer_layout`, and `compile_wgsl_dawn`.
 - **WebGPU Debugging Stack for Spawned Agents**:
   1. Fast WGSL Static & Dawn/Tint Compilation (`electron-canvas_wgsl-tools` MCP): `validate_and_reflect_wgsl`, `describe_buffer_layout`, `compile_wgsl_dawn`.
@@ -131,10 +134,10 @@
 Some ADRs, file headers, comments and rules may have historical context drift. Before trusting any doc claim that conflicts with the code, check `docs/KNOWN-INCONSISTENCIES.md`. The code and passing tests win over prose.
 
 ## 11. On-Demand Documentation & Graph Index
-- **Knowledge Graph Report**: Read `graphify-out/GRAPH_REPORT.md` first for architectural god nodes, community clusters, and cross-modal ADR-to-code relationships.
 <!-- CODEGRAPH:START -->
 - **Native Symbol & Call Graph (`CodeGraph`)**: Use `codegraph_explore` / `codegraph_context` (or `npx codegraph init && npx codegraph explore "<query>"` in cloud/CI environments) to trace live TypeScript callers, callees, and symbol source across `src/` and `tests/`.
 <!-- CODEGRAPH:END -->
+- **Knowledge Graph Report (`Graphify`, non-code only)**: `graphify-out/GRAPH_REPORT.md` for ADR / spec / ladder / lesson / shader / DOM / module-contract communities and their cross-document links, as of the last commit. Use CodeGraph, never this report, for code.
 - **Technical Specs & ADRs**: Do not guess architectural behavior. Read `docs/llms.txt` for a complete index of technical specifications and Architecture Decision Records (`docs/adr/`).
 
 <!-- REFACTOR-GUARDRAILS-2026-10 -->

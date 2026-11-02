@@ -1,7 +1,39 @@
+# Graphify scope = the delta that CodeGraph does not cover.
+#
+# CodeGraph indexes the code file types below in real time, through its file watcher.
+# Graphify is refreshed only at commit time (pre-commit hook) or at the end of a task
+# (/graphify . --update), so indexing code here too would duplicate CodeGraph and go
+# stale mid-task. Graphify keeps the non-code knowledge instead: docs, ADRs, the ladder,
+# specs, agent skills, configs, shell scripts, and the generated indexes in
+# docs/generated/ (WGSL shaders, lessons, DOM ids, module contracts). Those indexes are
+# how the graph links that knowledge to code paths. Open the code itself through CodeGraph.
+#
+# If CodeGraph starts indexing another language (check `npm run graph:status`), add it here.
+
+# Code file types owned by CodeGraph
+*.ts
+*.tsx
+*.mts
+*.cts
+*.js
+*.mjs
+*.cjs
+
+# Raw data covered by the generated indexes in docs/generated/, or with no graph value
+lessons/*.json
+*.html
+feasibility/results/
+package-lock.json
+**/package-lock.json
+
+# Build output and local state
 node_modules/
 dist/
+bench/dist/
 .codegraph/
 graphify-out/
 coverage/
+artifacts/
+.worktrees/
 *.log
 .server-info.json
