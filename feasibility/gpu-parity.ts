@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * @module feasibility/gpu-parity.ts — Statistical CPU/GPU parity validation runner comparing `Engine` and `WebGPUEngine` macroscopic observables on scenes F7 and F1.
+ * @module feasibility/gpu-parity.ts — Statistical CPU/GPU parity validation runner comparing `Engine` and `WebGPUEngine` macroscopic observables on scenes F7 and F1 (`runGpuParity`).
  * @scope
- * - Multi-seed CPU vs. WebGPU ensemble execution (`runF7Parity`, `runF1Parity`) and pooled $z$-score / relative mean difference verification.
+ * - Multi-seed CPU vs. WebGPU ensemble execution (`runGpuParity`, `runF7Observable`, `runF1Observable`) and pooled $z$-score / relative mean difference verification.
  * - Gauss's law divergence error (`gaussError`) and total energy conservation parity checks via `gpuEngine.readbackToWorld()`.
  * @anti-scope
  * - Must never require bitwise-identical particle trajectories over thousands of chaotic steps; validates macroscopic ensemble statistics and Gauss's law residuals.

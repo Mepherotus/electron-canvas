@@ -1,9 +1,10 @@
 /**
- * F7: Silicon thermal carrier generation.
- * Silicon 30x20 block surrounded by vacuum margin, no contacts.
- * Pass criteria:
- *   Time-averaged free-electron count at T in {0.3, 0.5, 0.8} strictly increasing;
- *   free_T08_mean >= 1
+ * @module feasibility/cases/f7-silicon-temperature.ts — Feasibility case F7: thermal carrier generation in intrinsic silicon.
+ * @scope Owns `f7Case`: a 30x20 silicon block in a vacuum margin with no contacts, counting free electrons at `T` in `{0.3, 0.5, 0.8}`.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f7 case SHALL pass only WHEN the time-averaged free-electron count strictly increases over `T` in `{0.3, 0.5, 0.8}` and `free_T08_mean >= 1`.
+ * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

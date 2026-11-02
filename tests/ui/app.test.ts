@@ -783,8 +783,10 @@ describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0
 
   it('documents GPU-native execution and retired CPU lockstep in src/ui/app.ts header invariants', () => {
     expect(appTs).toMatch(
-      /WHEN the animation frame loop steps while `session\.running === true`, THE ui\/app module SHALL run `gpuEngine\.step\(session\.stepsPerFrame\)` and `gpuEngine\.pollDiagnostics\(\)` without calling `cpuEngine\.step\(\)` when `gpuEngine` is active, advancing `cpuEngine\.time` and `cpuEngine\.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; IF `gpuEngine` is not active, IT SHALL fall back to stepping `cpuEngine\.step\(\)` across frame sub-steps\./,
+      /WHEN the animation frame loop steps while `session\.running === true`, THE ui\/app module SHALL run `gpuEngine\.step\(session\.stepsPerFrame\)` and `gpuEngine\.pollDiagnostics\(\)` without calling `cpuEngine\.step\(\)` when `gpuEngine` is active, advancing `cpuEngine\.time` and `cpuEngine\.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost;/,
     );
+    // The browser has no CPU fallback: initApp shows #webgpu-fallback when WebGPU is unavailable.
+    expect(appTs).toMatch(/never reached in the browser, because `initApp` shows `#webgpu-fallback`/);
   });
 
   it('executes GPU step and non-blocking diagnostics poll without calling cpuEngine.step() when gpuEngine is active', () => {

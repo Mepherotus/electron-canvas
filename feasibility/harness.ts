@@ -1,5 +1,9 @@
 /**
- * Feasibility test harness and case registry.
+ * @module feasibility/harness.ts — Feasibility test harness and case registry.
+ * @scope Owns `CASES` (`f1Case`..`f8Case`) and re-exports `FeasibilityResult`, `FeasibilityCase`, `RunOptions` and `resolveWorldSettings` from `./types.js`.
+ * @anti-scope Must never contain case logic or pass criteria; cases live in `feasibility/cases/`.
+ * @invariants
+ * - THE harness module SHALL list every case in `CASES` in ascending case order so `feasibility/run.ts --only <id>` can resolve it.
  */
 
 export type { FeasibilityResult, FeasibilityCase, RunOptions } from './types.js';

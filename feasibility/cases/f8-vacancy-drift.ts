@@ -1,11 +1,11 @@
 /**
- * F8: Vacancy drift.
- * Silicon strip 60x10 with 4 acceptors, surrounded by a vacuum margin (scene 66x16).
- * External electric field: setExternalField(±0.05, 0); T = 0.5 (or CLI override).
- * Paired runs (+E, -E, E=0) with the same scene seeds and warmup.
- * Pass criteria:
- *   Displacement along +E >= 3 sites for +E and <= -3 sites for -E
- *   (vacancies drift with the field, electrons against it).
+ * @module feasibility/cases/f8-vacancy-drift.ts — Feasibility case F8: acceptor vacancies (holes) drift with an applied field while electrons drift against it.
+ * @scope Owns `f8Case`: a 60x10 silicon strip with 4 acceptors in a 66x16 scene, external field `setExternalField(+-0.05, 0)` at `T = 0.5`, paired `+E`, `-E` and `E = 0` runs with identical seeds and warm-up.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f8 case SHALL pass only WHEN vacancy displacement along `+E` is at least 3 sites for `+E` and at most -3 sites for `-E`.
+ * - THE f8 case SHALL track holes as vacant bond slots, never as particles.
+ * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

@@ -4,7 +4,7 @@
  * - `attachWorkspaceEvents`, `WorkspaceEventsController`, `WorkspaceEventsOptions`, and `ArbiterMode` managing canvas-level interaction.
  * - 6-tier `PointerArbiter` state machine (`IDLE`, `PINCH`, `PAN`, `DRAG_PROBE`, `PRESS_PENDING`, `STROKE`, `EYEDROPPER`) on the simulation canvas.
  * - Multi-touch pinch-to-zoom tracking and mouse wheel zoom coordination via `ViewportCamera`.
- * - Freehand pen, Shift-orthogonal pen, filled box, Manhattan L-wire, hollow inductor loop, and device stamp painting with live material updates on `gpuEngine` and undo snapshot triggers on `SimulationSession`.
+ * - Freehand pen, Shift-orthogonal pen, filled box, Manhattan L-wire, hollow inductor loop, and device stamp painting with live material updates on the WebGPU engine (`getGpuEngine`) and undo snapshot triggers on `SimulationSession`.
  * - Probe handle hit-testing and dragging with zoom-aware 24 CSS px hit radius (`getProbeHitRadiusSites`).
  * - Canvas cursor resolution (`resolveCanvasCursor`).
  * @anti-scope

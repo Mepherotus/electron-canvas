@@ -50,7 +50,7 @@ The following drift items were fixed in the docs themselves (dated ADR amendment
 
 ### 2.3 Open Contradictions Between Rules and Code
 These are not documentation typos: the code currently violates a stated rule, and a ladder phase owns the fix. Do not "resolve" them by editing the rule.
-1. **`jAlpha` one-way longitudinal replenishment.** `AGENTS.md` §4 and §8 forbid damping total $\mathbf{E}$ toward $-\nabla\phi$ and require `alpha = 0.0` in the interior. `relaxDirichletPhi` (`src/sim/poisson.ts`, `jAlpha = 0.15`) and `couplePhiToE` (`src/webgpu/stages/fields.ts`, `0.05`) partially do exactly that on current-carrying conductor edges, with different factors on CPU and GPU. Owner: ladder `PHYS-1` (unify onto `relaxCoupling`) and `PHYS-2` (Helmholtz projection, retire `jAlpha`).
+1. **`jAlpha` one-way longitudinal replenishment.** `AGENTS.md` §4 and §8 forbid damping total $\mathbf{E}$ toward $-\nabla\phi$ and require `alpha = 0.0` in the interior. `relaxDirichletPhi` (`src/sim/poisson.ts`, `jAlpha = 0.15`) and `couplePhiToE` (`src/webgpu/stages/fields.ts`, `0.05`) partially do exactly that on current-carrying conductor edges, with different factors on CPU and GPU. The gates differ too: the CPU requires `eDotG >= 0`, the GPU does not. Owner: ladder `PHYS-1` (unify onto `relaxCoupling`) and `PHYS-2` (Helmholtz projection, retire `jAlpha`).
 2. **Global `switchOpen` gate.** `FieldGrid.setConductingSites` and `couplePhiToE` change field coupling everywhere when any switch opens, violating Strict Operator Locality. Owner: ladder `PHYS-0` (hypothesis H4).
 3. **CPU/GPU contact-edge threshold split.** `localRho` is `0.35` on CPU (`src/sim/engine.ts`) and `0.45` on GPU (`src/webgpu/stages/push.ts`), breaking dual-engine parity. Owner: `PHYS-1`.
 

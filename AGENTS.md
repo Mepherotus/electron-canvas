@@ -19,6 +19,7 @@
 - **Regenerate Graph Docs (WGSL / Lesson / DOM / Module-Contract indexes):** `npm run graph:docs` (writes `docs/generated/WGSL-INDEX.md`, `LESSON-INDEX.md`, `DOM-INDEX.md`, `MODULE-CONTRACTS.md` — the layers CodeGraph does not index, which Graphify ingests; the pre-commit hook runs it)
 - **Install Versioned Git Hooks:** `npm run hooks:install` (sets `core.hooksPath = scripts/git-hooks`). `pre-commit` regenerates `docs/generated/*.md` and `graphify-out/GRAPH_REPORT.md` from the working tree and stages them, so the committed report matches the commit; `post-checkout` / `post-merge` / `post-rewrite` refresh the local CodeGraph and Graphify indexes in the background and restore the committed report so the tree stays clean. Bypass with `GRAPH_HOOKS_SKIP=1`. Semantic (LLM) extraction of changed docs stays manual: `/graphify . --update`.
 - **Query Native CodeGraph Index Status:** `npm run graph:status`
+- **Audit Module Contract Headers:** `npm run headers:audit` (checks every `@module` header in `src/`, `scripts/`, `feasibility/`, `bench/`: format, required tags, `@see` targets, EARS invariants, stale `@scope` symbols; also enforced by `tests/scripts/audit-headers.test.ts`)
 
 ## 2. Architecture & Directory Routing
 - `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
@@ -32,7 +33,7 @@
 - `bench/`: WebGPU throughput benchmarking suite for Node (Dawn) and browser environments.
 
 ## 3. Global Invariants, Memory Layout & Code Style
-- Every source file header defines `@scope`, `@anti-scope`, and EARS `@invariants`. Read a file's header before editing it.
+- Every source file header defines `@scope`, `@anti-scope`, and EARS `@invariants`. Read a file's header before editing it. Header format (parsed by `scripts/export-graph-docs.ts` into `docs/generated/MODULE-CONTRACTS.md`): first block comment in the file; `@module <repo-relative path> — <description>`; `@scope`, `@anti-scope`, then `@invariants` with each invariant on ONE line starting with `- ` (`WHEN … THE <module> SHALL …`); one `@see <relative path>` per line. A wrapped invariant line becomes a separate broken bullet in the index.
 - **Strict TypeScript & Hygiene**: Zero `any` in production code.
 - **Dual-Engine Parity**: CPU (`src/sim/`) and WebGPU (`src/webgpu/`) must maintain macroscopic statistical parity across all physics stages.
 - **Strict Operator Locality**: Microscopic physics stages (`stagePush`, `stageBondEvents`, `stagePump`, `stageDeposit`, `stageAdvanceE`, `stageThermostat`) must depend strictly on local fields, local particle state, and local site materials. Global topology sniffing (`hasDiode`, `isReverseBias`, P/N centroid scanning) and wire-snatching lead replenishment (`markLeadReachable`) are forbidden.

@@ -1,8 +1,11 @@
 /**
- * Heartbeat progress reporter for simulation loops.
- * Prints `[label] step s/total (pct%) | elapsed Xs | <extra>` when at least 5 s
- * of wall time have passed since the last line, and always at the last step.
+ * @module feasibility/progress.ts — Heartbeat progress reporter for long simulation loops.
+ * @scope Owns `makeProgress`, which prints `[label] step s/total (pct%) | elapsed Xs | <extra>` lines.
+ * @anti-scope Must never write to `stdout` faster than the heartbeat interval or change simulation state.
+ * @invariants
+ * - THE progress module SHALL log at most once every 5 s of wall time and SHALL always log the final step.
  */
+
 export function makeProgress(
   label: string,
   total: number,

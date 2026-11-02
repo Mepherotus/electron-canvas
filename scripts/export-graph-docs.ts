@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/export-graph-docs.ts — Generates the Markdown indexes under `docs/generated/` that give the Graphify knowledge graph the project layers CodeGraph does not index.
- * @scope Owns `renderLessonIndex`, `renderDomIndex`, `parseModuleHeader`, `renderContractsIndex`, `GRAPH_DOCS`, and the `npm run graph:docs` entry point. Writes `WGSL-INDEX.md` (shader modules embedded in template literals, via `export-wgsl-index.ts`), `LESSON-INDEX.md` (every shipped preset and storyboard step, read from `STAGE1_EXPERIMENTS`, plus drift of the exported `lessons/*.json` corpus), `DOM-INDEX.md` (every `id` in `index.html`, grouped by its nearest identified container) and `MODULE-CONTRACTS.md` (the `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every `src/` and `scripts/` TypeScript file). Graphify deliberately excludes code files, which CodeGraph indexes in real time, so these indexes are how the knowledge graph links docs and ADRs to code.
+ * @scope Owns `renderLessonIndex`, `renderDomIndex`, `parseModuleHeader`, `CONTRACT_SOURCE_DIRS`, `listContractFiles`, `renderContractsIndex`, `GRAPH_DOCS`, and the `npm run graph:docs` entry point. Writes `WGSL-INDEX.md` (shader modules embedded in template literals, via `export-wgsl-index.ts`), `LESSON-INDEX.md` (every shipped preset and storyboard step, read from `STAGE1_EXPERIMENTS`, plus drift of the exported `lessons/*.json` corpus), `DOM-INDEX.md` (every `id` in `index.html`, grouped by its nearest identified container) and `MODULE-CONTRACTS.md` (the `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `CONTRACT_SOURCE_DIRS`). Graphify deliberately excludes code files, which CodeGraph indexes in real time, so these indexes are how the knowledge graph links docs and ADRs to code.
  * @anti-scope Must never modify `src/`, `lessons/` or `index.html`, never run the simulation, and never emit non-deterministic content (no timestamps or commit hashes), so the files only change when their sources change.
  * @invariants
  * - THE exporter SHALL write each index only when its rendered content differs from the file on disk.
@@ -208,10 +208,20 @@ export function parseModuleHeader(file: string, source: string): ModuleHeader | 
 
 const TAG_TITLES: Record<string, string> = { scope: 'Scope', 'anti-scope': 'Anti-scope', invariants: 'Invariants', see: 'See' };
 
-export function renderContractsIndex(files: readonly string[] = [...listFiles(join(ROOT, 'src'), '.ts'), ...listFiles(join(ROOT, 'scripts'), '.ts')]): string {
+/** Directories whose TypeScript files carry `@module` contract headers (indexed here and checked by `scripts/audit-headers.ts`). */
+export const CONTRACT_SOURCE_DIRS: readonly string[] = ['src', 'scripts', 'feasibility', 'bench'];
+
+/** Every TypeScript file under `CONTRACT_SOURCE_DIRS`, excluding `.d.ts` declarations and build output. */
+export function listContractFiles(): string[] {
+  return CONTRACT_SOURCE_DIRS.flatMap((d) => listFiles(join(ROOT, d), '.ts')).filter(
+    (f) => !f.endsWith('.d.ts') && !/[\\/](dist|results)[\\/]/.test(f),
+  );
+}
+
+export function renderContractsIndex(files: readonly string[] = listContractFiles()): string {
   const lines = HEADER(
     'Module Contracts Index',
-    'The `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `src/` and `scripts/`. These EARS contracts are specification text that lives inside code comments. CodeGraph indexes the code itself in real time, but does not connect these contracts to the ADRs and docs they cite; this index gives the knowledge graph that link. For the current source, query CodeGraph with the file path.',
+    'The `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `src/`, `scripts/`, `feasibility/` and `bench/`. These EARS contracts are specification text that lives inside code comments. CodeGraph indexes the code itself in real time, but does not connect these contracts to the ADRs and docs they cite; this index gives the knowledge graph that link. For the current source, query CodeGraph with the file path.',
   );
   const headers = files.map((f) => parseModuleHeader(f, readFileSync(f, 'utf8'))).filter((h): h is ModuleHeader => h !== null);
   const missing = files.length - headers.length;

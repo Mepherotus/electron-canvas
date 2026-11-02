@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * @module scripts/export-lessons.ts — CLI script to export all 11 curated classroom lesson presets to lessons/*.json and lessons/index.json.
+ * @module scripts/export-lessons.ts — CLI entry point (`npm run export:lessons`) that regenerates the lesson corpus `lessons/*.json` and `lessons/index.json` from `STAGE1_EXPERIMENTS`.
+ * @scope Thin wrapper that calls `exportAllLessonsToDirectory` (`src/ui/lessonExport.ts`) for the repository `lessons/` directory and prints the written paths.
+ * @anti-scope Must never hand-edit or patch individual lesson JSON files; the only source of lesson content is `src/ui/experiments.ts`.
+ * @invariants
+ * - WHEN run, THE export-lessons script SHALL rewrite every lesson file and `index.json` so the corpus matches `STAGE1_EXPERIMENTS` byte for byte (checked by `tests/ui/lessons.test.ts`).
  */
 
 import { exportAllLessonsToDirectory } from '../src/ui/lessonExport.js';

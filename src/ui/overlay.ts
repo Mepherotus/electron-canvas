@@ -1,12 +1,12 @@
 /**
  * @module src/ui/overlay.ts — Renders the high-DPI 2D Canvas HUD overlay for interactive voltmeter/ammeter/thermometer probes, PSU badges, and grid-snapped brush footprints.
- * @scope Owns `OverlayRenderState`, `renderCanvasOverlay`, `discoverElectrodesCached`, and `resolveOverlayCursor`.
+ * @scope Owns `OverlayRenderState`, `renderCanvasOverlay`, `discoverElectrodesCached`, and `resolveCanvasCursor`.
  * @anti-scope Must never mutate `Scene` materials, `Probe` coordinates, or simulation engine state; must never import WebGPU modules.
  * @invariants
  * - THE ui/overlay module SHALL scale all 2D canvas drawing coordinates by `camera.dpr` (`<= 2.0`) after clearing the full physical buffer (`ctx.canvas.width x ctx.canvas.height`).
  * - WHEN rendering a brush preview at `(hoverSite.i, hoverSite.j)`, THE ui/overlay module SHALL floor-quantize `state.hoverWorld` (`Math.floor`) before calling `computeBrushFootprint`, `hitTestSwitch`, and `hitTestElectrode` so the Ghost Brush preview matches `PointerArbiter` (`screenToGrid().cell`) and `paintStroke` 1-for-1.
  * - WHEN `layoutProbeBadges` positions probe and PSU badges, THE ui/overlay module SHALL offset voltmeter badges `18 * dpr` px normal to the `(-)->(+)` line, anchor ammeter badges `16 * dpr` px below the lower endpoint, anchor thermometer badges `12 * dpr` px above the sampling box, resolve overlaps via a 1-pass AABB repulsion pass, and clamp every badge inside `safeRect`.
- * - WHEN `resolveOverlayCursor` evaluates pointer state, THE ui/overlay module SHALL prioritize `'grabbing'` (active handle) > `'grab'` (hovered handle) > `'pointer'` (clickable switch/PSU) > `'crosshair'` (paintable site).
+ * - WHEN `resolveCanvasCursor` evaluates pointer state, THE ui/overlay module SHALL prioritize `'grabbing'` (active handle) > `'grab'` (hovered handle) > `'pointer'` (clickable switch/PSU) > `'crosshair'` (paintable site).
  * - WHEN discovering PSU electrodes for HUD badges, THE ui/overlay module SHALL memoize electrode discovery on sceneVersion so that the full material grid is not re-scanned when the scene is unchanged.
  * - WHEN `boxPreview` is active, THE ui/overlay module SHALL render a semi-transparent dashed rectangle preview with dimension badge and suppress the freehand brush hover footprint.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md

@@ -2,7 +2,7 @@
  * @module src/ui/storyboard.ts — Multi-step "on-rails" storyboard player, 12-slot `protectRects` callout placement scorer, SVG leader arrows, and Teacher Keyframe Recorder UI.
  * @scope
  * - `computeDefaultProtectRects`, `clipGridRectToScene`, `gridRectToScreenRect`, `rectOverlapArea`, `buildCalloutKeepOutRects`, and `scoreCalloutPlacement`.
- * - `StoryboardUI`: DOM controller for `#step-scrubber-bar` (band `T1`), `#teacher-keyframe-bar` (band `T2`), `#callout-layer` + `<svg id="callout-leaders-svg">`, and the paginated `Steps` tab inside `#teacher-drawer`.
+ * - `StoryboardUI`: DOM controller for `#step-scrubber-bar` (HUD band T1), `#teacher-keyframe-bar` (HUD band T2), `#callout-layer` + `<svg id="callout-leaders-svg">`, and the paginated `Steps` tab inside `#teacher-drawer`.
  * @anti-scope Must never import WebGPU modules directly; must never re-run auto-callout scoring on every animation frame while the camera is stationary.
  * @invariants
  * - WHEN `step.protectRects` is omitted, THE ui/storyboard module SHALL derive default `protectRects` from the bounding boxes of active circuit branches (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`, `Silicon`, `Donor`, `Acceptor` rows) and clip all `protectRects` to `[0, scene.width - 1] x [0, scene.height - 1]`.

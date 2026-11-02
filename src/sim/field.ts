@@ -1,6 +1,6 @@
 /**
  * @module src/sim/field.ts — Implements the 2D staggered Yee lattice finite-difference time-domain (FDTD) electromagnetic field solver.
- * @scope Owns `FieldGrid` state (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `nodeElectrodeId`, `electrodeVoltages`), leapfrog field evolution (`stepHalfB`, `stepE`), bilinear field interpolation (`sampleE`, `sampleB`), and Mur/sponge boundary conditions.
+ * @scope Owns `FieldGrid` state (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `nodeElectrodeId`, `electrodeVoltages`), leapfrog field evolution (`advanceB`, `advanceE`), electrode and conductor masks (`setElectrodes`, `setConductingSites`), bilinear field interpolation (`sampleE`, `sampleB`, `samplePhi`, `sampleRho`), field `energy`, and Mur/sponge boundary conditions.
  * @anti-scope Must never import particle, bond, UI, or WebGPU modules; must never allocate auxiliary Perfectly Matched Layer (PML) buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
  * @invariants
  * - THE field module SHALL store staggered components at `Ex[i, j] = ((i + 0.5) * dx, j * dx)`, `Ey[i, j] = (i * dx, (j + 0.5) * dx)`, `Bz[i, j] = ((i + 0.5) * dx, (j + 0.5) * dx)`, and `rho[i, j] / phi[i, j] = (i * dx, j * dx)`.

@@ -1,10 +1,9 @@
 /**
- * F4: Capacitor.
- * Plates 20 long, 2 thick, gap 3; vacuum gap vs insulator gap; V = 2.
- * Pass criteria:
- *   Q saturates (last-10% slope < 0.1 * peak slope)
- *   end current < 20% of peak
- *   Q_ins/Q_vac >= 1.3
+ * @module feasibility/cases/f4-capacitor.ts — Feasibility case F4: parallel-plate capacitor charging with a vacuum gap versus an insulator gap.
+ * @scope Owns `f4Case`: plates 20 long and 2 thick with a 3-site gap at `V = 2`, measuring plate charge `Q(t)` and charging current.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f4 case SHALL pass only WHEN `Q` saturates (last-10% slope below `0.1 *` peak slope), the end current is below 20% of the peak, and `Q_ins / Q_vac >= 1.3`.
  */
 
 import { Engine } from '../../src/sim/engine.js';

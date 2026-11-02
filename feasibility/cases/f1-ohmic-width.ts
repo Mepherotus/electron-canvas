@@ -1,10 +1,10 @@
 /**
- * F1: Ohmic width and Ohm's law.
- * Test segment 40 long, width 3 vs 6; leads width 10.
- * Pass criteria:
- *   1.6 <= I6/I3 <= 2.4
- *   1.6 <= I(2)/I(1) <= 2.4
- *   narrow-segment temperature rise >= 5% of surroundings
+ * @module feasibility/cases/f1-ohmic-width.ts — Feasibility case F1: Ohmic width scaling and Ohm's law on a 40-site test segment.
+ * @scope Owns `f1Case`: test segment 40 long at widths 3 and 6 with width-10 leads (`createF1Scene`), measuring segment current and lattice temperature.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f1 case SHALL pass only WHEN `1.6 <= I6 / I3 <= 2.4`, `1.6 <= I(2V) / I(1V) <= 2.4`, and the narrow-segment temperature rise is at least 5% of the surroundings temperature.
+ * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

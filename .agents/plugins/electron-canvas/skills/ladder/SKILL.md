@@ -71,3 +71,8 @@ The goldfish must run in a **fresh session or subagent** that has seen nothing b
 1. Export `.agent/tmp/phase-<ID>-slice.md` (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (plus any working tree changes).
 2. Audit the completed implementation in `src/` and `tests/` against Phase `<ID>`'s specification in `docs/IMPLEMENTATION-LADDER.md` and `docs/UI-UX-SPEC.md`.
 3. Report any spec-vs-code drift and log downstream handoff notes via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<drift finding or remediation>"`.
+4. Update the references in the same audit (full rules: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, Step 5):
+   - Run `npm run headers:audit` (0 errors required) and correct the `@scope`, `@anti-scope`, `@invariants` and `@see` headers of every module in the diff so they match the code. Format: `@module <repo-relative path> — <description>`; one `@see` target per line; each invariant on one line starting with `- `, in EARS form.
+   - Append a dated `## Amendment (<Month YYYY>) — <topic>` to any ADR whose decision the phase changed.
+   - Update `docs/architecture.md`, `README.md`, `docs/llms.txt`, the skills and `docs/KNOWN-INCONSISTENCIES.md` where they describe the changed behaviour.
+   - Run `npm run graph:docs` and `npm test`.

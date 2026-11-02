@@ -6,9 +6,11 @@
  * - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
  * - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely using the 4-color 9-point isotropic Mehrstellen stencil without artificial potential clamping.
  * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries, J/conductor-gated longitudinal cleaning (`alpha = 0.15`) on active current-carrying/conducting edges, and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
+ * - WHILE the `jAlpha = 0.15` longitudinal replenishment exists, THE poisson module SHALL apply it only where `eDotG >= 0 && eDotG < g2 && jDotG >= 0` on conducting edges with an active source, gated globally by `conductingSite` (all zero while any switch is open). This partially damps `E` toward `-grad(phi)`, contradicts the AGENTS.md coupling rule, differs from the GPU factor (`0.05`), and ignores `relaxCoupling` (`void relaxCoupling`); it is a known exception owned by ladder phases `PHYS-1` and `PHYS-2` (docs/KNOWN-INCONSISTENCIES.md §2.3) and SHALL NOT be extended or tuned.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
 
 import type { FieldGrid } from './field.js';

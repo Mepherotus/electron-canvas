@@ -1,5 +1,10 @@
 /**
- * Types and shared settings resolver for feasibility suite.
+ * @module feasibility/types.ts — Shared types and the world-settings resolver for the feasibility suite.
+ * @scope Owns `RunOptions`, `FeasibilityResult`, `FeasibilityCase`, and `resolveWorldSettings`; re-exports `MaterialOverrides`.
+ * @anti-scope Must never import UI, DOM or WebGPU modules.
+ * @invariants
+ * - WHEN `resolveWorldSettings` overrides `c` without an explicit `dt`, THE types module SHALL merge onto `DEFAULT_WORLD` and reset `dt = 0.35 * dx / c` so the light Courant condition still holds before `new Engine(...)` runs `checkStability`.
+ * @see ../docs/adr/0018-explicit-solver-regime-configuration.md
  */
 
 import type { WorldSettings, StabilityReport } from '../src/sim/world.js';

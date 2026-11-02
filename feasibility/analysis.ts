@@ -1,6 +1,10 @@
 /**
- * Pure statistical and signal-processing analysis helpers.
- * Note: Pure TypeScript, no engine imports.
+ * @module feasibility/analysis.ts — Pure statistical and signal-processing helpers for the feasibility suite.
+ * @scope Owns `mean`, `sampleSd`, `movingAverage`, `linearSlope`, `detectArrival`, `riseTime`, and `netDisplacement`.
+ * @anti-scope Must never import engine, UI, DOM or WebGPU modules; must never mutate its input arrays.
+ * @invariants
+ * - THE analysis module SHALL be pure: every helper depends only on its arguments and returns a new value.
+ * - WHEN an input has too few samples (`mean` on an empty array; `sampleSd` and `linearSlope` below 2 samples; `linearSlope` with zero time variance), THE analysis module SHALL return 0 instead of `NaN` or throwing.
  */
 
 /**

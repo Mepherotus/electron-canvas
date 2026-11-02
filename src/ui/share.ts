@@ -1,8 +1,8 @@
 /**
  * @module src/ui/share.ts — Experiment state serialization, Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
  * @scope
- * - `SerializedExperimentState`, `SerializedSceneData`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
- * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`, `readHashState`, `writeHashState`) and browser `localStorage` persistence (`saveStorageState`, `loadStorageState`, `clearStorageState`).
+ * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
+ * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`saveStorageState`, `loadStorageState`).
  * @anti-scope
  * - Must never rely on external backend servers or network APIs for state persistence; all sharing and storage must operate offline-first via URL hashes and `localStorage`.
  * - Must never mutate active simulation state when decoding fails; validation must reject malformed payloads before scene reconstruction.
@@ -10,7 +10,6 @@
  * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
  * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
  * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
- * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
 

@@ -97,6 +97,7 @@ After implementation (or before closing out a milestone), verify that the actual
 1. Export the phase slice (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect the git diff (`git --no-optional-locks diff --stat HEAD~1..HEAD` or working tree diff).
 2. Check every deliverable in `Functional Description`, `Architectural / Design Description`, and `docs/UI-UX-SPEC.md` against the modified files in `src/` and `tests/`.
 3. If any drift or deferred edge case is found, either remediate it immediately in code/tests or record an explicit handoff note on the appropriate downstream phase via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<drift remediation note>"`.
+4. **Update the references in the same audit** (rules: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, Step 5): run `npm run headers:audit` (0 errors required) and correct the `@scope` / `@anti-scope` / `@invariants` / `@see` headers of every module in the diff; append a dated amendment to any ADR whose decision changed; update `docs/architecture.md`, `README.md`, `docs/llms.txt`, the skills and `docs/KNOWN-INCONSISTENCIES.md`; then run `npm run graph:docs` and `npm test`. Header format: `@module <repo-relative path> — <description>`, one `@see` target per line, each invariant on one line starting with `- ` in EARS form.
 
 ---
 

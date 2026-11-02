@@ -1,5 +1,9 @@
 /**
- * Scene generators for feasibility cases F1 through F8.
+ * @module feasibility/scenes.ts — Scene generators for feasibility cases F1 through F8.
+ * @scope Owns `createF1Scene`, `createF2Scene`, `createF3Scene`, `createF4Scene`, `createF5SpiralScene`, `createF5HairpinScene`, `createF6Scene`, `createF7Scene`, and `createF8Scene`.
+ * @anti-scope Must never step engines or evaluate pass criteria; generators only paint scenes and return measurement rectangles.
+ * @invariants
+ * - THE scenes module SHALL be deterministic: the same arguments and seed SHALL produce the same scene.
  */
 
 import {

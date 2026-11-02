@@ -1,9 +1,10 @@
 /**
- * F2: Field before flow.
- * Loop with an 80-long straight run, width 4.
- * Pass criteria:
- *   Far-end drift reaches 25% of steady drift before mean near-battery displacement exceeds 1 site;
- *   t_far <= 5·L/c
+ * @module feasibility/cases/f2-field-before-flow.ts — Feasibility case F2: the field arrives before the flow along an 80-site straight run.
+ * @scope Owns `f2Case`: a width-4 loop with an 80-long straight run (`createF2Scene`), timing far-end drift against near-battery displacement.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f2 case SHALL pass only WHEN far-end drift reaches 25% of steady drift before the mean near-battery displacement exceeds 1 site, and `t_far <= 5 * L / c`.
+ * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

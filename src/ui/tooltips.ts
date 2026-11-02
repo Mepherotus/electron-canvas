@@ -1,13 +1,13 @@
 /**
  * @module src/ui/tooltips.ts — 1-second stationary hover tooltip controller displaying didactic plain-language explanations for UI controls without canvas occlusion during active pointer movement.
  * @scope
- * - `HOVER_DELAY_MS` (`1000` ms) timer lifecycle and pointer stationarity tracking (`pointermove`, `pointerdown`, `pointerleave`, `scroll`, `keydown`).
+ * - `initHoverTooltips`, `resolveTooltipTarget`, `HoverTooltipController`, `HOVER_TOOLTIP_DELAY_MS` (`1000` ms) and `STATIONARY_TOLERANCE_PX` (`4`) timer lifecycle and pointer stationarity tracking (`pointermove`, `pointerdown`, `pointerleave`, `scroll`, `keydown`).
  * - Viewport-clamped popover positioning and ARIA/DOM visibility toggling for the `#custom-tooltip` element.
  * @anti-scope
  * - Must never mutate simulation state, canvas rendering pipelines, or UI control values.
  * - Must never intercept pointer events on the tooltip element itself (`pointer-events: none`) or block touch/click interactions on underlying controls.
  * @invariants
- * - THE tooltips module SHALL wait `HOVER_DELAY_MS` (`1000` ms) after the last pointer movement inside a `[data-tooltip]` element before making the tooltip visible.
+ * - THE tooltips module SHALL wait `HOVER_TOOLTIP_DELAY_MS` (`1000` ms) after the last pointer movement inside a `[data-tooltip]` element before making the tooltip visible.
  * - WHEN the pointer moves, presses down, leaves the target element, scrolls, or a key is pressed THE tooltips module SHALL immediately hide any active tooltip and reset or cancel the pending timer.
  * - WHEN positioning the tooltip popover THE tooltips module SHALL clamp its bounding box within the browser viewport margins so it never overflows off-screen.
  * @see ../../docs/adr/0015-stationary-hover-tooltips-for-didactic-clarity.md

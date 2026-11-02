@@ -27,6 +27,7 @@
     "elephant:pack": "tsx scripts/elephant-pack.ts",
     "measure": "tsx scripts/measure.ts",
     "graph:docs": "tsx scripts/export-graph-docs.ts",
+    "headers:audit": "tsx scripts/audit-headers.ts",
     "graph:sync": "tsx scripts/export-graph-docs.ts && codegraph sync && uv tool run --from graphifyy graphify update .",
     "graph:status": "codegraph status",
     "hooks:install": "git config core.hooksPath scripts/git-hooks"

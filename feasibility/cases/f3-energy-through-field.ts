@@ -1,10 +1,10 @@
 /**
- * F3: Energy flow through electromagnetic field.
- * F1 narrow scene, steady state.
- * Pass criteria:
- *   |flux - (JouleGrid + dU/dt)| <= 0.3 * JouleGrid
- *   JouleGrid > 0
- *   inwardFraction >= 0.7
+ * @module feasibility/cases/f3-energy-through-field.ts — Feasibility case F3: steady-state energy reaches the resistor through the electromagnetic field (Poynting flux).
+ * @scope Owns `f3Case`: the F1 narrow scene at steady state, comparing `poyntingFluxIn`, `gridJoulePower`, field energy change and `inwardFraction`.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f3 case SHALL pass only WHEN `|flux - (JouleGrid + dU/dt)| <= 0.3 * JouleGrid`, `JouleGrid > 0`, and `inwardFraction >= 0.7`.
+ * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

@@ -1,16 +1,16 @@
 /**
  * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window signal smoothing, and real-time oscilloscope time plot.
  * @scope
- * - `ProbeKind`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 4096`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
+ * - `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 4096`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
  * - `evaluateProbe`, `computeAveragedSeries`, and `computeLatestAveragedValue` for probe sampling and temporal moving-average filtering.
  * - `renderOscilloscope` 2D HUD DSO plotting and pointer hit-testing/dragging (`hitTestProbeHandle`, `moveProbeHandle`).
  * @anti-scope
  * - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
- * - Must never issue blocking GPU buffer readbacks directly; consumes non-blocking cached GPU diagnostics (`sampleGpu`) or evaluates CPU Engine state (`sample`).
+ * - Must never issue blocking GPU buffer readbacks directly; consumes the non-blocking cached GPU diagnostics passed to `ProbeManager.sample` / `refresh`, or evaluates CPU `Engine` state via `evaluateProbe`.
  * @invariants
- * - THE probes module SHALL feed `ProbeManager` from cached GPU diagnostic reductions (`sampleGpu`) when `gpuEngine` is active, retaining direct `cpuEngine` evaluation (`sample` / `evaluateProbe`) for CPU fallback mode and headless unit tests.
+ * - THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied, and SHALL fall back to direct `cpuEngine` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
  * - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) and exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager` so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
- * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied screen/world `hitRadius` (defaulting to a 24 px radius / 48 px diameter touch target in the UI).
+ * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied `hitRadiusSites` in world lattice units (the UI passes the 24 CSS px radius / 48 px touch target from `getProbeHitRadiusSites`).
  * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`), and via `voltageBetween` (`-\int E \cdot dl`) when `engine.scene.switchOpen` is true so rotational Faraday inductive flyback (`-\partial_t B`) across an open switch gap is captured in full.
  * - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
  * - WHEN `renderOscilloscope` is invoked, THE probes module SHALL support both `Y-T` time-domain (`mode === 'yt'`) and `X-Y` (`I-V` curve tracer, `mode === 'xy'`) modes, rendering left/right axis ticks (`0V`, `±V_max`, `0A`, `±I_max`), a primary voltage `Peak / Min` badge, vertical dashed event markers (`options.events`), and a dashed `Ghost Trace` overlay (`options.ghostSeries`, `alpha = 0.42`, `setLineDash([5, 4])`).

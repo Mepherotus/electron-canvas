@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Generates markdown summary and speed/budget tables from feasibility result JSONs.
- * Usage:
- *   npx tsx feasibility/report-tables.ts [dir]
+ * @module feasibility/report-tables.ts — CLI (`npx tsx feasibility/report-tables.ts [dir]`) that renders markdown summary and speed/budget tables from feasibility result JSON files.
+ * @scope Owns `TaggedResult`, `EmergedStatus`, `EmergedStatusResult`, `loadResults`, `emergedStatus`, `renderSummaryTable`, `renderBudgetTable`, and `runReportTablesCli`.
+ * @anti-scope Must never run simulations or rewrite result JSON files; it only reads `feasibility/results/`.
+ * @invariants
+ * - THE report-tables module SHALL classify each case as `yes`, `with tuned settings` (only a `tune*`-tagged run passes) or `no` from the stored results alone, so a case that passes only with overrides is never reported as emerging by default.
  */
 
 import fs from 'node:fs';

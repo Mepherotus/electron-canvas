@@ -86,7 +86,15 @@ In a **new** Antigravity session (not the goldfish's):
 Marking `<ID>` as `DONE` automatically promotes any newly unblocked downstream phases in `docs/IMPLEMENTATION-LADDER.md` from `BLOCKED` to `READY`.
 
 ### Step 5 — Elephant Drift Audit
-The elephant audits the completed code against the spec (`/ladder drift <ID>`), runs the simulation to check physical claims rather than trusting commit messages, and feeds any remediation into the next phase. With a chat elephant, generate a pack first:
+The elephant audits the completed code against the spec (`/ladder drift <ID>`), runs the simulation to check physical claims rather than trusting commit messages, and feeds any remediation into the next phase.
+
+The drift audit also covers **references** — every place that describes the code the phase changed — and the elephant updates them in the same audit rather than logging them for later:
+1. **Module contract headers.** Run `npm run headers:audit` (it must report 0 errors) and read the `@scope`, `@anti-scope`, `@invariants` and `@see` of every module in the phase diff. Fix renamed or removed symbols, invariants the code no longer satisfies, and `@see` links that point at the wrong or a superseded ADR. Keep the format the contracts index parses: `@module <repo-relative path> — <description>`, one `@see` target per line, each invariant on a single line starting with `- ` and phrased in EARS (`WHEN … THE <module> SHALL …`).
+2. **ADRs.** If the phase changed a decision an ADR records, append a dated `## Amendment (<Month YYYY>) — <topic>` that says which earlier text it supersedes. Never rewrite history.
+3. **Docs and indexes.** Update `docs/architecture.md`, `README.md`, `docs/llms.txt` and the skills where they describe the changed behaviour; move fixed items in `docs/KNOWN-INCONSISTENCIES.md` to the resolved list and add new rule-vs-code contradictions with their owning phase. Cite symbols and files rather than copying tuned constants.
+4. **Regenerate and verify.** Run `npm run graph:docs` (or let the pre-commit hook do it) so `docs/generated/MODULE-CONTRACTS.md` matches, and `npm test`, which includes the header check.
+
+With a chat elephant, generate a pack first:
 ```bash
 npm run elephant:pack -- --phase <NEXT_ID>
 # or via slash command:
@@ -122,7 +130,7 @@ Upload or paste `artifacts/elephant-pack-latest.md` into a **fresh chat** with a
 | **Goldfish review of phase `<ID>`** | `/ladder goldfish <ID>` | `npx tsx scripts/ladder.ts export-slice <ID>` + [§5](#5-goldfish-review-protocol) |
 | **Scaffold a new phase into the DAG** | `/ladder add phase <ID> "<Title>" --after <UP> --before <DOWN>` | `npx tsx scripts/ladder.ts scaffold <ID> "<Title>" --after <UP> --before <DOWN>` |
 | **Execute phase `<ID>` end-to-end** | `/ladder execute phase <ID>` | `npx tsx scripts/ladder.ts start <ID>` |
-| **Post-execution code-vs-spec audit** | `/ladder drift <ID>` | `npx tsx scripts/ladder.ts export-slice <ID>` + git diff audit |
+| **Post-execution code-vs-spec audit** | `/ladder drift <ID>` | `npx tsx scripts/ladder.ts export-slice <ID>` + git diff audit + `npm run headers:audit` |
 | **Append downstream handoff note** | `/ladder add note to <ID> "<text>"` | `npx tsx scripts/ladder.ts note <ID> "<text>"` |
 | **Generate External Elephant artifact pack** | `/ladder pack for elephant phase <ID>` | `npm run elephant:pack -- --phase <ID>` |
 
@@ -144,7 +152,7 @@ Run each stage as its own fresh reviewer: an Antigravity subagent (`invoke_subag
 | Stage | Reviewer question | What it checks |
 | :--- | :--- | :--- |
 | **G1 — Comprehension** | *Could a newcomer implement this from the slice alone?* | Writes a short paraphrase of the phase goal, deliverables and acceptance gate, then lists every term, value or decision it had to guess. A paraphrase that differs from the spec's intent is itself a finding. |
-| **G2 — Code fit** | *Does the code the slice describes actually exist as described?* | Every referenced file, symbol, signature, line range, DOM selector, buffer binding, uniform offset and test name is checked against the live tree. Missing hook points, renamed symbols and storage-buffer counts that would exceed 8 per stage are typical findings. |
+| **G2 — Code fit** | *Does the code the slice describes actually exist as described?* | Every referenced file, symbol, signature, line range, DOM selector, buffer binding, uniform offset and test name is checked against the live tree, and against the `@scope` / `@invariants` headers of the modules the phase touches (a header that contradicts the plan is a finding). Missing hook points, renamed symbols and storage-buffer counts that would exceed 8 per stage are typical findings. |
 | **G3 — Physics & invariants** | *Does the plan break a project invariant?* | The plan is checked against `AGENTS.md` §3–§4 and §8 and the ADRs it cites: operator locality, CPU/WebGPU parity, curl-preserving coupling, no snapping, no lumped-element shortcuts, the stability gate, layer direction, workgroup limits. |
 | **G4 — Readiness** | *Will the worker know when it is done, and will the gate catch a wrong implementation?* | Acceptance thresholds are numeric and measurable (`npm run measure`, named tests), the gate names its commands, failure modes have a stated response, and no target has been softened to make it pass. |
 

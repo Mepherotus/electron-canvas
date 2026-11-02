@@ -10,7 +10,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_FREEING` | `src/webgpu/stages/bonds.ts:122` | 1 | 7 |
 | `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:337` | 5 | 8 |
 | `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:18` | 2 | 5 |
-| `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:20` | 10 | 8 |
+| `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:22` | 10 | 8 |
 | `WGSL_PUMP` | `src/webgpu/stages/pump.ts:25` | 1 | 6 |
 | `WGSL_PUSH` | `src/webgpu/stages/push.ts:28` | 2 | 8 |
 | `WGSL_THERMOSTAT` | `src/webgpu/stages/thermostat.ts:19` | 4 | 7 |
@@ -109,7 +109,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `shape1D`, `ribbonCharge`, `depositLinearPath`
 
-## `WGSL_FIELDS` — `src/webgpu/stages/fields.ts:20`
+## `WGSL_FIELDS` — `src/webgpu/stages/fields.ts:22`
 
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`
 

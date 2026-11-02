@@ -1,3 +1,11 @@
+/**
+ * @module feasibility/materialOverrides.ts — Scoped, temporary overrides of the global `MATERIALS` table for feasibility runs.
+ * @scope Owns `MaterialOverrides` and `withMaterialOverrides`.
+ * @anti-scope Must never leave `MATERIALS` modified after the wrapped call returns or throws.
+ * @invariants
+ * - WHEN `withMaterialOverrides(o, fn)` returns or throws, THE materialOverrides module SHALL restore every overridden `MATERIALS` field to its previous value in a `finally` block.
+ */
+
 import { MaterialCode, type Material, MATERIALS } from '../src/sim/materials.js';
 
 export type MaterialOverrides = Partial<

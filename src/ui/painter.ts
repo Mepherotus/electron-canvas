@@ -1,7 +1,7 @@
 /**
  * @module src/ui/painter.ts — Grid-paint brush engine, Bresenham stroke interpolation, CAD box/wire/loop/stamp rasterization, material/doping placement, and interactive switch/electrode hit-testing.
  * @scope
- * - `BrushTool`, `PaintMode`, `StampId`, `PaintOptions`, `SwitchHit`, and `ElectrodeHit` definitions for material and component placement.
+ * - `BrushTool`, `BrushId`, `PaintMode`, `StampId`, `PaintOptions`, `BrushFootprint`, `StampCell`, the brush lists (`STAGE1_BRUSHES`, `ALL_BRUSHES`, `ALL_STAMP_IDS`), `brushToMaterial`, `computeBrushFootprint`, and `BRUSH_OVERLAY_STYLES` for material and component placement.
  * - `applyBrushAtSite`, `paintCell`, `paintStroke`, `paintBox`, `computeManhattanWireCells`, `paintWire`, `computeHollowCoilCells`, `paintLoop`, `computeStampCells`, and `paintStamp` (rasterization across `Scene.materials` cells, returning a `boolean` `changed` flag).
  * - `hitTestSwitch` and `hitTestElectrode` for interactive circuit switch and electrode selection on the simulation grid.
  * - Re-exports `UndoRedoStack` from `./history.js`.

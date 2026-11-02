@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * CLI runner for feasibility cases F1 through F8.
- * Usage:
- *   npx tsx feasibility/run.ts [--quick] [--only <id>] [--seeds <1,2,3>] [--set key=value]… [--tag <name>]
+ * @module feasibility/run.ts — CLI runner (`npm run feasibility`) for feasibility cases F1 through F8.
+ * @scope Owns `CliOptions`, `parseArgs` (`--quick`, `--only`, `--seeds`, `--set key=value`, `--set mat.<Material>.<field>=value`, `--tag`), `resultPath`, `getEngineCommit`, `getEngineDirty`, and `runFeasibilityCli`.
+ * @anti-scope Must never weaken a case's pass criteria; overrides are recorded in the result file so tuned runs stay distinguishable.
+ * @invariants
+ * - WHEN a case finishes, THE run module SHALL write its result JSON under `feasibility/results/` (or `feasibility/results/quick/` with `--quick`) named by case id and optional tag, recording the engine commit and whether the working tree was dirty.
  */
 
 import fs from 'node:fs';

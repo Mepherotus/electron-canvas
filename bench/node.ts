@@ -2,7 +2,7 @@
  * @module bench/node.ts — Headless Node/Dawn CLI entry point for running F7 and F5 WebGPU throughput benchmarks.
  * @scope
  * - Module-scoped `gpuInstance` pinning Dawn `wgpu::Instance` lifetime across the benchmark run.
- * - Sequential execution of F7 and F5 benchmarks via `runBenchmark` and JSON result output to `stdout`.
+ * - Sequential execution of F7 and F5 benchmarks via `runBenchmark` and JSON result output to `process.stdout`.
  * @anti-scope
  * - Must never allow `gpuInstance` to be garbage-collected before `device.destroy()` completes.
  * - Must never write progress logs to `stdout` (uses `process.stderr` so `stdout` remains pure JSON).

@@ -1,9 +1,9 @@
 /**
  * @module src/webgpu/renderer.ts — Renders material grids, smoothed potential maps, electromagnetic vector/scalar fields, bond springs, hole rings, and cometed particles directly from GPU storage buffers with zero CPU readback.
- * @scope Re-exports `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` from `./wgsl/renderShaders.js`; owns `CanvasRenderer` (`create`, `renderToView`, `renderToTexture`, `destroy`).
+ * @scope Re-exports `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` from `./wgsl/renderShaders.js`; owns `CanvasRenderer` (`create`, `rebindState`, `renderToView`, `destroy`).
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`mapAsync`); must never bind more than 8 storage buffers in a single render pipeline stage; must never render holes as particle sprites.
  * @invariants
- * - THE renderer module SHALL split rendering across `gridPipeline` and `particlePipeline` within a single `GPURenderPassEncoder` so each pipeline stage binds at most 6 storage buffers (below the mobile limit of 8).
+ * - THE renderer module SHALL split rendering across `gridPipeline`, `vectorPipeline`, `nucleiPipeline`, `vacanciesPipeline` and `electronsPipeline` within a single render pass so each pipeline binds at most 4 storage buffers (below the mobile limit of 8).
  * - WHEN rendering free electrons (`mode === 2u`), THE renderer module SHALL threshold velocity comet tails at `speed > 0.35` so thermal jitters at rest do not produce omnidirectional tail noise.
  * - WHEN rendering valence bond slots (`mode === 1u`), THE renderer module SHALL draw vacant slots (`slotOccupant[slot] < 0` on spots with `capacity >= 1`) as hollow orbital rings at `slotAnchor(slot).pos`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md

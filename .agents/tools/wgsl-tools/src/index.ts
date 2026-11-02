@@ -1,4 +1,15 @@
 #!/usr/bin/env node
+/**
+ * @module .agents/tools/wgsl-tools/src/index.ts — MCP stdio server (`electron-canvas_wgsl-tools`) for static WGSL reflection, buffer-layout inspection and headless Dawn (Tint) compilation.
+ * @scope Owns the `validate_and_reflect_wgsl`, `describe_buffer_layout` and `compile_wgsl_dawn` tools and the module-pinned Dawn instance (`getDawnGpu`).
+ * @anti-scope Must never edit repository files or run simulations; must never let the pinned Dawn `GPU` instance be garbage-collected while a device created from it is alive.
+ * @invariants
+ * - WHEN a shader is reflected, THE wgsl-tools server SHALL flag any workgroup above 256 invocations and any shader declaring more than 8 storage buffers.
+ * - WHEN `compile_wgsl_dawn` validates pipelines, THE wgsl-tools server SHALL request a Dawn device with the default WebGPU limits, which equal the mobile ceilings (256 invocations, 16384 bytes of workgroup storage, 8 storage buffers per stage), so over-limit pipelines fail, and SHALL report the enforced limits.
+ * - THE wgsl-tools server SHALL create the Dawn `GPU` instance once (`pinnedDawnGpu`) and reuse it for every `compile_wgsl_dawn` call.
+ * @see ../../../../docs/adr/0020-mobile-webgpu-baseline-ceilings.md
+ * @see ../../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
+ */
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';

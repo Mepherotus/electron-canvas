@@ -1,11 +1,10 @@
 /**
- * F5: Inductor.
- * Square spiral (3 turns, width 2, spacing 2) vs bifilar hairpin of equal metal length.
- * Switch next to battery; V = 2.
- * Pass criteria:
- *   For some c with a passing hard stability gate:
- *   rise_spiral >= 1.5 * rise_hairpin && peak_spiral >= max(1.5 * V, 1.5 * peak_hairpin)
- *   Report all c swept.
+ * @module feasibility/cases/f5-inductor.ts — Feasibility case F5: inductor current rise and switch-open kick, square spiral versus bifilar hairpin.
+ * @scope Owns `f5Case`: a 3-turn square spiral (width 2, spacing 2) and a bifilar hairpin of equal metal length, switch next to the battery, `V = 2`, swept over `c`.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f5 case SHALL pass only WHEN, for some `c` that passes the hard stability gate, `rise_spiral >= 1.5 * rise_hairpin` and `peak_spiral >= max(1.5 * V, 1.5 * peak_hairpin)`, and SHALL report every `c` swept.
+ * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

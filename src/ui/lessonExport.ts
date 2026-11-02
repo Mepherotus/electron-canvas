@@ -2,7 +2,7 @@
  * @module src/ui/lessonExport.ts — Lossless experiment preset serialization, manifest indexing, and disk export engine.
  * @scope
  * - Export individual `ExperimentPreset` definitions to schema-valid `SerializedExperimentState` objects.
- * - Export the full curriculum suite of 11 curated lessons and generate a metadata `index.json` manifest.
+ * - Export every preset in `STAGE1_EXPERIMENTS` (the generated corpus in `lessons/`) and its metadata `index.json` manifest.
  * @anti-scope
  * - Must never mutate simulation engines or modify preset configurations in-place during export.
  * - Must never allow malformed or partial experiment payloads to bypass schema validation during export.

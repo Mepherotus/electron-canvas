@@ -1,9 +1,10 @@
 /**
- * F6: Resistance vs temperature.
- * Battery + loop, test segment 40x4; V = 1.
- * Pass criteria:
- *   Per mode: R strictly increasing with T in {0.25, 0.5, 1.0}
- *   and R(1.0)/R(0.25) >= 1.3
+ * @module feasibility/cases/f6-resistance-vs-temperature.ts — Feasibility case F6: metal resistance rising with lattice temperature.
+ * @scope Owns `f6Case`: battery and loop with a 40x4 test segment at `V = 1`, measured at `T` in `{0.25, 0.5, 1.0}` per lattice scattering mode.
+ * @anti-scope Must never import UI, DOM or WebGPU modules; must never loosen its pass criteria or tune world constants to make a case pass (record the measured values instead).
+ * @invariants
+ * - THE f6 case SHALL pass only WHEN, per mode, `R` strictly increases with `T` over `{0.25, 0.5, 1.0}` and `R(1.0) / R(0.25) >= 1.3`.
+ * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  */
 
 import { Engine } from '../../src/sim/engine.js';

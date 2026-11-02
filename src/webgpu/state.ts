@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
- * @scope Owns `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `readBuffer`, `readSnapshot`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updatePumpContacts`, `updateSiteMaterials`, `uploadParticles`, `destroy`), and `applySnapshot`.
+ * @scope Owns `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
  * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import UI DOM modules or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
  * @invariants
  * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
