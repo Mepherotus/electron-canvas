@@ -1,17 +1,17 @@
 # Graph Report - Electron Canvas  (2026-11-02)
 
 ## Corpus Check
-- 68 files · ~94,949 words
+- 68 files · ~99,698 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 5 file(s) not represented in the graph (top: (none) 4, .bat 1)
 
 ## Summary
-- 1263 nodes · 1895 edges · 115 communities (83 shown, 32 thin omitted)
+- 1263 nodes · 1900 edges · 115 communities (83 shown, 32 thin omitted)
 - Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 211 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `c25c703e`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `a1d8b16c`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -198,8 +198,8 @@ Cohesion: 0.09
 Nodes (38): ADR-0014: High-DPI Clamping and Relative Packaging, 48x48 px Minimum Touch Targets (getProbeHitRadiusSites), Canvas Gesture Encapsulation in workspaceEvents, Module Contracts Index (generated), Module `scripts/elephant-pack.ts`, Module `scripts/export-graph-docs.ts`, Module `scripts/export-lessons.ts`, Module `scripts/export-wgsl-index.ts` (+30 more)
 
 ### Community 7 - "Fixed-Point Atomics & Ribbon Transfer"
-Cohesion: 0.14
-Nodes (15): ribbonTransfer WorldSettings Regime Flag, ADR-0007: Fixed-Point Integer Atomics in WGSL, ADR-0009: Pseudopotential Grid Matching for Delocalization, CANONICAL_LESSON_WORLD Preset Baseline, mirrorBoundaryCore Contact-to-Wire Core Continuity, SimParams._pad0 Flag Word (packSimFlags, offset 136), resolveWorldSettings Backward-Compatible Defaulting, Module `src/sim/deposit.ts` (+7 more)
+Cohesion: 0.17
+Nodes (12): ribbonTransfer WorldSettings Regime Flag, ADR-0009: Pseudopotential Grid Matching for Delocalization, CANONICAL_LESSON_WORLD Preset Baseline, mirrorBoundaryCore Contact-to-Wire Core Continuity, SimParams._pad0 Flag Word (packSimFlags, offset 136), resolveWorldSettings Backward-Compatible Defaulting, Module `src/sim/deposit.ts`, Module `src/sim/engine.ts` (+4 more)
 
 ### Community 8 - "Lesson & Storyboard Index"
 Cohesion: 0.13
@@ -270,8 +270,8 @@ Cohesion: 0.15
 Nodes (12): compilerOptions, esModuleInterop, forceConsistentCasingInFileNames, lib, module, moduleResolution, outDir, rootDir (+4 more)
 
 ### Community 26 - "Holes as Bond Vacancies"
-Cohesion: 0.21
-Nodes (11): ADR-0005: Holes as Valence Bond Vacancies, No Particle Position Snapping (Continuous Gliding), ADR-0008: Deterministic AtomicMin Bond Claim Arbitration, NO_CLAIM Sentinel 0xFFFFFFFF, Rejected: Drude Collision-Rate Knobs, Emergent Solid-State Physics (no lumped equations), Module `src/sim/bondDynamics.ts`, Module `src/sim/materials.ts` (+3 more)
+Cohesion: 0.15
+Nodes (14): ADR-0005: Holes as Valence Bond Vacancies, No Particle Position Snapping (Continuous Gliding), ADR-0007: Fixed-Point Integer Atomics in WGSL, ADR-0008: Deterministic AtomicMin Bond Claim Arbitration, NO_CLAIM Sentinel 0xFFFFFFFF, Rejected: Drude Collision-Rate Knobs, Emergent Solid-State Physics (no lumped equations), Module `src/sim/bondDynamics.ts` (+6 more)
 
 ### Community 27 - "First-Principles Roadmap Items"
 Cohesion: 0.15
@@ -510,7 +510,7 @@ Nodes (3): Cell (floor) vs Node (round) Quantization, Pixel-Lock Single-Snapshot
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `llms.txt Documentation Index` connect `Potential Relaxation & Non-Stalling PSU` to `Isotropic Grid Operators`, `Hover Tooltip ADR`, `Packaging & High-DPI ADRs`, `Fixed-Point Atomics & Ribbon Transfer`, `WGSL Engineering Skill`, `LAN Server & .server-info.json Protocol`, `Zero-Readback GPU Diagnostics`, `Esirkepov Charge Conservation`, `Slowed-Light Maxwell FDTD`, `Dawn Headless Lifetime Rules`, `Holes as Bond Vacancies`?**
-  _High betweenness centrality (0.047) - this node is a cross-community bridge._
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Phase `6A`: Curriculum Block A — Foundations of Electrodynamics (`Lessons L01 – L05`)` (e.g. with `Lesson f1-materials-first-principles: 0. Conductors, Insulators, Semiconductors & Semimetals` and `Lesson f1-wide-vs-narrow: 2. Wide vs. Narrow Wire (Resistance & Heating)`) actually correct?**
   _`Phase `6A`: Curriculum Block A — Foundations of Electrodynamics (`Lessons L01 – L05`)` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS`, `/bin/bash`, `PATH` to the rest of the system?**
@@ -518,8 +518,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `WGSL Shader Modules & GPU Buffers` be split into smaller, more focused modules?**
   _Cohesion score 0.05760905760905761 - nodes in this community are weakly interconnected._
 - **Why does `Electron Canvas — Phase 5 UI/UX Architecture & Adversarial Parity Specification (`v2.2`)` connect `UI-UX Spec Audit & Parity` to `Elephant Ladder Skill`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
 - **Should `Ladder Phases & Deliverables` be split into smaller, more focused modules?**
   _Cohesion score 0.06377151799687011 - nodes in this community are weakly interconnected._
-- **Why does `ADR-0014: High-DPI Clamping and Relative Packaging` connect `Packaging & High-DPI ADRs` to `Didactical Visualization Skill`, `Fixed-Point Atomics & Ribbon Transfer`, `Potential Relaxation & Non-Stalling PSU`, `The Never List (Hard Constraints)`, `ADR-0014: Clamp High-DPI Canvas and Enfo`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+- **Why does `Master Execution Matrix` connect `Ladder Phases & Deliverables` to `Completed Historical Baseline (1 – 4B)`, `Ladder Workflow Routing`?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._

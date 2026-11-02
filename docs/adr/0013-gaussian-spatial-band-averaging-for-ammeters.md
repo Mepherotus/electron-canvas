@@ -15,3 +15,6 @@ Evaluate current across a 5-slice Gaussian spatial band centered on the measurem
 ## Consequences & Invariants
 - Total DC current is conserved identically across the Gaussian spatial stencil ($\sum w_i = 1.0$).
 - Ammeter probe bounds must maintain at least a 2-cell margin from circuit corners and battery boundaries to avoid sampling outside conductor channels.
+
+## Amendment (November 2026) — Documentation audit
+- The GPU now evaluates the same band in `reduceDiagnostics` (`src/webgpu/stages/thermostat.ts`, ADR-0017 amendment) with identical offsets and weights `[0.1, 0.2, 0.4, 0.2, 0.1]`, so `src/webgpu/stages/thermostat.ts` is a source module of this decision alongside `src/ui/probes.ts`. (`docs/FIRST-PRINCIPLES-ROADMAP.md` once quoted different weights; the code uses the weights above.)

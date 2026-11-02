@@ -18,3 +18,6 @@ Arbitrate vacant slot claims deterministically using `atomicMin(&claims[slot], e
 
 ## Amendment (October 2026)
 - Damped-regime capture additionally claims the lattice partner nucleus (`claims[2 * spotCount + partner]`) that receives the momentum-free binding-energy pair kick, and damped-regime hops claim both host nuclei that receive the released-potential pair kick. A thread commits only if it wins every claim it made, so no nucleus is written by two threads in the same pass.
+
+## Amendment (November 2026) — Documentation audit
+- Damped-regime capture no longer claims only `claims[2 * spotCount + partner]`. `latticeSinkPairs` claims every nucleus of the breathing-mode pairs it kicks (up to 4 via `claimNucleus`) and falls back to the `(host, capturePartner)` pair at interfaces (see the ADR-0005 amendment). The rule is unchanged: a thread commits only if it wins every claim it made.

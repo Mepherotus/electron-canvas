@@ -1,5 +1,5 @@
 # ADR-0010: Apply Inelastic Wall Restitution and Optical Phonon Drag for Boundary Damping
-- **Status:** Superseded (Replaced by Elastic Specular Material Boundaries, Conservative Gaussian Core Lattice Coupling, and Ornstein-Uhlenbeck Lattice Thermostat)
+- **Status:** Partially superseded (phonon drag removed; outer-wall restitution kept as an explicit regime parameter, see the November 2026 amendment and ADR-0018)
 - **Source Modules:** `src/sim/forces.ts`, `src/sim/engine.ts`, `src/sim/thermostat.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/thermostat.ts`
 
 ## Context (Historical)
@@ -33,4 +33,6 @@ To prevent macroscopic Langmuir plasma oscillations ($\omega_p = \sqrt{n e^2 / (
 1. **Free-Electron Ornstein-Uhlenbeck Langevin Coupling (`src/sim/thermostat.ts`, `src/sim/engine.ts`, `src/webgpu/stages/thermostat.ts`)**: When `heatExchangeRate > 0` and `dampFreeElectrons` (`!!this.world.dampedWall` on CPU, `paramDampedWall()` on WebGPU) is active, free conduction electrons (`bound === 0`) undergo the exact discrete Ornstein-Uhlenbeck momentum relaxation and Fluctuation-Dissipation thermal kick (`v <- exp(-gamma * dt) * v + sqrt((1 - exp(-2 * gamma * dt)) * T / m_e) * N(0, 1)`, using `STREAM_THERMO_FREE = 3u` on WebGPU). When `heatExchangeRate === 0`, the thermostat remains an exact no-op.
 2. **Contact-to-Wire Core Interaction Continuity (`src/sim/engine.ts`, `src/webgpu/stages/push.ts`)**: When `mirrorBoundaryCore` (`!!this.world.mirrorBoundaryCore` on CPU, `paramMirrorBoundaryCore()` on WebGPU) is active in `'full'` lattice scattering mode, `contactShielded` electrode nuclei evaluate the static Gaussian core pseudopotential (`fR`) onto conduction electrons (and `Engine.energy()` includes the corresponding `U0 * exp(-distSq / sigma^2)` potential energy), while in `'displacementOnly'` mode equilibrium nuclei at `R_k = s_k` naturally exert zero static background repulsion (`fR - fS = 0`), eliminating step discontinuities in background core potential across `ContactPlus`/`ContactMinus` $\leftrightarrow$ `Metal` interfaces.
 
-
+## Amendment (November 2026) — Documentation audit
+- **Scope of "superseded":** optical phonon drag, tangential transfer and boundary core scaling were removed. Inelastic outer-wall restitution was not removed outright: it survives as the explicit regime parameter `wallRestitution` (0.35 when `dampedWall` is on, 1.0 otherwise; ADR-0018), and every interactive lesson runs with `dampedWall` on.
+- **Consequences, restated precisely:** internal material-interface reflections are elastic in every regime. Outer-box reflections are elastic only when `dampedWall` is off (the closed-box conservation regime used by the symplectic tests). Free-electron Langevin damping is also a `dampedWall`-regime feature. Energy-conservation assertions therefore belong to the `dampedWall: false, heatExchangeRate: 0` configuration.

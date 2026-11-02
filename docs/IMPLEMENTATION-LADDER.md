@@ -1433,6 +1433,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `DOCS-1-1`:** Re-run this reconciliation after `PHYS-0`, `PHYS-0B` and `PHYS-3` land; their measured values replace the interim numbers written here.
+  * **[Handoff Note]:** Elephant docs audit (2026-11-02) landed every DOCS-1 deliverable: skill flyback/preset claims, AGENTS.md ADR-0020 + 2^17/2^16 scales + jAlpha exception, llms.txt generated indexes + Worker Contract, KNOWN-INCONSISTENCIES §2.3 rule-vs-code contradictions and §2.4 owning-phase table, Claude Code elephant + Worker Contract in the workflow doc, plus README/architecture/ADR amendments. Not marked DONE: npm test still has the pre-existing HOTFIX-1 psu.test.ts failure. Mark DONE once HOTFIX-1 is green; checkpoint DOCS-1-1 still applies after PHYS-0/0B/3.
+
 
 ---
 

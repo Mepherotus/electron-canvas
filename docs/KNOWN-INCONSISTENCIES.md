@@ -1,6 +1,6 @@
 # Known Inconsistencies & Post-Reset Backlog
 
-> Audited and updated 2026-10-29 against commit `618470b`.
+> Audited and updated 2026-11-02 against commit `a1d8b16` (previous audit: 2026-10-29, `618470b`).
 > **Code and passing tests win over prose.** Use this document to distinguish resolved legacy behavior from intentional backward-compatibility branches and minor documentation drift.
 
 ## 1. Resolved Inconsistencies (October 2026)
@@ -9,7 +9,7 @@
 |------|------------------|----------------------------------------|
 | **Per-Frame `uploadPhi` Interior Overwrite** | `app.ts` called full `uploadPhi(cpuEngine.grid.phi)` every frame after `pollDiagnostics()` retired CPU lockstep, overwriting live GPU interior potentials (`phi`, `phiPrev`) with unrelaxed CPU values. | `SimulationSession` calls `cpuEngine.refreshElectrodes(false)` and `gpuEngine.uploadPhi(cpuEngine.grid.phi, true)` (`uploadElectrodePhi`), writing only `buffers.pinPhi` and setting `usePinnedPhi = 1` via full `writeParams()`. In `src/webgpu/stages/fields.ts`, `snapshotPhi` copies `phiPrev = phi` before pinning `phi[idx] = pinPhi[idx]` at electrode nodes (`id > 0`). See ADR-0002, ADR-0017. |
 | **Step-0 Uninitialized `contactShielded`** | `nuclei.contactShielded` was only populated during `stagePump`, leaving step-0 `packNuclei` uploads unshielded on GPU. | `Engine.refreshElectrodes()` invokes `this.pump.syncContactShielded(this)` during construction (`src/sim/engine.ts`), ensuring `WebGPUEngine.create` / `packNuclei` uploads initialized shielding flags at `t = 0`. See ADR-0006. |
-| **PSU Wire-Snatching & Global Topology Sniffing** | `ElectronPump` used `markLeadReachable` wire-snatching, `< 32`-site contact exemptions, `vMeas = qAccum / cEff` charge-imbalance pumping, and global `hasDiode` / `isReverseBias` / `isReverseBiasedDiode` topology sniffing. | Replaced in both `src/sim/pump.ts` and `src/webgpu/stages/pump.ts` by the **First-Principles Neutral Ohmic Contact Recirculator**: harvests free electrons strictly inside `highElec.sites` (`frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.45)`) when `lowFree < lowCap`, transferring them to low-potential boundary sites via 16-ribbon Esirkepov current sheets. Reservoir (`bound == 2`) activation is restricted to single-electrode vacuum field emission (`conductionElectrodes.length === 1`). See ADR-0006. |
+| **PSU Wire-Snatching & Global Topology Sniffing** | `ElectronPump` used `markLeadReachable` wire-snatching, `< 32`-site contact exemptions, `vMeas = qAccum / cEff` charge-imbalance pumping, and global `hasDiode` / `isReverseBias` / `isReverseBiasedDiode` topology sniffing. | Replaced in both `src/sim/pump.ts` and `src/webgpu/stages/pump.ts` by the **First-Principles Neutral Ohmic Contact Recirculator**: harvests free electrons strictly inside `highElec.sites` (recirculation window `frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.30)` at the 2026-11-02 audit) when `lowFree < lowCap`, transferring them to low-potential boundary sites via 16-ribbon Esirkepov current sheets. Reservoir (`bound == 2`) activation is restricted to single-electrode vacuum field emission (`conductionElectrodes.length === 1`). See ADR-0006. |
 | **Non-Conservative Bond Capture/Hopping & `e.pos` Snapping** | Bond capture/hopping snapped electron positions (`e.pos`) across cells, damped velocities non-conservatively, or failed to conserve energy/momentum with host nuclei. | Both `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts` preserve continuous `e.pos` coordinates without snapping, deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartner)` fallback) + `pairKick`, set `bindingTerm = 0` for conductor-side capture (`!isBonded(mat)`) to balance P-contact hole injection, and gate vacancy hops on `uNew <= uCurr` with deterministic `atomicMin` claims on slots and nuclei. See ADR-0005, ADR-0008. |
 | **Uncancelled `-fR` Nuclear Reaction Forces & Zero-Separation Guards** | In `displacementOnly` mode, nuclear reaction forces omitted `-fR` while electrons felt `+fR - fR0`, and `r2R <= 1e-24` guards mismatched between CPU and GPU. | Both `src/sim/engine.ts` (`stagePush`, `energy()`) and `src/webgpu/stages/push.ts` (`pushElectrons`) enforce the exact Hamiltonian canonical force `Fn = -dU/dR_k = -fR` in both `'full'` and `'displacementOnly'` modes and share the `distSq <= 1e-24` (`r2R <= 1e-24`) coincidence guard. See ADR-0019. |
 | **Magic-Float `coreRadius > 0.3001` Stage Branching (A4)** | Physics stages branched directly on `world.coreRadius > 0.3001` as a hidden dual-mode switch. | Replaced across all CPU (`bonds.ts`, `bondDynamics.ts`, `pump.ts`, `engine.ts`, `forces.ts`) and WebGPU (`bonds.ts`, `pump.ts`, `push.ts`, `fields.ts`, `deposit.ts`, `state.ts`) stages by explicit regime flags (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) resolved via `resolveWorldSettings()` and packed into `SimParams._pad0` / `SimParams.wallRestitution`. See ADR-0018. |
@@ -23,7 +23,7 @@
 ### 2.1 Intentional Legacy Compatibility Branches in Code
 1. **Default Regime Fallback (`coreRadius > 0.3001`) in `resolveWorldSettings` & `defaultRegimeOf`**:
    - In `src/sim/world.ts:96` (`resolveWorldSettings`), `src/webgpu/layout.ts:125` (`defaultRegimeOf`), and `src/webgpu/wgsl/common.ts:118` (`paramDefaultRegime`), when explicit regime booleans (`dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`, `wallRestitution`) are omitted on `WorldSettings`, they default from `w?.dampedWall ?? ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001)`.
-   - Because `DEFAULT_WORLD.coreRadius = 0.25` (`<= 0.3001`), raw `DEFAULT_WORLD` resolves to the **legacy undamped regime** (`false`, `wallRestitution: 1.0`) to preserve backward compatibility with closed-box unit tests, whereas all interactive presets (`src/ui/experiments.ts`) and `CANONICAL_WORLD_SETTINGS_DEFAULTS` set `coreRadius: 0.50` (`> 0.3001`), activating the **modern damped/PSU regime** (`true`, `wallRestitution: 0.35`).
+   - Because `DEFAULT_WORLD.coreRadius = 0.3` (`<= 0.3001`), raw `DEFAULT_WORLD` resolves to the **legacy undamped regime** (`false`, `wallRestitution: 1.0`) to preserve backward compatibility with closed-box unit tests, whereas all interactive presets (`src/ui/experiments.ts`) and `CANONICAL_WORLD_SETTINGS_DEFAULTS` set `coreRadius: 0.50` (`> 0.3001`), activating the **modern damped/PSU regime** (`true`, `wallRestitution: 0.35`).
 2. **Legacy `!dampedWall` Branches in Bond Topology, Bond Dynamics, and Pump Stages**:
    - `src/sim/bonds.ts`: When `!dampedWall`, `buildBondTopology` constructs the legacy 4-valence shared/dangling bond network (`dir = 0..3`, capacity 2 on shared bonds, 1 on dangling bonds) and treats all `Donor`/`Acceptor` sites as dopant ions; when `dampedWall` is true, it constructs 1-valence on-site orbital spots (`dir = 4`, capacity 2) with a 25% sparse dopant sub-lattice (`i % 2 === 0 && j % 2 === 0`) embedded in a 75% percolating Silicon backbone.
    - `src/sim/bondDynamics.ts` & `src/webgpu/stages/bonds.ts`: Retain `!dampedWall` (`!paramDampedWall()`) legacy capture, freeing, and hopping branches (without breathing-mode `latticeSinkPairs` optical-phonon kicks or the `uNew <= uCurr` hop gate) for closed-box unit tests.
@@ -33,22 +33,39 @@
 4. **Feasibility Runner `resolveWorldSettings` Helper (`feasibility/types.ts:141`)**:
    - `feasibility/types.ts` defines a local `resolveWorldSettings` that merges `DEFAULT_WORLD` and rescales `dt` when `c` is overridden before passing `WorldSettings` into `new Engine(...)` (which subsequently calls `src/sim/world.ts:resolveWorldSettings`).
 
-### 2.2 Minor Documentation & ADR Prose Drift vs. Live Code
-1. **Diagnostic Reduction Stage Location (`docs/architecture.md` & `docs/adr/0017`)**:
-   - `docs/architecture.md` (§2 diagram/table, §3 Stage 9) and `docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md` refer to a standalone `src/webgpu/stages/diagnostics.ts` (`diagnostics.wgsl`), whereas the `reduceDiagnostics` WGSL entry point and compute pipeline live inside `src/webgpu/stages/thermostat.ts` (`ThermostatStage.encodeDiagnostics` / `encodeFinishStep`).
-2. **Stage Pipeline Diagram Ordering (`docs/architecture.md` §3)**:
-   - `docs/architecture.md` §3 depicts `Stage 1: halfB & snapshotPhi` and omits the second `halfB` pass. In `src/sim/engine.ts` (`Engine.step`) and `src/webgpu/engine.ts` (`FULL_STEP`), the 9-stage sequence is `['halfB', 'push', 'bondEvents', 'pump', 'deposit', 'advanceE', 'halfB', 'thermostat', 'finishStep']`, and `snapshotPhi` runs inside `encodeAdvanceE` (`src/webgpu/stages/fields.ts`) immediately prior to `relaxPhiColor1..3`.
-3. **Unified Material & Doping Grid (`docs/architecture.md` §5.3)**:
-   - `docs/architecture.md` §5.3 refers to separate RLE-compressed `material` and `doping` byte arrays, whereas `Scene.materials` (`src/sim/scene.ts`, `src/ui/share.ts`) is a single unified `Uint8Array` that encodes dopants directly via `MaterialCode.Donor = 4` and `MaterialCode.Acceptor = 5`.
-4. **Breathing-Mode `latticeSinkPairs` vs. Single `capturePartner` (`docs/adr/0005` & `docs/adr/0008` Amendments)**:
-   - The October 2026 Amendments in `docs/adr/0005` and `docs/adr/0008` describe capture binding energy deposition into a single `capturePartner` (`claims[2 * spotCount + partner]`). In `src/sim/bondDynamics.ts` and `src/webgpu/stages/bonds.ts`, `latticeSinkPairs` prefers the breathing mode of up to two opposite-neighbor pairs (`(l, r)` and `(dn, up)`, claiming up to 4 nuclei via `claimNucleus`) and falls back to `(nA, capturePartner)` at interfaces.
-5. **Historical Intermediate Amendment in `docs/adr/0006`**:
-   - `docs/adr/0006` retains an earlier October 2026 Amendment ("GPU pump parity", lines 23–29) describing intermediate heuristics (`minHighReserve`, `< 32`-site lead replenishment, `_pad0` bit 7 `isReverseBiasedDiode`) immediately above the superseding Amendment ("First-Principles Neutral Ohmic Contact Recirculator", lines 30–34).
-6. **Preset `f5-inductor` Scattering Mode in `docs/adr/0009`**:
-   - `docs/adr/0009` (line 16) lists `f5` among presets using `latticeScattering: 'full'` and `coreRepulsion: 0.45`, whereas `f5-inductor` (`src/ui/experiments.ts`) uses `latticeScattering: 'displacementOnly'` and `coreRepulsion: 0.20`.
-7. **Fixed-Point Scale Factor & ADR Numbering Citations in `AGENTS.md`**:
-   - `AGENTS.md` §3 (line 51) cites $2^{16} = 65536$ generically for fixed-point accumulation (`FORCE_SCALE = 65536.0` in `push.ts`, whereas charge/current deposition uses `CHARGE_SCALE = 131072.0` ($2^{17}$) in `deposit.ts`, per ADR-0007).
-   - `AGENTS.md` §8 (line 102) cites `(ADR-0011)` for the 256-invocation / 16 KB shared-memory / 8-storage-buffer ceiling; after the commit `38c6eb7` ADR renumbering, mobile hardware ceilings are documented in `ADR-0020` (while `ADR-0011` covers Mur ABC + perimeter magnetic sponge).
+### 2.2 Documentation Drift Resolved in the 2026-11-02 Audit
+The following drift items were fixed in the docs themselves (dated ADR amendments, corrected prose), so they no longer need a workaround:
+1. `docs/architecture.md` and ADR-0017 named a non-existent `src/webgpu/stages/diagnostics.ts`; both now point to `reduceDiagnostics` in `src/webgpu/stages/thermostat.ts`.
+2. `docs/architecture.md` §3 showed a 7-stage pipeline; it now shows the 9-stage `FULL_STEP` order with `snapshotPhi` inside `advanceE`.
+3. `docs/architecture.md` §5.3 described separate material and doping arrays; it now describes the unified `Scene.materials` array.
+4. ADR-0005 / ADR-0008 single-`capturePartner` wording: November amendments describe `latticeSinkPairs`.
+5. ADR-0006 contradictory amendments: a November amendment states which text is superseded and the current recirculation window.
+6. ADR-0009 `f5` scattering mode: November amendment points to `CANONICAL_LESSON_WORLD` and per-preset overrides.
+7. `AGENTS.md` fixed-point scale (now `CHARGE_SCALE = 2^17`, `FORCE_SCALE = 2^16`) and the ADR-0011 → ADR-0020 citation for mobile ceilings.
+8. The README, `docs/llms.txt`, `docs/architecture.md` and ADR-0017 claimed an automatic browser CPU fallback. The app requires WebGPU; the docs now say so.
+9. Preset counts said 11; there are 12 lessons (`f1-materials-first-principles` was missing from README, `docs/llms.txt`, `docs/architecture.md`, `docs/UI-UX-SPEC.md`).
+10. ADR-0018 stated a +1.0 eV junction barrier and Red-Black relaxation; the code uses +6.0 eV and 4-color Mehrstellen.
+11. `docs/FIRST-PRINCIPLES-ROADMAP.md` quoted ammeter weights `[0.06136, …]`; both engines use `[0.1, 0.2, 0.4, 0.2, 0.1]`.
+12. Relaxation sweep counts were documented as fixed (40 cold / 6 warm); both scale with scene size (`max(40, round(40 * extent / 70))`, `max(6, round(6 * extent / 70))`).
+
+### 2.3 Open Contradictions Between Rules and Code
+These are not documentation typos: the code currently violates a stated rule, and a ladder phase owns the fix. Do not "resolve" them by editing the rule.
+1. **`jAlpha` one-way longitudinal replenishment.** `AGENTS.md` §4 and §8 forbid damping total $\mathbf{E}$ toward $-\nabla\phi$ and require `alpha = 0.0` in the interior. `relaxDirichletPhi` (`src/sim/poisson.ts`, `jAlpha = 0.15`) and `couplePhiToE` (`src/webgpu/stages/fields.ts`, `0.05`) partially do exactly that on current-carrying conductor edges, with different factors on CPU and GPU. Owner: ladder `PHYS-1` (unify onto `relaxCoupling`) and `PHYS-2` (Helmholtz projection, retire `jAlpha`).
+2. **Global `switchOpen` gate.** `FieldGrid.setConductingSites` and `couplePhiToE` change field coupling everywhere when any switch opens, violating Strict Operator Locality. Owner: ladder `PHYS-0` (hypothesis H4).
+3. **CPU/GPU contact-edge threshold split.** `localRho` is `0.35` on CPU (`src/sim/engine.ts`) and `0.45` on GPU (`src/webgpu/stages/push.ts`), breaking dual-engine parity. Owner: `PHYS-1`.
+
+### 2.4 Open Physics, Test and Lesson Issues (November 2026 Elephant Review)
+Measured problems where the app or tests do not yet do what the specs and lessons claim. Each has an owning ladder phase; until it lands, describe the measured behaviour, not the target.
+
+| Issue | Measured state | Owning phase |
+|---|---|---|
+| PSU test sign | `tests/sim/psu.test.ts` ("sustains non-stalling DC current…") fails on main (`avgEx = -0.01515`) after `6A` moved `ContactPlus` to the right end of `f1-wide-vs-narrow`. | `HOTFIX-1` |
+| Inductor flyback | `f5-inductor` / `L05` open-switch peak is about 0.21–0.24 × V_source with no flux collapse; the spec and skills promised > 1.5 × V_source. | `PHYS-0` |
+| Dielectric leakage | About 2 A DC through the `L04` capacitor at 10 V after ~2,500 steps; 4 V holds. | `PHYS-0B` |
+| Test/app parity | Lesson tests never replay storyboard steps (voltage, temperature, overrides, warm-up), and CPU and GPU heating/generation diverge beyond seed noise (`f7` lattice ~25% hotter on GPU). | `PARITY-1` |
+| Stale saved state | `localStorage` snapshots from older builds silently override updated presets; no snapshot versioning or modified-canvas indicator. | `UI-1` |
+| Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. | `6A-R` |
+| Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded (`void relaxCoupling;` in `src/sim/poisson.ts`); `jAlpha` is hard-coded instead (§2.3). | `PHYS-1` |
 
 ---
 

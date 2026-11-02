@@ -78,7 +78,7 @@ In a **new** Antigravity session (not the goldfish's):
 ```text
 /ladder execute phase <ID>
 ```
-`scripts/ladder.ts` marks Phase `<ID>` as `IN_PROGRESS` and feeds the agent only the 1-hop context envelope (`formatBriefEnvelope`), keeping unrelated future phases out of the working prompt. Once `npm run typecheck`, `npm test`, and `npm run test:gpu` pass, the worker records handoff notes and closes the phase:
+`scripts/ladder.ts` marks Phase `<ID>` as `IN_PROGRESS` and feeds the agent only the 1-hop context envelope (`formatBriefEnvelope`), keeping unrelated future phases out of the working prompt. The worker is bound by the **Worker Contract** at the top of `docs/IMPLEMENTATION-LADDER.md`: `[Handoff Note]` items override the spec text above them, physics claims are measured on both engines over 3 seeds (`npm run measure`), and a target that cannot be met is recorded and the phase set to `BLOCKED` rather than softened. Once `npm run typecheck`, `npm test`, and `npm run test:gpu` pass, the worker records handoff notes and closes the phase:
 ```text
 /ladder add note to <DOWNSTREAM_ID> "<interface or hook-point handoff note>"
 /ladder mark <ID> as done

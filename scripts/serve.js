@@ -1,7 +1,7 @@
 /**
  * @module scripts/serve.js — Local and LAN classroom HTTP server with esbuild hot-rebuilding, port auto-fallback, and `.server-info.json` runtime state management.
  * @scope
- * - `startServer` esbuild context creation (`src/ui/app.ts` -> `public/bundle.js`), file watching (`ctx.watch()`), and HTTP serving (`ctx.serve()`).
+ * - `startServer` esbuild context creation (`src/ui/app.ts` -> `dist/app.js`), file watching (`ctx.watch()`), and HTTP serving (`ctx.serve()`).
  * - CLI flag parsing (`--lan`, `--local-only`, `--host`, `--port`), port auto-increment retry loop (`START_PORT = 8124`, `MAX_ATTEMPTS = 10`), and `.server-info.json` lifecycle hooks (`SIGINT`, `SIGTERM`, `exit`).
  * @anti-scope
  * - Must never import application runtime modules (`src/sim/`, `src/webgpu/`, `src/ui/`) directly at the Node process level.

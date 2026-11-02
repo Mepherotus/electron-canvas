@@ -24,7 +24,7 @@
 - `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
 - `src/webgpu/`: WebGPU compute pipelines and zero-readback particle/field rendering passes.
 - `src/ui/`: Didactic browser interface, session controller, workspace events, camera controls, HUD overlay, ammeter/voltmeter probes, and RLE URL sharing.
-- `lessons/`: Standalone JSON curriculum presets (`lessons/*.json`) and master registry manifest (`lessons/index.json`).
+- `lessons/`: JSON curriculum presets (`lessons/*.json`) and manifest (`lessons/index.json`), **generated** from `STAGE1_EXPERIMENTS` in `src/ui/experiments.ts` by `npm run export:lessons` and checked byte-for-byte by `tests/ui/lessons.test.ts`. Edit the TypeScript, never the JSON.
 - `scripts/`: Local and LAN HTTP server (`serve.js`), process liveness checker (`server-info.js`), and network utilities.
 - `tests/`: Unit and integration test suites using Vitest (`tests/sim/`, `tests/ui/`, `tests/webgpu/`, `tests/feasibility/`, `tests/gpu/`, `tests/e2e/`).
 - `docs/`: Architectural specifications (`architecture.md`), Architecture Decision Records (`docs/adr/`), and LLM context manifests.
@@ -54,7 +54,7 @@
   - Never configure `@workgroup_size(x, y, z)` where total invocations ($x \times y \times z$) exceed **256** (mobile GPU baseline ceiling). Safe 1D dispatch is `64` or `128`.
   - Workgroup shared memory (`var<workgroup>`) must not exceed **16 KB** to guarantee compatibility with mobile tile memory.
   - Storage buffer bindings per shader stage must not exceed **8** (`maxStorageBuffersPerShaderStage = 8`).
-- **Fixed-Point Atomic Accumulation**: WGSL compute shaders do not support atomic floating-point operations. When depositing charge/current to grid nodes, use normalized particle-weight units with fixed-point integer scaling on `atomic<i32>` ($2^{16} = 65536$ scale factor, bounded so $\sum q_{\text{fixed}} < 2^{31}-1$). In the Poisson solver step, divide back by the scale factor.
+- **Fixed-Point Atomic Accumulation**: WGSL compute shaders do not support atomic floating-point operations. When depositing charge/current to grid nodes, use normalized particle-weight units with fixed-point integer scaling on `atomic<i32>` (`CHARGE_SCALE = 131072` ($2^{17}$) for charge/current, `FORCE_SCALE = 65536` ($2^{16}$) for nuclear reaction forces; bounded so $\sum q_{\text{fixed}} < 2^{31}-1$, ADR-0007). Divide back by the same scale factor when reading.
 
 ## 4. PIC Physics & Device Modeling Rules
 - **Numerical Stability Verification Gate**: Before altering grid resolution ($\Delta x, \Delta y$), simulation dimensions, or time step ($\Delta t$), verify all three stability criteria (`checkStability` in `src/sim/world.ts`):
@@ -65,6 +65,7 @@
   - Electromagnetic fields (`Ex`, `Ey`, `Bz`) evolve dynamically via 2D Maxwell FDTD at a slowed speed of light $c$, subject to the Courant condition $c \cdot \Delta t \cdot \sqrt{2} / \Delta x \le 1$.
   - Canonical electrostatic potential relaxation uses the 4-color 9-point isotropic Mehrstellen stencil with Dirichlet-pinned electrodes (`nodeElectrodeId > 0`) and Dirichlet outer boundaries (`phi = 0`).
   - Preserve the rotational Faraday component $\mathbf{E}_{\text{rot}}$ ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$) by coupling only the incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior). Never damp total $\mathbf{E}$ directly toward $-\nabla \phi$ with large $\alpha$.
+  - Known exception, scheduled for removal: the one-way `jAlpha` replenishment on current-carrying conductor edges (`src/sim/poisson.ts` 0.15, `src/webgpu/stages/fields.ts` 0.05) partially damps $\mathbf{E}$ toward $-\nabla\phi$ and is gated globally on `switchOpen`. Ladder phases `PHYS-1` (unify) and `PHYS-2` (retire via Helmholtz projection) own it. Do not copy the pattern elsewhere or tune it as a knob.
   - Never clamp `phi` to supply rail bounds (`[V_min, V_max]`) or `rho` to artificial ranges; inductive back-EMF spikes naturally exceed the DC source voltage.
   - Keep inner grid-relaxation loops (`relaxDirichletPhi`) and per-particle hot paths free of per-step heap allocations (`new Float64Array`, `.splice()`, object literals) and material-table branching.
 - **Continuous Potential Kernels & Conservation Laws**:
@@ -105,7 +106,7 @@
 - NEVER model holes as moving particles; holes are empty valence bond slots (`src/sim/bonds.ts`, ADR-0005).
 - NEVER allow a headless Dawn `GPU` instance to be garbage-collected while `GPUDevice` is active (ADR-0012).
 - NEVER issue parallel `staging.mapAsync(GPUMapMode.READ)` calls on Dawn; readbacks must be sequential (ADR-0012).
-- NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (ADR-0011).
+- NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (ADR-0020).
 - NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
 - NEVER truncate continuous potential kernels with hard step cutoffs.
 - NEVER snap or teleport particle coordinates (`e.x`, `e.y`) across grid cells during bond freeing, hopping, or interface release.
@@ -151,7 +152,8 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
 ### 2. Synchronized ADR & Module Header Amendments
 - Whenever a code change modifies behavior governed by `@invariants` / `@anti-scope` at the top of a `.ts` file or a document in `docs/adr/`, update BOTH in the same step:
   1. Update the `@invariants` comment block at the top of the modified `.ts` file so code and comments never contradict each other.
-  2. Never delete historical context in `docs/adr/*.md`; append an `## Amendment (October 2026)` section at the bottom of the ADR explaining the new contract.
+  2. Never delete historical context in `docs/adr/*.md`; append an `## Amendment (<Month YYYY>) — <topic>` section at the bottom of the ADR explaining the new contract. If the amendment contradicts an earlier one, say which earlier text it supersedes.
+  3. In ADRs and docs, cite the symbol and file that holds a tuned constant (`ElectronPump` window in `src/sim/pump.ts`) rather than copying the number; copied constants are the main source of drift recorded in `docs/KNOWN-INCONSISTENCIES.md`.
 
 ### 3. Mandatory Verification & Entry-Point Stability
 - Run `npm run typecheck` and `npm test` after every step.
