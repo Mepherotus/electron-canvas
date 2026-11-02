@@ -52,16 +52,19 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
 2. Inspect `src/` (using `codegraph_explore` / `read_file`) to identify exact codebase hook points, struct/buffer layouts, and test files for the newly scaffolded phase, and populate its `Functional Description`, `Architectural / Design Description`, and `Prompt for the Implementation Agent` in `docs/IMPLEMENTATION-LADDER.md`.
 3. Run `npx tsx scripts/ladder.ts validate` to confirm all 9 sections, backticked references, and DAG acyclicity pass.
 
-### 6. Pre-Execution Goldfish Audit (`goldfish <ID>`)
+### 6. Pre-Execution Goldfish Review (`goldfish <ID>`)
+The goldfish must run in a **fresh session or subagent** that has seen nothing but the slice and the files it references. Never run it inside the elephant's conversation or inside the session that will implement Phase `<ID>`; if no fresh context is available, stop and say so instead of reviewing in place. Full protocol: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5.
 1. Export the isolated 1-hop phase slice:
    ```bash
    npx tsx scripts/ladder.ts export-slice <ID> --no-clip
    ```
-2. Read `.agent/tmp/phase-<ID>-slice.md` and audit every claimed hook point, symbol name, DOM selector, and buffer binding against `src/`, `index.html`, and `docs/UI-UX-SPEC.md` with **zero prior conversation assumptions**.
-3. Log any discovered discrepancies or verified constraints directly into Phase `<ID>` via:
-   ```bash
-   npx tsx scripts/ladder.ts note <ID> "<Goldfish audit finding>"
-   ```
+2. Review `.agent/tmp/phase-<ID>-slice.md` using only the slice, `AGENTS.md`, and the files, symbols, ADRs and tests it references (`codegraph_explore` for code). Do not open `docs/IMPLEMENTATION-LADDER.md` or an elephant pack. Run each stage in its own fresh subagent (`invoke_subagent`) where available:
+   - **G1 Comprehension:** paraphrase goal, deliverables and gate; list everything that had to be guessed.
+   - **G2 Code fit:** verify every file, symbol, signature, selector, buffer binding and test name against the live tree.
+   - **G3 Physics & invariants:** check against `AGENTS.md` §3–§4, §8 and the cited ADRs.
+   - **G4 Readiness:** numeric, measurable acceptance thresholds and a gate that would catch a wrong implementation.
+3. Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md` and reply with that path only.
+4. Do **not** edit code, the ladder, or ladder notes, and do not start implementing. The elephant resolves each finding (FIX / DEFER / REJECT) and records it with `npx tsx scripts/ladder.ts note <ID> "..."`; the worker then starts Phase `<ID>` in a new session.
 
 ### 7. Post-Execution Code-vs-Spec Drift Audit (`drift <ID>`)
 1. Export `.agent/tmp/phase-<ID>-slice.md` (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (plus any working tree changes).

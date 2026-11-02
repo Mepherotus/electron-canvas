@@ -16,7 +16,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **Execute phase `<ID>` end-to-end** | `/ladder execute phase <ID>` | `npm run ladder -- start <ID>` |
 | **Mark phase status** | `/ladder mark <ID> as done` | `npm run ladder -- done <ID>` |
 | **Append handoff note** | `/ladder add note to <ID> "<text>"` | `npm run ladder -- note <ID> "<text>"` |
-| **Export 1-hop slice for Goldfish audit** | `/ladder goldfish <ID>` | `npm run ladder -- export-slice <ID>` |
+| **Goldfish review (fresh session) of phase `<ID>`** | `/ladder goldfish <ID>` | `npm run ladder -- export-slice <ID>` |
 | **Audit completed phase code vs. spec** | `/ladder drift <ID>` | `npm run ladder -- export-slice <ID>` |
 | **Scaffold new phase into DAG** | `/ladder add phase <ID> "<Title>" --after <UP> --before <DOWN>` | `npm run ladder -- scaffold <ID> "<Title>" --after <UP> --before <DOWN>` |
 | **Pack context artifact for External Elephant** | `/ladder pack for elephant [phase <ID>]` | `npm run elephant:pack -- [--phase <ID>]` |

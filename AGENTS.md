@@ -161,7 +161,10 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
 ## 12. Living Implementation Ladder & External Elephant Workflow (Phase-Agnostic DAG Orchestrator)
 - **Canonical Specs, Workflow & Mockup**:
   - `docs/IMPLEMENTATION-LADDER.md`: Permanent, phase-agnostic living DAG specification for all past (`1`–`4B`), active (`5A`–`6D`), and future (`7A+`, `8.1`, `PERF-1`, etc.) phases with functional specs, architectural hook points, and agent prompts.
-  - `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`: Hybrid human-in-the-loop **External Elephant + Local DAG Ladder** architecture (tested and validated with the **Google Gemini App** as the External Elephant paired with **Gemini Argon** inside **Google Antigravity** as the local execution/review agent).
+  - `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`: Hybrid human-in-the-loop **Elephant–Goldfish + Local DAG Ladder** architecture (first validated with the **Google Gemini App** as the External Elephant and **Gemini Argon** inside **Google Antigravity**; since November 2026 **Claude Code** is the elephant). Loop: elephant spec → fresh-context Goldfish review → elephant resolves findings → worker executes → elephant drift audit.
+- **Elephant–Goldfish Session Separation**:
+  - A Goldfish review (`/ladder goldfish <ID>`) runs only in a fresh session or subagent that sees the exported slice, `AGENTS.md`, and the files the slice references; never in the elephant's conversation or in the session that implements the phase. Without a fresh context, skip the review rather than run it in place.
+  - Goldfish reviewers write findings to `.agent/tmp/phase-<ID>-goldfish.md` and edit nothing. The elephant resolves each finding (FIX / DEFER / REJECT) via `ladder note`, and the worker then starts in a new session.
   - `docs/UI-UX-SPEC.md` (`v2.2`): Pixel-exact `1920x1080` shell layout, `#teacher-drawer`, HUD `safeRect`, 6-tier `PointerArbiter`, and `screenToGrid` / `gridToScreen` affine contracts.
   - `docs/mockups/ui-v2-mockup.html`: Interactive reference mockup with `#selftest` (66 synthetic-event assertions).
 - **WSL2 Git Sandbox Guardrail**:

@@ -1,13 +1,17 @@
 ---
 name: external-elephant-ladder
-description: Orchestrate multi-phase development using the External Elephant + Local DAG Ladder workflow, 1-hop context slicing, Goldfish drift audits, and elephant context artifact generation
+description: Orchestrate multi-phase development using the External Elephant + Local DAG Ladder workflow, 1-hop context slicing, fresh-context Goldfish reviews, drift audits, and elephant context artifact generation
 ---
 
 # External Elephant + Local DAG Ladder Skill
 
 Use this skill to orchestrate multi-phase engineering and curriculum work in **Electron Canvas** by pairing:
-1. **The External Elephant** (high-context frontier chat session — tested and validated with **Google Gemini App** paired with **Gemini Argon** in **Google Antigravity**, and portable to ChatGPT / Claude Web) for macro-architecture, cross-phase curriculum planning, and adversarial code/spec review.
-2. **The Local DAG Ladder (`scripts/ladder.ts` + `docs/IMPLEMENTATION-LADDER.md`)** for deterministic 1-hop context slicing, phase execution, Goldfish pre-flight checks, code-vs-spec drift audits, and checkpoint artifact generation (`scripts/elephant-pack.ts`).
+1. **The Elephant** (Claude Code in the repository since November 2026; a frontier chat such as Google Gemini App, ChatGPT or Claude Web fed with elephant packs remains supported) for macro-architecture, cross-phase curriculum planning, phase specs and prompts, resolving Goldfish findings, and post-execution drift audits. The elephant does not implement phases.
+2. **The Goldfish** (a fresh Google Antigravity session or subagent per review) for zero-history review of one phase slice. It reports findings only.
+3. **The Worker** (a separate, fresh Google Antigravity session running Gemini Argon) for 1-hop phase execution. It is never the session that ran the Goldfish review of the same phase.
+4. **The Local DAG Ladder (`scripts/ladder.ts` + `docs/IMPLEMENTATION-LADDER.md`)** for deterministic 1-hop context slicing, phase execution, Goldfish reviews, code-vs-spec drift audits, and checkpoint artifact generation (`scripts/elephant-pack.ts`).
+
+The full loop (spec → Goldfish review → resolve → execute → drift audit) and the review protocol are defined in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
 
 ---
 
@@ -34,27 +38,33 @@ Always inspect the live DAG via `scripts/ladder.ts` rather than reading the enti
 
 ---
 
-## 2. Pre-Execution Goldfish Check (`export-slice <ID>` / `/ladder goldfish <ID>`)
+## 2. Pre-Execution Goldfish Review (`export-slice <ID>` / `/ladder goldfish <ID>`)
 
-Before executing a complex phase, run a zero-assumption **Goldfish Check** so stale assumptions or missing hook points are caught before editing code:
+Before executing a phase, run a zero-assumption **Goldfish Review** so stale assumptions, missing hook points and unmeasurable gates are caught before code is edited. Full protocol: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5–§6.
 
-1. **Export Isolated 1-Hop Slice:**
+1. **Use a Fresh Context:** The review must run in a new session or subagent that has seen nothing but the slice. Never run it inside the elephant's conversation or inside the session that will implement the phase. If no fresh context is available, skip the review rather than run it in place.
+2. **Export Isolated 1-Hop Slice:**
    ```bash
    npx tsx scripts/ladder.ts export-slice <ID> --no-clip
    ```
    This writes `.agent/tmp/phase-<ID>-slice.md` containing only Phase `<ID>`'s 1-hop upstream/downstream envelope, functional/architectural spec, open checkpoints, and agent prompt.
-2. **Audit Against Live `src/` with Zero Conversation Assumptions:**
-   - Read `.agent/tmp/phase-<ID>-slice.md` and verify every referenced file, function signature, DOM ID, and buffer binding directly against `src/`, `index.html`, and `docs/UI-UX-SPEC.md`.
-   - Check that no proposed change violates `maxStorageBuffersPerShaderStage <= 8`, `@workgroup_size <= 256`, `y-up` grid coordinates (`j = 0` at bottom), or `src/ui/ -> src/webgpu/ -> src/sim/` inward dependencies.
-3. **Record Findings:**
-   - Log any discovered hook-point adjustments or constraints into the phase's `Missing Information / TODOs` section:
-     ```bash
-     npx tsx scripts/ladder.ts note <ID> "<Goldfish audit finding or verified hook point>"
-     ```
+3. **Review in Stages, Each in Its Own Fresh Subagent Where Available:** using only the slice, `AGENTS.md`, and the files it references (never the full ladder or an elephant pack):
+   - **G1 Comprehension:** paraphrase goal, deliverables and gate; list everything that had to be guessed.
+   - **G2 Code fit:** verify every referenced file, function signature, DOM ID, buffer binding and test name against `src/`, `index.html`, and `docs/UI-UX-SPEC.md`.
+   - **G3 Physics & invariants:** check `maxStorageBuffersPerShaderStage <= 8`, `@workgroup_size <= 256`, `y-up` grid coordinates (`j = 0` at bottom), `src/ui/ -> src/webgpu/ -> src/sim/` inward dependencies, operator locality, CPU/WebGPU parity, and the ADRs the slice cites.
+   - **G4 Readiness:** acceptance thresholds are numeric and measurable, and the gate would catch a wrong implementation.
+4. **Report, Don't Fix:** Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md`. The Goldfish edits neither code nor the ladder.
+5. **Elephant Resolves:** The elephant verifies each finding, assigns FIX / DEFER / REJECT, edits the phase spec, and records one line per finding:
+   ```bash
+   npx tsx scripts/ladder.ts note <ID> "Goldfish G2-3 🔴 FIX: <what changed in the spec>"
+   ```
+   At most one re-review, and only when a 🔴 Blocker changed the spec materially. Physics targets are never softened to resolve a finding.
 
 ---
 
 ## 3. Executing a Phase with 1-Hop Context Isolation (`/ladder execute phase <ID>`)
+
+Run execution in a new session that did not perform the Goldfish review, after the elephant has resolved its findings.
 
 1. **Start Phase & Load 1-Hop Brief:**
    ```bash
