@@ -42,6 +42,33 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **`4B`** | `DONE` | Isotropic 9-Point Mehrstellen Relaxation & Neutral Cell-Centered Initialization | `docs/adr/0019-isotropic-grid-operators-and-neutral-init.md` |
 | **`1–4B`** | `DONE` | Composite alias for all foundational physics & dual-engine parity phases (`1` through `4B`) | `docs/FIRST-PRINCIPLES-ROADMAP.md` |
 
+## Worker Contract (applies to every phase; added by the Elephant review, November 2026)
+
+Every implementation agent follows these rules for every phase. They are repeated in short form as step 0 of each open phase's prompt.
+
+1. **Read the whole phase block.** That includes every `[Handoff Note]` under *Missing Information / TODOs*. Notes are binding and override the Functional Description, the Architectural Description and the prompt wherever they conflict; when two notes conflict, the later one wins. If the instructions are still ambiguous, record the question with `npm run ladder note <ID> "QUESTION: <text>"`, set `npm run ladder status-set <ID> BLOCKED`, and stop.
+2. **Measure before changing anything, on both engines.**
+   * Use the `PARITY-1` harness: `npm run measure -- --engine cpu|gpu [--step <n>]`, 3 seeds, at least 400 warmup steps and a window of at least 600 steps unless the phase says otherwise.
+   * Lesson claims are measured by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.
+   * Until `PARITY-1` is `DONE`, label every CPU-only number "CPU only".
+3. **Never game the gate.**
+   * Do not weaken a threshold, swap in an easier metric, tune a physics constant until a target passes, skip or delete a test, or loosen a conservation assertion (`totalCharge()`, energy, momentum, Gauss's law).
+   * If a target cannot be met within the phase's rules: record the measured values, set the phase `BLOCKED`, and stop for Elephant review.
+4. **Record every changed number** (old → new, and why) and every surprise with `npm run ladder note <ID> "<text>"`.
+5. **Visual review protocol (any UI-visible change):**
+   * Open the app on a clean origin, `http://127.0.0.1:8124/`. Clear that origin's `localStorage`, IndexedDB and Cache Storage, hard-reload, and confirm the default preset loads.
+   * Never clear storage on `localhost:8124`, which holds the owner's edited canvases.
+   * Capture before/after screenshots at 1920×1080 and at a 390×844 viewport.
+6. **Keep contracts in sync.**
+   * Update the `@invariants` header of every touched file.
+   * Append `## Amendment (October 2026)` to every ADR whose contract changes; never delete ADR history.
+   * Update `docs/UI-UX-SPEC.md` and the mockup for UI changes.
+7. **Verification gate:**
+   * Always run `npm run typecheck && npm test`.
+   * Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run export:lessons` when lessons change, and `npm run build`.
+   * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
+8. **Git:** run read-only git commands with `--no-optional-locks`.
+
 ## Master Execution Matrix
 
 | Order | Phase ID | Status | Title & Scope | Upstream Deps | Downstream Deps | Model | Mode | Effort |
@@ -51,16 +78,24 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 | **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`–`5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
-| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **7** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **9** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A` | `6C`, `6D` | Gemini Argon | `Normal` | `High` |
-| **10** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B` | `6D` | Gemini Argon | `Normal` | `High` |
-| **11** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **12** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`–`6D` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **13** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **14** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2` | `7A` | Gemini Argon | `Normal` | `High` |
-| **15** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-1`–`PHYS-3` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `7A` | Gemini Argon | `Normal` | `High` |
+| **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
+| **8** | **`UI-1`** | `READY` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **9** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **11** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **12** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **13** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **14** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **15** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **16** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **18** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **19** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **20** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A` | `7A` | Gemini Argon | `Normal` | `High` |
+| **22** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **23** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -357,7 +392,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `5F`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`, `5C`, `5D`, `5E`
-* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `7A`
+* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `PHYS-0`, `7A`
 * **Functional Description:**
   * Eliminates the ~10x voltmeter over-voltage anomaly where discrete carrier shot-noise and longitudinal field updates ratchet `-\int E \cdot dl` far above the PSU `sourceVoltage`, while strictly preserving the >5x inductive Faraday flyback spike in `f5-inductor` when the switch opens.
 * **Architectural / Design Description:**
@@ -374,6 +409,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `5F-1`:** Confirm voltmeter readings in `f1-wide-vs-narrow`, `f4-capacitor`, and `f8-pn-diode` remain bounded within `<= 1.15 * |V_source|` over 1,000 steps on both CPU and WebGPU, and `V_switch` in `f5-inductor` still spikes `>= 5 * |V_source|` when the switch opens.
+  * **[Handoff Note]:** Elephant review (November 2026): Checkpoint 5F-1's 'V_switch >= 5 * |V_source|' was never met. The shipped tests assert >= 5x the closed-switch drop (voltmeterCalibration.test.ts) and > 1.15 V (inductor-spike.test.ts). Measured peak is 0.21-0.24x V_source with no flux collapse after opening. Remediation is scheduled as PHYS-0.
+
 
 ---
 
@@ -382,9 +419,9 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6.0`: Headless Device & Circuit Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`)
 
 * **Phase ID:** `6.0`
-* **Status:** READY
-* **Depends On (Upstream):** `5A`–`5F`
-* **Depended On By (Downstream):** `6C`, `6D`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`
+* **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
   * Before authoring the multi-step UI storyboards for 3-terminal transistors (`6C`) and multi-component analog/digital circuits (`6D`), this phase builds a headless physics verification suite (`tests/feasibility/curriculum-devices.test.ts`) to tune and lock in exact cell coordinates, doping strides, barrier parameters, and grid dimensions (`70x40`, `112x64`, `140x80`).
   * Resolves the **2D planar wire-crossover constraint** required for cross-coupled bistable (`L14` Flip-Flop) and astable (`L15` Multivibrator) circuits.
@@ -399,18 +436,22 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Implement **Phase 6.0: Headless Physics Feasibility Gate (`tests/feasibility/curriculum-devices.test.ts` & `docs/CURRICULUM-GEOMETRIES.md`) for 3-Terminal Transistors (`BJT`, `MOSFET`, `JFET`), `RC` Filters (`Low-Pass`, `High-Pass`), and Regenerative Circuits (`Flip-Flop`, `Astable Multivibrator`)**.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6.0, including every `[Handoff Note]`) and implement **Phase 6.0: Headless Physics Feasibility Gate** (`tests/feasibility/curriculum-devices.test.ts` and `docs/CURRICULUM-GEOMETRIES.md`).
 
-  1. Design and verify stable 2D grid geometries (`checkStability(world)` passing) in `tests/feasibility/curriculum-devices.test.ts`:
-     - **NPN BJT (`70x40`):** Confirm emitter electron injection across a thin P-base into a reverse-biased collector with $I_C(\text{on}) / I_C(\text{off}) \ge 4$ and $I_C / I_B > 2.5$.
-     - **N-Channel JFET (`70x40`):** Confirm symmetric top/bottom P+ gate depletion pinch-off of an N-channel with $I_{DS}(V_{GS}=0) / I_{DS}(V_{GS}=-8\text{ V}) \ge 6$.
-     - **RC Low-Pass & High-Pass (`112x64`):** Confirm AC amplitude attenuation/transmission ratio $\ge 3\times$ between low and high AC frequencies.
-     - **Bistable Latch & Astable Multivibrator (`140x80`):** Confirm stable two-state memory retention (`L14`) and self-sustained periodic relaxation oscillation (`L15`) from a DC source. If a non-intersecting 2D crossover is required for cross-coupling, implement the cleanest minimal mechanism (e.g., split top/bottom supply rails or an insulated jumper pair) with full CPU/WebGPU parity.
-  2. Document the exact verified coordinates, doping strides, and world parameters in `docs/CURRICULUM-GEOMETRIES.md`.
-  3. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6.0 "<text>"`, run `npm run ladder status-set 6.0 BLOCKED` and stop.
+  1. Build every device in the lesson regime: preset-style scene builders plus `CANONICAL_LESSON_WORLD`, never `DEFAULT_WORLD` or `feasibility/types.ts` `resolveWorldSettings` (see `PARITY-1` F6). Use left-to-right topology: `ContactMinus` (emitter / source / cathode / input) on the left, `ContactPlus` on the right, no return loops. `checkStability` must pass.
+  2. Verify on both engines (3 seeds, 400 warmup + 600 window unless stated otherwise), with binding assertions (`expect(passed).toBe(true)`):
+     - **NPN BJT (`70x40`):** `I_C(on) / I_C(off) >= 4` and `I_C / I_B > 2.5`.
+     - **N-channel JFET (`70x40`):** `I_DS(V_GS = 0) / I_DS(V_GS = -8 V) >= 6`.
+     - **RC low-pass and high-pass (`112x64`):** amplitude attenuation / transmission ratio `>= 3x` between the low and high AC frequencies. Run at least 6,000 steps and assert DC blocking with the `PHYS-0B` criterion (`|I_DC| < 0.005 A`). Report dielectric leakage as a feasibility failure; never tune around it.
+     - **Bistable latch and astable multivibrator (`140x80`):** two-state memory retention, and self-sustained oscillation from DC with a period of about 150–400 steps. If a 2D crossover is needed for cross-coupling, implement the minimal mechanism (split supply rails or an insulated jumper pair) with CPU/WebGPU parity.
+  3. Write the verified coordinates, doping strides, world parameters and the measured 3-seed numbers for both engines into `docs/CURRICULUM-GEOMETRIES.md`.
+  4. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done 6.0`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6.0-1`:** Review `docs/CURRICULUM-GEOMETRIES.md` after Phase `6.0` completes to confirm that BJT base recombination does not starve collector current on WebGPU and that the `140x80` astable oscillator period fits within `1–2 s/div` on the oscilloscope (`~150–400` simulation steps per cycle).
+  * **[Handoff Note]:** Elephant review (November 2026): the RC feasibility case can be corrupted by the dielectric leak (PHYS-0B: about 2 A DC through the L04 capacitor at 10 V after about 2,500 steps; 4 V holds). Run the RC case for >= 6,000 steps, assert DC blocking, and report dielectric leakage as a feasibility failure rather than tuning around it.
+
   * **[Handoff Note]:** Enforce Left-to-Right Electron Flow Topology: place ContactMinus (Source/Emitter/Cathode) on the LEFT and ContactPlus (Drain/Collector/Anode) on the RIGHT (no closed return loops) so electrons drift left-to-right under V > 0 and align 1:1 with the 1D Band Profile.
 
 
@@ -421,7 +462,7 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Phase ID:** `6A`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`–`5F`
-* **Depended On By (Downstream):** `6B`, `6C`, `6D`
+* **Depended On By (Downstream):** `6B`, `6C`, `6D`, `PHYS-0`, `PHYS-0B`, `PARITY-1`, `UI-1`, `UX-2`
 * **Functional Description:**
   * **Lesson `L01`: Conductors, Insulators, Semiconductors & Semimetals (`f1-materials-first-principles`, Grid `70x40`)**
     * *Core Phenomenon:* How covalent bond slots (`bondSlots`) and binding energy ($E_b = E_C - E_V$) alone determine whether matter is a conductor, insulator, semiconductor, or semimetal.
@@ -473,6 +514,10 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-1`:** Ensure `tests/ui/lessons.test.ts` and `tests/ui/tooltips.test.ts` are updated cleanly when adding new curriculum preset IDs to `#experiment-select` and `lessons/index.json`.
+  * **[Handoff Note]:** Elephant review (November 2026, corrected): the 6A spec puts L04 Steps 1 and 3 at +/-10 V, but the shipped storyboard uses +/-4 V DC and an 8 V AC Step 4. At 10 V the dielectric leaks about 2 A after about 2,500 steps (3 seeds); at 4 V it passes the DC test by a hair (0.0455 A against 0.05 A). Remediation is scheduled as PHYS-0B.
+
+  * **[Handoff Note]:** Elephant review (November 2026): the L05 target |V_peak| >= 5 * |V_source| is unmet (measured 1.42 V at 6 V, 1.70 V at 8 V). tests/ui/lessons.test.ts checks 5x the closed-switch drop instead. Remediation is scheduled as PHYS-0, which also corrects the L05 callouts.
+
   * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, electrons moving left-to-right for V > 0, no bottom return loop) for L01, L02, L03, and L04 (only L05 inductor keeps a 2D hollow coil loop for Bz flux), and update any affected geometry assertions in tests/ui/experiments.test.ts.
 
   * **[Handoff Note]:** Use LessonStep[], morphSceneCells (src/sim/morph.ts), and applyLessonStep (src/ui/storyboard.ts) following the f8-pn-diode reference storyboard.
@@ -482,22 +527,97 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 ---
 
+## Phase `PARITY-1`: Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility
+
+* **Phase ID:** `PARITY-1`
+* **Status:** READY
+* **Depends On (Upstream):** `6A`
+* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`
+* **Functional Description:**
+  * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
+  * **Evidence (headless Dawn, seed 1, same preset / voltage / temperature / window on both paths; GPU through `new SimulationController({ presetId, device })` and `stepFrame()`, exactly as the app runs it):**
+
+    | Preset, condition | Channel | CPU test path | GPU app path (raw mean) | Shown in HUD |
+    | :--- | :--- | ---: | ---: | ---: |
+    | `f7-silicon-temperature`, 6 V, T = 0.25 | `I_silicon` | 0.041 | 0.109 (2.6×) | 0.088 |
+    | `f7-silicon-temperature`, 6 V, T = 0.65 | `I_silicon` / `T_silicon` | 2.25 / 0.665 | 1.99 / 0.829 (lattice 25% hotter) | 2.03 / 0.851 |
+    | → L06 "NTC ratio" | I(0.65) / I(0.25) | 54 | 18 | — |
+    | `f5-inductor`, 8 V | `V_switch` / `I_coil` | 0.42 / 1.29 | 0.75 / 1.19 | 0.58 / 0.85 |
+    | `f4-capacitor`, 4 V, steps 500–900 | `I_in` | −0.18 | −0.45 | −0.32 |
+    | `f2-field-before-flow`, 8 V | `I` at x = 35 | −2.70 | −2.48 | −1.92 |
+    | `f1-wide-vs-narrow`, 8 V | `I_narrow` | −2.95 | −2.80 | −2.18 |
+    | `f8-pn-diode`, ±6 V | rectification ratio | 7.2 | 7.9 | — |
+
+  * **Findings:**
+    * **F1 — CPU and GPU physics diverge** well beyond what a single seed explains for heating and semiconductor generation (the `f7` lattice runs 25% hotter on the GPU). The known structural splits are `jAlpha` 0.15 vs 0.05 and `localRho` 0.35 vs 0.45 (both `PHYS-1`); look for more. Re-measure with 3 seeds before attributing causes.
+    * **F2 — The HUD shows a different estimator than the tests compute.** `ProbeManager` (`src/ui/probes.ts:372-450`) shows `EMA(α = 0.15)` of a 128-sample window average, with an ammeter dead-band (`|EMA| < 0.005 → 0`).
+      * On the GPU path a sample is pushed once per frame (4 steps), so the window spans 512 steps there but 128 steps on the CPU path.
+      * `refresh()` advances the EMA again on every UI refresh, so the shown value depends on how often the UI refreshes.
+      * When no readback is ready, `pollDiagnostics()` returns cached diagnostics, so stale values are pushed again as new samples.
+      * Net effect: shown values lag the raw means by 20–30% in the table.
+    * **F3 — Lesson tests never replay the storyboard.** The app applies `sourceVoltage`, `temperature`, `materialOverrides`, `cellPatches`, `electrodeOverrides` and `warmupSteps` per step; tests skip all of that. Example: `L04` Step 4 (AC, 8 V) has a DC mean `I_in` of −1.68 A on the CPU over steps 4,000–6,000 (dielectric leakage under AC; see `PHYS-0B`), and no test covers it.
+    * **F4 — GPU warmup runs with stale parameters.** `SimulationSession.applyLessonStep` runs `gpuEngine.step(warmupSteps)` (`src/ui/sessionController.ts:1578-1583`), but `SimulationController.applyLessonStep` only calls `syncGpuParams()` / `pushGpuElectrodeState()` afterwards (`src/ui/sessionController.ts:1937-1955`).
+      * `setSourceVoltage` is CPU-only, while temperature and switch state are pushed to the GPU immediately, which is inconsistent.
+      * The CPU clock is not advanced for GPU warmup steps, so the PSU ramp and AC phase are off.
+      * Measured on `L08` Step 1 (V = 0, `warmupSteps: 120`, preset scene voltage 6 V): right after the step is applied the GPU shows `I_diode` = +0.29 A and `V_diode` = −0.78, and still +0.21 A averaged over the next 200 steps at "0 V". The CPU shows −0.08 A / +0.45 V.
+      * This affects `f8` Step 1, `f5` Step 2 (`warmupSteps: 220`) and every `6B` step that uses `warmupSteps`.
+    * **F5 — The HUD cell telemetry reads the wrong place, and stale data.** `SimulationSession.getCellTelemetry` (`src/ui/sessionController.ts:913-952`) reads `grid.phi[cj * grid.nx + ci]`. `phi` is an `(nx + 1) × (ny + 1)` node array at `dx = 0.5` (`nx = 2 × width`), so this uses the wrong stride and treats site indices as node indices: hovering cell `(i, j)` shows φ from near world `(i/2, j/2)`. Use `grid.samplePhi(ci + 0.5, cj + 0.5)`. In GPU mode it also reads the CPU grid, which is frozen at the last rebuild: on `f1` the frozen CPU `V_wire` reads 0.79 V while the live value is 6.35 V. So the hover φ and |E| are stale for the whole session. Audit every other UI read of `cpuEngine` state in GPU mode the same way.
+    * **F6 — The feasibility suite measures a different physics regime.** `feasibility/cases/*` build their own scenes on `DEFAULT_WORLD`: `c = 10`; `coreRadius = 0.3`, which turns `dampedWall`, `dirichletRelaxation`, `ribbonTransfer` and `junctionBarriers` all off through `resolveWorldSettings`; `T = 0.5`; `pumpRate = 1`; `fermiPressure = 0`. On top of that, `feasibility/types.ts` `resolveWorldSettings` rewrites `dt = 0.35·dx/c` whenever `c` is overridden. Lessons run `CANONICAL_LESSON_WORLD` (`c = 5`, `coreRadius = 0.5` so all regime flags are on, `dt = 0.025`). Feasibility numbers therefore do not describe the app, yet `6.0` and the `PHYS-*` regression net rely on them.
+    * **F7 — No test enforces parity or feasibility.** `tests/gpu/parity.test.ts` only checks `typeof result.passed === 'boolean'` and that values are finite. `tests/feasibility/*` check result shapes and never assert `passed === true`. The Dual-Engine Parity invariant (`AGENTS.md` §3) is untested.
+    * **F8 — Skipped first-principles PN tests.** `tests/sim/pn-junction.test.ts:304` (equilibrium depletion) and `:339` (±4 V rectification) have been `it.skip` since `469d081` (2026-10-24). `L08` relies on the tuned `f8` geometry (sparse dopants, `junctionBarriers`, `fieldBoundary: 'absorbing'`) instead.
+    * **F9 — The World Settings `relaxCoupling` control does nothing:** the CPU ignores it (`void relaxCoupling`, `poisson.ts:199`) and the GPU uses a hard-coded 0.05 (`stages/fields.ts:408, 446`). It is a visible control with no effect (wiring it up is `PHYS-1`; hide it until then).
+* **Architectural / Design Description:**
+  * **Stage A — One harness for both paths:**
+    * Add `--engine cpu|gpu` and `--step <n>` to `scripts/measure.ts`. `--step` replays storyboard step `n` through `SimulationController.applyLessonStep`; `--engine gpu` runs headless Dawn through `SimulationController` and `stepFrame()` with sequential `flushDiagnostics()` (ADR-0012).
+    * Report the raw window mean and the HUD estimator (`ProbeManager.latestValues`) side by side.
+    * Add `tests/parity/lesson-parity.test.ts` (run under `npm run test:gpu`). For every shipped lesson step it replays the step on both engines, 3 seeds, and asserts each default probe agrees within a stated tolerance (in seed-σ units).
+    * Observables that diverge because of known `PHYS-1` splits are marked `it.fails` with a comment naming the split, so the test turns red the moment parity improves and the marker must be removed.
+  * **Stage B — Fixes:**
+    * **F4:** in `SimulationController.applyLessonStep`, push GPU source and electrode state (`syncGpuParams`, `pushGpuElectrodeState(true)`, `refreshGpuElectrodes`) before any GPU warmup, and advance `cpuEngine.time` / `stepCount` for the warmup steps. Either move the warmup out of `SimulationSession.applyLessonStep` into the controller, or pass a sync callback.
+    * **F5:** compute telemetry with `samplePhi` / `sampleE` at world coordinates. In GPU mode, take φ and E from the GPU (a small hover-probe slot in `reduceDiagnostics`, or a throttled `readSnapshot`), or show the readout as unavailable; never show frozen CPU values.
+    * **F2:** use a sim-time averaging window identical on both paths; push a diagnostic sample only when its readback sequence number is new; advance the EMA once per new sample, never in `refresh()`. Show the averaging window in the scope legend tooltip. Lesson tests that make HUD-visible claims must assert against this same estimator.
+    * **F6:** feasibility cases build from the preset scene builders and `CANONICAL_LESSON_WORLD`; drop the hidden `dt` rewrite (or log it in the result).
+    * **F7:** make the parity and feasibility tests binding: assert `passed === true`, with the per-observable `it.fails` markers from Stage A.
+    * **F8:** do not un-skip in this phase. Record the two skipped tests as acceptance criteria for `PHYS-3`.
+    * **F9:** hide the `relaxCoupling` control until `PHYS-1` wires it.
+  * **Out of scope:** changing physics constants to close CPU/GPU gaps (`jAlpha`, `localRho` and the rest belong to `PHYS-1`), and changing lesson storyboards or claims. This phase makes the measurements trustworthy; it does not move them.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PARITY-1: Problem, Evidence table, Findings F1–F9, Stages A–B, Out of scope) and implement **Phase PARITY-1: Test/App Measurement Parity**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PARITY-1 "<text>"`, run `npm run ladder status-set PARITY-1 BLOCKED` and stop.
+  1. Stage A: extend `scripts/measure.ts` with `--engine cpu|gpu` and `--step <n>` (replaying storyboard steps through `SimulationController.applyLessonStep`), reporting raw window means and the HUD estimator side by side. Add `tests/parity/lesson-parity.test.ts` (3 seeds, every shipped lesson step, both engines), with `it.fails` markers only for observables tied to the known PHYS-1 constant splits.
+  2. Stage B: fix F4 (GPU warmup sync and clock), F5 (telemetry sampling and GPU-mode source), F2 (one estimator for both paths), F6 (feasibility on CANONICAL_LESSON_WORLD and preset scenes), F7 (binding assertions) and F9 (hide relaxCoupling). Record F8 as a PHYS-3 acceptance criterion via `npm run ladder note PHYS-3 "<text>"`.
+  3. Do not change physics constants or lesson claims. If a fix changes a lesson's measured number, record the before/after values with `npm run ladder note <phase> "<text>"`.
+  4. Update the `@invariants` headers of every touched file.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PARITY-1-1`:** The evidence table is single-seed. Stage A's 3-seed parity test must replace it before any F1 cause is assigned. Record the 3-seed table with `npm run ladder note PARITY-1 "..."`.
+  * **[Handoff Note]:** Elephant review (November 2026): another source of 'what I see differs from the tests' — the app restores a full saved snapshot (scene, storyboard, worldOverrides) from localStorage on startup, so the owner can be looking at an edited or outdated copy of a lesson. UI-1 fixes this (badge, snapshot versioning, no saving of pristine sessions). Until then, every app-path comparison here must run on a clean origin (Worker Contract rule 5).
+
+  * **Checkpoint `PARITY-1-2`:** After this phase, every downstream verification gate (`6.0`, `6B`, `PHYS-*`) must report both engines' numbers from the Stage A harness, not CPU-only numbers.
+
+---
+
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** READY
-* **Depends On (Upstream):** `5A`–`5F`, `6A`
-* **Depended On By (Downstream):** `6C`, `6D`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`
+* **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
   * **Lesson `L06`: Intrinsic Semiconductors, Band Gap & Thermal Activation (`f7-silicon-temperature`, Grid `70x40`)**
     * *Core Phenomenon:* Thermal phonon excitation across a finite bandgap ($E_b = 1.10\text{ eV}$) creates equal electron-hole pairs ($n = p$), causing resistance to drop exponentially with temperature (NTC thermistor), whereas collapsing $E_b \to 0$ turns the crystal into a semimetal.
-    * *Step 1 (`1. Cryogenic Freeze-Out (T = 0.05 eV)`):* `2.8x` zoom on intrinsic `Silicon` bar (`E_b = 1.10 eV, V = +6.0 V, T = 0.05 eV`), `bondingElectrons: true, freeElectrons: true, vacancies: true, nucleiVibration: true`, Dock: `band`.
-    * *Step 2 (`2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.30 eV)`):* `2.4x` zoom, raises `T` to `0.30 eV`, Dock: `band`.
+    * *Step 1 (`1. Cold Silicon: Few Free Carriers (T = 0.25 eV)`):* `2.8x` zoom on intrinsic `Silicon` bar (`E_b = 1.10 eV, V = +6.0 V, T = 0.25 eV`), `bondingElectrons: true, freeElectrons: true, vacancies: true, nucleiVibration: true`, Dock: `band`. (Amended by Elephant review, November 2026: `T = 0.25 eV` is the `checkStability` Debye floor at `dx = 0.5`; `new Engine` throws `StabilityError` below it. The callout must say the simulation uses a compressed energy scale, so the meaningful quantity is $E_b / k_B T \approx 4.4$, not the absolute temperature.)
+    * *Step 2 (`2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)`):* `2.4x` zoom, raises `T` to `0.45 eV`, Dock: `band`.
     * *Step 3 (`3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)`):* `1.2x` zoom, `T = 0.65 eV`, Dock: `scope` (`yt` with `Ghost Trace`).
-    * *Step 4 (`4. Semiconductor vs. Semimetal Threshold`):* `2.0x` zoom, returns `T` to `0.06 eV`, switches dock to `band`, and steps `E_b` down to `0.02 eV` (`showPrediction: true`).
+    * *Step 4 (`4. Semiconductor vs. Semimetal Threshold`):* `2.0x` zoom, returns `T` to `0.25 eV`, switches dock to `band`, and steps Silicon `E_b` down to `0.02 eV` via `materialOverrides` (`showPrediction: true`).
   * **Lesson `L07`: Extrinsic Doping — P-Type Acceptors & N-Type Donors (`f7b-extrinsic-doping`, Grid `70x40`)**
     * *Core Phenomenon:* Substituting `1:4` lattice sites with `Donor` ($\oplus$) or `Acceptor` ($\ominus$) impurity atoms creates abundant majority carriers (`Free e-` or `Holes`) at room temperature while keeping every region macroscopically charge-neutral ($\rho = 0$).
-    * *Step 1 (`1. Intrinsic Silicon Baseline`):* `2.4x` zoom on pure `Silicon` at low `T = 0.12 eV`, `V = +4.0 V`, Dock: `band`.
+    * *Step 1 (`1. Intrinsic Silicon Baseline`):* `2.4x` zoom on pure `Silicon` at `T = 0.25 eV` (stability floor; formerly `0.12 eV`), `V = +4.0 V`, Dock: `band`.
     * *Step 2 (`2. N-Type Doping: Donor Ions (+) & Majority Electrons`):* Surgically morphs (`cellPatches`) the bar to `Donor` (`stride = 2`), `2.6x` zoom, `freeElectrons: true, vacancies: true, bondingElectrons: true`, Dock: `band`.
     * *Step 3 (`3. P-Type Doping: Acceptor Ions (-) & Majority Holes`):* Surgically morphs the bar to `Acceptor` (`stride = 2`), `2.6x` zoom, Dock: `band`.
     * *Step 4 (`4. Macroscopic Charge Neutrality (rho = 0)`):* `1.5x` zoom, `V = 0.0 V`, enables `voltageMap` in `Charge rho` mode (`showPrediction: true`).
@@ -510,22 +630,35 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 * **Architectural / Design Description:**
   * Populates `steps: LessonStep[]` for `L06` (`f7-silicon-temperature`), `L07` (`f7b-extrinsic-doping`), and `L08` (`f8-pn-diode`) on `70x40` grids (with `36x20` micro-zoom camera frames on the junction core), using `morphSceneCells` in `L07` and `warmupSteps: 120` in `L08` Step 1 so the equilibrium zero-bias depletion zone is immediately visible on load.
   * Quantitative targets verified in `tests/ui/lessons.test.ts`:
-    * `L06`: NTC thermal activation ratio $|I(T=0.65\text{ eV})| / \max(|I(T=0.05\text{ eV})|, 10^{-3}) \ge 5.0$.
-    * `L07`: local charge neutrality $|\langle\rho\rangle| < 0.02$ after N-type and P-type `morphSceneCells` patches, with doped conductivity $\ge 3\times$ intrinsic baseline at $T = 0.12\text{ eV}$.
-    * `L08`: diode rectification ratio $|I(+6\text{ V})| / \max(|I(-6\text{ V})|, 10^{-3}) \ge 8.0$ and depletion width expansion $W_{\text{dep}}(-6\text{ V}) / W_{\text{dep}}(0\text{ V}) \ge 1.6$.
+    * `L06`: NTC thermal activation ratio $|I(T=0.65\text{ eV})| / \max(|I(T=0.25\text{ eV})|, 10^{-3}) \ge 5.0$.
+    * `L07`: local charge neutrality $|\langle\rho\rangle| < 0.02$ after N-type and P-type `morphSceneCells` patches, with doped conductivity $\ge 3\times$ intrinsic baseline at $T = 0.25\text{ eV}$, asserted separately for N-type and P-type.
+    * `L08`: diode rectification ratio $|I(+6\text{ V})| / \max(|I(-6\text{ V})|, 10^{-3}) \ge 8.0$ and depletion width expansion $W_{\text{dep}}(-6\text{ V}) / W_{\text{dep}}(0\text{ V}) \ge 1.6$, with $W_{\text{dep}}$ taken from the single depletion span containing the metallurgical junction and time-averaged over at least 200 steps.
+  * **Measurement protocol (Elephant review, November 2026):** every current target is the 3-seed mean (`scene.seed = 1, 2, 3`) of `|I|` averaged over a 600-step window after at least 400 warmup steps. Shorter windows are dominated by start-up transients. On the current loop-topology presets, a 150–300-step window measured an NTC ratio of 1.8 and a rectification ratio of 4.5; the 400 + 600 protocol measured 6.1–54 and 7.2–15.2 respectively.
+  * **Baselines measured on the pre-6B presets (single seed, 300 + 300 window, so indicative only):** `L07` N-type gain 1.8×, **P-type gain 0.2×** (Acceptor bar conducts less than intrinsic Silicon); `L08` $W_{\text{dep}}$ ratio 1.32, with 8 fragmented spans at 0 V. Both are at risk of failing their targets and must be re-measured with the protocol before storyboards are authored.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 150 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase 6B) and implement **Phase 6B: Solid-State & PN Junction Storyboard Curriculum (`L06` Intrinsic Semiconductors & Bandgap, `L07` Extrinsic P & N Doping, `L08` PN Junction, Depletion Region & Diode Rectification)** in `src/ui/experiments.ts` and `lessons/*.json`.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6B, including the Measurement protocol and every `[Handoff Note]`) and implement **Phase 6B: Solid-State & PN Junction Storyboard Curriculum** (`L06`, `L07`, `L08`) in `src/ui/experiments.ts`, `src/ui/sessionController.ts` and `lessons/*.json`.
 
-  1. Author the 4-step `LessonStep[]` storyboards for `L06`, `L07`, and `L08` with `cameraRect`, `spotlightRect`, `cellPatches` (for live N/P doping morphs in `L07`), `warmupSteps` (for zero-bias depletion formation in `L08` Step 1), `1D Band & Potential Profile` transitions, and Step 4 prediction challenges.
-  2. Run `npm run export:lessons` and add automated verification tests in `tests/ui/lessons.test.ts`.
-  3. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6B "<text>"`, run `npm run ladder status-set 6B BLOCKED` and stop.
+  1. Pre-flight repairs:
+     a. `tests/sim/psu.test.ts` "sustains non-stalling DC current…": since 6A, the wire sits to the LEFT of `ContactPlus` in `f1-wide-vs-narrow`, so the field out of `ContactPlus` points in −x. Assert `expect(avgEx).toBeLessThan(0)` and restore the explanatory comment with the new coordinates. Change nothing else.
+     b. `SimulationSession.loadPreset` and `reset` must call `resetMaterialsToDefault()` before `buildEngine()`. Every step that depends on a material's `E_b` sets it in its own `materialOverrides`. Add a regression test (L01 Step 3 → `loadPreset('f7-silicon-temperature')` → Silicon `bindingEnergy === 1.10`) and update the `sessionController.ts` header.
+  2. Rebuild `f7-silicon-temperature`, `f7b-extrinsic-doping` (currently `32x20`) and `f8-pn-diode` as `70x40` left-to-right rails (nothing at `y < 14`). For `f8`, keep the junction core verbatim (`[25..45) x [23..30)` Silicon, stride-2 dopants, `fieldBoundary: 'absorbing'`, `junctionBarriers: true`) and re-route only the leads. Update coordinate-dependent tests, keeping every assertion's physical sign meaningful.
+  3. Measure first, on both engines, replaying each storyboard step (`npm run measure -- --engine cpu|gpu --step <n>`), using the Measurement protocol (3 seeds, 400 warmup + 600 window). Every temperature must be `>= 0.25 eV`. If a target is missed, follow step 0's stop rule.
+  4. Author the 4-step storyboards (`cameraRect`, `spotlightRect`, `cellPatches` for the L07 doping morphs, `warmupSteps` for L08 Step 1, band-profile transitions, Step 4 predictions; `shortLabel` on every step if `UX-1` has added it). Callouts describe only measured behaviour. Until `PHYS-3` lands, L06 may say "conduction rises steeply with temperature" but must not say exponential or Boltzmann-activated.
+  5. Add binding tests in `tests/ui/lessons.test.ts` that replay each step on both engines and assert the L06–L08 targets.
+  6. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done 6B`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6B-1`:** Verify in `L08` Step 1 (`V = 0 V`) and Step 4 (`V = -6 V`) that the shaded depletion width $W_{\text{dep}}$ in `bandProfile.ts` visibly widens by $\ge 1.6\times$ when switching from `0 V` to `-6 V`.
+  * **[Handoff Note]:** Elephant review (November 2026): every baseline recorded in this phase's spec was measured on the CPU only. The single-seed app path differs markedly (L06 NTC ratio 54 on CPU vs 18 on GPU; I(T=0.25) is 2.6x higher on GPU). Re-measure all 6B targets with the PARITY-1 harness on both engines, replaying each storyboard step, and gate on both.
+
+  * **[Handoff Note]:** Elephant review (November 2026): L06's NTC ratio is partly produced by thermoScale = clamp((T_bath - 0.25) * 4), a programmed ramp on the slider temperature that is discontinuous at T = 0.25 (see PHYS-3 notes), not purely by Boltzmann statistics. Until PHYS-3 lands, L06 callouts may say 'conduction rises steeply with temperature' but must not call it exponential or Boltzmann-activated.
+
   * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, no bottom return loop) for L06, L07, and L08 so electrons drift left-to-right under V > 0 and the 1D Band Profile aligns vertically with the bar.
+  * **[Handoff Note]:** Elephant review of 6A (November 2026, commit `5b5f552`): (1) `tests/sim/psu.test.ts` fails deterministically on main (`avgEx = -0.01515`, sign error from the ContactPlus relocation) — fixed by Step 0a. (2) Material overrides leak across lessons because `loadPreset` never resets the global `MATERIALS` table — fixed by Step 0b. (3) L01 Step 3 sets `T = 0.05 eV` at runtime, below the `checkStability` Debye floor that `new Engine` enforces; the storyboard path bypasses the constructor guard. 6B must not repeat this; L01 needs a follow-up. (4) L05 flyback is far below spec: measured peak `V_switch` is 1.42 V at 6 V (0.24 × V_source) and 1.70 V at 8 V (0.21 ×), against the spec's ≥ 5 × V_source. `tests/ui/lessons.test.ts` compares against 5 × the closed-switch drop instead, so it passes vacuously, and the L05 callouts overstate the physics. Out of scope for 6B; scheduled as Phase `PHYS-0` (Inductive Flyback Fidelity). (5) L02 spec describes surface charges steering E "around wire bends", but `buildF2Scene` is now a straight wire with no bends; Step 4 is titled "Reversing Polarity" but never reverses.
 
 
 ---
@@ -533,8 +666,8 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6C`: Curriculum Block C — Three-Terminal Transistors: `BJT`, `MOSFET` & `JFET` (`Lessons L09 – L11`)
 
 * **Phase ID:** `6C`
-* **Status:** BLOCKED (5F, 6.0, 6B)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6B`
+* **Status:** BLOCKED (6.0, 6B, PHYS-3)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6B`, `PHYS-3`
 * **Depended On By (Downstream):** `6D`
 * **Functional Description:**
   * **Lesson `L09`: Bipolar Junction Transistor — NPN BJT (`f9a-bjt-transistor`, Grid `70x40`)**
@@ -565,14 +698,19 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Using the verified geometries from `docs/CURRICULUM-GEOMETRIES.md` (Phase 6.0) and the specifications in `docs/IMPLEMENTATION-LADDER.md` (Phase 6C), implement **Phase 6C: Three-Terminal Transistor Storyboard Curriculum (`L09` NPN BJT, `L10` N-Channel MOSFET, `L11` N-Channel JFET)** in `src/ui/experiments.ts` and `lessons/*.json`.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6C, including every `[Handoff Note]`) and implement **Phase 6C: Three-Terminal Transistor Storyboard Curriculum** (`L09` NPN BJT, `L10` N-channel MOSFET, `L11` N-channel JFET) in `src/ui/experiments.ts` and `lessons/*.json`.
 
-  1. Author the 4-step `LessonStep[]` storyboards for `L09`, `L10`, and `L11`, configuring `#group-gate-voltage` bounds (`[-8, 0]` for JFET, `[0, 6]` for BJT/MOSFET), multi-probe placements (`I_B`/`I_C`, vertical JFET pinch-off voltmeter), and `1D Band` / `Oscilloscope` transitions.
-  2. Run `npm run export:lessons` and add automated verification tests in `tests/ui/lessons.test.ts` asserting each transistor's on/off current modulation across steps.
-  3. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6C "<text>"`, run `npm run ladder status-set 6C BLOCKED` and stop.
+  1. Before authoring, re-measure every `6.0` geometry in `docs/CURRICULUM-GEOMETRIES.md` on both engines (`npm run measure -- --engine cpu|gpu`, 3 seeds, 400 warmup + 600 window). `PHYS-1`–`PHYS-3` have moved those baselines. Record the new table with `npm run ladder note 6C "<table>"`.
+  2. Author the 4-step storyboards with left-to-right topology (emitter / source `ContactMinus` on the left, base / gate in the centre, collector / drain `ContactPlus` on the right). Set the `#group-gate-voltage` bounds (`[-8, 0]` JFET, `[0, 6]` BJT/MOSFET), the probes (`I_B` / `I_C`, the vertical JFET pinch-off voltmeter), the band / scope dock transitions, Step 4 predictions, and `shortLabel` on every step if `UX-1` has added it.
+  3. Make the `npn-bjt` and `jfet` prefabs in `#stamp-select` match the verified lesson geometry (Checkpoint 6C-1).
+  4. Add binding tests in `tests/ui/lessons.test.ts` that replay each step on both engines and assert each transistor's on/off modulation. Callouts claim only measured behaviour.
+  5. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done 6C`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6C-1`:** Ensure that when `L09` (`BJT`) or `L11` (`JFET`) is loaded, the `npn-bjt` and `jfet` prefabs in `#stamp-select` match the lesson's verified geometry so students can stamp additional transistors in Sandbox Mode.
+  * **[Handoff Note]:** Elephant reorder (November 2026, owner decision): 6C now runs after PHYS-3, so author L09-L11 against the orbital-well, energy-conserving physics, not the pre-PHYS gates. Before authoring, re-run every 6.0 geometry in docs/CURRICULUM-GEOMETRIES.md with 'npm run measure' (3 seeds, 400 + 600 steps), because PHYS-1-PHYS-3 will have moved the device baselines 6.0 recorded.
+
   * **[Handoff Note]:** Enforce Left-to-Right Electron Flow for all 3 transistors (L09 NPN BJT, L10 MOSFET, L11 JFET): Emitter/Source (ContactMinus) on LEFT, Base/Gate in CENTER, Collector/Drain (ContactPlus) on RIGHT so electrons flow left-to-right.
 
 
@@ -581,9 +719,9 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 ## Phase `6D`: Curriculum Block D — Analog Filters, Flip-Flops & Multivibrators (`Lessons L12 – L15`)
 
 * **Phase ID:** `6D`
-* **Status:** BLOCKED (5F, 6.0, 6C)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6C`
-* **Depended On By (Downstream):** `PHYS-1`, `7A`
+* **Status:** BLOCKED (6.0, 6C, PHYS-0B)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B`
+* **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Lesson `L12`: RC Low-Pass Filter (`f10-rc-lowpass`, Grid `112x64`)**
     * *Core Phenomenon:* A series resistive constriction ($R$) followed by a shunt parallel-plate capacitor ($C$) passes slow DC / low-frequency AC signals to the output ($V_{\text{out}} \approx V_{\text{in}}$) while shunting rapid high-frequency AC fluctuations before the capacitor can charge ($V_{\text{out}} \to 0$).
@@ -620,14 +758,20 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 180 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Using the verified geometries from `docs/CURRICULUM-GEOMETRIES.md` (Phase 6.0) and the specifications in `docs/IMPLEMENTATION-LADDER.md` (Phase 6D), implement **Phase 6D: Multi-Component Analog & Digital Circuit Storyboard Curriculum (`L12` RC Low-Pass Filter, `L13` RC High-Pass Filter, `L14` Bistable Flip-Flop, `L15` Astable Multivibrator)** on `112x64` and `140x80` grids in `src/ui/experiments.ts` and `lessons/*.json`.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6D, including every `[Handoff Note]`) and implement **Phase 6D: Multi-Component Analog & Digital Circuit Storyboard Curriculum** (`L12` RC low-pass, `L13` RC high-pass, `L14` bistable flip-flop, `L15` astable multivibrator) on `112x64` and `140x80` grids in `src/ui/experiments.ts` and `lessons/*.json`.
 
-  1. Author the 4-step `LessonStep[]` storyboards for `L12`, `L13`, `L14`, and `L15`, including `electrodeOverrides` (for low/high AC frequency sweeps in `L12`/`L13`), dual-voltmeter scope traces (`V_in`/`V_out` and `V_Q`/`V_Qbar`), and Step 4 prediction challenges.
-  2. Run `npm run export:lessons` and add automated verification tests in `tests/ui/lessons.test.ts` and `tests/ui/experiments.test.ts`.
-  3. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6D "<text>"`, run `npm run ladder status-set 6D BLOCKED` and stop.
+  1. Start from the `6.0` geometries, re-measured on both engines after `PHYS-3` (record the table with `npm run ladder note 6D "<table>"`). Use left-to-right topology: input / negative supply on the left, output / positive supply on the right.
+  2. Validate every capacitor with the hardened `PHYS-0B` criteria at its storyboard voltages: at least 12,000 steps, `|I_DC| < 0.005 A`, no voltage sag, and breakdown margin `V_bd >= 2.5 x V_peak`.
+  3. Author the 4-step storyboards: `electrodeOverrides` for the low/high AC sweeps in L12/L13, dual-voltmeter scope traces (`V_in` / `V_out`, `V_Q` / `V_Qbar`), Step 4 predictions, and `shortLabel` on every step if `UX-1` has added it.
+  4. Add binding tests in `tests/ui/lessons.test.ts` and `tests/ui/experiments.test.ts` that replay each step on both engines.
+  5. Do the Checkpoint 6D-1 walkthrough of every shipped lesson using the visual review protocol (clean `127.0.0.1` origin) at 1920×1080, confirming callouts never cover active circuit branches. Record screenshot paths via `npm run ladder note 6D "<text>"`.
+  6. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done 6D`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6D-1`:** After completing Phase `6D`, run a full 15-lesson browser walkthrough (`L01` through `L15`) at `1920x1080` to verify that every step's callout cards obey `protectRects` avoidance and never obscure active circuit branches.
+  * **[Handoff Note]:** Elephant review (November 2026): RC filters and multivibrators rely on Insulator dielectrics, and the L04 capacitor leaks about 2 A at 10 V after a few thousand steps (PHYS-0B). 6D now depends on PHYS-0B; validate every 6D capacitor for >= 6,000 steps at its storyboard voltages.
+
   * **[Handoff Note]:** Enforce Left-to-Right Topology for L12-L15: place input/negative supply terminals on the left and output/positive supply terminals on the right so electron drift and signal propagation flow left-to-right.
 
 
@@ -635,11 +779,118 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 # PART III: Phase PHYS — First-Principles Magic-Number Elimination & Solver De-Calibration (`PHYS-1` – `PHYS-3`)
 
+## Phase `PHYS-0`: Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric
+
+* **Phase ID:** `PHYS-0`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`
+* **Depended On By (Downstream):** `PHYS-1`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant review, November 2026):** The `L05` (`f5-inductor`) lesson and Checkpoints `5F-1` / `PHYS-2-1` promise an open-switch flyback of at least $5 \cdot |V_{\text{source}}|$. That target has never been met. The code-level contract since `5F` has been "at least 5 × the closed-switch voltage drop" (`tests/sim/voltmeterCalibration.test.ts`) and "> 1.15 V" (`tests/sim/inductor-spike.test.ts`). Both pass even when no inductive kick happens at all.
+  * **Evidence (CPU, seed 1, `f5-inductor`, 600 closed-switch steps then 800 open-switch steps, `dt = 0.025`):**
+    * Opening the switch does not interrupt the current. At 8 V, `I_coil` goes from 0.80 A to 2.60 A 80 steps after opening and is still 1.44 A at step 500. Core $B_z$ (sampled at `(35, 20.5)`) goes from −0.031 to −0.048 at step 80 and only reaches −0.025 by step 800. With no flux collapse there is no $-\partial_t B_z$ and therefore no Faraday kick.
+    * The peak of `V_switch` arrives late (steps 731–800), not at the opening instant. What the existing tests record is the slow approach to the open-circuit voltage, not an inductive spike.
+    * Even terminal-to-terminal (`x = 8.5 → 13.5`, `y = 7.5`, which reads about 2× the in-switch probe `x = 10.2 → 11.8`), the open switch never holds the DC source voltage within 800 steps: peak 4.96 V at 6 V and 5.64 V at 8 V.
+    * The closed-switch coil current does not scale with voltage (400–600-step mean: 0.92 A at 6 V, 0.85 A at 8 V). It is pump-limited rather than ohmic, so the stored energy $\tfrac12 L I^2$ is capped by the `PHYS-2` pump constants.
+  * **Root-cause hypotheses, to be confirmed or rejected in Stage A:**
+    * **H1 — Leaky switch:** an open `Switch` is a finite 6.0 eV energy offset (`effectiveOffset`, `src/sim/scene.ts:118-123`), not an insulating gap. Electrons with enough energy cross it, so the switch cannot interrupt current and the gap voltage is capped near the barrier height.
+    * **H2 — Window shorter than the physics:** at `c = 5` the 3-turn coil (about 320 wire sites) takes about 2,560 steps for one end-to-end transit, and the core-crossing coupling between turns (about 20 sites) takes about 160 steps. The test windows (80 steps in `tests/ui/lessons.test.ts`, 250 steps in `tests/sim/inductor-spike.test.ts`) are shorter than one inter-turn coupling time, so in that window the coil behaves like a transmission line ($V \approx I Z_0$), not a lumped inductor.
+    * **H3 — Inner contact removes core flux:** the inner `ContactPlus` pad `[24..27) x [19..23)` touches the hollow core `[27..45) x [18..23)`. If electrode sites zero $B_z$ (as `AGENTS.md` §4 states — verify this in code), the pad acts as a flux-excluding slug on the core edge and lowers the effective inductance.
+    * **H4 — Global switch-state gate:** `FieldGrid.setConductingSites` (`src/sim/field.ts:148-155`) marks every site non-conducting while `switchOpen` is true, and `couplePhiToE` (`src/webgpu/stages/fields.ts:401, 439`) gates on `params.switchOpen == 0u`. This global gate was added in `d9e305b` to stop the `jAlpha` boost erasing the Faraday EMF. It violates Strict Operator Locality: opening one switch changes field coupling everywhere, which will matter for multi-switch circuits in `6D`.
+  * **Targets** (`f5-inductor`, terminal-to-terminal probe, 3-seed mean, CPU and WebGPU):
+    * **Interruption:** within 400 steps of opening, the net electron crossing rate through the switch cross-section (`addCrossingCounter` at `x = 11`) falls below 5% of its closed-switch value.
+    * **Flux collapse:** within 800 steps of opening, $|B_z|$ at the core centre falls to at most 50% of its closed-switch mean.
+    * **Kick:** peak $|V_{\text{switch}}| \ge 2 \cdot |V_{\text{source}}|$ (floor), reached before the open-circuit settling time; the stretch goal is $5 \cdot |V_{\text{source}}|$.
+    * **Causality control:** the same protocol on the equal-wire-length bifilar hairpin in `feasibility/cases/f5-inductor.ts` gives a peak of at most $1.1 \cdot |V_{\text{source}}|$. This proves the kick comes from coil flux rather than from charge pile-up.
+* **Architectural / Design Description:**
+  * **Stage A — Diagnose before changing anything:** add `tests/sim/flyback-diagnostics.test.ts`, which logs time series of crossing-counter current at the switch, core $B_z$, the terminal-to-terminal voltage and the in-switch voltage, at 6 V and 8 V, over at least 2,560 open-switch steps, for 3 seeds. Run it with no `src/` changes, record H1–H4 outcomes with `npm run ladder note PHYS-0 "..."`, and keep the test as the regression harness.
+  * **Stage B — Fixes, applied one at a time with the Stage A harness re-run after each:**
+    * **B1 Measurement (`src/ui/probes.ts`, `src/webgpu/stages/thermostat.ts` `PROBE_TYPE_VOLTMETER`, `src/ui/experiments.ts` `f5-inductor` probes):** move `V_switch` to span terminal to terminal (from the Metal lead at `x ≈ 9.0` to the coil entrance at `x ≈ 13.0`), measure coil current with a crossing counter or a time-averaged line current, and size every flyback test window from the computed transit times rather than hard-coded step counts. Keep CPU/WebGPU probe parity.
+    * **B2 Physical gap (`src/sim/scene.ts` `effectiveOffset`, `src/sim/forces.ts` `isConductorMaterial` / transitions, `src/sim/engine.ts:372-432`, the matching rule in `src/webgpu/stages/push.ts`):** treat an open `Switch` as an insulating gap that free electrons cannot enter, using the same rule as the `Vacuum`/`Insulator` boundary (field emission only above `workFunction`). This replaces the hard-coded 6.0 eV offset. Electrons already inside switch sites when it opens keep their phase-space state and drift out under the local field; never snap or teleport them.
+    * **B3 Locality (`src/sim/field.ts:153`, `src/sim/poisson.ts:270-305`, `src/webgpu/stages/fields.ts:401, 439`):** replace the global `|| switchOpen` / `params.switchOpen == 0u` gate with a local rule that excludes only open `Switch` sites and keeps the existing local opposing-EMF test (`eDotG >= 0 && jDotG >= 0`). If the local rule damps the flyback again (the reason `d9e305b` added the global gate), keep the global gate, record it in `docs/KNOWN-INCONSISTENCIES.md`, and leave its removal to the `PHYS-2` Helmholtz projection.
+    * **B4 Geometry (`buildF5SpiralScene`, `src/ui/experiments.ts:263-298`, only if H3 is confirmed):** keep at least one Metal site between the inner `ContactPlus` and the hollow `Vacuum` core, and shrink the pad if needed. The core must stay hollow `Vacuum`. Keep the `70x40` grid and update the `L05` storyboard `cameraRect`/`targetCell` values if coordinates move.
+  * **Out of scope / forbidden:** lumped $V = L\,dI/dt$ terms; clamping `phi`; damping total $\mathbf{E}$ toward $-\nabla\phi$; raising the switch barrier, `pumpRate`, `relaxCoupling`, `c` or `dt` as tuning knobs; changing the PSU pump constants or retiring `jAlpha` (both `PHYS-2`). When no switch is open, the B2/B3 changes must leave every other lesson bit-for-bit unchanged; verify with the full `tests/ui/lessons.test.ts` and `npm run test:gpu`.
+  * **Stage C — Decision gate:**
+    * **If all floor targets are met:** replace the `L05` assertion in `tests/ui/lessons.test.ts` (currently "≥ 5 × closed-switch drop") with the Targets above. Update `tests/sim/inductor-spike.test.ts`, `tests/sim/voltmeterCalibration.test.ts` and `feasibility/cases/f5-inductor.ts` to the same metric. Rewrite the `L05` callouts with the measured ratio. Append `## Amendment (October 2026)` sections to the ADRs that describe the switch model (`docs/adr/0006`, `0018`, `0019` — check which apply), and update the `@invariants` headers of every touched file.
+    * **If a floor target cannot be met within the rules above:** do not tune. Record the measured values with `npm run ladder note PHYS-0 "..."`, still correct the `L05` callouts so they claim only measured behaviour, run `npm run ladder status-set PHYS-0 BLOCKED`, and stop for Elephant review.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PHYS-0: Problem, Evidence, Hypotheses, Targets, Stages A–C, Out of scope) and implement **Phase PHYS-0: Inductive Flyback Fidelity** for `f5-inductor` (`L05`).
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0 "<text>"`, run `npm run ladder status-set PHYS-0 BLOCKED` and stop.
+  1. Stage A: write `tests/sim/flyback-diagnostics.test.ts` and run it with NO `src/` changes. Record the H1–H4 verdicts and measured numbers via `npm run ladder note PHYS-0 "<text>"`.
+  2. Stage B: apply B1, then B2, then B3, then B4 (B4 only if H3 is confirmed), re-running the Stage A harness after each and keeping only the changes that move the Targets without breaking another lesson. Mirror every CPU change in WGSL with explicit struct offset comments, and validate shaders with `npm run test:gpu`.
+  3. Stage C: follow the decision gate exactly. Never weaken a threshold, swap in an easier metric, or tune a constant to pass.
+  4. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-0-1`:** Confirm in code whether equipotential contact sites zero `Bz` (H3); `AGENTS.md` §4 says so, but the only zeroing verified during the Elephant review was `Ex`/`Ey` on electrode–electrode faces in `relaxDirichletPhi`.
+  * **[Handoff Note]:** Elephant review (November 2026): f5 V_switch already differs between engines with the switch closed (8 V: 0.42 CPU vs 0.75 GPU app path, single seed). Run Stage A and every Target on both engines with the PARITY-1 harness.
+
+  * **[Handoff Note]:** Stage A lead (Elephant, November 2026; npm run measure, seed 1, 8 V, 600 + 200 closed steps): a crossing counter across the switch (sw:11,6,11,9) reads a net -0.01 e-/step while I_coil reads 1.74 A. Before using either as the 'interruption' metric, establish which one represents the series current.
+
+  * **Checkpoint `PHYS-0-2`:** Run order. When no switch is open, B2/B3 must not change physics, so `PHYS-0` can run in parallel with `6B` and `6.0`. It must land before any lesson puts more than one `Switch` in a scene, because the global gate (H4) would couple independent switches. (`6D` uses transistor switching stages, not `Switch` material, so it has no hard dependency.)
+
+---
+
+## Phase `PHYS-0C`: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure
+
+* **Phase ID:** `PHYS-0C`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `PARITY-1`
+* **Depended On By (Downstream):** `PHYS-1`, `7A`
+* **Functional Description:**
+  * **Problem (owner report and Elephant review, November 2026):** electrons visibly bunch along conductor edges in some simulations, and the owner asked why Fermi pressure is not on by default.
+  * **Where Fermi pressure is on today:** `DEFAULT_FERMI_PRESSURE = 0.60` is active in every preset through `CANONICAL_LESSON_WORLD`, except `L02` (`f2-field-before-flow`), which sets `fermiPressure: 0` explicitly (commit `2e95996`, 2026-10-30). `DEFAULT_WORLD.fermiPressure = 0` (required by `AGENTS.md` §4/§8 for closed-box energy-conservation tests), so every headless sim test that uses `DEFAULT_WORLD`, and the whole feasibility suite (see `PARITY-1` F6), runs without it.
+  * **Evidence (per-site free-electron density on edge sites vs interior sites, i.e. conductor sites with a non-conducting 4-neighbour; 3 seeds, steps 400–800; the CPU and the GPU app path agree within ±0.08 on every preset):**
+    * **Where:** the bunching sits on the battery contact pads, not the wires. In `L02`, pad edge/interior is 1.57 at 0 V and 1.45 at 4 V with Fermi pressure off, against 1.22 / 1.16 with it on. Wire edge/interior is 1.02–1.08 either way. A 0.1-cell histogram across the `L02` wire shows lattice-row modulation (±25%) with the outermost bins depleted (0.6–0.9×), not crowded.
+    * **All presets (pads and wires together):** `L02` 1.35, `f4` 1.22, all others 1.05–1.16.
+    * **Visual confirmation:** in the live app (WebGPU, `L02` Step 1, 0 V), electrons cluster visibly along conductor boundaries.
+  * **Why `L02` turns it off:** with Fermi pressure on, `L02` fails its zero-bias target. Mean `I(0 V)` = +0.033 A, seed range −0.063 to +0.182 A, against `|I(0 V)| < 0.03 A`; with it off the mean is −0.012 A (−0.018 to −0.003). A net current at zero bias is unphysical, so the Fermi force as implemented is not equilibrium-preserving.
+  * **Implementation defects (hypotheses):**
+    * **H1 — Not a conservative force:** `fermiDegeneracyForce` (`src/sim/forces.ts:~40-135`; GPU `src/webgpu/stages/push.ts:627-690`) applies $F = K(-\rho)\nabla\rho$, and only where the net charge density $\rho < 0$. So it acts on excess charge, not on the electron gas density. The gradient is gathered with a Sobel-smoothed stencil while charge is deposited with CIC, a kernel mismatch that produces a self-force. The force is clamped at `MAX_FERMI_FORCE`, and its potential energy is missing from `Engine.energy()`. All of this explains the closed-box energy drift that forced `DEFAULT_WORLD.fermiPressure = 0`.
+    * **H2 — One knob drives unrelated mechanisms:** `fermiPressure > 0` also switches on pump interior replenishment (`src/sim/pump.ts:652`, `src/webgpu/stages/pump.ts:239`) and the contact space-charge "unsticking" (`src/sim/engine.ts:386-435`, `src/webgpu/stages/push.ts:731-762`), both additionally gated on the global `scene.source.on`. Turning Fermi pressure off in `L02` therefore also silently disables two contact mechanisms, which plausibly explains the stronger pad-edge bunching there. These gates may also be the true source of the zero-bias current, not the degeneracy force itself.
+    * **H3 — Residual pad-edge accumulation with Fermi pressure on (1.16–1.22):** candidates are the inelastic damped walls (`wallRestitution = 0.35`), zeroed sampled `E` components on electrode faces next to non-conductors (`dampedWall`), and pump placement on boundary sites (`+ 0.42 * nbrDir`).
+  * **Targets** (every preset with a source, both engines, 3 seeds, at 0 V and at the preset voltage):
+    * Pad and wire edge/interior free-electron density at most 1.10.
+    * Zero-bias current `|I| < 0.01 A` (3-seed mean), every seed `< 0.03 A`, with Fermi pressure on.
+    * The closed-box energy-conservation tests pass with Fermi pressure on, within the same drift bound as with it off.
+* **Architectural / Design Description:**
+  * **Stage A — Measure:** add an `--edges` option to `npm run measure` that reports pad and wire edge/interior density, using the `PARITY-1` harness on both engines. Confirm the evidence above and test H2 by toggling the coupled gates independently (expose them as temporary world flags).
+  * **Stage B — Decouple (H2):** give pump interior replenishment and contact unsticking their own explicit world settings, or retire them. Coordinate with `PHYS-1`, which unifies the `localRho` thresholds, and `PHYS-2`, which replaces the pump heuristics. Neither may be gated on `fermiPressure` or on the global `source.on`.
+  * **Stage C — Energy-consistent Fermi force (H1):** derive the force from a potential, $U = \tfrac{K}{2}\sum_{\text{nodes}} \rho_-^2\,\Delta x^2$, gathered with the same CIC kernel used for deposition. No clamp; add $U$ to `Engine.energy()`; implement on CPU and WGSL (struct offset comments, ≤ 8 storage buffers). Decide, and record in an ADR, whether the pressure should act on the electron-gas density (true degeneracy) rather than on net excess charge.
+  * **Stage D — Residual pad bunching (H3):** test each candidate one at a time against the Targets. Never snap particle positions or add ad-hoc velocity kicks.
+  * **Stage E — Defaults (pre-approved by the owner, November 2026, conditional on Stage C):** once the energy-conserving Fermi force passes every Target:
+    1. Set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE` in `src/sim/world.ts` and remove `L02`'s `fermiPressure: 0` override.
+    2. Update every test that builds on `DEFAULT_WORLD`: re-run `npm test`, `bash scripts/test-gpu.sh` and the feasibility suite. For each failure, decide whether it is a real physics change (update the expected value, and record old → new with `npm run ladder note PHYS-0C "<test>: <old> -> <new>, reason"`) or a regression (fix the code). Never delete or loosen a conservation assertion (`totalCharge()`, energy, momentum, Gauss's law); the energy tests must pass with Fermi pressure on.
+    3. Amend `AGENTS.md` §4 (the 2DEG Fermi pressure bullet) and §8 (the `DEFAULT_WORLD.fermiPressure` Never-list item) to describe the new default and the energy-consistent force, update the `@invariants` headers of `world.ts`, `forces.ts` and `stages/push.ts`, and append `## Amendment (October 2026)` to the governing ADR.
+    If Stage C does not reach energy conservation, skip Stage E entirely and leave the defaults as they are.
+  * **Out of scope:** lumped corrections, clamping `rho`/`phi`, and raising `MAX_FERMI_FORCE` or `K` as tuning knobs.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PHYS-0C: Problem, Evidence, Hypotheses H1–H3, Targets, Stages A–E, Out of scope) and implement **Phase PHYS-0C: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0C "<text>"`, run `npm run ladder status-set PHYS-0C BLOCKED` and stop.
+  1. Stage A: add `--edges` to `npm run measure` (pad and wire edge/interior free-electron density) and confirm the evidence on both engines with the PARITY-1 harness. Test H2 by toggling the coupled gates independently, and record the results via `npm run ladder note PHYS-0C "<text>"`.
+  2. Stages B–D: decouple the gates from `fermiPressure` and `source.on`; implement the energy-consistent CIC Fermi force on CPU and WGSL, with its energy term in `Engine.energy()`; then address any residual pad-edge bunching. Re-run the Targets after each stage.
+  3. Stage E (owner pre-approved, conditional): only if Stage C is energy-conserving and every Target holds, set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE`, remove the L02 override, update the affected tests (recording each old -> new value via `npm run ladder note`), and amend AGENTS.md §4/§8, the file headers and the ADR exactly as Stage E lists.
+  4. Never weaken thresholds or tune constants to pass. Update the `@invariants` headers and append ADR amendments for every changed contract.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-0C-1`:** The evidence is from preset default voltages and `L02`. Re-measure every lesson step with the `PARITY-1` storyboard replay before closing.
+
+---
+
 ## Phase `PHYS-1`: Tier 1 Magic-Number Elimination — Relativistic Boris Push, Unified `relaxCoupling` & Contact/Turn-On De-Tuning
 
 * **Phase ID:** `PHYS-1`
-* **Status:** BLOCKED (6D)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`
+* **Status:** BLOCKED (6.0, 6B, PHYS-0)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`
 * **Depended On By (Downstream):** `PHYS-2`, `7A`
 * **Functional Description:**
   * Eliminates the Tier 1 redundant speed clamps, dead parameters, and CPU/WebGPU tuning drift accumulated during earlier calibration loops without altering macroscopic lesson behavior.
@@ -654,24 +905,27 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Implement **Phase PHYS-1: Tier 1 Magic-Number Elimination — Relativistic Boris Push, Unified `relaxCoupling` & Contact/Turn-On De-Tuning**.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase PHYS-1, including every `[Handoff Note]`, which contain the corrected hook points) and implement **Phase PHYS-1: Tier 1 Magic-Number Elimination**.
 
-  1. **Relativistic Boris Push Integration (`forces.ts`, `engine.ts`, `stages/push.ts`):**
-     - Pass `this.world.c` (CPU) and `params.c` (WebGPU) to `borisPush(...)` instead of `0.0`.
-     - Remove the post-push hard clamp `clampElectronSpeed(tempV, MAX_FREE_ELECTRON_SPEED)` and retire `MAX_FREE_ELECTRON_SPEED = 3.4` across CPU and WebGPU.
-  2. **Unified `relaxCoupling` Factor (`poisson.ts`, `stages/fields.ts`, `layout.ts`):**
-     - Remove `void relaxCoupling;` in `relaxDirichletPhi`.
-     - Parameterize CPU `jAlpha = 0.15` and WebGPU `0.05` longitudinal replenishment factors from `WorldSettings.relaxCoupling`.
-  3. **Contact Space-Charge Threshold Parity (`engine.ts`, `stages/push.ts`):**
-     - Unify split CPU (`localRho > 0.35`) and WebGPU (`localRho > 0.45`) contact-to-wire space-charge unsticking threshold onto a single grid-derived threshold.
-  4. **Transit-Time PSU Turn-On Ramp (`psu.ts`):**
-     - Replace hardcoded `min(1.0, 0.35 + 0.65 * (time / 1.5))` with smooth light-transit ramp parameterized by `c * time / max(width, height)`.
-  5. **Verification Gate:**
-     - Validate WGSL with `electron-canvas_wgsl-tools`.
-     - Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-1 "<text>"`, run `npm run ladder status-set PHYS-1 BLOCKED` and stop.
+  1. **Baseline:** run the `PARITY-1` parity suite, plus `npm run measure` tables for every L01–L08 step and every `6.0` case on both engines (3 seeds). Record them with `npm run ladder note PHYS-1 "<baseline>"`.
+  2. **Relativistic Boris push:** pass `this.world.c` at `src/sim/engine.ts:450` and `params.c` at `src/webgpu/stages/push.ts:774`. Remove the speed clamps (`engine.ts:453`, `push.ts:777-778`) and `MAX_FREE_ELECTRON_SPEED`. Store proper velocity `u`, or rebuild gamma from `u`, so f32 does not cancel catastrophically near `c`. Switch `Engine.energy()` to `(gamma - 1) m c^2`, and keep the thermostat consistent.
+  3. **`relaxCoupling`:** remove `void relaxCoupling;` (`src/sim/poisson.ts:199`). Drive the CPU `jAlpha = 0.15` (`poisson.ts:269`, used at 307 and 351) and the GPU `0.05` (`src/webgpu/stages/fields.ts:408, 446`) from `WorldSettings.relaxCoupling`, then un-hide the World Settings control that `PARITY-1` F9 hid.
+  4. **Contact unsticking threshold:** unify the CPU `localRho > 0.35` (`engine.ts:386/402/419/435`) and the GPU `> 0.45` (`push.ts:731/741/752/762`) onto one grid-derived threshold, gated by `PHYS-0C`'s explicit flags. Never re-introduce `fermiPressure` or the global `source.on` as a gate.
+  5. **PSU ramp:** replace `min(1.0, 0.35 + 0.65 * (time / 1.5))` (`src/sim/psu.ts:293`) with a light-transit ramp parameterized by `c * time / max(width, height)`.
+  6. **After:** re-run step 1's tables, remove the `PARITY-1` `it.fails` markers that now pass, and record before → after per observable via `npm run ladder note PHYS-1 "<text>"`. Checkpoint PHYS-1-1 must hold.
+  7. Validate WGSL (`npm run test:gpu`, plus the wgsl-tools MCP when available), then run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build` and `npm run ladder done PHYS-1`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-1-1`:** Confirm that relativistic Boris integration at `c = 5` preserves all 15 lesson quantitative targets (`tests/ui/lessons.test.ts` and `tests/feasibility/curriculum-devices.test.ts`) with zero Courant or CFL violations.
+  * **Checkpoint `PHYS-1-1`:** Confirm that relativistic Boris integration at `c = 5` preserves the `L01`–`L08` lesson targets (`tests/ui/lessons.test.ts`) and every `6.0` device feasibility case (`tests/feasibility/curriculum-devices.test.ts`) (rescoped November 2026: `PHYS-1`–`PHYS-3` now run before `6C`/`6D`, so `L09`–`L15` do not exist yet) with zero Courant or CFL violations.
+  * **[Handoff Note]:** Elephant review (November 2026): PHYS-0C decouples contact unsticking and pump interior replenishment from fermiPressure and source.on first. When unifying the localRho thresholds here, build on PHYS-0C's explicit flags rather than re-introducing the fermiPressure gate.
+
+  * **[Handoff Note]:** Elephant reorder (November 2026, owner decision): PHYS-1 now depends on 6.0 and 6B instead of 6D, and the PHYS chain runs before 6C/6D. The regression net is the L01-L08 lesson tests plus the 6.0 device feasibility suite. Capture a before/after 'npm run measure' table for L01-L08 and every 6.0 case in each PHYS phase.
+
+  * **[Handoff Note]:** Elephant review, spec gaps: (1) both borisPush implementations store coordinate velocity v and rebuild gamma0 = 1/sqrt(max(1e-6, 1 - v^2/c^2)) every step. In f32 on the GPU this cancels catastrophically as |v| -> c and will break CPU/GPU parity, so store proper velocity u (or rebuild gamma from u). (2) energy() and the conservation tests use classical 0.5*m*v^2; switch to (gamma - 1)*m*c^2, or energy-drift assertions will move. (3) The localRho unsticking rule is also gated on the global scene.source.on and fermiPressure > 0; unify those gates along with the thresholds. (4) Removing the 3.4 clamp removes an energy sink every lesson was tuned with, so re-baseline all lesson targets with 'npm run measure' (3 seeds, 400 + 600 steps) before and after, and attach both tables.
+
+  * **[Handoff Note]:** Elephant review (November 2026), hook points re-verified against main: CPU Boris call is engine.ts:450 (no c argument; clamp at 453); GPU Boris call is stages/push.ts:774 (passes 0.0; clamp at 777-778); 'void relaxCoupling' is poisson.ts:199; CPU jAlpha = 0.15 is poisson.ts:269 (used at 307, 351); GPU 0.05 is stages/fields.ts:408, 446; CPU localRho > 0.35 is engine.ts:386/402/419/435; GPU localRho > 0.45 is stages/push.ts:731/741/752/762; PSU ramp is psu.ts:293.
+
 
 ---
 
@@ -692,30 +946,98 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Implement **Phase PHYS-2: Tier 2 Field & Contact De-Calibration — Helmholtz Longitudinal Projection, Field-Driven Ohmic Contacts & Boltzmann Bound Scaling**.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase PHYS-2, including every `[Handoff Note]`; the "Helmholtz design correction" note replaces the original projection wording) and implement **Phase PHYS-2: Tier 2 Field & Contact De-Calibration**.
 
-  1. **Helmholtz Longitudinal/Transverse Field Projection (`poisson.ts`, `stages/fields.ts`):**
-     - Decompose the electric field update into transverse Faraday induction (`E_trans = E + grad(phiPrev)`) and exact longitudinal electrostatic gradient (`-grad(phi)`).
-     - Retire the hardcoded `alpha = 0.55` electrode factor and `jAlpha` one-way rectifier while preserving open-switch rotational Faraday induction (`-dB/dt`) in `L05`.
-  2. **Field-Driven Neutral Ohmic Contact Reservoirs (`pump.ts`, `stages/pump.ts`):**
-     - Replace the 5 empirical injection heuristics (`frac = clamp(0.06 + 0.06 * deltaV, 0.10, 0.30)`, `0.72` interior threshold, `0.42` edge offset, `vDrift = min(1.2, 0.35 * sqrt(deltaV))`, `cooldown = 5`) with local charge-neutral Ohmic contact replenishment driven directly by the boundary electric field `-grad(phi)`.
-  3. **Boltzmann-Derived Bound-Electron Thermostat Scaling (`thermostat.ts`, `bonds.ts`, `stages/thermostat.ts`):**
-     - Replace `boundScale = clamp((T - 0.25) * 1.5 + 0.20, 0.20, 1.0)` with a parameterless Boltzmann factor derived from `T / bindingEnergy`.
-  4. **Verification Gate:**
-     - Validate WGSL with `electron-canvas_wgsl-tools`.
-     - Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-2 "<text>"`, run `npm run ladder status-set PHYS-2 BLOCKED` and stop.
+  1. **Baseline tables** as in `PHYS-1` step 1 (L01–L08 steps and `6.0` cases, both engines, 3 seeds).
+  2. **Longitudinal-field consistency** (replaces "Helmholtz projection"):
+     * Keep the Esirkepov charge-conserving deposition.
+     * Route every pump transfer through `depositRibbonTransfer`, and treat electrodes as boundary conditions.
+     * Optionally add Marder/Boris divergence cleaning (solve `laplace(dphi) = div E - rho/eps`, then `E -= grad(dphi)`).
+     * Retire `alpha = 0.55` (`src/sim/poisson.ts:287, 330`; `src/webgpu/stages/fields.ts:394, 432`) and `jAlpha`.
+     * Remove the global `switchOpen` gate if `PHYS-0` kept it, and preserve the L05 flyback metric `PHYS-0` verified.
+     * Verify Checkpoint PHYS-2-1: `voltageBetween` and the `samplePhi` difference agree within 10%.
+  3. **Field-driven ohmic contacts:** replace the pump heuristics with local charge-neutral replenishment driven by the boundary field.
+     * CPU `src/sim/pump.ts`: cooldown at 455/610, `frac` at 626, `0.72` at 653, `0.42` at 690, `vDrift` at 697/786, interior placement `0.15 + 0.7 * rng`, jitter `(rng - 0.5) * 0.1`.
+     * GPU `src/webgpu/stages/pump.ts`: 181, 188, the deadband / `vMeas` / `workFunction` gates at 205, 239, 303-305.
+  4. **Boltzmann bound scaling:** replace `boundScale` in `src/sim/thermostat.ts:54-55`, `src/sim/bonds.ts:626` (including its `bindingEnergy < 3.0 ? ... : 0.5` branch) and `src/webgpu/stages/thermostat.ts:197` with a parameterless factor derived from `T / bindingEnergy`.
+  5. **After:** re-run the tables, remove the `PARITY-1` `it.fails` markers that now pass, and record before → after via `npm run ladder note PHYS-2 "<text>"`.
+  6. Validate WGSL, then run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build` and `npm run ladder done PHYS-2`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-2-1`:** Verify that `voltageBetween` (`-int E · dl`) and `samplePhi(b) - samplePhi(a)` agree within `<= 10%` across `L01`–`L15` and that `f5-inductor` retains its `>= 5x` open-switch flyback spike.
+  * **Checkpoint `PHYS-2-1`:** Verify that `voltageBetween` (`-int E · dl`) and `samplePhi(b) - samplePhi(a)` agree within `<= 10%` across `L01`–`L08` and every `6.0` feasibility geometry, and that `f5-inductor` retains its `>= 5x` open-switch flyback spike.
+  * **[Handoff Note]:** Elephant review, unlisted constants: CPU pump also has a second vDrift site (pump.ts:786), interior replenishment chosenSite + 0.15 + 0.7*rng, and jitter (rng - 0.5)*0.1. GPU pump also has deadbandPassed / vMeasPassed / workFunctionPassed gates (stages/pump.ts:205). The boundScale formula lives in three places: thermostat.ts:54-55, bonds.ts:626 (as vScale, with an extra 'bindingEnergy < 3.0 ? ... : 0.5' branch) and stages/thermostat.ts:197 (spec cites bonds.ts:593 and thermostat.ts:193).
+
+  * **[Handoff Note]:** Elephant review, Helmholtz design correction: 'E_trans = E + grad(phiPrev)' is not a Helmholtz decomposition. Current deposition is already Esirkepov charge-conserving (deposit.ts, ADR-0003), so FDTD preserves div E = rho/eps on its own. The only sources of longitudinal error are non-conserving operations: pump teleport transfers (charge-conserving only when ribbonTransfer is on), Dirichlet electrode pins, and the jAlpha/alpha couplings. Spec the fix as (a) always route pump transfers through depositRibbonTransfer, (b) treat electrodes as boundary conditions, and (c) optionally add Marder/Boris divergence cleaning (solve laplace(dphi) = div E - rho/eps, then E -= grad(dphi)) as a safety net. Do not invent a projection from phiPrev.
+
+  * **[Handoff Note]:** Checkpoint PHYS-2-1's 'f5-inductor retains its >= 5x flyback' refers to the metric PHYS-0 establishes (terminal-to-terminal, 3-seed, transit-aware window). Preserve whatever PHYS-0 verified, not the old closed-switch-ratio test. If PHYS-0 kept the global switchOpen gate (H4), the Helmholtz projection here must remove it.
+
+
+---
+
+## Phase `PHYS-0B`: Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor
+
+* **Phase ID:** `PHYS-0B`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `6A`, `PARITY-1`
+* **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`
+* **Functional Description:**
+  * **Problem (user report and Elephant review, November 2026):** in `L04` (`f4-capacitor`), the `Insulator` dielectric begins conducting a steady stream of electrons after a few thousand steps, so the capacitor stops blocking DC.
+  * **Evidence (CPU, `npm run measure -- --preset f4-capacitor --V 4,10 --seeds 1-3 --warm 4000 --window 2000 --probes V_cap,I_in --counter mid:35,15,35,25 --region gap:33,15,37,25`):**
+    * **4 V:** `I_in` = −0.046 A (seed range −0.070 to −0.032), and −0.0003 e⁻/step cross mid-gap. The dielectric holds, but only just inside the existing `|I_DC| < 0.05 A` test bound.
+    * **10 V** (the voltage the `6A` spec calls for in `L04` Steps 1 and 3; the shipped storyboard uses ±4 V DC and 8 V AC, see D4): `I_in` = −2.00 A (−2.17 to −1.88), 1.24 free electrons sit in the gap on average, −0.053 e⁻/step cross mid-gap, and `V_cap` sags to 5.5 V. All 3 seeds leak.
+    * **Seed-1 trace at 10 V:** net mid-gap crossings −2 at step 500, −21 at step 3,000 and −164 at step 6,000. Bond-freeing events are 0 until about step 2,000, then rise from 4 to 46 per 500 steps, balanced by an equal number of captures. Vacancy hopping is 0. The gap lattice temperature rises from 0.18 to 0.67 once leakage starts (Joule heating).
+  * **Mechanism (from classifying every electron that crosses `x = 33 / 35 / 37` by bound state):**
+    1. Free electrons in the left (−) plate are captured across the metal/insulator interface into insulator bond vacancies: 120 bound crossings of `x = 33` going right and 0 going left in the last 2,000 steps.
+    2. They are freed inside the insulator into its conduction band, then drift freely across the gap: 78 free crossings of mid-gap, plus 17 electrons freed while crossing.
+    3. They exit downhill into the right (+) plate (116 free crossings of `x = 37`), and the PSU pump returns them to the − terminal (118 pump teleports).
+  * **Root-cause hypotheses:**
+    * **D1 — Harmonic freeing radius:** `Insulator` (`bondStiffness = 4.0`) fails the `k < 3.5` anharmonic test in `bondForces` (`src/sim/bondDynamics.ts:244-246`), so its bond is a pure harmonic spring. It is freed when $\tfrac12 k\,|\mathbf r - \mathbf r_{\text{anchor}}|^2 \ge E_f$ (`applyFreeing`, `src/sim/bondDynamics.ts:339`; GPU `src/webgpu/stages/bonds.ts:200`), i.e. at radius $d_b = \sqrt{2E_f/k} \approx 1.58$. A static field shifts the equilibrium by $d_0 = qE/k$, so the thermal energy still needed is only $\tfrac12 k (d_b - d_0)^2$. That drops from 5 eV toward about 2 eV at plate fields, which is far stronger field-assisted ionization than real barrier lowering (Poole–Frenkel, $\propto\sqrt{E}$).
+    * **D2 — Thermal runaway:** leakage Joule-heats the gap lattice (0.18 → 0.67), which increases anchor jitter and makes freeing easier still.
+    * **D3 — Onset delay:** no capture can happen until the first vacancy forms. The delay roughly matches the gap lattice warming from its 0.18 initial value to the 0.25 bath.
+    * **D4 — Spec vs shipped storyboard (corrected November 2026):** the `6A` spec puts `L04` Steps 1 and 3 at ±10 V, but the shipped storyboard (`src/ui/experiments.ts`) uses +4 V / +4 V / −4 V DC and an 8 V AC Step 4 (`acAmp = 8.0` on both electrodes). The `L04` test checks DC blocking at 4 V for 600 steps, which matches the code but not the spec, and at 4 V the dielectric passes by a hair (0.0455 A against a 0.05 A bound). The AC step's peak voltage has never been checked for leakage.
+  * **Targets** (`f4-capacitor`, 3-seed mean, CPU and WebGPU):
+    * **DC blocking with margin (hardened at owner request, November 2026; today ±4 V measures 0.038–0.046 A against the old 0.05 A bound, which is no margin):** at ±4 V and ±10 V, run 12,000 steps and average over steps 6,000–12,000. Require `|I_in| < 0.005 A` (10× tighter than the old bound), mid-gap crossing rate below 0.0002 e⁻/step, and `V_cap` at step 12,000 within 5% of its step-1,000 value (no sag).
+    * **Hot-lattice blocking:** the same ±4 V criteria hold with the bath at `T = 0.5`, because the leak is a thermal runaway (D2) and Joule heating from neighbouring lessons or a user's temperature slider must not trigger it.
+    * **Breakdown margin:** sweep the DC source upward (4, 6, 8, 10, 12, 14, 16, 20 V; 12,000 steps each) and record the leak-onset voltage `V_bd`, the first voltage where the 12,000-step leakage exceeds 0.005 A. Require `V_bd ≥ 2.5 × V_peak`, where `V_peak` is the largest `|V+ − V−|` the harness actually measures across the plates anywhere in the `L04` storyboard (including the Step 4 AC peak, not assumed from `acAmp`). Make this a regression test, so any later lesson that raises the voltage, or any physics change that lowers `V_bd`, fails it.
+    * **AC unchanged:** the `L04` displacement current `|I_AC,rms| > 0.15 A` (8 V, `acFreq = 0.25`) still holds.
+    * **Breakdown still possible:** with the plate field raised well above the breakdown field the new model computes, the dielectric does break down. This shows the fix is physics, not a hard block.
+* **Architectural / Design Description:**
+  * **Stage A — Reproduce (no `src/` changes):** turn the evidence above into `tests/sim/dielectric-integrity.test.ts`, using the same channels and 3 seeds, and record the baseline with `npm run ladder note PHYS-0B "..."`.
+  * **Stage B — Energy-based ionization, applied to insulator bond spots only (`spotFreeingEnergy >= 3.0`, the existing semiconductor/insulator split):**
+    * Replace the harmonic spring and freeing radius with the saturating orbital well planned for `PHYS-3`: $U(r) = E_b\,(1 - e^{-k r^2 / (2E_b)})$, with force $-\nabla U$. Free an electron only when its total energy relative to the anchor ($\tfrac12 m |\mathbf v - \mathbf v_{\text{anchor}}|^2 + U(r)$) reaches $E_b$. Under an applied field the combined potential $U(r) - qEr$ then has a real saddle, so barrier lowering emerges from the shape of the well.
+    * Hook points: `bondForces` (`src/sim/bondDynamics.ts:219-260`), `applyFreeing` (`src/sim/bondDynamics.ts:305-345`), the matching WGSL in `src/webgpu/stages/bonds.ts` (around line 200), and the potential term used by `Engine.energy()`. Keep explicit WGSL struct offset comments.
+    * Semiconductor spots (`< 3.0`) must stay bit-for-bit unchanged so `6B`/`6C` baselines hold. Verify with the full `tests/ui/lessons.test.ts` and `npm run test:gpu`.
+  * **Stage C — Tests:** update the `L04` test to the hardened Targets (±4 V and ±10 V DC for 12,000 steps, hot-lattice ±4 V, the `V_bd ≥ 2.5 × V_peak` margin sweep, and the Step 4 AC drive), add the breakdown sanity test, and keep the AC assertion. Update the `@invariants` headers of `bondDynamics.ts` and `stages/bonds.ts`, and append `## Amendment (October 2026)` to the ADR that governs bond events (`docs/adr/0008`, plus any ADR that defines the spring model).
+  * **Out of scope / forbidden:** raising `Insulator` `bindingEnergy`, `energyOffset` or `bondStiffness` as tuning knobs; blocking conductor-to-insulator capture outright (filling insulator holes from the metal is physical, since the insulator valence band lies below the metal Fermi level); clamping `rho` or `phi`; changing the capture gates (`efScale`, `0.54`, `dotDv`) or `thermoScale` (all `PHYS-3`).
+  * **Decision gate:** if the Targets cannot be met within these rules, record the measurements, set `PHYS-0B` to `BLOCKED`, and stop for Elephant review. Meanwhile the `L04` storyboard may only use voltages measured to be leak-free; do not hide the leak in the copy.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PHYS-0B: Problem, Evidence, Mechanism, Hypotheses D1–D4, Targets, Stages A–C, Out of scope, Decision gate) and implement **Phase PHYS-0B: Dielectric Integrity** for `f4-capacitor` (`L04`).
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0B "<text>"`, run `npm run ladder status-set PHYS-0B BLOCKED` and stop.
+  1. Stage A: write `tests/sim/dielectric-integrity.test.ts` reproducing the 10 V leak with NO `src/` changes, and record the baseline via `npm run ladder note PHYS-0B "<text>"`. Use `npm run measure` for exploratory runs.
+  2. Stage B: implement the saturating orbital well and the energy-based freeing criterion for insulator spots (`spotFreeingEnergy >= 3.0`) on CPU and WGSL. Leave semiconductor spots untouched.
+  3. Stage C: implement the hardened Targets as tests (12,000-step ±4 V / ±10 V DC blocking at |I_in| < 0.005 A, hot-lattice T = 0.5, the V_bd >= 2.5 x V_peak margin sweep, Step 4 AC), add the breakdown sanity test, and update headers and ADRs. Then restore the storyboard to the spec's ±10 V if the Targets hold there.
+  4. Never weaken a threshold, swap in an easier metric, or tune a material constant to pass. Follow the Decision gate if the Targets are not met.
+  5. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-0B-1`:** The leak was characterised on CPU only. Confirm it also appears on WebGPU, since the user most likely saw it in the browser. If GPU onset timing differs a lot from CPU, record that as a parity finding.
+  * **[Handoff Note]:** Elephant review (November 2026): L04 Step 4 (AC, 8 V) replayed through SimulationController shows a DC mean I_in of -1.68 A on CPU over steps 4,000-6,000 (dielectric leakage under AC drive), but -0.04 A on GPU. Include Step 4 in Targets, measure on both engines with the PARITY-1 harness, and compare rms as well as mean.
+
+  * **Checkpoint `PHYS-0B-2`:** `PHYS-3` must generalise this insulator-only orbital well to semiconductor spots rather than adding a second model; `PHYS-3` lists this phase as upstream for that reason.
 
 ---
 
 ## Phase `PHYS-3`: Tier 3 Semiconductor Bond & Interface De-Calibration — Continuous Orbital Potential & Energy-Conserving Band Transitions
 
 * **Phase ID:** `PHYS-3`
-* **Status:** BLOCKED (PHYS-2)
-* **Depends On (Upstream):** `PHYS-2`
-* **Depended On By (Downstream):** `7A`
+* **Status:** BLOCKED (PHYS-2, PHYS-0B)
+* **Depends On (Upstream):** `PHYS-2`, `PHYS-0B`
+* **Depended On By (Downstream):** `6C`, `7A`
 * **Functional Description:**
   * Replaces the Tier 3 piecewise semiconductor state-machine thresholds (~15 magic numbers across `bondDynamics.ts`, `bonds.ts`, `forces.ts`, and `stages/bonds.ts`) with a continuous saturating orbital potential and a unified energy-conservation law for ionization, capture, vacancy hopping, and metal-semiconductor contacts.
 * **Architectural / Design Description:**
@@ -725,28 +1047,229 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Implement **Phase PHYS-3: Tier 3 Semiconductor Bond & Interface De-Calibration — Continuous Orbital Potential & Energy-Conserving Band Transitions**.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase PHYS-3, including every `[Handoff Note]`) and implement **Phase PHYS-3: Tier 3 Semiconductor Bond & Interface De-Calibration**.
 
-  1. **Continuous Saturating Orbital Well (`bonds.ts`, `bondDynamics.ts`, `stages/bonds.ts`):**
-     - Replace the `0.75` host stiffness multiplier, `1 + 12 * distSq^2` anharmonic wall, `thermoScale = clamp((T - 0.25) * 4.0, 0, 1)`, and `0.25`/`0.65 * Ef` ionization gates with a single continuous saturating orbital potential `U(r) = E_b * (1 - exp(-k * r^2 / (2 * E_b)))` parameterized strictly by `(bindingEnergy, bondStiffness)`.
-  2. **Unified Energy-Conserving Capture, Hopping & Contact Injection (`bondDynamics.ts`, `forces.ts`, `stages/bonds.ts`, `stages/push.ts`):**
-     - Replace the ad-hoc geometric/velocity gates (`dotDv > -0.10`, `dist < 0.54`, `efScale = 0.55`, `dNew <= 0.55`, `0.18 * vRel`, `score > 0.012`, `vTarget` saddle kick, and hardcoded `+6.0 eV` conductor-to-P barrier) with a local two-band energy-and-momentum conservation criterion (`Delta E_band + Delta U_orbital + q * Delta phi <= E_kin`) on both CPU and WebGPU while keeping `maxStorageBuffersPerShaderStage <= 8`.
-  3. **Verification Gate:**
-     - Validate WGSL with `electron-canvas_wgsl-tools`.
-     - Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-3 "<text>"`, run `npm run ladder status-set PHYS-3 BLOCKED` and stop.
+  1. **Baseline tables** on both engines (3 seeds): L04 dielectric (the `PHYS-0B` criteria), L06, L07, L08, and the `6.0` BJT / MOSFET / JFET cases.
+  2. **One orbital model:** generalise `PHYS-0B`'s insulator well `U(r) = E_b * (1 - exp(-k r^2 / (2 E_b)))` to semiconductor spots; do not add a second model. Remove, replacing each with the well plus the local lattice energy (never the global `surroundingsTemperature`):
+     * `hostStiffness` `0.75` and its `>= 3.0` branch (`src/sim/bonds.ts:162`);
+     * the anharmonic wall and its `k < 3.5` branch (`src/sim/bondDynamics.ts:244-246`);
+     * the `Ef < 3.0` branch (`:355`) and `distSq < 0.36` (`:350`);
+     * `thermoScale` and the `0.25` / `0.65 * Ef` gates (`:360-363`);
+     * the `vOut` 0.5 floor (`:~370`).
+  3. **Unified, conservation-based transitions:** capture, hopping and contact injection obey `Delta E_band + Delta U_orbital + q * Delta phi <= E_kin` on CPU and WGSL (`<= 8` storage buffers). This replaces:
+     * in `bondDynamics.ts`: `dotDv > -0.10`, `dist < 0.54`, `efScale = 0.55`, `isSemiSpot = freeing < 3.0` (`~645-700`), `dNew <= 0.55`, `0.18 * vRel`, `score > 0.012` (`937-943`), and the `vTarget` saddle kick (`1034-1036`);
+     * the interface-release `fieldOk` thresholds;
+     * the `+6.0 eV` conductor-to-P barrier (`src/sim/forces.ts:412/452/457`). Leave the switch barrier at `forces.ts:408` alone; `PHYS-0` owns it.
+  4. **Acceptance:**
+     * Un-skip `tests/sim/pn-junction.test.ts:304` and `:339` and make them pass.
+     * Satisfy Checkpoint PHYS-3-1 (L04, L06, L07, L08 and the `6.0` devices) on both engines.
+     * If L06's temperature dependence now emerges from statistics, add a note on `6B` allowing exponential / Boltzmann wording in a follow-up.
+  5. Validate WGSL, then run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build` and `npm run ladder done PHYS-3`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-3-1`:** Confirm that PN diode rectification (`L08`), NPN BJT current gain `beta > 2.5` (`L09`), MOSFET inversion (`L10`), and JFET pinch-off (`L11`) emerge from the unified orbital potential without per-device threshold branches.
+  * **Checkpoint `PHYS-3-1`:** Confirm that PN diode rectification (`L08`) and the `6.0` feasibility devices — NPN BJT current gain `beta > 2.5`, MOSFET inversion (`f9-mosfet-transistor`), and JFET pinch-off — emerge from the unified orbital potential without per-device threshold branches. (Rescoped November 2026: `L09`–`L11` are authored in `6C` after this phase, against the new physics.)
+  * **[Handoff Note]:** Elephant review (November 2026): acceptance criteria — un-skip tests/sim/pn-junction.test.ts:304 (equilibrium depletion) and :339 (+/-4 V rectification), skipped since 469d081 (2026-10-24). They should pass on the unified orbital potential without the tuned f8 geometry.
+
+  * **[Handoff Note]:** Elephant review, global-temperature gate: thermoScale = clamp((T - 0.25) * 4.0, 0, 1) (bondDynamics.ts:360) reads the bath setpoint w.surroundingsTemperature, not the local lattice temperature, and the ionization gate jumps from 0.65*Ef to 0.25*Ef as soon as T > 0.25 (bondDynamics.ts:363). T = 0.25 is also the checkStability Debye floor, so the coldest legal lesson temperature sits exactly on this discontinuity. Consequence: much of L06's 'NTC' ratio (6B) comes from this programmed ramp in the slider temperature rather than from Boltzmann statistics. Extend Checkpoint PHYS-3-1 to re-verify L04 (dielectric), L06 and L07 as well as L08-L11.
+
+  * **[Handoff Note]:** Elephant review, unlisted thresholds and branches: harmonic vs anharmonic bond force switches on k < 3.5 (bondDynamics.ts:244-246, so Insulator k = 4 is purely harmonic); semiconductor ionization path gated on Ef < 3.0 (bondDynamics.ts:355); freeing proximity gate distSq < 0.36 (bondDynamics.ts:350); hostStiffness bindingEnergy >= 3.0 (bonds.ts:162); isSemiSpot = freeing < 3.0 in capture (bondDynamics.ts:~645); interface-release fieldOk thresholds (-E.d >= 0.01, phi > 0.05, 0.08 offsets); and vOut = max(0.5, sqrt(2*dEneed/m)) (bondDynamics.ts:~370), whose 0.5 floor injects kinetic energy when dEneed is small.
+
 
 ---
 
 # PART IV: Open-Source Licensing & Public Release (`7A`)
 
+## Phase `UI-1`: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading
+
+* **Phase ID:** `UI-1`
+* **Status:** READY
+* **Depends On (Upstream):** `6A`
+* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Functional Description:**
+  * **Problem (owner request and Elephant review, November 2026):** the owner cannot tell whether the canvas on screen is the shipped lesson, their own edited copy, or an outdated snapshot.
+    * The app saves the whole session (scene materials, electrodes, probes, storyboard steps, guidance, prediction, UI profile, `worldOverrides`) to `localStorage` key `electron-canvas:experiment-state:v2` (`src/ui/share.ts:24, 555-590`). It does so from about 15 call sites in `src/ui/app.ts`, including lesson selection, and restores it on startup (`src/ui/app.ts:713-733`).
+    * Verified on a clean origin: a snapshot is written right after the first load, with zero interaction.
+    * Consequence: once an agent changes a preset (scene, storyboard, world settings), the restored snapshot silently masks the change for the last-opened lesson. Agents and the owner end up looking at different lessons.
+  * **Deliverable 1 — divergence detection:** a pure function `getCanvasDivergence(session): { structural: string[]; runtime: string[]; stale: boolean | 'unknown' }` in `src/ui/sessionController.ts`.
+    * `structural` lists differences from the pristine preset: scene size, materials (with a count of changed cells), electrodes, probes, storyboard steps, guidance, prediction, UI profile and `worldOverrides`.
+    * `runtime` lists live-control differences from the active step's defaults (or the preset's when it has no steps): source voltage, gate voltage, temperature, switch state and visible layers.
+    * `stale` compares the snapshot's preset fingerprint with the current build's.
+  * **Deliverable 2 — snapshot versioning:** add `presetHash` to `SerializedExperimentState` and bump to `v: 3`. The hash is a stable hash of the preset's default serialization: materials RLE, electrodes, steps, `worldOverrides` and default probes. Migrate `v: 2` snapshots with `stale = 'unknown'`.
+  * **Deliverable 3 — the indicator:** a badge button `#canvas-diff-badge` in the top bar next to the lesson selector.
+    * **States:** hidden when pristine; `Edited` (amber) for structural differences; `Adjusted` (neutral) for runtime-only differences; `Outdated copy` (red) when stale; `May be outdated` when stale is unknown.
+    * **Tooltip:** lists the differences, e.g. "Materials: 37 cells changed · Probes: +1 · Storyboard edited".
+    * **Click:** opens a popover with **Reset to the shipped lesson** (a confirm dialog that first offers "Download my version (.json)"), and **Keep my version**.
+    * **Accessibility:** keyboard reachable, `aria-label` describing the state, and a hit area of at least 48 × 48 px.
+  * **Deliverable 4 — save only when something changed:** while a session is pristine, remove any stored snapshot instead of writing one, so unedited lessons always load fresh from code. Persist only when `structural` or `runtime` is non-empty.
+* **Architectural / Design Description:**
+  * Hook points: `SerializedExperimentState`, `saveStorageState` and `loadStorageState` (`src/ui/share.ts`); `toSerializedState` / `fromSerializedState` (`src/ui/sessionController.ts`); the startup restore and every `saveStorageState(...)` call in `src/ui/app.ts`; the top bar in `index.html` and its styles.
+  * Keep `getCanvasDivergence` allocation-light and call it on scene edits, step changes and control changes, not every frame.
+  * Update `docs/UI-UX-SPEC.md` (top-bar section) and `docs/mockups/ui-v2-mockup.html` (add the badge and a `#selftest` assertion for each state), and the `@invariants` headers of `share.ts`, `sessionController.ts` and `app.ts`.
+  * **Tests:** unit tests for divergence detection (pristine; one painted cell; probe added; step edited; voltage slider moved; stale hash; v2 migration). A UI test that the badge text, state and tooltip match each case. A test that a pristine session leaves no snapshot in storage.
+  * Visual review gate: open the app on a clean origin (`http://127.0.0.1:8124/`), clear that origin's `localStorage` / IndexedDB / Cache Storage, hard-reload, and confirm the default preset loads. Never clear storage on `localhost:8124`, which holds the owner's edited canvases. Capture before/after screenshots at 1920×1080 and at a 390×844 viewport (an iframe of that size works when the window cannot shrink), and list them with `npm run ladder note <ID> "<what changed, screenshot paths>"`.
+  * **Out of scope:** changing lesson content, and cloud sync.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 80 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UI-1) and implement **Phase UI-1: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UI-1 "<text>"`, run `npm run ladder status-set UI-1 BLOCKED` and stop.
+  1. Add `getCanvasDivergence(session)` (structural / runtime / stale) to `src/ui/sessionController.ts` with unit tests for every case in the spec.
+  2. Add `presetHash` and `v: 3` to `SerializedExperimentState` (`src/ui/share.ts`), with v2 migration (`stale = 'unknown'`).
+  3. Stop persisting pristine sessions: remove the stored snapshot instead, at every `saveStorageState` call site in `src/ui/app.ts`.
+  4. Add the `#canvas-diff-badge` top-bar button (states, tooltip, popover with Download + Reset-to-shipped + Keep), keyboard and 48 px accessible.
+  5. Update `docs/UI-UX-SPEC.md`, the mockup and its `#selftest`, and the file headers.
+  6. Follow the visual review gate in the spec (clean `127.0.0.1` origin, never clear `localhost` storage) and record screenshot paths via `npm run ladder note UI-1 "<text>"`.
+  7. Run `npm run typecheck && npm test && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `UI-1-1`:** Decide with the owner whether `Adjusted` (runtime-only) should show at all, or only in the tooltip. Default to showing it, in neutral styling.
+
+---
+
+## Phase `UX-1`: Guided-Lesson Chrome & Information Design (Visual Review)
+
+* **Phase ID:** `UX-1`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `PARITY-1`, `UI-1`
+* **Depended On By (Downstream):** `UX-3`, `7A`
+* **Functional Description:**
+  * **Source:** Elephant visual review, 2026-11-02, on a clean `127.0.0.1` origin at 1920×855, WebGPU, lessons `L02`, `L04` and `L08`. Each item below is a proposal with the evidence behind it, ordered by impact on learning.
+    1. **Authoring tools appear in guided lessons.** The left column shows Grid Size, Material Brushes (Pen / Box / Wire / Loop, Stamps, Dopant Density, Auto-Insulate), Fit View and **Clear Canvas** in `L02`, whose `uiProfile.visibleBrushes` is `[]`, and in `L04` / `L08`. A destructive Clear Canvas inside a lesson invites accidental loss.
+       * **Proposal:** in guided lessons (a storyboard is present and Teacher Unlock is off), turn the left column into a lesson panel (mission, prediction, step list, guidance) and hide the authoring sections. Show Clear Canvas only in the sandbox or Teacher mode.
+    2. **Step tabs are clipped at both ends, mid-word:** "hermal Motion vs. Net Current (", "urface Charges Steer the Interior", "caling Voltage & Reversing Pola".
+       * **Proposal:** numbered pills ("1 Thermal motion") built from a new `LessonStep.shortLabel` of at most 24 characters, with the full label in the tooltip and callout. Truncate only at the end.
+    3. **Callouts cover the circuit.** The `L04` Step 1 callout covers the right lead and `ContactPlus`; the `L08` Step 1 callout covers the top-left of the P region.
+       * **Proposal:** the callout placement scorer treats every non-vacuum cell in view as an obstacle by default (extend `protectRects`). When no free slot exists, dock the callout in the lesson panel instead.
+    4. **The mission and prediction card is not visible** on first load of `L02` / `L04` / `L08` (it did show for `f6`). Predict-observe-explain needs the prediction before Run.
+       * **Proposal:** show the prediction card at Step 1 until it is answered or dismissed. Check whether it is hidden by step application.
+    5. **PSU labels confuse.** The pads read "PSU #1: −4.0 V" / "PSU #2: +4.0 V" while the slider says 8 V. In `L08` the labels float at the bottom of the canvas while the pads themselves are off-screen.
+       * **Proposal:** label each pad with its polarity and potential ("− terminal · −4 V"), anchor labels to the visible pad edge, and show "8 V across" once next to the slider.
+    6. **Irrelevant readout:** the band dock shows "W_dep = 0.0 cells" in metal-only lessons (`L02`).
+       * **Proposal:** show the depletion badge only when a semiconductor is in the profile.
+    7. **Truncated right-panel labels:** visualization layer labels are cut off or overlapped by checkboxes ("Energy Flow (Poynting", "Surface Charge (+/-)").
+       * **Proposal:** a single-column list with full labels, or short labels with tooltips.
+    8. **Boot flash:** on a clean load, a generic shell (blank lesson selector, "Grid 64×36", sandbox brushes) shows for about 3 s before the lesson appears.
+       * **Proposal:** a loading overlay ("Preparing GPU…") until the session and the GPU engine are ready.
+    9. **Scope scaling (verify):** the `L04` scope showed a ±1 V axis at 0.5 V/div while `V_cap` rises to about 3.4 V.
+       * **Proposal:** confirm autoscale behaviour; if the trace clips, autoscale per channel with a visible scale label.
+* **Architectural / Design Description:**
+  * Hook points: `index.html` (left column sections, step strip, right panel), `src/ui/app.ts` (`updateUI`, step strip rendering, boot sequence), `src/ui/storyboard*` (callout scorer and `protectRects`), `src/ui/overlay.ts` (PSU labels), `src/ui/bandProfile.ts` (`W_dep` badge), and the scope rendering in `src/ui/app.ts`. Add `shortLabel` to `LessonStep` in `src/ui/experiments.ts` and to `lessons/*.json` via `npm run export:lessons`.
+  * This phase depends on `PARITY-1`, so HUD numbers are already trustworthy, and on `UI-1`, which owns the top-bar badge.
+  * Update `docs/UI-UX-SPEC.md` (append a `v2.3` change list), the mockup and its `#selftest`, and the headers.
+  * Visual review gate: open the app on a clean origin (`http://127.0.0.1:8124/`), clear that origin's `localStorage` / IndexedDB / Cache Storage, hard-reload, and confirm the default preset loads. Never clear storage on `localhost:8124`, which holds the owner's edited canvases. Capture before/after screenshots at 1920×1080 and at a 390×844 viewport (an iframe of that size works when the window cannot shrink), and list them with `npm run ladder note <ID> "<what changed, screenshot paths>"`.
+  * **Out of scope:** physics, and lesson claims. Copy may only shorten labels.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-1: items 1–9) and implement **Phase UX-1: Guided-Lesson Chrome & Information Design**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-1 "<text>"`, run `npm run ladder status-set UX-1 BLOCKED` and stop.
+  1. Reproduce each item on a clean `127.0.0.1` origin first (follow the visual review gate), and record before-screenshots via `npm run ladder note UX-1 "<text>"`.
+  2. Implement items 1–8 in order; item 9 is verify-then-fix. Give every change a DOM or unit test (guided-lesson chrome hidden; step pills not clipped; callout placement never overlapping non-vacuum cells; prediction visible at Step 1; PSU label text; `W_dep` badge only with semiconductors; loading overlay lifecycle).
+  3. Add `LessonStep.shortLabel` to every shipped storyboard and re-export the lessons with `npm run export:lessons`.
+  4. Update `docs/UI-UX-SPEC.md` (v2.3 change list), the mockup and its `#selftest`, and the headers.
+  5. Record after-screenshots via `npm run ladder note UX-1 "<text>"`.
+  6. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `UX-1-1`:** Items 4 and 9 were seen once and need confirming before any fix.
+
+---
+
+## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
+
+* **Phase ID:** `UX-2`
+* **Status:** READY
+* **Depends On (Upstream):** `6A`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Source:** Elephant visual review, 2026-11-02 (clean origin, 1920×855, WebGPU). Each item is measured against the visual-encoding standard in the `didactical-physics-visualization` skill.
+    1. **Dopant ions dominate the scene.** `L08` draws acceptor and donor ions as large saturated squares (about 70% of a cell) with ⊖/⊕ glyphs, which drowns out the electrons and hole rings the lesson is about. The standard asks for subtle fixed background dots (`#FD7C8F` acceptor, `#7CD4FD` donor).
+       * **Proposal:** at most 35% of cell size and 40–60% opacity, with glyphs only at zoom ≥ 2.5×. Carriers must be the most salient layer.
+    2. **The voltage map floods empty space.** In `L02` Step 2 and `L08` at 0 V, large vacuum areas are tinted red/blue.
+       * **Proposal:** mask the potential map to material cells by default, with a "Show in vacuum" option, or cap vacuum opacity at 25%.
+    3. **Battery contacts are cropped.** The `L02` Step 1 camera shows only slivers of both PSU pads; in `L08` the pads are off-screen while their labels are visible.
+       * **Proposal:** every step that talks about voltage or current frames at least 2 cells of each pad. Add a storyboard lint test for this.
+    4. **Wasted canvas.** In full view the `L02` circuit fills about 20% of the canvas height.
+       * **Proposal:** full-view steps fit the camera to the scene's material bounding box plus a margin, rather than the whole 70×40 grid.
+    5. **Electron tails are noisy.** At 0 V, velocity tails render as long white streaks that dominate the picture.
+       * **Proposal:** cyan-tinted tails (`#00E5FF`), length capped and faded relative to thermal speed, so thermal motion reads as jitter and drift reads as direction.
+    6. **E-field arrows add noise.** A dense arrow lattice covers conductors and semiconductors even at 0 V.
+       * **Proposal:** cull arrows below a visibility threshold and inside equipotential conductors, and scale arrow density with zoom. Keep the sub-linear adaptive gain from the skill.
+* **Architectural / Design Description:**
+  * Hook points: `src/webgpu/renderer.ts` and its WGSL render passes (dopant sprite size and opacity, voltage-map mask, tail colour and length, arrow culling); the camera rects in `src/ui/experiments.ts`; and a new storyboard lint test in `tests/ui/`.
+  * Rendering only: never read back from the GPU during playback, and keep explicit WGSL struct offset comments.
+  * Update `docs/UI-UX-SPEC.md` (visual hierarchy section, v2.3) and the headers.
+  * Visual review gate: open the app on a clean origin (`http://127.0.0.1:8124/`), clear that origin's `localStorage` / IndexedDB / Cache Storage, hard-reload, and confirm the default preset loads. Never clear storage on `localhost:8124`, which holds the owner's edited canvases. Capture before/after screenshots at 1920×1080 and at a 390×844 viewport (an iframe of that size works when the window cannot shrink), and list them with `npm run ladder note <ID> "<what changed, screenshot paths>"`. Compare `L02`, `L04`, `L05` and `L08` at the same camera before and after.
+  * **Out of scope:** physics, and HUD numbers.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 100 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-2: items 1–6) and implement **Phase UX-2: Canvas Visual Hierarchy**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop.
+  1. Take before-screenshots of L02, L04, L05 and L08 on a clean `127.0.0.1` origin (follow the visual review gate).
+  2. Implement items 1–6 in the renderer and WGSL render passes, plus the storyboard camera fixes and the pad-framing lint test. Rendering changes must not alter any simulation number (`npm test` unchanged).
+  3. Validate shaders with `npm run test:gpu` (and the wgsl-tools MCP when available).
+  4. Update `docs/UI-UX-SPEC.md` (v2.3 visual hierarchy) and the headers, and record before/after screenshot paths via `npm run ladder note UX-2 "<text>"`.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `UX-2-1`:** Confirm the dopant styling with the owner, using a side-by-side screenshot, before applying it across all lessons.
+
+---
+
+## Phase `UX-3`: Mobile Layout & Touch Targets (Visual Review)
+
+* **Phase ID:** `UX-3`
+* **Status:** BLOCKED (UX-1)
+* **Depends On (Upstream):** `UX-1`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Source:** Elephant visual review, 2026-11-02 (390×780 viewport via iframe, and 1920×855 desktop). These are hard violations of `AGENTS.md` §5.
+    1. **The simulation canvas is 0 px wide on phones.** At 390 px the main region starts at `x = 248` with width 0 (`canvas` 0×516); a hidden column still reserves 248 px. The app is unusable on a phone.
+    2. **Top-bar overlap:** at 390 px, "Why this world?" is drawn over "Reset".
+    3. **Touch targets:** 61 of 68 visible controls at desktop and 9 of 13 at 390 px are smaller than 48 × 48 px (buttons are 28 px tall).
+    4. **Missing touch-gesture tests:** pinch-zoom and single-touch probe dragging have no automated mobile coverage.
+  * **Proposal:**
+    * On widths ≤ 768 px, the canvas takes the full width and the existing bottom tab bar (Brushes / Params / Layers / Probes / Guide) hosts the side panels as sheets.
+    * The top bar condenses to Run / Step / Reset plus an overflow menu.
+    * Every interactive element gets a hit area of at least 48 × 48 px (desktop may keep a compact look by extending hit areas with padding or a pseudo-element).
+* **Architectural / Design Description:**
+  * Hook points: the `index.html` layout and media queries, the shell CSS, the canvas resize logic in `src/ui/app.ts` (`resizeCanvas`; keep the `devicePixelRatio <= 2.0` clamp), and `src/ui/workspaceEvents.ts` (touch arbitration).
+  * Add a layout test asserting the canvas is at least 90% of the viewport width at 390 px, and a DOM audit test that counts controls under 48 px (target: zero at ≤ 768 px).
+  * Add a Playwright mobile-emulation test (when the `playwright-webgpu` MCP / CDP is available) for pinch-zoom and single-touch probe dragging.
+  * Update `docs/UI-UX-SPEC.md` (mobile section, v2.3) and the headers.
+  * Visual review gate: open the app on a clean origin (`http://127.0.0.1:8124/`), clear that origin's `localStorage` / IndexedDB / Cache Storage, hard-reload, and confirm the default preset loads. Never clear storage on `localhost:8124`, which holds the owner's edited canvases. Capture before/after screenshots at 1920×1080 and at a 390×844 viewport (an iframe of that size works when the window cannot shrink), and list them with `npm run ladder note <ID> "<what changed, screenshot paths>"`.
+  * **Out of scope:** new features.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-3: items 1–4) and implement **Phase UX-3: Mobile Layout & Touch Targets**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-3 "<text>"`, run `npm run ladder status-set UX-3 BLOCKED` and stop.
+  1. Reproduce the 0 px canvas at 390 px on a clean `127.0.0.1` origin (follow the visual review gate) and find the element that reserves the 248 px.
+  2. Implement the ≤ 768 px layout (full-width canvas, bottom-tab sheets, condensed top bar) and 48 × 48 px hit areas everywhere.
+  3. Add the layout test (canvas ≥ 90% of viewport width at 390 px), the touch-target audit test (zero under 48 px at ≤ 768 px), and the Playwright mobile gestures test when CDP is available.
+  4. Update `docs/UI-UX-SPEC.md` (mobile, v2.3) and the headers, and record before/after screenshot paths via `npm run ladder note UX-3 "<text>"`.
+  5. Run `npm run typecheck && npm test && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `UX-3-1`:** Check on a real phone over LAN (`npm run serve:lan`, using the HTTPS URL so WebGPU's secure-context requirement is met) after the emulated tests pass.
+
+---
+
 ## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-1`–`PHYS-3`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
@@ -761,24 +1284,14 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
   * **Model:** `Gemini 3.8 Flash` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 100 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Implement **Phase 7A: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging**.
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 7A, including every `[Handoff Note]`) and implement **Phase 7A: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging**.
 
-  1. **GNU AGPL-3.0 License & SPDX Headers (`LICENSE`, `package.json`, `THIRD-PARTY-NOTICES.md`):**
-     - Write the full canonical GNU Affero General Public License v3.0 text to `LICENSE`.
-     - Set `"license": "AGPL-3.0-or-later"` in `package.json` and add `SPDX-License-Identifier: AGPL-3.0-or-later` to the top-level module headers of `src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/ui/app.ts`, and `index.html`.
-     - Create `THIRD-PARTY-NOTICES.md` confirming zero third-party runtime dependencies in `dist/app.js` and listing dev/test toolchain licenses.
-
-  2. **AGPLv3 Section 13 Network Source Disclosure in WebUI (`index.html`, `src/ui/strings.ts`):**
-     - Add `#agpl-source-notice` inside `#dialog-why-world` in `index.html` (and `UI_STRINGS` in `src/ui/strings.ts`) clearly stating the `GNU AGPLv3` license and providing a prominent link to obtain the complete Corresponding Source code per AGPLv3 Section 13.
-
-  3. **Public Documentation, Citation & Repo Hygiene (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`, `.gitignore`):**
-     - Write a comprehensive public `README.md` covering the project mission, first-principles 2D Maxwell-PIC + covalent-bond architecture, the 15 interactive lessons (`L01`–`L15`), keyboard/mouse controls, and build/test commands.
-     - Add `CONTRIBUTING.md` (architectural invariants, CPU/WebGPU parity rules, verification gates) and `CITATION.cff`.
-     - Audit `.gitignore` and tracked files to ensure `artifacts/`, local logs, and any absolute local paths (`/home/...`) are excluded or scrubbed.
-
-  4. **Verification Gate:**
-     - Add a release-readiness unit test in `tests/ui/` verifying `LICENSE` exists with GNU AGPLv3 text, `package.json` has `"license": "AGPL-3.0-or-later"`, and `#dialog-why-world` contains `#agpl-source-notice`.
-     - Run `npm run ladder:validate && npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 7A "<text>"`, run `npm run ladder status-set 7A BLOCKED` and stop.
+  1. **License and SPDX:** write the canonical GNU AGPL-3.0 text to `LICENSE`, set `"license": "AGPL-3.0-or-later"` in `package.json`, and add `SPDX-License-Identifier: AGPL-3.0-or-later` to the module headers of `src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/ui/app.ts` and `index.html`. Create `THIRD-PARTY-NOTICES.md` (zero third-party runtime dependencies in `dist/app.js`, plus the dev/test toolchain licenses).
+  2. **Section 13 notice:** add `#agpl-source-notice` inside `#dialog-why-world` (and to `UI_STRINGS` in `src/ui/strings.ts`), with a prominent link to the Corresponding Source. Use the repository URL confirmed in Checkpoint 7A-1; if it is not confirmed, follow step 0's stop rule.
+  3. **Public docs:** `README.md` (mission, the 2D Maxwell-PIC + covalent-bond architecture, the lessons actually shipped as listed in `lessons/index.json` rather than an assumed count, controls, build/test commands), `CONTRIBUTING.md` (including the Worker Contract rules), and `CITATION.cff`. Audit `.gitignore` and tracked files for `artifacts/`, logs and absolute local paths (`/home/...`).
+  4. **Release-readiness test** in `tests/ui/`: `LICENSE` contains the AGPLv3 text, `package.json` has the license field, and `#dialog-why-world` contains `#agpl-source-notice`.
+  5. Run `npm run ladder:validate && npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done 7A`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `7A-1`:** Confirm the canonical public Git repository URL to embed in `#agpl-source-notice`, `package.json`, and `CITATION.cff` prior to tagging `v2.0.0`.
