@@ -66,6 +66,7 @@ Every implementation agent follows these rules for every phase. They are repeate
 7. **Verification gate:**
    * Always run `npm run typecheck && npm test`.
    * Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run export:lessons` when lessons change, and `npm run build`.
+   * Long-horizon or multi-seed targets (thousands of steps × seeds × voltages) go into the slow suite, `npm run test:long` (created by `PARITY-1`; `tests/long/**`, excluded from `npm test`), and must be run before `ladder done`. `npm test` keeps a fast smoke version of each target (each test file under about 30 s on CPU). For scale: 12,000 CPU steps take about 2–3 minutes per run.
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
 
@@ -80,22 +81,26 @@ Every implementation agent follows these rules for every phase. They are repeate
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
 | **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `7A` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`UI-1`** | `READY` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **9** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **10** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **11** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **12** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **13** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **14** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **15** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **16** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **18** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **19** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **20** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A` | `7A` | Gemini Argon | `Normal` | `High` |
-| **22** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **23** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **8** | **`HOTFIX-1`** | `READY` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A` | Gemini Argon | `Normal` | `High` |
+| **9** | **`CI-1`** | `BLOCKED` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`DOCS-1`** | `READY` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A` | `7A` | Gemini Argon | `Normal` | `High` |
+| **11** | **`UI-1`** | `BLOCKED` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **12** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **13** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **14** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **15** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **16** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **19** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **20** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **22** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **23** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **24** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **25** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **26** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -450,6 +455,8 @@ Every implementation agent follows these rules for every phase. They are repeate
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6.0-1`:** Review `docs/CURRICULUM-GEOMETRIES.md` after Phase `6.0` completes to confirm that BJT base recombination does not starve collector current on WebGPU and that the `140x80` astable oscillator period fits within `1–2 s/div` on the oscilloscope (`~150–400` simulation steps per cycle).
+  * **[Handoff Note]:** Elephant final review (November 2026): docs/CURRICULUM-GEOMETRIES.md does not exist yet; this phase creates it. 6C and 6D read it. Put the 3-seed, both-engine device runs in npm run test:long (PARITY-1) and keep a single-seed smoke check per device in npm test.
+
   * **[Handoff Note]:** Elephant review (November 2026): the RC feasibility case can be corrupted by the dielectric leak (PHYS-0B: about 2 A DC through the L04 capacitor at 10 V after about 2,500 steps; 4 V holds). Run the RC case for >= 6,000 steps, assert DC blocking, and report dielectric leakage as a feasibility failure rather than tuning around it.
 
   * **[Handoff Note]:** Enforce Left-to-Right Electron Flow Topology: place ContactMinus (Source/Emitter/Cathode) on the LEFT and ContactPlus (Drain/Collector/Anode) on the RIGHT (no closed return loops) so electrons drift left-to-right under V > 0 and align 1:1 with the 1D Band Profile.
@@ -462,7 +469,7 @@ Every implementation agent follows these rules for every phase. They are repeate
 * **Phase ID:** `6A`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`–`5F`
-* **Depended On By (Downstream):** `6B`, `6C`, `6D`, `PHYS-0`, `PHYS-0B`, `PARITY-1`, `UI-1`, `UX-2`
+* **Depended On By (Downstream):** `6B`, `6C`, `6D`, `PHYS-0`, `PHYS-0B`, `PARITY-1`, `UI-1`, `UX-2`, `HOTFIX-1`, `DOCS-1`
 * **Functional Description:**
   * **Lesson `L01`: Conductors, Insulators, Semiconductors & Semimetals (`f1-materials-first-principles`, Grid `70x40`)**
     * *Core Phenomenon:* How covalent bond slots (`bondSlots`) and binding energy ($E_b = E_C - E_V$) alone determine whether matter is a conductor, insulator, semiconductor, or semimetal.
@@ -527,12 +534,45 @@ Every implementation agent follows these rules for every phase. They are repeate
 
 ---
 
+## Phase `HOTFIX-1`: Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset
+
+* **Phase ID:** `HOTFIX-1`
+* **Status:** READY
+* **Depends On (Upstream):** `6A`
+* **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant review, November 2026):** `main` has been red since `6A` (commit `5b5f552`), and every later phase's verification gate (`npm test`) would fail before its own work starts. There is also a user-visible bug that leaks material settings between lessons. Both fixes are small and were originally Step 0 of `6B`; they are pulled forward here so every other phase starts from a green, correct baseline.
+  * **Fix 1 — PSU test sign:** `tests/sim/psu.test.ts`, "sustains non-stalling DC current and attracts free electrons into ContactPlus over 900 steps", fails every run (`avgEx = -0.01515`). 6A moved `ContactPlus` to the right end of `f1-wide-vs-narrow`, so the wire now lies to the LEFT of the pad and the field pointing out of `ContactPlus` into the wire is −x. The measured sign is physically correct; the assertion is wrong.
+  * **Fix 2 — cross-lesson material leak:** `SimulationSession.loadPreset` and `reset` never reset the global `MATERIALS` table. A storyboard step's `materialOverrides` (L01 Step 3 sets Silicon `bindingEnergy = 0.04`) or a Material-drawer edit therefore persists into the next lesson, and the GPU uploads the leaked table too.
+* **Architectural / Design Description:**
+  * Fix 1: in `tests/sim/psu.test.ts`, change the assertion to `expect(avgEx).toBeLessThan(0)` and restore the explanatory comment with the new geometry (ContactPlus at `[58, 66) x [23, 29)`, wire to its left, sampling at `x = 57.5`). Change nothing else in the test.
+  * Fix 2: in `src/ui/sessionController.ts`, call `resetMaterialsToDefault()` at the start of `loadPreset` and `reset`, before `buildEngine()`, so the WebGPU engine created afterwards uploads the clean table. Every existing storyboard step that depends on a non-default `E_b` must set it in its own `materialOverrides`, so stepping backwards restores it; audit `L01` Steps 1–4.
+  * Regression test in `tests/ui/lessons.test.ts`: apply `L01` Step 3, then `loadPreset('f7-silicon-temperature')`, and assert Silicon `bindingEnergy === 1.10`. A second test: apply `L01` Step 3, then Step 1, and assert the Step 1 material table matches its spec.
+  * Update the `@invariants` header of `sessionController.ts` (material table reset on preset load / reset).
+  * **Out of scope:** any other test or physics change.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 30 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase HOTFIX-1) and implement **Phase HOTFIX-1: Restore Green Main**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note HOTFIX-1 "<text>"`, run `npm run ladder status-set HOTFIX-1 BLOCKED` and stop.
+  1. Fix 1: correct the sign in `tests/sim/psu.test.ts` exactly as specified, restoring the explanatory comment. Change nothing else.
+  2. Fix 2: call `resetMaterialsToDefault()` at the start of `SimulationSession.loadPreset` and `reset`, audit `L01` steps so each sets the `E_b` it relies on, and add the two regression tests.
+  3. Update the `sessionController.ts` header.
+  4. Run `npm run typecheck && npm test && npm run build`. `npm test` must be fully green. Then run `npm run ladder done HOTFIX-1`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `HOTFIX-1-1`:** After this phase `main` must be green; `CI-1` will enforce that on every push.
+
+---
+
 ## Phase `PARITY-1`: Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility
 
 * **Phase ID:** `PARITY-1`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`
-* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`
+* **Status:** BLOCKED (HOTFIX-1)
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`
+* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
   * **Evidence (headless Dawn, seed 1, same preset / voltage / temperature / window on both paths; GPU through `new SimulationController({ presetId, device })` and `stepFrame()`, exactly as the app runs it):**
@@ -570,6 +610,7 @@ Every implementation agent follows these rules for every phase. They are repeate
   * **Stage A — One harness for both paths:**
     * Add `--engine cpu|gpu` and `--step <n>` to `scripts/measure.ts`. `--step` replays storyboard step `n` through `SimulationController.applyLessonStep`; `--engine gpu` runs headless Dawn through `SimulationController` and `stepFrame()` with sequential `flushDiagnostics()` (ADR-0012).
     * Report the raw window mean and the HUD estimator (`ProbeManager.latestValues`) side by side.
+    * Create the slow suite: `vitest.long.config.ts` covering `tests/long/**` (excluded from `vitest.config.ts`), the `npm run test:long` script, and a short `AGENTS.md` §1 entry. GPU-backed long tests run through `scripts/test-gpu.sh`'s lock. Every later phase puts its multi-seed, long-horizon targets there (Worker Contract rule 7).
     * Add `tests/parity/lesson-parity.test.ts` (run under `npm run test:gpu`). For every shipped lesson step it replays the step on both engines, 3 seeds, and asserts each default probe agrees within a stated tolerance (in seed-σ units).
     * Observables that diverge because of known `PHYS-1` splits are marked `it.fails` with a comment naming the split, so the test turns red the moment parity improves and the marker must be removed.
   * **Stage B — Fixes:**
@@ -588,7 +629,7 @@ Every implementation agent follows these rules for every phase. They are repeate
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PARITY-1: Problem, Evidence table, Findings F1–F9, Stages A–B, Out of scope) and implement **Phase PARITY-1: Test/App Measurement Parity**.
 
   0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PARITY-1 "<text>"`, run `npm run ladder status-set PARITY-1 BLOCKED` and stop.
-  1. Stage A: extend `scripts/measure.ts` with `--engine cpu|gpu` and `--step <n>` (replaying storyboard steps through `SimulationController.applyLessonStep`), reporting raw window means and the HUD estimator side by side. Add `tests/parity/lesson-parity.test.ts` (3 seeds, every shipped lesson step, both engines), with `it.fails` markers only for observables tied to the known PHYS-1 constant splits.
+  1. Stage A: create the slow `npm run test:long` suite (`vitest.long.config.ts`, `tests/long/**`). Extend `scripts/measure.ts` with `--engine cpu|gpu` and `--step <n>` (replaying storyboard steps through `SimulationController.applyLessonStep`), reporting raw window means and the HUD estimator side by side. Add `tests/parity/lesson-parity.test.ts` (3 seeds, every shipped lesson step, both engines), with `it.fails` markers only for observables tied to the known PHYS-1 constant splits.
   2. Stage B: fix F4 (GPU warmup sync and clock), F5 (telemetry sampling and GPU-mode source), F2 (one estimator for both paths), F6 (feasibility on CANONICAL_LESSON_WORLD and preset scenes), F7 (binding assertions) and F9 (hide relaxCoupling). Record F8 as a PHYS-3 acceptance criterion via `npm run ladder note PHYS-3 "<text>"`.
   3. Do not change physics constants or lesson claims. If a fix changes a lesson's measured number, record the before/after values with `npm run ladder note <phase> "<text>"`.
   4. Update the `@invariants` headers of every touched file.
@@ -606,7 +647,7 @@ Every implementation agent follows these rules for every phase. They are repeate
 
 * **Phase ID:** `6B`
 * **Status:** BLOCKED (PARITY-1)
-* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`
+* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
   * **Lesson `L06`: Intrinsic Semiconductors, Band Gap & Thermal Activation (`f7-silicon-temperature`, Grid `70x40`)**
@@ -642,9 +683,7 @@ Every implementation agent follows these rules for every phase. They are repeate
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6B, including the Measurement protocol and every `[Handoff Note]`) and implement **Phase 6B: Solid-State & PN Junction Storyboard Curriculum** (`L06`, `L07`, `L08`) in `src/ui/experiments.ts`, `src/ui/sessionController.ts` and `lessons/*.json`.
 
   0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6B "<text>"`, run `npm run ladder status-set 6B BLOCKED` and stop.
-  1. Pre-flight repairs:
-     a. `tests/sim/psu.test.ts` "sustains non-stalling DC current…": since 6A, the wire sits to the LEFT of `ContactPlus` in `f1-wide-vs-narrow`, so the field out of `ContactPlus` points in −x. Assert `expect(avgEx).toBeLessThan(0)` and restore the explanatory comment with the new coordinates. Change nothing else.
-     b. `SimulationSession.loadPreset` and `reset` must call `resetMaterialsToDefault()` before `buildEngine()`. Every step that depends on a material's `E_b` sets it in its own `materialOverrides`. Add a regression test (L01 Step 3 → `loadPreset('f7-silicon-temperature')` → Silicon `bindingEnergy === 1.10`) and update the `sessionController.ts` header.
+  1. Confirm `HOTFIX-1` is `DONE` (the PSU test sign and the material-table reset on `loadPreset` / `reset`); do not redo that work.
   2. Rebuild `f7-silicon-temperature`, `f7b-extrinsic-doping` (currently `32x20`) and `f8-pn-diode` as `70x40` left-to-right rails (nothing at `y < 14`). For `f8`, keep the junction core verbatim (`[25..45) x [23..30)` Silicon, stride-2 dopants, `fieldBoundary: 'absorbing'`, `junctionBarriers: true`) and re-route only the leads. Update coordinate-dependent tests, keeping every assertion's physical sign meaningful.
   3. Measure first, on both engines, replaying each storyboard step (`npm run measure -- --engine cpu|gpu --step <n>`), using the Measurement protocol (3 seeds, 400 warmup + 600 window). Every temperature must be `>= 0.25 eV`. If a target is missed, follow step 0's stop rule.
   4. Author the 4-step storyboards (`cameraRect`, `spotlightRect`, `cellPatches` for the L07 doping morphs, `warmupSteps` for L08 Step 1, band-profile transitions, Step 4 predictions; `shortLabel` on every step if `UX-1` has added it). Callouts describe only measured behaviour. Until `PHYS-3` lands, L06 may say "conduction rises steeply with temperature" but must not say exponential or Boltzmann-activated.
@@ -653,6 +692,8 @@ Every implementation agent follows these rules for every phase. They are repeate
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6B-1`:** Verify in `L08` Step 1 (`V = 0 V`) and Step 4 (`V = -6 V`) that the shaded depletion width $W_{\text{dep}}$ in `bandProfile.ts` visibly widens by $\ge 1.6\times$ when switching from `0 V` to `-6 V`.
+  * **[Handoff Note]:** Elephant final review (November 2026): the pre-flight repairs (PSU test sign, material-table reset) moved to HOTFIX-1. References to 'Step 0a/0b' in older notes now mean HOTFIX-1.
+
   * **[Handoff Note]:** Elephant review (November 2026): every baseline recorded in this phase's spec was measured on the CPU only. The single-seed app path differs markedly (L06 NTC ratio 54 on CPU vs 18 on GPU; I(T=0.25) is 2.6x higher on GPU). Re-measure all 6B targets with the PARITY-1 harness on both engines, replaying each storyboard step, and gate on both.
 
   * **[Handoff Note]:** Elephant review (November 2026): L06's NTC ratio is partly produced by thermoScale = clamp((T_bath - 0.25) * 4), a programmed ramp on the slider temperature that is discontinuous at T = 0.25 (see PHYS-3 notes), not purely by Boltzmann statistics. Until PHYS-3 lands, L06 callouts may say 'conduction rises steeply with temperature' but must not call it exponential or Boltzmann-activated.
@@ -1026,6 +1067,8 @@ Every implementation agent follows these rules for every phase. They are repeate
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `PHYS-0B-1`:** The leak was characterised on CPU only. Confirm it also appears on WebGPU, since the user most likely saw it in the browser. If GPU onset timing differs a lot from CPU, record that as a parity finding.
+  * **[Handoff Note]:** Elephant final review (November 2026): the hardened Targets (12,000 steps x 3 seeds x several voltages, plus the 4-20 V breakdown sweep) take hours on CPU. Put them in npm run test:long (PARITY-1) and run the GPU path through scripts/test-gpu.sh; keep only a 2,000-step single-seed smoke check per voltage in npm test.
+
   * **[Handoff Note]:** Elephant review (November 2026): L04 Step 4 (AC, 8 V) replayed through SimulationController shows a DC mean I_in of -1.68 A on CPU over steps 4,000-6,000 (dielectric leakage under AC drive), but -0.04 A on GPU. Include Step 4 in Targets, measure on both engines with the PARITY-1 harness, and compare rms as well as mean.
 
   * **Checkpoint `PHYS-0B-2`:** `PHYS-3` must generalise this insulator-only orbital well to semiconductor spots rather than adding a second model; `PHYS-3` lists this phase as upstream for that reason.
@@ -1083,8 +1126,8 @@ Every implementation agent follows these rules for every phase. They are repeate
 ## Phase `UI-1`: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading
 
 * **Phase ID:** `UI-1`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`
+* **Status:** BLOCKED (HOTFIX-1)
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
   * **Problem (owner request and Elephant review, November 2026):** the owner cannot tell whether the canvas on screen is the shipped lesson, their own edited copy, or an outdated snapshot.
@@ -1129,11 +1172,48 @@ Every implementation agent follows these rules for every phase. They are repeate
 
 ---
 
+## Phase `6A-R`: Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard
+
+* **Phase ID:** `6A-R`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `PARITY-1`
+* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant review, November 2026):** `6A` shipped Block A storyboards with issues that no other phase owns. (`L04` and `L05` copy and targets are owned by `PHYS-0B` and `PHYS-0`.)
+    1. **Below the stability floor:** `L01` Step 1 runs at `T = 0.15 eV` and Step 3 at `T = 0.05 eV` (see `docs/generated/LESSON-INDEX.md`). `checkStability` requires `T ≥ 0.25 eV` at `dx = 0.5`, and `new Engine` throws below it. Storyboard steps and the temperature slider (`#slider-temp`, `min="0.05"`) set the temperature on a running engine and bypass that guard.
+    2. **`L02` spec / scene mismatch:** the spec has surface charges steering the field "around wire bends", but `buildF2Scene` is a straight rail with no bends. Step 4 is titled "Scaling Voltage & Reversing Polarity" but never reverses polarity.
+  * **Deliverables:**
+    * **Temperatures:** raise every Block A step temperature to at least the preset's stability floor. Rework the `L01` semimetal demonstration (Step 3) so it still shows coexisting free electrons and holes at `T = 0.25 eV`, by collapsing `E_b` further rather than cooling below the floor. The callout says the simulation uses a compressed energy scale (the meaningful quantity is `E_b / k_B T`).
+    * **Runtime guard:** compute the minimum stable temperature from `checkStability` for the active preset world. Apply it as the `#slider-temp` minimum and as a clamp in `SimulationSession.applyLessonStep`, with a visible one-line notice when a requested value is raised. Add a storyboard lint test asserting every step temperature of every preset passes `checkStability` for that preset's world.
+    * **`L02`:** owner decision, see the checkpoint. Default (B): keep the straight left-to-right rail and rewrite Step 2 to the physics of a straight wire (a linear surface-charge gradient along the conductor sets up the uniform interior field). Alternative (A): add a single bend to the rail while keeping left-to-right flow, and keep the "around bends" claim, measured on both engines. For Step 4, either add an actual polarity flip (a negative `sourceVoltage` or a polarity electrode override, with the ghost trace showing the reversed current) or rename the step.
+* **Architectural / Design Description:**
+  * Hook points: `src/ui/experiments.ts` (`L01` / `L02` steps), `src/ui/sessionController.ts` (`applyLessonStep` temperature path), `index.html` and `src/ui/app.ts` (the slider's dynamic `min`), and a lint test in `tests/ui/`.
+  * Re-measure every changed `L01` / `L02` target on both engines with the `PARITY-1` replay harness and update `tests/ui/lessons.test.ts` (record old → new values).
+  * Re-export the lessons (`npm run export:lessons`), and update the `6A` spec text in the ladder to match what ships (append a note; do not delete the history).
+  * **Out of scope:** `L03`–`L05`, and physics constants.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 80 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6A-R) and implement **Phase 6A-R: Block A Storyboard Corrections**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6A-R "<text>"`, run `npm run ladder status-set 6A-R BLOCKED` and stop.
+  1. Add the storyboard temperature lint test (every step of every preset passes `checkStability`); it must fail on today's `L01`.
+  2. Fix the `L01` temperatures and rework the semimetal step as specified, then add the runtime guard (dynamic slider minimum, clamp in `applyLessonStep`, visible notice).
+  3. Apply the `L02` decision recorded under Checkpoint 6A-R-1 (default B), and fix Step 4's polarity claim.
+  4. Re-measure the changed targets on both engines with the PARITY-1 replay harness, update `tests/ui/lessons.test.ts`, re-export the lessons, and append a note to Phase 6A describing what now ships.
+  5. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done 6A-R`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `6A-R-1`:** Owner decision for `L02`: (A) add a bend and keep the "around bends" claim, or (B, default) keep the straight rail and rewrite the claim. Record the decision with `npm run ladder note 6A-R "L02 decision: ..."` before starting step 3.
+
+---
+
 ## Phase `UX-1`: Guided-Lesson Chrome & Information Design (Visual Review)
 
 * **Phase ID:** `UX-1`
 * **Status:** BLOCKED (PARITY-1)
-* **Depends On (Upstream):** `PARITY-1`, `UI-1`
+* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`
 * **Depended On By (Downstream):** `UX-3`, `7A`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02, on a clean `127.0.0.1` origin at 1920×855, WebGPU, lessons `L02`, `L04` and `L08`. Each item below is a proposal with the evidence behind it, ordered by impact on learning.
@@ -1183,8 +1263,8 @@ Every implementation agent follows these rules for every phase. They are repeate
 ## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
 
 * **Phase ID:** `UX-2`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`
+* **Status:** BLOCKED (HOTFIX-1)
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02 (clean origin, 1920×855, WebGPU). Each item is measured against the visual-encoding standard in the `didactical-physics-visualization` skill.
@@ -1265,11 +1345,86 @@ Every implementation agent follows these rules for every phase. They are repeate
 
 ---
 
+## Phase `CI-1`: Continuous Integration on Push to main
+
+* **Phase ID:** `CI-1`
+* **Status:** BLOCKED (HOTFIX-1)
+* **Depends On (Upstream):** `HOTFIX-1`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Problem (Elephant review, November 2026):** the repository has no CI (`.github/workflows/` does not exist), and the owner pushes straight to `main`. A red `main` (as after `6A`) goes unnoticed until the next agent's gate fails.
+  * **Deliverable:** a GitHub Actions workflow, `.github/workflows/ci.yml`, that runs on every push to `main` and on pull requests. It uses Node `24.x`, matching the local `v24.21.0`, with `npm ci` and npm cache. It runs:
+    * `npm run typecheck`
+    * `npm test`
+    * `npm run ladder:validate`
+    * `npm run graph:docs -- --check`, which fails when the generated indexes are stale
+    * `npm run export:lessons` followed by `git diff --exit-code lessons/`, which fails when the lesson corpus drifts from the code
+    * `npm run build`
+  * **Not in CI:** the GPU suite (`bash scripts/test-gpu.sh`) and the long suite (`npm run test:long`, created by `PARITY-1`), because hosted runners have no WebGPU adapter and the long suite takes hours on CPU. Document this in the workflow file and in `AGENTS.md` §1; they stay mandatory in each phase's local gate.
+* **Architectural / Design Description:**
+  * One job, Ubuntu latest, around 10 minutes. Fail fast in the order above.
+  * Add a CI status badge to `README.md` (`7A` rewrites the README later and must keep it).
+  * Make sure `npm test` does not depend on local-only state (`.codegraph/`, `graphify-out/` caches, `~/.local/bin` tools). Any test that does must be fixed or moved to the long/GPU suites, with a ladder note.
+  * **Out of scope:** deployment, releases, GPU runners.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 40 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase CI-1) and implement **Phase CI-1: Continuous Integration on Push to main**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note CI-1 "<text>"`, run `npm run ladder status-set CI-1 BLOCKED` and stop.
+  1. Add `.github/workflows/ci.yml` with the steps listed in the spec, in that order, on push to `main` and on pull requests (Node 24.x, `npm ci`, npm cache).
+  2. Verify locally that every step passes from a clean clone (`git clone` into a temp dir, then `npm ci` and each step). Fix or relocate any test that depends on local-only state, recording each with `npm run ladder note CI-1 "<text>"`.
+  3. Document in the workflow and in `AGENTS.md` §1 that the GPU and long suites are local-only, and add the CI badge to `README.md`.
+  4. Push to `main`, confirm the first run is green (`gh run list --limit 1`), then run `npm run ladder done CI-1`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `CI-1-1`:** If the repository is private, confirm GitHub Actions minutes are available on the owner's plan before relying on CI.
+
+---
+
+## Phase `DOCS-1`: Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow
+
+* **Phase ID:** `DOCS-1`
+* **Status:** READY
+* **Depends On (Upstream):** `6A`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Problem (Elephant review, November 2026):** the documents agents load before working contain claims the code no longer supports, so workers start with wrong expectations:
+    * `.agents/plugins/electron-canvas/skills/didactical-physics-visualization/SKILL.md` promises an `f5-inductor` Faraday spike "> 1.5 × V_source" (measured: 0.21–0.24 × V_source, with no flux collapse; see `PHYS-0`) and says "All 11 curriculum presets" (12 ship today).
+    * `AGENTS.md` cites ADR-0011 for the 256-invocation / 16 KB / 8-storage-buffer ceilings (now ADR-0020) and states the fixed-point scale as `2^16` in general (charge and current deposition use `2^17`, per ADR-0007). Both are already listed in `docs/KNOWN-INCONSISTENCIES.md` but were never fixed.
+    * `docs/llms.txt` does not list `docs/generated/*` (WGSL, lesson, DOM and module-contract indexes) or the Worker Contract.
+    * `docs/KNOWN-INCONSISTENCIES.md` does not list the issues found in the November 2026 review: PSU test sign, flyback far below spec, dielectric leakage, CPU/GPU test-vs-app parity, stale localStorage snapshots, temperatures below the stability floor, and the `relaxCoupling` dead parameter.
+    * `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` names only the Gemini App as a validated elephant, and does not describe the Worker Contract, `npm run measure`, or the live-repo elephant mode (Claude Code reading the repository directly instead of an elephant pack).
+* **Architectural / Design Description:**
+  * Correct each statement to what the code and measurements support, citing the ladder phase that owns the eventual fix (e.g., "until `PHYS-0` lands, the flyback peak is about 0.2 × V_source; see Phase `PHYS-0`").
+  * Derive counts (lessons, presets) from `lessons/index.json` or `docs/generated/LESSON-INDEX.md` instead of hard-coding them.
+  * For `docs/KNOWN-INCONSISTENCIES.md`, add one row per new issue with an "Owning phase" column.
+  * For `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, append a section on Claude Code as a validated elephant, the live-repo review mode, the Worker Contract and the measure CLI. Keep the existing Gemini guidance.
+  * Never delete history in ADRs; add amendments only. These are docs-only changes, so the pre-commit hook refreshes the structural graph; finish with `/graphify . --update`.
+  * **Out of scope:** code changes.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Low` | **Budget:** `< 40 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase DOCS-1) and implement **Phase DOCS-1: Agent-Facing Docs Reconciliation**.
+
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note DOCS-1 "<text>"`, run `npm run ladder status-set DOCS-1 BLOCKED` and stop.
+  1. Fix each stale statement listed in the spec, citing the owning ladder phase where a fix is pending, and derive counts instead of hard-coding them.
+  2. Add the new rows (with an Owning phase column) to `docs/KNOWN-INCONSISTENCIES.md`, and list `docs/generated/*` and the Worker Contract in `docs/llms.txt`.
+  3. Append the Claude Code / live-repo elephant section to `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
+  4. Run `npm run typecheck && npm test && npm run ladder:validate`, then run `/graphify . --update` (semantic refresh) and `npm run ladder done DOCS-1`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `DOCS-1-1`:** Re-run this reconciliation after `PHYS-0`, `PHYS-0B` and `PHYS-3` land; their measured values replace the interim numbers written here.
+
+---
+
 ## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
@@ -1295,3 +1450,5 @@ Every implementation agent follows these rules for every phase. They are repeate
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `7A-1`:** Confirm the canonical public Git repository URL to embed in `#agpl-source-notice`, `package.json`, and `CITATION.cff` prior to tagging `v2.0.0`.
+  * **[Handoff Note]:** Elephant final review (November 2026): the origin remote is git@github.com:Mepherotus/electron-canvas.git, so the canonical public URL is presumably https://github.com/Mepherotus/electron-canvas. Confirm with the owner that it is (or will be) public before embedding it in #agpl-source-notice, package.json and CITATION.cff. Keep the CI badge CI-1 adds to README.md.
+
