@@ -39,3 +39,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Tests that assert verbatim documentation text instead of behaviour.
 - **Proposed fix:** `AGENTS.md § 6` → prefer testing behaviour; when a test must check a header, assert key phrases rather than whole sentences.
 - **Status:** open
+
+### 2026-11-02 | HOTFIX-1 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the fresh-context goldfish review of Phase `HOTFIX-1`.
+- **Friction:** The original `HOTFIX-1` spec had three defects the goldfish caught: it expected Silicon `bindingEnergy === 1.10` after a preset load (the `DEFAULT_MATERIALS` value in `src/sim/materials.ts` is different; 1.1 is the L01 Step 4 override), it relied on cumulative step overrides that cannot restore defaults when stepping backwards (L01 Step 1 has no `materialOverrides`), and its step 0 told the worker to measure with the `PARITY-1` harness, which does not exist until the downstream phase `PARITY-1` is done.
+- **Impact:** A worker would have hit an unpassable assertion or a no-op audit and been forbidden from fixing either; the phase would have gone BLOCKED.
+- **Workaround:** Rewrote the spec with absolute step semantics, cited `DEFAULT_MATERIALS` instead of a number, dropped the measurement requirement for this no-physics phase, and recorded dispositions in a `HOTFIX-1` handoff note.
+- **Suspected cause:** The spec quoted a value from memory instead of the symbol that holds it, and the Worker Contract step-0 short form is pasted into every phase prompt, including ones that run before `PARITY-1` (`HOTFIX-1`) and `PARITY-1` itself.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → make step 0 say "measure with the `PARITY-1` harness once it is DONE; before that, CPU-only and labelled" and drop measurement from phases that change no physics; also fix the `PARITY-1` prompt's own step 0, which tells it to use the harness it builds.
+- **Status:** open
