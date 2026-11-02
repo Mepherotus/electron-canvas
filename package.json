@@ -26,8 +26,10 @@
     "ladder:validate": "tsx scripts/ladder.ts validate",
     "elephant:pack": "tsx scripts/elephant-pack.ts",
     "measure": "tsx scripts/measure.ts",
-    "graph:sync": "codegraph sync && uv tool run --from graphifyy graphify update .",
-    "graph:status": "codegraph status"
+    "graph:docs": "tsx scripts/export-graph-docs.ts",
+    "graph:sync": "tsx scripts/export-graph-docs.ts && codegraph sync && uv tool run --from graphifyy graphify update .",
+    "graph:status": "codegraph status",
+    "hooks:install": "git config core.hooksPath scripts/git-hooks"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "^1.6.2",

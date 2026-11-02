@@ -1,0 +1,93 @@
+#!/usr/bin/env sh
+# Keeps the generated knowledge-graph files in step with commits. Called by scripts/git-hooks/*.
+#
+#   pre-commit   Regenerate docs/generated/*.md (WGSL, lesson and DOM indexes) and
+#                graphify-out/GRAPH_REPORT.md from the working tree and stage them, so the
+#                committed report describes the committed code (not the previous commit).
+#   post-commit  Refresh the local CodeGraph index in the background. Graphify already ran
+#                in pre-commit.
+#   post         (checkout / merge / rewrite) Refresh the local CodeGraph index and graphify
+#                graph.json in the background, then restore the committed GRAPH_REPORT.md so
+#                the working tree stays clean.
+#
+# Set GRAPH_HOOKS_SKIP=1 to bypass. Failures never block a commit; they print a warning.
+
+[ "${GRAPH_HOOKS_SKIP:-0}" = "1" ] && exit 0
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$ROOT" || exit 0
+
+export PATH="$HOME/.local/bin:$PATH"
+# Non-interactive git hooks may not inherit nvm's PATH; fall back to the newest installed Node.
+if ! command -v node >/dev/null 2>&1 && [ -d "$HOME/.nvm/versions/node" ]; then
+  LATEST_NODE="$(ls -1 "$HOME/.nvm/versions/node" | sort -V | tail -n 1)"
+  export PATH="$HOME/.nvm/versions/node/$LATEST_NODE/bin:$PATH"
+fi
+
+REPORT="graphify-out/GRAPH_REPORT.md"
+GENERATED_DIR="docs/generated"
+
+refresh_report_freshness() {
+  # graphify stamps the HEAD commit, which inside pre-commit is the parent commit.
+  # Reword the stamp so it stays true once the report is part of the new commit.
+  parent="$(git --no-optional-locks rev-parse --short=8 HEAD 2>/dev/null || echo 'none')"
+  tmp="$REPORT.tmp.$$"
+  sed \
+    -e "s|^- Built from commit: .*|- Built by the pre-commit hook on top of \`$parent\`; this report already includes the changes of the commit that contains it.|" \
+    -e "s|^- Run \`git rev-parse HEAD\` and compare to check if the graph is stale\.|- It is stale only if files changed after the last commit that touched it: \`git log -1 --format=%h -- $REPORT\`.|" \
+    "$REPORT" > "$tmp" && mv "$tmp" "$REPORT"
+}
+
+mode="${1:-post}"
+case "$mode" in
+  pre-commit)
+    # Skip when only the generated files themselves are staged.
+    if ! git diff --cached --name-only | grep -v -e "^$REPORT\$" -e "^$GENERATED_DIR/" | grep -q .; then
+      exit 0
+    fi
+    if command -v node >/dev/null 2>&1 && [ -x node_modules/.bin/tsx ]; then
+      if node_modules/.bin/tsx scripts/export-graph-docs.ts; then
+        git add "$GENERATED_DIR"
+      else
+        echo "graph hook: docs/generated export failed; committing without refreshing it" >&2
+      fi
+    else
+      echo "graph hook: node/tsx not found; docs/generated not refreshed" >&2
+    fi
+    if command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
+      if graphify update . >/dev/null 2>&1; then
+        refresh_report_freshness
+        git add "$REPORT"
+      else
+        echo "graph hook: 'graphify update .' failed; $REPORT not refreshed" >&2
+      fi
+    fi
+    if git diff --cached --name-only | grep -q -E '^(docs/.*\.md|AGENTS\.md|GEMINI\.md|CLAUDE\.md)$'; then
+      echo "graph hook: documentation changed. The structural graph is refreshed; run '/graphify . --update' when you also want semantic (LLM) extraction of the changed docs." >&2
+    fi
+    ;;
+  post-commit)
+    if command -v codegraph >/dev/null 2>&1 && [ -d .codegraph ]; then
+      (codegraph sync >/dev/null 2>&1 &)
+    fi
+    ;;
+  post)
+    (
+      if command -v codegraph >/dev/null 2>&1 && [ -d .codegraph ]; then
+        codegraph sync >/dev/null 2>&1
+      fi
+      if command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
+        if graphify update . >/dev/null 2>&1; then
+          # Keep the committed report: it was generated in pre-commit for exactly this tree.
+          tmp="$REPORT.restore.$$"
+          if git --no-optional-locks show "HEAD:$REPORT" > "$tmp" 2>/dev/null; then
+            mv "$tmp" "$REPORT"
+          else
+            rm -f "$tmp"
+          fi
+        fi
+      fi
+    ) >/dev/null 2>&1 &
+    ;;
+esac
+exit 0

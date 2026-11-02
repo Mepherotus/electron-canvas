@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Versioned Electron Canvas hook (enable with: npm run hooks:install). Logic lives in scripts/graph-refresh.sh.
+exec sh "$(git rev-parse --show-toplevel)/scripts/graph-refresh.sh" post-commit
