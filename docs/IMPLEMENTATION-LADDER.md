@@ -70,6 +70,20 @@ Every implementation agent follows these rules for every phase. They are repeate
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
 
+## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
+
+The DAG allows many orders. This one is approved; follow it unless the owner changes it. Phases on the same line can run in parallel on separate agents, provided they do not edit the same files at the same time. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
+
+1. **`HOTFIX-1`**: restores a green `main`, which every other phase's verification gate needs. Small. **In parallel:** `DOCS-1` (docs only).
+2. **`CI-1`**: keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge) and `UX-2` (rendering only).
+3. **`PARITY-1`**: the critical path. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. Start it as soon as `HOTFIX-1` is done.
+4. **After `PARITY-1`, in parallel:** `PHYS-0B` (the dielectric leak the owner reported), `PHYS-0C` (edge bunching and the Fermi pressure default), `PHYS-0` (flyback) and `6A-R` (`L02` decision: option B).
+5. **`6.0` and `6B`**, in parallel.
+6. **`PHYS-1` → `PHYS-2` → `PHYS-3`**, in sequence.
+7. **`6C` → `6D`**.
+8. **`UX-1` → `UX-3`**: any time after their upstreams are done, when capacity allows.
+9. **`7A`**: last.
+
 ## Master Execution Matrix
 
 | Order | Phase ID | Status | Title & Scope | Upstream Deps | Downstream Deps | Model | Mode | Effort |
@@ -1206,6 +1220,8 @@ Every implementation agent follows these rules for every phase. They are repeate
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-R-1`:** Owner decision for `L02`: (A) add a bend and keep the "around bends" claim, or (B, default) keep the straight rail and rewrite the claim. Record the decision with `npm run ladder note 6A-R "L02 decision: ..."` before starting step 3.
+  * **[Handoff Note]:** L02 decision (owner, November 2026): option B, the default. Keep the straight left-to-right rail. Rewrite Step 2 to straight-wire physics (a linear surface-charge gradient along the conductor sets up the uniform interior field; no 'around bends' claim). Fix Step 4 by adding a real polarity flip (a negative sourceVoltage, with the ghost trace showing the reversed current); only if that cannot be shown cleanly on both engines, rename the step and drop 'Reversing Polarity'. Checkpoint 6A-R-1 is resolved; step 3 of the prompt can proceed.
+
 
 ---
 
