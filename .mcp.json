@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "wgsl-tools": {
+      "type": "stdio",
+      "command": "/bin/bash",
+      "args": [".agents/tools/wgsl-tools/run.sh"]
+    }
+  }
+}
