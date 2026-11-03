@@ -1,9 +1,7 @@
 # Graph Report - Electron Canvas  (2026-11-03)
 
 ## Corpus Check
-- 226 files · ~341,787 words
-- Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 4 file(s) not represented in the graph (top: (none) 3, .bat 1)
+- cluster-only mode — file stats not available
 
 ## Summary
 - 2347 nodes · 6766 edges · 123 communities (102 shown, 21 thin omitted)
@@ -11,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `f1e7235f`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `dc9d41b9`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -20,17 +18,17 @@
 - DOM Element Index (generated)
 - Electron Canvas — Phase 5 UI/UX Architecture & Adversarial Parity Specification (`v2.2`)
 - renderer.test.ts
-- storyboard.ts
+- storyboard.test.ts
 - 0001-slowed-light-speed-yee-maxwell-fdtd.md
 - scripts
 - createScene
 - Lesson & Storyboard Index (generated)
 - Electron Canvas — Design
 - layout.ts
-- FieldGrid
+- helpers.ts
 - ADR-0006: Relaxed Potential & Non-Stalling PSU
-- f3-energy-through-field.ts
-- report-tables.test.ts
+- f5-inductor.ts
+- ref_node_path
 - UI-UX-SPEC.md
 - 2.2 Dynamic Grid Size (`nx × ny`) & Lesson Schema Compatibility
 - ADR-0012: Dawn Headless Lifetime Pinning and Sequential Readbacks
@@ -47,7 +45,7 @@
 - graphify-daemon.mjs
 - state.ts
 - Open Physics, Test & Lesson Issues (Nov 2026)
-- sessionController.ts
+- siteMaterial
 - First-Principles Refactoring Roadmap (4-Phase Plan)
 - Module Contracts Index (generated)
 - world.ts
@@ -59,14 +57,14 @@
 - `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814`
 - `WGSL_STRUCTS` — `src/webgpu/wgsl/common.ts:14`
 - MaterialCode
-- siteMaterial
+- Scene
 - Neutral Ohmic Contact Recirculator PSU (ADR-0006)
 - Known Inconsistencies & Post-Reset Backlog
 - FieldStage
 - wgsl-check.ts
-- f5-inductor.ts
+- f2-field-before-flow.ts
 - GpuState
-- MockButton
+- appBoxPaint.test.ts
 - export-wgsl-index.ts
 - ADR-0015: 1-Second Stationary Hover Tooltips
 - feasibility/run.ts
@@ -144,16 +142,16 @@
 10. `WebGPUEngine` - 58 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Module `feasibility/progress.ts`` --references--> `makeProgress()`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → feasibility/progress.ts
-- `Module `feasibility/cases/f1-ohmic-width.ts`` --references--> `createF1Scene()`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → feasibility/scenes.ts
-- `Module `feasibility/cases/f2-field-before-flow.ts`` --references--> `createF2Scene()`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → feasibility/scenes.ts
+- `Module `src/ui/materialEditor.ts`` --references--> `SimulationSession`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → src/ui/sessionController.ts
+- `Module `src/webgpu/wgsl/common.ts`` --references--> `packSimFlags()`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → src/webgpu/layout.ts
 - `Functions of `WGSL_RENDER_PARTICLES`` --references--> `slotAnchor()`  [INFERRED]
   docs/generated/WGSL-INDEX.md → src/sim/bonds.ts
 - `Functions of `WGSL_SLOT_ANCHOR`` --references--> `slotAnchor()`  [INFERRED]
   docs/generated/WGSL-INDEX.md → src/sim/bonds.ts
+- `Module `scripts/export-lessons.ts`` --references--> `exportAllLessonsToDirectory()`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → src/ui/lessonExport.ts
 
 ## Import Cycles
 - 2-file cycle: `src/sim/bonds.ts -> src/sim/morph.ts -> src/sim/bonds.ts`
@@ -182,7 +180,7 @@ Nodes (15): 0. Pass 2 Adversarial Findings (Frontend UX, Pointer State Machine, 
 Cohesion: 0.15
 Nodes (18): Module `src/ui/layers.ts`, Module `src/webgpu/renderContracts.ts`, Module `src/webgpu/renderer.ts`, CameraTransform, DEFAULT_LAYERS, LayerBit, LayerVisibility, packLayerFlags() (+10 more)
 
-### Community 4 - "storyboard.ts"
+### Community 4 - "storyboard.test.ts"
 Cohesion: 0.14
 Nodes (15): Module `src/ui/storyboard.ts`, ScreenRect, LayoutProbeBadgesOptions, buildCalloutKeepOutRects(), CalloutPlacementInput, CalloutPlacementResult, clipGridRectToScene(), computeDefaultProtectRects() (+7 more)
 
@@ -210,7 +208,7 @@ Nodes (17): 1. Intent and the why, 2. Users and usage, 3. Goals, non-goals, anti
 Cohesion: 0.09
 Nodes (40): Module `src/webgpu/layout.ts`, BondTopology, COUNTER_LINES_SIZE, defaultRegimeOf(), DIAGNOSTIC_STAGING_SIZE, ELECTRON_STRIDE, MATERIAL_TABLE_SIZE, NUCLEUS_STRIDE (+32 more)
 
-### Community 11 - "FieldGrid"
+### Community 11 - "helpers.ts"
 Cohesion: 0.12
 Nodes (19): Module `src/sim/deposit.ts`, depositCharge(), depositCurrent(), depositRibbonTransfer(), depositSegment(), ensureDepositScratchCapacity(), scratchBarSx, scratchBarSy (+11 more)
 
@@ -218,11 +216,11 @@ Nodes (19): Module `src/sim/deposit.ts`, depositCharge(), depositCurrent(), depo
 Cohesion: 0.11
 Nodes (14): ADR-0004: Distribute Battery Pumping via 16-Ribbon Sheet Currents, Amendment (October 2026), Consequences & Invariants, Context, Decision, Rejected Alternatives (Do Not Repeat), ribbonTransfer WorldSettings Regime Flag, ADR-0018: Explicit Solver Regime Configuration and Decoupling from Physical Core Radius (+6 more)
 
-### Community 13 - "f3-energy-through-field.ts"
+### Community 13 - "f5-inductor.ts"
 Cohesion: 0.24
 Nodes (15): Module `feasibility/harness.ts`, Module `feasibility/types.ts`, f1Case, f3Case, f4Case, f5Case, InductorSeedResult, f6Case (+7 more)
 
-### Community 14 - "report-tables.test.ts"
+### Community 14 - "ref_node_path"
 Cohesion: 0.25
 Nodes (11): Module `feasibility/report-tables.ts`, emergedStatus, EmergedStatusResult, loadResults(), renderBudgetTable(), renderSummaryTable(), runReportTablesCli(), TaggedResult (+3 more)
 
@@ -290,7 +288,7 @@ Nodes (21): Module `src/webgpu/state.ts`, FULL_STEP, COUNTER_ACC_SIZE, ElectronA
 Cohesion: 0.14
 Nodes (10): Magic-Float coreRadius Branching Replaced by Regime Flags (A4), Inductive Flyback Damping Fix (gated longitudinal replenishment), Ladder Phase 6A-R (L01 temperatures below stability floor), Ladder Phase HOTFIX-1 (PSU test sign), Ladder Phase PARITY-1 (test/app CPU-GPU parity), Ladder Phase PHYS-0 (inductor flyback fix), Ladder Phase PHYS-0B (dielectric leakage), Ladder Phase PHYS-1 (unify jAlpha onto relaxCoupling) (+2 more)
 
-### Community 31 - "sessionController.ts"
+### Community 31 - "siteMaterial"
 Cohesion: 0.08
 Nodes (60): ADR-0014, Module `src/ui/overlay.ts`, Module `src/ui/painter.ts`, Module `src/ui/workspaceEvents.ts`, siteMaterial(), wheelZoomFactor(), clampBadgeToSafeRect(), clampPillCenter() (+52 more)
 
@@ -338,7 +336,7 @@ Nodes (11): Constants of `WGSL_STRUCTS`, Struct `CounterLines` (in `WGSL_STRUCTS
 Cohesion: 0.11
 Nodes (23): vitest, MaterialCode, Acceptor, Contact, ContactMinus, ContactPlus, Donor, Insulator (+15 more)
 
-### Community 43 - "siteMaterial"
+### Community 43 - "Scene"
 Cohesion: 0.10
 Nodes (47): Module `src/sim/bondDynamics.ts`, Module `src/sim/bonds.ts`, Module `src/sim/morph.ts`, Module `src/sim/scene.ts`, Functions of `WGSL_BOND_HELPERS`, computeVacancyCentroidX(), applyCapture(), applyFreeing() (+39 more)
 
@@ -354,7 +352,7 @@ Nodes (6): 1. Resolved Inconsistencies (October 2026), 2.1 Intentional Legacy Co
 Cohesion: 0.23
 Nodes (9): Module `scripts/wgsl-check.ts`, WgslModule, affectedModules(), checkWgsl(), composeWgsl(), main(), ADR-0012, WgslCheckError (+1 more)
 
-### Community 48 - "f5-inductor.ts"
+### Community 48 - "f2-field-before-flow.ts"
 Cohesion: 0.38
 Nodes (10): Module `feasibility/analysis.ts`, detectArrival(), linearSlope(), mean(), movingAverage(), netDisplacement(), riseTime(), sampleSd() (+2 more)
 
@@ -362,7 +360,7 @@ Nodes (10): Module `feasibility/analysis.ts`, detectArrival(), linearSlope(), me
 Cohesion: 0.08
 Nodes (11): Module `src/webgpu/stages/deposit.ts`, Module `src/webgpu/stages/pump.ts`, Module `src/webgpu/stages/push.ts`, fieldLayout, SimParamsValues, BondStage, DepositStage, PumpStage (+3 more)
 
-### Community 50 - "MockButton"
+### Community 50 - "appBoxPaint.test.ts"
 Cohesion: 0.22
 Nodes (3): createPaintModeMockDoc(), getOrCreate(), MockButton
 
@@ -575,23 +573,23 @@ Cohesion: 0.40
 Nodes (4): Classification, MutantStatus, MutationPatch, VitestRunResult
 
 ## Knowledge Gaps
-- **61 isolated node(s):** `/bin/bash`, `PATH`, `ADR-0012`, `Vacuum`, `Metal` (+56 more)
+- **61 isolated node(s):** `PATH`, `/bin/bash`, `WEBGPU_ERROR_PATTERNS`, `ADR-0014`, `ADR-0020` (+56 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 759 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **21 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Module Contracts Index (generated)` connect `Module Contracts Index (generated)` to `Engine`, `renderer.test.ts`, `storyboard.ts`, `layout.ts`, `FieldGrid`, `f3-energy-through-field.ts`, `report-tables.test.ts`, ``WGSL_BONDS` — `src/webgpu/stages/bonds.ts:337``, `ladder.ts`, `MODULE-CONTRACTS.md`, `state.ts`, `sessionController.ts`, `world.ts`, `export-graph-docs.ts`, `ElectronPump`, `psu.ts`, `siteMaterial`, `FieldStage`, `wgsl-check.ts`, `f5-inductor.ts`, `GpuState`, `export-wgsl-index.ts`, `feasibility/run.ts`, `bandProfile.ts`, `share.ts`, `audit-headers.ts`, `app.ts`, `measure.ts`, `feasibility/scenes.ts`, `normalPair`, `WebGPUEngine`, `gpu-parity.ts`, `Module Contracts Index (generated)`, `gpu/rng.test.ts`, `MockElement`, `sim/engine.ts`, `ViewportCamera`, `WorldSettings`, `materials.ts`, `SimulationSession`?**
-  _High betweenness centrality (0.275) - this node is a cross-community bridge._
+- **Why does `Module Contracts Index (generated)` connect `Module Contracts Index (generated)` to `Engine`, `renderer.test.ts`, `storyboard.test.ts`, `layout.ts`, `helpers.ts`, `f5-inductor.ts`, `ref_node_path`, ``WGSL_BONDS` — `src/webgpu/stages/bonds.ts:337``, `ladder.ts`, `MODULE-CONTRACTS.md`, `state.ts`, `siteMaterial`, `world.ts`, `export-graph-docs.ts`, `ElectronPump`, `psu.ts`, `Scene`, `FieldStage`, `wgsl-check.ts`, `f2-field-before-flow.ts`, `GpuState`, `export-wgsl-index.ts`, `feasibility/run.ts`, `bandProfile.ts`, `share.ts`, `audit-headers.ts`, `app.ts`, `measure.ts`, `feasibility/scenes.ts`, `normalPair`, `WebGPUEngine`, `gpu-parity.ts`, `Module Contracts Index (generated)`, `gpu/rng.test.ts`, `MockElement`, `sim/engine.ts`, `ViewportCamera`, `WorldSettings`, `materials.ts`, `SimulationSession`?**
+  _High betweenness centrality (0.313) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `SimulationSession` (e.g. with `Module `bench/cpu-step.ts`` and `Module `src/ui/app.ts``) actually correct?**
   _`SimulationSession` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `/bin/bash`, `PATH`, `ADR-0012` to the rest of the system?**
+- **What connects `PATH`, `/bin/bash`, `WEBGPU_ERROR_PATTERNS` to the rest of the system?**
   _61 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Engine` be split into smaller, more focused modules?**
   _Cohesion score 0.074034902168165 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `MaterialCode` to `Engine`, `renderer.test.ts`, `storyboard.ts`, `createScene`, `layout.ts`, `FieldGrid`, `report-tables.test.ts`, `package.json`, `sessionController.ts`, `world.ts`, `export-graph-docs.ts`, `siteMaterial`, `wgsl-check.ts`, `f5-inductor.ts`, `MockButton`, `feasibility/run.ts`, `bandProfile.ts`, `share.ts`, `audit-headers.ts`, `mutation-runner.test.ts`, `measure.ts`, `feasibility/scenes.ts`, `normalPair`, `sessionController.test.ts`, `Module Contracts Index (generated)`, `app.test.ts`, `gpu/rng.test.ts`, `MockElement`, `sim/engine.ts`, `ViewportCamera`, `SimulationSession`, `server-utils.js`?**
-  _High betweenness centrality (0.122) - this node is a cross-community bridge._
+- **Why does `vitest` connect `MaterialCode` to `Engine`, `renderer.test.ts`, `storyboard.test.ts`, `createScene`, `layout.ts`, `helpers.ts`, `ref_node_path`, `package.json`, `siteMaterial`, `world.ts`, `export-graph-docs.ts`, `Scene`, `wgsl-check.ts`, `f2-field-before-flow.ts`, `appBoxPaint.test.ts`, `feasibility/run.ts`, `bandProfile.ts`, `share.ts`, `audit-headers.ts`, `mutation-runner.test.ts`, `measure.ts`, `feasibility/scenes.ts`, `normalPair`, `sessionController.test.ts`, `Module Contracts Index (generated)`, `app.test.ts`, `gpu/rng.test.ts`, `MockElement`, `sim/engine.ts`, `ViewportCamera`, `SimulationSession`, `server-utils.js`?**
+  _High betweenness centrality (0.121) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Engine` (e.g. with `Module `feasibility/gpu-parity.ts`` and `Module `scripts/measure.ts``) actually correct?**
   _`Engine` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `DOM Element Index (generated)` be split into smaller, more focused modules?**

@@ -50,6 +50,7 @@ walkthrough.md
 .agents/rules/
 .agents/agents/
 .agents/scratch/
+.agents/workflows/
 artifacts/
 .gemini/
 .claude/
