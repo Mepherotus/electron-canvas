@@ -26,9 +26,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TAG = '[graph:semantic]';
 const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` };
 const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+// GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
+const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
 
 function step(label, cmd, args) {
-  console.log(`${TAG} ${label}: ${cmd === process.execPath ? 'node' : cmd} ${args.join(' ')}`);
+  console.log(`${TAG} ${label}: ${cmd === process.execPath ? 'node' : path.basename(cmd)} ${args.join(' ')}`);
   const res = spawnSync(cmd, args, { cwd: ROOT, env: ENV, stdio: 'inherit' });
   if (res.error) {
     console.error(`${TAG} ${label} could not start: ${res.error.message}`);
@@ -55,7 +57,7 @@ function main() {
     console.log(`${TAG} PAUSED: .mutation-lock.json is present. Skipping graph update during active mutation run.`);
     return 0;
   }
-  if (spawnSync('graphify', ['--version'], { env: ENV, stdio: 'ignore' }).status !== 0) {
+  if (spawnSync(GRAPHIFY, ['--version'], { env: ENV, stdio: 'ignore' }).status !== 0) {
     console.error(`${TAG} graphify is not on PATH (install: uv tool install graphifyy).`);
     return 127;
   }
@@ -70,7 +72,7 @@ function main() {
     console.log(`${TAG} Running the deterministic AST + WGSL sync instead, so graphify-out/ stays valid (zero LLM tokens).`);
     const docs = syncGeneratedIndexes();
     if (docs !== 0) return docs;
-    const status = step('AST rebuild', 'graphify', ['update', '.']);
+    const status = step('AST rebuild', GRAPHIFY, ['update', '.']);
     console.log(`${TAG} Tip: for full LLM semantic extraction (INFERRED edges, community labels, doc/ADR descriptions) inside an`);
     console.log(`${TAG}      Antigravity OAuth session, run /graphify --update (one-time setup: graphify antigravity install),`);
     console.log(`${TAG}      or export GEMINI_API_KEY (or GRAPHIFY_OLLAMA_MODEL for a local Ollama model) and rerun npm run graph:semantic.`);
@@ -83,10 +85,10 @@ function main() {
   const steps = [
     () => syncGeneratedIndexes(),
     // Incremental: only changed docs are re-sent to the LLM.
-    () => step('semantic extract', 'graphify', ['extract', '.', '--backend', backend.name, ...modelArgs]),
+    () => step('semantic extract', GRAPHIFY, ['extract', '.', '--backend', backend.name, ...modelArgs]),
     () => syncGeneratedIndexes(),
-    () => step('AST rebuild', 'graphify', ['update', '.']),
-    () => step('community labels', 'graphify', ['label', '.', '--missing-only', `--backend=${backend.name}`, ...labelModelArgs]),
+    () => step('AST rebuild', GRAPHIFY, ['update', '.']),
+    () => step('community labels', GRAPHIFY, ['label', '.', '--missing-only', `--backend=${backend.name}`, ...labelModelArgs]),
   ];
   for (const run of steps) {
     const status = run();

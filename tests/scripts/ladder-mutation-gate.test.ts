@@ -1,0 +1,135 @@
+/**
+ * @module tests/scripts/ladder-mutation-gate.test.ts — Regression tests for the mutation hardening gate and the mutation-lock auto-heal in `scripts/ladder.ts`.
+ * @scope Unit-tests `checkMutationGate` against fixture audit directories (no spec, missing report, unreadable report, no hardened stage, INVALID / SURVIVED counts, `srcTreeClean`, spec hash drift, dirty `src/`); runs the real CLI in disposable repositories to check that `done` / `status-set ... DONE` refuse a gated phase without editing the ladder, accept it once the report passes, and that `validate` heals a stale `.mutation-lock.json` and fails while a live run holds it.
+ * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a copy in a temp repo.
+ * @invariants
+ * - THE tests SHALL fail if a phase with `docs/audits/<ID>-mutants.json` can be marked DONE while any gate condition fails.
+ * - THE tests SHALL fail if `validate` deletes a lock held by a live process.
+ * @see ../../scripts/ladder.ts
+ * @see ../../scripts/mutation-runner.mjs
+ */
+
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkMutationGate } from '../../scripts/ladder.js';
+import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
+
+const SPEC = '[{"id":"M1"}]\n';
+const specSha = createHash('sha256').update(SPEC).digest('hex');
+const passing = { srcTreeClean: true, mutantsSha256: specSha, stages: { hardened: { counts: { total: 1, KILLED: 1, SURVIVED: 0, INVALID: 0 } } } };
+
+describe('checkMutationGate', () => {
+  let dir = '';
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = '';
+  });
+  const fixture = (report?: object | string): string => {
+    dir = mkdtempSync(join(tmpdir(), 'ec-gate-'));
+    mkdirSync(join(dir, 'docs/audits'), { recursive: true });
+    writeFileSync(join(dir, 'docs/audits/P1-mutants.json'), SPEC);
+    if (report !== undefined) writeFileSync(join(dir, 'docs/audits/P1-mutation-report.json'), typeof report === 'string' ? report : JSON.stringify(report));
+    return dir;
+  };
+  const clean = (): string => '';
+
+  it('is not required for a phase without a mutants spec', () => {
+    dir = mkdtempSync(join(tmpdir(), 'ec-gate-'));
+    expect(checkMutationGate('P1', dir, clean)).toEqual({ required: false, failures: [] });
+  });
+
+  it('passes a clean hardened report bound to the current spec', () => {
+    expect(checkMutationGate('P1', fixture(passing), clean)).toEqual({ required: true, failures: [] });
+  });
+
+  it.each([
+    ['missing report', undefined, /is missing; run npm run mutation:hardened/],
+    ['unreadable report', '{oops', /is not valid JSON/],
+    ['no hardened stage', { ...passing, stages: { baseline: {} } }, /no hardened stage/],
+    ['INVALID mutants', { ...passing, stages: { hardened: { counts: { INVALID: 1, SURVIVED: 0 } } } }, /INVALID = 1 \(must be 0\)/],
+    ['SURVIVED mutants', { ...passing, stages: { hardened: { counts: { INVALID: 0, SURVIVED: 2 } } } }, /SURVIVED = 2 \(must be 0\)/],
+    ['dirty run', { ...passing, srcTreeClean: false }, /srcTreeClean is not true/],
+    ['spec drift', { ...passing, mutantsSha256: 'stale' }, /mutantsSha256 does not match/],
+  ])('fails on %s', (_label, report, message) => {
+    const result = checkMutationGate('P1', fixture(report), clean);
+    expect(result.required).toBe(true);
+    expect(result.failures.join('\n')).toMatch(message);
+  });
+
+  it('fails on a dirty src/ or a failing git status', () => {
+    expect(checkMutationGate('P1', fixture(passing), () => ' M src/a.ts').failures.join('\n')).toMatch(/src\/ has uncommitted changes/);
+    expect(checkMutationGate('P1', dir, () => null).failures.join('\n')).toMatch(/git status --porcelain -- src\/ failed/);
+  });
+});
+
+describe('ladder CLI in a disposable repo', () => {
+  let repo: TmpRepo | null = null;
+  afterEach(() => {
+    repo?.cleanup();
+    repo = null;
+  });
+  const PHASE = '7A';
+  const setup = (): TmpRepo => {
+    repo = makeTmpRepo({
+      scripts: ['scripts/mutation-runner.mjs'],
+      files: { 'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8') },
+    });
+    return repo;
+  };
+  const ladder = (r: TmpRepo, ...args: string[]) =>
+    spawnSync(process.execPath, [join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), join(REPO_ROOT, 'scripts/ladder.ts'), ...args], {
+      cwd: r.root,
+      env: childEnv(),
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+  const ladderText = (r: TmpRepo): string => readFileSync(join(r.root, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+  const phaseStatus = (r: TmpRepo): string => {
+    const block = ladderText(r).split(/^## Phase /m).find((b) => b.startsWith(`\`${PHASE}\``)) ?? '';
+    return /^\* \*\*Status:\*\*\s*(\S+)/m.exec(block)?.[1] ?? '';
+  };
+
+  it('done and status-set DONE refuse a gated phase and leave the ladder untouched', () => {
+    const r = setup();
+    r.write(`docs/audits/${PHASE}-mutants.json`, SPEC);
+    const before = ladderText(r);
+    for (const args of [['done', PHASE], ['status-set', PHASE, 'DONE'], ['mark', PHASE, 'as', 'DONE']]) {
+      const res = ladder(r, ...args);
+      expect(res.status, args.join(' ')).toBe(1);
+      expect(res.stderr).toMatch(new RegExp(`Refusing to mark Phase ${PHASE} as DONE`));
+    }
+    expect(ladderText(r)).toBe(before);
+  }, 120_000);
+
+  it('done accepts the phase once the hardened report passes', () => {
+    const r = setup();
+    r.write(`docs/audits/${PHASE}-mutants.json`, SPEC);
+    r.write(`docs/audits/${PHASE}-mutation-report.json`, JSON.stringify(passing));
+    const res = ladder(r, 'done', PHASE);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toMatch(/Mutation hardening gate passed/);
+    expect(phaseStatus(r)).toBe('DONE');
+  }, 60_000);
+
+  it('validate heals a stale mutation lock, then validates', () => {
+    const r = setup();
+    r.write('.mutation-lock.json', JSON.stringify({ pid: 2 ** 22 + 12345 }));
+    const res = ladder(r, 'validate');
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toMatch(/Ladder DAG validated cleanly/);
+    expect(existsSync(join(r.root, '.mutation-lock.json'))).toBe(false);
+  }, 60_000);
+
+  it('validate fails and keeps the lock while a live run holds it', () => {
+    const r = setup();
+    r.write('.mutation-lock.json', JSON.stringify({ pid: process.pid }));
+    const res = ladder(r, 'validate');
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/mutation recovery exited with 2/);
+    expect(existsSync(join(r.root, '.mutation-lock.json'))).toBe(true);
+  }, 60_000);
+});

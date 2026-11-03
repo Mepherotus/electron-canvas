@@ -60,8 +60,7 @@ export function affectedModules(modules: readonly WgslModule[], files: readonly 
   return modules.filter((m) => hit.has(m.name));
 }
 
-export async function checkWgsl(files: readonly string[] = []): Promise<WgslCheckResult> {
-  const modules = collectWgslModules();
+export async function checkWgsl(files: readonly string[] = [], modules: readonly WgslModule[] = collectWgslModules()): Promise<WgslCheckResult> {
   const byName = new Map(modules.map((m) => [m.name, m]));
   const targets = affectedModules(modules, files).filter((m) => parseWgsl(m.text).entryPoints.length > 0);
   const result: WgslCheckResult = { ok: true, unavailable: false, checked: [], errors: [] };

@@ -31,6 +31,8 @@ const IGNORED_SEGMENTS = new Set(['node_modules', 'dist', 'results', 'graphify-o
 const DEBOUNCE_MS = 3000;
 const LOCK_POLL_MS = 2000;
 const LOG_MAX_BYTES = 1_000_000;
+// GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
+const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
 const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` };
 
 const log = (msg) => console.log(`[${new Date().toISOString()}] ${msg}`);
@@ -165,7 +167,7 @@ export function pruneGeneratedSemantic(graphPath = GRAPH_JSON) {
 // run (the watcher itself)
 // ---------------------------------------------------------------------------
 
-function isRelevant(relPath) {
+export function isRelevant(relPath) {
   if (!relPath) return false;
   const parts = relPath.split(path.sep);
   const base = parts[parts.length - 1];
@@ -221,7 +223,7 @@ async function runWatcher() {
     const t0 = Date.now();
     const docs = await runChild(process.execPath, [path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'scripts/export-graph-docs.ts']);
     if (docs.code !== 0) log(`graph:docs failed (continuing): ${docs.out.trim().slice(-300)}`);
-    const res = await runChild('graphify', ['update', '.']);
+    const res = await runChild(GRAPHIFY, ['update', '.']);
     const outLines = res.out.split('\n').filter((l) => l.trim() && !l.startsWith('Tip:'));
     const summary = outLines.find((l) => /Rebuilt:|unchanged|up to date|refus|fewer nodes|error/i.test(l)) ?? outLines.pop();
     log(`graphify update exit ${res.code} in ${Date.now() - t0} ms: ${summary ?? ''}`);

@@ -44,8 +44,19 @@ const VITEST_BIN = path.join(REPO_ROOT, 'node_modules', 'vitest', 'vitest.mjs');
 const TSC_BIN = path.join(REPO_ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const TSX_BIN = path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 const WGSL_CHECK = path.join(REPO_ROOT, 'scripts', 'wgsl-check.ts');
-const HAS_FLOCK = spawnSync('sh', ['-c', 'command -v flock'], { encoding: 'utf8' }).status === 0;
-const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'electron-canvas-mutation-'));
+let hasFlock = null;
+let runTmpDir = null;
+
+/** Per-run scratch directory in os.tmpdir(), created on first use so importing this module has no side effects. */
+function runTmp() {
+  runTmpDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'electron-canvas-mutation-'));
+  return runTmpDir;
+}
+
+function removeRunTmp() {
+  if (runTmpDir) fs.rmSync(runTmpDir, { recursive: true, force: true });
+  runTmpDir = null;
+}
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const WGSL_DECL = /\bWGSL_[A-Z0-9_]+\s*=\s*`/;
 
@@ -145,7 +156,7 @@ function recover({ ownPid = null } = {}) {
     if (res.status === 0) restored.push(`${lockTarget} (git checkout)`);
     else problems.push(`${lockTarget}: git checkout failed: ${oneLine(res.stderr)}`);
   }
-  if (hasLock && !lock) problems.push('.mutation-lock.json was unreadable; restored from .mutation-backup/manifest.json only');
+  if (hasLock && !lock) console.warn('[RECOVER] .mutation-lock.json was unreadable; restored from .mutation-backup/manifest.json only.');
   if (problems.length === 0) cleanupLockAndBackup();
   return { healed: true, live: false, restored, problems };
 }
@@ -211,7 +222,8 @@ function run(cmd, args, { timeoutMs = 0, env = {} } = {}) {
 }
 
 function withGpuLock(cmd, args) {
-  return HAS_FLOCK ? ['flock', ['--timeout', String(GPU_LOCK_TIMEOUT_S), '--conflict-exit-code', '75', GPU_LOCK, cmd, ...args]] : [cmd, args];
+  hasFlock ??= spawnSync('sh', ['-c', 'command -v flock'], { encoding: 'utf8' }).status === 0;
+  return hasFlock ? ['flock', ['--timeout', String(GPU_LOCK_TIMEOUT_S), '--conflict-exit-code', '75', GPU_LOCK, cmd, ...args]] : [cmd, args];
 }
 
 function registerSignalHandlers() {
@@ -220,7 +232,7 @@ function registerSignalHandlers() {
     else console.error(`\n[MUTATION-RUNNER] Caught ${label}. Killing child process group and restoring the working tree...`);
     killGroup(activeChild, 'SIGKILL');
     reportRecovery(recover({ ownPid: process.pid }), 'RECOVER');
-    fs.rmSync(RUN_TMP, { recursive: true, force: true });
+    removeRunTmp();
     process.exit(code);
   };
   process.on('SIGINT', () => fatal('SIGINT', 130));
@@ -300,10 +312,8 @@ const ASSERTION_PATTERNS = [/AssertionError/, /expected .+ to (?:be|equal|match|
 
 const TEST_TIMEOUT_PATTERN = /Test timed out in \d+ms|Hook timed out in \d+ms/i;
 
-const tsBuildInfo = path.join(RUN_TMP, 'tsc.tsbuildinfo');
-
 async function runTypecheck() {
-  const res = await run(process.execPath, [TSC_BIN, '--noEmit', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', tsBuildInfo, '-p', 'tsconfig.json'], {
+  const res = await run(process.execPath, [TSC_BIN, '--noEmit', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', path.join(runTmp(), 'tsc.tsbuildinfo'), '-p', 'tsconfig.json'], {
     timeoutMs: 180_000,
   });
   return { ok: res.code === 0, timedOut: res.timedOut, output: `${res.stdout}\n${res.stderr}`.trim() };
@@ -333,7 +343,7 @@ async function resolveVitestConfig(targetTest) {
 }
 
 async function runVitest(targetTest, config, timeoutMs) {
-  const outFile = path.join(RUN_TMP, `vitest-${crypto.randomBytes(4).toString('hex')}.json`);
+  const outFile = path.join(runTmp(), `vitest-${crypto.randomBytes(4).toString('hex')}.json`);
   const vitestArgs = [VITEST_BIN, 'run', targetTest, '--config', config, '--reporter=json', `--outputFile=${outFile}`];
   const [cmd, args] = config === GPU_CONFIG ? withGpuLock(process.execPath, vitestArgs) : [process.execPath, vitestArgs];
   // The GPU lock wait is not test time.
@@ -676,8 +686,11 @@ async function main() {
 function finishAndExit(code) {
   // Pre-flight aborts happen before any mutation, so the only thing to undo is the lock itself.
   if (fs.existsSync(LOCK_FILE) && readJson(LOCK_FILE)?.pid === process.pid) reportRecovery(recover({ ownPid: process.pid }), 'RECOVER');
-  fs.rmSync(RUN_TMP, { recursive: true, force: true });
+  removeRunTmp();
   process.exit(code);
 }
 
-main();
+export { buildMutatedFileContent, classify, validateSpec, isUnder, WEBGPU_ERROR_PATTERNS };
+
+const isMain = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();

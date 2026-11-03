@@ -1,0 +1,289 @@
+/**
+ * @module tests/scripts/mutation-runner.test.ts — Regression tests for the 3-state mutation runner (`scripts/mutation-runner.mjs`).
+ * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder` and `classify`; runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, and `--recover` for stale, live, unreadable and manifest-less locks.
+ * @anti-scope Must never run the runner against this repository's `src/`; every end-to-end case uses a temp repo from `tests/scripts/helpers/tmpRepo.ts`.
+ * @invariants
+ * - THE tests SHALL fail if a test assertion failure is not classified KILLED, a passing suite not SURVIVED, or a tsc error / snippet mismatch / new WebGPU error not INVALID.
+ * - THE tests SHALL fail if a run leaves `.mutation-lock.json`, `.mutation-backup/` or a modified `src/` behind.
+ * - THE tests SHALL fail if `--recover` touches files while the lock names a live process.
+ * @see ../../scripts/mutation-runner.mjs
+ */
+
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildMutatedFileContent, classify, isUnder, validateSpec, type VitestRunResult } from '../../scripts/mutation-runner.mjs';
+import { childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
+
+const RUNNER = 'scripts/mutation-runner.mjs';
+
+describe('buildMutatedFileContent', () => {
+  it('replaces exactly one occurrence and keeps LF endings', () => {
+    const r = buildMutatedFileContent('a\nif (x > 1) {\nb\n', 'if (x > 1) {', 'if (x > 2) {');
+    expect(r).toMatchObject({ ok: true, finalContent: 'a\nif (x > 2) {\nb\n' });
+  });
+
+  it('keeps CRLF endings and matches LF-written snippets against CRLF files', () => {
+    const r = buildMutatedFileContent('a\r\nb\r\nc\r\n', 'a\nb', 'a\nB');
+    expect(r).toMatchObject({ ok: true, finalContent: 'a\r\nB\r\nc\r\n' });
+  });
+
+  it('inserts `$` sequences literally (no String.replace patterns)', () => {
+    const r = buildMutatedFileContent('const s = 1;\n', 'const s = 1;', "const s = '$&$1';");
+    expect(r).toMatchObject({ ok: true, finalContent: "const s = '$&$1';\n" });
+  });
+
+  it('rejects zero, multiple, empty and identical matches', () => {
+    expect(buildMutatedFileContent('x x', 'y', 'z')).toEqual({ ok: false, reason: 'snippet_match_count_0_expected_1' });
+    expect(buildMutatedFileContent('x x', 'x', 'z')).toEqual({ ok: false, reason: 'snippet_match_count_2_expected_1' });
+    expect(buildMutatedFileContent('x', '', 'z')).toEqual({ ok: false, reason: 'identical_or_empty_snippet' });
+    expect(buildMutatedFileContent('x', 'x', 'x')).toEqual({ ok: false, reason: 'identical_or_empty_snippet' });
+  });
+
+  it('gives the same diffHash for the same edit', () => {
+    const a = buildMutatedFileContent('p q', 'p', 'r');
+    const b = buildMutatedFileContent('zz p', 'p', 'r');
+    expect(a.ok && b.ok && a.diffHash === b.diffHash).toBe(true);
+  });
+});
+
+describe('validateSpec / isUnder', () => {
+  const good = { id: 'M1', targetFile: 'src/a.ts', targetTest: 'tests/a.test.ts', originalSnippet: 'a', mutatedSnippet: 'b' };
+
+  it('accepts a well-formed spec', () => {
+    expect(validateSpec([good])).toEqual([]);
+  });
+
+  it('rejects duplicate ids, unsafe ids and paths outside src/ or tests/', () => {
+    const errors = validateSpec([
+      good,
+      { ...good },
+      { ...good, id: '../evil' },
+      { ...good, id: 'M3', targetFile: 'scripts/a.ts' },
+      { ...good, id: 'M4', targetFile: 'src/../scripts/a.ts' },
+      { ...good, id: 'M5', targetTest: '/abs/a.test.ts' },
+      { ...good, id: 'M6', mutatedSnippet: 3 },
+      null,
+    ]);
+    expect(errors.join('\n')).toMatch(/duplicate id M1/);
+    expect(errors.join('\n')).toMatch(/mutants\[2\]: id must match/);
+    expect(errors.join('\n')).toMatch(/\(M3\): targetFile must be/);
+    expect(errors.join('\n')).toMatch(/\(M4\): targetFile must be/);
+    expect(errors.join('\n')).toMatch(/\(M5\): targetTest must be/);
+    expect(errors.join('\n')).toMatch(/\(M6\): originalSnippet and mutatedSnippet/);
+    expect(errors.join('\n')).toMatch(/mutants\[7\]: not an object/);
+  });
+
+  it('isUnder normalises separators and refuses traversal', () => {
+    expect(isUnder('src/sim/world.ts', 'src')).toBe(true);
+    expect(isUnder('src\\sim\\world.ts', 'src')).toBe(true);
+    expect(isUnder('srcx/a.ts', 'src')).toBe(false);
+    expect(isUnder('src/../a.ts', 'src')).toBe(false);
+    expect(isUnder(undefined, 'src')).toBe(false);
+  });
+});
+
+describe('classify', () => {
+  const base: VitestRunResult = { code: 1, timedOut: false, stderr: '', json: { success: false }, failureMessages: [], fileMessages: [], gpuSignals: new Set() };
+  const control = { gpuSignals: new Set<string>() };
+
+  it('SURVIVED when the run passes', () => {
+    expect(classify({ ...base, code: 0, json: { success: true } }, control).status).toBe('SURVIVED');
+  });
+
+  it('KILLED on an assertion failure', () => {
+    const r = classify({ ...base, failureMessages: ['AssertionError: expected 1 to be 2'] }, control);
+    expect(r).toMatchObject({ status: 'KILLED', reason: 'assertion_error' });
+  });
+
+  it('INVALID on a WebGPU error in a failure message, even next to an assertion', () => {
+    const r = classify({ ...base, failureMessages: ['GPUValidationError: binding size too small', 'AssertionError: expected 1 to be 2'] }, control);
+    expect(r).toMatchObject({ status: 'INVALID' });
+    expect(r.reason).toMatch(/^webgpu_validation_error/);
+  });
+
+  it('INVALID only for stderr WebGPU errors the control run did not print', () => {
+    const run = { ...base, stderr: 'Uncaptured error: GPUValidationError', failureMessages: ['AssertionError: expected 1 to be 2'] };
+    const sameAsControl = classify(run, { gpuSignals: new Set(classifySignals(run.stderr)) });
+    expect(sameAsControl.status).toBe('KILLED');
+    const fresh = classify({ ...run, gpuSignals: new Set(classifySignals(run.stderr)) }, control);
+    expect(fresh.status).toBe('INVALID');
+  });
+
+  it('INVALID on timeouts, module-load errors and non-assertion exceptions', () => {
+    expect(classify({ ...base, timedOut: true }, control)).toMatchObject({ status: 'INVALID', reason: 'timeout_exceeded' });
+    expect(classify({ ...base, failureMessages: ['Error: Test timed out in 5000ms.'] }, control)).toMatchObject({ status: 'INVALID', reason: 'test_timeout' });
+    expect(classify({ ...base, fileMessages: ['SyntaxError: Unexpected token'] }, control).reason).toMatch(/^module_load_error/);
+    expect(classify({ ...base, failureMessages: ["TypeError: Cannot read properties of null (reading 'x')"] }, control)).toMatchObject({
+      status: 'INVALID',
+      reason: 'non_assertion_runtime_exception',
+    });
+  });
+
+  it('INVALID when the GPU lock timed out before Vitest ran', () => {
+    expect(classify({ ...base, code: 75, json: null }, control)).toMatchObject({ status: 'INVALID', reason: 'gpu_lock_timeout' });
+  });
+});
+
+/** The pattern sources `runVitest` would record for this stderr. */
+function classifySignals(stderr: string): string[] {
+  return [/GPUValidationError/i, /uncaptured ?error/i].filter((rx) => rx.test(stderr)).map((rx) => rx.source);
+}
+
+// ---------------------------------------------------------------------------
+// End to end, in a disposable repository
+// ---------------------------------------------------------------------------
+
+const FIXTURE = {
+  'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, noEmit: true, skipLibCheck: true, types: [] }, include: ['src/**/*'] }),
+  'vitest.config.ts': "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: ['tests/**/*.test.ts'] } });\n",
+  'src/m.ts': 'export function clamp(x: number): number {\n  if (x > 10) return 10;\n  return x;\n}\nexport const unused = 1;\n',
+  'tests/m.test.ts': "import { expect, it } from 'vitest';\nimport { clamp } from '../src/m.js';\nit('clamps', () => {\n  expect(clamp(20)).toBe(10);\n  expect(clamp(3)).toBe(3);\n});\n",
+};
+
+const MUTANTS = [
+  { id: 'K1', archetype: 'boundary', targetFile: 'src/m.ts', targetTest: 'tests/m.test.ts', originalSnippet: 'if (x > 10)', mutatedSnippet: 'if (x > 100)' },
+  { id: 'S1', archetype: 'equivalent', targetFile: 'src/m.ts', targetTest: 'tests/m.test.ts', originalSnippet: 'export const unused = 1;', mutatedSnippet: 'export const unused = 2;' },
+  { id: 'T1', archetype: 'type-break', targetFile: 'src/m.ts', targetTest: 'tests/m.test.ts', originalSnippet: 'clamp(x: number)', mutatedSnippet: 'clamp(x: string)' },
+  { id: 'N1', archetype: 'no-match', targetFile: 'src/m.ts', targetTest: 'tests/m.test.ts', originalSnippet: 'not in the file', mutatedSnippet: 'x' },
+];
+
+interface Report {
+  srcTreeClean: boolean;
+  mutantsSha256: string;
+  stages: Record<string, { counts: Record<string, number>; results: { id: string; status: string; reason: string }[] }>;
+}
+
+describe('mutation runner end to end', () => {
+  let repo: TmpRepo | null = null;
+  afterEach(() => {
+    repo?.cleanup();
+    repo = null;
+  });
+
+  const setup = (extra: Record<string, string> = {}): TmpRepo => {
+    repo = makeTmpRepo({ scripts: [RUNNER], files: { ...FIXTURE, ...extra }, nodeModules: true });
+    return repo;
+  };
+  const runRunner = (r: TmpRepo, ...args: string[]) =>
+    spawnSync(process.execPath, [join(r.root, RUNNER), ...args], { cwd: r.root, env: childEnv(), encoding: 'utf8', timeout: 240_000 });
+  const gitStatusSrc = (r: TmpRepo): string =>
+    spawnSync('git', ['status', '--porcelain', '--', 'src/'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+  const leftovers = (r: TmpRepo): boolean => existsSync(join(r.root, '.mutation-lock.json')) || existsSync(join(r.root, '.mutation-backup'));
+
+  it('classifies KILLED, SURVIVED and INVALID, restores src/ and writes a bound receipt', () => {
+    const r = setup();
+    r.write('docs/audits/X-mutants.json', JSON.stringify({ mutants: MUTANTS }));
+    r.commit('spec');
+    const res = runRunner(r, 'docs/audits/X-mutants.json', '--stage', 'baseline');
+    expect(res.status, res.stdout + res.stderr).toBe(1); // INVALID mutants fail the stage
+    const report = JSON.parse(readFileSync(join(r.root, 'docs/audits/X-mutation-report.json'), 'utf8')) as Report;
+    const byId = Object.fromEntries(report.stages.baseline.results.map((x) => [x.id, x]));
+    expect(byId.K1).toMatchObject({ status: 'KILLED', reason: 'assertion_error' });
+    expect(byId.S1).toMatchObject({ status: 'SURVIVED' });
+    expect(byId.T1).toMatchObject({ status: 'INVALID', reason: 'tsc_compile_error' });
+    expect(byId.N1).toMatchObject({ status: 'INVALID', reason: 'snippet_match_count_0_expected_1' });
+    expect(report.stages.baseline.counts).toEqual({ total: 4, KILLED: 1, SURVIVED: 1, INVALID: 2 });
+    expect(report.srcTreeClean).toBe(true);
+    expect(report.mutantsSha256).toBe(createHash('sha256').update(readFileSync(join(r.root, 'docs/audits/X-mutants.json'))).digest('hex'));
+    expect(gitStatusSrc(r)).toBe('');
+    expect(leftovers(r)).toBe(false);
+  }, 240_000);
+
+  it('hardened stage passes at 100 % kills and fails on a survivor', () => {
+    const r = setup();
+    r.write('docs/audits/H-mutants.json', JSON.stringify([MUTANTS[0]]));
+    r.write('docs/audits/S-mutants.json', JSON.stringify([MUTANTS[0], MUTANTS[1]]));
+    r.commit('spec');
+    expect(runRunner(r, 'docs/audits/H-mutants.json', '--stage', 'hardened').status).toBe(0);
+    const failed = runRunner(r, 'docs/audits/S-mutants.json', '--stage', 'hardened');
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toMatch(/SURVIVED the hardened test suite/);
+    expect(leftovers(r)).toBe(false);
+  }, 240_000);
+
+  it('aborts before mutating when the control run fails', () => {
+    const r = setup({ 'tests/m.test.ts': "import { expect, it } from 'vitest';\nit('already broken', () => { expect(1).toBe(2); });\n" });
+    r.write('docs/audits/C-mutants.json', JSON.stringify([MUTANTS[0]]));
+    r.commit('spec');
+    const res = runRunner(r, 'docs/audits/C-mutants.json', '--stage', 'baseline');
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/Control run of tests\/m\.test\.ts .* fails on the unmutated tree/);
+    expect(existsSync(join(r.root, 'docs/audits/C-mutation-report.json'))).toBe(false);
+    expect(leftovers(r)).toBe(false);
+  }, 240_000);
+
+  it('refuses a dirty src/ and an invalid spec without writing a report', () => {
+    const r = setup();
+    r.write('docs/audits/D-mutants.json', JSON.stringify([{ ...MUTANTS[0], targetFile: 'scripts/x.ts' }]));
+    r.commit('spec');
+    const bad = runRunner(r, 'docs/audits/D-mutants.json', '--stage', 'baseline');
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/targetFile must be a repo-relative path under src\//);
+    r.write('src/m.ts', 'export const dirty = true;\n');
+    const dirty = runRunner(r, 'docs/audits/D-mutants.json', '--stage', 'baseline');
+    expect(dirty.status).toBe(1);
+    expect(dirty.stderr).toMatch(/Dirty working tree in src\//);
+    expect(existsSync(join(r.root, 'docs/audits/D-mutation-report.json'))).toBe(false);
+  }, 60_000);
+
+  describe('--recover', () => {
+    const original = FIXTURE['src/m.ts'];
+    const writeCrashState = (r: TmpRepo, lock: string | object, withManifest: boolean): void => {
+      r.write('src/m.ts', 'MUTATED\n');
+      if (withManifest) {
+        r.write('.mutation-backup/orig', original);
+        const sha = createHash('sha256').update(original).digest('hex');
+        r.write('.mutation-backup/manifest.json', JSON.stringify({ files: { 'src/m.ts': { backup: join(r.root, '.mutation-backup/orig'), sha256: sha } } }));
+      }
+      r.write('.mutation-lock.json', typeof lock === 'string' ? lock : JSON.stringify(lock));
+    };
+
+    it('restores from the manifest and removes lock and backups after a crash', () => {
+      const r = setup();
+      writeCrashState(r, { pid: 2 ** 22 + 12345, targetFile: 'src/m.ts' }, true);
+      const res = runRunner(r, '--recover');
+      expect(res.status, res.stderr).toBe(0);
+      expect(readFileSync(join(r.root, 'src/m.ts'), 'utf8')).toBe(original);
+      expect(leftovers(r)).toBe(false);
+    });
+
+    it('refuses with exit 2 and touches nothing while the lock names a live process', () => {
+      const r = setup();
+      writeCrashState(r, { pid: process.pid, targetFile: 'src/m.ts' }, true);
+      const res = runRunner(r, '--recover');
+      expect(res.status).toBe(2);
+      expect(readFileSync(join(r.root, 'src/m.ts'), 'utf8')).toBe('MUTATED\n');
+      expect(existsSync(join(r.root, '.mutation-lock.json'))).toBe(true);
+    });
+
+    it('recovers from the manifest when the lock is unreadable', () => {
+      const r = setup();
+      writeCrashState(r, '{not json', true);
+      const res = runRunner(r, '--recover');
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stderr).toMatch(/unreadable/);
+      expect(readFileSync(join(r.root, 'src/m.ts'), 'utf8')).toBe(original);
+      expect(leftovers(r)).toBe(false);
+    });
+
+    it('falls back to git checkout of the single locked file when no backup was recorded', () => {
+      const r = setup();
+      r.write('src/other.ts', 'export const keep = "uncommitted";\n');
+      writeCrashState(r, { pid: 2 ** 22 + 12345, targetFile: 'src/m.ts' }, false);
+      const res = runRunner(r, '--recover');
+      expect(res.status, res.stderr).toBe(0);
+      expect(readFileSync(join(r.root, 'src/m.ts'), 'utf8')).toBe(original);
+      expect(readFileSync(join(r.root, 'src/other.ts'), 'utf8')).toMatch(/uncommitted/);
+    });
+
+    it('reports a clean workspace when there is no lock', () => {
+      const r = setup();
+      const res = runRunner(r, '--recover');
+      expect(res.status).toBe(0);
+      expect(res.stdout).toMatch(/No lockfile found/);
+    });
+  });
+});
