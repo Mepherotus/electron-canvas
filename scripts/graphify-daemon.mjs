@@ -9,7 +9,7 @@
  * - WHEN a lock appears during a rebuild, THE daemon SHALL rebuild again after the lock disappears so the graph never describes a mutated tree.
  * - THE daemon SHALL serialise with git hooks through graphify's own `graphify-out/.rebuild.lock` flock, which `graphify update` blocks on.
  * @see ./graph-refresh.sh
- * @see ./graph-semantic.sh
+ * @see ./graph-semantic.mjs
  * @see ./mutation-runner.mjs
  */
 

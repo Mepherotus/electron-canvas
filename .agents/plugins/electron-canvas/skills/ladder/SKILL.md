@@ -29,7 +29,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
    npx tsx scripts/ladder.ts done <ID>
    ```
    (Optionally record downstream interface notes via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<summary>"`.)
-   If the phase added or refactored modules, WGSL shaders, or docs / ADRs, Antigravity runs `npm run graph:semantic` now; a Claude session records it as a pre-flight step for Antigravity instead and never runs it (`AGENTS.md` §9).
+   If the phase added or refactored modules, WGSL shaders, or docs / ADRs, Antigravity runs `/graphify --update` (interactive `agy`) or `npm run graph:semantic` (scripted; needs `GEMINI_API_KEY` or `GRAPHIFY_OLLAMA_MODEL` for the LLM pass) now; a Claude session records it as a pre-flight step for Antigravity instead and never runs it (`AGENTS.md` §9).
 5. Append every friction met during the phase to `docs/logs/WORKER-LOG.md` in the standard format (`docs/logs/README.md`), at least one entry per phase (severity `none` if nothing went wrong). Do this even when the phase ends `BLOCKED`.
 
 ### 3. State Updates (`mark [phase] <ID> [as] <DONE|READY|IN_PROGRESS|BLOCKED>`, `done <ID>`, `start <ID>`, `status-set <ID> <STATUS>`, `add note [to] [phase] <ID> <text>`, `note <ID> <text>`)

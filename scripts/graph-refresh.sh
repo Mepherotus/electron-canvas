@@ -80,7 +80,7 @@ case "$mode" in
       fi
     fi
     if git diff --cached --name-only | grep -q -E '^(docs/.*\.md|AGENTS\.md|GEMINI\.md|CLAUDE\.md)$'; then
-      echo "graph hook: documentation changed. The structural graph is refreshed. Semantic (LLM) extraction is Antigravity's job: it runs 'npm run graph:semantic' at the end of the phase. Claude never runs it." >&2
+      echo "graph hook: documentation changed. The structural graph is refreshed. Semantic (LLM) extraction is Antigravity's job at the end of the phase: '/graphify --update' in agy, or 'npm run graph:semantic' with GEMINI_API_KEY set. Claude never runs it." >&2
     fi
     ;;
   post-commit)

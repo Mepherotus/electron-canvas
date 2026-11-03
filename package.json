@@ -33,7 +33,7 @@
     "graph:daemon:start": "node scripts/graphify-daemon.mjs start",
     "graph:daemon:stop": "node scripts/graphify-daemon.mjs stop",
     "graph:daemon:status": "node scripts/graphify-daemon.mjs status",
-    "graph:semantic": "bash scripts/graph-semantic.sh",
+    "graph:semantic": "node scripts/graph-semantic.mjs",
     "hooks:install": "git config core.hooksPath scripts/git-hooks",
     "mutation:baseline": "node scripts/mutation-runner.mjs --stage baseline",
     "mutation:hardened": "node scripts/mutation-runner.mjs --stage hardened",
