@@ -76,17 +76,18 @@ Every implementation agent follows these rules for every phase. They are repeate
 
 ## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
 
-The DAG allows many orders. This one is approved; follow it unless the owner changes it. Phases on the same line can run in parallel on separate agents, provided they do not edit the same files at the same time. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
+The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
-1. **`HOTFIX-1`**: restores a green `main`, which every other phase's verification gate needs. Small. **In parallel:** `DOCS-1` (docs only).
-2. **`CI-1`**: keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge) and `UX-2` (rendering only).
-3. **`PARITY-1`**: the critical path. **In parallel:** `VER-5F` (tests only), then `FIX-5F`. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. Start it as soon as `HOTFIX-1` is done.
-4. **After `PARITY-1`, in parallel:** `PHYS-0B` (the dielectric leak the owner reported), `PHYS-0C` (edge bunching and the Fermi pressure default), `PHYS-0` (flyback, once `FIX-5F` is done) and `6A-R` (`L02` decision: option B).
-5. **`6.0` and `6B`**, in parallel.
-6. **`PHYS-1` → `PHYS-2` → `PHYS-3`**, in sequence.
-7. **`6C` → `6D`**.
-8. **`UX-1` → `UX-3`**: any time after their upstreams are done, when capacity allows.
-9. **`7A`**: last.
+1. **`HOTFIX-1`**: restores a green `main`, which every other phase's verification gate needs. Small.
+2. **`DOCS-1` → `CI-1`**: both edit `AGENTS.md`, so one after the other. `CI-1` keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge) and `UX-2` (rendering only). Finish all four before step 3.
+3. **`VER-5F` → `FIX-5F`**: separate worker sessions, so the session that fixes the code did not write the oracles. One combined Goldfish review covers both before either starts. Nothing else runs in this working tree during their mutation stages.
+4. **`PARITY-1`**: the critical path. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. It runs after `FIX-5F` so its baselines record the corrected voltmeters.
+5. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`**: one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it changes the Fermi pressure setup that `L02` depends on, and it edits the same contact logic as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
+6. **`6.0` and `6B`**. **In parallel.**
+7. **`PHYS-1` → `PHYS-2` → `PHYS-3`**.
+8. **`6C` → `6D`**.
+9. **`UX-1` → `UX-3`**: any time after their upstreams are done, when capacity allows.
+10. **`7A`**: last.
 
 ## Master Execution Matrix
 
@@ -99,26 +100,26 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
 | **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`HOTFIX-1`** | `READY` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
-| **9** | **`CI-1`** | `BLOCKED` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **10** | **`DOCS-1`** | `READY` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A` | `7A` | Gemini Argon | `Normal` | `High` |
+| **8** | **`HOTFIX-1`** | `READY` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **9** | **`DOCS-1`** | `BLOCKED` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`CI-1`** | `BLOCKED` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `BLOCKED` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **12** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **12** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **13** | **`VER-5F`** | `BLOCKED` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
-| **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
-| **15** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **16** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **17** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **18** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
+| **15** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **16** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **18** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **19** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **20** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **22** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **23** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **24** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **25** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **26** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **27** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **20** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **21** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **22** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **23** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **24** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **25** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **26** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **29** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
@@ -405,9 +406,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `5E-1`:** Any manual camera pan/zoom by the student must immediately cancel an in-flight `animateToRect` transition so the storyboard never fights the user.
-  * **[Handoff Note]:** Put surgical cell morphing (morphSceneCells) in a dedicated src/sim/morph.ts module and put storyboard/callout/protectRects/keyframe UI logic in a dedicated src/ui/storyboard.ts module so src/ui/app.ts and src/sim/bonds.ts remain compact.
-
   * **[Handoff Note]:** SimulationSession exposes activeDockTab ('scope' | 'band'), scopeMode ('yt' | 'xy'), and snapshotGhostTrace() for LessonStep transitions.
+
+  * **[Handoff Note]:** Put surgical cell morphing (morphSceneCells) in a dedicated src/sim/morph.ts module and put storyboard/callout/protectRects/keyframe UI logic in a dedicated src/ui/storyboard.ts module so src/ui/app.ts and src/sim/bonds.ts remain compact.
 
 
 ---
@@ -475,11 +476,11 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6.0-1`:** Review `docs/CURRICULUM-GEOMETRIES.md` after Phase `6.0` completes to confirm that BJT base recombination does not starve collector current on WebGPU and that the `140x80` astable oscillator period fits within `1–2 s/div` on the oscilloscope (`~150–400` simulation steps per cycle).
-  * **[Handoff Note]:** Elephant final review (November 2026): docs/CURRICULUM-GEOMETRIES.md does not exist yet; this phase creates it. 6C and 6D read it. Put the 3-seed, both-engine device runs in npm run test:long (PARITY-1) and keep a single-seed smoke check per device in npm test.
+  * **[Handoff Note]:** Enforce Left-to-Right Electron Flow Topology: place ContactMinus (Source/Emitter/Cathode) on the LEFT and ContactPlus (Drain/Collector/Anode) on the RIGHT (no closed return loops) so electrons drift left-to-right under V > 0 and align 1:1 with the 1D Band Profile.
 
   * **[Handoff Note]:** Elephant review (November 2026): the RC feasibility case can be corrupted by the dielectric leak (PHYS-0B: about 2 A DC through the L04 capacitor at 10 V after about 2,500 steps; 4 V holds). Run the RC case for >= 6,000 steps, assert DC blocking, and report dielectric leakage as a feasibility failure rather than tuning around it.
 
-  * **[Handoff Note]:** Enforce Left-to-Right Electron Flow Topology: place ContactMinus (Source/Emitter/Cathode) on the LEFT and ContactPlus (Drain/Collector/Anode) on the RIGHT (no closed return loops) so electrons drift left-to-right under V > 0 and align 1:1 with the 1D Band Profile.
+  * **[Handoff Note]:** Elephant final review (November 2026): docs/CURRICULUM-GEOMETRIES.md does not exist yet; this phase creates it. 6C and 6D read it. Put the 3-seed, both-engine device runs in npm run test:long (PARITY-1) and keep a single-seed smoke check per device in npm test.
 
 
 ---
@@ -541,15 +542,15 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-1`:** Ensure `tests/ui/lessons.test.ts` and `tests/ui/tooltips.test.ts` are updated cleanly when adding new curriculum preset IDs to `#experiment-select` and `lessons/index.json`.
-  * **[Handoff Note]:** Elephant review (November 2026, corrected): the 6A spec puts L04 Steps 1 and 3 at +/-10 V, but the shipped storyboard uses +/-4 V DC and an 8 V AC Step 4. At 10 V the dielectric leaks about 2 A after about 2,500 steps (3 seeds); at 4 V it passes the DC test by a hair (0.0455 A against 0.05 A). Remediation is scheduled as PHYS-0B.
-
-  * **[Handoff Note]:** Elephant review (November 2026): the L05 target |V_peak| >= 5 * |V_source| is unmet (measured 1.42 V at 6 V, 1.70 V at 8 V). tests/ui/lessons.test.ts checks 5x the closed-switch drop instead. Remediation is scheduled as PHYS-0, which also corrects the L05 callouts.
-
-  * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, electrons moving left-to-right for V > 0, no bottom return loop) for L01, L02, L03, and L04 (only L05 inductor keeps a 2D hollow coil loop for Bz flux), and update any affected geometry assertions in tests/ui/experiments.test.ts.
+  * **[Handoff Note]:** Layers surfaceCharge (bit 8) and currentDensity (bit 9) are available in LayerVisibility and packLayerFlags for L02 and L04 storyboards.
 
   * **[Handoff Note]:** Use LessonStep[], morphSceneCells (src/sim/morph.ts), and applyLessonStep (src/ui/storyboard.ts) following the f8-pn-diode reference storyboard.
 
-  * **[Handoff Note]:** Layers surfaceCharge (bit 8) and currentDensity (bit 9) are available in LayerVisibility and packLayerFlags for L02 and L04 storyboards.
+  * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, electrons moving left-to-right for V > 0, no bottom return loop) for L01, L02, L03, and L04 (only L05 inductor keeps a 2D hollow coil loop for Bz flux), and update any affected geometry assertions in tests/ui/experiments.test.ts.
+
+  * **[Handoff Note]:** Elephant review (November 2026, corrected): the 6A spec puts L04 Steps 1 and 3 at +/-10 V, but the shipped storyboard uses +/-4 V DC and an 8 V AC Step 4. At 10 V the dielectric leaks about 2 A after about 2,500 steps (3 seeds); at 4 V it passes the DC test by a hair (0.0455 A against 0.05 A). Remediation is scheduled as PHYS-0B.
+
+  * **[Handoff Note]:** Elephant review (November 2026): the L05 target |V_peak| >= 5 * |V_source| is unmet (measured 1.42 V at 6 V, 1.70 V at 8 V). tests/ui/lessons.test.ts checks 5x the closed-switch drop instead. Remediation is scheduled as PHYS-0, which also corrects the L05 callouts.
 
 
 ---
@@ -559,7 +560,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `HOTFIX-1`
 * **Status:** READY
 * **Depends On (Upstream):** `6A`
-* **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`, `VER-5F`
+* **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`, `VER-5F`, `DOCS-1`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `main` has been red since `6A` (commit `5b5f552`), and every later phase's verification gate (`npm test`) would fail before its own work starts. There is also a user-visible bug that leaks material settings between lessons. Both fixes are small and were originally Step 0 of `6B`; they are pulled forward here so every other phase starts from a green, correct baseline.
   * **Fix 1 — PSU test sign:** `tests/sim/psu.test.ts`, "sustains non-stalling DC current and attracts free electrons into ContactPlus over 900 steps", fails every run (`avgEx = -0.01515`). 6A moved `ContactPlus` to the right end of `f1-wide-vs-narrow`, so the wire now lies to the LEFT of the pad and the field pointing out of `ContactPlus` into the wire is −x. The measured sign is physically correct; the assertion is wrong.
@@ -598,8 +599,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PARITY-1`: Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility
 
 * **Phase ID:** `PARITY-1`
-* **Status:** BLOCKED (HOTFIX-1)
-* **Depends On (Upstream):** `6A`, `HOTFIX-1`
+* **Status:** BLOCKED (HOTFIX-1, FIX-5F)
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
 * **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
@@ -665,13 +666,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `PARITY-1-1`:** The evidence table is single-seed. Stage A's 3-seed parity test must replace it before any F1 cause is assigned. Record the 3-seed table with `npm run ladder note PARITY-1 "..."`.
-  * **[Handoff Note]:** Elephant audit of 5F (November 2026): Checkpoint 5F-1 asked for voltmeter bounds on both engines over 1,000 steps, but only CPU preset tests exist. tests/parity/lesson-parity.test.ts must cover V_wire, V_cap and V_diode on the GPU. Separately, f8-pn-diode reverse bias is tested at |V_src| + 1.0 and 1.35x (voltmeterCalibration.test.ts:87,89), looser than the checkpoint's 1.15x, with a code comment attributing the excess to V_bi. Report the 3-seed two-engine reverse-bias value; a value above 1.15x needs an Elephant ruling, not a softer bound.
+  * **[Handoff Note]:** Elephant review (November 2026): another source of 'what I see differs from the tests' — the app restores a full saved snapshot (scene, storyboard, worldOverrides) from localStorage on startup, so the owner can be looking at an edited or outdated copy of a lesson. UI-1 fixes this (badge, snapshot versioning, no saving of pristine sessions). Until then, every app-path comparison here must run on a clean origin (Worker Contract rule 5).
 
   * **[Handoff Note]:** From HOTFIX-1 goldfish G4-3: tests/ui/lessons.test.ts checks lesson JSON title/scene/probes/worldOverrides/prediction but not steps, so an edit to STAGE1_EXPERIMENTS steps without npm run export:lessons stays green. Add expect(validated.steps).toEqual(preset.steps) (or a byte-for-byte export check) as part of test/app parity.
 
-  * **[Handoff Note]:** Elephant review (November 2026): another source of 'what I see differs from the tests' — the app restores a full saved snapshot (scene, storyboard, worldOverrides) from localStorage on startup, so the owner can be looking at an edited or outdated copy of a lesson. UI-1 fixes this (badge, snapshot versioning, no saving of pristine sessions). Until then, every app-path comparison here must run on a clean origin (Worker Contract rule 5).
+  * **[Handoff Note]:** Elephant audit of 5F (November 2026): Checkpoint 5F-1 asked for voltmeter bounds on both engines over 1,000 steps, but only CPU preset tests exist. tests/parity/lesson-parity.test.ts must cover V_wire, V_cap and V_diode on the GPU. Separately, f8-pn-diode reverse bias is tested at |V_src| + 1.0 and 1.35x (voltmeterCalibration.test.ts:87,89), looser than the checkpoint's 1.15x, with a code comment attributing the excess to V_bi. Report the 3-seed two-engine reverse-bias value; a value above 1.15x needs an Elephant ruling, not a softer bound.
 
   * **Checkpoint `PARITY-1-2`:** After this phase, every downstream verification gate (`6.0`, `6B`, `PHYS-*`) must report both engines' numbers from the Stage A harness, not CPU-only numbers.
+  * **[Handoff Note]:** Elephant update (2026-11-04): `FIX-5F` is now upstream of this phase. Start from its commit, and measure voltmeters after the `B1` and `B2` fixes.
 
 ---
 
@@ -724,14 +726,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6B-1`:** Verify in `L08` Step 1 (`V = 0 V`) and Step 4 (`V = -6 V`) that the shaded depletion width $W_{\text{dep}}$ in `bandProfile.ts` visibly widens by $\ge 1.6\times$ when switching from `0 V` to `-6 V`.
-  * **[Handoff Note]:** Elephant final review (November 2026): the pre-flight repairs (PSU test sign, material-table reset) moved to HOTFIX-1. References to 'Step 0a/0b' in older notes now mean HOTFIX-1.
+  * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, no bottom return loop) for L06, L07, and L08 so electrons drift left-to-right under V > 0 and the 1D Band Profile aligns vertically with the bar.
 
   * **[Handoff Note]:** Elephant review (November 2026): every baseline recorded in this phase's spec was measured on the CPU only. The single-seed app path differs markedly (L06 NTC ratio 54 on CPU vs 18 on GPU; I(T=0.25) is 2.6x higher on GPU). Re-measure all 6B targets with the PARITY-1 harness on both engines, replaying each storyboard step, and gate on both.
 
   * **[Handoff Note]:** Elephant review (November 2026): L06's NTC ratio is partly produced by thermoScale = clamp((T_bath - 0.25) * 4), a programmed ramp on the slider temperature that is discontinuous at T = 0.25 (see PHYS-3 notes), not purely by Boltzmann statistics. Until PHYS-3 lands, L06 callouts may say 'conduction rises steeply with temperature' but must not call it exponential or Boltzmann-activated.
 
-  * **[Handoff Note]:** Enforce Left-to-Right Linear Rail Topology (ContactMinus on left, ContactPlus on right, no bottom return loop) for L06, L07, and L08 so electrons drift left-to-right under V > 0 and the 1D Band Profile aligns vertically with the bar.
   * **[Handoff Note]:** Elephant review of 6A (November 2026, commit `5b5f552`): (1) `tests/sim/psu.test.ts` fails deterministically on main (`avgEx = -0.01515`, sign error from the ContactPlus relocation) — fixed by Step 0a. (2) Material overrides leak across lessons because `loadPreset` never resets the global `MATERIALS` table — fixed by Step 0b. (3) L01 Step 3 sets `T = 0.05 eV` at runtime, below the `checkStability` Debye floor that `new Engine` enforces; the storyboard path bypasses the constructor guard. 6B must not repeat this; L01 needs a follow-up. (4) L05 flyback is far below spec: measured peak `V_switch` is 1.42 V at 6 V (0.24 × V_source) and 1.70 V at 8 V (0.21 ×), against the spec's ≥ 5 × V_source. `tests/ui/lessons.test.ts` compares against 5 × the closed-switch drop instead, so it passes vacuously, and the L05 callouts overstate the physics. Out of scope for 6B; scheduled as Phase `PHYS-0` (Inductive Flyback Fidelity). (5) L02 spec describes surface charges steering E "around wire bends", but `buildF2Scene` is now a straight wire with no bends; Step 4 is titled "Reversing Polarity" but never reverses.
+  * **[Handoff Note]:** Elephant final review (November 2026): the pre-flight repairs (PSU test sign, material-table reset) moved to HOTFIX-1. References to 'Step 0a/0b' in older notes now mean HOTFIX-1.
 
 
 ---
@@ -782,9 +784,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6C-1`:** Ensure that when `L09` (`BJT`) or `L11` (`JFET`) is loaded, the `npn-bjt` and `jfet` prefabs in `#stamp-select` match the lesson's verified geometry so students can stamp additional transistors in Sandbox Mode.
-  * **[Handoff Note]:** Elephant reorder (November 2026, owner decision): 6C now runs after PHYS-3, so author L09-L11 against the orbital-well, energy-conserving physics, not the pre-PHYS gates. Before authoring, re-run every 6.0 geometry in docs/CURRICULUM-GEOMETRIES.md with 'npm run measure' (3 seeds, 400 + 600 steps), because PHYS-1-PHYS-3 will have moved the device baselines 6.0 recorded.
-
   * **[Handoff Note]:** Enforce Left-to-Right Electron Flow for all 3 transistors (L09 NPN BJT, L10 MOSFET, L11 JFET): Emitter/Source (ContactMinus) on LEFT, Base/Gate in CENTER, Collector/Drain (ContactPlus) on RIGHT so electrons flow left-to-right.
+
+  * **[Handoff Note]:** Elephant reorder (November 2026, owner decision): 6C now runs after PHYS-3, so author L09-L11 against the orbital-well, energy-conserving physics, not the pre-PHYS gates. Before authoring, re-run every 6.0 geometry in docs/CURRICULUM-GEOMETRIES.md with 'npm run measure' (3 seeds, 400 + 600 steps), because PHYS-1-PHYS-3 will have moved the device baselines 6.0 recorded.
 
 
 ---
@@ -843,9 +845,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `6D-1`:** After completing Phase `6D`, run a full 15-lesson browser walkthrough (`L01` through `L15`) at `1920x1080` to verify that every step's callout cards obey `protectRects` avoidance and never obscure active circuit branches.
-  * **[Handoff Note]:** Elephant review (November 2026): RC filters and multivibrators rely on Insulator dielectrics, and the L04 capacitor leaks about 2 A at 10 V after a few thousand steps (PHYS-0B). 6D now depends on PHYS-0B; validate every 6D capacitor for >= 6,000 steps at its storyboard voltages.
-
   * **[Handoff Note]:** Enforce Left-to-Right Topology for L12-L15: place input/negative supply terminals on the left and output/positive supply terminals on the right so electron drift and signal propagation flow left-to-right.
+
+  * **[Handoff Note]:** Elephant review (November 2026): RC filters and multivibrators rely on Insulator dielectrics, and the L04 capacitor leaks about 2 A at 10 V after a few thousand steps (PHYS-0B). 6D now depends on PHYS-0B; validate every 6D capacitor for >= 6,000 steps at its storyboard voltages.
 
 
 ---
@@ -911,6 +913,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `VER-5F-1`:** 8/8 `KILLED` in `docs/audits/VER-5F-mutation-report.json`, `B` cases present in both columns, `git diff -- src/` empty.
   * **[Handoff Note]:** Elephant audit (November 2026): the spec was dry-run in memory before writing. C1–C3 and G1–G4 pass on the clean tree and each kills its mutant; the seven `B` assertions behave as tabulated. Survival of M1, M4 and M5 was confirmed against the full GPU suite, and of M1–M3 against the full CPU suite. M2, M3 and M6–M8 were checked against the two core GPU files only. Neither `tsc` nor `wgsl-check` has run on the mutants; `mutation:baseline` is the first run that does.
   * **[Handoff Note]:** `voltmeterCalibration.test.ts:87,89` are looser than Checkpoint `5F-1` (`1.15 * |V_source|`) in reverse bias. Tightening them here would fail on clean `src/`, so the ruling is recorded on `PARITY-1` instead. Leave them unchanged.
+  * **[Handoff Note]:** Elephant review (2026-11-04): `scripts/mutation-runner.mjs` and `ladder done` refuse a dirty `src/`, and the runner patches `src/` in place, so two rules apply to every mutation stage here and in `FIX-5F`. (1) Start clean: the `HOTFIX-1` prompt has no commit step, so confirm `git --no-optional-locks status --porcelain -- src/` is empty before prompt step 1. If `HOTFIX-1` changes are still uncommitted, record that with `ladder note`, set the phase `BLOCKED` and stop. (2) Run alone: the Recommended Execution Order runs `PARITY-1` beside this phase and `FIX-5F`, but no other agent may edit or test `src/` in this working tree during `mutation:baseline` or `mutation:hardened`. Its edits would trip the pre-flight check and its tests would run against a mutant. Use a quiet window, or a separate `git worktree` with its own `npm install`.
+  * **[Handoff Note]:** Elephant update (2026-11-04): the Recommended Execution Order now puts `VER-5F` and `FIX-5F` after `UI-1` and `UX-2` and before `PARITY-1`, so no other phase is meant to overlap their mutation stages. The "Run alone" rule stands as the check. This phase and `FIX-5F` take one combined Goldfish review; each still runs in its own worker session.
 
 ---
 
@@ -919,7 +923,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `FIX-5F`
 * **Status:** BLOCKED (VER-5F)
 * **Depends On (Upstream):** `VER-5F`
-* **Depended On By (Downstream):** `PHYS-0`, `7A`
+* **Depended On By (Downstream):** `PARITY-1`, `PHYS-0`, `7A`
 * **Functional Description:**
   * **Problem (Elephant audit, November 2026):** the CPU and WebGPU voltmeters disagree in two ways, measured on Dawn:
     * **`B1`, branch predicate:** when `|Δφ|` is below the `evaluateProbe` threshold with the switch closed, the CPU falls back to `-∫E·dl` based on `engine.electrodes.length`, and the GPU based on `params.sourceOn`. With no electrodes and the source on, CPU reads `-5` and GPU `0`. With electrodes and the source off, CPU reads `0` and GPU `-5`.
@@ -962,15 +966,19 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `FIX-5F-1`:** All three flipped cases pass as `it`, and `mutation:hardened` on the `VER-5F` spec stays at 8/8 `KILLED`. No `M1`–`M8` snippet is edited by this phase, so the spec stays valid as a regression gate.
+  * **Mutation Regression:** `VER-5F`
   * **[Handoff Note]:** Elephant audit (November 2026): both contracts were decided after reading the relaxation paths. The dry run of the `B` cases confirms the CPU side is correct for `B1` and the GPU side for `B2` today, which is why each fix touches one side only.
+  * **[Handoff Note]:** Elephant review (2026-11-04) of snapshot finding F-2: prompt step 5 already orders the commit before `mutation:hardened`, so that order stands. Three additions. (1) The step 5 commit holds every `src/` and `tests/` change of this phase, and the run follows the "Run alone" rule in the `VER-5F` note. (2) `npm run ladder done FIX-5F` does not enforce the regression gate: `checkMutationGate` looks for `docs/audits/FIX-5F-mutants.json`, which does not exist, so it passes whatever the `VER-5F` report says. Before `ladder done`, read `docs/audits/VER-5F-mutation-report.json` and confirm `stages.hardened.counts` is KILLED 8, SURVIVED 0, INVALID 0, `srcTreeClean` is true, and `gitHead` equals `git rev-parse HEAD`. Otherwise record the values with `ladder note`, set the phase `BLOCKED` and stop. (3) The run rewrites that report after the commit, so commit the report with the ladder status change.
+  * **[Handoff Note]:** Elephant update (2026-11-04), superseding item (2) of the F-2 note above: the `Mutation Regression` field in this section now makes `ladder done FIX-5F` enforce the gate. It refuses unless `docs/audits/VER-5F-mutation-report.json` passes the usual checks and `src/` and `tests/` match the report's `gitHead`, so a pre-fix report cannot pass. The manual read is no longer required. Items (1) and (3) stand, and a change to `src/` or `tests/` after the run means running `mutation:hardened` again.
+  * **[Handoff Note]:** Elephant update (2026-11-04): `PARITY-1` now depends on this phase, so its baselines record the corrected voltmeters. Keep the `B1` and `B2` contracts stable for it, and hand it any behaviour change through `ladder note PARITY-1`. This phase runs in a new worker session, not the session that did `VER-5F`.
 
 ---
 
 ## Phase `PHYS-0`: Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric
 
 * **Phase ID:** `PHYS-0`
-* **Status:** BLOCKED (PARITY-1, FIX-5F)
-* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`
+* **Status:** BLOCKED (PARITY-1, FIX-5F, PHYS-0C)
+* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`
 * **Depended On By (Downstream):** `PHYS-1`, `7A`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** The `L05` (`f5-inductor`) lesson and Checkpoints `5F-1` / `PHYS-2-1` promise an open-switch flyback of at least $5 \cdot |V_{\text{source}}|$. That target has never been met. The code-level contract since `5F` has been "at least 5 × the closed-switch voltage drop" (`tests/sim/voltmeterCalibration.test.ts`) and "> 1.15 V" (`tests/sim/inductor-spike.test.ts`). Both pass even when no inductive kick happens at all.
@@ -1019,6 +1027,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Stage A lead (Elephant, November 2026; npm run measure, seed 1, 8 V, 600 + 200 closed steps): a crossing counter across the switch (sw:11,6,11,9) reads a net -0.01 e-/step while I_coil reads 1.74 A. Before using either as the 'interruption' metric, establish which one represents the series current.
 
   * **Checkpoint `PHYS-0-2`:** Run order. When no switch is open, B2/B3 must not change physics, so `PHYS-0` can run in parallel with `6B` and `6.0`. It must land before any lesson puts more than one `Switch` in a scene, because the global gate (H4) would couple independent switches. (`6D` uses transistor switching stages, not `Switch` material, so it has no hard dependency.)
+  * **[Handoff Note]:** Elephant update (2026-11-04): `PHYS-0C` is now upstream of this phase because both edit the contact logic in `src/sim/engine.ts` and the matching rule in `src/webgpu/stages/push.ts`. The evidence numbers in this phase predate `PHYS-0C`, so re-measure them in Stage A before relying on them.
 
 ---
 
@@ -1027,7 +1036,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PHYS-0C`
 * **Status:** BLOCKED (PARITY-1)
 * **Depends On (Upstream):** `PARITY-1`
-* **Depended On By (Downstream):** `PHYS-1`, `7A`
+* **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-1`, `7A`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** electrons visibly bunch along conductor edges in some simulations, and the owner asked why Fermi pressure is not on by default.
   * **Where Fermi pressure is on today:** `DEFAULT_FERMI_PRESSURE = 0.60` is active in every preset through `CANONICAL_LESSON_WORLD`, except `L02` (`f2-field-before-flow`), which sets `fermiPressure: 0` explicitly (commit `2e95996`, 2026-10-30). `DEFAULT_WORLD.fermiPressure = 0` (required by `AGENTS.md` §4/§8 for closed-box energy-conservation tests), so every headless sim test that uses `DEFAULT_WORLD`, and the whole feasibility suite (see `PARITY-1` F6), runs without it.
@@ -1213,9 +1222,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `PHYS-0B-1`:** The leak was characterised on CPU only. Confirm it also appears on WebGPU, since the user most likely saw it in the browser. If GPU onset timing differs a lot from CPU, record that as a parity finding.
-  * **[Handoff Note]:** Elephant final review (November 2026): the hardened Targets (12,000 steps x 3 seeds x several voltages, plus the 4-20 V breakdown sweep) take hours on CPU. Put them in npm run test:long (PARITY-1) and run the GPU path through scripts/test-gpu.sh; keep only a 2,000-step single-seed smoke check per voltage in npm test.
-
   * **[Handoff Note]:** Elephant review (November 2026): L04 Step 4 (AC, 8 V) replayed through SimulationController shows a DC mean I_in of -1.68 A on CPU over steps 4,000-6,000 (dielectric leakage under AC drive), but -0.04 A on GPU. Include Step 4 in Targets, measure on both engines with the PARITY-1 harness, and compare rms as well as mean.
+
+  * **[Handoff Note]:** Elephant final review (November 2026): the hardened Targets (12,000 steps x 3 seeds x several voltages, plus the 4-20 V breakdown sweep) take hours on CPU. Put them in npm run test:long (PARITY-1) and run the GPU path through scripts/test-gpu.sh; keep only a 2,000-step single-seed smoke check per voltage in npm test.
 
   * **Checkpoint `PHYS-0B-2`:** `PHYS-3` must generalise this insulator-only orbital well to semiconductor spots rather than adding a second model; `PHYS-3` lists this phase as upstream for that reason.
 
@@ -1321,8 +1330,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `6A-R`: Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard
 
 * **Phase ID:** `6A-R`
-* **Status:** BLOCKED (PARITY-1)
-* **Depends On (Upstream):** `PARITY-1`
+* **Status:** BLOCKED (PARITY-1, PHYS-0C)
+* **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `6A` shipped Block A storyboards with issues that no other phase owns. (`L04` and `L05` copy and targets are owned by `PHYS-0B` and `PHYS-0`.)
@@ -1353,6 +1362,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-R-1`:** Owner decision for `L02`: (A) add a bend and keep the "around bends" claim, or (B, default) keep the straight rail and rewrite the claim. Record the decision with `npm run ladder note 6A-R "L02 decision: ..."` before starting step 3.
   * **[Handoff Note]:** L02 decision (owner, November 2026): option B, the default. Keep the straight left-to-right rail. Rewrite Step 2 to straight-wire physics (a linear surface-charge gradient along the conductor sets up the uniform interior field; no 'around bends' claim). Fix Step 4 by adding a real polarity flip (a negative sourceVoltage, with the ghost trace showing the reversed current); only if that cannot be shown cleanly on both engines, rename the step and drop 'Reversing Polarity'. Checkpoint 6A-R-1 is resolved; step 3 of the prompt can proceed.
+  * **[Handoff Note]:** Elephant update (2026-11-04): `PHYS-0C` is now upstream of this phase because it changes the Fermi pressure setup that `L02` depends on. Measure `L01` and `L02` after it lands.
 
 
 ---
@@ -1534,8 +1544,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `DOCS-1`: Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow
 
 * **Phase ID:** `DOCS-1`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`
+* **Status:** BLOCKED (HOTFIX-1)
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** the documents agents load before working contain claims the code no longer supports, so workers start with wrong expectations:
@@ -1566,6 +1576,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `DOCS-1-1`:** Re-run this reconciliation after `PHYS-0`, `PHYS-0B` and `PHYS-3` land; their measured values replace the interim numbers written here.
   * **[Handoff Note]:** Elephant docs audit (2026-11-02) landed every DOCS-1 deliverable: skill flyback/preset claims, AGENTS.md ADR-0020 + 2^17/2^16 scales + jAlpha exception, llms.txt generated indexes + Worker Contract, KNOWN-INCONSISTENCIES §2.3 rule-vs-code contradictions and §2.4 owning-phase table, Claude Code elephant + Worker Contract in the workflow doc, plus README/architecture/ADR amendments. Not marked DONE: npm test still has the pre-existing HOTFIX-1 psu.test.ts failure. Mark DONE once HOTFIX-1 is green; checkpoint DOCS-1-1 still applies after PHYS-0/0B/3.
+  * **[Handoff Note]:** Elephant review (2026-11-04) of workflow snapshot findings, each checked against the live files. Three edits remain, plus marking DONE once `HOTFIX-1` is green. (1) F-3: `scripts/elephant-pack.ts` accepts every flag either doc lists, but each list is partial. `AGENTS.md` §1 and §12 omit `--diff-only`, `--smart`, `--only`, `--exclude`, `--no-spec`, `--include-tests`, `--include-scripts` and `--clip-delta`; `.agent/workflows/ladder.md` and its mirror `.agents/plugins/electron-canvas/skills/ladder/SKILL.md` omit `--since`, `--files`, `--include-spec` and `--clip-delta`. Give all four places the same full list, taken from `parseCliArgs`, because the `--help` usage line omits `--include-spec`. (2) F-4: `.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md`, which `.claude/skills/` symlinks to, lacks the `## 0. Navigation & Graph Duties` section and the `mutation:hardened` paragraph present in `.agent/skills/external-elephant-ladder/SKILL.md`. Port both so `diff` between the two files is empty. Leave `.agents/plugins/electron-canvas/rules/AGENTS.md` alone: it is a correct pointer to the root file. (3) F-5: add one line to `AGENTS.md` §9 stating that `electron-canvas_*` are the Antigravity plugin names (`.agents/plugins/electron-canvas/mcp_config.json`), that Claude Code sees only `wgsl-tools`, as `mcp__wgsl-tools__*` (`.mcp.json`), and that `chrome-devtools` and `playwright-webgpu` are not configured for Claude Code. These three edits touch only files excluded from Graphify, so they add no semantic-refresh trigger. Not for this phase: F-6 (`.claude/settings.json`, an owner permission decision) and F-7/F-8 (`scripts/ladder.ts`, code, out of scope here).
 
 
 ---

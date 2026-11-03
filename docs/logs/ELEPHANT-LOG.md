@@ -69,3 +69,73 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Daemon design that used a deletable state file as the only record of liveness, plus two agents (Claude Code, Antigravity) managing the same daemon.
 - **Proposed fix:** `scripts/graphify-daemon.mjs` → done, covered by `tests/scripts/graph-pipeline.test.ts`.
 - **Status:** closed
+
+### 2026-11-04 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Export Goldfish slices for `VER-5F` and `FIX-5F` after attaching handoff notes.
+- **Friction:** The exported slices held none of the notes. The TODO regexes in `scripts/ladder.ts:116-118` and `scripts/ladder.ts:722-723` use the `m` flag with `$` in the lookahead, so the capture stops at the first line of the section. `ladder brief`, `prompt` envelopes and `export-slice` therefore drop every `[Handoff Note]`, and `ladder note` inserts each new note directly under the first TODO line, above older notes, with a stray blank line.
+- **Impact:** A Goldfish review or a `/ladder execute` brief never sees the binding notes. Worker Contract rule 1 says the later note wins, but file order is newest-first for notes added this way, so existing multi-note phases such as `6B` may read in the wrong order. About 15 minutes.
+- **Workaround:** Moved the three 2026-11-04 notes to the end of their blocks by hand and spliced the full TODO section into `.agent/tmp/phase-VER-5F-slice.md` and `.agent/tmp/phase-FIX-5F-slice.md`. A plain re-export loses that splice until the regex is fixed.
+- **Suspected cause:** `$` under the `m` flag matches at every line end, not only at the end of the block.
+- **Proposed fix:** `scripts/ladder.ts` → anchor both regexes to the end of the block (no `|$` under `m`, or take the slice up to the block end), add a test that a second note reaches `formatBriefEnvelope`, then audit note order in multi-note phases.
+- **Status:** adopted → `scripts/ladder.ts` (`TODOS_SECTION_REGEX`), `tests/scripts/ladder-cli.test.ts`
+
+### 2026-11-04 | FIX-5F | major | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Check snapshot finding F-2 against the `FIX-5F` block and the mutation gate.
+- **Friction:** F-2 as stated is already covered: prompt step 5 commits before `mutation:hardened`. The opposite gap is real. `checkMutationGate` keys on `docs/audits/<ID>-mutants.json`, and `FIX-5F` has no spec of its own, so `ladder done FIX-5F` passes whatever the `VER-5F` report says. Checkpoint `FIX-5F-1` is enforced only by the worker's reading of the output.
+- **Impact:** A regression in `M1`–`M8` could reach DONE without any tool objecting.
+- **Workaround:** Binding note on `FIX-5F` requiring a manual read of `docs/audits/VER-5F-mutation-report.json` before `ladder done`.
+- **Suspected cause:** The gate assumes one spec per phase; a regression gate on an upstream spec has no representation.
+- **Proposed fix:** `scripts/ladder.ts` `checkMutationGate` → accept a phase field naming extra specs to enforce, and require `gitHead` to match the current commit.
+- **Status:** adopted → `scripts/ladder.ts` (`Mutation Regression` field), `AGENTS.md` § 13
+
+### 2026-11-04 | VER-5F | major | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Check whether the clean-`src/` requirement can trip phases other than `FIX-5F`.
+- **Friction:** The Recommended Execution Order runs `PARITY-1` beside `VER-5F` and `FIX-5F`, yet the mutation runner refuses a dirty `src/` and patches `src/` in place for the whole run. `PARITY-1` also touches `src/ui/probes.ts`, a `FIX-5F` and `M1` target. Separately, only the `FIX-5F` prompt has a commit step, so `HOTFIX-1` can leave `src/` dirty at the start of `VER-5F`.
+- **Impact:** Pre-flight refusals at best; at worst a parallel agent's tests run against a mutant and report false results.
+- **Workaround:** Binding note on `VER-5F`, inherited by `FIX-5F`: confirm a clean `src/` first, and run mutation stages alone or in a separate `git worktree`.
+- **Suspected cause:** The order predates the mutation gate, and the Worker Contract has no commit rule.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Recommended Execution Order and § Worker Contract → mark mutation stages as exclusive per working tree, and add a rule for who commits at the end of a phase.
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` § Recommended Execution Order; the commit rule for phases stays undecided
+
+### 2026-11-04 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Route snapshot findings F-7 and F-8 to an owning phase.
+- **Friction:** Both are real and neither fits `DOCS-1`, whose spec rules out code. F-7 is wider than reported: `md.replace` with a string replacement sits at `scripts/ladder.ts:449`, `:728`, `:736`, `:967`, `:981`, `:1027` and `:1044`. A note containing a dollar sign followed by an apostrophe splices the rest of the file into the ladder. No such pattern is in the ladder today, so the defect is latent. F-8: `validateLadder` checks only that `Status` is present.
+- **Impact:** None yet.
+- **Workaround:** Left unfixed and unnoted on `DOCS-1`; the three 2026-11-04 notes were checked to contain no replacement patterns.
+- **Suspected cause:** Plain-string `replace` used on free text.
+- **Proposed fix:** `scripts/ladder.ts` → replacement functions at all seven sites and a status vocabulary check in `validateLadder`, in the same tooling phase as the TODO regex fix.
+- **Status:** adopted → `scripts/ladder.ts` (`replaceLiteral`, status check in `validateLadder`)
+
+### 2026-11-04 | — | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Route snapshot finding F-6, the `.claude/settings.json` allow-list gaps.
+- **Friction:** The gaps are real, for `npm run ladder` and for `note`, `scaffold`, `export-slice` and `get`, but several of those write to the repo, and the file sets Claude Code's own permissions. A Gemini worker in `DOCS-1` should not change it.
+- **Impact:** Permission prompts outside auto mode.
+- **Workaround:** Left unchanged for the owner to decide.
+- **Suspected cause:** Allow-list written before the newer subcommands.
+- **Proposed fix:** `.claude/settings.json` → owner chooses which read-only subcommands to allow.
+- **Status:** open
+
+### 2026-11-04 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Fix the `scripts/ladder.ts` defects found this session and repair the data they damaged.
+- **Friction:** The newest-first `ladder note` placement had inverted note order in eight phases (`5E`, `6.0`, `6A`, `PARITY-1`, `6B`, `6C`, `6D`, `PHYS-0B`), so the Worker Contract's "later note wins" pointed at the older note. `git blame` was the only record of the true order, and notes from one commit tie.
+- **Impact:** About 30 minutes for the fixes; no phase had yet acted on a wrongly ordered note, as far as the ladder shows.
+- **Workaround:** Sorted the notes of each phase by blame time, keeping file order on ties, and checked that the set of lines did not change.
+- **Suspected cause:** The `$`-under-`m` regex defect logged above.
+- **Proposed fix:** None further; `tests/scripts/ladder-cli.test.ts` pins append order and fails on the old script.
+- **Status:** closed
+
+### 2026-11-04 | VER-5F + FIX-5F | major | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Review the ladder's parallel steps after the owner objected to running interdependent items side by side.
+- **Friction:** Same-line parallelism in the Recommended Execution Order had been checked only against the DAG, which misses shared code. `PHYS-0` and `PHYS-0C` edit the same `src/sim/engine.ts` lines with no edge between them, `6A-R` re-measures `L02` while `PHYS-0C` changes its setup, and `DOCS-1` could not finish before `HOTFIX-1` without declaring it. I also suggested parallel Goldfish reviews for two coupled phases, which needed an exception to read a second slice.
+- **Impact:** A worker could have measured baselines that another parallel phase then invalidated.
+- **Workaround:** Added edges `FIX-5F → PARITY-1`, `HOTFIX-1 → DOCS-1`, `PHYS-0C → PHYS-0` and `PHYS-0C → 6A-R`, rewrote the order and matrix, and replaced the two Goldfish prompts with one combined review. `VER-5F` and `FIX-5F` stay separate phases so the fix session cannot edit its own oracles.
+- **Suspected cause:** No check compares parallel groups by shared files or shared physics.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → add a file and physics overlap check to any parallel step, and describe combined Goldfish reviews for coupled phases.
+- **Status:** open
