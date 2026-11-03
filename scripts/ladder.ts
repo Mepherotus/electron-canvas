@@ -9,10 +9,14 @@
  * - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_FRICTION_RULE` so every worker prompt carries the friction-logging duty (Worker Contract item 9).
  * - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
  * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
+ * - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
+ * - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
+ * @see ./mutation-runner.mjs
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -585,7 +589,80 @@ function printImplementableNodes(phases: readonly PhaseNode[]): void {
   console.log(`\n${formatImplementableNodesReport(phases)}\n`);
 }
 
+function gitSrcStatus(root: string): string | null {
+  const res = spawnSync('git', ['--no-optional-locks', 'status', '--porcelain', '--', 'src/'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  return res.status === 0 ? res.stdout.trim() : null;
+}
+
+/**
+ * Mutation hardening gate for `done`. Returns `required: false` when the phase has no
+ * `docs/audits/<ID>-mutants.json`; otherwise every listed failure blocks the DONE transition.
+ */
+export function checkMutationGate(
+  phaseId: string,
+  root: string = process.cwd(),
+  srcStatus: (root: string) => string | null = gitSrcStatus,
+): { required: boolean; failures: string[] } {
+  const specPath = resolve(root, 'docs/audits', `${phaseId}-mutants.json`);
+  if (!existsSync(specPath)) return { required: false, failures: [] };
+  const reportRel = `docs/audits/${phaseId}-mutation-report.json`;
+  const reportPath = resolve(root, reportRel);
+  if (!existsSync(reportPath)) {
+    return { required: true, failures: [`${reportRel} is missing; run npm run mutation:hardened -- docs/audits/${phaseId}-mutants.json`] };
+  }
+  const failures: string[] = [];
+  let report: {
+    srcTreeClean?: unknown;
+    mutantsSha256?: unknown;
+    stages?: { hardened?: { counts?: { INVALID?: unknown; SURVIVED?: unknown } } };
+  };
+  try {
+    report = JSON.parse(readFileSync(reportPath, 'utf8'));
+  } catch (err) {
+    return { required: true, failures: [`${reportRel} is not valid JSON: ${(err as Error).message}`] };
+  }
+  if (report.srcTreeClean !== true) failures.push(`${reportRel}: srcTreeClean is not true`);
+  const counts = report.stages?.hardened?.counts;
+  if (!counts) failures.push(`${reportRel}: no hardened stage; run npm run mutation:hardened`);
+  else {
+    if (counts.INVALID !== 0) failures.push(`${reportRel}: stages.hardened.counts.INVALID = ${String(counts.INVALID)} (must be 0)`);
+    if (counts.SURVIVED !== 0) failures.push(`${reportRel}: stages.hardened.counts.SURVIVED = ${String(counts.SURVIVED)} (must be 0)`);
+  }
+  const specSha = createHash('sha256').update(readFileSync(specPath)).digest('hex');
+  if (report.mutantsSha256 !== specSha) {
+    failures.push(`${reportRel}: mutantsSha256 does not match docs/audits/${phaseId}-mutants.json (spec changed since the run)`);
+  }
+  const dirty = srcStatus(root);
+  if (dirty === null) failures.push('git status --porcelain -- src/ failed');
+  else if (dirty) failures.push(`src/ has uncommitted changes:\n${dirty}`);
+  return { required: true, failures };
+}
+
+/** Heals an interrupted mutation run before validation. Returns an error message, or null when clean. */
+function healMutationLock(root: string = process.cwd()): string | null {
+  if (!existsSync(resolve(root, '.mutation-lock.json'))) return null;
+  console.log('⚠ .mutation-lock.json found; running node scripts/mutation-runner.mjs --recover');
+  const res = spawnSync(process.execPath, [resolve(root, 'scripts/mutation-runner.mjs'), '--recover'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  if (res.status !== 0) return `mutation recovery exited with ${String(res.status)} (a live run holds the lock, or restore failed)`;
+  const dirty = gitSrcStatus(root);
+  if (dirty) return `src/ is still dirty after mutation recovery:\n${dirty}`;
+  return null;
+}
+
 function applyDoneStatus(md: string, target: PhaseNode): void {
+  const gate = checkMutationGate(target.id);
+  if (gate.failures.length > 0) {
+    console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: mutation hardening gate failed.`);
+    for (const f of gate.failures) console.error(`  - ${f}`);
+    process.exit(1);
+  }
+  if (gate.required) console.log(`✓ Mutation hardening gate passed for Phase ${target.id}.`);
   let nextMd = setPhaseStatusInMarkdown(md, target, 'DONE');
   const refreshedPhases = parseLadder(nextMd);
   const promoted: string[] = [];
@@ -1044,6 +1121,11 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
 
   // 3. Validate DAG
   if (lower === 'validate' || lower === 'validate dag') {
+    const healError = healMutationLock();
+    if (healError) {
+      console.error(`\n✗ ${healError}`);
+      process.exit(1);
+    }
     const result = validateLadder(md, phases);
     if (!result.valid) {
       console.error('\n✗ Ladder validation failed:');

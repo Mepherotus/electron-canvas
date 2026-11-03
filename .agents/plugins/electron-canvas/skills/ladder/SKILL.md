@@ -23,11 +23,13 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
    ```
 2. Execute the phase implementation prompt in full compliance with `AGENTS.md` and `docs/UI-UX-SPEC.md`.
 3. Run the phase's verification gate (`npm run typecheck`, `npm test`, and `npm run test:gpu` where applicable).
+   If `docs/audits/<ID>-mutants.json` exists, also run `npm run mutation:hardened -- docs/audits/<ID>-mutants.json`; `ladder done` refuses the phase until that report shows 0 INVALID and 0 SURVIVED with a clean `src/` (`AGENTS.md` §13).
 4. Once all verification checks pass:
    ```bash
    npx tsx scripts/ladder.ts done <ID>
    ```
    (Optionally record downstream interface notes via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<summary>"`.)
+   If the phase added or refactored modules, WGSL shaders, or docs / ADRs, Antigravity runs `npm run graph:semantic` now; a Claude session records it as a pre-flight step for Antigravity instead and never runs it (`AGENTS.md` §9).
 5. Append every friction met during the phase to `docs/logs/WORKER-LOG.md` in the standard format (`docs/logs/README.md`), at least one entry per phase (severity `none` if nothing went wrong). Do this even when the phase ends `BLOCKED`.
 
 ### 3. State Updates (`mark [phase] <ID> [as] <DONE|READY|IN_PROGRESS|BLOCKED>`, `done <ID>`, `start <ID>`, `status-set <ID> <STATUS>`, `add note [to] [phase] <ID> <text>`, `note <ID> <text>`)
@@ -51,7 +53,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
    ```bash
    npx tsx scripts/ladder.ts scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"]
    ```
-2. Inspect `src/` (using `codegraph_explore` / `read_file`) to identify exact codebase hook points, struct/buffer layouts, and test files for the newly scaffolded phase, and populate its `Functional Description`, `Architectural / Design Description`, and `Prompt for the Implementation Agent` in `docs/IMPLEMENTATION-LADDER.md`.
+2. Inspect `src/` (orient with `graphify-out/GRAPH_REPORT.md` and `graphify query "<topic>" --budget <N>`, then read code with `codegraph_explore`; no broad `grep` sweeps) to identify exact codebase hook points, struct/buffer layouts, and test files for the newly scaffolded phase, and populate its `Functional Description`, `Architectural / Design Description`, and `Prompt for the Implementation Agent` in `docs/IMPLEMENTATION-LADDER.md`.
 3. Run `npx tsx scripts/ladder.ts validate` to confirm all 9 sections, backticked references, and DAG acyclicity pass.
 
 ### 6. Pre-Execution Goldfish Review (`goldfish <ID>`)

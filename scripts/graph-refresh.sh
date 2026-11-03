@@ -8,7 +8,12 @@
 #                in pre-commit.
 #   post         (checkout / merge / rewrite) Refresh the local CodeGraph index and graphify
 #                graph.json in the background, then restore the committed GRAPH_REPORT.md so
-#                the working tree stays clean.
+#                the working tree stays clean. When the watch daemon (scripts/graphify-daemon.mjs)
+#                is running, graphify is left to the daemon, which sees the checkout's file events.
+#
+# Coordination: every graphify step is skipped while .mutation-lock.json exists (a mutation run
+# is rewriting src/), and `graphify update` blocks on graphify's own graphify-out/.rebuild.lock,
+# so the pre-commit rebuild and a daemon rebuild never write graph.json at the same time.
 #
 # Set GRAPH_HOOKS_SKIP=1 to bypass. Failures never block a commit; they print a warning.
 
@@ -26,6 +31,16 @@ fi
 
 REPORT="graphify-out/GRAPH_REPORT.md"
 GENERATED_DIR="docs/generated"
+MUTATION_LOCK=".mutation-lock.json"
+
+daemon_running() {
+  pid="$(cat .graphify-watch.pid 2>/dev/null)" || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && grep -q graphify-daemon "/proc/$pid/cmdline" 2>/dev/null
+}
+
+mutation_running() {
+  [ -f "$MUTATION_LOCK" ]
+}
 
 refresh_report_freshness() {
   # graphify stamps the HEAD commit, which inside pre-commit is the parent commit.
@@ -54,7 +69,9 @@ case "$mode" in
     else
       echo "graph hook: node/tsx not found; docs/generated not refreshed" >&2
     fi
-    if command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
+    if mutation_running; then
+      echo "graph hook: $MUTATION_LOCK present (mutation run active); $REPORT not refreshed" >&2
+    elif command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
       if graphify update . >/dev/null 2>&1; then
         refresh_report_freshness
         git add "$REPORT"
@@ -63,7 +80,7 @@ case "$mode" in
       fi
     fi
     if git diff --cached --name-only | grep -q -E '^(docs/.*\.md|AGENTS\.md|GEMINI\.md|CLAUDE\.md)$'; then
-      echo "graph hook: documentation changed. The structural graph is refreshed; at the end of the task run '/graphify . --update' for semantic (LLM) extraction of the changed docs. Graphify holds non-code knowledge only; CodeGraph owns code." >&2
+      echo "graph hook: documentation changed. The structural graph is refreshed. Semantic (LLM) extraction is Antigravity's job: it runs 'npm run graph:semantic' at the end of the phase. Claude never runs it." >&2
     fi
     ;;
   post-commit)
@@ -76,7 +93,7 @@ case "$mode" in
       if command -v codegraph >/dev/null 2>&1 && [ -d .codegraph ]; then
         codegraph sync >/dev/null 2>&1
       fi
-      if command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
+      if ! daemon_running && ! mutation_running && command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
         if graphify update . >/dev/null 2>&1; then
           # Keep the committed report: it was generated in pre-commit for exactly this tree.
           tmp="$REPORT.restore.$$"

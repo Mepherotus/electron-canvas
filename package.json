@@ -30,7 +30,14 @@
     "headers:audit": "tsx scripts/audit-headers.ts",
     "graph:sync": "tsx scripts/export-graph-docs.ts && codegraph sync && uv tool run --from graphifyy graphify update .",
     "graph:status": "codegraph status",
-    "hooks:install": "git config core.hooksPath scripts/git-hooks"
+    "graph:daemon:start": "node scripts/graphify-daemon.mjs start",
+    "graph:daemon:stop": "node scripts/graphify-daemon.mjs stop",
+    "graph:daemon:status": "node scripts/graphify-daemon.mjs status",
+    "graph:semantic": "bash scripts/graph-semantic.sh",
+    "hooks:install": "git config core.hooksPath scripts/git-hooks",
+    "mutation:baseline": "node scripts/mutation-runner.mjs --stage baseline",
+    "mutation:hardened": "node scripts/mutation-runner.mjs --stage hardened",
+    "mutation:recover": "node scripts/mutation-runner.mjs --recover"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "^1.6.2",

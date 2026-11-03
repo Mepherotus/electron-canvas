@@ -1,23 +1,21 @@
-# Graphify scope = the delta that CodeGraph does not cover.
+# Graphify scope = the whole project map: TypeScript modules, embedded WGSL shaders (through
+# docs/generated/WGSL-INDEX.md, whose `file.ts::WGSL_*` host spans resolve to the TS nodes),
+# docs, ADRs, the ladder, specs, agent skills, configs and shell scripts.
 #
-# CodeGraph indexes the code file types below in real time, through its file watcher.
-# Graphify is refreshed only at commit time (pre-commit hook) or at the end of a task
-# (/graphify . --update), so indexing code here too would duplicate CodeGraph and go
-# stale mid-task. Graphify keeps the non-code knowledge instead: docs, ADRs, the ladder,
-# specs, agent skills, configs, shell scripts, and the generated indexes in
-# docs/generated/ (WGSL shaders, lessons, DOM ids, module contracts). Those indexes are
-# how the graph links that knowledge to code paths. Open the code itself through CodeGraph.
+# Until November 2026 this file excluded every code file type so that Graphify held only the
+# non-code delta of CodeGraph (commit c25c703). That split is superseded: Graphify now indexes
+# code too (local AST, zero LLM tokens), so one graph links code <-> docs <-> shaders. CodeGraph
+# remains the source of truth for reading and editing code; Graphify is for orientation.
 #
-# If CodeGraph starts indexing another language (check `npm run graph:status`), add it here.
+# Kept fresh by the watch daemon (npm run graph:daemon:start) and the pre-commit hook.
 
-# Code file types owned by CodeGraph
-*.ts
-*.tsx
-*.mts
-*.cts
+# JavaScript is build output or vendored tooling, except the repo's own scripts
 *.js
 *.mjs
 *.cjs
+!scripts/*.js
+!scripts/*.mjs
+*.d.ts
 
 # Raw data covered by the generated indexes in docs/generated/, or with no graph value
 lessons/*.json
@@ -26,14 +24,23 @@ feasibility/results/
 package-lock.json
 **/package-lock.json
 
-# Build output and local state
+# Build output, caches and local state
 node_modules/
 dist/
+build/
 bench/dist/
+coverage/
+.git/
 .codegraph/
 graphify-out/
-coverage/
 artifacts/
 .worktrees/
+.agent/tmp/
 *.log
 .server-info.json
+
+# Mutation runner and watch-daemon state (never index a mutated tree)
+.mutation-lock.json
+.mutation-backup/
+.graphify-watch.pid
+.graphify-watch.log

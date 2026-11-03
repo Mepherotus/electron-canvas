@@ -49,3 +49,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The spec quoted a value from memory instead of the symbol that holds it, and the Worker Contract step-0 short form is pasted into every phase prompt, including ones that run before `PARITY-1` (`HOTFIX-1`) and `PARITY-1` itself.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → make step 0 say "measure with the `PARITY-1` harness once it is DONE; before that, CPU-only and labelled" and drop measurement from phases that change no physics; also fix the `PARITY-1` prompt's own step 0, which tells it to use the harness it builds.
 - **Status:** open
+
+### 2026-11-03 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Harden and install the candidate mutation runner, and unify the Graphify pipeline (TypeScript + WGSL + docs) behind a lock-aware watch daemon.
+- **Friction:** The housekeeping brief assumed Graphify "only indexed shaders"; in fact `.graphifyignore` excluded every code type by design (commit `c25c703`), and shader nodes came only from `docs/generated/WGSL-INDEX.md`. After unifying, the `Host` code-span links in that index never resolved, because `graphify update` never AST-rescans a document that already carries semantic nodes, and the generated indexes did. The candidate runner would have misrouted every GPU test (the default `vitest.config.ts` excludes `tests/gpu/**`) and had no control run, so a pre-existing failure would have read as a 100 % kill rate.
+- **Impact:** About an hour reading graphify internals (`watch.py` `semantic_doc_files`, `markdown_resolution.py`); two of eighteen WGSL modules (`WGSL_DEPOSIT`, `WGSL_BOND_HELPERS`, module-private) still link only through their headings, because graphify's TS extractor emits no node for unexported constants.
+- **Workaround:** Stripped the LLM layer from `docs/generated/*.md` (`node scripts/graphify-daemon.mjs prune-generated-semantic`, also run by `npm run graph:semantic` after each extract) so the zero-token rebuild keeps re-scanning them; added control runs, config routing and a Dawn WGSL check to the runner.
+- **Suspected cause:** Task briefs written without the repo's graph history, and an undocumented graphify rule (#1915) that semantic-backed docs are frozen on the AST tier.
+- **Proposed fix:** `AGENTS.md` § 9 → keep generated indexes off the semantic tier (done); export the two private `WGSL_*` constants or add an exported host symbol so their `Host` spans resolve.
+- **Status:** open

@@ -17,6 +17,11 @@ The full loop (spec → Goldfish review → resolve → execute → drift audit)
 
 ---
 
+## 0. Navigation & Graph Duties
+
+- Orient with `graphify-out/GRAPH_REPORT.md` and targeted `graphify query "<topic>" --budget <N>` / `explain` / `path`; read code with `codegraph_explore`; no broad `grep` / `rg` / `find` sweeps across `src/`. Check `npm run graph:daemon:status` at session start and start the daemon if stopped.
+- Semantic Graphify extraction (`npm run graph:semantic`) belongs to Antigravity only. When the elephant (Claude) sees unlabeled `Community N` clusters or stale descriptions before an audit, it lists `npm run graph:semantic` as an Antigravity pre-flight step and does not run it.
+
 ## 1. Querying the DAG (`get dag`, `get implementable nodes`, `get brief for phase <ID>`)
 
 Always inspect the live DAG via `scripts/ladder.ts` rather than reading the entire `docs/IMPLEMENTATION-LADDER.md` into context:
@@ -80,6 +85,7 @@ Run execution in a new session that did not perform the Goldfish review, after t
    npm run typecheck && npm test
    ```
    (Plus `bash scripts/test-gpu.sh` whenever `src/sim/` or `src/webgpu/` is touched, and `npm run build` for UI entry-point verification.)
+   When `docs/audits/<ID>-mutants.json` exists, also run `npm run mutation:hardened -- docs/audits/<ID>-mutants.json`: `ladder done` refuses the phase unless the report has 0 INVALID, 0 SURVIVED, a matching `mutantsSha256` and a clean `src/` (`AGENTS.md` §13).
 4. **Record Downstream `[Handoff Note]` Items & Mark `DONE`:**
    - Log any new contracts, helper signatures, or state invariants that downstream phases depend on:
      ```bash

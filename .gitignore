@@ -77,3 +77,11 @@ TEST_READY.md
 .graphify_python
 graphify-out/*
 !graphify-out/GRAPH_REPORT.md
+
+# Mutation runner run-level lock and backups (scripts/mutation-runner.mjs)
+.mutation-lock.json
+.mutation-backup/
+
+# Graphify watch daemon state (scripts/graphify-daemon.mjs)
+.graphify-watch.pid
+.graphify-watch.log
