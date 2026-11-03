@@ -1,0 +1,85 @@
+{
+  "phaseId": "VER-5F",
+  "mutants": [
+    {
+      "id": "M1",
+      "targetFile": "src/ui/probes.ts",
+      "targetTest": "tests/sim/voltmeterCalibration.test.ts",
+      "archetype": "branch-predicate",
+      "originalSnippet": "if (Math.abs(dPhi) > 1e-12 || engine.electrodes.length > 0) {",
+      "mutatedSnippet": "if (Math.abs(dPhi) > 1e-12) {",
+      "failureMode": "With electrodes present and dPhi exactly zero, the closed-switch voltmeter falls through to the line integral and reports the longitudinal ratchet instead of 0 V.",
+      "analyticalOracle": "C1: 37x23 scene with contacts, source on, Ex = 0.5, Ey = -0.2, both leads inside ContactMinus at (4.3, 10.2) and (8.1, 12.6). |V| < 1e-12, with companion |voltageBetween| > 1 on the same state."
+    },
+    {
+      "id": "M2",
+      "targetFile": "src/sim/field.ts",
+      "targetTest": "tests/sim/voltmeterCalibration.test.ts",
+      "archetype": "interpolation-y-axis",
+      "originalSnippet": "const j1 = ny > 0 ? Math.min(ny, j0 + 1) : 0;\n    const fy = ny > 0 ? v - j0 : 0;\n\n    const stride = nx + 1;\n    const p00 = this.phi",
+      "mutatedSnippet": "const j1 = ny > 0 ? Math.min(ny, j0) : 0;\n    const fy = ny > 0 ? v - j0 : 0;\n\n    const stride = nx + 1;\n    const p00 = this.phi",
+      "failureMode": "CPU samplePhi ignores the y interpolation weight, so off-node leads read the lower row of nodes.",
+      "analyticalOracle": "C2: phi = -1.25 + 0.15x - 0.07y on all nodes, leads (3.3, 4.6) to (20.85, 17.35). Bilinear interpolation is exact on a linear field, so V = 0.15*dx - 0.07*dy = 1.74 within 1e-12."
+    },
+    {
+      "id": "M3",
+      "targetFile": "src/sim/field.ts",
+      "targetTest": "tests/sim/voltmeterCalibration.test.ts",
+      "archetype": "tail-bound",
+      "originalSnippet": "samplePhi(x: number, y: number): number {\n    const nx = this.nx;\n    const ny = this.ny;\n    const dx = this.dx;\n\n    const u = x / dx;\n    const v = y / dx;\n\n    const i0 = nx > 0 ? Math.max(0, Math.min(nx - 1, Math.floor(u))) : 0;",
+      "mutatedSnippet": "samplePhi(x: number, y: number): number {\n    const nx = this.nx;\n    const ny = this.ny;\n    const dx = this.dx;\n\n    const u = x / dx;\n    const v = y / dx;\n\n    const i0 = nx > 0 ? Math.max(0, Math.min(nx - 2, Math.floor(u))) : 0;",
+      "failureMode": "In the last column of cells, CPU samplePhi extrapolates from the previous cell and never reads node nx. A linear field cannot expose this because extrapolation is exact on it.",
+      "analyticalOracle": "C3: phi = 0.002x^2 - 0.003y^2 at nodes, leads (10.1, 9.3) to (36.8, 22.7). Separable bilinear closed form: V = I[X](bx) + I[Y](by) - I[X](ax) - I[Y](ay), where I is 1D linear interpolation of the node values, within 1e-12."
+    },
+    {
+      "id": "M4",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "result-slot",
+      "originalSnippet": "let voltage = select(dPhi, 0.0, abs(dPhi) < 1e-12);\n          probeResults[probeIdx] =",
+      "mutatedSnippet": "let voltage = select(dPhi, 0.0, abs(dPhi) < 1e-12);\n          probeResults[0u] =",
+      "failureMode": "Every closed-branch voltmeter writes slot 0, so a second voltmeter reads a stale or zero slot.",
+      "analyticalOracle": "G1: 74x46 node grid, linear phi, two voltmeters at slots 0 and 1, each off-node and each against its own closed form with |expected| > 1, within 8*eps*|phi|max + 2*eps*L*|grad phi|."
+    },
+    {
+      "id": "M5",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "interpolation-y-axis",
+      "originalSnippet": "j0 = clamp(i32(floor(v)), 0, ny - 1);\n    j1 = j0 + 1;",
+      "mutatedSnippet": "j0 = clamp(i32(floor(v)), 0, ny - 1);\n    j1 = j0;",
+      "failureMode": "WGSL samplePhi loses y interpolation. The band-profile test sits on y = 8, where fy = 0, so it cannot see this.",
+      "analyticalOracle": "G1 and G2: off-node y leads on linear and separable quadratic phi, against closed forms."
+    },
+    {
+      "id": "M6",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "tail-bound",
+      "originalSnippet": "i0 = clamp(i32(floor(u)), 0, nx - 1);",
+      "mutatedSnippet": "i0 = clamp(i32(floor(u)), 0, nx - 2);",
+      "failureMode": "In the last column of cells, WGSL samplePhi clamps fx to 1 and returns node nx-1 instead of interpolating to node nx.",
+      "analyticalOracle": "G2: C3 on the GPU, leads (10.1, 9.3) to (36.8, 22.7), within 8*eps*4 + 2*eps*37*0.15."
+    },
+    {
+      "id": "M7",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "regime-gate",
+      "originalSnippet": "if (params.switchOpen == 0u) {\n      let dPhi",
+      "mutatedSnippet": "if (params.switchOpen == 0u || params.sourceOn == 0u) {\n      let dPhi",
+      "failureMode": "With the source off and the switch open, the voltmeter reads dPhi instead of the line integral, dropping the rotational Faraday component. If phi = 0 the inner fallback hides the mutant, so the oracle needs phi != 0.",
+      "analyticalOracle": "G3: open switch, source off, Ex = 0.4, Ey = -0.3, phi = 0.1x, leads (5.25, 6.75) to (29.5, 15.25). V = -0.4*dx + 0.3*dy on both engines, with |V - 0.1*dx| > 1, GPU within 200*8*eps."
+    },
+    {
+      "id": "M8",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "small-signal-dead-band",
+      "originalSnippet": "let voltage = select(dPhi, 0.0, abs(dPhi) < 1e-12);",
+      "mutatedSnippet": "let voltage = select(dPhi, 0.0, abs(dPhi) < 1e-2);",
+      "failureMode": "Closed-branch readings below 10 mV flush to zero, well above the FP32 resolution of phi.",
+      "analyticalOracle": "G4: phi = 1e-3*x, leads (12.25, 8.5) to (16.25, 8.5). V = 0.004 within 8*eps*0.037."
+    }
+  ]
+}

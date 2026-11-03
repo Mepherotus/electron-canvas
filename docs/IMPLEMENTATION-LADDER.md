@@ -80,8 +80,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 1. **`HOTFIX-1`**: restores a green `main`, which every other phase's verification gate needs. Small. **In parallel:** `DOCS-1` (docs only).
 2. **`CI-1`**: keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge) and `UX-2` (rendering only).
-3. **`PARITY-1`**: the critical path. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. Start it as soon as `HOTFIX-1` is done.
-4. **After `PARITY-1`, in parallel:** `PHYS-0B` (the dielectric leak the owner reported), `PHYS-0C` (edge bunching and the Fermi pressure default), `PHYS-0` (flyback) and `6A-R` (`L02` decision: option B).
+3. **`PARITY-1`**: the critical path. **In parallel:** `VER-5F` (tests only), then `FIX-5F`. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. Start it as soon as `HOTFIX-1` is done.
+4. **After `PARITY-1`, in parallel:** `PHYS-0B` (the dielectric leak the owner reported), `PHYS-0C` (edge bunching and the Fermi pressure default), `PHYS-0` (flyback, once `FIX-5F` is done) and `6A-R` (`L02` decision: option B).
 5. **`6.0` and `6B`**, in parallel.
 6. **`PHYS-1` → `PHYS-2` → `PHYS-3`**, in sequence.
 7. **`6C` → `6D`**.
@@ -97,28 +97,30 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`–`5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
-| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `7A` | Gemini Argon | `Normal` | `High` |
+| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`HOTFIX-1`** | `READY` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A` | Gemini Argon | `Normal` | `High` |
+| **8** | **`HOTFIX-1`** | `READY` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
 | **9** | **`CI-1`** | `BLOCKED` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **10** | **`DOCS-1`** | `READY` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `BLOCKED` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **13** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **14** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **15** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **16** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **19** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **20** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **22** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **23** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **24** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **25** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **26** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **27** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **13** | **`VER-5F`** | `BLOCKED` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
+| **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
+| **15** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **16** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **17** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **18** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **19** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **20** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **22** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **23** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **24** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **25** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **26** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **28** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -415,7 +417,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `5F`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`, `5C`, `5D`, `5E`
-* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `PHYS-0`, `7A`
+* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `PHYS-0`, `7A`, `VER-5F`
 * **Functional Description:**
   * Eliminates the ~10x voltmeter over-voltage anomaly where discrete carrier shot-noise and longitudinal field updates ratchet `-\int E \cdot dl` far above the PSU `sourceVoltage`, while strictly preserving the >5x inductive Faraday flyback spike in `f5-inductor` when the switch opens.
 * **Architectural / Design Description:**
@@ -557,7 +559,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `HOTFIX-1`
 * **Status:** READY
 * **Depends On (Upstream):** `6A`
-* **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`
+* **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`, `VER-5F`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `main` has been red since `6A` (commit `5b5f552`), and every later phase's verification gate (`npm test`) would fail before its own work starts. There is also a user-visible bug that leaks material settings between lessons. Both fixes are small and were originally Step 0 of `6B`; they are pulled forward here so every other phase starts from a green, correct baseline.
   * **Fix 1 — PSU test sign:** `tests/sim/psu.test.ts`, "sustains non-stalling DC current and attracts free electrons into ContactPlus over 900 steps", fails every run (`avgEx = -0.01515`). 6A moved `ContactPlus` to the right end of `f1-wide-vs-narrow`, so the wire now lies to the LEFT of the pad and the field pointing out of `ContactPlus` into the wire is −x. The measured sign is physically correct; the assertion is wrong.
@@ -663,6 +665,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `PARITY-1-1`:** The evidence table is single-seed. Stage A's 3-seed parity test must replace it before any F1 cause is assigned. Record the 3-seed table with `npm run ladder note PARITY-1 "..."`.
+  * **[Handoff Note]:** Elephant audit of 5F (November 2026): Checkpoint 5F-1 asked for voltmeter bounds on both engines over 1,000 steps, but only CPU preset tests exist. tests/parity/lesson-parity.test.ts must cover V_wire, V_cap and V_diode on the GPU. Separately, f8-pn-diode reverse bias is tested at |V_src| + 1.0 and 1.35x (voltmeterCalibration.test.ts:87,89), looser than the checkpoint's 1.15x, with a code comment attributing the excess to V_bi. Report the 3-seed two-engine reverse-bias value; a value above 1.15x needs an Elephant ruling, not a softer bound.
+
   * **[Handoff Note]:** From HOTFIX-1 goldfish G4-3: tests/ui/lessons.test.ts checks lesson JSON title/scene/probes/worldOverrides/prediction but not steps, so an edit to STAGE1_EXPERIMENTS steps without npm run export:lessons stays green. Add expect(validated.steps).toEqual(preset.steps) (or a byte-for-byte export check) as part of test/app parity.
 
   * **[Handoff Note]:** Elephant review (November 2026): another source of 'what I see differs from the tests' — the app restores a full saved snapshot (scene, storyboard, worldOverrides) from localStorage on startup, so the owner can be looking at an edited or outdated copy of a lesson. UI-1 fixes this (badge, snapshot versioning, no saving of pristine sessions). Until then, every app-path comparison here must run on a clean origin (Worker Contract rule 5).
@@ -848,11 +852,125 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 # PART III: Phase PHYS — First-Principles Magic-Number Elimination & Solver De-Calibration (`PHYS-1` – `PHYS-3`)
 
+## Phase `VER-5F`: Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins
+
+* **Phase ID:** `VER-5F`
+* **Status:** BLOCKED (HOTFIX-1)
+* **Depends On (Upstream):** `5F`, `HOTFIX-1`
+* **Depended On By (Downstream):** `FIX-5F`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant audit, November 2026):** the `5F` tests cannot see which voltmeter branch runs, which lead a reading used, whether off-node leads interpolate correctly, or which result slot a reading landed in. Eight faults (`docs/audits/VER-5F-mutants.json`, `M1`–`M8`) survive them, including a wrong result slot and a loss of y interpolation in `samplePhi`.
+  * **Deliverable:** analytical tests that kill all eight mutants, and target-oracle pins for two real CPU/GPU bugs (`B1`, `B2`), which `FIX-5F` then fixes. This phase changes tests only. No user-visible behavior changes.
+  * **Hard scope:** `src/` is final-state read-only; `git diff -- src/` must be empty at completion. Writable: `tests/`, plus `mutatedSnippet` repairs in the spec under the repair rule below.
+* **Architectural / Design Description:**
+  * **Anti-reward-hacking contract:** widening a tolerance, reducing step counts, omitting a non-zero companion on a zero-valued assertion, or changing an expected value to match broken output is forbidden.
+  * **`INVALID` mutant repair rule:** if `npm run mutation:baseline` flags a mutant `INVALID` because of a minor TypeScript or WGSL syntax or type mismatch in `mutatedSnippet`, you may fix only that syntax or type signature in `docs/audits/VER-5F-mutants.json`, so it still compiles as the same numerical fault.
+  * **Oracle dispute / real bug escalation:** if a new analytical test fails against unmutated `src/`, do not weaken it and do not edit `src/`. Decide whether the discrepancy is a constant or stagger offset in this spec or a real solver bug, log both numerical values, mark the test `.fails` with the diagnostic in a comment, and record it with `npm run ladder note VER-5F "<text>"` for a dedicated bug-fix phase.
+  * **Target test files:** new tests go into the existing files `tests/sim/voltmeterCalibration.test.ts` (C cases, CPU `B` pins) and `tests/gpu/thermostat.test.ts` (G cases, GPU `B` cases). The runner marks a missing `targetTest` `INVALID`, so do not add new files for these. The runner runs only each mutant's `targetTest`, so a kill must come from that file.
+  * **Shared fixture (C1–C3, G1, G2, G4):** `createScene(37, 23, 5)` (74×46 nodes at `dx = 0.5`, not a workgroup multiple) with `ContactMinus` at `[3, 9) × [3, 20)`, `ContactPlus` at `[28, 34) × [3, 20)`, `source = { voltage: 4, on: true }`, on `CANONICAL_LESSON_WORLD`. Fields are written directly, so runs are deterministic with zero steps. Call `gpu.uploadPhi(cpu.grid.phi)` after `WebGPUEngine.create`.
+  * **GPU readback helper:** wrap `updateProbes` + `runDiagnostics` + `flushDiagnostics` in `device.pushErrorScope('validation')` and assert `await device.popErrorScope()` is `null`.
+  * **Tolerances (derive each one in an inline comment):** `ε = 2^-23`. Closed-branch GPU: `8ε|φ|max + 2εL|∇φ|` (bilinear blend error plus `f32` lead-coordinate rounding). Open-branch GPU: `8Nε` scaled by the integrated value. CPU algebra: `1e-12`.
+  * **Closed-form oracles.** Every expected value carries a non-zero companion on the same state. `I[f](x)` is 1D linear interpolation of node values at spacing `dx`.
+    | Case | File | Setup | Assertion | Kills |
+    | :--- | :--- | :--- | :--- | :--- |
+    | `C1` | `voltmeterCalibration` | Fixture, `Ex = 0.5`, `Ey = -0.2`, leads `(4.3, 10.2)` → `(8.1, 12.6)`, both inside `ContactMinus` | `\|V\| < 1e-12` (not exact 0; the clean tree reads `1.1e-16`), companion `\|voltageBetween\| > 1` | `M1` |
+    | `C2` | `voltmeterCalibration` | Fixture, `φ = -1.25 + 0.15x - 0.07y`, leads `(3.3, 4.6)` → `(20.85, 17.35)` | `V = 0.15Δx - 0.07Δy = 1.74` within `1e-12` | `M2` |
+    | `C3` | `voltmeterCalibration` | Fixture, node values `φ = X(x) + Y(y)`, `X = 0.002x²`, `Y = -0.003y²`, leads `(10.1, 9.3)` → `(36.8, 22.7)` | `V = I[X](bx) + I[Y](by) - I[X](ax) - I[Y](ay)` within `1e-12`, `\|V\| > 1`. A linear field cannot be used: extrapolation is exact on it, so `M3` survives | `M2`, `M3` |
+    | `G1` | `thermostat` | Fixture, linear `φ` from `C2`, voltmeters at slots 0 and 1: `(3.3, 4.6)` → `(20.85, 17.35)` and `(30.2, 19.9)` → `(1.1, 2.7)` | Each slot equals its own closed form, both `\|V\| > 1` | `M4`, `M5` |
+    | `G2` | `thermostat` | `C3` on the GPU | Closed form within budget | `M5`, `M6` |
+    | `G3` | `thermostat` | `createScene(37, 23, 5)`, no contacts, source off, `switchOpen = true` on both engines, `DEFAULT_WORLD`, `Ex = 0.4`, `Ey = -0.3`, `φ = 0.1x`, leads `(5.25, 6.75)` → `(29.5, 15.25)` | `V = -0.4Δx + 0.3Δy` on both engines, `\|V - 0.1Δx\| > 1`. A zero `φ` cannot be used: the inner fallback hides `M7` | `M7` |
+    | `G4` | `thermostat` | Fixture, `φ = 1e-3·x`, leads `(12.25, 8.5)` → `(16.25, 8.5)` | `V = 0.004` within `8ε·0.037` | `M8` |
+  * **`B` cases pin the target physics, never `cpu === gpu`.** The canonical contracts are in Phase `FIX-5F`. The left column uses `it`; the right column uses `it.fails` and is what `FIX-5F` flips.
+    | Case | Setup | Passes today (`it`) | Fails today (`it.fails`) |
+    | :--- | :--- | :--- | :--- |
+    | `B1a` | `createScene(30, 18, 1)`, no contacts, `source = { voltage: 2, on: true }`, `DEFAULT_WORLD`, `Ex = 0.5`, `φ = 0`, leads `(10, 10)` → `(20, 10)` | CPU reads `-5` | GPU reads `-5` |
+    | `B1b` | Same size, contacts at `[2, 6) × [4, 14)` and `[24, 28) × [4, 14)`, source off, `Ex = 0.5`, `φ = 0` for `x ≤ 21` and `0.2(x - 21)` above, probe 0 `(10, 10)` → `(20, 10)`, probe 1 `(22, 10)` → `(23, 10)` | CPU probe 0 `\|V\| < 1e-12` with `\|voltageBetween\| > 1`, CPU probe 1 `0.2`, GPU probe 1 `0.2` (zero-buffer companion) | GPU probe 0 `\|V\| < 1e-6` |
+    | `B2` | `createScene(30, 18, 42)`, `switchOpen = true`, `DEFAULT_WORLD`, `Ex` on row-independent sawtooth `(i odd ? 1 : -1)·0.8 + 0.05`, leads `(10.1, 9.3)` → `(13.2, 9.3)`, no explicit `samples`, reference `voltageBetween(N = 200000)` | GPU within `1e-3` of reference, `\|reference\| > 0.01` | CPU within `1e-3` of reference |
+  * **Static flaw fixes (same two files plus `tests/webgpu/diagnostics.test.ts`):**
+    * `voltmeterCalibration.test.ts:21,49,77` use `Math.abs`, which hides the sign. Add a signed mean assertion for each preset, with the expected sign derived in a comment from electrode polarity and lead order.
+    * `voltmeterCalibration.test.ts` f4 case has no lower bound, so `V_cap ≡ 0` passes. Add one.
+    * `voltmeterCalibration.test.ts:31` floor `> 0.5` on a 4 V source: replace it with a floor derived from a measured 3-seed value, and record the value with `ladder note`.
+    * `thermostat.test.ts:425` compares against the same `samplePhi` call, and `:428` is one-sided. Keep the test, and make `:428` two-sided against the pinned contact voltage difference.
+    * `diagnostics.test.ts:286` zero-length voltmeter: add a non-zero companion from a second probe in the same dispatch.
+    * `diagnostics.test.ts:79,441` tolerance `toBeCloseTo(…, 3)` is about 500× looser than `f32` allows: replace it with a derived budget.
+  * **Do not touch:** `voltmeterCalibration.test.ts:87,89` (reverse-bias bounds; see the handoff note) and `:115` (flyback metric, owned by `PHYS-0`).
+  * **Runner note:** `scripts/mutation-runner.mjs` classifies a failure as `INVALID` if its message matches a WebGPU error pattern such as `WGSL.*error`. Keep those words out of custom assertion messages, or a real kill reads as `INVALID`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `agy --mode auto` | **Effort:** `Medium` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase VER-5F) and implement **Phase VER-5F: Voltmeter Verification Hardening**.
+
+  0. Follow the Worker Contract. Every `[Handoff Note]` in this phase is binding. `src/` must end unchanged. This phase changes no physics, so no `npm run measure` runs are needed except the floor measurement named in the phase.
+  1. Baseline: run `npm run mutation:baseline -- docs/audits/VER-5F-mutants.json`. Require 0 `INVALID`, using the repair rule if needed. All eight should report `SURVIVED`; a mutant reported `KILLED` here is a surprise to record with `ladder note`.
+  2. Harden: add `C1`–`C3`, `G1`–`G4`, the `B` cases exactly as tabulated, and the static flaw fixes. Each tolerance gets an inline derivation comment. Follow the oracle dispute protocol for any failure on unmutated `src/`.
+  3. Kill proof: run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`. Require 8/8 `KILLED` via assertion, 0 `INVALID`, 0 `SURVIVED`, and an empty `git status --porcelain -- src/`.
+  4. Standard gate: run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Run `npm run graph:semantic` only if you created a new test file or architecture doc. Then run `npm run ladder done VER-5F`, record any handoffs with `ladder note`, and log friction in `docs/logs/WORKER-LOG.md`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `VER-5F-1`:** 8/8 `KILLED` in `docs/audits/VER-5F-mutation-report.json`, `B` cases present in both columns, `git diff -- src/` empty.
+  * **[Handoff Note]:** Elephant audit (November 2026): the spec was dry-run in memory before writing. C1–C3 and G1–G4 pass on the clean tree and each kills its mutant; the seven `B` assertions behave as tabulated. Survival of M1, M4 and M5 was confirmed against the full GPU suite, and of M1–M3 against the full CPU suite. M2, M3 and M6–M8 were checked against the two core GPU files only. Neither `tsc` nor `wgsl-check` has run on the mutants; `mutation:baseline` is the first run that does.
+  * **[Handoff Note]:** `voltmeterCalibration.test.ts:87,89` are looser than Checkpoint `5F-1` (`1.15 * |V_source|`) in reverse bias. Tightening them here would fail on clean `src/`, so the ruling is recorded on `PARITY-1` instead. Leave them unchanged.
+
+---
+
+## Phase `FIX-5F`: Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count
+
+* **Phase ID:** `FIX-5F`
+* **Status:** BLOCKED (VER-5F)
+* **Depends On (Upstream):** `VER-5F`
+* **Depended On By (Downstream):** `PHYS-0`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant audit, November 2026):** the CPU and WebGPU voltmeters disagree in two ways, measured on Dawn:
+    * **`B1`, branch predicate:** when `|Δφ|` is below the `evaluateProbe` threshold with the switch closed, the CPU falls back to `-∫E·dl` based on `engine.electrodes.length`, and the GPU based on `params.sourceOn`. With no electrodes and the source on, CPU reads `-5` and GPU `0`. With electrodes and the source off, CPU reads `0` and GPU `-5`.
+    * **`B2`, quadrature:** on the open-switch branch the CPU uses `max(8, ceil(2L))` samples and `packProbeDefs` defaults to 200. On a sawtooth field the CPU reads `-0.031` and the GPU `-0.107`. On real `f5-inductor` the gap is `0.0062` against a `2.44` peak (CPU only), which is small but sits in the regime `PHYS-0` measures.
+  * **Deliverable:** one canonical contract on both engines for each, so `PHYS-0` starts from parity.
+* **Architectural / Design Description:**
+  * **Canonical `B1` contract: the CPU predicate wins; change only the GPU.** With the switch closed, a voltmeter reads `Δφ` when `|Δφ|` exceeds the threshold or the scene has electrodes; otherwise it reads `-∫E·dl`. With the switch open it always reads `-∫E·dl`. Why:
+    * `φ` relaxes every step on both engines whatever the source state (`Engine.stageAdvanceE`; `pinElectrodeNode` in `src/webgpu/stages/fields.ts` pins to 0 V when the source is off), so `sourceOn` carries no information about whether `φ` is valid. Do not move the CPU to `sourceOn`.
+    * With electrodes and the source off, `φ` is the grounded Dirichlet solution, so 0 V is correct. Falling back to `∫E` there restores the longitudinal ratchet `5F` removed.
+    * With no electrodes and `φ = 0`, `φ` carries no potential information, so `-∫E·dl` is the only honest reading. Returning 0 hides a real field.
+  * **`B1` hook points:**
+    * `src/webgpu/layout.ts`: add `SIM_FLAG_HAS_ELECTRODES` as bit 24 of the `SimParams._pad0` flag word (bits 0–23 are in use), an optional `hasElectrodes` field on `SimParamsValues`, and set it in `packSimFlags`. Update the bit-layout comment. No struct offset or size changes.
+    * `src/webgpu/wgsl/common.ts`: add `paramHasElectrodes()` to `WGSL_GROUP0` beside `paramUsePinnedPhi()`.
+    * `src/webgpu/state.ts`: set the field from `engine.pump.electrodes.length > 0` in the params built by `GpuState.create`, and from `pump.electrodes.length > 0` in `updatePumpContacts`, which already ends in `writeParams()` and is reached from `syncMorphedState`. That covers painting, morphing and lesson steps.
+    * `src/webgpu/stages/thermostat.ts`: in `reduceDiagnostics`, replace only `params.sourceOn != 0u` in the inner closed-branch condition with `paramHasElectrodes()`. Leave the outer `params.switchOpen == 0u` gate and both `select` lines alone.
+  * **Canonical `B2` contract: the GPU count wins, generalized; change only where the count comes from.** Add `voltmeterSampleCount(segmentLength) = max(200, ceil(8 * segmentLength))` to `src/sim/diagnostics.ts`. Use it in `evaluateProbe` (`src/ui/probes.ts`, voltmeter fallback) and in `packProbeDefs` (`src/webgpu/layout.ts`, voltmeter branch only). An explicit `p.samples` is still honoured. Ammeter sampling is out of scope. Why:
+    * The GPU count already matches a 200000-sample reference; the CPU count does not.
+    * A flat 200 under-resolves the largest grid (`L ≈ 161` sites gives `h ≈ 0.8`, above `dx = 0.5`); the `8L` term keeps `h ≤ dx / 4`.
+    * It lives in `src/sim/` so both layers can import it inward.
+  * **Tests:**
+    * Flip exactly three `VER-5F` cases from `it.fails` to `it`: `B1a` GPU, `B1b` GPU, `B2` CPU. These are the proof of this phase, and they already assert the target values.
+    * Do not change `C1`–`C3` or `G1`–`G4`. `C1` runs with the source on, so it is outside the regime `B1` changes. `G3` is on the open branch, outside the `B1` predicate.
+    * `tests/ui/probes.test.ts:310-341` spies pin the old counts (`8`, `40`). Update those to the new rule (`200`, `200`) and keep every numeric assertion. This is the only permitted change to an existing expected value.
+    * Add a `packSimFlags` round-trip test for bit 24 to `tests/webgpu/layout.test.ts`, and a test that `updatePumpContacts` clears the flag when the last electrode is removed.
+  * **Contracts:** update the `@invariants` headers of `probes.ts`, `thermostat.ts`, `layout.ts`, `common.ts`, `state.ts` and `diagnostics.ts`, then append `## Amendment (November 2026) — voltmeter branch predicate and sample count` to ADR-0017, citing `voltmeterSampleCount` and `paramHasElectrodes` by symbol rather than copying the numbers.
+  * **Out of scope:** the `switchOpen` gate itself, moving `V_switch`, flyback targets and transit windows (all `PHYS-0`), and any physics stage.
+* **Prompt Metadata:**
+  * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `agy --mode auto` | **Effort:** `High` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase FIX-5F) and implement **Phase FIX-5F: Voltmeter Branch & Quadrature Parity**.
+
+  0. Follow the Worker Contract. Every `[Handoff Note]` in this phase is binding. Both contracts are already decided: the CPU predicate wins for `B1` and the shared `voltmeterSampleCount` rule wins for `B2`. Do not reopen them. If they cannot be met, record the measured values with `npm run ladder note FIX-5F "<text>"`, set the phase `BLOCKED` and stop.
+  1. Implement `B1` on the GPU only, using the flag bit, helper and hook points in the phase.
+  2. Implement `B2` through `voltmeterSampleCount`, used by `evaluateProbe` and `packProbeDefs`.
+  3. Flip the three named cases to `it`, update the `probes.test.ts` spy counts, and add the flag tests. Change no other expected value.
+  4. Update the `@invariants` headers and amend ADR-0017. Run `npm run headers:audit` (0 errors).
+  5. Run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Commit, then run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`, which needs a clean `src/` and must still report 8/8 `KILLED`.
+  6. Run `npm run graph:semantic`, because this phase changes `src/` and an ADR. Then run `npm run ladder done FIX-5F`, and log friction in `docs/logs/WORKER-LOG.md`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `FIX-5F-1`:** All three flipped cases pass as `it`, and `mutation:hardened` on the `VER-5F` spec stays at 8/8 `KILLED`. No `M1`–`M8` snippet is edited by this phase, so the spec stays valid as a regression gate.
+  * **[Handoff Note]:** Elephant audit (November 2026): both contracts were decided after reading the relaxation paths. The dry run of the `B` cases confirms the CPU side is correct for `B1` and the GPU side for `B2` today, which is why each fix touches one side only.
+
+---
+
 ## Phase `PHYS-0`: Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric
 
 * **Phase ID:** `PHYS-0`
-* **Status:** BLOCKED (PARITY-1)
-* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`
+* **Status:** BLOCKED (PARITY-1, FIX-5F)
+* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`
 * **Depended On By (Downstream):** `PHYS-1`, `7A`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** The `L05` (`f5-inductor`) lesson and Checkpoints `5F-1` / `PHYS-2-1` promise an open-switch flyback of at least $5 \cdot |V_{\text{source}}|$. That target has never been met. The code-level contract since `5F` has been "at least 5 × the closed-switch voltage drop" (`tests/sim/voltmeterCalibration.test.ts`) and "> 1.15 V" (`tests/sim/inductor-spike.test.ts`). Both pass even when no inductive kick happens at all.
@@ -1456,7 +1574,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
