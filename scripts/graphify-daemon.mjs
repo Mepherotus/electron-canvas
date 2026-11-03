@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
  * @module scripts/graphify-daemon.mjs — Idempotent background watch daemon that keeps `graphify-out/graph.json` and `GRAPH_REPORT.md` current at zero LLM cost, paused while a mutation run holds `.mutation-lock.json`.
- * @scope Owns the `start | stop | status | run | prune-generated-semantic` subcommands, `.graphify-watch.pid`, `.graphify-watch.log`, the debounced rebuild (`scripts/export-graph-docs.ts` then `graphify update .`), and `pruneGeneratedSemantic`, which keeps the machine-generated `docs/generated/*.md` indexes on the AST tier so `graphify update` re-scans them.
+ * @scope Owns the `start | stop | status | run | prune-generated-semantic | prune-ignored` subcommands, `.graphify-watch.pid`, `.graphify-watch.log`, the debounced rebuild (`scripts/export-graph-docs.ts` then `graphify update .`), `compileIgnore` (the `.graphifyignore` matcher the watch filter `isRelevant` applies), `pruneGeneratedSemantic`, which keeps the machine-generated `docs/generated/*.md` indexes on the AST tier so `graphify update` re-scans them, and `pruneIgnoredSources`, which drops nodes and edges whose source file `.graphifyignore` excludes.
  * @anti-scope Must never run LLM semantic extraction, never pass `--force` to graphify (the shrink guard stays armed), never rebuild while `.mutation-lock.json` exists, and never watch `node_modules/`, `dist/`, `graphify-out/` or dot-directories.
  * @invariants
- * - WHEN `start` is invoked while the recorded pid is alive, THE daemon SHALL report it and exit 0 without spawning a second watcher.
+ * - WHEN `start` is invoked while any `run` process of this checkout's script is alive (found in `/proc`, whether or not `.graphify-watch.pid` still names it), THE daemon SHALL report it, rewrite the pid file, and exit 0 without spawning a second watcher.
+ * - WHEN `stop` is invoked, THE daemon SHALL terminate every `run` process of this checkout's script, not only the one the pid file names.
+ * - WHEN a `run` process starts while another `run` of the same script with a lower pid is alive, THE daemon SHALL exit without watching.
  * - WHILE `.mutation-lock.json` exists, THE daemon SHALL queue file changes and SHALL rebuild once after the lock disappears.
  * - WHEN a lock appears during a rebuild, THE daemon SHALL rebuild again after the lock disappears so the graph never describes a mutated tree.
+ * - WHEN a changed path matches `.graphifyignore` (last matching rule wins, `!` re-includes), THE daemon SHALL not schedule a rebuild for it; WHEN `.graphifyignore` itself changes, THE daemon SHALL reload it and rebuild.
  * - THE daemon SHALL serialise with git hooks through graphify's own `graphify-out/.rebuild.lock` flock, which `graphify update` blocks on.
  * @see ./graph-refresh.sh
  * @see ./graph-semantic.mjs
@@ -25,8 +28,10 @@ const PID_FILE = path.join(ROOT, '.graphify-watch.pid');
 const LOG_FILE = path.join(ROOT, '.graphify-watch.log');
 const MUTATION_LOCK = path.join(ROOT, '.mutation-lock.json');
 const GRAPH_JSON = path.join(ROOT, 'graphify-out', 'graph.json');
-const WATCH_DIRS = ['src', 'tests', 'scripts', 'docs', 'feasibility', 'bench', 'lessons', '.agent/skills', '.agent/workflows', '.agents/plugins'];
-const ROOT_FILES = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'package.json', 'tsconfig.json', '.graphifyignore']);
+const SELF = fileURLToPath(import.meta.url);
+const IGNORE_FILE = path.join(ROOT, '.graphifyignore');
+const WATCH_DIRS = ['src', 'tests', 'scripts', 'docs', 'feasibility', 'bench', 'lessons'];
+const ROOT_FILES = new Set(['README.md', 'package.json', 'tsconfig.json', '.graphifyignore']);
 const IGNORED_SEGMENTS = new Set(['node_modules', 'dist', 'results', 'graphify-out', '.codegraph', '.mutation-backup']);
 const DEBOUNCE_MS = 3000;
 const LOCK_POLL_MS = 2000;
@@ -46,6 +51,15 @@ function readPid() {
   }
 }
 
+function cmdlineOf(pid) {
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** True when `pid` is a live watcher (`<this script> run`) of this checkout. */
 function isDaemon(pid) {
   if (!pid) return false;
   try {
@@ -53,11 +67,26 @@ function isDaemon(pid) {
   } catch (err) {
     if (err.code !== 'EPERM') return false;
   }
+  return cmdlineOf(pid).includes(`${SELF}\0run`);
+}
+
+/**
+ * Every live watcher of this checkout, from the process table. The pid file alone is not enough:
+ * it is gitignored state that `git clean -X` or another agent can delete while a watcher runs.
+ */
+function findDaemons() {
+  let entries = [];
   try {
-    return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('graphify-daemon');
+    entries = fs.readdirSync('/proc');
   } catch {
-    return true;
+    const pid = readPid();
+    return isDaemon(pid) ? [pid] : [];
   }
+  return entries
+    .filter((e) => /^\d+$/.test(e))
+    .map(Number)
+    .filter((pid) => pid !== process.pid && isDaemon(pid))
+    .sort((a, b) => a - b);
 }
 
 function tailLog(lines) {
@@ -73,9 +102,12 @@ function tailLog(lines) {
 // ---------------------------------------------------------------------------
 
 async function start() {
-  const pid = readPid();
-  if (isDaemon(pid)) {
+  const running = findDaemons();
+  if (running.length > 0) {
+    const pid = running.includes(readPid()) ? readPid() : running[0];
+    fs.writeFileSync(PID_FILE, `${pid}\n`);
     console.log(`graphify daemon already running (pid ${pid}); log: ${path.relative(ROOT, LOG_FILE)}`);
+    if (running.length > 1) console.warn(`warning: ${running.length} watchers are running (pids ${running.join(', ')}); run npm run graph:daemon:stop, then start.`);
     return 0;
   }
   try {
@@ -101,32 +133,34 @@ async function start() {
 }
 
 async function stop() {
-  const pid = readPid();
-  if (!isDaemon(pid)) {
+  const pids = [...new Set([readPid(), ...findDaemons()].filter((pid) => isDaemon(pid)))];
+  if (pids.length === 0) {
     fs.rmSync(PID_FILE, { force: true });
     console.log('graphify daemon is not running.');
     return 0;
   }
-  try {
-    process.kill(-pid, 'SIGTERM');
-  } catch {
-    process.kill(pid, 'SIGTERM');
-  }
-  for (let i = 0; i < 50 && isDaemon(pid); i++) await new Promise((r) => setTimeout(r, 100));
-  if (isDaemon(pid)) {
+  const signal = (pid, sig) => {
     try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {}
-  }
+      process.kill(-pid, sig);
+    } catch {
+      try {
+        process.kill(pid, sig);
+      } catch {}
+    }
+  };
+  for (const pid of pids) signal(pid, 'SIGTERM');
+  for (let i = 0; i < 50 && pids.some((pid) => isDaemon(pid)); i++) await new Promise((r) => setTimeout(r, 100));
+  for (const pid of pids) if (isDaemon(pid)) signal(pid, 'SIGKILL');
   fs.rmSync(PID_FILE, { force: true });
-  console.log(`graphify daemon stopped (pid ${pid}).`);
+  console.log(`graphify daemon stopped (pid ${pids.join(', ')}).`);
   return 0;
 }
 
 function status() {
-  const pid = readPid();
-  const running = isDaemon(pid);
-  console.log(`graphify daemon: ${running ? `RUNNING (pid ${pid})` : 'STOPPED (start with: npm run graph:daemon:start)'}`);
+  const running = findDaemons();
+  console.log(`graphify daemon: ${running.length > 0 ? `RUNNING (pid ${running.join(', ')})` : 'STOPPED (start with: npm run graph:daemon:start)'}`);
+  if (running.length > 1) console.log(`warning: ${running.length} watchers are running; run npm run graph:daemon:stop, then start.`);
+  else if (running.length === 1 && readPid() !== running[0]) console.log('note: .graphify-watch.pid is missing or stale; npm run graph:daemon:start repairs it.');
   console.log(`mutation lock: ${fs.existsSync(MUTATION_LOCK) ? 'PRESENT (rebuilds paused)' : 'absent'}`);
   try {
     console.log(`graph.json: ${new Date(fs.statSync(GRAPH_JSON).mtimeMs).toISOString()}`);
@@ -163,21 +197,103 @@ export function pruneGeneratedSemantic(graphPath = GRAPH_JSON) {
   return drop.size;
 }
 
+/**
+ * Drops every node whose `source_file` the ignore matcher excludes, every edge that touches one,
+ * and every edge extracted from an excluded file. `graphify update` evicts the same records on its
+ * next full rebuild; this makes the cleanup explicit and immediate, and touches nothing else.
+ */
+export function pruneIgnoredSources(graphPath = GRAPH_JSON, ignored = loadIgnore()) {
+  const graph = JSON.parse(fs.readFileSync(graphPath, 'utf8'));
+  const key = Array.isArray(graph.links) ? 'links' : 'edges';
+  const excluded = (file) => Boolean(file) && ignored(String(file).split('\\').join('/'));
+  const drop = new Set(graph.nodes.filter((n) => excluded(n.source_file)).map((n) => n.id));
+  const before = graph[key].length;
+  graph.nodes = graph.nodes.filter((n) => !drop.has(n.id));
+  graph[key] = graph[key].filter((e) => !drop.has(e.source) && !drop.has(e.target) && !excluded(e.source_file));
+  const edges = before - graph[key].length;
+  if (drop.size > 0 || edges > 0) {
+    const tmp = `${graphPath}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(graph));
+    fs.renameSync(tmp, graphPath);
+  }
+  return { nodes: drop.size, edges };
+}
+
 // ---------------------------------------------------------------------------
-// run (the watcher itself)
+// .graphifyignore matcher and watch filter
 // ---------------------------------------------------------------------------
 
-export function isRelevant(relPath) {
+function globToRegex(glob) {
+  let out = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      if (glob[i + 2] === '/') {
+        out += '(?:.*/)?';
+        i += 2;
+      } else {
+        out += '.*';
+        i += 1;
+      }
+    } else if (c === '*') out += '[^/]*';
+    else if (c === '?') out += '[^/]';
+    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return out;
+}
+
+/**
+ * Compiles gitignore-style rules into `(repoRelativePosixPath) => boolean` (true = ignored).
+ * Supports `#` comments, `!` negation, trailing `/` directory rules, `*`, `?` and `**`. A rule
+ * without an inner `/` matches at any depth; the last matching rule wins.
+ */
+export function compileIgnore(text) {
+  const rules = [];
+  for (const raw of text.split(/\r?\n/)) {
+    let line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const negate = line.startsWith('!');
+    if (negate) line = line.slice(1);
+    line = line.replace(/\/+$/, '');
+    const anchored = line.includes('/');
+    line = line.replace(/^\//, '');
+    if (!line) continue;
+    const body = globToRegex(line);
+    rules.push({ negate, rx: new RegExp(`${anchored ? '^' : '(?:^|/)'}${body}(?:/.*)?$`) });
+  }
+  return (relPath) => {
+    let ignored = false;
+    for (const r of rules) if (r.rx.test(relPath)) ignored = !r.negate;
+    return ignored;
+  };
+}
+
+function loadIgnore() {
+  try {
+    return compileIgnore(fs.readFileSync(IGNORE_FILE, 'utf8'));
+  } catch {
+    return () => false;
+  }
+}
+
+let ignoreMatcher = loadIgnore();
+
+export function isRelevant(relPath, ignored = ignoreMatcher) {
   if (!relPath) return false;
-  const parts = relPath.split(path.sep);
+  const posix = relPath.split(path.sep).join('/');
+  const parts = posix.split('/');
   const base = parts[parts.length - 1];
   if (parts.some((p) => IGNORED_SEGMENTS.has(p))) return false;
   if (base.startsWith('.mutation') || base.startsWith('.graphify-watch') || /\.tmp(\.\d+)?$|~$|\.swp$/.test(base)) return false;
+  if (posix === '.graphifyignore') return true;
+  if (ignored(posix)) return false;
   if (parts.length === 1) return ROOT_FILES.has(base);
-  // Dot-directories are skipped unless they are one of the watched agent roots.
-  const topIsWatchedDot = WATCH_DIRS.some((d) => d.startsWith('.') && relPath.startsWith(`${d}${path.sep}`));
-  return topIsWatchedDot || !parts.some((p) => p.startsWith('.'));
+  return !parts.some((p) => p.startsWith('.'));
 }
+
+// ---------------------------------------------------------------------------
+// run (the watcher itself)
+// ---------------------------------------------------------------------------
 
 function runChild(cmd, args) {
   return new Promise((resolve) => {
@@ -191,6 +307,11 @@ function runChild(cmd, args) {
 }
 
 async function runWatcher() {
+  const older = findDaemons().filter((pid) => pid < process.pid);
+  if (older.length > 0) {
+    log(`another watcher (pid ${older.join(', ')}) is already running; exiting`);
+    process.exit(0);
+  }
   log(`watching ${WATCH_DIRS.join(', ')} + root files under ${ROOT}`);
   let pending = false;
   let rebuilding = false;
@@ -239,6 +360,7 @@ async function runWatcher() {
   const onEvent = (dir) => (_event, filename) => {
     if (!filename) return;
     const relPath = dir ? path.join(dir, filename.toString()) : filename.toString();
+    if (relPath === '.graphifyignore') ignoreMatcher = loadIgnore();
     if (!isRelevant(relPath)) return;
     changed.add(relPath);
     pending = true;
@@ -270,8 +392,12 @@ if (isMain) {
   else if (cmd === 'status') process.exit(status());
   else if (cmd === 'run') await runWatcher();
   else if (cmd === 'prune-generated-semantic') console.log(`pruned ${pruneGeneratedSemantic()} semantic node(s) from docs/generated/*.md`);
+  else if (cmd === 'prune-ignored') {
+    const { nodes, edges } = pruneIgnoredSources();
+    console.log(`pruned ${nodes} node(s) and ${edges} edge(s) whose source file .graphifyignore excludes`);
+  }
   else {
-    console.error('Usage: node scripts/graphify-daemon.mjs start|stop|status|run|prune-generated-semantic');
+    console.error('Usage: node scripts/graphify-daemon.mjs start|stop|status|run|prune-generated-semantic|prune-ignored');
     process.exit(1);
   }
 }

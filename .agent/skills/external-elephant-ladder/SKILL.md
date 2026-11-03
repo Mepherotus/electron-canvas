@@ -20,6 +20,7 @@ The full loop (spec → Goldfish review → resolve → execute → drift audit)
 ## 0. Navigation & Graph Duties
 
 - Orient with `graphify-out/GRAPH_REPORT.md` and targeted `graphify query "<topic>" --budget <N>` / `explain` / `path`; read code with `codegraph_explore`; no broad `grep` / `rg` / `find` sweeps across `src/`. Check `npm run graph:daemon:status` at session start and start the daemon if stopped.
+- `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `docs/logs/`, elephant packs and agent instruction files are excluded from Graphify; read them directly. Graphify maps the system (code, WGSL, stable architecture docs).
 - Semantic Graphify extraction (`npm run graph:semantic`) belongs to Antigravity only. When the elephant (Claude) sees unlabeled `Community N` clusters or stale descriptions before an audit, it lists `/graphify --update` (or `npm run graph:semantic`) as an Antigravity pre-flight step and does not run it.
 
 ## 1. Querying the DAG (`get dag`, `get implementable nodes`, `get brief for phase <ID>`)

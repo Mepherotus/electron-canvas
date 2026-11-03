@@ -59,3 +59,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Task briefs written without the repo's graph history, and an undocumented graphify rule (#1915) that semantic-backed docs are frozen on the AST tier.
 - **Proposed fix:** `AGENTS.md` § 9 → keep generated indexes off the semantic tier (done); export the two private `WGSL_*` constants or add an exported host symbol so their `Host` spans resolve.
 - **Status:** open
+
+### 2026-11-03 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Exclude workflow state and agent instructions from Graphify and prune their nodes at zero LLM tokens.
+- **Friction:** Three `graphify-daemon.mjs run` processes were watching the repo at once (every `rebuild:` log line appeared three times) because `start` and `stop` trusted only `.graphify-watch.pid`; once that gitignored file was lost, `start` spawned another watcher and `stop` could no longer reach the old ones. Separately, the explicit prune found nothing to remove: graphify evicts records of newly ignored files on its next rebuild, and the running daemon had already done that when `.graphifyignore` changed.
+- **Impact:** Duplicate rebuilds for about two hours, and a daemon restart in the brief that would not have stopped the strays; extra investigation time.
+- **Workaround:** Made the process table the source of truth (`findDaemons` scans `/proc`): `start` adopts a live watcher, `stop` terminates all of them, and a second `run` exits.
+- **Suspected cause:** Daemon design that used a deletable state file as the only record of liveness, plus two agents (Claude Code, Antigravity) managing the same daemon.
+- **Proposed fix:** `scripts/graphify-daemon.mjs` → done, covered by `tests/scripts/graph-pipeline.test.ts`.
+- **Status:** closed

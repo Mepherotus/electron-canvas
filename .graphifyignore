@@ -1,6 +1,8 @@
-# Graphify scope = the whole project map: TypeScript modules, embedded WGSL shaders (through
+# Graphify scope = the system map: TypeScript modules, embedded WGSL shaders (through
 # docs/generated/WGSL-INDEX.md, whose `file.ts::WGSL_*` host spans resolve to the TS nodes),
-# docs, ADRs, the ladder, specs, agent skills, configs and shell scripts.
+# stable architecture docs (ADRs, architecture, specs), configs and shell scripts. Workflow
+# state and agent instructions are excluded (last block). scripts/graphify-daemon.mjs reads this
+# file too, so an excluded path never triggers a rebuild.
 #
 # Until November 2026 this file excluded every code file type so that Graphify held only the
 # non-code delta of CodeGraph (commit c25c703). That split is superseded: Graphify now indexes
@@ -44,3 +46,22 @@ artifacts/
 .mutation-backup/
 .graphify-watch.pid
 .graphify-watch.log
+
+# Workflow state and agent instructions: excluded from the AST watch and the semantic scan.
+# The ladder, audits and logs change on every phase transition (`ladder done`, notes, receipts)
+# and cite almost every module, so they became super-hubs that distorted community clustering
+# and re-sent large files to the LLM on each semantic run. Agent instruction files describe the
+# process, not the system. Kept: src/, tests/, scripts/, WGSL (docs/generated/WGSL-INDEX.md),
+# ADRs, architecture.md, UI-UX-SPEC.md, KNOWN-INCONSISTENCIES.md, the roadmap and design spec.
+**/IMPLEMENTATION-LADDER.md
+docs/audits/
+docs/logs/
+docs/ELEPHANT-LADDER-DOGFOOD-LOG.md
+docs/EXTERNAL-ELEPHANT-WORKFLOW.md
+**/elephant-pack-*.md
+**/CLAUDE.md
+**/AGENTS.md
+**/GEMINI.md
+.claude/
+.agents/
+.agent/

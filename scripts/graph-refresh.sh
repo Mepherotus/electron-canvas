@@ -79,7 +79,9 @@ case "$mode" in
         echo "graph hook: 'graphify update .' failed; $REPORT not refreshed" >&2
       fi
     fi
-    if git diff --cached --name-only | grep -q -E '^(docs/.*\.md|AGENTS\.md|GEMINI\.md|CLAUDE\.md)$'; then
+    # Only docs that are in the graph; the ladder, audits, logs and agent instructions are excluded.
+    if git diff --cached --name-only | grep -E '^docs/.*\.md$' \
+      | grep -v -E '^docs/(IMPLEMENTATION-LADDER\.md|audits/|logs/|generated/|EXTERNAL-ELEPHANT-WORKFLOW\.md|ELEPHANT-LADDER-DOGFOOD-LOG\.md)' | grep -q .; then
       echo "graph hook: documentation changed. The structural graph is refreshed. Semantic (LLM) extraction is Antigravity's job at the end of the phase: '/graphify --update' in agy, or 'npm run graph:semantic' with GEMINI_API_KEY set. Claude never runs it." >&2
     fi
     ;;

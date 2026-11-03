@@ -8,7 +8,7 @@
  * - WHEN `.mutation-lock.json` exists, THE gate SHALL print the PAUSED message and exit 0 without touching `graphify-out/`.
  * - WHEN `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set, THE gate SHALL extract with `--backend gemini`; otherwise WHEN `GRAPHIFY_OLLAMA_MODEL` is set, with `--backend ollama --model <it>`; and SHALL exit with the first non-zero step status.
  * - WHEN no backend is configured, THE gate SHALL run only the deterministic `graph:docs` + `graphify update .` sync, print how to get full semantic extraction, and exit with the `graphify update` status.
- * - THE gate SHALL keep `docs/generated/*.md` on the AST tier by running `pruneGeneratedSemantic` before every `graphify update`.
+ * - THE gate SHALL keep `docs/generated/*.md` on the AST tier by running `pruneGeneratedSemantic`, and SHALL drop records of files `.graphifyignore` excludes with `pruneIgnoredSources`, before every `graphify update`.
  * @see ./graphify-daemon.mjs
  * @see ./export-graph-docs.ts
  * @see ../AGENTS.md
@@ -20,7 +20,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { pruneGeneratedSemantic } from './graphify-daemon.mjs';
+import { pruneGeneratedSemantic, pruneIgnoredSources } from './graphify-daemon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TAG = '[graph:semantic]';
@@ -44,7 +44,11 @@ function syncGeneratedIndexes() {
   const status = step('generated indexes (WGSL, lessons, DOM, contracts)', process.execPath, [TSX, 'scripts/export-graph-docs.ts']);
   if (status !== 0) return status;
   const graphJson = path.join(ROOT, 'graphify-out', 'graph.json');
-  if (fs.existsSync(graphJson)) console.log(`${TAG} pruned ${pruneGeneratedSemantic(graphJson)} semantic node(s) from docs/generated/*.md`);
+  if (fs.existsSync(graphJson)) {
+    console.log(`${TAG} pruned ${pruneGeneratedSemantic(graphJson)} semantic node(s) from docs/generated/*.md`);
+    const { nodes, edges } = pruneIgnoredSources(graphJson);
+    if (nodes > 0 || edges > 0) console.log(`${TAG} pruned ${nodes} node(s) and ${edges} edge(s) from files .graphifyignore excludes`);
+  }
   return 0;
 }
 

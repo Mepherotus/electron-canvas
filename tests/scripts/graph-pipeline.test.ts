@@ -1,11 +1,12 @@
 /**
  * @module tests/scripts/graph-pipeline.test.ts — Regression tests for the Graphify pipeline scripts: the `npm run graph:semantic` gate (`scripts/graph-semantic.mjs`) and the watch daemon (`scripts/graphify-daemon.mjs`).
- * @scope Runs both scripts in disposable repositories against a recording `graphify` stub (`GRAPHIFY_BIN`). Covers the gate's Claude Code firewall, mutation-lock pause, Gemini / Ollama / keyless paths, exit-code propagation and the pruning of `docs/generated/*.md` semantic nodes; the daemon's `isRelevant` filter, `pruneGeneratedSemantic`, idempotent start / status / stop, and that it rebuilds on change, holds rebuilds while `.mutation-lock.json` exists and rebuilds once after the lock goes.
+ * @scope Runs both scripts in disposable repositories against a recording `graphify` stub (`GRAPHIFY_BIN`). Covers the gate's Claude Code firewall, mutation-lock pause, Gemini / Ollama / keyless paths, exit-code propagation and the pruning of `docs/generated/*.md` semantic nodes; the daemon's `.graphifyignore` matcher (`compileIgnore`), the `isRelevant` filter against the repository's real ignore file (workflow state and agent instructions excluded), `pruneGeneratedSemantic`, `pruneIgnoredSources`, idempotent start / status / stop including a lost pid file, and that it rebuilds on change, holds rebuilds while `.mutation-lock.json` exists and rebuilds once after the lock goes.
  * @anti-scope Must never call the real `graphify` or any LLM backend, and never start a daemon in this repository.
  * @invariants
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
- * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists.
+ * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
+ * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
  * @see ../../scripts/graph-semantic.mjs
  * @see ../../scripts/graphify-daemon.mjs
  */
@@ -14,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isRelevant, pruneGeneratedSemantic } from '../../scripts/graphify-daemon.mjs';
+import { compileIgnore, isRelevant, pruneGeneratedSemantic, pruneIgnoredSources } from '../../scripts/graphify-daemon.mjs';
 import { childEnv, makeTmpRepo, waitFor, type TmpRepo } from './helpers/tmpRepo.js';
 
 const SCRIPTS = ['scripts/graph-semantic.mjs', 'scripts/graphify-daemon.mjs'];
@@ -40,7 +41,7 @@ const GRAPH = {
 
 let repo: TmpRepo | null = null;
 afterEach(() => {
-  if (repo && existsSync(join(repo.root, '.graphify-watch.pid'))) {
+  if (repo && existsSync(join(repo.root, 'scripts/graphify-daemon.mjs'))) {
     spawnSync(process.execPath, [join(repo.root, 'scripts/graphify-daemon.mjs'), 'stop'], { cwd: repo.root, env: childEnv() });
   }
   repo?.cleanup();
@@ -142,11 +143,63 @@ describe('graph:semantic gate', () => {
 });
 
 describe('graphify daemon', () => {
-  it('isRelevant keeps source and docs, drops state, build output and editor temp files', () => {
-    for (const p of ['src/sim/world.ts', 'docs/adr/0001.md', 'AGENTS.md', '.agent/skills/x/SKILL.md', 'tests/a.test.ts']) expect(isRelevant(p), p).toBe(true);
-    for (const p of ['.mutation-lock.json', '.graphify-watch.log', 'node_modules/a/b.js', 'graphify-out/graph.json', 'src/a.ts.tmp.123', 'src/.hidden/a.ts', 'LICENSE', 'feasibility/results/q.json', '']) {
-      expect(isRelevant(p), p).toBe(false);
-    }
+  it('isRelevant (repository .graphifyignore) watches code and stable docs only', () => {
+    const watched = ['src/sim/world.ts', 'tests/a.test.ts', 'scripts/ladder.ts', 'scripts/graphify-daemon.mjs', 'docs/adr/0001.md', 'docs/architecture.md', 'docs/UI-UX-SPEC.md', 'docs/generated/WGSL-INDEX.md', 'README.md', '.graphifyignore'];
+    for (const p of watched) expect(isRelevant(p), p).toBe(true);
+    const skipped = [
+      'docs/IMPLEMENTATION-LADDER.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
+      'docs/EXTERNAL-ELEPHANT-WORKFLOW.md', 'docs/ELEPHANT-LADDER-DOGFOOD-LOG.md', 'artifacts/elephant-pack-6B.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
+      '.agents/plugins/electron-canvas/rules/AGENTS.md', '.agent/skills/x/SKILL.md', '.claude/settings.json',
+      '.mutation-lock.json', '.mutation-backup/x.orig', '.graphify-watch.log', '.graphify-watch.pid', 'node_modules/a/b.js', 'dist/app.js', 'graphify-out/graph.json',
+      'src/a.ts.tmp.123', 'src/.hidden/a.ts', 'src/types.d.ts', 'LICENSE', 'feasibility/results/q.json', 'lessons/l01.json', '',
+    ];
+    for (const p of skipped) expect(isRelevant(p), p).toBe(false);
+  });
+
+  it('compileIgnore follows gitignore rules: depth, directories, globs, negation, last rule wins', () => {
+    const ignored = compileIgnore(['# comment', '', '*.mjs', '!scripts/*.mjs', 'docs/audits/', '**/AGENTS.md', 'build/', 'a?c.txt', 'src/**/gen.ts'].join('\n'));
+    expect(ignored('tools/x.mjs')).toBe(true);
+    expect(ignored('scripts/x.mjs')).toBe(false);
+    expect(ignored('scripts/sub/x.mjs')).toBe(true); // `*` does not cross `/`
+    expect(ignored('docs/audits/7A-mutants.json')).toBe(true);
+    expect(ignored('docs/audits')).toBe(true);
+    expect(ignored('other/docs/audits/x')).toBe(false); // an inner `/` anchors the rule at the root
+    expect(ignored('AGENTS.md')).toBe(true);
+    expect(ignored('.agents/plugins/rules/AGENTS.md')).toBe(true);
+    expect(ignored('pkg/build/out.js')).toBe(true); // no inner `/`: any depth
+    expect(ignored('abc.txt')).toBe(true);
+    expect(ignored('abbc.txt')).toBe(false);
+    expect(ignored('src/a/b/gen.ts')).toBe(true);
+    expect(ignored('src/gen.ts')).toBe(true);
+    expect(ignored('src/sim/world.ts')).toBe(false);
+  });
+
+  it('pruneIgnoredSources drops excluded nodes, their edges and edges extracted from excluded files', () => {
+    const { r } = setup();
+    const graphPath = join(r.root, 'graphify-out/graph.json');
+    writeFileSync(
+      graphPath,
+      JSON.stringify({
+        nodes: [
+          { id: 'code', source_file: 'src/a.ts' },
+          { id: 'code2', source_file: 'src/b.ts' },
+          { id: 'ladder', source_file: 'docs/IMPLEMENTATION-LADDER.md' },
+          { id: 'agents', source_file: 'AGENTS.md' },
+        ],
+        links: [
+          { source: 'code', target: 'code2', source_file: 'src/a.ts', confidence: 'INFERRED' },
+          { source: 'ladder', target: 'code', source_file: 'docs/IMPLEMENTATION-LADDER.md' },
+          { source: 'code', target: 'code2', source_file: 'docs/audits/7A-mutants.json' },
+          { source: 'agents', target: 'code2' },
+        ],
+      }),
+    );
+    const ignored = compileIgnore('**/IMPLEMENTATION-LADDER.md\ndocs/audits/\n**/AGENTS.md\n');
+    expect(pruneIgnoredSources(graphPath, ignored)).toEqual({ nodes: 2, edges: 3 });
+    const g = JSON.parse(readFileSync(graphPath, 'utf8'));
+    expect(g.nodes.map((n: { id: string }) => n.id)).toEqual(['code', 'code2']);
+    expect(g.links).toEqual([{ source: 'code', target: 'code2', source_file: 'src/a.ts', confidence: 'INFERRED' }]);
+    expect(pruneIgnoredSources(graphPath, ignored)).toEqual({ nodes: 0, edges: 0 });
   });
 
   it('pruneGeneratedSemantic drops only semantic nodes of docs/generated and their edges', () => {
@@ -170,6 +223,27 @@ describe('graphify daemon', () => {
     expect(daemon('stop').stdout).toMatch(/stopped/);
     expect(existsSync(join(r.root, '.graphify-watch.pid'))).toBe(false);
     expect(daemon('status').stdout).toMatch(/STOPPED/);
+  }, 60_000);
+
+  it('never starts a second watcher when the pid file is lost, and stop finds the orphan', async () => {
+    const { r, env } = setup();
+    const daemon = (cmd: string) =>
+      spawnSync(process.execPath, [join(r.root, 'scripts/graphify-daemon.mjs'), cmd], { cwd: r.root, env: env(), encoding: 'utf8', timeout: 30_000 });
+    const self = join(r.root, 'scripts/graphify-daemon.mjs');
+    const watchers = (): string[] =>
+      spawnSync('pgrep', ['-f', `${self} run`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+
+    expect(daemon('start').status).toBe(0);
+    const pid = readFileSync(join(r.root, '.graphify-watch.pid'), 'utf8').trim();
+    rmSync(join(r.root, '.graphify-watch.pid'));
+    expect(daemon('status').stdout).toMatch(new RegExp(`RUNNING \\(pid ${pid}\\)`));
+    expect(daemon('start').stdout).toMatch(new RegExp(`already running \\(pid ${pid}\\)`));
+    expect(readFileSync(join(r.root, '.graphify-watch.pid'), 'utf8').trim()).toBe(pid);
+    expect(watchers()).toEqual([pid]);
+
+    rmSync(join(r.root, '.graphify-watch.pid'));
+    expect(daemon('stop').stdout).toMatch(new RegExp(`stopped \\(pid ${pid}\\)`));
+    expect(await waitFor(() => watchers().length === 0, 5_000)).toBe(true);
   }, 60_000);
 
   it('rebuilds on change, holds rebuilds while the mutation lock exists, and rebuilds once after', async () => {
