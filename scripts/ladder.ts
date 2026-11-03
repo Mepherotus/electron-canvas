@@ -1,16 +1,20 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
- * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, all backticked dependency tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
  * - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_FRICTION_RULE` so every worker prompt carries the friction-logging duty (Worker Contract item 9).
+ * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
+ * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
+ * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
  * - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
  * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
  * - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
  * - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
+ * - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/` differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
  * @see ./mutation-runner.mjs
  */
 
@@ -54,11 +58,25 @@ export interface PhaseNode {
   architecturalDesc: string;
   modelMeta: string;
   todos: string;
+  /** Phases whose mutation specs must stay green when this phase is marked DONE. */
+  mutationRegression: string[];
   prompt: string;
   rawBlock: string;
   hasStatusField: boolean;
   hasDependsOnField: boolean;
   hasDependedOnByField: boolean;
+}
+
+/**
+ * One whole TODO section. `(?![\s\S])` is the true end of the block: a `$` here would match
+ * at every line end under the `m` flag and stop the capture after the first line.
+ */
+const TODOS_SECTION_REGEX =
+  /^\* \*\*Missing Information \/ TODOs[^:]*:\*\*\r?\n([\s\S]*?)(?=\r?\n---|\r?\n# |\r?\n## Phase `|(?![\s\S]))/m;
+
+/** First-match substitution that keeps `replacement` literal, unlike a string second argument to `replace`. */
+function replaceLiteral(text: string, search: string | RegExp, replacement: string): string {
+  return text.replace(search, () => replacement);
 }
 
 function dedentBlock(text: string, spaces: number = 2): string {
@@ -113,9 +131,8 @@ export function parseLadder(md: string): PhaseNode[] {
     const promptMatch = rawBlock.match(
       /^\* \*\*Prompt for the Implementation Agent[^:]*:\*\*\s*```markdown\r?\n([\s\S]*?)^\s*```\s*(?=\r?\n\* \*\*Missing Information \/ TODOs|\r?\n---|\r?\n#|$)/m,
     );
-    const todosMatch = rawBlock.match(
-      /^\* \*\*Missing Information \/ TODOs[^:]*:\*\*\r?\n([\s\S]*?)(?=\r?\n---|\r?\n# |\r?\n## Phase `|$)/m,
-    );
+    const todosMatch = rawBlock.match(TODOS_SECTION_REGEX);
+    const regressionMatch = rawBlock.match(/^\s*\* \*\*Mutation Regression:\*\*\s*(.+)$/m);
 
     return {
       id,
@@ -128,6 +145,7 @@ export function parseLadder(md: string): PhaseNode[] {
       architecturalDesc: architecturalMatch?.[1] ? dedentBlock(architecturalMatch[1], 2) : '',
       modelMeta,
       todos: todosMatch?.[1] ? dedentBlock(todosMatch[1], 2) : '',
+      mutationRegression: [...(regressionMatch?.[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => (m[1] ?? '').trim()),
       prompt: promptMatch?.[1] ? dedentBlock(promptMatch[1], 2) : '',
       rawBlock,
       hasStatusField: Boolean(statusMatch),
@@ -248,6 +266,10 @@ export function validateLadder(
     }
     if (!p.hasStatusField || !p.status) {
       errors.push(`Phase ${p.id}: missing "* **Status:**" section.`);
+    } else if (!ALLOWED_STATUSES.has(p.status.split(/\s+/)[0] ?? '')) {
+      errors.push(
+        `Phase ${p.id}: invalid Status "${p.status}". Allowed first token: ${Array.from(ALLOWED_STATUSES).join(' | ')}.`,
+      );
     }
     if (!p.hasDependsOnField || !p.dependsOn) {
       errors.push(`Phase ${p.id}: missing "* **Depends On (Upstream):**" section.`);
@@ -304,6 +326,14 @@ export function validateLadder(
         errors.push(
           `Phase ${p.id}: unresolved reference \`${rawToken}\` in "${label}".`,
         );
+      }
+    }
+  }
+
+  for (const p of phases) {
+    for (const token of p.mutationRegression) {
+      if (!phaseMap.has(token.toUpperCase())) {
+        errors.push(`Phase ${p.id}: unresolved reference \`${token}\` in "Mutation Regression".`);
       }
     }
   }
@@ -431,7 +461,7 @@ function updateMatrixStatus(md: string, phaseId: string, newStatus: string): str
     `^(\\|\\s*\\*\\*\\d+\\*\\*\\s*\\|\\s*\\*\\*\`${escapedId}\`\\*\\*\\s*\\|\\s*)\`[^\`]+\`(\\s*\\|)`,
     'm',
   );
-  return md.replace(rowRegex, `$1\`${newStatus}\`$2`);
+  return md.replace(rowRegex, (_row, prefix: string, suffix: string) => `${prefix}\`${newStatus}\`${suffix}`);
 }
 
 function setPhaseStatusInMarkdown(
@@ -441,12 +471,13 @@ function setPhaseStatusInMarkdown(
   matrixStatus: string = newStatus,
 ): string {
   const updatedBlock = target.rawBlock.includes('* **Status:**')
-    ? target.rawBlock.replace(/^\* \*\*Status:\*\*\s*.+$/m, `* **Status:** ${newStatus}`)
-    : target.rawBlock.replace(
+    ? replaceLiteral(target.rawBlock, /^\* \*\*Status:\*\*\s*.+$/m, `* **Status:** ${newStatus}`)
+    : replaceLiteral(
+        target.rawBlock,
         `* **Phase ID:** \`${target.id}\``,
         `* **Phase ID:** \`${target.id}\`\n* **Status:** ${newStatus}`,
       );
-  const nextMd = md.replace(target.rawBlock, updatedBlock);
+  const nextMd = replaceLiteral(md, target.rawBlock, updatedBlock);
   return updateMatrixStatus(nextMd, target.id, matrixStatus);
 }
 
@@ -597,32 +628,34 @@ function gitSrcStatus(root: string): string | null {
   return res.status === 0 ? res.stdout.trim() : null;
 }
 
-/**
- * Mutation hardening gate for `done`. Returns `required: false` when the phase has no
- * `docs/audits/<ID>-mutants.json`; otherwise every listed failure blocks the DONE transition.
- */
-export function checkMutationGate(
-  phaseId: string,
-  root: string = process.cwd(),
-  srcStatus: (root: string) => string | null = gitSrcStatus,
-): { required: boolean; failures: string[] } {
+/** Lists `src/` and `tests/` paths that differ from `ref`, committed or not; `null` when git fails. */
+function gitChangedSince(root: string, ref: string): string | null {
+  const res = spawnSync('git', ['--no-optional-locks', 'diff', '--name-only', ref, '--', 'src/', 'tests/'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  return res.status === 0 ? res.stdout.trim() : null;
+}
+
+/** Checks one phase's hardened report against its spec; `gitHead` is the commit the report ran at. */
+function checkMutationReport(phaseId: string, root: string): { failures: string[]; gitHead?: unknown } {
   const specPath = resolve(root, 'docs/audits', `${phaseId}-mutants.json`);
-  if (!existsSync(specPath)) return { required: false, failures: [] };
   const reportRel = `docs/audits/${phaseId}-mutation-report.json`;
   const reportPath = resolve(root, reportRel);
   if (!existsSync(reportPath)) {
-    return { required: true, failures: [`${reportRel} is missing; run npm run mutation:hardened -- docs/audits/${phaseId}-mutants.json`] };
+    return { failures: [`${reportRel} is missing; run npm run mutation:hardened -- docs/audits/${phaseId}-mutants.json`] };
   }
   const failures: string[] = [];
   let report: {
     srcTreeClean?: unknown;
     mutantsSha256?: unknown;
+    gitHead?: unknown;
     stages?: { hardened?: { counts?: { INVALID?: unknown; SURVIVED?: unknown } } };
   };
   try {
     report = JSON.parse(readFileSync(reportPath, 'utf8'));
   } catch (err) {
-    return { required: true, failures: [`${reportRel} is not valid JSON: ${(err as Error).message}`] };
+    return { failures: [`${reportRel} is not valid JSON: ${(err as Error).message}`] };
   }
   if (report.srcTreeClean !== true) failures.push(`${reportRel}: srcTreeClean is not true`);
   const counts = report.stages?.hardened?.counts;
@@ -634,6 +667,41 @@ export function checkMutationGate(
   const specSha = createHash('sha256').update(readFileSync(specPath)).digest('hex');
   if (report.mutantsSha256 !== specSha) {
     failures.push(`${reportRel}: mutantsSha256 does not match docs/audits/${phaseId}-mutants.json (spec changed since the run)`);
+  }
+  return { failures, gitHead: report.gitHead };
+}
+
+/**
+ * Mutation hardening gate for `done`. Returns `required: false` when the phase has neither its
+ * own `docs/audits/<ID>-mutants.json` nor `regressionPhases`; otherwise every listed failure
+ * blocks the DONE transition. A regression report must also postdate the phase's last change.
+ */
+export function checkMutationGate(
+  phaseId: string,
+  root: string = process.cwd(),
+  srcStatus: (root: string) => string | null = gitSrcStatus,
+  regressionPhases: readonly string[] = [],
+  changedSince: (root: string, ref: string) => string | null = gitChangedSince,
+): { required: boolean; failures: string[] } {
+  const hasOwnSpec = existsSync(resolve(root, 'docs/audits', `${phaseId}-mutants.json`));
+  if (!hasOwnSpec && regressionPhases.length === 0) return { required: false, failures: [] };
+
+  const failures = hasOwnSpec ? checkMutationReport(phaseId, root).failures : [];
+  for (const id of regressionPhases) {
+    if (!existsSync(resolve(root, 'docs/audits', `${id}-mutants.json`))) {
+      failures.push(`docs/audits/${id}-mutants.json is missing (named by Mutation Regression)`);
+      continue;
+    }
+    const regression = checkMutationReport(id, root);
+    failures.push(...regression.failures);
+    const reportRel = `docs/audits/${id}-mutation-report.json`;
+    if (typeof regression.gitHead !== 'string') {
+      if (regression.failures.length === 0) failures.push(`${reportRel}: no gitHead recorded`);
+      continue;
+    }
+    const changed = changedSince(root, regression.gitHead);
+    if (changed === null) failures.push(`${reportRel}: cannot diff against gitHead ${regression.gitHead}`);
+    else if (changed) failures.push(`${reportRel}: stale; src/ or tests/ changed since ${regression.gitHead}:\n${changed}`);
   }
   const dirty = srcStatus(root);
   if (dirty === null) failures.push('git status --porcelain -- src/ failed');
@@ -656,7 +724,7 @@ function healMutationLock(root: string = process.cwd()): string | null {
 }
 
 function applyDoneStatus(md: string, target: PhaseNode): void {
-  const gate = checkMutationGate(target.id);
+  const gate = checkMutationGate(target.id, process.cwd(), gitSrcStatus, target.mutationRegression);
   if (gate.failures.length > 0) {
     console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: mutation hardening gate failed.`);
     for (const f of gate.failures) console.error(`  - ${f}`);
@@ -719,21 +787,21 @@ function appendHandoffNote(md: string, target: PhaseNode, noteText: string): voi
     process.exit(1);
   }
   const bullet = `  * **[Handoff Note]:** ${noteText}`;
-  const todosHeaderRegex =
-    /^(\* \*\*Missing Information \/ TODOs[^:]*:\*\*\r?\n[\s\S]*?)(?=\r?\n---|\r?\n# |\r?\n## Phase `|$)/m;
-  const match = target.rawBlock.match(todosHeaderRegex);
+  const match = target.rawBlock.match(TODOS_SECTION_REGEX);
   let updatedBlock: string;
-  if (match?.[1]) {
-    const existingSection = match[1].replace(/\s+$/, '');
-    updatedBlock = target.rawBlock.replace(
-      match[1],
-      `${existingSection}\n${bullet}\n`,
+  if (match) {
+    const section = match[0];
+    const entries = section.trimEnd();
+    updatedBlock = replaceLiteral(
+      target.rawBlock,
+      section,
+      `${entries}\n${bullet}${section.slice(entries.length)}`,
     );
   } else {
     updatedBlock = `${target.rawBlock.trimEnd()}\n* **Missing Information / TODOs:**\n${bullet}\n`;
   }
 
-  writeFileSync(LADDER_PATH, md.replace(target.rawBlock, updatedBlock), 'utf8');
+  writeFileSync(LADDER_PATH, replaceLiteral(md, target.rawBlock, updatedBlock), 'utf8');
   console.log(
     `✓ Appended handoff note to Phase ${target.id} in docs/IMPLEMENTATION-LADDER.md`,
   );
@@ -839,7 +907,7 @@ function appendDependencyTokenToLine(
     currentVal === '—' || currentVal === '-' || !currentVal
       ? `\`${newTokenId}\``
       : `${currentVal}, \`${newTokenId}\``;
-  return rawBlock.replace(lineRegex, `$1${updatedVal}`);
+  return replaceLiteral(rawBlock, lineRegex, `${match[1]}${updatedVal}`);
 }
 
 function updateMasterMatrixWithScaffold(
@@ -894,7 +962,8 @@ function updateMasterMatrixWithScaffold(
     row.replace(/^\|\s*\*\*\d+\*\*\s*\|/, `| **${idx + 1}** |`),
   );
 
-  return md.replace(
+  return replaceLiteral(
+    md,
     matrixSectionRegex,
     `${headerPart}${renumberedRows.join('\n')}\n`,
   );
@@ -964,7 +1033,7 @@ function scaffoldPhase(
         'Depended On By (Downstream)',
         opts.id,
       );
-      nextMd = nextMd.replace(upNode.rawBlock, updatedBlock);
+      nextMd = replaceLiteral(nextMd, upNode.rawBlock, updatedBlock);
       upNode.rawBlock = updatedBlock;
     }
   }
@@ -978,7 +1047,7 @@ function scaffoldPhase(
         'Depends On (Upstream)',
         opts.id,
       );
-      nextMd = nextMd.replace(downNode.rawBlock, updatedBlock);
+      nextMd = replaceLiteral(nextMd, downNode.rawBlock, updatedBlock);
       downNode.rawBlock = updatedBlock;
     }
   }
@@ -1024,7 +1093,8 @@ function scaffoldPhase(
     for (const downId of opts.beforeIds) {
       const downNode = existingMap.get(downId.toUpperCase());
       if (downNode && nextMd.includes(downNode.rawBlock)) {
-        nextMd = nextMd.replace(
+        nextMd = replaceLiteral(
+          nextMd,
           downNode.rawBlock,
           `${newPhaseBlock}\n\n---\n\n${downNode.rawBlock}`,
         );
@@ -1041,7 +1111,7 @@ function scaffoldPhase(
         const suffixSeparator = trimmedRaw.endsWith('---')
           ? `\n\n${newPhaseBlock}\n\n---\n`
           : `\n\n---\n\n${newPhaseBlock}\n`;
-        nextMd = nextMd.replace(upNode.rawBlock, `${trimmedRaw}${suffixSeparator}`);
+        nextMd = replaceLiteral(nextMd, upNode.rawBlock, `${trimmedRaw}${suffixSeparator}`);
         inserted = true;
         break;
       }

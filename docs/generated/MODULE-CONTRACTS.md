@@ -946,18 +946,22 @@ Generates `docs/generated/WGSL-INDEX.md`, a Markdown index of every WGSL module 
 ## Module `scripts/ladder.ts`
 
 Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
-- **Scope:** Owns `PhaseNode`, `parseLadder`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+- **Scope:** Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
 - **Anti-scope:** Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
 
 **Invariants:**
 
 - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
-- WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, all backticked dependency tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+- WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
 - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_FRICTION_RULE` so every worker prompt carries the friction-logging duty (Worker Contract item 9).
+- WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
+- WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
+- WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
 - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
 - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
 - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
 - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
+- WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/` differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
 - **See:** `scripts/mutation-runner.mjs`
 
 ## Module `scripts/measure.ts`

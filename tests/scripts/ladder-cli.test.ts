@@ -1,0 +1,180 @@
+/**
+ * @module tests/scripts/ladder-cli.test.ts — Regression tests for TODO parsing, note ordering, literal text handling and status validation in `scripts/ladder.ts`.
+ * @scope Unit-tests `parseLadder`, `formatBriefEnvelope` and `validateLadder` on a fixture ladder and on the real ladder (read-only); runs the real CLI in disposable repositories to check `note`, `status-set` and `scaffold` output.
+ * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a fixture in a temp repo.
+ * @invariants
+ * - THE tests SHALL fail if any `[Handoff Note]` of the real ladder is missing from its phase's brief.
+ * - THE tests SHALL fail if `note` places a note anywhere but the end of the TODO section.
+ * - THE tests SHALL fail if a replacement pattern in free text changes any other ladder text.
+ * - THE tests SHALL fail if `validate` accepts a status outside `READY`, `IN_PROGRESS`, `BLOCKED` and `DONE`.
+ * @see ../../scripts/ladder.ts
+ */
+
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatBriefEnvelope, parseLadder, validateLadder } from '../../scripts/ladder.js';
+import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
+
+const phaseBlock = (id: string, status: string, todos: string[]): string =>
+  [
+    `## Phase \`${id}\`: Title of ${id}`,
+    '',
+    `* **Phase ID:** \`${id}\``,
+    `* **Status:** ${status}`,
+    '* **Depends On (Upstream):** —',
+    '* **Depended On By (Downstream):** —',
+    '* **Functional Description:**',
+    '  * Does a thing.',
+    '* **Architectural / Design Description:**',
+    '  * Somehow.',
+    '* **Prompt Metadata:**',
+    '  * **Model:** `M` | **Mode:** `Normal` | **Effort:** `Low` | **Budget:** `< 10 tasks`',
+    '* **Prompt for the Implementation Agent:**',
+    '  ```markdown',
+    '  Do it.',
+    '  ```',
+    '* **Missing Information / TODOs:**',
+    ...todos.map((t) => `  * ${t}`),
+  ].join('\n');
+
+const FIRST = '**Checkpoint `P1-1`:** first entry.';
+const OLD_NOTE = '**[Handoff Note]:** older note.';
+
+const fixture = (statusP2 = 'READY', extraTodo: string[] = []): string =>
+  [
+    '# Ladder',
+    '',
+    '## Master Execution Matrix',
+    '',
+    '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+    '| **1** | **`P1`** | `READY` | Title of P1 | — | — | M | `Normal` | `Low` |',
+    '| **2** | **`P2`** | `READY` | Title of P2 | — | — | M | `Normal` | `Low` |',
+    '',
+    phaseBlock('P1', 'READY', [FIRST, OLD_NOTE]),
+    '',
+    '---',
+    '',
+    phaseBlock('P2', statusP2, ['**Checkpoint `P2-1`:** only entry.', ...extraTodo]),
+    '',
+  ].join('\n');
+
+describe('parseLadder TODO section', () => {
+  it('captures every entry and carries it into the brief', () => {
+    const phases = parseLadder(fixture());
+    const p1 = phases[0]!;
+    expect(p1.todos).toContain(FIRST);
+    expect(p1.todos).toContain(OLD_NOTE);
+    expect(p1.todos).not.toContain('Phase `P2`');
+    expect(formatBriefEnvelope(p1, phases)).toContain(OLD_NOTE);
+  });
+
+  it('captures the section of the last phase up to the end of the file', () => {
+    const phases = parseLadder(fixture('READY', ['**[Handoff Note]:** tail note.']));
+    expect(phases[1]!.todos).toContain('tail note.');
+  });
+
+  it('keeps every handoff note of the real ladder in its brief', () => {
+    const md = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+    const phases = parseLadder(md);
+    let checked = 0;
+    for (const phase of phases) {
+      const brief = formatBriefEnvelope(phase, phases);
+      for (const line of phase.rawBlock.split('\n')) {
+        if (!line.startsWith('  * **[Handoff Note]:**')) continue;
+        expect(brief, `${phase.id}: ${line.slice(0, 80)}`).toContain(line.trim());
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+
+  it('reads the Mutation Regression field from the TODO section', () => {
+    const [, p2] = parseLadder(fixture('READY', ['**Mutation Regression:** `P1`, `P9`']));
+    expect(p2!.mutationRegression).toEqual(['P1', 'P9']);
+    expect(parseLadder(fixture())[0]!.mutationRegression).toEqual([]);
+  });
+});
+
+describe('validateLadder', () => {
+  const errors = (md: string): string[] => validateLadder(md, parseLadder(md)).errors;
+
+  it('accepts every status form the CLI writes', () => {
+    for (const status of ['READY', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'BLOCKED (P1)']) {
+      expect(errors(fixture(status)), status).toEqual([]);
+    }
+  });
+
+  it.each(['MAYBE', 'ready', 'BLOCKED(P1)', 'DONE-ish'])('rejects status %s', (status) => {
+    expect(errors(fixture(status)).join('\n')).toMatch(/Phase P2: invalid Status/);
+  });
+
+  it('rejects a Mutation Regression token that names no phase', () => {
+    expect(errors(fixture('READY', ['**Mutation Regression:** `P9`'])).join('\n')).toMatch(
+      /Phase P2: unresolved reference `P9` in "Mutation Regression"/,
+    );
+  });
+});
+
+describe('ladder CLI writes', () => {
+  let repo: TmpRepo | null = null;
+  afterEach(() => {
+    repo?.cleanup();
+    repo = null;
+  });
+  const setup = (): TmpRepo => {
+    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture() } });
+    return repo;
+  };
+  const ladder = (r: TmpRepo, ...args: string[]) =>
+    spawnSync(process.execPath, [join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs'), join(REPO_ROOT, 'scripts/ladder.ts'), ...args], {
+      cwd: r.root,
+      env: childEnv(),
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+  const text = (r: TmpRepo): string => readFileSync(join(r.root, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+
+  it('note appends after the last entry and keeps the block separator', () => {
+    const r = setup();
+    expect(ladder(r, 'note', 'P1', 'second').status).toBe(0);
+    expect(ladder(r, 'note', 'P1', 'third').status).toBe(0);
+    expect(text(r)).toBe(
+      fixture().replace(`${OLD_NOTE}\n`, () => `${OLD_NOTE}\n  * **[Handoff Note]:** second\n  * **[Handoff Note]:** third\n`),
+    );
+  }, 60_000);
+
+  it('note appends to the last phase at the end of the file', () => {
+    const r = setup();
+    expect(ladder(r, 'note', 'P2', 'tail').status).toBe(0);
+    expect(text(r).trimEnd().endsWith('only entry.\n  * **[Handoff Note]:** tail')).toBe(true);
+  }, 30_000);
+
+  it.each(['cost $& here', "quote $' here", 'tick $` here', 'double $$ here'])('note keeps %s literal', (note) => {
+    const r = setup();
+    expect(ladder(r, 'note', 'P1', note).status).toBe(0);
+    expect(text(r)).toBe(fixture().replace(`${OLD_NOTE}\n`, () => `${OLD_NOTE}\n  * **[Handoff Note]:** ${note}\n`));
+  }, 30_000);
+
+  it('status-set keeps a free-text reason literal', () => {
+    const r = setup();
+    expect(ladder(r, 'status-set', 'P1', "BLOCKED (waiting on $' and $&)").status).toBe(0);
+    expect(text(r)).toBe(
+      fixture()
+        .replace('* **Status:** READY', () => "* **Status:** BLOCKED (waiting on $' and $&)")
+        .replace('`READY`', () => '`BLOCKED`'),
+    );
+  }, 30_000);
+
+  it('scaffold keeps a free-text title literal', () => {
+    const r = setup();
+    const res = ladder(r, 'scaffold', 'P3', "Cost $' and $& title", '--after', 'P1');
+    expect(res.status, res.stderr).toBe(0);
+    const out = text(r);
+    expect(out).toContain("## Phase `P3`: Cost $' and $& title");
+    expect(out).toContain("| Cost $' and $& title |");
+    expect(out.match(/^## Phase `P2`/gm)).toHaveLength(1);
+  }, 30_000);
+});

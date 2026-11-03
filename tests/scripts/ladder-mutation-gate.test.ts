@@ -4,6 +4,7 @@
  * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a copy in a temp repo.
  * @invariants
  * - THE tests SHALL fail if a phase with `docs/audits/<ID>-mutants.json` can be marked DONE while any gate condition fails.
+ * - THE tests SHALL fail if a phase with a `Mutation Regression` field can be marked DONE on a stale or failing upstream report.
  * - THE tests SHALL fail if `validate` deletes a lock held by a live process.
  * @see ../../scripts/ladder.ts
  * @see ../../scripts/mutation-runner.mjs
@@ -64,6 +65,43 @@ describe('checkMutationGate', () => {
     expect(checkMutationGate('P1', fixture(passing), () => ' M src/a.ts').failures.join('\n')).toMatch(/src\/ has uncommitted changes/);
     expect(checkMutationGate('P1', dir, () => null).failures.join('\n')).toMatch(/git status --porcelain -- src\/ failed/);
   });
+
+  describe('Mutation Regression', () => {
+    const fresh = { ...passing, gitHead: 'abc123' };
+    const unchanged = (): string => '';
+    const regression = (report: object | string | undefined, changedSince: (root: string, ref: string) => string | null = unchanged) =>
+      checkMutationGate('P2', fixture(report), clean, ['P1'], changedSince);
+
+    it('is required even when the phase has no spec of its own, and passes a fresh report', () => {
+      expect(regression(fresh)).toEqual({ required: true, failures: [] });
+    });
+
+    it('diffs against the commit the report ran at', () => {
+      const refs: string[] = [];
+      regression(fresh, (_root, ref) => {
+        refs.push(ref);
+        return '';
+      });
+      expect(refs).toEqual(['abc123']);
+    });
+
+    it.each([
+      ['missing report', undefined, unchanged, /is missing; run npm run mutation:hardened/],
+      ['SURVIVED mutants', { ...fresh, stages: { hardened: { counts: { INVALID: 0, SURVIVED: 1 } } } }, unchanged, /SURVIVED = 1 \(must be 0\)/],
+      ['no gitHead', passing, unchanged, /no gitHead recorded/],
+      ['change since the run', fresh, () => 'src/a.ts', /stale; src\/ or tests\/ changed since abc123:\nsrc\/a\.ts/],
+      ['failing diff', fresh, () => null, /cannot diff against gitHead abc123/],
+    ])('fails on %s', (_label, report, changedSince, message) => {
+      const result = regression(report, changedSince);
+      expect(result.required).toBe(true);
+      expect(result.failures.join('\n')).toMatch(message);
+    });
+
+    it('fails when the named spec does not exist', () => {
+      dir = mkdtempSync(join(tmpdir(), 'ec-gate-'));
+      expect(checkMutationGate('P2', dir, clean, ['P1']).failures.join('\n')).toMatch(/P1-mutants\.json is missing \(named by Mutation Regression\)/);
+    });
+  });
 });
 
 describe('ladder CLI in a disposable repo', () => {
@@ -114,6 +152,33 @@ describe('ladder CLI in a disposable repo', () => {
     expect(res.stdout).toMatch(/Mutation hardening gate passed/);
     expect(phaseStatus(r)).toBe('DONE');
   }, 60_000);
+
+  it('done enforces a Mutation Regression field against the real git history', () => {
+    const r = setup();
+    const withField = ladderText(r);
+    const blockStart = withField.indexOf(`## Phase \`${PHASE}\``);
+    const head = withField.indexOf('* **Missing Information / TODOs:**\n', blockStart) + '* **Missing Information / TODOs:**\n'.length;
+    r.write('docs/IMPLEMENTATION-LADDER.md', `${withField.slice(0, head)}  * **Mutation Regression:** \`PARITY-1\`\n${withField.slice(head)}`);
+    r.write('docs/audits/PARITY-1-mutants.json', SPEC);
+    r.write('src/a.ts', 'export const a = 1;\n');
+    r.commit('before the run');
+    const gitHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write('docs/audits/PARITY-1-mutation-report.json', JSON.stringify({ ...passing, gitHead }));
+    r.write('src/a.ts', 'export const a = 2;\n');
+    r.commit('after the run');
+
+    const stale = ladder(r, 'done', PHASE);
+    expect(stale.status).toBe(1);
+    expect(stale.stderr).toMatch(/stale; src\/ or tests\/ changed since/);
+    expect(phaseStatus(r)).not.toBe('DONE');
+
+    const newHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write('docs/audits/PARITY-1-mutation-report.json', JSON.stringify({ ...passing, gitHead: newHead }));
+    r.commit('report only');
+    const accepted = ladder(r, 'done', PHASE);
+    expect(accepted.status, accepted.stderr).toBe(0);
+    expect(phaseStatus(r)).toBe('DONE');
+  }, 120_000);
 
   it('validate heals a stale mutation lock, then validates', () => {
     const r = setup();
