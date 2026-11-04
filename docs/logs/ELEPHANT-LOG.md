@@ -299,3 +299,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Claiming behaviour from a function's name, and stopping the removed-behaviour trace one call level short. This is the same fault the pass exists to catch, in the elephant's own session.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → in **Verify**, a claim about what a function does needs its body read, and in **Removed behaviour**, trace the callers of the removed call as well.
 - **Status:** open
+
+### 2026-11-05 | HOTFIX-2 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the `HOTFIX-2` worker's block.
+- **Friction:** Neither the code-fit pass nor the Goldfish found that `new Engine` refuses temperatures that steps and the slider set on a running engine. `docs/KNOWN-INCONSISTENCIES.md` already listed the floor, and `6A-R` says these writes bypass the guard, but I never connected that to the restore path. The worker's first proposal would have passed unit tests and failed in the app, because `initApp` builds again. The same throw looks like a live crash on `main` when painting below the floor.
+- **Impact:** One worker run lost. It also surfaced an existing crash that no phase would have fixed before `6A-R`.
+- **Workaround:** Added Defect 5, and prototyped the fix in memory on every preset and step before writing it.
+- **Suspected cause:** The round-trip probes built sessions through `fromSerializedState` at the default temperature, so they could report the loss but not test the fix. The spec's ordering was never run.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → a required behaviour that changes control flow gets prototyped in memory before the spec is released, including every later caller on the path. Also read `docs/KNOWN-INCONSISTENCIES.md` for the area being changed.
+- **Status:** open
