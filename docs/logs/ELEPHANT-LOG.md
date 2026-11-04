@@ -229,3 +229,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `to_json` protects saved nodes without knowing which files this run re-extracted.
 - **Proposed fix:** None further. The owner's rerun on 2026-11-04 retired 7 saved nodes, labelled 39 communities and reached `finalized`; the 245 `docs/generated` nodes stayed `ast`.
 - **Status:** closed
+
+### 2026-11-04 | UI-1 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the Goldfish review of `UI-1`.
+- **Friction:** The review found 9 blockers in a spec the Elephant review wrote from memory. It read `:v2` in `STORAGE_KEY` as the schema version (it is `v: 1`), compared steps with the bare preset, and lost saved edits on lesson switching. My `HOTFIX-1` note was also wrong that the live app never syncs the material drawer: it does, through `applyUIProfile`. Removing `Adjusted` (delegated by the owner) dropped most of the runtime problems.
+- **Impact:** A worker would have shown false `Edited` badges and destroyed saved work. The spec was rewritten, with one re-review.
+- **Workaround:** Checked the main claims against the code, rewrote the phase, and raised its budget.
+- **Suspected cause:** Older phases were specified before Goldfish reviews and before measuring against the code.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require a code-fit pass before a spec reaches the Goldfish.
+- **Status:** open
+
+### 2026-11-04 | UI-1 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the `UI-1` re-review.
+- **Friction:** My rewrite still had 3 blockers. Sliders and steps write `scene.electrodes[k].dcVoltage`, `MATERIALS` was never serialized, and I named a frame-loop rebuild that does not exist. I had not read `applyLessonStep`'s electrode path or `frame()` closely enough before stating them.
+- **Impact:** The forward-and-backward step walk test would have failed, and restored step materials would have been wrong.
+- **Workaround:** Checked the blockers in the code and edited the spec. No further Goldfish review, per the one re-review limit.
+- **Suspected cause:** Same as the first review: writing behaviour from memory.
+- **Proposed fix:** See the open `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` proposal in the entry above.
+- **Status:** open
