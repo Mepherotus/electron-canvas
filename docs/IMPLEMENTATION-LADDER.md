@@ -105,7 +105,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
 | **8** | **`HOTFIX-1`** | `DONE` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **10** | **`CI-1`** | `READY` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`CI-1`** | `IN_PROGRESS` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `READY` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
@@ -1520,7 +1520,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `CI-1`: Continuous Integration on Push to main
 
 * **Phase ID:** `CI-1`
-* **Status:** READY
+* **Status:** IN_PROGRESS
 * **Depends On (Upstream):** `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1553,6 +1553,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `CI-1-1`:** If the repository is private, confirm GitHub Actions minutes are available on the owner's plan before relying on CI.
   * **[Handoff Note]:** From HOTFIX-1: npm run typecheck && npm test && npm run build is 100% green (68/68 test files).
+  * **[Handoff Note]:** Added .github/workflows/ci.yml (Node 24.x, npm ci, typecheck, test, ladder:validate, graph:docs --check, export:lessons + git diff --exit-code lessons/, build), documented local-only GPU/long suites in workflow and AGENTS.md §1, added CI badge to README.md; verified all steps pass in a clean clone (68/68 test files, 988 passed, 0 local-state dependencies found).
 
 ---
 
@@ -1628,4 +1629,5 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant final review (November 2026): the origin remote is git@github.com:Mepherotus/electron-canvas.git, so the canonical public URL is presumably https://github.com/Mepherotus/electron-canvas. Confirm with the owner that it is (or will be) public before embedding it in #agpl-source-notice, package.json and CITATION.cff. Keep the CI badge CI-1 adds to README.md.
   * **[Handoff Note]:** From HOTFIX-1: PSU test sign and cross-lesson material reset landed; main test suite restored to green.
   * **[Handoff Note]:** From DOCS-1: Agent-facing docs (AGENTS.md, skills, KNOWN-INCONSISTENCIES, EXTERNAL-ELEPHANT-WORKFLOW, llms.txt) reconciled; elephant-pack CLI flag list unified across AGENTS.md §1/§12 and ladder workflows/skills, external-elephant-ladder skill mirrors synced (0 diff), and MCP harness naming documented in AGENTS.md §9. Checkpoint DOCS-1-1 remains scheduled after PHYS-0/0B/3.
+  * **[Handoff Note]:** CI-1 added [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml) at the top of README.md; keep the CI status badge when rewriting README.md in 7A.
 

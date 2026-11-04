@@ -1,5 +1,7 @@
 # Electron Canvas
 
+[![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml)
+
 > An interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamics laboratory that runs on WebGPU, with a CPU reference engine for testing and parity checks.
 
 Electron Canvas lets students, educators, and engineers explore circuit theory and solid-state device physics from first principles. Unlike lumped SPICE circuit simulators that assume equations like $V = IR$ or $I = C \frac{dV}{dt}$, Electron Canvas simulates electrons moving through continuous electromagnetic fields and crystalline semiconductor lattices. Resistance, inductance, capacitance, PN junction depletion zones, and transistor action are meant to emerge from discrete physical laws rather than be scripted.

@@ -6,7 +6,9 @@
 - **Typecheck / Lint:** `npm run typecheck`
 - **Run Full Test Suite:** `npm test`
 - **Run Single Test:** `npx vitest run tests/sim/engine.test.ts`
-- **Run Headless GPU Tests (Parallel-Safe + NVM Auto-Resolved):** `bash scripts/test-gpu.sh` (or `npm run test:gpu`)
+- **Run Headless GPU Tests (Parallel-Safe + NVM Auto-Resolved):** `bash scripts/test-gpu.sh` (or `npm run test:gpu`; local-only — not run in GitHub Actions CI because hosted runners lack a WebGPU adapter)
+- **Run Long-Horizon Multi-Seed Suite (created by `PARITY-1`):** `npm run test:long` (local-only — not run in GitHub Actions CI because multi-seed sweeps take hours on CPU; mandatory with `test:gpu` in each phase's local verification gate)
+- **Continuous Integration (`.github/workflows/ci.yml`):** Runs on push to `main` and pull requests (Node `24.x`, `npm ci`): `npm run typecheck`, `npm test`, `npm run ladder:validate`, `npm run graph:docs -- --check`, `npm run export:lessons && git diff --exit-code lessons/`, `npm run build`
 - **Launch Headless Windows Chrome for Live WebGPU CDP (Port 9222):** `bash scripts/headless_chrome_debug.sh` (requires `BypassSandbox: true` if launched by an agent)
 - **Export Lesson JSON Corpus:** `npm run export:lessons`
 - **Headless Multi-Seed Preset Measurement:** `npm run measure -- --preset <id> [--V 6,8] [--T 0.25,0.65] [--seeds 1-3] [--warm 400] [--window 600] [--probes <labels>] [--voltmeter L:ax,ay,bx,by] [--ammeter L:x0,y0,x1,y1] [--counter L:x0,y0,x1,y1] [--bz x,y] [--world k=v] [--material M.key=v] [--paint M:x0,y0,x1,y1] [--open-switch --post <n> --trace <steps>] [--json]` (read-only; reports seed-mean probe statistics and open-switch transients; `--help` for details)

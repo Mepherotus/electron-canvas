@@ -1,0 +1,50 @@
+# Continuous Integration on push to main and on pull requests.
+#
+# Local-only suites NOT run in CI:
+# - GPU suite (`bash scripts/test-gpu.sh` / `npm run test:gpu`): GitHub-hosted runners have no WebGPU adapter.
+# - Long suite (`npm run test:long`, created by PARITY-1): multi-seed long-horizon sweeps take hours on CPU.
+# Both stay mandatory in each phase's local verification gate (see AGENTS.md §1).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    name: Typecheck, Test, Validate & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit, integration, feasibility & e2e tests
+        run: npm test
+
+      - name: Validate Implementation Ladder DAG
+        run: npm run ladder:validate
+
+      - name: Check generated knowledge-graph indexes
+        run: npm run graph:docs -- --check
+
+      - name: Verify exported lesson JSON corpus is in sync
+        run: |
+          npm run export:lessons
+          git diff --exit-code lessons/
+
+      - name: Build bundle
+        run: npm run build
