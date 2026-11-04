@@ -20,7 +20,13 @@ import type { LessonManifest } from '../../src/ui/lessonExport.js';
 import { SimulationSession } from '../../src/ui/app.js';
 import { Engine } from '../../src/sim/engine.js';
 import { MaterialCode, paintRect } from '../../src/sim/scene.js';
-import { resetMaterialsToDefault, updateMaterialSpec } from '../../src/sim/materials.js';
+import {
+  DEFAULT_MATERIALS,
+  MATERIALS,
+  resetMaterialsToDefault,
+  updateMaterialSpec,
+} from '../../src/sim/materials.js';
+import type { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { evaluateProbe } from '../../src/ui/probes.js';
 import { lineCurrent } from '../../src/sim/diagnostics.js';
 
@@ -396,6 +402,65 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
       }
 
       expect(maxKickV).toBeGreaterThanOrEqual(5 * steadyClosedV);
+    });
+
+    it('resets MATERIALS and spotFreeingEnergy when loading another preset after a storyboard material override', () => {
+      try {
+        resetMaterialsToDefault();
+        const session = new SimulationSession('f1-materials-first-principles');
+        session.applyLessonStep(2);
+        expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBe(0.04);
+
+        session.loadPreset('f7-silicon-temperature');
+        for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
+          expect(MATERIALS[c]).toEqual(DEFAULT_MATERIALS[c]);
+        }
+
+        resetMaterialsToDefault();
+        const preset = getExperimentById('f7-silicon-temperature');
+        const refEngine = new Engine(preset.buildScene(), session.world);
+        expect(session.engine.bonds.spotFreeingEnergy).toEqual(
+          refEngine.bonds.spotFreeingEnergy,
+        );
+      } finally {
+        resetMaterialsToDefault();
+      }
+    });
+
+    it('applies absolute step material semantics and uploads GPU material table on every storyboard step', () => {
+      try {
+        resetMaterialsToDefault();
+        const session = new SimulationSession('f1-materials-first-principles');
+        let updateMaterialTableCalls = 0;
+        const mockGpuEngine = {
+          updateMaterialTable: () => {
+            updateMaterialTableCalls++;
+          },
+          syncMorphedState: () => {},
+          setSurroundingsTemperature: () => {},
+          setSwitchOpen: () => {},
+          updateProbes: () => {},
+          step: () => {},
+        } as unknown as WebGPUEngine;
+
+        session.applyLessonStep(2, { gpuEngine: mockGpuEngine });
+        expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBe(0.04);
+
+        const callsBeforeStep0 = updateMaterialTableCalls;
+        session.applyLessonStep(0, { gpuEngine: mockGpuEngine });
+        for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
+          expect(MATERIALS[c]).toEqual(DEFAULT_MATERIALS[c]);
+        }
+        expect(updateMaterialTableCalls - callsBeforeStep0).toBeGreaterThanOrEqual(1);
+
+        session.applyLessonStep(1, { gpuEngine: mockGpuEngine });
+        expect(MATERIALS[MaterialCode.Insulator].bindingEnergy).toBe(4.5);
+        expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBe(
+          DEFAULT_MATERIALS[MaterialCode.Silicon].bindingEnergy,
+        );
+      } finally {
+        resetMaterialsToDefault();
+      }
     });
   });
 });

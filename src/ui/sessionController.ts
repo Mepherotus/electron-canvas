@@ -18,6 +18,8 @@
  * - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
  * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
+ * - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
+ * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells` and SHALL invoke `gpuEngine.updateMaterialTable()` on every step.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -39,6 +41,7 @@ import {
   type ElectrodeConfig,
 } from '../sim/scene.js';
 import {
+  DEFAULT_MATERIALS,
   updateMaterialSpec,
   resetMaterialsToDefault,
   type MaterialPatch,
@@ -527,6 +530,7 @@ export class SimulationSession {
   }
 
   constructor(presetId: string = 'f2-field-before-flow') {
+    resetMaterialsToDefault();
     this.preset = getExperimentById(presetId);
     this.scene = this.preset.buildScene();
     this.world = { ...DEFAULT_WORLD, ...this.preset.worldOverrides };
@@ -563,6 +567,7 @@ export class SimulationSession {
   }
 
   loadPreset(presetId: string): void {
+    resetMaterialsToDefault();
     this.history.clear();
     this.customTitle = undefined;
     this.customSubtitle = undefined;
@@ -600,6 +605,7 @@ export class SimulationSession {
   }
 
   reset(): void {
+    resetMaterialsToDefault();
     this.history.pushCurrent(this.scene);
     this.scene = this.preset.buildScene();
     this.world = { ...DEFAULT_WORLD, ...this.preset.worldOverrides };
@@ -1487,21 +1493,64 @@ export class SimulationSession {
       }));
     }
 
-    // 2. Surgical cell morphing
+    // 2. Material overrides (absolute step semantics: DEFAULT_MATERIALS + step.materialOverrides, before cell morphing)
+    for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
+      const def = DEFAULT_MATERIALS[c];
+      const ov = step.materialOverrides?.[c];
+      const target = { ...def, ...ov };
+      if (ov?.bindingEnergy !== undefined) {
+        target.freeingEnergy = Math.max(0, Number(ov.bindingEnergy));
+      }
+      const current = MATERIALS[c];
+      const patch: MaterialPatch = {};
+      let changed = false;
+      if (target.hasNucleus !== current.hasNucleus) {
+        patch.hasNucleus = target.hasNucleus;
+        changed = true;
+      }
+      if (target.coreCharge !== current.coreCharge) {
+        patch.coreCharge = target.coreCharge;
+        changed = true;
+      }
+      if (target.valence !== current.valence) {
+        patch.valence = target.valence;
+        changed = true;
+      }
+      if (target.valenceElectrons !== current.valenceElectrons) {
+        patch.valenceElectrons = target.valenceElectrons;
+        changed = true;
+      }
+      if (target.bondSlots !== current.bondSlots) {
+        patch.bondSlots = target.bondSlots;
+        changed = true;
+      }
+      if (target.bondStiffness !== current.bondStiffness) {
+        patch.bondStiffness = target.bondStiffness;
+        changed = true;
+      }
+      if (target.freeingEnergy !== current.freeingEnergy) {
+        patch.freeingEnergy = target.freeingEnergy;
+        changed = true;
+      }
+      if (target.bindingEnergy !== current.bindingEnergy) {
+        patch.bindingEnergy = target.bindingEnergy;
+        changed = true;
+      }
+      if (target.energyOffset !== current.energyOffset) {
+        patch.energyOffset = target.energyOffset;
+        changed = true;
+      }
+      if (changed) {
+        this.updateMaterialParameters(c, patch);
+      }
+    }
+    options?.gpuEngine?.updateMaterialTable();
+
+    // 3. Surgical cell morphing
     if (step.cellPatches && step.cellPatches.length > 0) {
       morphSceneCells(this.engine, step.cellPatches);
       this.sceneVersion++;
       options?.gpuEngine?.syncMorphedState(this.engine);
-    }
-
-    // 3. Material overrides
-    if (step.materialOverrides) {
-      for (const [rawCode, patch] of Object.entries(step.materialOverrides)) {
-        if (patch) {
-          this.updateMaterialParameters(Number(rawCode) as MaterialCode, patch);
-        }
-      }
-      options?.gpuEngine?.updateMaterialTable();
     }
 
     // 4. Source voltage, gate voltage, temperature, switchClosed

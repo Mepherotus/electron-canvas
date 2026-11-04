@@ -255,9 +255,12 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
     const transfers900 = engine.pump.getState().transfers;
     expect(transfers900).toBeGreaterThanOrEqual(transfers600);
 
-    // Verify electric field near ContactPlus boundary has non-zero steady-state Ex
+    // Verify electric field outside ContactPlus points out of ContactPlus into the wire
+    // In f1-wide-vs-narrow, ContactPlus is at [58, 66) x [23, 29), wire to its left.
+    // Sampling at x = 57.5 across the lead cross-section, E_x = -dphi/dx < 0
+    // (pointing out of ContactPlus into the wire, pushing electrons rightwards into the pad).
     const avgEx = sumEx / sampleSteps;
-    expect(avgEx).toBeGreaterThan(0);
+    expect(avgEx).toBeLessThan(0);
 
   });
 
