@@ -39,7 +39,7 @@
       "originalSnippet": "let voltage = select(dPhi, 0.0, abs(dPhi) < 1e-12);\n          probeResults[probeIdx] =",
       "mutatedSnippet": "let voltage = select(dPhi, 0.0, abs(dPhi) < 1e-12);\n          probeResults[0u] =",
       "failureMode": "Every closed-branch voltmeter writes slot 0, so a second voltmeter reads a stale or zero slot.",
-      "analyticalOracle": "G1: 74x46 node grid, linear phi, two voltmeters at slots 0 and 1, each off-node and each against its own closed form with |expected| > 1, within 8*eps*|phi|max + 2*eps*L*|grad phi|."
+      "analyticalOracle": "G1: 74x46 cell grid (75x47 nodes), linear phi, two voltmeters at slots 0 and 1, each off-node and each against its own closed form with |expected| > 1, within 8*eps*|phi|max + 2*eps*L*|grad phi|."
     },
     {
       "id": "M5",
@@ -59,7 +59,7 @@
       "originalSnippet": "i0 = clamp(i32(floor(u)), 0, nx - 1);",
       "mutatedSnippet": "i0 = clamp(i32(floor(u)), 0, nx - 2);",
       "failureMode": "In the last column of cells, WGSL samplePhi clamps fx to 1 and returns node nx-1 instead of interpolating to node nx.",
-      "analyticalOracle": "G2: C3 on the GPU, leads (10.1, 9.3) to (36.8, 22.7), within 8*eps*4 + 2*eps*37*0.15."
+      "analyticalOracle": "G2: C3 on the GPU, leads (10.1, 9.3) to (36.8, 22.7), within 8*eps*2.738 + 2*eps*36.8*0.2024."
     },
     {
       "id": "M7",
@@ -69,7 +69,7 @@
       "originalSnippet": "if (params.switchOpen == 0u) {\n      let dPhi",
       "mutatedSnippet": "if (params.switchOpen == 0u || params.sourceOn == 0u) {\n      let dPhi",
       "failureMode": "With the source off and the switch open, the voltmeter reads dPhi instead of the line integral, dropping the rotational Faraday component. If phi = 0 the inner fallback hides the mutant, so the oracle needs phi != 0.",
-      "analyticalOracle": "G3: open switch, source off, Ex = 0.4, Ey = -0.3, phi = 0.1x, leads (5.25, 6.75) to (29.5, 15.25). V = -0.4*dx + 0.3*dy on both engines, with |V - 0.1*dx| > 1, GPU within 200*8*eps."
+      "analyticalOracle": "G3: open switch, source off, Ex = 0.4, Ey = -0.3, phi = 0.1x, leads (5.25, 6.75) to (29.5, 15.25). V = -0.4*dx + 0.3*dy on both engines, with |V - 0.1*dx| > 1, GPU within 8*206*eps*7.15."
     },
     {
       "id": "M8",

@@ -139,3 +139,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** No check compares parallel groups by shared files or shared physics.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → add a file and physics overlap check to any parallel step, and describe combined Goldfish reviews for coupled phases.
 - **Status:** open
+
+### 2026-11-04 | VER-5F + FIX-5F | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the combined Goldfish review of `VER-5F` and `FIX-5F`.
+- **Friction:** The Goldfish found no blockers and ten useful spec defects, but its `:428` suggestion would have added a failing test. My spec said "the pinned contact voltage difference", which the review read as 4 V. A temporary Dawn run on clean `src/` read 1.4 V, because that test runs zero steps and `evaluateElectrodeVoltage` still applies its startup ramp. Neither the spec nor the review had measured it. `G6-2` also cited a `rawResults[1]` assertion that does not exist in the tests, though its 206-sample arithmetic is right.
+- **Impact:** A worker following either text would have failed on clean `src/` and hit the oracle dispute path; about 20 minutes to trace.
+- **Workaround:** Measured all `G1`–`G4` budgets on Dawn with a temporary test, then deleted it. Measured both floors over 3 seeds, and rewrote the `:428` fix against `cpu.grid.electrodeVoltages`.
+- **Suspected cause:** Static-fix bullets were written from reading the test, not from running its expected value, and the review traces values by hand.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require any expected value in a spec, including a static fix, to be measured on clean `src/` before Goldfish review; and accept Goldfish suggestions only after the same check.
+- **Status:** open
