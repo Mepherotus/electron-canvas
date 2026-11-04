@@ -149,3 +149,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Static-fix bullets were written from reading the test, not from running its expected value, and the review traces values by hand.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require any expected value in a spec, including a static fix, to be measured on clean `src/` before Goldfish review; and accept Goldfish suggestions only after the same check.
 - **Status:** open
+
+### 2026-11-04 | HOTFIX-1 | minor | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Audit the `HOTFIX-1` worker's diff before commit.
+- **Friction:** The worker followed the spec and every gate passed, but the spec's out-of-scope line said the structural path in `updateMaterialParameters` was not exercised because no `L01` step changes structure. Teacher-drawer edits reach that path now that a step restores defaults. Its prompt also has no commit step, so `src/` stayed dirty after `ladder done`, and it does not mention the semantic graph refresh that `AGENTS.md` § 9 requires when a phase changes `src/`.
+- **Impact:** A rare CPU and GPU divergence in teacher mode, and a manual commit and refresh step.
+- **Workaround:** Recorded the divergence and the stale drawer sliders on `UI-1`, and flagged the commit and semantic refresh to the owner.
+- **Suspected cause:** The spec judged the path by lesson data alone, and the Worker Contract has no commit rule or semantic-refresh rule.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → state who commits at phase end and when the worker runs the semantic refresh.
+- **Status:** open

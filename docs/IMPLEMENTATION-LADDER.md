@@ -100,12 +100,12 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
 | **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
-| **8** | **`HOTFIX-1`** | `READY` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **9** | **`DOCS-1`** | `BLOCKED` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **10** | **`CI-1`** | `BLOCKED` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **11** | **`UI-1`** | `BLOCKED` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **12** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **13** | **`VER-5F`** | `BLOCKED` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
+| **8** | **`HOTFIX-1`** | `DONE` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **9** | **`DOCS-1`** | `READY` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`CI-1`** | `READY` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **11** | **`UI-1`** | `READY` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **12** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
 | **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
 | **15** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
 | **16** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -558,7 +558,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `HOTFIX-1`: Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset
 
 * **Phase ID:** `HOTFIX-1`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `6A`
 * **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`, `VER-5F`, `DOCS-1`
 * **Functional Description:**
@@ -592,6 +592,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `HOTFIX-1-1`:** After this phase `main` must be green; `CI-1` will enforce that on every push.
   * **[Handoff Note]:** Goldfish review 2026-11-02 resolved (spec above already edited to match). FIX: G1-1/G2-2/G3-1 absolute step material semantics in applyLessonStep (defaults + own overrides, synced before morphing, GPU table every step); G1-2 preset id f1-materials-first-principles and src/ui/experiments.ts named, no edit needed; G1-3 step 0 drops the PARITY-1 measurement requirement (no physics change); G2-1 expected Silicon E_b is DEFAULT_MATERIALS value (0.8), not 1.10; G2-3 reset also in constructor; G3-2 single-line EARS reminder; G4-1 test compares engine.bonds.spotFreeingEnergy to a clean reference Engine; G4-2 numeric assertions and mock updateMaterialTable count. REJECT: G1-3 part 'inline the Worker Contract' (the worker reads the ladder by design). DEFER: G4-3 lesson JSON steps parity to PARITY-1.
+  * **[Handoff Note]:** Completed HOTFIX-1: (1) tests/sim/psu.test.ts:258-264 updated avgEx assertion to toBeLessThan(0) with ContactPlus [58,66)x[23,29) explanatory comment; (2) src/ui/sessionController.ts calls resetMaterialsToDefault() before buildEngine() in constructor, loadPreset, and reset, and applyLessonStep syncs MATERIALS[0..8] to DEFAULT_MATERIALS + step.materialOverrides before morphSceneCells and calls gpuEngine.updateMaterialTable() on every step; (3) added 2 regression tests in tests/ui/lessons.test.ts and 2 EARS invariants in src/ui/sessionController.ts (headers:audit 0 errors, 68/68 test files green).
 
 
 ---
@@ -674,6 +675,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
   * **Checkpoint `PARITY-1-2`:** After this phase, every downstream verification gate (`6.0`, `6B`, `PHYS-*`) must report both engines' numbers from the Stage A harness, not CPU-only numbers.
   * **[Handoff Note]:** Elephant update (2026-11-04): `FIX-5F` is now upstream of this phase. Start from its commit, and measure voltmeters after the `B1` and `B2` fixes.
+  * **[Handoff Note]:** From HOTFIX-1: SimulationSession constructor/loadPreset/reset now call resetMaterialsToDefault() before buildEngine(), and applyLessonStep enforces absolute step material semantics (DEFAULT_MATERIALS + step.materialOverrides synced before morphSceneCells, gpuEngine.updateMaterialTable() called every step). npm test is 68/68 green.
 
 ---
 
@@ -734,6 +736,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
   * **[Handoff Note]:** Elephant review of 6A (November 2026, commit `5b5f552`): (1) `tests/sim/psu.test.ts` fails deterministically on main (`avgEx = -0.01515`, sign error from the ContactPlus relocation) — fixed by Step 0a. (2) Material overrides leak across lessons because `loadPreset` never resets the global `MATERIALS` table — fixed by Step 0b. (3) L01 Step 3 sets `T = 0.05 eV` at runtime, below the `checkStability` Debye floor that `new Engine` enforces; the storyboard path bypasses the constructor guard. 6B must not repeat this; L01 needs a follow-up. (4) L05 flyback is far below spec: measured peak `V_switch` is 1.42 V at 6 V (0.24 × V_source) and 1.70 V at 8 V (0.21 ×), against the spec's ≥ 5 × V_source. `tests/ui/lessons.test.ts` compares against 5 × the closed-switch drop instead, so it passes vacuously, and the L05 callouts overstate the physics. Out of scope for 6B; scheduled as Phase `PHYS-0` (Inductive Flyback Fidelity). (5) L02 spec describes surface charges steering E "around wire bends", but `buildF2Scene` is now a straight wire with no bends; Step 4 is titled "Reversing Polarity" but never reverses.
   * **[Handoff Note]:** Elephant final review (November 2026): the pre-flight repairs (PSU test sign, material-table reset) moved to HOTFIX-1. References to 'Step 0a/0b' in older notes now mean HOTFIX-1.
+  * **[Handoff Note]:** From HOTFIX-1: Step 0 cross-lesson material reset and absolute step material semantics are now implemented in SimulationSession (constructor, loadPreset, reset, applyLessonStep).
 
 
 ---
@@ -857,7 +860,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `VER-5F`: Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins
 
 * **Phase ID:** `VER-5F`
-* **Status:** BLOCKED (HOTFIX-1)
+* **Status:** READY
 * **Depends On (Upstream):** `5F`, `HOTFIX-1`
 * **Depended On By (Downstream):** `FIX-5F`, `7A`
 * **Functional Description:**
@@ -916,6 +919,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant review (2026-11-04): `scripts/mutation-runner.mjs` and `ladder done` refuse a dirty `src/`, and the runner patches `src/` in place, so two rules apply to every mutation stage here and in `FIX-5F`. (1) Start clean: the `HOTFIX-1` prompt has no commit step, so confirm `git --no-optional-locks status --porcelain -- src/` is empty before prompt step 1. If `HOTFIX-1` changes are still uncommitted, record that with `ladder note`, set the phase `BLOCKED` and stop. (2) Run alone: the Recommended Execution Order runs `PARITY-1` beside this phase and `FIX-5F`, but no other agent may edit or test `src/` in this working tree during `mutation:baseline` or `mutation:hardened`. Its edits would trip the pre-flight check and its tests would run against a mutant. Use a quiet window, or a separate `git worktree` with its own `npm install`.
   * **[Handoff Note]:** Elephant update (2026-11-04): the Recommended Execution Order now puts `VER-5F` and `FIX-5F` after `UI-1` and `UX-2` and before `PARITY-1`, so no other phase is meant to overlap their mutation stages. The "Run alone" rule stands as the check. This phase and `FIX-5F` take one combined Goldfish review; each still runs in its own worker session.
   * **[Handoff Note]:** Combined Goldfish review 2026-11-04 resolved (spec above already edited to match), 0 blockers. FIX: G1-1 one tolerance definition and `N = 206` for `G3`, with `docs/audits/VER-5F-mutants.json` oracle text aligned; G1-2 floors from 0.8 × the lowest 3-seed mean; G2-1 75×47 nodes; G2-2 field write order; G5-1 `BLOCKED` if a sole-kill oracle fails; G6-1 shared helper and `B1b` companion. REJECT: the G1-1 option of accepting either bound; the G1-2 `:428` band around 4 V, because clean `src/` reads 1.4 V at zero steps; the G6-2 `rawResults[1]` evidence, because no test asserts it. The review's 8/8 `SURVIVED` and `KILLED` results were traced by hand, so `mutation:baseline` is still the first real run.
+  * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
 
 ---
 
@@ -1274,6 +1278,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant review, global-temperature gate: thermoScale = clamp((T - 0.25) * 4.0, 0, 1) (bondDynamics.ts:360) reads the bath setpoint w.surroundingsTemperature, not the local lattice temperature, and the ionization gate jumps from 0.65*Ef to 0.25*Ef as soon as T > 0.25 (bondDynamics.ts:363). T = 0.25 is also the checkStability Debye floor, so the coldest legal lesson temperature sits exactly on this discontinuity. Consequence: much of L06's 'NTC' ratio (6B) comes from this programmed ramp in the slider temperature rather than from Boltzmann statistics. Extend Checkpoint PHYS-3-1 to re-verify L04 (dielectric), L06 and L07 as well as L08-L11.
 
   * **[Handoff Note]:** Elephant review, unlisted thresholds and branches: harmonic vs anharmonic bond force switches on k < 3.5 (bondDynamics.ts:244-246, so Insulator k = 4 is purely harmonic); semiconductor ionization path gated on Ef < 3.0 (bondDynamics.ts:355); freeing proximity gate distSq < 0.36 (bondDynamics.ts:350); hostStiffness bindingEnergy >= 3.0 (bonds.ts:162); isSemiSpot = freeing < 3.0 in capture (bondDynamics.ts:~645); interface-release fieldOk thresholds (-E.d >= 0.01, phi > 0.05, 0.08 offsets); and vOut = max(0.5, sqrt(2*dEneed/m)) (bondDynamics.ts:~370), whose 0.5 floor injects kinetic energy when dEneed is small.
+  * **[Handoff Note]:** From HOTFIX-1 worker friction (2026-11-04): `DEFAULT_MATERIALS` gives Silicon, Donor and Acceptor `freeingEnergy` 1.5 but `bindingEnergy` 0.8, and `updateMaterialSpec` couples the two when a patch sets only one. Measured spot energies still match a fresh engine after a step restore (`Silicon` 0.800), so nothing is broken today. Decide here whether `freeingEnergy` stays as a separate field.
 
 
 ---
@@ -1283,7 +1288,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `UI-1`: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading
 
 * **Phase ID:** `UI-1`
-* **Status:** BLOCKED (HOTFIX-1)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
@@ -1326,6 +1331,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `UI-1-1`:** Decide with the owner whether `Adjusted` (runtime-only) should show at all, or only in the tooltip. Default to showing it, in neutral styling.
+  * **[Handoff Note]:** From HOTFIX-1: SimulationSession constructor/loadPreset/reset now reset MATERIALS before buildEngine(), and applyLessonStep uses absolute step material semantics. npm test is 68/68 green.
+  * **[Handoff Note]:** Elephant audit of HOTFIX-1 (2026-11-04), in scope here because this phase already edits `sessionController.ts` and `app.ts`. (1) `applyLessonStep` now restores defaults, so a teacher-drawer edit of `valenceElectrons` or `bondSlots` followed by a storyboard step goes through `updateMaterialParameters` with `structuralChange = true`: `session.engine` is rebuilt, but `applyLessonStepFn` in `src/ui/app.ts` and `SimulationController.applyLessonStep` keep the old `gpuEngine`, so the engines diverge. Make a structural change during a step set `sceneDirtyForRebuild` or return a flag that triggers the existing rebuild path, and add a test. (2) `applyLessonStepFn` calls the local `updateUI()`, which never calls `syncMaterialEditorUI`, so the drawer sliders keep showing discarded edits after a step. Sync them there and add a test.
 
 ---
 
@@ -1423,7 +1430,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
 
 * **Phase ID:** `UX-2`
-* **Status:** BLOCKED (HOTFIX-1)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1461,6 +1468,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `UX-2-1`:** Confirm the dopant styling with the owner, using a side-by-side screenshot, before applying it across all lessons.
+  * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
 
 ---
 
@@ -1508,7 +1516,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `CI-1`: Continuous Integration on Push to main
 
 * **Phase ID:** `CI-1`
-* **Status:** BLOCKED (HOTFIX-1)
+* **Status:** READY
 * **Depends On (Upstream):** `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1540,13 +1548,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `CI-1-1`:** If the repository is private, confirm GitHub Actions minutes are available on the owner's plan before relying on CI.
+  * **[Handoff Note]:** From HOTFIX-1: npm run typecheck && npm test && npm run build is 100% green (68/68 test files).
 
 ---
 
 ## Phase `DOCS-1`: Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow
 
 * **Phase ID:** `DOCS-1`
-* **Status:** BLOCKED (HOTFIX-1)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1579,6 +1588,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `DOCS-1-1`:** Re-run this reconciliation after `PHYS-0`, `PHYS-0B` and `PHYS-3` land; their measured values replace the interim numbers written here.
   * **[Handoff Note]:** Elephant docs audit (2026-11-02) landed every DOCS-1 deliverable: skill flyback/preset claims, AGENTS.md ADR-0020 + 2^17/2^16 scales + jAlpha exception, llms.txt generated indexes + Worker Contract, KNOWN-INCONSISTENCIES §2.3 rule-vs-code contradictions and §2.4 owning-phase table, Claude Code elephant + Worker Contract in the workflow doc, plus README/architecture/ADR amendments. Not marked DONE: npm test still has the pre-existing HOTFIX-1 psu.test.ts failure. Mark DONE once HOTFIX-1 is green; checkpoint DOCS-1-1 still applies after PHYS-0/0B/3.
   * **[Handoff Note]:** Elephant review (2026-11-04) of workflow snapshot findings, each checked against the live files. Three edits remain, plus marking DONE once `HOTFIX-1` is green. (1) F-3: `scripts/elephant-pack.ts` accepts every flag either doc lists, but each list is partial. `AGENTS.md` §1 and §12 omit `--diff-only`, `--smart`, `--only`, `--exclude`, `--no-spec`, `--include-tests`, `--include-scripts` and `--clip-delta`; `.agent/workflows/ladder.md` and its mirror `.agents/plugins/electron-canvas/skills/ladder/SKILL.md` omit `--since`, `--files`, `--include-spec` and `--clip-delta`. Give all four places the same full list, taken from `parseCliArgs`, because the `--help` usage line omits `--include-spec`. (2) F-4: `.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md`, which `.claude/skills/` symlinks to, lacks the `## 0. Navigation & Graph Duties` section and the `mutation:hardened` paragraph present in `.agent/skills/external-elephant-ladder/SKILL.md`. Port both so `diff` between the two files is empty. Leave `.agents/plugins/electron-canvas/rules/AGENTS.md` alone: it is a correct pointer to the root file. (3) F-5: add one line to `AGENTS.md` §9 stating that `electron-canvas_*` are the Antigravity plugin names (`.agents/plugins/electron-canvas/mcp_config.json`), that Claude Code sees only `wgsl-tools`, as `mcp__wgsl-tools__*` (`.mcp.json`), and that `chrome-devtools` and `playwright-webgpu` are not configured for Claude Code. These three edits touch only files excluded from Graphify, so they add no semantic-refresh trigger. Not for this phase: F-6 (`.claude/settings.json`, an owner permission decision) and F-7/F-8 (`scripts/ladder.ts`, code, out of scope here).
+  * **[Handoff Note]:** From HOTFIX-1: sessionController.ts header invariants updated and headers:audit passes with 0 errors.
 
 
 ---
@@ -1614,4 +1624,5 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `7A-1`:** Confirm the canonical public Git repository URL to embed in `#agpl-source-notice`, `package.json`, and `CITATION.cff` prior to tagging `v2.0.0`.
   * **[Handoff Note]:** Elephant final review (November 2026): the origin remote is git@github.com:Mepherotus/electron-canvas.git, so the canonical public URL is presumably https://github.com/Mepherotus/electron-canvas. Confirm with the owner that it is (or will be) public before embedding it in #agpl-source-notice, package.json and CITATION.cff. Keep the CI badge CI-1 adds to README.md.
+  * **[Handoff Note]:** From HOTFIX-1: PSU test sign and cross-lesson material reset landed; main test suite restored to green.
 

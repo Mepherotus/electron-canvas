@@ -19,3 +19,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 ---
 
 ## Entries
+
+### 2026-11-04 | HOTFIX-1 | minor | spec
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (High)
+- **Task:** Implementing absolute step material semantics in `SimulationSession.applyLessonStep` (`src/ui/sessionController.ts`).
+- **Friction:** `DEFAULT_MATERIALS[MaterialCode.Silicon]` defines `freeingEnergy: 1.5` and `bindingEnergy: 0.8`, whereas `updateMaterialSpec(code, patch)` sets `mat.freeingEnergy = mat.bindingEnergy` whenever `patch.bindingEnergy !== undefined && patch.freeingEnergy === undefined`, and `LessonStep.materialOverrides` has type `Partial<{ valenceElectrons: number; bondSlots: number; bindingEnergy: number; bondStiffness: number; energyOffset: number }>` (excluding `freeingEnergy`). Naively computing `target = { ...DEFAULT_MATERIALS[c], ...step.materialOverrides?.[c] }` leaves `target.freeingEnergy = 1.5` when `step.materialOverrides?.[c]` overrides `bindingEnergy: 0.04`.
+- **Impact:** 1 extra `npm run typecheck` cycle (~15 s) to align `target.freeingEnergy = Math.max(0, Number(ov.bindingEnergy))` when `ov?.bindingEnergy !== undefined`.
+- **Workaround:** Set `target.freeingEnergy = Math.max(0, Number(ov.bindingEnergy))` whenever `ov?.bindingEnergy !== undefined` before diffing `MaterialPatch` fields against `MATERIALS[c]`.
+- **Suspected cause:** Legacy `freeingEnergy` field in `DEFAULT_MATERIALS` (`src/sim/materials.ts:102,114,126`) differs from `bindingEnergy` (`1.5` vs `0.8`) while `updateMaterialSpec` couples them when `freeingEnergy` is omitted from a patch.
+- **Proposed fix:** `src/sim/materials.ts` → Unify `DEFAULT_MATERIALS[Silicon|Donor|Acceptor].freeingEnergy` with `bindingEnergy` (`0.8`) or document the `freeingEnergy` coupling in `MaterialPatch`.
+- **Status:** scheduled → `PHYS-3`
