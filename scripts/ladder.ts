@@ -9,7 +9,7 @@
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
  * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
  * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
- * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker prompt carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
+ * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker brief says the owner runs the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
  * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
@@ -399,9 +399,7 @@ function formatOneHopSummary(
 
 /** Appended to every worker prompt and brief (Worker Contract item 7). */
 export const WORKER_GRAPH_RULE =
-  '3. If the phase ends DONE and changed `src/`, `tests/`, WGSL shaders or stable architecture docs (ADRs, `architecture.md`, specs), finish by running `/graphify --update` in Antigravity. ' +
-  'Skip it if the phase ends BLOCKED or changed only the ladder, `docs/audits/`, `docs/logs/` or agent instruction files. ' +
-  'If the slash command is unavailable, run `npm run graph:semantic` and record which path its log reports. If the refresh fails, record that with `npm run ladder note`; the phase stays DONE.';
+  '3. Do not run `/graphify --update` or `npm run graph:semantic`, even if `AGENTS.md` §9 lists a trigger. The owner runs the semantic graph refresh by hand on Gemini 3.8 Flash after reviewing the phase.';
 
 /** Appended to every worker prompt and brief (Worker Contract item 9). */
 export const WORKER_FRICTION_RULE =
@@ -1156,7 +1154,7 @@ function scaffoldPhase(
     `  1. Inspect all architectural hook points for Phase \`${opts.id}\` and preserve existing CPU/WebGPU physics and DOM contracts.`,
     '  2. Add unit/integration tests covering the new behavior.',
     '  3. Run `npm run typecheck && npm test` to confirm zero regressions.',
-    '  4. Run `npm run ladder done <ID>`, then `/graphify --update` if the phase changed `src/`, `tests/`, WGSL shaders or stable architecture docs.'.replace('<ID>', opts.id),
+    `  4. Run \`npm run ladder done ${opts.id}\`.`,
     '  ```',
     `* **Missing Information / TODOs:**`,
     `  * **Checkpoint \`${opts.id}-1\`:** Populate concrete file/line hook points and verification assertions prior to execution.`,

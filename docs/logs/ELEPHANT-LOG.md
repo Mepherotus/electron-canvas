@@ -179,3 +179,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The ladder was the only complete source until briefs carried notes.
 - **Proposed fix:** None further; `tests/scripts/ladder-cli.test.ts` covers the stamp and the refusal.
 - **Status:** closed
+
+### 2026-11-04 | — | none | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Move the semantic graph refresh out of worker prompts after the owner chose to run it by hand on Gemini 3.8 Flash, and audit `DOCS-1`.
+- **Friction:** None. The worker's three `DOCS-1` edits matched the handoff, which was the first phase run from a handoff file.
+- **Impact:** None.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** None; the elephant now reminds the owner when a phase needs a refresh.
+- **Status:** closed

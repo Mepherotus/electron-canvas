@@ -29,3 +29,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Legacy `freeingEnergy` field in `DEFAULT_MATERIALS` (`src/sim/materials.ts:102,114,126`) differs from `bindingEnergy` (`1.5` vs `0.8`) while `updateMaterialSpec` couples them when `freeingEnergy` is omitted from a patch.
 - **Proposed fix:** `src/sim/materials.ts` → Unify `DEFAULT_MATERIALS[Silicon|Donor|Acceptor].freeingEnergy` with `bindingEnergy` (`0.8`) or document the `freeingEnergy` coupling in `MaterialPatch`.
 - **Status:** scheduled → `PHYS-3`
+
+### 2026-11-04 | DOCS-1 | none | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (Low)
+- **Task:** Implementing Phase DOCS-1 remaining review items (F-3, F-4, F-5) across `AGENTS.md`, `.agent/workflows/ladder.md`, and `.agents/plugins/electron-canvas/skills/`.
+- **Friction:** None — the 2026-11-04 Elephant handoff notes specified exact targets and diffs, and `HOTFIX-1` had already restored green `npm test`.
+- **Impact:** 0 retries.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** `scripts/elephant-pack.ts:222` → Include `[--include-spec]` in the `--help` usage string so CLI `--help` matches `parseCliArgs` and `AGENTS.md` §1/§12.
+- **Status:** open

@@ -123,10 +123,8 @@ describe('worker handoff rules', () => {
     }
   });
 
-  it('runs the refresh only for a DONE phase that changed graph-indexed files', () => {
-    expect(WORKER_GRAPH_RULE).toContain('If the phase ends DONE');
-    expect(WORKER_GRAPH_RULE).toContain('/graphify --update');
-    expect(WORKER_GRAPH_RULE).toContain('Skip it if the phase ends BLOCKED');
+  it('leaves the semantic graph refresh to the owner', () => {
+    expect(WORKER_GRAPH_RULE).toContain('Do not run `/graphify --update` or `npm run graph:semantic`');
   });
 });
 
@@ -271,6 +269,7 @@ describe('ladder CLI writes', () => {
     expect(out).toContain("## Phase `P3`: Cost $' and $& title");
     expect(out).toContain("| Cost $' and $& title |");
     expect(out.match(/^## Phase `P2`/gm)).toHaveLength(1);
-    expect(out).toContain('Run `npm run ladder done P3`, then `/graphify --update`');
+    expect(out).toContain('4. Run `npm run ladder done P3`.');
+    expect(out).not.toContain('/graphify --update');
   }, 30_000);
 });
