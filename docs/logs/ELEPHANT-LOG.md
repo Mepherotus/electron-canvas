@@ -289,3 +289,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Enumerating from a type's fields found what reasoning from the symptom did not.
 - **Proposed fix:** None further. Stale references in blocked phases are left for each phase's pass, because the upstream phases will move that code again.
 - **Status:** open
+
+### 2026-11-04 | HOTFIX-2 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the `HOTFIX-2` Goldfish review.
+- **Friction:** All seven findings held. My code-fit pass invented a defect: it said a restored step came back on the whole grid, inferred from the name `fitCameraToSafeRect` without opening the function, which already frames the active step. It also missed that skipping `applyLessonStepFn` skips `syncGpuProbes`, the exact item 4 check it was meant to run. I traced `applyLessonStep` but not its caller. The new `pagehide` save also broke my own `gone-id` gate step.
+- **Impact:** One false work item removed and four real gaps closed before a worker started. The Goldfish earned its review on a spec that had already had a pass.
+- **Workaround:** Removed the camera work, widened the startup sync to match `applyLessonStepFn`, and reordered the gate.
+- **Suspected cause:** Claiming behaviour from a function's name, and stopping the removed-behaviour trace one call level short. This is the same fault the pass exists to catch, in the elephant's own session.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → in **Verify**, a claim about what a function does needs its body read, and in **Removed behaviour**, trace the callers of the removed call as well.
+- **Status:** open
