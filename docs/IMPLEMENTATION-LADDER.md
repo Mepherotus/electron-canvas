@@ -46,7 +46,9 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 Every implementation agent follows these rules for every phase. They are repeated in short form as step 0 of each open phase's prompt.
 
-1. **Read the whole phase block.** That includes every `[Handoff Note]` under *Missing Information / TODOs*. Notes are binding and override the Functional Description, the Architectural Description and the prompt wherever they conflict; when two notes conflict, the later one wins. If the instructions are still ambiguous, record the question with `npm run ladder note <ID> "QUESTION: <text>"`, set `npm run ladder status-set <ID> BLOCKED`, and stop.
+A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant generates with `npm run ladder handoff <ID>` after resolving the Goldfish findings. It holds this contract, the phase spec and every binding note. Workers do not open this ladder, and change it only through `npm run ladder`. `npm run ladder start <ID>` refuses a missing or stale handoff file.
+
+1. **Read the whole handoff file.** That includes every `[Handoff Note]` under *Missing Information / TODOs*. Notes are binding and override the Functional Description, the Architectural Description and the prompt wherever they conflict; when two notes conflict, the later one wins. If the instructions are still ambiguous, record the question with `npm run ladder note <ID> "QUESTION: <text>"`, set `npm run ladder status-set <ID> BLOCKED`, and stop.
 2. **Measure before changing anything, on both engines.**
    * Use the `PARITY-1` harness: `npm run measure -- --engine cpu|gpu [--step <n>]`, 3 seeds, at least 400 warmup steps and a window of at least 600 steps unless the phase says otherwise.
    * Lesson claims are measured by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.
@@ -141,7 +143,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `<Model Name>` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< N tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Implement **Phase <ID>: <Concise Phase Title>**.
+  Keep your reasoning and output concise. Using this handoff file, implement **Phase <ID>: <Concise Phase Title>**.
   1. ...
   N. Run the verification gate, then `npm run ladder done <ID>`, then `/graphify --update` if the phase changed `src/`, `tests/`, WGSL shaders or stable architecture docs.
   ```
@@ -464,9 +466,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6.0, including every `[Handoff Note]`) and implement **Phase 6.0: Headless Physics Feasibility Gate** (`tests/feasibility/curriculum-devices.test.ts` and `docs/CURRICULUM-GEOMETRIES.md`).
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase 6.0, including every `[Handoff Note]`) and implement **Phase 6.0: Headless Physics Feasibility Gate** (`tests/feasibility/curriculum-devices.test.ts` and `docs/CURRICULUM-GEOMETRIES.md`).
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6.0 "<text>"`, run `npm run ladder status-set 6.0 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6.0 "<text>"`, run `npm run ladder status-set 6.0 BLOCKED` and stop.
   1. Build every device in the lesson regime: preset-style scene builders plus `CANONICAL_LESSON_WORLD`, never `DEFAULT_WORLD` or `feasibility/types.ts` `resolveWorldSettings` (see `PARITY-1` F6). Use left-to-right topology: `ContactMinus` (emitter / source / cathode / input) on the left, `ContactPlus` on the right, no return loops. `checkStability` must pass.
   2. Verify on both engines (3 seeds, 400 warmup + 600 window unless stated otherwise), with binding assertions (`expect(passed).toBe(true)`):
      - **NPN BJT (`70x40`):** `I_C(on) / I_C(off) >= 4` and `I_C / I_B > 2.5`.
@@ -658,9 +660,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PARITY-1: Problem, Evidence table, Findings F1–F9, Stages A–B, Out of scope) and implement **Phase PARITY-1: Test/App Measurement Parity**.
+  Keep your reasoning and output concise. Read this handoff file (Phase PARITY-1: Problem, Evidence table, Findings F1–F9, Stages A–B, Out of scope) and implement **Phase PARITY-1: Test/App Measurement Parity**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PARITY-1 "<text>"`, run `npm run ladder status-set PARITY-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PARITY-1 "<text>"`, run `npm run ladder status-set PARITY-1 BLOCKED` and stop.
   1. Stage A: create the slow `npm run test:long` suite (`vitest.long.config.ts`, `tests/long/**`). Extend `scripts/measure.ts` with `--engine cpu|gpu` and `--step <n>` (replaying storyboard steps through `SimulationController.applyLessonStep`), reporting raw window means and the HUD estimator side by side. Add `tests/parity/lesson-parity.test.ts` (3 seeds, every shipped lesson step, both engines), with `it.fails` markers only for observables tied to the known PHYS-1 constant splits.
   2. Stage B: fix F4 (GPU warmup sync and clock), F5 (telemetry sampling and GPU-mode source), F2 (one estimator for both paths), F6 (feasibility on CANONICAL_LESSON_WORLD and preset scenes), F7 (binding assertions) and F9 (hide relaxCoupling). Record F8 as a PHYS-3 acceptance criterion via `npm run ladder note PHYS-3 "<text>"`.
   3. Do not change physics constants or lesson claims. If a fix changes a lesson's measured number, record the before/after values with `npm run ladder note <phase> "<text>"`.
@@ -718,9 +720,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 150 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6B, including the Measurement protocol and every `[Handoff Note]`) and implement **Phase 6B: Solid-State & PN Junction Storyboard Curriculum** (`L06`, `L07`, `L08`) in `src/ui/experiments.ts`, `src/ui/sessionController.ts` and `lessons/*.json`.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase 6B, including the Measurement protocol and every `[Handoff Note]`) and implement **Phase 6B: Solid-State & PN Junction Storyboard Curriculum** (`L06`, `L07`, `L08`) in `src/ui/experiments.ts`, `src/ui/sessionController.ts` and `lessons/*.json`.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6B "<text>"`, run `npm run ladder status-set 6B BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6B "<text>"`, run `npm run ladder status-set 6B BLOCKED` and stop.
   1. Confirm `HOTFIX-1` is `DONE` (the PSU test sign and the material-table reset on `loadPreset` / `reset`); do not redo that work.
   2. Rebuild `f7-silicon-temperature`, `f7b-extrinsic-doping` (currently `32x20`) and `f8-pn-diode` as `70x40` left-to-right rails (nothing at `y < 14`). For `f8`, keep the junction core verbatim (`[25..45) x [23..30)` Silicon, stride-2 dopants, `fieldBoundary: 'absorbing'`, `junctionBarriers: true`) and re-route only the leads. Update coordinate-dependent tests, keeping every assertion's physical sign meaningful.
   3. Measure first, on both engines, replaying each storyboard step (`npm run measure -- --engine cpu|gpu --step <n>`), using the Measurement protocol (3 seeds, 400 warmup + 600 window). Every temperature must be `>= 0.25 eV`. If a target is missed, follow step 0's stop rule.
@@ -778,9 +780,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6C, including every `[Handoff Note]`) and implement **Phase 6C: Three-Terminal Transistor Storyboard Curriculum** (`L09` NPN BJT, `L10` N-channel MOSFET, `L11` N-channel JFET) in `src/ui/experiments.ts` and `lessons/*.json`.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase 6C, including every `[Handoff Note]`) and implement **Phase 6C: Three-Terminal Transistor Storyboard Curriculum** (`L09` NPN BJT, `L10` N-channel MOSFET, `L11` N-channel JFET) in `src/ui/experiments.ts` and `lessons/*.json`.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6C "<text>"`, run `npm run ladder status-set 6C BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6C "<text>"`, run `npm run ladder status-set 6C BLOCKED` and stop.
   1. Before authoring, re-measure every `6.0` geometry in `docs/CURRICULUM-GEOMETRIES.md` on both engines (`npm run measure -- --engine cpu|gpu`, 3 seeds, 400 warmup + 600 window). `PHYS-1`–`PHYS-3` have moved those baselines. Record the new table with `npm run ladder note 6C "<table>"`.
   2. Author the 4-step storyboards with left-to-right topology (emitter / source `ContactMinus` on the left, base / gate in the centre, collector / drain `ContactPlus` on the right). Set the `#group-gate-voltage` bounds (`[-8, 0]` JFET, `[0, 6]` BJT/MOSFET), the probes (`I_B` / `I_C`, the vertical JFET pinch-off voltmeter), the band / scope dock transitions, Step 4 predictions, and `shortLabel` on every step if `UX-1` has added it.
   3. Make the `npn-bjt` and `jfet` prefabs in `#stamp-select` match the verified lesson geometry (Checkpoint 6C-1).
@@ -838,9 +840,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 180 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6D, including every `[Handoff Note]`) and implement **Phase 6D: Multi-Component Analog & Digital Circuit Storyboard Curriculum** (`L12` RC low-pass, `L13` RC high-pass, `L14` bistable flip-flop, `L15` astable multivibrator) on `112x64` and `140x80` grids in `src/ui/experiments.ts` and `lessons/*.json`.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase 6D, including every `[Handoff Note]`) and implement **Phase 6D: Multi-Component Analog & Digital Circuit Storyboard Curriculum** (`L12` RC low-pass, `L13` RC high-pass, `L14` bistable flip-flop, `L15` astable multivibrator) on `112x64` and `140x80` grids in `src/ui/experiments.ts` and `lessons/*.json`.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6D "<text>"`, run `npm run ladder status-set 6D BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6D "<text>"`, run `npm run ladder status-set 6D BLOCKED` and stop.
   1. Start from the `6.0` geometries, re-measured on both engines after `PHYS-3` (record the table with `npm run ladder note 6D "<table>"`). Use left-to-right topology: input / negative supply on the left, output / positive supply on the right.
   2. Validate every capacitor with the hardened `PHYS-0B` criteria at its storyboard voltages: at least 12,000 steps, `|I_DC| < 0.005 A`, no voltage sag, and breakdown margin `V_bd >= 2.5 x V_peak`.
   3. Author the 4-step storyboards: `electrodeOverrides` for the low/high AC sweeps in L12/L13, dual-voltmeter scope traces (`V_in` / `V_out`, `V_Q` / `V_Qbar`), Step 4 predictions, and `shortLabel` on every step if `UX-1` has added it.
@@ -906,7 +908,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `agy --mode auto` | **Effort:** `Medium` | **Budget:** `< 60 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase VER-5F) and implement **Phase VER-5F: Voltmeter Verification Hardening**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase VER-5F) and implement **Phase VER-5F: Voltmeter Verification Hardening**.
 
   0. Follow the Worker Contract. Every `[Handoff Note]` in this phase is binding. `src/` must end unchanged. This phase changes no physics, so no `npm run measure` runs are needed except the floor measurement named in the phase.
   1. Baseline: run `npm run mutation:baseline -- docs/audits/VER-5F-mutants.json`. Require 0 `INVALID`, using the repair rule if needed. All eight should report `SURVIVED`; a mutant reported `KILLED` here is a surprise to record with `ladder note`.
@@ -961,7 +963,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `agy --mode auto` | **Effort:** `High` | **Budget:** `< 60 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase FIX-5F) and implement **Phase FIX-5F: Voltmeter Branch & Quadrature Parity**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase FIX-5F) and implement **Phase FIX-5F: Voltmeter Branch & Quadrature Parity**.
 
   0. Follow the Worker Contract. Every `[Handoff Note]` in this phase is binding. Both contracts are already decided: the CPU predicate wins for `B1` and the shared `voltmeterSampleCount` rule wins for `B2`. Do not reopen them. If they cannot be met, record the measured values with `npm run ladder note FIX-5F "<text>"`, set the phase `BLOCKED` and stop.
   1. Implement `B1` on the GPU only, using the flag bit, helper and hook points in the phase.
@@ -1020,9 +1022,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PHYS-0: Problem, Evidence, Hypotheses, Targets, Stages A–C, Out of scope) and implement **Phase PHYS-0: Inductive Flyback Fidelity** for `f5-inductor` (`L05`).
+  Keep your reasoning and output concise. Read this handoff file (Phase PHYS-0: Problem, Evidence, Hypotheses, Targets, Stages A–C, Out of scope) and implement **Phase PHYS-0: Inductive Flyback Fidelity** for `f5-inductor` (`L05`).
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0 "<text>"`, run `npm run ladder status-set PHYS-0 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0 "<text>"`, run `npm run ladder status-set PHYS-0 BLOCKED` and stop.
   1. Stage A: write `tests/sim/flyback-diagnostics.test.ts` and run it with NO `src/` changes. Record the H1–H4 verdicts and measured numbers via `npm run ladder note PHYS-0 "<text>"`.
   2. Stage B: apply B1, then B2, then B3, then B4 (B4 only if H3 is confirmed), re-running the Stage A harness after each and keeping only the changes that move the Targets without breaking another lesson. Mirror every CPU change in WGSL with explicit struct offset comments, and validate shaders with `npm run test:gpu`.
   3. Stage C: follow the decision gate exactly. Never weaken a threshold, swap in an easier metric, or tune a constant to pass.
@@ -1076,9 +1078,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PHYS-0C: Problem, Evidence, Hypotheses H1–H3, Targets, Stages A–E, Out of scope) and implement **Phase PHYS-0C: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure**.
+  Keep your reasoning and output concise. Read this handoff file (Phase PHYS-0C: Problem, Evidence, Hypotheses H1–H3, Targets, Stages A–E, Out of scope) and implement **Phase PHYS-0C: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0C "<text>"`, run `npm run ladder status-set PHYS-0C BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0C "<text>"`, run `npm run ladder status-set PHYS-0C BLOCKED` and stop.
   1. Stage A: add `--edges` to `npm run measure` (pad and wire edge/interior free-electron density) and confirm the evidence on both engines with the PARITY-1 harness. Test H2 by toggling the coupled gates independently, and record the results via `npm run ladder note PHYS-0C "<text>"`.
   2. Stages B–D: decouple the gates from `fermiPressure` and `source.on`; implement the energy-consistent CIC Fermi force on CPU and WGSL, with its energy term in `Engine.energy()`; then address any residual pad-edge bunching. Re-run the Targets after each stage.
   3. Stage E (owner pre-approved, conditional): only if Stage C is energy-conserving and every Target holds, set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE`, remove the L02 override, update the affected tests (recording each old -> new value via `npm run ladder note`), and amend AGENTS.md §4/§8, the file headers and the ADR exactly as Stage E lists.
@@ -1109,9 +1111,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase PHYS-1, including every `[Handoff Note]`, which contain the corrected hook points) and implement **Phase PHYS-1: Tier 1 Magic-Number Elimination**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase PHYS-1, including every `[Handoff Note]`, which contain the corrected hook points) and implement **Phase PHYS-1: Tier 1 Magic-Number Elimination**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-1 "<text>"`, run `npm run ladder status-set PHYS-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-1 "<text>"`, run `npm run ladder status-set PHYS-1 BLOCKED` and stop.
   1. **Baseline:** run the `PARITY-1` parity suite, plus `npm run measure` tables for every L01–L08 step and every `6.0` case on both engines (3 seeds). Record them with `npm run ladder note PHYS-1 "<baseline>"`.
   2. **Relativistic Boris push:** pass `this.world.c` at `src/sim/engine.ts:450` and `params.c` at `src/webgpu/stages/push.ts:774`. Remove the speed clamps (`engine.ts:453`, `push.ts:777-778`) and `MAX_FREE_ELECTRON_SPEED`. Store proper velocity `u`, or rebuild gamma from `u`, so f32 does not cancel catastrophically near `c`. Switch `Engine.energy()` to `(gamma - 1) m c^2`, and keep the thermostat consistent.
   3. **`relaxCoupling`:** remove `void relaxCoupling;` (`src/sim/poisson.ts:199`). Drive the CPU `jAlpha = 0.15` (`poisson.ts:269`, used at 307 and 351) and the GPU `0.05` (`src/webgpu/stages/fields.ts:408, 446`) from `WorldSettings.relaxCoupling`, then un-hide the World Settings control that `PARITY-1` F9 hid.
@@ -1150,9 +1152,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase PHYS-2, including every `[Handoff Note]`; the "Helmholtz design correction" note replaces the original projection wording) and implement **Phase PHYS-2: Tier 2 Field & Contact De-Calibration**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase PHYS-2, including every `[Handoff Note]`; the "Helmholtz design correction" note replaces the original projection wording) and implement **Phase PHYS-2: Tier 2 Field & Contact De-Calibration**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-2 "<text>"`, run `npm run ladder status-set PHYS-2 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-2 "<text>"`, run `npm run ladder status-set PHYS-2 BLOCKED` and stop.
   1. **Baseline tables** as in `PHYS-1` step 1 (L01–L08 steps and `6.0` cases, both engines, 3 seeds).
   2. **Longitudinal-field consistency** (replaces "Helmholtz projection"):
      * Keep the Esirkepov charge-conserving deposition.
@@ -1219,9 +1221,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase PHYS-0B: Problem, Evidence, Mechanism, Hypotheses D1–D4, Targets, Stages A–C, Out of scope, Decision gate) and implement **Phase PHYS-0B: Dielectric Integrity** for `f4-capacitor` (`L04`).
+  Keep your reasoning and output concise. Read this handoff file (Phase PHYS-0B: Problem, Evidence, Mechanism, Hypotheses D1–D4, Targets, Stages A–C, Out of scope, Decision gate) and implement **Phase PHYS-0B: Dielectric Integrity** for `f4-capacitor` (`L04`).
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0B "<text>"`, run `npm run ladder status-set PHYS-0B BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-0B "<text>"`, run `npm run ladder status-set PHYS-0B BLOCKED` and stop.
   1. Stage A: write `tests/sim/dielectric-integrity.test.ts` reproducing the 10 V leak with NO `src/` changes, and record the baseline via `npm run ladder note PHYS-0B "<text>"`. Use `npm run measure` for exploratory runs.
   2. Stage B: implement the saturating orbital well and the energy-based freeing criterion for insulator spots (`spotFreeingEnergy >= 3.0`) on CPU and WGSL. Leave semiconductor spots untouched.
   3. Stage C: implement the hardened Targets as tests (12,000-step ±4 V / ±10 V DC blocking at |I_in| < 0.005 A, hot-lattice T = 0.5, the V_bd >= 2.5 x V_peak margin sweep, Step 4 AC), add the breakdown sanity test, and update headers and ADRs. Then restore the storyboard to the spec's ±10 V if the Targets hold there.
@@ -1253,9 +1255,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase PHYS-3, including every `[Handoff Note]`) and implement **Phase PHYS-3: Tier 3 Semiconductor Bond & Interface De-Calibration**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase PHYS-3, including every `[Handoff Note]`) and implement **Phase PHYS-3: Tier 3 Semiconductor Bond & Interface De-Calibration**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-3 "<text>"`, run `npm run ladder status-set PHYS-3 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PHYS-3 "<text>"`, run `npm run ladder status-set PHYS-3 BLOCKED` and stop.
   1. **Baseline tables** on both engines (3 seeds): L04 dielectric (the `PHYS-0B` criteria), L06, L07, L08, and the `6.0` BJT / MOSFET / JFET cases.
   2. **One orbital model:** generalise `PHYS-0B`'s insulator well `U(r) = E_b * (1 - exp(-k r^2 / (2 E_b)))` to semiconductor spots; do not add a second model. Remove, replacing each with the well plus the local lattice energy (never the global `surroundingsTemperature`):
      * `hostStiffness` `0.75` and its `>= 3.0` branch (`src/sim/bonds.ts:162`);
@@ -1320,9 +1322,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 80 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UI-1) and implement **Phase UI-1: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading**.
+  Keep your reasoning and output concise. Read this handoff file (Phase UI-1) and implement **Phase UI-1: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UI-1 "<text>"`, run `npm run ladder status-set UI-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UI-1 "<text>"`, run `npm run ladder status-set UI-1 BLOCKED` and stop.
   1. Add `getCanvasDivergence(session)` (structural / runtime / stale) to `src/ui/sessionController.ts` with unit tests for every case in the spec.
   2. Add `presetHash` and `v: 3` to `SerializedExperimentState` (`src/ui/share.ts`), with v2 migration (`stale = 'unknown'`).
   3. Stop persisting pristine sessions: remove the stored snapshot instead, at every `saveStorageState` call site in `src/ui/app.ts`.
@@ -1361,9 +1363,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 80 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 6A-R) and implement **Phase 6A-R: Block A Storyboard Corrections**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase 6A-R) and implement **Phase 6A-R: Block A Storyboard Corrections**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6A-R "<text>"`, run `npm run ladder status-set 6A-R BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 6A-R "<text>"`, run `npm run ladder status-set 6A-R BLOCKED` and stop.
   1. Add the storyboard temperature lint test (every step of every preset passes `checkStability`); it must fail on today's `L01`.
   2. Fix the `L01` temperatures and rework the semimetal step as specified, then add the runtime guard (dynamic slider minimum, clamp in `applyLessonStep`, visible notice).
   3. Apply the `L02` decision recorded under Checkpoint 6A-R-1 (default B), and fix Step 4's polarity claim.
@@ -1414,9 +1416,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-1: items 1–9) and implement **Phase UX-1: Guided-Lesson Chrome & Information Design**.
+  Keep your reasoning and output concise. Read this handoff file (Phase UX-1: items 1–9) and implement **Phase UX-1: Guided-Lesson Chrome & Information Design**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-1 "<text>"`, run `npm run ladder status-set UX-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-1 "<text>"`, run `npm run ladder status-set UX-1 BLOCKED` and stop.
   1. Reproduce each item on a clean `127.0.0.1` origin first (follow the visual review gate), and record before-screenshots via `npm run ladder note UX-1 "<text>"`.
   2. Implement items 1–8 in order; item 9 is verify-then-fix. Give every change a DOM or unit test (guided-lesson chrome hidden; step pills not clipped; callout placement never overlapping non-vacuum cells; prediction visible at Step 1; PSU label text; `W_dep` badge only with semiconductors; loading overlay lifecycle).
   3. Add `LessonStep.shortLabel` to every shipped storyboard and re-export the lessons with `npm run export:lessons`.
@@ -1459,9 +1461,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 100 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-2: items 1–6) and implement **Phase UX-2: Canvas Visual Hierarchy**.
+  Keep your reasoning and output concise. Read this handoff file (Phase UX-2: items 1–6) and implement **Phase UX-2: Canvas Visual Hierarchy**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop.
   1. Take before-screenshots of L02, L04, L05 and L08 on a clean `127.0.0.1` origin (follow the visual review gate).
   2. Implement items 1–6 in the renderer and WGSL render passes, plus the storyboard camera fixes and the pad-framing lint test. Rendering changes must not alter any simulation number (`npm test` unchanged).
   3. Validate shaders with `npm run test:gpu` (and the wgsl-tools MCP when available).
@@ -1501,9 +1503,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-3: items 1–4) and implement **Phase UX-3: Mobile Layout & Touch Targets**.
+  Keep your reasoning and output concise. Read this handoff file (Phase UX-3: items 1–4) and implement **Phase UX-3: Mobile Layout & Touch Targets**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-3 "<text>"`, run `npm run ladder status-set UX-3 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-3 "<text>"`, run `npm run ladder status-set UX-3 BLOCKED` and stop.
   1. Reproduce the 0 px canvas at 390 px on a clean `127.0.0.1` origin (follow the visual review gate) and find the element that reserves the 248 px.
   2. Implement the ≤ 768 px layout (full-width canvas, bottom-tab sheets, condensed top bar) and 48 × 48 px hit areas everywhere.
   3. Add the layout test (canvas ≥ 90% of viewport width at 390 px), the touch-target audit test (zero under 48 px at ≤ 768 px), and the Playwright mobile gestures test when CDP is available.
@@ -1540,9 +1542,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 40 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase CI-1) and implement **Phase CI-1: Continuous Integration on Push to main**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase CI-1) and implement **Phase CI-1: Continuous Integration on Push to main**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note CI-1 "<text>"`, run `npm run ladder status-set CI-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note CI-1 "<text>"`, run `npm run ladder status-set CI-1 BLOCKED` and stop.
   1. Add `.github/workflows/ci.yml` with the steps listed in the spec, in that order, on push to `main` and on pull requests (Node 24.x, `npm ci`, npm cache).
   2. Verify locally that every step passes from a clean clone (`git clone` into a temp dir, then `npm ci` and each step). Fix or relocate any test that depends on local-only state, recording each with `npm run ladder note CI-1 "<text>"`.
   3. Document in the workflow and in `AGENTS.md` §1 that the GPU and long suites are local-only, and add the CI badge to `README.md`.
@@ -1578,13 +1580,11 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Low` | **Budget:** `< 40 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase DOCS-1) and implement **Phase DOCS-1: Agent-Facing Docs Reconciliation**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase DOCS-1) and implement **Phase DOCS-1: Agent-Facing Docs Reconciliation**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note DOCS-1 "<text>"`, run `npm run ladder status-set DOCS-1 BLOCKED` and stop.
-  1. Fix each stale statement listed in the spec, citing the owning ladder phase where a fix is pending, and derive counts instead of hard-coding them.
-  2. Add the new rows (with an Owning phase column) to `docs/KNOWN-INCONSISTENCIES.md`, and list `docs/generated/*` and the Worker Contract in `docs/llms.txt`.
-  3. Append the Claude Code / live-repo elephant section to `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
-  4. Run `npm run typecheck && npm test && npm run ladder:validate`, then run `npm run ladder done DOCS-1`.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note DOCS-1 "<text>"`, run `npm run ladder status-set DOCS-1 BLOCKED` and stop.
+  1. Make the three edits F-3, F-4 and F-5 in the `Elephant review (2026-11-04)` note. Do not redo the items in the Functional Description: the 2026-11-02 docs audit landed them.
+  2. Run `npm run typecheck && npm test && npm run ladder:validate`, then run `npm run ladder done DOCS-1`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `DOCS-1-1`:** Re-run this reconciliation after `PHYS-0`, `PHYS-0B` and `PHYS-3` land; their measured values replace the interim numbers written here.
@@ -1614,9 +1614,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Model:** `Gemini 3.8 Flash` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 100 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase 7A, including every `[Handoff Note]`) and implement **Phase 7A: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging**.
+  Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase 7A, including every `[Handoff Note]`) and implement **Phase 7A: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 7A "<text>"`, run `npm run ladder status-set 7A BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note 7A "<text>"`, run `npm run ladder status-set 7A BLOCKED` and stop.
   1. **License and SPDX:** write the canonical GNU AGPL-3.0 text to `LICENSE`, set `"license": "AGPL-3.0-or-later"` in `package.json`, and add `SPDX-License-Identifier: AGPL-3.0-or-later` to the module headers of `src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/ui/app.ts` and `index.html`. Create `THIRD-PARTY-NOTICES.md` (zero third-party runtime dependencies in `dist/app.js`, plus the dev/test toolchain licenses).
   2. **Section 13 notice:** add `#agpl-source-notice` inside `#dialog-why-world` (and to `UI_STRINGS` in `src/ui/strings.ts`), with a prominent link to the Corresponding Source. Use the repository URL confirmed in Checkpoint 7A-1; if it is not confirmed, follow step 0's stop rule.
   3. **Public docs:** `README.md` (mission, the 2D Maxwell-PIC + covalent-bond architecture, the lessons actually shipped as listed in `lessons/index.json` rather than an assumed count, controls, build/test commands), `CONTRIBUTING.md` (including the Worker Contract rules), and `CITATION.cff`. Audit `.gitignore` and tracked files for `artifacts/`, logs and absolute local paths (`/home/...`).

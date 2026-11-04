@@ -1,12 +1,15 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatHandoff`, `handoffFingerprint`, `checkHandoff`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
- * - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker prompt carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
+ * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
+ * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
+ * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
+ * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker prompt carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
  * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
@@ -406,13 +409,61 @@ export const WORKER_FRICTION_RULE =
   '(`### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` then the Agent, Task, Friction, Impact, Workaround, Suspected cause, Proposed fix and `Status: open` bullets), ' +
   'at least one entry per phase (severity `none` if nothing went wrong).';
 
+/** Repo-relative path of a phase's worker handoff file. */
+export function handoffRelPath(phaseId: string): string {
+  return `.agent/tmp/phase-${phaseId.replace(/[^0-9A-Za-z._-]/g, '_')}-handoff.md`;
+}
+
+/** The short prompt pasted into a fresh worker session; the handoff file carries everything else. */
 export function formatPromptEnvelope(target: PhaseNode): string {
   return [
     `# Phase ${target.id}: ${target.title}`,
     `- **Metadata:** ${target.modelMeta}`,
-    `\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\n1. Run \`npm run ladder done ${target.id}\` when verification passes.\n2. Record downstream handoff notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`,
+    '',
+    `Run \`npm run ladder start ${target.id}\`. If it refuses, stop and report why.`,
+    `Then read \`${handoffRelPath(target.id)}\` in full and implement Phase ${target.id} exactly as it says. It holds the Worker Contract, the phase spec, every binding note, the agent prompt and the handoff rules. Do not open \`docs/IMPLEMENTATION-LADDER.md\`.`,
   ].join('\n');
+}
+
+function extractWorkerContract(md: string): string {
+  return md.match(/^## Worker Contract[^\n]*\n([\s\S]*?)(?=^## )/m)?.[1]?.trim() ?? '';
+}
+
+/** Hash of what a worker relies on. The `Status` line is excluded because `start` and promotions change it. */
+export function handoffFingerprint(md: string, target: PhaseNode): string {
+  const block = target.rawBlock.replace(/^\* \*\*Status:\*\*.*$/m, '');
+  return createHash('sha256').update(`${extractWorkerContract(md)}\0${block}`).digest('hex').slice(0, 16);
+}
+
+/** The file a worker reads instead of the ladder. Generated, so it is never edited by hand. */
+export function formatHandoff(md: string, target: PhaseNode, phases: readonly PhaseNode[]): string {
+  return [
+    `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(md, target)} -->`,
+    `# Worker Handoff: Phase ${target.id}`,
+    '',
+    'Generated by `npm run ladder handoff`; do not edit it. Read all of it: it replaces `docs/IMPLEMENTATION-LADDER.md` for this phase. Change the ladder only through `npm run ladder`.',
+    '',
+    '## Worker Contract',
+    '',
+    extractWorkerContract(md),
+    '',
+    '---',
+    '',
+    formatBriefEnvelope(target, phases),
+    '',
+  ].join('\n');
+}
+
+/** Returns why the phase's handoff file cannot be used, or null when it matches the ladder. */
+export function checkHandoff(md: string, target: PhaseNode, root: string = process.cwd()): string | null {
+  const rel = handoffRelPath(target.id);
+  const abs = resolve(root, rel);
+  if (!existsSync(abs)) return `${rel} is missing; run npm run ladder handoff ${target.id}`;
+  const stamp = readFileSync(abs, 'utf8').match(/^<!-- ladder-handoff phase=\S+ fingerprint=([0-9a-f]+) -->/);
+  if (stamp?.[1] !== handoffFingerprint(md, target)) {
+    return `${rel} is stale: the Worker Contract or Phase ${target.id} changed since it was generated; run npm run ladder handoff ${target.id}`;
+  }
+  return null;
 }
 
 export function formatBriefEnvelope(
@@ -581,7 +632,7 @@ export function formatDagStatusTable(phases: readonly PhaseNode[]): string {
 function printDagStatus(phases: readonly PhaseNode[]): void {
   console.log(`\n${formatDagStatusTable(phases)}`);
   console.log(
-    '\nCommands: npm run ladder status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"\n',
+    '\nCommands: npm run ladder status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | handoff <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"\n',
   );
 }
 
@@ -811,6 +862,23 @@ function appendHandoffNote(md: string, target: PhaseNode, noteText: string): voi
   console.log(
     `✓ Appended handoff note to Phase ${target.id} in docs/IMPLEMENTATION-LADDER.md`,
   );
+}
+
+function writeHandoff(md: string, target: PhaseNode, phases: readonly PhaseNode[]): string {
+  if (!extractWorkerContract(md)) {
+    console.error('✗ docs/IMPLEMENTATION-LADDER.md has no "## Worker Contract" section.');
+    process.exit(1);
+  }
+  const rel = handoffRelPath(target.id);
+  const abs = resolve(process.cwd(), rel);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, formatHandoff(md, target, phases), 'utf8');
+  return rel;
+}
+
+function warnIfHandoffUnusable(md: string, target: PhaseNode): void {
+  const problem = checkHandoff(md, target);
+  if (problem) console.warn(`⚠ ${problem}`);
 }
 
 function exportPhaseSlice(target: PhaseNode, phases: readonly PhaseNode[]): string {
@@ -1083,7 +1151,7 @@ function scaffoldPhase(
     `  * **Model:** \`${opts.model}\` | **Mode:** \`Normal\` | **Effort:** \`High\` | **Budget:** \`< 140 tasks\``,
     `* **Prompt for the Implementation Agent:**`,
     '  ```markdown',
-    `  Keep your reasoning and output concise. Implement **Phase ${opts.id}: ${opts.title}** according to \`docs/IMPLEMENTATION-LADDER.md\` (Phase ${opts.id}) and \`docs/UI-UX-SPEC.md\`.`,
+    `  Keep your reasoning and output concise. Implement **Phase ${opts.id}: ${opts.title}** according to this handoff file and \`docs/UI-UX-SPEC.md\`.`,
     '',
     `  1. Inspect all architectural hook points for Phase \`${opts.id}\` and preserve existing CPU/WebGPU physics and DOM contracts.`,
     '  2. Add unit/integration tests covering the new behavior.',
@@ -1261,6 +1329,17 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     return;
   }
 
+  // 6b. Worker handoff file: `handoff [for] [phase] <ID>`
+  const handoffMatch = joined.match(/^handoff(?:\s+for)?(?:\s+phase)?\s+([^\s]+)$/i);
+  if (handoffMatch?.[1]) {
+    const target = findPhaseOrExit(handoffMatch[1], phases);
+    const rel = writeHandoff(md, target, phases);
+    const envelope = formatPromptEnvelope(target);
+    console.log(`✓ Wrote worker handoff for Phase ${target.id} to ${rel}\n\n${envelope}`);
+    tryCopyToClipboard(envelope, `Phase ${target.id} prompt`, noClip);
+    return;
+  }
+
   // 7. Scaffold new phase: `scaffold <ID> "<Title>" ...` | `add phase <ID> "<Title>" ...`
   if (
     args[0]?.toLowerCase() === 'scaffold' ||
@@ -1278,6 +1357,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   if (promptPhraseMatch?.[1]) {
     const target = findPhaseOrExit(promptPhraseMatch[1], phases);
     const envelope = formatPromptEnvelope(target);
+    warnIfHandoffUnusable(md, target);
     console.log(envelope);
     tryCopyToClipboard(envelope, `Phase ${target.id} prompt`, noClip);
     return;
@@ -1301,6 +1381,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   if (copyPhraseMatch?.[2]) {
     const mode = (copyPhraseMatch[1] ?? 'brief').toLowerCase();
     const target = findPhaseOrExit(copyPhraseMatch[2], phases);
+    if (mode === 'prompt') warnIfHandoffUnusable(md, target);
     const envelope =
       mode === 'prompt'
         ? formatPromptEnvelope(target)
@@ -1318,6 +1399,11 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   const startMatch = joined.match(/^start(?:\s+phase)?\s+([^\s]+)$/i);
   if (startMatch?.[1]) {
     const target = findPhaseOrExit(startMatch[1], phases);
+    const handoffProblem = checkHandoff(md, target);
+    if (handoffProblem) {
+      console.error(`\n✗ Refusing to start Phase ${target.id}: ${handoffProblem}`);
+      process.exit(1);
+    }
     applyCustomStatus(md, target, 'IN_PROGRESS');
     return;
   }
@@ -1358,7 +1444,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   }
 
   console.error(
-    `Unknown command "${joined}". Valid commands: status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | copy <ID> | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"`,
+    `Unknown command "${joined}". Valid commands: status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | handoff <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | copy <ID> | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"`,
   );
   process.exit(1);
 }

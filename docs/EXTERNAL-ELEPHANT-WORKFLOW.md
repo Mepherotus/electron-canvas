@@ -78,7 +78,7 @@ In a **new** Antigravity session (not the goldfish's):
 ```text
 /ladder execute phase <ID>
 ```
-`scripts/ladder.ts` marks Phase `<ID>` as `IN_PROGRESS` and feeds the agent only the 1-hop context envelope (`formatBriefEnvelope`), keeping unrelated future phases out of the working prompt. The worker is bound by the **Worker Contract** at the top of `docs/IMPLEMENTATION-LADDER.md`: `[Handoff Note]` items override the spec text above them, physics claims are measured on both engines over 3 seeds (`npm run measure`), and a target that cannot be met is recorded and the phase set to `BLOCKED` rather than softened. Once `npm run typecheck`, `npm test`, and `npm run test:gpu` pass, the worker records handoff notes and closes the phase:
+`scripts/ladder.ts` refuses a missing or stale handoff file, marks Phase `<ID>` as `IN_PROGRESS`, and the agent reads only `.agent/tmp/phase-<ID>-handoff.md`, keeping unrelated future phases out of the working prompt (see [Worker Handoff Files](#worker-handoff-files-november-2026)). The worker is bound by the **Worker Contract** at the top of `docs/IMPLEMENTATION-LADDER.md`: `[Handoff Note]` items override the spec text above them, physics claims are measured on both engines over 3 seeds (`npm run measure`), and a target that cannot be met is recorded and the phase set to `BLOCKED` rather than softened. Once `npm run typecheck`, `npm test`, and `npm run test:gpu` pass, the worker records handoff notes and closes the phase:
 ```text
 /ladder add note to <DOWNSTREAM_ID> "<interface or hook-point handoff note>"
 /ladder mark <ID> as done
@@ -207,6 +207,7 @@ The elephant resolves every finding before the worker starts:
 4. Allow at most one re-review by a new fresh goldfish, and only when a 🔴 Blocker changed the spec materially. Findings still open after that are recorded as accepted trade-offs.
 5. A finding that shows a physics target cannot currently be met is never resolved by softening the target; schedule a fix phase instead.
 6. Run `npx tsx scripts/ladder.ts validate`, then the human approves the resolved spec before Step 4.
+7. Run `npx tsx scripts/ladder.ts handoff <ID>` to generate the worker's file, after rewriting any prompt step the resolution superseded.
 
 ---
 
@@ -236,3 +237,11 @@ All three use the same entry format, defined with its severities and categories 
 
 Rules: append to your own log only; one entry per friction, written when it happens; at least one entry per task (severity `none` if nothing went wrong); facts, not blame, and no secrets; always propose a concrete fix. Only the elephant changes **Status**, during triage at each drift audit: `adopted → <commit or file § section>`, `scheduled → <phase ID>`, `rejected: <reason>`, or `duplicate of …`. Recurring friction (same category and cause) is fixed first.
 
+## Worker Handoff Files (November 2026)
+
+The worker no longer reads `docs/IMPLEMENTATION-LADDER.md`. After the Goldfish findings are resolved, the elephant runs `npm run ladder handoff <ID>`, which writes `.agent/tmp/phase-<ID>-handoff.md` and prints a short prompt to paste into the worker session.
+
+- **Contents:** the Worker Contract, then the phase brief: spec, checkpoints, binding notes, agent prompt and handoff rules. Raw Goldfish reports stay out, so a worker never sees a rejected suggestion.
+- **Source of truth:** the ladder. The handoff file is a generated view, and it is never edited by hand.
+- **Staleness:** the file carries a fingerprint of the Worker Contract and the phase block, ignoring the `Status` line. `npm run ladder start <ID>` refuses a missing or stale file, and `npm run ladder prompt <ID>` warns about one.
+- **Superseded steps:** when a resolution replaces a prompt step, rewrite the step in the phase instead of stacking a note on top of it.

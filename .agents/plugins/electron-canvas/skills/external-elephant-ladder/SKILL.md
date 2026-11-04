@@ -70,7 +70,7 @@ Run execution in a new session that did not perform the Goldfish review, after t
 
 1. **Start Phase & Load 1-Hop Brief:**
    ```bash
-   npx tsx scripts/ladder.ts start <ID> && npx tsx scripts/ladder.ts get brief for phase <ID> --no-clip
+   npx tsx scripts/ladder.ts start <ID> && cat .agent/tmp/phase-<ID>-handoff.md
    ```
 2. **Implement Strictly Within Scope:**
    - Follow the phase's `Architectural / Design Description`, `Open Checkpoints / Notes`, and `Agent Prompt`.

@@ -17,8 +17,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   WORKER_FRICTION_RULE,
   WORKER_GRAPH_RULE,
+  checkHandoff,
   formatBriefEnvelope,
+  formatHandoff,
   formatPromptEnvelope,
+  handoffFingerprint,
+  handoffRelPath,
   parseLadder,
   validateLadder,
 } from '../../scripts/ladder.js';
@@ -48,10 +52,15 @@ const phaseBlock = (id: string, status: string, todos: string[]): string =>
 
 const FIRST = '**Checkpoint `P1-1`:** first entry.';
 const OLD_NOTE = '**[Handoff Note]:** older note.';
+const CONTRACT = '1. **A contract rule.** Follow it.';
 
 const fixture = (statusP2 = 'READY', extraTodo: string[] = []): string =>
   [
     '# Ladder',
+    '',
+    '## Worker Contract (test)',
+    '',
+    CONTRACT,
     '',
     '## Master Execution Matrix',
     '',
@@ -106,9 +115,10 @@ describe('parseLadder TODO section', () => {
 });
 
 describe('worker handoff rules', () => {
-  it('puts the graph refresh before the friction rule in both envelopes', () => {
-    const phases = parseLadder(fixture());
-    for (const text of [formatPromptEnvelope(phases[0]!), formatBriefEnvelope(phases[0]!, phases)]) {
+  it('puts the graph refresh before the friction rule in the brief and the handoff', () => {
+    const md = fixture();
+    const phases = parseLadder(md);
+    for (const text of [formatBriefEnvelope(phases[0]!, phases), formatHandoff(md, phases[0]!, phases)]) {
       expect(text).toContain(`${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`);
     }
   });
@@ -117,6 +127,47 @@ describe('worker handoff rules', () => {
     expect(WORKER_GRAPH_RULE).toContain('If the phase ends DONE');
     expect(WORKER_GRAPH_RULE).toContain('/graphify --update');
     expect(WORKER_GRAPH_RULE).toContain('Skip it if the phase ends BLOCKED');
+  });
+});
+
+describe('worker handoff file', () => {
+  it('holds the contract, the spec and every note, and the prompt points at it', () => {
+    const md = fixture();
+    const phases = parseLadder(md);
+    const text = formatHandoff(md, phases[0]!, phases);
+    expect(text).toContain(CONTRACT);
+    expect(text).toContain('Does a thing.');
+    expect(text).toContain(OLD_NOTE);
+    expect(text.startsWith(`<!-- ladder-handoff phase=P1 fingerprint=${handoffFingerprint(md, phases[0]!)} -->`)).toBe(true);
+    const prompt = formatPromptEnvelope(phases[0]!);
+    expect(prompt).toContain('npm run ladder start P1');
+    expect(prompt).toContain(handoffRelPath('P1'));
+    expect(prompt).toContain('Do not open `docs/IMPLEMENTATION-LADDER.md`');
+  });
+
+  it('ignores the Status line but not the contract or a note', () => {
+    const md = fixture();
+    const base = handoffFingerprint(md, parseLadder(md)[0]!);
+    const status = md.replace('* **Status:** READY', '* **Status:** IN_PROGRESS');
+    expect(handoffFingerprint(status, parseLadder(status)[0]!)).toBe(base);
+    const contract = md.replace(CONTRACT, '1. A different rule.');
+    expect(handoffFingerprint(contract, parseLadder(contract)[0]!)).not.toBe(base);
+    const note = md.replace(OLD_NOTE, `${OLD_NOTE} More.`);
+    expect(handoffFingerprint(note, parseLadder(note)[0]!)).not.toBe(base);
+  });
+
+  it('reports a missing file', () => {
+    const md = fixture();
+    expect(checkHandoff(md, parseLadder(md)[0]!, REPO_ROOT + '/does-not-exist')).toMatch(/is missing; run npm run ladder handoff P1/);
+  });
+
+  it('leaves no open phase of the real ladder telling a worker to read the ladder', () => {
+    const md = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+    for (const phase of parseLadder(md)) {
+      if (phase.status.startsWith('DONE')) continue;
+      expect(phase.prompt, phase.id).not.toContain('Read `docs/IMPLEMENTATION-LADDER.md`');
+      expect(phase.prompt, phase.id).not.toContain('top of `docs/IMPLEMENTATION-LADDER.md`');
+    }
   });
 });
 
@@ -179,6 +230,28 @@ describe('ladder CLI writes', () => {
     expect(ladder(r, 'note', 'P1', note).status).toBe(0);
     expect(text(r)).toBe(fixture().replace(`${OLD_NOTE}\n`, () => `${OLD_NOTE}\n  * **[Handoff Note]:** ${note}\n`));
   }, 30_000);
+
+  it('start refuses a missing or stale handoff and accepts a current one', () => {
+    const r = setup();
+    const missing = ladder(r, 'start', 'P1');
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/Refusing to start Phase P1: .* is missing/);
+    expect(text(r)).toBe(fixture());
+
+    const written = ladder(r, 'handoff', 'P1', '--no-clip');
+    expect(written.status, written.stderr).toBe(0);
+    expect(written.stdout).toContain(handoffRelPath('P1'));
+    expect(readFileSync(join(r.root, handoffRelPath('P1')), 'utf8')).toContain(CONTRACT);
+
+    expect(ladder(r, 'note', 'P1', 'late change').status).toBe(0);
+    const stale = ladder(r, 'start', 'P1');
+    expect(stale.status).toBe(1);
+    expect(stale.stderr).toMatch(/is stale/);
+
+    expect(ladder(r, 'handoff', 'P1', '--no-clip').status).toBe(0);
+    expect(ladder(r, 'start', 'P1').status).toBe(0);
+    expect(text(r)).toContain('* **Status:** IN_PROGRESS');
+  }, 60_000);
 
   it('status-set keeps a free-text reason literal', () => {
     const r = setup();

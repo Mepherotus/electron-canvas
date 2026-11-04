@@ -169,3 +169,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The graphify installer's two-part Antigravity setup, and a prompt written before the keyless route was documented.
 - **Proposed fix:** `.agents/workflows/graphify.md` → delete it locally; it is gitignored, and `graphify antigravity install` restores it.
 - **Status:** open
+
+### 2026-11-04 | — | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Replace "read the ladder" worker prompts with a generated handoff file, at the owner's request.
+- **Friction:** Workers read about 1,600 lines of ladder for one phase, and steps superseded by a note stayed in the prompt, as in `DOCS-1`. The design predates `9284a5b`, when briefs dropped every note.
+- **Impact:** Extra worker context and a risk of redoing finished work.
+- **Workaround:** Added `ladder handoff`, made `ladder start` refuse a missing or stale file, repointed the open prompts and rewrote the `DOCS-1` steps.
+- **Suspected cause:** The ladder was the only complete source until briefs carried notes.
+- **Proposed fix:** None further; `tests/scripts/ladder-cli.test.ts` covers the stamp and the refusal.
+- **Status:** closed

@@ -19,7 +19,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
 ### 2. Execution Command (`execute [phase] <ID>` or `implement [phase] <ID>`)
 1. Mark the target phase `IN_PROGRESS` and print its full 1-hop context brief and implementation specification:
    ```bash
-   npx tsx scripts/ladder.ts start <ID> && npx tsx scripts/ladder.ts get brief for phase <ID> --no-clip
+   npx tsx scripts/ladder.ts start <ID> && cat .agent/tmp/phase-<ID>-handoff.md
    ```
 2. Execute the phase implementation prompt in full compliance with `AGENTS.md` and `docs/UI-UX-SPEC.md`.
 3. Run the phase's verification gate (`npm run typecheck`, `npm test`, and `npm run test:gpu` where applicable).
