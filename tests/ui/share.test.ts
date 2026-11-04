@@ -3,12 +3,17 @@ import { MaterialCode, createScene, paintRect } from '../../src/sim/scene.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import {
   STORAGE_KEY,
+  LAST_PRESET_KEY,
   encodeRleBase64Url,
   decodeRleBase64Url,
   encodeExperimentHash,
   decodeExperimentHash,
   saveStorageState,
   loadStorageState,
+  clearStorageState,
+  saveLastPresetId,
+  loadLastPresetId,
+  computePresetHash,
   serializeScene,
   deserializeScene,
   type SerializedExperimentState,
@@ -155,9 +160,21 @@ describe('Experiment Share & Storage Codec', () => {
     });
 
     it('returns null on invalid schema, wrong version, or corrupted scene data', () => {
-      // 1. Wrong version v !== 1
-      const wrongVersionState = {
+      // 1. v: 2 is valid; wrong version v === 3 is rejected
+      const v2State = {
         v: 2,
+        presetId: 'f1-wide-vs-narrow',
+        presetHash: 'a1b2c3d4',
+        stepIndex: 0,
+        scene: { w: 10, h: 10, seed: 1, vSrc: 1, on: true, sw: false, fb: 'absorbing', m: encodeRleBase64Url(new Uint8Array(100)) },
+        layers: 1,
+        probes: [],
+      };
+      const hashV2 = '#e=' + btoa(JSON.stringify(v2State)).replace(/\+/g, '-').replace(/\//g, '_');
+      expect(decodeExperimentHash(hashV2)).not.toBeNull();
+
+      const wrongVersionState = {
+        v: 3,
         presetId: 'f1-wide-vs-narrow',
         scene: { w: 10, h: 10, seed: 1, vSrc: 1, on: true, sw: false, fb: 'absorbing', m: encodeRleBase64Url(new Uint8Array(100)) },
         layers: 1,
@@ -527,6 +544,49 @@ describe('Experiment Share & Storage Codec', () => {
         probes: [{ ...probeWithRxRy, ry: '2' }],
       };
       expect(encodeAndDecode(invalidRyState as unknown as SerializedExperimentState)).toBeNull();
+    });
+
+    it('supports clearStorageState, saveLastPresetId, loadLastPresetId, and computePresetHash', () => {
+      const store = new Map<string, string>();
+      const mockStorage = {
+        setItem(key: string, value: string) {
+          store.set(key, value);
+        },
+        getItem(key: string) {
+          return store.get(key) ?? null;
+        },
+        removeItem(key: string) {
+          store.delete(key);
+        },
+      };
+
+      const scene = createScene(20, 20, 1);
+      const state: SerializedExperimentState = {
+        v: 2,
+        presetId: 'f2-field-before-flow',
+        presetHash: '12345678',
+        stepIndex: 0,
+        materialOverrides: { [MaterialCode.Silicon]: { bindingEnergy: 2.1 } },
+        scene: serializeScene(scene),
+        layers: 3,
+        probes: [],
+      };
+
+      saveStorageState(state, mockStorage);
+      expect(loadStorageState(mockStorage)).toEqual(state);
+      clearStorageState(mockStorage);
+      expect(loadStorageState(mockStorage)).toBeNull();
+
+      expect(LAST_PRESET_KEY).toBe('electron-canvas:last-preset');
+      saveLastPresetId('f4-capacitor', mockStorage);
+      expect(loadLastPresetId(mockStorage)).toBe('f4-capacitor');
+
+      for (const preset of STAGE1_EXPERIMENTS) {
+        const h1 = computePresetHash(preset);
+        const h2 = computePresetHash(preset);
+        expect(h1).toBe(h2);
+        expect(h1).toMatch(/^[0-9a-f]{8}$/);
+      }
     });
   });
 });

@@ -1,6 +1,6 @@
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; the `cpuEngine.step()` branch for a missing `gpuEngine` is never reached in the browser, because `initApp` shows `#webgpu-fallback` and returns when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -12,6 +12,10 @@
  * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
  * - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
  * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
+ * - WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
+ * - WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
+ * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call.
+ * - WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -104,8 +108,14 @@ import {
   serializeScene,
   deserializeScene,
   type SerializedExperimentState,
+  computePresetHash,
   saveStorageState,
   loadStorageState,
+  clearStorageState,
+  LAST_PRESET_KEY,
+  saveLastPresetId,
+  loadLastPresetId,
+  type StorageLike,
 } from './share.js';
 import { UI_STRINGS } from './strings.js';
 import { renderCanvasOverlay, resolveCanvasCursor } from './overlay.js';
@@ -116,11 +126,22 @@ import {
   type WorkspaceEventsController,
 } from './workspaceEvents.js';
 
-export { UI_STRINGS };
+export {
+  UI_STRINGS,
+  computePresetHash,
+  clearStorageState,
+  LAST_PRESET_KEY,
+  saveLastPresetId,
+  loadLastPresetId,
+  type StorageLike,
+};
 
 import {
   SimulationSession,
   SimulationController,
+  getCanvasDivergence,
+  persistSession,
+  type CanvasDivergence,
   computeEffectivePSUVoltage,
   getProbeHitRadiusSites,
   getInitialScopeAveragingWindow,
@@ -135,6 +156,9 @@ import {
 export {
   SimulationSession,
   SimulationController,
+  getCanvasDivergence,
+  persistSession,
+  type CanvasDivergence,
   computeEffectivePSUVoltage,
   getProbeHitRadiusSites,
   getInitialScopeAveragingWindow,
@@ -209,6 +233,136 @@ export {
   renderWebGpuDiagnostic,
 };
 
+export type CanvasDiffState = 'pristine' | 'edited' | 'outdated' | 'unknown';
+
+/**
+ * Updates `#canvas-diff-badge` and `#canvas-diff-popover` according to `getCanvasDivergence(session)`.
+ */
+export function syncCanvasDiffBadge(
+  session: SimulationSession,
+  doc?: Document | { getElementById(id: string): unknown } | null,
+): { state: CanvasDiffState; text: string; tooltip: string; hidden: boolean } {
+  const { structural, stale } = getCanvasDivergence(session);
+  let state: CanvasDiffState = 'pristine';
+  let text = 'Edited';
+  let tooltip = '';
+  let hidden = true;
+
+  if (stale === true) {
+    state = 'outdated';
+    text = 'Outdated copy';
+    tooltip = ['Saved before this lesson changed', ...structural].join(' · ');
+    hidden = false;
+  } else if (stale === 'unknown') {
+    state = 'unknown';
+    text = 'May be outdated';
+    tooltip = ['Saved by an older version', ...structural].join(' · ');
+    hidden = false;
+  } else if (structural.length > 0) {
+    state = 'edited';
+    text = 'Edited';
+    tooltip = structural.join(' · ');
+    hidden = false;
+  }
+
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (targetDoc) {
+    const badge = targetDoc.getElementById('canvas-diff-badge') as HTMLElement | null;
+    if (badge) {
+      badge.hidden = hidden;
+      badge.textContent = text;
+      badge.title = tooltip;
+      if (typeof badge.setAttribute === 'function') {
+        badge.setAttribute('data-diff-state', state);
+        badge.setAttribute(
+          'aria-label',
+          hidden ? 'Shipped lesson (unmodified)' : `${text} — ${tooltip}`,
+        );
+        if (hidden) {
+          badge.setAttribute('aria-expanded', 'false');
+        }
+      }
+    }
+    const popover = targetDoc.getElementById('canvas-diff-popover') as HTMLElement | null;
+    if (popover && hidden) {
+      popover.hidden = true;
+    }
+    const summary = targetDoc.getElementById('canvas-diff-popover-summary') as HTMLElement | null;
+    if (summary) {
+      summary.textContent = tooltip;
+    }
+  }
+
+  return { state, text, tooltip, hidden };
+}
+
+/**
+ * Resolves the startup `SimulationSession` from URL hash `#e=`, `localStorage` snapshot,
+ * or `LAST_PRESET_KEY`, purging pristine snapshots from storage.
+ */
+export function resolveStartupSession(
+  urlHash: string = typeof window !== 'undefined' ? window.location.hash : '',
+  storage?: StorageLike | null,
+): {
+  session: SimulationSession;
+  shouldApplyStartupStep: boolean;
+  fromShareHash: boolean;
+} {
+  if (urlHash.includes('#e=')) {
+    try {
+      const session = SimulationSession.fromShareHash(urlHash);
+      const { structural } = getCanvasDivergence(session);
+      return {
+        session,
+        shouldApplyStartupStep: structural.length === 0,
+        fromShareHash: true,
+      };
+    } catch {
+      const session = new SimulationSession('f2-field-before-flow');
+      return {
+        session,
+        shouldApplyStartupStep: true,
+        fromShareHash: true,
+      };
+    }
+  }
+
+  const saved = loadStorageState(storage ?? undefined);
+  if (saved) {
+    try {
+      const restored = SimulationSession.fromSerializedState(saved);
+      const { structural } = getCanvasDivergence(restored);
+      if (structural.length === 0) {
+        clearStorageState(storage ?? undefined);
+        const fresh = new SimulationSession(saved.presetId);
+        saveLastPresetId(fresh.preset.id, storage ?? undefined);
+        return {
+          session: fresh,
+          shouldApplyStartupStep: true,
+          fromShareHash: false,
+        };
+      }
+      saveLastPresetId(restored.preset.id, storage ?? undefined);
+      return {
+        session: restored,
+        shouldApplyStartupStep: false,
+        fromShareHash: false,
+      };
+    } catch {
+      clearStorageState(storage ?? undefined);
+    }
+  }
+
+  const lastPresetId = loadLastPresetId(storage ?? undefined) ?? 'f2-field-before-flow';
+  const session = new SimulationSession(lastPresetId);
+  saveLastPresetId(session.preset.id, storage ?? undefined);
+  return {
+    session,
+    shouldApplyStartupStep: true,
+    fromShareHash: false,
+  };
+}
+
 /**
  * Application controller managing browser DOM bindings, UI profile progressive disclosure,
  * and dual CPU/GPU simulation engine synchronization.
@@ -225,6 +379,8 @@ export class BrowserApp {
   spaceHeld: boolean = false;
   spaceChordConsumed: boolean = false;
   keyIHeld: boolean = false;
+  pendingDiffDialogMode: 'reset' | 'switch' | null = null;
+  pendingSwitchPresetId: string | null = null;
 
   constructor(
     session: SimulationSession,
@@ -261,6 +417,13 @@ export class BrowserApp {
       camera: this.camera,
       safeRect: this.getSafeRect(),
     });
+    if (step) {
+      if (this.session.sceneDirtyForRebuild) {
+        this.session.pause();
+        void this.rebuildEngines(false);
+      }
+      persistSession(this.session);
+    }
     this.updateUI();
     this.storyboard?.syncAll();
     return step;
@@ -303,6 +466,7 @@ export class BrowserApp {
     const ok = this.session.undo();
     if (ok) {
       await this.rebuildEngines(false);
+      persistSession(this.session);
       this.updateUI();
     }
     return ok;
@@ -312,6 +476,7 @@ export class BrowserApp {
     const ok = this.session.redo();
     if (ok) {
       await this.rebuildEngines(false);
+      persistSession(this.session);
       this.updateUI();
     }
     return ok;
@@ -336,7 +501,9 @@ export class BrowserApp {
       brushSizeSelect.style.display =
         this.session.paintMode === 'box' || this.session.paintMode === 'stamp' ? 'none' : '';
     }
+    this.syncMaterialEditorUI(targetDoc as Document);
     this.syncSwitchControlState(targetDoc as Document);
+    syncCanvasDiffBadge(this.session, targetDoc);
   }
 
   syncWorldParams(world: WorldSettings): void {
@@ -391,20 +558,20 @@ export class BrowserApp {
   }
 
   ensureMaterialEditorDOM(
-    doc?: Document | { getElementById(id: string): HTMLElement | null; createElement?: (tag: string) => HTMLElement } | null,
+    doc?: Document | { getElementById(id: string): unknown; createElement?: (tag: string) => HTMLElement } | null,
   ): void {
-    ensureMaterialEditorDOM(doc);
+    ensureMaterialEditorDOM(doc as Document | null | undefined);
   }
 
   syncMaterialEditorUI(
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): void {
-    syncMaterialEditorUI(this, doc);
+    syncMaterialEditorUI(this, doc as Document | null | undefined);
   }
 
   setTeacherTab(
     tab: 'material' | 'lesson' | 'steps',
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): boolean {
     const ok = this.session.setTeacherTab(tab);
     this.syncMaterialEditorUI(doc);
@@ -413,14 +580,14 @@ export class BrowserApp {
 
   setTeacherDrawerOpen(
     open: boolean,
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): void {
     this.session.setTeacherDrawerOpen(open);
     this.syncMaterialEditorUI(doc);
   }
 
   toggleMaterialEditor(
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): boolean {
     const open = this.session.toggleMaterialEditor();
     this.syncMaterialEditorUI(doc);
@@ -429,7 +596,7 @@ export class BrowserApp {
 
   async applyMaterialParameterPatch(
     patch: MaterialPatch,
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): Promise<void> {
     const code = this.session.getEditableMaterialCode();
     const { structuralChange } = this.session.updateMaterialParameters(code, patch);
@@ -437,25 +604,31 @@ export class BrowserApp {
       await this.rebuildEngines(false);
     }
     this.gpuEngine?.updateMaterialTable();
+    persistSession(this.session);
     this.syncMaterialEditorUI(doc);
+    syncCanvasDiffBadge(this.session, doc);
   }
 
   async resetActiveMaterial(
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): Promise<void> {
     const code = this.session.getEditableMaterialCode();
     this.session.resetMaterialParameters(code);
     await this.rebuildEngines(false);
     this.gpuEngine?.updateMaterialTable();
+    persistSession(this.session);
     this.syncMaterialEditorUI(doc);
+    syncCanvasDiffBadge(this.session, doc);
   }
 
   applyUIProfile(
     profile: ExperimentUIProfile = this.session.getEffectiveUIProfile(),
-    doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    doc?: Document | { getElementById(id: string): unknown } | null,
   ): void {
-    const targetDoc =
-      doc ?? (typeof document !== 'undefined' ? document : null);
+    const targetDoc = (doc ?? (typeof document !== 'undefined' ? document : null)) as
+      | Document
+      | { getElementById(id: string): HTMLElement | null }
+      | null;
     if (!targetDoc) return;
     const showGate =
       Boolean(profile.showGateVoltageSlider) ||
@@ -651,6 +824,8 @@ export class BrowserApp {
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
   ): void {
     applyAuthoringModal(this, doc);
+    persistSession(this.session);
+    this.updateUI(doc);
   }
 
   closeAuthoringModal(
@@ -688,7 +863,175 @@ export class BrowserApp {
   async applyWorldSettingsModal(
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): Promise<boolean> {
-    return applyWorldSettingsModal(this, doc);
+    const ok = await applyWorldSettingsModal(this, doc);
+    if (ok) {
+      persistSession(this.session);
+      this.updateUI(doc);
+    }
+    return ok;
+  }
+
+  keepMyVersion(
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): void {
+    this.session.loadedPresetHash = computePresetHash(this.session.preset);
+    persistSession(this.session);
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (targetDoc) {
+      const popover = targetDoc.getElementById('canvas-diff-popover') as HTMLElement | null;
+      if (popover) {
+        popover.hidden = true;
+      }
+      const badge = targetDoc.getElementById('canvas-diff-badge') as HTMLElement | null;
+      if (badge && typeof badge.setAttribute === 'function') {
+        badge.setAttribute('aria-expanded', 'false');
+      }
+    }
+    this.updateUI(doc);
+  }
+
+  openDiffDialog(
+    mode: 'reset' | 'switch',
+    targetPresetId?: string,
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): void {
+    this.pendingDiffDialogMode = mode;
+    this.pendingSwitchPresetId = targetPresetId ?? null;
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (!targetDoc) return;
+    const popover = targetDoc.getElementById('canvas-diff-popover') as HTMLElement | null;
+    if (popover) {
+      popover.hidden = true;
+    }
+    const badge = targetDoc.getElementById('canvas-diff-badge') as HTMLElement | null;
+    if (badge && typeof badge.setAttribute === 'function') {
+      badge.setAttribute('aria-expanded', 'false');
+    }
+    const titleEl = targetDoc.getElementById('canvas-diff-dialog-title') as HTMLElement | null;
+    const descEl = targetDoc.getElementById('canvas-diff-dialog-desc') as HTMLElement | null;
+    const confirmBtn = targetDoc.getElementById('btn-diff-confirm') as HTMLElement | null;
+    if (mode === 'switch') {
+      if (titleEl) titleEl.textContent = 'Switch lesson?';
+      if (descEl) {
+        descEl.textContent =
+          'Switching lessons will replace your local edits. You can download your version as JSON first.';
+      }
+      if (confirmBtn) confirmBtn.textContent = 'Switch lesson';
+    } else {
+      if (titleEl) titleEl.textContent = 'Reset to the shipped lesson?';
+      if (descEl) {
+        descEl.textContent =
+          'Your local edits will be replaced by the shipped lesson. You can download your version as JSON first.';
+      }
+      if (confirmBtn) confirmBtn.textContent = 'Reset';
+    }
+    const dlg = targetDoc.getElementById('canvas-diff-dialog') as HTMLDialogElement | null;
+    if (dlg) {
+      if (typeof dlg.showModal === 'function') {
+        dlg.showModal();
+      } else if (typeof dlg.setAttribute === 'function') {
+        dlg.setAttribute('open', '');
+      }
+    }
+  }
+
+  async confirmDiffDialog(
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): Promise<void> {
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (targetDoc) {
+      const dlg = targetDoc.getElementById('canvas-diff-dialog') as HTMLDialogElement | null;
+      if (dlg) {
+        if (typeof dlg.close === 'function') {
+          dlg.close();
+        } else if (typeof dlg.removeAttribute === 'function') {
+          dlg.removeAttribute('open');
+        }
+      }
+    }
+    const mode = this.pendingDiffDialogMode;
+    const switchId = this.pendingSwitchPresetId;
+    this.pendingDiffDialogMode = null;
+    this.pendingSwitchPresetId = null;
+
+    if (mode === 'switch' && switchId) {
+      this.session.loadPreset(switchId);
+      await this.rebuildEngines(true);
+      if (this.session.steps.length > 0) {
+        this.applyLessonStep(this.session.activeStepIndex);
+      }
+      persistSession(this.session);
+      this.updateUI(doc);
+    } else {
+      this.session.loadPreset(this.session.preset.id);
+      await this.rebuildEngines(true);
+      if (this.session.steps.length > 0) {
+        this.applyLessonStep(0);
+      }
+      persistSession(this.session);
+      this.updateUI(doc);
+    }
+  }
+
+  cancelDiffDialog(
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): void {
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (targetDoc) {
+      const dlg = targetDoc.getElementById('canvas-diff-dialog') as HTMLDialogElement | null;
+      if (dlg) {
+        if (typeof dlg.close === 'function') {
+          dlg.close();
+        } else if (typeof dlg.removeAttribute === 'function') {
+          dlg.removeAttribute('open');
+        }
+      }
+      if (this.pendingDiffDialogMode === 'switch') {
+        const selectEl = targetDoc.getElementById('experiment-select') as HTMLSelectElement | null;
+        if (selectEl) {
+          selectEl.value = this.session.preset.id;
+        }
+      }
+    }
+    this.pendingDiffDialogMode = null;
+    this.pendingSwitchPresetId = null;
+    this.updateUI(doc);
+  }
+
+  async handleExperimentSelectChange(
+    newPresetId: string,
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): Promise<'switched' | 'dialog-opened'> {
+    const { structural } = getCanvasDivergence(this.session);
+    if (structural.length > 0) {
+      this.openDiffDialog('switch', newPresetId, doc);
+      return 'dialog-opened';
+    }
+    this.session.loadPreset(newPresetId);
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    if (targetDoc) {
+      const popoverEl = targetDoc.getElementById('psu-electrode-popover') as HTMLElement | null;
+      if (popoverEl) popoverEl.style.display = 'none';
+    }
+    await this.rebuildEngines(true);
+    if (this.session.steps.length > 0) {
+      this.applyLessonStep(this.session.activeStepIndex);
+    }
+    persistSession(this.session);
+    this.updateUI(doc);
+    return 'switched';
+  }
+
+  async resetSimulation(
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): Promise<void> {
+    this.session.reset();
+    await this.rebuildEngines(false);
+    if (this.session.steps.length > 0) {
+      this.applyLessonStep(this.session.activeStepIndex);
+    }
+    persistSession(this.session);
+    this.updateUI(doc);
   }
 }
 
@@ -711,26 +1054,11 @@ export async function initApp(): Promise<void> {
   let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
   // Check URL hash for shared experiment or load from localStorage
-  let session: SimulationSession;
-  const urlHash = window.location.hash;
-  if (urlHash.includes('#e=')) {
-    try {
-      session = SimulationSession.fromShareHash(urlHash);
-    } catch {
-      session = new SimulationSession('f2-field-before-flow');
-    }
-  } else {
-    const saved = loadStorageState();
-    if (saved) {
-      try {
-        session = SimulationSession.fromSerializedState(saved);
-      } catch {
-        session = new SimulationSession('f2-field-before-flow');
-      }
-    } else {
-      session = new SimulationSession('f2-field-before-flow');
-    }
-  }
+  const startupResolved = resolveStartupSession(window.location.hash);
+  let session: SimulationSession = startupResolved.session;
+  const shouldApplyStartupStep = startupResolved.shouldApplyStartupStep;
+  const fromShareHash = startupResolved.fromShareHash;
+  let suppressStartupPersist = fromShareHash;
 
   // WebGPU availability check
   const fallbackEl = document.getElementById('webgpu-fallback');
@@ -1099,7 +1427,7 @@ export async function initApp(): Promise<void> {
       browserApp!.applyLessonStep(idx);
     },
     onStepsMutated: () => {
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
       updateUI();
     },
     showToast,
@@ -1123,11 +1451,18 @@ export async function initApp(): Promise<void> {
     });
     if (step) {
       cpuEngine = session.engine;
-      syncGpuProbes();
-      syncGpuParams();
-      refreshProbeValues();
+      if (session.sceneDirtyForRebuild) {
+        session.pause();
+        void rebuildEngines(false);
+      } else {
+        syncGpuProbes();
+        syncGpuParams();
+        refreshProbeValues();
+      }
       recordScopeEvent(`Step ${stepIndex + 1}`, '#38bdf8');
-      saveStorageState(session.toSerializedState());
+      if (!suppressStartupPersist) {
+        persistSession(session);
+      }
     }
     updateUI();
     storyboard.syncAll();
@@ -1156,7 +1491,7 @@ export async function initApp(): Promise<void> {
 
     pushGpuElectrodeState(true);
 
-    saveStorageState(session.toSerializedState());
+    persistSession(session);
     updateUI();
   }
 
@@ -1237,13 +1572,8 @@ export async function initApp(): Promise<void> {
     ).join('');
     experimentSelect.value = session.preset.id;
     experimentSelect.addEventListener('change', async () => {
-      session.loadPreset(experimentSelect.value);
       if (popoverEl) popoverEl.style.display = 'none';
-      saveStorageState(session.toSerializedState());
-      await rebuildEngines(true);
-      if (session.steps.length > 0) {
-        browserApp!.applyLessonStep(session.activeStepIndex);
-      }
+      await browserApp!.handleExperimentSelectChange(experimentSelect.value, document);
     });
   }
 
@@ -1471,10 +1801,111 @@ export async function initApp(): Promise<void> {
       btnScopeGhost.setAttribute('aria-pressed', hasGhost ? 'true' : 'false');
     }
 
+    syncCanvasDiffBadge(session, document);
     syncPopoverToActiveElectrode();
     updateCanvasCursor();
   }
   browserApp.updateUIFn = updateUI;
+
+  // Modified-canvas badge, popover, and confirmation dialog wiring
+  const canvasDiffBadge = document.getElementById('canvas-diff-badge') as HTMLButtonElement | null;
+  const canvasDiffPopover = document.getElementById('canvas-diff-popover') as HTMLElement | null;
+  const btnDiffKeep = document.getElementById('btn-diff-keep') as HTMLButtonElement | null;
+  const btnDiffReset = document.getElementById('btn-diff-reset') as HTMLButtonElement | null;
+  const canvasDiffDialog = document.getElementById('canvas-diff-dialog') as HTMLDialogElement | null;
+  const btnDiffDownload = document.getElementById('btn-diff-download') as HTMLButtonElement | null;
+  const btnDiffConfirm = document.getElementById('btn-diff-confirm') as HTMLButtonElement | null;
+  const btnDiffCancel = document.getElementById('btn-diff-cancel') as HTMLButtonElement | null;
+  const btnDiffDialogClose = document.getElementById('btn-diff-dialog-close') as HTMLButtonElement | null;
+
+  async function downloadCurrentJson() {
+    if (gpuEngine) {
+      await gpuEngine.syncTo(cpuEngine);
+    }
+    const state = session.toSerializedState();
+    const json = JSON.stringify(state, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `electron-canvas-${session.preset.id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (canvasDiffBadge && canvasDiffPopover) {
+    canvasDiffBadge.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = canvasDiffPopover.hidden;
+      if (willOpen) {
+        const rect = canvasDiffBadge.getBoundingClientRect();
+        canvasDiffPopover.style.top = `${Math.max(52, Math.round(rect.bottom + 6))}px`;
+        const maxLeft = Math.max(8, (window.innerWidth || 800) - 270);
+        canvasDiffPopover.style.left = `${Math.min(Math.max(8, Math.round(rect.left)), maxLeft)}px`;
+        canvasDiffPopover.hidden = false;
+        canvasDiffBadge.setAttribute('aria-expanded', 'true');
+      } else {
+        canvasDiffPopover.hidden = true;
+        canvasDiffBadge.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (canvasDiffPopover.hidden) return;
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !canvasDiffPopover.contains(target) &&
+        !canvasDiffBadge.contains(target)
+      ) {
+        canvasDiffPopover.hidden = true;
+        canvasDiffBadge.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  if (btnDiffKeep) {
+    btnDiffKeep.addEventListener('click', () => {
+      browserApp!.keepMyVersion(document);
+    });
+  }
+
+  if (btnDiffReset) {
+    btnDiffReset.addEventListener('click', () => {
+      browserApp!.openDiffDialog('reset', undefined, document);
+    });
+  }
+
+  if (btnDiffDownload) {
+    btnDiffDownload.addEventListener('click', async () => {
+      await downloadCurrentJson();
+    });
+  }
+
+  if (btnDiffConfirm) {
+    btnDiffConfirm.addEventListener('click', async () => {
+      if (popoverEl) popoverEl.style.display = 'none';
+      await browserApp!.confirmDiffDialog(document);
+    });
+  }
+
+  if (btnDiffCancel) {
+    btnDiffCancel.addEventListener('click', () => {
+      browserApp!.cancelDiffDialog(document);
+    });
+  }
+
+  if (btnDiffDialogClose) {
+    btnDiffDialogClose.addEventListener('click', () => {
+      browserApp!.cancelDiffDialog(document);
+    });
+  }
+
+  if (canvasDiffDialog) {
+    canvasDiffDialog.addEventListener('cancel', () => {
+      browserApp!.cancelDiffDialog(document);
+    });
+  }
 
   // Bind controls
   if (playBtn) {
@@ -1524,7 +1955,9 @@ export async function initApp(): Promise<void> {
       if (session.steps.length > 0) {
         browserApp!.applyLessonStep(session.activeStepIndex);
       }
+      persistSession(session);
       refreshProbeValues();
+      updateUI();
     });
   }
 
@@ -1560,7 +1993,7 @@ export async function initApp(): Promise<void> {
   if (btnAuthorApply) {
     btnAuthorApply.addEventListener('click', () => {
       browserApp.applyAuthoringModal();
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
       updateUI();
     });
   }
@@ -1678,18 +2111,7 @@ export async function initApp(): Promise<void> {
   // Save JSON
   if (saveJsonBtn) {
     saveJsonBtn.addEventListener('click', async () => {
-      if (gpuEngine) {
-        await gpuEngine.syncTo(cpuEngine);
-      }
-      const state = session.toSerializedState();
-      const json = JSON.stringify(state, null, 2);
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `electron-canvas-${session.preset.id}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadCurrentJson();
     });
   }
 
@@ -1706,7 +2128,8 @@ export async function initApp(): Promise<void> {
         try {
           const parsed = JSON.parse(reader.result as string);
           session = SimulationSession.fromSerializedState(parsed);
-          saveStorageState(session.toSerializedState());
+          browserApp!.session = session;
+          persistSession(session);
           await rebuildEngines(true);
         } catch (e) {
           alert('Failed to load experiment JSON.');
@@ -1732,7 +2155,7 @@ export async function initApp(): Promise<void> {
     const { di, dj } = session.resizeGrid(newW, newH, anchor);
     camera.state.centerX += di;
     camera.state.centerY += dj;
-    saveStorageState(session.toSerializedState());
+    persistSession(session);
     await rebuildEngines(true);
   }
 
@@ -1836,6 +2259,7 @@ export async function initApp(): Promise<void> {
       const bindingEnergy = parseFloat(inputMatBindingEnergy.value);
       if (Number.isFinite(bindingEnergy)) {
         await browserApp.applyMaterialParameterPatch({ bindingEnergy }, document);
+        updateUI();
       }
     });
   }
@@ -1844,6 +2268,7 @@ export async function initApp(): Promise<void> {
       const bondStiffness = parseFloat(inputMatBondStiffness.value);
       if (Number.isFinite(bondStiffness)) {
         await browserApp.applyMaterialParameterPatch({ bondStiffness }, document);
+        updateUI();
       }
     });
   }
@@ -1852,6 +2277,7 @@ export async function initApp(): Promise<void> {
       const energyOffset = parseFloat(inputMatEnergyOffset.value);
       if (Number.isFinite(energyOffset)) {
         await browserApp.applyMaterialParameterPatch({ energyOffset }, document);
+        updateUI();
       }
     });
   }
@@ -1964,6 +2390,7 @@ export async function initApp(): Promise<void> {
     btnClearCanvas.addEventListener('click', async () => {
       session.clearScene();
       await rebuildEngines(false);
+      persistSession(session);
       updateUI();
     });
   }
@@ -2001,7 +2428,7 @@ export async function initApp(): Promise<void> {
         gpuEngine.updateSiteMaterials(session.scene.materials);
         pushGpuElectrodeState(true);
         recordScopeEvent('Flip ±', '#f59e0b');
-        saveStorageState(session.toSerializedState());
+        persistSession(session);
         updateUI();
       }
     });
@@ -2045,7 +2472,8 @@ export async function initApp(): Promise<void> {
     cb.addEventListener('change', () => {
       const layerKey = cb.getAttribute('data-layer') as keyof LayerVisibility;
       session.layers[layerKey] = cb.checked;
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
+      updateUI();
     });
   });
 
@@ -2160,7 +2588,7 @@ export async function initApp(): Promise<void> {
       });
       syncGpuProbes();
       refreshProbeValues();
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
       updateUI();
     });
   }
@@ -2183,7 +2611,7 @@ export async function initApp(): Promise<void> {
       });
       syncGpuProbes();
       refreshProbeValues();
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
       updateUI();
     });
   }
@@ -2205,7 +2633,7 @@ export async function initApp(): Promise<void> {
       });
       syncGpuProbes();
       refreshProbeValues();
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
       updateUI();
     });
   }
@@ -2216,7 +2644,7 @@ export async function initApp(): Promise<void> {
       session.probes = [];
       probeManager.clear();
       syncGpuProbes();
-      saveStorageState(session.toSerializedState());
+      persistSession(session);
       updateUI();
     });
   }
@@ -2375,7 +2803,7 @@ export async function initApp(): Promise<void> {
     refreshProbeValues,
     updateUI,
     syncPopoverToActiveElectrode,
-    saveStorageState: () => saveStorageState(session.toSerializedState()),
+    saveStorageState: () => persistSession(session),
     isSpaceHeld: () => browserApp.spaceHeld,
     consumeSpaceChord: () => browserApp.consumeSpaceChord(),
     isKeyIHeld: () => browserApp.keyIHeld,
@@ -2624,8 +3052,14 @@ export async function initApp(): Promise<void> {
       }
     }
 
-    // Escape -> cancel active stroke/preview, or close PSU popover
+    // Escape -> cancel active stroke/preview, close diff popover, or close PSU popover
     if (e.code === 'Escape') {
+      if (canvasDiffPopover && !canvasDiffPopover.hidden) {
+        e.preventDefault();
+        canvasDiffPopover.hidden = true;
+        if (canvasDiffBadge) canvasDiffBadge.setAttribute('aria-expanded', 'false');
+        return;
+      }
       if (
         workspaceController.getMode() === 'STROKE' ||
         workspaceController.getMode() === 'PRESS_PENDING'
@@ -2739,6 +3173,10 @@ export async function initApp(): Promise<void> {
       session.reset();
       if (popoverEl) popoverEl.style.display = 'none';
       await rebuildEngines(false);
+      if (session.steps.length > 0) {
+        browserApp!.applyLessonStep(session.activeStepIndex);
+      }
+      persistSession(session);
       refreshProbeValues();
       updateUI();
       return;
@@ -2820,8 +3258,12 @@ export async function initApp(): Promise<void> {
   });
 
   browserApp.updateHoverStatusBar(null, document);
-  if (session.steps.length > 0) {
+  if (shouldApplyStartupStep && session.steps.length > 0) {
     browserApp.applyLessonStep(session.activeStepIndex);
+  }
+  suppressStartupPersist = false;
+  if (!fromShareHash) {
+    persistSession(session);
   }
   updateUI();
   resizeCanvas();

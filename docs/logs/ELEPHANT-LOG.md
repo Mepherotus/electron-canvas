@@ -249,3 +249,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Same as the first review: writing behaviour from memory.
 - **Proposed fix:** See the open `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` proposal in the entry above.
 - **Status:** open
+
+### 2026-11-04 | UI-1 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Drift audit of the `UI-1` worker.
+- **Friction:** My pristine definition listed sliders, switches, layers and steps but missed Flip Polarity, which rewrites contact cells, so every preset with contacts showed a false `Edited`. The worker's walk test could not catch it, and both Goldfish reviews missed it. The worker's own 390 px screenshot also showed the badge covered, yet the visual gate passed.
+- **Impact:** Two fixes after `ladder done`, and one audit pass spent on a browser measurement at 390 px.
+- **Workaround:** Compared cells against the baseline with contacts swapped, added tests, and shortened the painted `#btn-why-world` label under 899 px.
+- **Suspected cause:** The spec listed runtime controls from memory instead of walking every control that a student can reach. The visual gate asks for screenshots but no overlap check.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` → in `UX-1` and `UX-3`, require a rect-overlap check of top-bar controls for each badge label at 390 px.
+- **Status:** open

@@ -1,8 +1,9 @@
 /**
- * @module src/sim/morph.ts — Surgical charge-neutral cell morphing (`morphSceneCells`) for live multi-step storyboards.
- * @scope Owns `MorphPatch`, `MorphSceneResult`, and `morphSceneCells(engine, patches)`.
+ * @module src/sim/morph.ts — Surgical charge-neutral cell morphing (`morphSceneCells`) and patch painting (`applyPatchMaterials`) for live multi-step storyboards.
+ * @scope Owns `MorphPatch`, `MorphSceneResult`, `applyPatchMaterials(scene, patches)`, and `morphSceneCells(engine, patches)`.
  * @anti-scope Must never import DOM, UI, or WebGPU APIs; must never disturb exterior particles outside `patchSites = changedSites U haloSites`.
  * @invariants
+ * - WHEN `applyPatchMaterials` paints `patches` onto `scene.materials`, THE morph module SHALL clamp patch coordinates to `[0, width - 1] × [0, height - 1]` and apply the same stride and material resolution rules used by `morphSceneCells`.
  * - WHEN `morphSceneCells` applies `patches` to `engine.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
  * - WHEN `material` is `'donor'`/`MaterialCode.Donor` or `'acceptor'`/`MaterialCode.Acceptor` with `stride > 1`, THE morph module SHALL place the dopant on `(i % stride === 0 && j % stride === 0)` and fill non-dopant parity sites with `MaterialCode.Silicon`.
  * - THE morph module SHALL preserve all exterior nuclei and free electrons outside `patchSites` with their exact continuous positions `(x, y)` and velocities `(vx, vy)`.
@@ -17,6 +18,7 @@ import {
   MATERIALS,
   isBonded,
   siteMaterial,
+  type Scene,
 } from './scene.js';
 import {
   ElectronBoundState,
@@ -114,22 +116,16 @@ interface PreservedElectron {
 }
 
 /**
- * Surgically morphs scene cells in-place while preserving exterior particles
- * and maintaining local charge neutrality (`rho = 0`) inside the patched region.
+ * Paints `patches` onto `scene.materials` in-place using the exact coordinate clamping,
+ * material string/code resolution, and dopant stride rules of `morphSceneCells`.
+ * Returns the set of touched bonded site indices.
  */
-export function morphSceneCells(
-  engine: Engine,
+export function applyPatchMaterials(
+  scene: Scene,
   patches: ReadonlyArray<MorphPatch>,
-): MorphSceneResult {
-  const scene = engine.scene;
-  const w = engine.world;
-  const rng = engine.rng;
+): Set<number> {
   const width = scene.width;
   const height = scene.height;
-  const totalSites = width * height;
-
-  const oldMaterials = new Uint8Array(scene.materials);
-  const changedSites = new Set<number>();
   const touchedBondedSites = new Set<number>();
 
   for (const patch of patches) {
@@ -152,13 +148,36 @@ export function morphSceneCells(
             i % stride === 0 && j % stride === 0 ? baseMat : MaterialCode.Silicon;
         }
         const site = j * width + i;
+        const prevMat = scene.materials[site];
         scene.materials[site] = targetMat;
-        if (isBonded(oldMaterials[site]) || isBonded(targetMat)) {
+        if (isBonded(prevMat) || isBonded(targetMat)) {
           touchedBondedSites.add(site);
         }
       }
     }
   }
+
+  return touchedBondedSites;
+}
+
+/**
+ * Surgically morphs scene cells in-place while preserving exterior particles
+ * and maintaining local charge neutrality (`rho = 0`) inside the patched region.
+ */
+export function morphSceneCells(
+  engine: Engine,
+  patches: ReadonlyArray<MorphPatch>,
+): MorphSceneResult {
+  const scene = engine.scene;
+  const w = engine.world;
+  const rng = engine.rng;
+  const width = scene.width;
+  const height = scene.height;
+  const totalSites = width * height;
+
+  const oldMaterials = new Uint8Array(scene.materials);
+  const changedSites = new Set<number>();
+  const touchedBondedSites = applyPatchMaterials(scene, patches);
 
   for (let s = 0; s < totalSites; s++) {
     if (scene.materials[s] !== oldMaterials[s]) {

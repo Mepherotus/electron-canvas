@@ -183,7 +183,7 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
   - Goldfish reviewers write findings to `.agent/tmp/phase-<ID>-goldfish.md` and edit nothing. The elephant resolves each finding (FIX / DEFER / REJECT) via `ladder note`, rewrites any prompt step the resolution supersedes, runs `npm run ladder handoff <ID>`, and the worker then starts in a new session from that file.
   - `docs/UI-UX-SPEC.md` (`v2.2`): Pixel-exact `1920x1080` shell layout, `#teacher-drawer`, HUD `safeRect`, 6-tier `PointerArbiter`, and `screenToGrid` / `gridToScreen` affine contracts.
   - `docs/logs/` (`ELEPHANT-LOG.md`, `GOLDFISH-LOG.md`, `WORKER-LOG.md`, format in `README.md`): append-only friction logs. Every agent appends the friction it meets to its role's log in the standard entry format, at least one entry per task; the elephant triages them into skill, directive and tool fixes (`docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §7).
-  - `docs/mockups/ui-v2-mockup.html`: Interactive reference mockup with `#selftest` (66 synthetic-event assertions).
+  - `docs/mockups/ui-v2-mockup.html`: Interactive reference mockup with `#selftest` (70 synthetic-event assertions).
 - **WSL2 Git Sandbox Guardrail**:
   - Always pass `--no-optional-locks` (or `GIT_OPTIONAL_LOCKS=0`) on read-only git commands (`git --no-optional-locks status`, `git --no-optional-locks log`, `git --no-optional-locks diff`) so `.git/index.lock` never fails in sandboxed WSL2 environments.
 - **DAG CLI (`scripts/ladder.ts`) & Elephant Context Generator (`scripts/elephant-pack.ts`)**:

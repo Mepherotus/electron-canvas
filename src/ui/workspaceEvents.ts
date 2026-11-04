@@ -17,6 +17,7 @@
  * - WHEN a pointerdown event occurs on the canvas, THE PointerArbiter SHALL resolve interaction priority strictly in order: (1) Pinch/Pan (`activeTouches.size === 2`, middle button, or `Space + left-drag`), (2) Probe handle drag (`DRAG_PROBE`), (3) Switch/PSU `PRESS_PENDING` (`< 4 px` travel and `< 300 ms` hold on pointerup toggles switch or selects electrode; `>= 4 px` drag demotes to `STROKE`), (4) Guided-lesson lock (`allowBrushes().length === 0` falls back to `PAN`), (5) Active CAD tool (`pen | box | wire | loop | stamp`), (6) Eyedropper (`Alt + Left-click` or `KeyI + Left-click`) and right-click Eraser.
  * - WHEN `Shift + Left-drag` or `Alt + Left-click` occurs on the canvas, THE PointerArbiter SHALL never pan the camera; `Shift` locks orthogonal pen axes, constrains square boxes, or flips wire elbows, and `Alt` invokes the material Eyedropper.
  * - WHEN `Escape` or `pointercancel` occurs during an active stroke or preview, THE PointerArbiter SHALL revert uncommitted scene modifications via `session.cancelStroke()`, clear ghost previews, and return to `IDLE` without pushing an undo snapshot.
+ * - WHEN a probe drag or a scene-modifying stroke (`pen | box | wire | loop | stamp`) finishes on `pointerup`, THE workspaceEvents module SHALL persist the session via `persistSession(session)` (or `options.saveStorageState`).
  * - WHEN wheel events fire on the canvas, THE workspaceEvents module SHALL calculate `wheelZoomFactor` with `preventDefault()` and scale camera zoom around the cursor world position.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -25,7 +26,7 @@
 import { siteMaterial, MaterialCode } from '../sim/scene.js';
 import type { WebGPUEngine } from '../webgpu/engine.js';
 import { ViewportCamera, wheelZoomFactor } from './camera.js';
-import { SimulationSession } from './sessionController.js';
+import { SimulationSession, persistSession } from './sessionController.js';
 import {
   hitTestElectrode,
   hitTestSwitch,
@@ -37,7 +38,6 @@ import {
   moveProbeHandle,
 } from './probes.js';
 import { resolveCanvasCursor } from './overlay.js';
-import { saveStorageState } from './share.js';
 
 export type ArbiterMode =
   | 'IDLE'
@@ -712,10 +712,17 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
         if (options.saveStorageState) {
           options.saveStorageState();
         } else {
-          saveStorageState(session.toSerializedState());
+          persistSession(session);
         }
+        options.updateUI();
       }
       if (session.sceneDirtyForRebuild) {
+        if (options.saveStorageState) {
+          options.saveStorageState();
+        } else {
+          persistSession(session);
+        }
+        options.updateUI();
         await options.rebuildEngines(false);
       }
     }

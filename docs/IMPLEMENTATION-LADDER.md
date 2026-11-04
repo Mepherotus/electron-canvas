@@ -106,7 +106,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **8** | **`HOTFIX-1`** | `DONE` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **11** | **`UI-1`** | `READY` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
 | **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
@@ -1292,7 +1292,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `UI-1`: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading
 
 * **Phase ID:** `UI-1`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
@@ -1369,6 +1369,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant audit of HOTFIX-1 (2026-11-04), in scope here because this phase already edits `sessionController.ts` and `app.ts`. (1) `applyLessonStep` now restores defaults, so a teacher-drawer edit of `valenceElectrons` or `bondSlots` followed by a storyboard step goes through `updateMaterialParameters` with `structuralChange = true`: `session.engine` is rebuilt, but `applyLessonStepFn` in `src/ui/app.ts` and `SimulationController.applyLessonStep` keep the old `gpuEngine`, so the engines diverge. Make a structural change during a step set `sceneDirtyForRebuild` or return a flag that triggers the existing rebuild path, and add a test. (2) `applyLessonStepFn` calls the local `updateUI()`, which never calls `syncMaterialEditorUI`, so the drawer sliders keep showing discarded edits after a step. Sync them there and add a test.
   * **[Handoff Note]:** Goldfish review 2026-11-04 resolved (spec above rewritten to match). FIX: G1-1, G2-2 `loadedPresetHash`; G1-2 exact strings; G1-3, G3-1 step-aware baseline with `appliedStepIndex`; G1-4, G4-2 precedence and Keep semantics; G1-5 full hash fields; G2-1 keep `STORAGE_KEY`, emit `v: 2`, lessons stay `v: 1`; G2-3 cached baseline; G2-4 structural step fix; G2-5 all 16 call sites plus missing ones; G2-7 popover outside `#top-bar`; G2-8 line references dropped; G3-2 skip the startup step on a restore; G3-3 last-preset key and lesson-switch dialog; G3-5 `unlockAllControls` excluded; G4-1 `share.test.ts` update and `appliedStepIndex`; G4-3 `data-diff-state`; G4-4 `127.0.0.1` reminder. REJECT: G2-3 temperature persistence and the G3-1 runtime fallback chain, because runtime changes no longer count (Checkpoint `UI-1-1`); G3-4 changing `reset()`, because the new Reset uses `loadPreset`. CORRECTION to my HOTFIX-1 note above, item (2): the live app already syncs the material editor through `applyUIProfile`; only `BrowserApp.updateUI` lacks it, so add `syncMaterialEditorUI` there. DEFER: the 48 px height of `#canvas-diff-badge` to `UX-3`.
   * **[Handoff Note]:** Goldfish re-review 2026-11-04 resolved (spec above edited to match); this was the one allowed re-review, so the worker starts next. FIX: G1-1 `reset` keeps the hash, `KeyR` reapplies the step, and `stale` is false with no differences; G1-2 `stepIndex` restored in `fromSerializedState`; G1-3 tooltip format and prompt step; G2-1 `dcVoltage` excluded from electrode comparison, and electrodes restored on steps with overrides; G2-2 `materialOverrides` saved and restored; G2-3 `showWorldSettings` round-trip; G2-4 effective world values; G3-1 callers rebuild, correcting the frame-loop claim in the first resolution; G3-2 `serializeScene` plus sorted keys; G4-1 badge stays visible at 390 px. Accepted trade-off: a teacher's direct `dcVoltage` edit does not count as `Electrodes changed`, because sliders and steps write the same field.
+  * **[Handoff Note]:** Visual review gate passed on clean 127.0.0.1:8124 origin (localhost:8124 untouched; mockup #selftest 70/70). Screenshots saved at /home/mepherotus/.gemini/antigravity/brain/7edc6aaa-c682-43c5-9241-4122273af2c9/ui1-1920x1080-{pristine,edited,outdated,unknown}.png and /home/mepherotus/.gemini/antigravity/brain/7edc6aaa-c682-43c5-9241-4122273af2c9/ui1-390x844-{pristine,edited,outdated,unknown}.png. Verification: npm run typecheck, npm test (69 files, 1028 tests), bash scripts/test-gpu.sh (21 files, 156 tests), git diff --exit-code lessons/, npm run ladder:validate, npm run graph:docs -- --check, npm run headers:audit, npm run build.
 
 ---
 
@@ -1460,6 +1461,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `UX-1-1`:** Items 4 and 9 were seen once and need confirming before any fix.
+  * **[Handoff Note]:** From UI-1: #top-bar now mounts #canvas-diff-badge next to #experiment-select with #canvas-diff-popover and <dialog id="canvas-diff-dialog"> outside #top-bar; persistSession(session) in src/ui/sessionController.ts replaces direct saveStorageState calls.
 
 ---
 
@@ -1664,4 +1666,5 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From HOTFIX-1: PSU test sign and cross-lesson material reset landed; main test suite restored to green.
   * **[Handoff Note]:** From DOCS-1: Agent-facing docs (AGENTS.md, skills, KNOWN-INCONSISTENCIES, EXTERNAL-ELEPHANT-WORKFLOW, llms.txt) reconciled; elephant-pack CLI flag list unified across AGENTS.md §1/§12 and ladder workflows/skills, external-elephant-ladder skill mirrors synced (0 diff), and MCP harness naming documented in AGENTS.md §9. Checkpoint DOCS-1-1 remains scheduled after PHYS-0/0B/3.
   * **[Handoff Note]:** CI-1 added [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml) at the top of README.md; keep the CI status badge when rewriting README.md in 7A.
+  * **[Handoff Note]:** From UI-1: SerializedExperimentState emits v: 2 with presetHash, stepIndex, and materialOverrides (lessons/*.json remain v: 1 via exportLessonPresetToJson); getCanvasDivergence(session) and persistSession(session) are exported from src/ui/sessionController.ts.
 

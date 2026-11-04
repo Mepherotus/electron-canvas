@@ -1,9 +1,9 @@
 /**
- * @module src/ui/sessionController.ts — Headless simulation session coordinator, state machine, dual-engine lifecycle, and undo/redo history manager.
+ * @module src/ui/sessionController.ts — Headless simulation session coordinator, state machine, step-aware divergence detector, dual-engine lifecycle, and undo/redo history manager.
  * @scope
  * - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, electrode management, undo/redo history stack, and URL hash / JSON serialization.
  * - `SimulationController`: dual-engine execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping.
- * - `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, and `resizeSceneNonDestructive`.
+ * - `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, and `resizeSceneNonDestructive`.
  * @anti-scope
  * - Must never query or bind to DOM elements directly (`document.getElementById`, `document.querySelector`, `window`, `HTMLElement`);
  * - Must never import the Node-only `webgpu` npm package;
@@ -19,7 +19,10 @@
  * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
  * - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
- * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells` and SHALL invoke `gpuEngine.updateMaterialTable()` on every step.
+ * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, and set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural.
+ * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
+ * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
+ * - WHEN `persistSession(session)` is called, THE sessionController module SHALL write `session.toSerializedState()` (`v: 2`) to storage only when `structural` is non-empty or `stale` is truthy, and SHALL call `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -44,6 +47,7 @@ import {
   DEFAULT_MATERIALS,
   updateMaterialSpec,
   resetMaterialsToDefault,
+  type Material,
   type MaterialPatch,
 } from '../sim/materials.js';
 import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.js';
@@ -94,12 +98,15 @@ import {
   deserializeScene,
   type SerializedExperimentState,
   saveStorageState,
+  clearStorageState,
+  saveLastPresetId,
+  computePresetHash,
 } from './share.js';
 import { SceneHistoryStack, type CanvasSnapshot } from './history.js';
-import { morphSceneCells } from '../sim/morph.js';
+import { morphSceneCells, applyPatchMaterials } from '../sim/morph.js';
 import type { ViewportCamera, ScreenRect, GridRect } from './camera.js';
 
-export { morphSceneCells } from '../sim/morph.js';
+export { morphSceneCells, applyPatchMaterials } from '../sim/morph.js';
 
 export const SETTING_KEY_TO_ID: Record<string, string> = {
   c: 'setting-c',
@@ -377,9 +384,359 @@ export function applyElectrodeConfigPatch(
   gpuEngine?.uploadPhi(cpuEngine.grid.phi, true);
   gpuEngine?.updatePumpContacts?.(cpuEngine.pump);
 
-  saveStorageState(session.toSerializedState());
+  persistSession(session);
   feedback?.updateUI?.();
   return effectiveV;
+}
+
+export interface CanvasDivergenceResult {
+  structural: string[];
+  stale: boolean | 'unknown';
+}
+
+export type CanvasDivergence = CanvasDivergenceResult;
+
+interface StepBaseline {
+  scene: Scene;
+  materialsTable: Record<MaterialCode, Material>;
+  probes: Probe[];
+  stepsJson: string;
+  predictionJson: string;
+  uiProfileJson: string;
+  presetHash: string;
+}
+
+function sortKeysDeepLocal(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map(sortKeysDeepLocal);
+  }
+  if (val !== null && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(obj).sort()) {
+      if (obj[k] !== undefined) {
+        sorted[k] = sortKeysDeepLocal(obj[k]);
+      }
+    }
+    return sorted;
+  }
+  return val;
+}
+
+const baselineCache = new WeakMap<ExperimentPreset, Map<number | null, StepBaseline>>();
+
+function getStepBaseline(preset: ExperimentPreset, stepIndex: number | null): StepBaseline {
+  let stepMap = baselineCache.get(preset);
+  if (!stepMap) {
+    stepMap = new Map<number | null, StepBaseline>();
+    baselineCache.set(preset, stepMap);
+  }
+  const existing = stepMap.get(stepIndex);
+  if (existing) {
+    return existing;
+  }
+
+  const scene = preset.buildScene();
+  let discovered = discoverElectrodes(scene);
+  const presetSteps = preset.steps ?? [];
+  const step =
+    stepIndex !== null && stepIndex >= 0 && stepIndex < presetSteps.length
+      ? presetSteps[stepIndex]
+      : null;
+
+  if (step?.cellPatches && step.cellPatches.length > 0) {
+    applyPatchMaterials(scene, step.cellPatches);
+    discovered = discoverElectrodes(scene);
+  }
+
+  if (step?.electrodeOverrides && step.electrodeOverrides.length > 0) {
+    for (const ov of step.electrodeOverrides) {
+      let targetId: number | undefined;
+      if (ov.electrodeIndex !== undefined) {
+        targetId = discovered.electrodes[ov.electrodeIndex]?.config.id;
+      } else if (ov.role) {
+        const el = discovered.electrodes.find((e) => {
+          if (ov.role === 'gate') return e.isInsulatedGate;
+          if (ov.role === 'plus') return !e.isInsulatedGate && e.isPlusSeed;
+          return !e.isInsulatedGate && !e.isPlusSeed;
+        });
+        targetId = el?.config.id;
+      }
+      if (targetId !== undefined) {
+        const cfg = scene.electrodes?.find((c) => c.id === targetId);
+        if (cfg) {
+          Object.assign(cfg, {
+            ...(ov.mode !== undefined ? { mode: ov.mode } : {}),
+            ...(ov.dcOffset !== undefined ? { dcVoltage: ov.dcOffset } : {}),
+            ...(ov.acAmp !== undefined ? { acAmplitude: ov.acAmp } : {}),
+            ...(ov.acFreq !== undefined ? { frequency: ov.acFreq } : {}),
+            ...(ov.acPhaseDeg !== undefined ? { phase: (ov.acPhaseDeg * Math.PI) / 180 } : {}),
+            ...(ov.workFunction !== undefined ? { workFunction: ov.workFunction } : {}),
+          });
+        }
+      }
+    }
+  }
+
+  const materialsTable = {} as Record<MaterialCode, Material>;
+  for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
+    const def = DEFAULT_MATERIALS[c];
+    const ov = step?.materialOverrides?.[c];
+    const target: Material = { ...def, ...ov };
+    if (ov?.bindingEnergy !== undefined) {
+      target.freeingEnergy = Math.max(0, Number(ov.bindingEnergy));
+    }
+    materialsTable[c] = target;
+  }
+
+  const probes = (step?.probes ?? preset.defaultProbes).map((p) => ({ ...p }));
+  const stepsJson = JSON.stringify(sortKeysDeepLocal(presetSteps));
+  const predictionJson = JSON.stringify(sortKeysDeepLocal(preset.prediction ?? null));
+  const uiProfileJson = JSON.stringify(sortKeysDeepLocal(preset.uiProfile));
+  const bareBaseline = stepIndex !== null ? stepMap.get(null) : undefined;
+  const presetHash = bareBaseline ? bareBaseline.presetHash : computePresetHash(preset);
+
+  const built: StepBaseline = {
+    scene,
+    materialsTable,
+    probes,
+    stepsJson,
+    predictionJson,
+    uiProfileJson,
+    presetHash,
+  };
+  stepMap.set(stepIndex, built);
+  return built;
+}
+
+function probesMatch(a: Probe, b: Probe): boolean {
+  if (a.id !== b.id || a.type !== b.type || a.label !== b.label) return false;
+  if (a.type === 'voltmeter' && b.type === 'voltmeter') {
+    return a.ax === b.ax && a.ay === b.ay && a.bx === b.bx && a.by === b.by;
+  }
+  if (a.type === 'ammeter' && b.type === 'ammeter') {
+    return a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
+  }
+  if (a.type === 'thermometer' && b.type === 'thermometer') {
+    return (
+      a.x === b.x &&
+      a.y === b.y &&
+      (a.radius ?? undefined) === (b.radius ?? undefined) &&
+      (a.rx ?? undefined) === (b.rx ?? undefined) &&
+      (a.ry ?? undefined) === (b.ry ?? undefined)
+    );
+  }
+  return false;
+}
+
+/**
+ * Compares electrode phases modulo a half turn. Each `flipPolarity` advances AC phase by
+ * half a turn, and a step can restore the preset phase between two flips, so the phase
+ * and the contact cells can disagree after runtime use alone.
+ */
+function phasesMatch(a: number, b: number): boolean {
+  const offset = (((a - b) % Math.PI) + Math.PI) % Math.PI;
+  return offset < 1e-9 || Math.PI - offset < 1e-9;
+}
+
+/**
+ * Pure step-aware divergence detector comparing `session` against the shipped lesson
+ * at `session.appliedStepIndex`. Flip Polarity is a runtime control, so cells are also
+ * compared against the baseline with its contacts swapped and the lower count wins.
+ */
+export function getCanvasDivergence(session: SimulationSession): CanvasDivergenceResult {
+  const baseline = getStepBaseline(session.preset, session.appliedStepIndex);
+  const structural: string[] = [];
+
+  // 1. Grid size changed
+  const gridSizeMatches =
+    session.scene.width === baseline.scene.width &&
+    session.scene.height === baseline.scene.height;
+  if (!gridSizeMatches) {
+    structural.push('Grid size changed');
+  }
+
+  // 2. Materials: N cell(s) changed (a full contact swap from Flip Polarity counts as zero)
+  if (gridSizeMatches) {
+    const curMats = session.scene.materials;
+    const baseMats = baseline.scene.materials;
+    let diffCells = 0;
+    let flippedDiffCells = 0;
+    for (let i = 0; i < curMats.length; i++) {
+      const cur = curMats[i];
+      const base = baseMats[i];
+      if (cur !== base) {
+        diffCells++;
+      }
+      const flippedBase =
+        base === MaterialCode.ContactPlus
+          ? MaterialCode.ContactMinus
+          : base === MaterialCode.ContactMinus
+            ? MaterialCode.ContactPlus
+            : base;
+      if (cur !== flippedBase) {
+        flippedDiffCells++;
+      }
+    }
+    const changedCells = Math.min(diffCells, flippedDiffCells);
+    if (changedCells > 0) {
+      structural.push(`Materials: ${changedCells} ${changedCells === 1 ? 'cell' : 'cells'} changed`);
+    }
+  }
+
+  // 3. Material settings changed
+  let matSettingsChanged = false;
+  for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
+    const cur = MATERIALS[c];
+    const base = baseline.materialsTable[c];
+    if (
+      cur.hasNucleus !== base.hasNucleus ||
+      cur.coreCharge !== base.coreCharge ||
+      cur.valence !== base.valence ||
+      cur.valenceElectrons !== base.valenceElectrons ||
+      cur.bondSlots !== base.bondSlots ||
+      cur.bondStiffness !== base.bondStiffness ||
+      cur.freeingEnergy !== base.freeingEnergy ||
+      cur.bindingEnergy !== base.bindingEnergy ||
+      cur.energyOffset !== base.energyOffset
+    ) {
+      matSettingsChanged = true;
+      break;
+    }
+  }
+  if (matSettingsChanged) {
+    structural.push('Material settings changed');
+  }
+
+  // 4. Electrodes changed (every config field except dcVoltage)
+  const curElectrodes = session.scene.electrodes ?? [];
+  const baseElectrodes = baseline.scene.electrodes ?? [];
+  let electrodesChanged = curElectrodes.length !== baseElectrodes.length;
+  if (!electrodesChanged) {
+    for (let i = 0; i < curElectrodes.length; i++) {
+      const a = curElectrodes[i];
+      const b = baseElectrodes[i];
+      if (
+        a.id !== b.id ||
+        a.label !== b.label ||
+        a.mode !== b.mode ||
+        a.acAmplitude !== b.acAmplitude ||
+        a.frequency !== b.frequency ||
+        !phasesMatch(a.phase, b.phase) ||
+        a.workFunction !== b.workFunction
+      ) {
+        electrodesChanged = true;
+        break;
+      }
+    }
+  }
+  if (electrodesChanged) {
+    structural.push('Electrodes changed');
+  }
+
+  // 5. Probes: +N, Probes: -N or Probes edited
+  const curProbes = session.probes;
+  const baseProbes = baseline.probes;
+  if (curProbes.length > baseProbes.length) {
+    structural.push(`Probes: +${curProbes.length - baseProbes.length}`);
+  } else if (curProbes.length < baseProbes.length) {
+    structural.push(`Probes: -${baseProbes.length - curProbes.length}`);
+  } else {
+    let probesEdited = false;
+    for (let i = 0; i < curProbes.length; i++) {
+      if (!probesMatch(curProbes[i], baseProbes[i])) {
+        probesEdited = true;
+        break;
+      }
+    }
+    if (probesEdited) {
+      structural.push('Probes edited');
+    }
+  }
+
+  // 6. Storyboard edited
+  if (JSON.stringify(sortKeysDeepLocal(session.steps)) !== baseline.stepsJson) {
+    structural.push('Storyboard edited');
+  }
+
+  // 7. Title edited
+  if (
+    session.getEffectiveTitle() !== session.preset.title ||
+    session.getEffectiveSubtitle() !== session.preset.subtitle
+  ) {
+    structural.push('Title edited');
+  }
+
+  // 8. Guidance edited
+  if (session.getEffectiveGuidance() !== session.preset.guidance) {
+    structural.push('Guidance edited');
+  }
+
+  // 9. Prediction edited
+  const effPred = session.getEffectivePrediction() ?? null;
+  if (JSON.stringify(sortKeysDeepLocal(effPred)) !== baseline.predictionJson) {
+    structural.push('Prediction edited');
+  }
+
+  // 10. UI profile edited
+  const effProf = session.getEffectiveUIProfile();
+  if (JSON.stringify(sortKeysDeepLocal(effProf)) !== baseline.uiProfileJson) {
+    structural.push('UI profile edited');
+  }
+
+  // 11. World settings changed (every key of DEFAULT_WORLD except surroundingsTemperature, plus relaxCoupling)
+  const worldKeys = new Set<keyof WorldSettings>([
+    ...(Object.keys(DEFAULT_WORLD) as Array<keyof WorldSettings>),
+    ...(Object.keys(session.worldOverrides ?? {}) as Array<keyof WorldSettings>),
+    ...(Object.keys(session.preset.worldOverrides ?? {}) as Array<keyof WorldSettings>),
+  ]);
+  let worldChanged = false;
+  for (const k of worldKeys) {
+    if (k === 'surroundingsTemperature') continue;
+    const defaultVal =
+      k === 'relaxCoupling'
+        ? (DEFAULT_WORLD.relaxCoupling ?? DEFAULT_RELAX_COUPLING)
+        : DEFAULT_WORLD[k];
+    const effVal = session.worldOverrides?.[k] ?? defaultVal;
+    const baseVal = session.preset.worldOverrides?.[k] ?? defaultVal;
+    if (effVal !== baseVal) {
+      worldChanged = true;
+      break;
+    }
+  }
+  if (worldChanged) {
+    structural.push('World settings changed');
+  }
+
+  let stale: boolean | 'unknown' = false;
+  if (structural.length > 0) {
+    if (session.loadedPresetHash === undefined) {
+      stale = false;
+    } else if (session.loadedPresetHash === null) {
+      stale = 'unknown';
+    } else {
+      stale = session.loadedPresetHash !== baseline.presetHash;
+    }
+  }
+
+  return { structural, stale };
+}
+
+/**
+ * Persists `session` to localStorage only when `structural` is non-empty or `stale` is truthy,
+ * clearing `STORAGE_KEY` otherwise, while always recording `session.preset.id` under `LAST_PRESET_KEY`.
+ */
+export function persistSession(
+  session: SimulationSession,
+  storage?: Pick<Storage, 'setItem'> & { removeItem?: (key: string) => void },
+): void {
+  saveLastPresetId(session.preset.id, storage);
+  const { structural, stale } = getCanvasDivergence(session);
+  if (structural.length > 0 || Boolean(stale)) {
+    saveStorageState(session.toSerializedState(), storage);
+  } else {
+    clearStorageState(storage);
+  }
 }
 
 /**
@@ -434,6 +791,8 @@ export class SimulationSession {
   }> | null = null;
   steps: LessonStep[] = [];
   activeStepIndex: number = 0;
+  appliedStepIndex: number | null = null;
+  loadedPresetHash?: string | null = undefined;
   activeSpotlightRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
   visitedSteps: Set<number> = new Set([0]);
   stepPage: number = 0;
@@ -558,6 +917,8 @@ export class SimulationSession {
     this.activeElectrodeId = null;
     this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
     this.activeStepIndex = 0;
+    this.appliedStepIndex = null;
+    this.loadedPresetHash = undefined;
     this.visitedSteps = new Set([0]);
     this.stepPage = 0;
     this.activeSpotlightRect = this.steps[0]?.spotlightRect
@@ -589,6 +950,8 @@ export class SimulationSession {
     this.probes = this.preset.defaultProbes.map((p) => ({ ...p }));
     this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
     this.activeStepIndex = 0;
+    this.appliedStepIndex = null;
+    this.loadedPresetHash = undefined;
     this.visitedSteps = new Set([0]);
     this.stepPage = 0;
     this.activeSpotlightRect = this.steps[0]?.spotlightRect
@@ -621,6 +984,7 @@ export class SimulationSession {
     this.probes = this.preset.defaultProbes.map((p) => ({ ...p }));
     this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
     this.activeStepIndex = 0;
+    this.appliedStepIndex = null;
     this.visitedSteps = new Set([0]);
     this.stepPage = 0;
     this.activeSpotlightRect = this.steps[0]?.spotlightRect
@@ -982,6 +1346,12 @@ export class SimulationSession {
     resetMaterialsToDefault(code);
     this.sceneVersion++;
     this.buildEngine();
+  }
+
+  applyWorldSettings(patch: Partial<WorldSettings>): void {
+    this.world = { ...this.world, ...patch };
+    this.worldOverrides = { ...(this.worldOverrides ?? {}), ...patch };
+    this.engine.syncWorldParams(this.world);
   }
 
   getElectrodeConfig(id: number): ElectrodeConfig | undefined {
@@ -1442,6 +1812,7 @@ export class SimulationSession {
     const idx = Math.max(0, Math.min(list.length - 1, Math.floor(stepIndex)));
     const step = list[idx];
     this.activeStepIndex = idx;
+    this.appliedStepIndex = idx;
     this.visitedSteps.add(idx);
 
     // 1. Snapshot current oscilloscope trace into ghostSeries before applying the new step
@@ -1494,6 +1865,7 @@ export class SimulationSession {
     }
 
     // 2. Material overrides (absolute step semantics: DEFAULT_MATERIALS + step.materialOverrides, before cell morphing)
+    let structuralMaterialChange = false;
     for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
       const def = DEFAULT_MATERIALS[c];
       const ov = step.materialOverrides?.[c];
@@ -1541,16 +1913,48 @@ export class SimulationSession {
         changed = true;
       }
       if (changed) {
-        this.updateMaterialParameters(c, patch);
+        const res = this.updateMaterialParameters(c, patch);
+        if (res.structuralChange) {
+          structuralMaterialChange = true;
+        }
       }
     }
-    options?.gpuEngine?.updateMaterialTable();
+    if (structuralMaterialChange) {
+      this.sceneDirtyForRebuild = true;
+    } else {
+      options?.gpuEngine?.updateMaterialTable();
+    }
 
     // 3. Surgical cell morphing
     if (step.cellPatches && step.cellPatches.length > 0) {
       morphSceneCells(this.engine, step.cellPatches);
       this.sceneVersion++;
-      options?.gpuEngine?.syncMorphedState(this.engine);
+      if (!structuralMaterialChange) {
+        options?.gpuEngine?.syncMorphedState(this.engine);
+      }
+    }
+
+    // Restore preset electrode configs before setSourceVoltage when step defines electrodeOverrides
+    if (step.electrodeOverrides && step.electrodeOverrides.length > 0) {
+      const bareBaseline = getStepBaseline(this.preset, null);
+      if (!this.scene.electrodes) {
+        discoverElectrodes(this.scene);
+      }
+      const baseElectrodes = bareBaseline.scene.electrodes ?? [];
+      for (const cfg of this.scene.electrodes ?? []) {
+        const baseCfg = baseElectrodes.find((b) => b.id === cfg.id);
+        if (baseCfg) {
+          Object.assign(cfg, { ...baseCfg });
+        } else {
+          cfg.mode = 'dc';
+          cfg.dcVoltage = 0;
+          cfg.acAmplitude = 0;
+          cfg.frequency = 0.15;
+          cfg.phase = 0;
+          cfg.workFunction = 0.08;
+        }
+      }
+      this.engine.refreshElectrodes(false);
     }
 
     // 4. Source voltage, gate voltage, temperature, switchClosed
@@ -1563,11 +1967,15 @@ export class SimulationSession {
     if (typeof step.temperature === 'number') {
       this.world.surroundingsTemperature = step.temperature;
       this.engine.setSurroundingsTemperature(step.temperature);
-      options?.gpuEngine?.setSurroundingsTemperature(step.temperature);
+      if (!structuralMaterialChange) {
+        options?.gpuEngine?.setSurroundingsTemperature(step.temperature);
+      }
     }
     if (typeof step.switchClosed === 'boolean') {
       this.setSwitchOpen(!step.switchClosed);
-      options?.gpuEngine?.setSwitchOpen(!step.switchClosed);
+      if (!structuralMaterialChange) {
+        options?.gpuEngine?.setSwitchOpen(!step.switchClosed);
+      }
     }
 
     // 5. Electrode overrides
@@ -1606,7 +2014,9 @@ export class SimulationSession {
     // 6. Probes & Layers & Dock / Scope mode & Spotlight
     if (step.probes) {
       this.probes = step.probes.map((p) => ({ ...p }));
-      options?.gpuEngine?.updateProbes(this.probes);
+      if (!structuralMaterialChange) {
+        options?.gpuEngine?.updateProbes(this.probes);
+      }
     }
     if (step.layers) {
       this.layers = { ...this.layers, ...step.layers };
@@ -1624,7 +2034,12 @@ export class SimulationSession {
     }
 
     // 7. Warmup steps
-    if (step.warmupSteps && step.warmupSteps > 0 && !options?.skipWarmup) {
+    if (
+      !structuralMaterialChange &&
+      step.warmupSteps &&
+      step.warmupSteps > 0 &&
+      !options?.skipWarmup
+    ) {
       if (options?.gpuEngine) {
         options.gpuEngine.step(step.warmupSteps);
       } else {
@@ -1806,13 +2221,67 @@ export class SimulationSession {
 
   toSerializedState(): SerializedExperimentState {
     const state: SerializedExperimentState = {
-      v: 1,
+      v: 2,
       presetId: this.preset.id,
       scene: serializeScene(this.scene),
       layers: packLayerFlags(this.layers),
       probes: this.probes.map((p) => ({ ...p })),
       unlockAll: this.unlockAllControls,
+      stepIndex: this.appliedStepIndex,
     };
+    if (this.loadedPresetHash !== null) {
+      state.presetHash =
+        typeof this.loadedPresetHash === 'string'
+          ? this.loadedPresetHash
+          : getStepBaseline(this.preset, null).presetHash;
+    }
+    const matOverrides: Partial<Record<MaterialCode, MaterialPatch>> = {};
+    for (let c = MaterialCode.Vacuum; c <= MaterialCode.Switch; c++) {
+      const def = DEFAULT_MATERIALS[c];
+      const cur = MATERIALS[c];
+      const patch: MaterialPatch = {};
+      let hasDiff = false;
+      if (cur.hasNucleus !== def.hasNucleus) {
+        patch.hasNucleus = cur.hasNucleus;
+        hasDiff = true;
+      }
+      if (cur.coreCharge !== def.coreCharge) {
+        patch.coreCharge = cur.coreCharge;
+        hasDiff = true;
+      }
+      if (cur.valence !== def.valence) {
+        patch.valence = cur.valence;
+        hasDiff = true;
+      }
+      if (cur.valenceElectrons !== def.valenceElectrons) {
+        patch.valenceElectrons = cur.valenceElectrons;
+        hasDiff = true;
+      }
+      if (cur.bondSlots !== def.bondSlots) {
+        patch.bondSlots = cur.bondSlots;
+        hasDiff = true;
+      }
+      if (cur.bondStiffness !== def.bondStiffness) {
+        patch.bondStiffness = cur.bondStiffness;
+        hasDiff = true;
+      }
+      if (cur.freeingEnergy !== def.freeingEnergy) {
+        patch.freeingEnergy = cur.freeingEnergy;
+        hasDiff = true;
+      }
+      if (cur.bindingEnergy !== def.bindingEnergy) {
+        patch.bindingEnergy = cur.bindingEnergy;
+        hasDiff = true;
+      }
+      if (cur.energyOffset !== def.energyOffset) {
+        patch.energyOffset = cur.energyOffset;
+        hasDiff = true;
+      }
+      if (hasDiff) {
+        matOverrides[c] = patch;
+      }
+    }
+    state.materialOverrides = matOverrides;
     if (this.customTitle !== undefined) {
       state.title = this.customTitle;
     }
@@ -1843,6 +2312,7 @@ export class SimulationSession {
           : {}),
         ...(p.showTemperatureSlider !== undefined ? { showTempSlider: p.showTemperatureSlider } : {}),
         ...(p.showSwitchToggle !== undefined ? { showSwitchToggle: p.showSwitchToggle } : {}),
+        ...(p.showWorldSettings !== undefined ? { showWorldSettings: p.showWorldSettings } : {}),
         ...(p.allowProbes !== undefined ? { showProbes: p.allowProbes } : {}),
         ...(p.visibleBrushes !== undefined ? { allowedBrushes: p.visibleBrushes } : {}),
         ...(p.visibleLayers !== undefined ? { allowedLayers: p.visibleLayers } : {}),
@@ -1866,6 +2336,8 @@ export class SimulationSession {
 
   static fromSerializedState(state: SerializedExperimentState): SimulationSession {
     const session = new SimulationSession(state.presetId);
+    session.loadedPresetHash =
+      typeof state.presetHash === 'string' ? state.presetHash : null;
     session.scene = deserializeScene(state.scene);
     session.sceneVersion++;
     session.layers = unpackLayerFlags(state.layers);
@@ -1901,6 +2373,7 @@ export class SimulationSession {
           : {}),
         ...(p.showTempSlider !== undefined ? { showTemperatureSlider: p.showTempSlider } : {}),
         ...(p.showSwitchToggle !== undefined ? { showSwitchToggle: p.showSwitchToggle } : {}),
+        ...(p.showWorldSettings !== undefined ? { showWorldSettings: p.showWorldSettings } : {}),
         ...(p.showProbes !== undefined ? { allowProbes: p.showProbes } : {}),
         ...(p.allowedBrushes !== undefined
           ? { visibleBrushes: p.allowedBrushes as BrushTool[] }
@@ -1928,12 +2401,45 @@ export class SimulationSession {
     }
     if (state.steps !== undefined) {
       session.steps = structuredClone(state.steps);
-      session.activeStepIndex = 0;
-      session.visitedSteps = new Set([0]);
-      session.activeSpotlightRect = session.steps[0]?.spotlightRect
-        ? { ...session.steps[0].spotlightRect }
-        : null;
     }
+    const rawStepIdx =
+      state.stepIndex !== undefined
+        ? state.stepIndex
+        : session.steps.length > 0
+          ? 0
+          : null;
+    const clampedStepIdx =
+      rawStepIdx !== null && session.steps.length > 0
+        ? Math.max(0, Math.min(session.steps.length - 1, rawStepIdx))
+        : rawStepIdx;
+    session.appliedStepIndex = clampedStepIdx;
+    session.activeStepIndex = state.stepIndex ?? 0;
+    if (session.steps.length > 0) {
+      session.activeStepIndex = Math.max(
+        0,
+        Math.min(session.steps.length - 1, session.activeStepIndex),
+      );
+    }
+    session.visitedSteps = new Set([session.activeStepIndex]);
+    session.activeSpotlightRect = session.steps[session.activeStepIndex]?.spotlightRect
+      ? { ...session.steps[session.activeStepIndex].spotlightRect! }
+      : null;
+
+    const matOverrides =
+      state.materialOverrides !== undefined
+        ? state.materialOverrides
+        : session.appliedStepIndex !== null
+          ? session.steps[session.appliedStepIndex]?.materialOverrides
+          : undefined;
+    if (matOverrides) {
+      for (const [codeStr, patch] of Object.entries(matOverrides)) {
+        const code = Number(codeStr) as MaterialCode;
+        if (patch) {
+          updateMaterialSpec(code, patch);
+        }
+      }
+    }
+
     session.buildEngine();
     return session;
   }
@@ -1997,9 +2503,13 @@ export class SimulationController {
       skipWarmup,
     });
     this.cpuEngine = this.session.engine;
-    this.syncGpuParams();
-    this.syncGpuProbes();
-    this.refreshProbeValues();
+    if (this.session.sceneDirtyForRebuild) {
+      void this.rebuildEngines(this.device);
+    } else {
+      this.syncGpuParams();
+      this.syncGpuProbes();
+      this.refreshProbeValues();
+    }
     return step;
   }
 

@@ -1,26 +1,36 @@
 /**
- * @module src/ui/share.ts — Experiment state serialization, Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
+ * @module src/ui/share.ts — Experiment state serialization (`v: 1 | 2`), preset FNV-1a fingerprinting (`computePresetHash`), Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
  * @scope
- * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
- * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`saveStorageState`, `loadStorageState`).
+ * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, `LAST_PRESET_KEY`, `computePresetHash`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
+ * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`StorageLike`, `saveStorageState`, `loadStorageState`, `clearStorageState`, `saveLastPresetId`, `loadLastPresetId`).
  * @anti-scope
  * - Must never rely on external backend servers or network APIs for state persistence; all sharing and storage must operate offline-first via URL hashes and `localStorage`.
  * - Must never mutate active simulation state when decoding fails; validation must reject malformed payloads before scene reconstruction.
  * @invariants
  * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
  * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
+ * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, and `materialOverrides`) and reject any other version or malformed field.
+ * - WHEN `computePresetHash(preset)` is called, THE share module SHALL return a deterministic 8-character lowercase hex 32-bit FNV-1a hash over the recursively key-sorted JSON of the preset's scene, probes, steps, guidance, prediction, UI profile, `worldOverrides`, title, and subtitle.
  * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
 
-import type { Scene, ElectrodeConfig } from '../sim/scene.js';
+import type { Scene, ElectrodeConfig, MaterialCode } from '../sim/scene.js';
+import type { MaterialPatch } from '../sim/materials.js';
 import type { WorldSettings } from '../sim/world.js';
-import type { LessonStep } from './experiments.js';
+import type { ExperimentPreset, LessonStep } from './experiments.js';
 import type { Probe } from './probes.js';
 
 export { packLayerFlags } from './layers.js';
 
 export const STORAGE_KEY = 'electron-canvas:experiment-state:v2';
+export const LAST_PRESET_KEY = 'electron-canvas:last-preset';
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
+}
 
 export interface SerializedPredictionQuestion {
   prompt: string;
@@ -41,8 +51,11 @@ export interface SerializedUIProfileOverride {
 }
 
 export interface SerializedExperimentState {
-  v: 1;
+  v: 1 | 2;
   presetId: string;
+  presetHash?: string;
+  stepIndex?: number | null;
+  materialOverrides?: Partial<Record<MaterialCode, MaterialPatch>>;
   title?: string;
   subtitle?: string;
   scene: {
@@ -220,8 +233,47 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     return null;
   }
   const s = data as Partial<SerializedExperimentState>;
-  if (s.v !== 1) return null;
+  if (s.v !== 1 && s.v !== 2) return null;
   if (typeof s.presetId !== 'string' || !s.presetId) return null;
+  if (s.presetHash !== undefined && typeof s.presetHash !== 'string') return null;
+  if (
+    s.stepIndex !== undefined &&
+    s.stepIndex !== null &&
+    (typeof s.stepIndex !== 'number' || !Number.isInteger(s.stepIndex) || s.stepIndex < 0)
+  ) {
+    return null;
+  }
+  if (s.materialOverrides !== undefined) {
+    if (
+      !s.materialOverrides ||
+      typeof s.materialOverrides !== 'object' ||
+      Array.isArray(s.materialOverrides)
+    ) {
+      return null;
+    }
+    const numKeys = [
+      'coreCharge',
+      'valence',
+      'valenceElectrons',
+      'bondSlots',
+      'bondStiffness',
+      'freeingEnergy',
+      'bindingEnergy',
+      'energyOffset',
+    ] as const;
+    for (const [k, patch] of Object.entries(s.materialOverrides)) {
+      const code = Number(k);
+      if (!Number.isInteger(code) || code < 0 || code > 8) return null;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
+      const p = patch as Record<string, unknown>;
+      if (p.hasNucleus !== undefined && typeof p.hasNucleus !== 'boolean') return null;
+      for (const nk of numKeys) {
+        if (p[nk] !== undefined && (typeof p[nk] !== 'number' || !Number.isFinite(p[nk]))) {
+          return null;
+        }
+      }
+    }
+  }
   if (!s.scene || typeof s.scene !== 'object') return null;
 
   const sc = s.scene;
@@ -554,6 +606,49 @@ export function decodeExperimentHash(hash: string): SerializedExperimentState | 
   }
 }
 
+function sortKeysDeep(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map(sortKeysDeep);
+  }
+  if (val !== null && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(obj).sort()) {
+      if (obj[k] !== undefined) {
+        sorted[k] = sortKeysDeep(obj[k]);
+      }
+    }
+    return sorted;
+  }
+  return val;
+}
+
+/**
+ * Computes a deterministic 32-bit FNV-1a 8-character lowercase hex hash over the
+ * recursively key-sorted JSON of `serializeScene(preset.buildScene())` plus
+ * defaultProbes, steps, guidance, prediction, uiProfile, worldOverrides, title, and subtitle.
+ */
+export function computePresetHash(preset: ExperimentPreset): string {
+  const payload = sortKeysDeep({
+    scene: serializeScene(preset.buildScene()),
+    defaultProbes: preset.defaultProbes,
+    steps: preset.steps ?? [],
+    guidance: preset.guidance,
+    prediction: preset.prediction ?? null,
+    uiProfile: preset.uiProfile,
+    worldOverrides: preset.worldOverrides ?? {},
+    title: preset.title,
+    subtitle: preset.subtitle,
+  });
+  const json = JSON.stringify(payload);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < json.length; i++) {
+    hash ^= json.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0').toLowerCase();
+}
+
 /**
  * Saves experiment state into localStorage or a provided Storage-like store.
  */
@@ -584,6 +679,53 @@ export function loadStorageState(
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return validateSerializedExperimentState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Removes the saved experiment state from localStorage or a provided Storage-like store.
+ */
+export function clearStorageState(
+  storage?: Pick<Storage, 'removeItem'> | { removeItem?: (key: string) => void },
+): void {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (!store || typeof store.removeItem !== 'function') return;
+    store.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Saves the selected preset ID under `LAST_PRESET_KEY` so a pristine lesson choice survives reload.
+ */
+export function saveLastPresetId(
+  presetId: string,
+  storage?: Pick<Storage, 'setItem'>,
+): void {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (!store || typeof store.setItem !== 'function') return;
+    store.setItem(LAST_PRESET_KEY, presetId);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Loads the last selected preset ID from `LAST_PRESET_KEY`, or null if none is stored.
+ */
+export function loadLastPresetId(
+  storage?: Pick<Storage, 'getItem'>,
+): string | null {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (!store || typeof store.getItem !== 'function') return null;
+    const val = store.getItem(LAST_PRESET_KEY);
+    return typeof val === 'string' && val.length > 0 ? val : null;
   } catch {
     return null;
   }

@@ -141,6 +141,91 @@
       text-overflow: ellipsis;
     }
 
+    #top-bar #canvas-diff-badge {
+      min-height: 44px;
+      height: 44px;
+      min-width: 48px;
+      padding: 0 10px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      border-radius: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    #top-bar #canvas-diff-badge[hidden] {
+      display: none !important;
+    }
+
+    #top-bar #canvas-diff-badge[data-diff-state="edited"] {
+      background: rgba(245, 158, 11, 0.22);
+      border: 1px solid var(--accent-amber);
+      color: #FCD34D;
+    }
+
+    #top-bar #canvas-diff-badge[data-diff-state="outdated"] {
+      background: rgba(244, 63, 94, 0.24);
+      border: 1px solid var(--accent-rose);
+      color: #FDA4AF;
+    }
+
+    #top-bar #canvas-diff-badge[data-diff-state="unknown"] {
+      background: transparent;
+      border: 1px dashed var(--accent-amber);
+      color: #FCD34D;
+    }
+
+    .canvas-diff-popover {
+      position: fixed;
+      top: 48px;
+      left: 280px;
+      z-index: 60;
+      min-width: 240px;
+      max-width: min(320px, calc(100vw - 16px));
+      background: rgba(15, 23, 42, 0.98);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .canvas-diff-popover[hidden] {
+      display: none !important;
+    }
+
+    .canvas-diff-popover-summary {
+      font-size: 0.78rem;
+      color: #CBD5E1;
+      line-height: 1.4;
+    }
+
+    .canvas-diff-popover-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    #canvas-diff-dialog {
+      max-width: 460px;
+      width: 92%;
+      padding: 20px 24px;
+    }
+
+    .canvas-diff-dialog-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
     /* Controls & Buttons (min 48px touch target size) */
     button, select, input[type="file"]::file-selector-button {
       min-height: var(--touch-min);
@@ -1651,18 +1736,64 @@
       .header-actions {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
       }
 
       .header-actions button:not(#btn-why-world) {
         display: none;
       }
 
-      #btn-why-world {
-        min-height: 48px;
+      .brand,
+      .top-grid-badge,
+      #speed-select {
+        display: none;
+      }
+
+      #top-bar {
+        padding: 0 6px;
+        gap: 4px;
+      }
+
+      .header-center {
+        gap: 4px;
+      }
+
+      .transport-pill button {
+        padding: 0 6px;
+        font-size: 0.72rem;
+        min-width: 24px;
+      }
+
+      #top-bar #experiment-select {
+        flex: 1 1 48px;
         min-width: 48px;
-        padding: 0 10px;
-        font-size: 0.8rem;
+        max-width: 140px;
+        padding: 0 18px 0 6px;
+        font-size: 0.72rem;
+      }
+
+      #top-bar #canvas-diff-badge {
+        display: block;
+        flex: 0 1 auto;
+        min-width: 48px;
+        padding: 0 8px;
+        font-size: 0.72rem;
+        line-height: 42px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* The accessible name stays "Why this world?"; only the painted label shortens. */
+      #top-bar #btn-why-world {
+        flex: 0 0 auto;
+        min-width: 48px;
+        padding: 0 6px;
+        font-size: 0;
+      }
+
+      #top-bar #btn-why-world::after {
+        content: 'Why?';
+        font-size: 0.72rem;
       }
     }
 
@@ -1724,6 +1855,7 @@
       </div>
 
       <select id="experiment-select" aria-label="Select Classroom Experiment Preset"></select>
+      <button type="button" id="canvas-diff-badge" class="canvas-diff-badge" data-diff-state="pristine" aria-haspopup="dialog" aria-expanded="false" aria-label="Shipped lesson (unmodified)" hidden>Edited</button>
       <span id="top-grid-badge" class="top-grid-badge" title="Active Grid Dimensions">64×36</span>
     </div>
 
@@ -1738,6 +1870,14 @@
       <button type="button" id="btn-toggle-right-sidebar" class="btn-secondary" aria-expanded="true" title="Show / Hide Right Panel">◨ Controls</button>
     </div>
   </header>
+
+  <div id="canvas-diff-popover" class="canvas-diff-popover" role="dialog" aria-label="Canvas modification status" hidden>
+    <div id="canvas-diff-popover-summary" class="canvas-diff-popover-summary"></div>
+    <div class="canvas-diff-popover-actions">
+      <button type="button" id="btn-diff-reset" class="btn-secondary">Reset to the shipped lesson</button>
+      <button type="button" id="btn-diff-keep" class="btn-primary">Keep my version</button>
+    </div>
+  </div>
 
   <!-- Main 4-Column Zero-Scrollbar Classroom Shell -->
   <div class="app-main" id="workspace-shell">
@@ -2577,6 +2717,24 @@
         <button type="button" id="btn-author-close" class="btn-secondary btn-close-dialog">Cancel</button>
         <button type="button" id="btn-author-apply" class="btn-primary">Apply Lesson</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Canvas Divergence Confirmation Dialog (Reset to shipped lesson / Switch lesson) -->
+  <dialog id="canvas-diff-dialog" aria-labelledby="canvas-diff-dialog-title">
+    <div class="dialog-header">
+      <div>
+        <h2 id="canvas-diff-dialog-title">Reset to the shipped lesson?</h2>
+        <p id="canvas-diff-dialog-desc" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
+          Your local edits will be replaced by the shipped lesson. You can download your version as JSON first.
+        </p>
+      </div>
+      <button type="button" id="btn-diff-dialog-close" class="btn-close-dialog btn-secondary" aria-label="Close">✕</button>
+    </div>
+    <div class="canvas-diff-dialog-actions">
+      <button type="button" id="btn-diff-download" class="btn-secondary">Download my version (.json)</button>
+      <button type="button" id="btn-diff-confirm" class="btn-primary">Reset</button>
+      <button type="button" id="btn-diff-cancel" class="btn-secondary">Cancel</button>
     </div>
   </dialog>
 

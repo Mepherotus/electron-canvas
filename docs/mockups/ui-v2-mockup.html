@@ -84,6 +84,27 @@
     .transport-pill .btn { border-color: transparent; height: 24px; }
     .play-active { color: var(--accent-emerald) !important; }
     #top-grid-badge { font-family: var(--font-mono); font-size: 11px; color: var(--accent-cyan); padding: 3px 7px; border: 1px solid var(--border); border-radius: 6px; }
+    #canvas-diff-badge {
+      min-height: 44px; height: 44px; min-width: 48px; padding: 0 10px;
+      border-radius: 999px; font-size: 11px; font-weight: 700; flex-shrink: 0;
+    }
+    #canvas-diff-badge[hidden], #canvas-diff-badge[data-diff-state="pristine"] { display: none !important; }
+    #canvas-diff-badge[data-diff-state="edited"] { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.75); color: #fcd34d; }
+    #canvas-diff-badge[data-diff-state="outdated"] { background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.8); color: #fca5a5; }
+    #canvas-diff-badge[data-diff-state="unknown"] { background: rgba(245, 158, 11, 0.08); border: 1px dashed rgba(245, 158, 11, 0.85); color: #fde68a; }
+    #canvas-diff-popover {
+      position: fixed; top: 50px; left: 320px; z-index: 250; width: 260px; padding: 10px;
+      background: rgba(14, 22, 38, 0.98); border: 1px solid var(--border-bright); border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.55); display: flex; flex-direction: column; gap: 8px;
+    }
+    #canvas-diff-popover[hidden] { display: none !important; }
+    @media (max-width: 899px) {
+      .brand-title { display: none; }
+      #experiment-select { width: 120px !important; flex-shrink: 1; min-width: 48px; }
+      #canvas-diff-badge { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #btn-why-world { flex-shrink: 0; font-size: 0; }
+      #btn-why-world::after { content: 'Why?'; font-size: 11px; }
+    }
 
     /* ==================== SHELL ==================== */
     #workspace-shell {
@@ -289,6 +310,7 @@
         <option value="f9-mosfet-transistor">10. Field-Effect Transistor (N-Channel MOSFET)</option>
         <option value="sandbox-editor">11. Open Sandbox Editor (Teacher / Authoring Mode)</option>
       </select>
+      <button id="canvas-diff-badge" class="btn" data-diff-state="pristine" hidden aria-expanded="false" aria-controls="canvas-diff-popover" title="">Edited</button>
       <span id="top-grid-badge" title="Active grid nx × ny">70×40</span>
     </div>
     <div class="top-group">
@@ -302,6 +324,13 @@
       <button id="btn-toggle-right-sidebar" class="btn" title="Toggle Controls Sidebar">◨ Controls</button>
     </div>
   </header>
+  <div id="canvas-diff-popover" hidden role="region" aria-label="Modified lesson actions">
+    <div id="canvas-diff-popover-summary" class="muted"></div>
+    <div class="row" style="justify-content:flex-end;">
+      <button id="btn-diff-keep" type="button" class="btn">Keep my version</button>
+      <button id="btn-diff-reset" type="button" class="btn active">Reset to the shipped lesson</button>
+    </div>
+  </div>
 
   <div id="workspace-shell">
     <!-- ==================== LEFT SIDEBAR (fixed stack, never grows) ==================== -->
@@ -708,6 +737,16 @@
       </div>
     </div>
     <div class="modal-footer"><button id="btn-author-apply" class="btn active">Apply Lesson Profile</button></div>
+  </dialog>
+
+  <dialog id="canvas-diff-dialog" class="modal-dialog">
+    <div class="modal-header"><span id="canvas-diff-dialog-title">Reset to the shipped lesson?</span><button id="btn-diff-dialog-close" class="btn">✕</button></div>
+    <p id="canvas-diff-dialog-message" style="font-size:11.5px;line-height:1.45;">Your canvas edits will be discarded and the shipped lesson will be reloaded from code.</p>
+    <div class="modal-footer">
+      <button id="btn-diff-download" class="btn">Download my version (.json)</button>
+      <button id="btn-diff-cancel" class="btn">Cancel</button>
+      <button id="btn-diff-confirm" class="btn active">Reset</button>
+    </div>
   </dialog>
 
   <script>
@@ -2358,6 +2397,25 @@
         ok('§5 middle-drag pans (y-up: drag down → cy increases)', Math.abs(cam.cy - (cy0 + 40 / cam.z)) < 1e-6);
         const wp = s2g(500, 400); container.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, clientX: C().left + 500, clientY: C().top + 400, bubbles: true, cancelable: true }));
         const wp2 = s2g(500, 400); ok('§6.4 wheel zoom keeps world point under cursor', Math.hypot(wp2.x - wp.x, wp2.y - wp.y) < 1e-9);
+        // Phase UI-1: #canvas-diff-badge states (pristine, edited, outdated, unknown)
+        const diffBadge = $('canvas-diff-badge');
+        const setMockDiffBadge = (st, structural = []) => {
+          diffBadge.setAttribute('data-diff-state', st);
+          if (st === 'pristine') { diffBadge.hidden = true; diffBadge.title = ''; return; }
+          diffBadge.hidden = false;
+          const prefix = st === 'outdated' ? 'Saved before this lesson changed' : st === 'unknown' ? 'Saved by an older version' : '';
+          diffBadge.textContent = st === 'outdated' ? 'Outdated copy' : st === 'unknown' ? 'May be outdated' : 'Edited';
+          diffBadge.title = (prefix ? [prefix, ...structural] : structural).join(' · ');
+        };
+        setMockDiffBadge('pristine', []);
+        ok('UI-1 diff badge state: pristine hidden', diffBadge.getAttribute('data-diff-state') === 'pristine' && diffBadge.hidden);
+        setMockDiffBadge('edited', ['Materials: 2 cells changed']);
+        ok('UI-1 diff badge state: edited', diffBadge.getAttribute('data-diff-state') === 'edited' && !diffBadge.hidden && diffBadge.textContent === 'Edited' && diffBadge.title === 'Materials: 2 cells changed');
+        setMockDiffBadge('outdated', ['Materials: 2 cells changed']);
+        ok('UI-1 diff badge state: outdated', diffBadge.getAttribute('data-diff-state') === 'outdated' && !diffBadge.hidden && diffBadge.textContent === 'Outdated copy' && diffBadge.title === 'Saved before this lesson changed · Materials: 2 cells changed');
+        setMockDiffBadge('unknown', ['Probes: +1']);
+        ok('UI-1 diff badge state: unknown', diffBadge.getAttribute('data-diff-state') === 'unknown' && !diffBadge.hidden && diffBadge.textContent === 'May be outdated' && diffBadge.title === 'Saved by an older version · Probes: +1');
+        setMockDiffBadge('pristine', []);
         fitView(false);
       } catch (err) { out.push('FAIL exception ' + (err && err.stack || err)); }
       const pane = document.createElement('pre'); pane.id = 'selftest-report';

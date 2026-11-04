@@ -142,12 +142,13 @@ Defines the material codes and parameterized microscopic physical property table
 
 ## Module `src/sim/morph.ts`
 
-Surgical charge-neutral cell morphing (`morphSceneCells`) for live multi-step storyboards.
-- **Scope:** Owns `MorphPatch`, `MorphSceneResult`, and `morphSceneCells(engine, patches)`.
+Surgical charge-neutral cell morphing (`morphSceneCells`) and patch painting (`applyPatchMaterials`) for live multi-step storyboards.
+- **Scope:** Owns `MorphPatch`, `MorphSceneResult`, `applyPatchMaterials(scene, patches)`, and `morphSceneCells(engine, patches)`.
 - **Anti-scope:** Must never import DOM, UI, or WebGPU APIs; must never disturb exterior particles outside `patchSites = changedSites U haloSites`.
 
 **Invariants:**
 
+- WHEN `applyPatchMaterials` paints `patches` onto `scene.materials`, THE morph module SHALL clamp patch coordinates to `[0, width - 1] × [0, height - 1]` and apply the same stride and material resolution rules used by `morphSceneCells`.
 - WHEN `morphSceneCells` applies `patches` to `engine.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
 - WHEN `material` is `'donor'`/`MaterialCode.Donor` or `'acceptor'`/`MaterialCode.Acceptor` with `stride > 1`, THE morph module SHALL place the dopant on `(i % stride === 0 && j % stride === 0)` and fill non-dopant parity sites with `MaterialCode.Silicon`.
 - THE morph module SHALL preserve all exterior nuclei and free electrons outside `patchSites` with their exact continuous positions `(x, y)` and velocities `(vx, vy)`.
@@ -272,7 +273,7 @@ Defines simulation world physical parameters, default constants, and the triple 
 ## Module `src/ui/app.ts`
 
 Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
-- **Scope:** Owns `SimulationSession`, `flipBatteryPolarity`, and `mountApp` DOM controller bindings.
+- **Scope:** Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, and `mountApp` DOM controller bindings.
 - **Anti-scope:** Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
 
 **Invariants:**
@@ -286,6 +287,10 @@ Coordinates the browser application shell, dual-engine animation loop, pointer/t
 - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
 - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
 - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
+- WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
+- WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
+- WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call.
+- WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
 - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
@@ -482,13 +487,13 @@ Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window 
 
 ## Module `src/ui/sessionController.ts`
 
-Headless simulation session coordinator, state machine, dual-engine lifecycle, and undo/redo history manager.
+Headless simulation session coordinator, state machine, step-aware divergence detector, dual-engine lifecycle, and undo/redo history manager.
 
 **Scope:**
 
 - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, electrode management, undo/redo history stack, and URL hash / JSON serialization.
 - `SimulationController`: dual-engine execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping.
-- `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, and `resizeSceneNonDestructive`.
+- `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, and `resizeSceneNonDestructive`.
 
 **Anti-scope:**
 
@@ -508,7 +513,10 @@ Headless simulation session coordinator, state machine, dual-engine lifecycle, a
 - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
 - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
 - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
-- WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells` and SHALL invoke `gpuEngine.updateMaterialTable()` on every step.
+- WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, and set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural.
+- WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
+- WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
+- WHEN `persistSession(session)` is called, THE sessionController module SHALL write `session.toSerializedState()` (`v: 2`) to storage only when `structural` is non-empty or `stale` is truthy, and SHALL call `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
 - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
 - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
@@ -517,12 +525,12 @@ Headless simulation session coordinator, state machine, dual-engine lifecycle, a
 
 ## Module `src/ui/share.ts`
 
-Experiment state serialization, Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
+Experiment state serialization (`v: 1 | 2`), preset FNV-1a fingerprinting (`computePresetHash`), Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
 
 **Scope:**
 
-- `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
-- URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`saveStorageState`, `loadStorageState`).
+- `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, `LAST_PRESET_KEY`, `computePresetHash`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
+- URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`StorageLike`, `saveStorageState`, `loadStorageState`, `clearStorageState`, `saveLastPresetId`, `loadLastPresetId`).
 
 **Anti-scope:**
 
@@ -533,6 +541,8 @@ Experiment state serialization, Base64Url run-length encoding (RLE) codec, URL h
 
 - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
 - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
+- WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, and `materialOverrides`) and reject any other version or malformed field.
+- WHEN `computePresetHash(preset)` is called, THE share module SHALL return a deterministic 8-character lowercase hex 32-bit FNV-1a hash over the recursively key-sorted JSON of the preset's scene, probes, steps, guidance, prediction, UI profile, `worldOverrides`, title, and subtitle.
 - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
 
@@ -623,6 +633,7 @@ Unified 6-tier PointerArbiter for canvas pointer gestures, multi-touch pinch-to-
 - WHEN a pointerdown event occurs on the canvas, THE PointerArbiter SHALL resolve interaction priority strictly in order: (1) Pinch/Pan (`activeTouches.size === 2`, middle button, or `Space + left-drag`), (2) Probe handle drag (`DRAG_PROBE`), (3) Switch/PSU `PRESS_PENDING` (`< 4 px` travel and `< 300 ms` hold on pointerup toggles switch or selects electrode; `>= 4 px` drag demotes to `STROKE`), (4) Guided-lesson lock (`allowBrushes().length === 0` falls back to `PAN`), (5) Active CAD tool (`pen | box | wire | loop | stamp`), (6) Eyedropper (`Alt + Left-click` or `KeyI + Left-click`) and right-click Eraser.
 - WHEN `Shift + Left-drag` or `Alt + Left-click` occurs on the canvas, THE PointerArbiter SHALL never pan the camera; `Shift` locks orthogonal pen axes, constrains square boxes, or flips wire elbows, and `Alt` invokes the material Eyedropper.
 - WHEN `Escape` or `pointercancel` occurs during an active stroke or preview, THE PointerArbiter SHALL revert uncommitted scene modifications via `session.cancelStroke()`, clear ghost previews, and return to `IDLE` without pushing an undo snapshot.
+- WHEN a probe drag or a scene-modifying stroke (`pen | box | wire | loop | stamp`) finishes on `pointerup`, THE workspaceEvents module SHALL persist the session via `persistSession(session)` (or `options.saveStorageState`).
 - WHEN wheel events fire on the canvas, THE workspaceEvents module SHALL calculate `wheelZoomFactor` with `preventDefault()` and scale camera zoom around the cursor world position.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)

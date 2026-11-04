@@ -49,3 +49,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** `scripts/graph-semantic.mjs` → Include `os.homedir() + '/.local/bin'` when resolving `graphify` so `npm run graph:semantic` finds `uv tool` installs even when the sandbox strips `~/.local/bin` from `PATH`.
 - **Status:** rejected: the script already adds `~/.local/bin`, and `graphify` ran; `agy` was the missing tool, fixed in `scripts/graph-semantic.mjs`
+
+
+### 2026-11-04 | UI-1 | none | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (High)
+- **Task:** Implementing Phase UI-1 (Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading) and verifying on a clean `127.0.0.1:8124` origin.
+- **Friction:** None — the Goldfish-reviewed handoff spec was complete and unambiguous; in our scratch CDP verification script, clicking `#btn-diff-confirm` (`confirmDiffDialog`) awaits `rebuildEngines(true)` (`WebGPUEngine.create`) before updating `localStorage` and `#canvas-diff-badge`, which takes ~800–1000 ms on headless Chrome over Vulkan/Dawn.
+- **Impact:** 1 extra run of `capture-ui1.mjs` (~45 s) after replacing a fixed `sleep(500)` with a poll for `data-diff-state === 'pristine'`.
+- **Workaround:** Poll `data-diff-state === 'pristine'` after `#btn-diff-confirm` click in the CDP verification script.
+- **Suspected cause:** Async `WebGPUEngine.create` inside `BrowserApp.confirmDiffDialog` (`src/ui/app.ts:967`).
+- **Proposed fix:** none
+- **Status:** open

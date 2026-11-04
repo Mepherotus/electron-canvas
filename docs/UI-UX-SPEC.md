@@ -3,7 +3,7 @@
 - **Interactive Reference Mockup:** [`docs/mockups/ui-v2-mockup.html`](./mockups/ui-v2-mockup.html)
 - **Execution DAG & Phase Prompts:** [`docs/IMPLEMENTATION-LADDER.md`](./IMPLEMENTATION-LADDER.md) (Phases `5A`–`5E` and `6.0`–`6D`)
 - **Target Desktop Viewport:** `1920 × 1080` (`overflow: hidden`, zero nested sidebar scrollbars, zero top-bar line wrapping)
-- **Mockup verification:** open `ui-v2-mockup.html#selftest` (66 synthetic-event assertions covering §2.2.3, §3.3, §5 and §6; the report panel and console show `SUMMARY 66/66`). Deep links for review: `#teacher`, `#step=N`, `#grid=140x80`, `#safe` (draw the HUD bands, `safeRect` and protect rects), `#dock=band`, `#xy`, `#static` (disable transitions).
+- **Mockup verification:** open `ui-v2-mockup.html#selftest` (70 synthetic-event assertions covering §2.2.3, §3.3, §5, §6 and Phase UI-1 `#canvas-diff-badge`; the report panel and console show `SUMMARY 70/70`). Deep links for review: `#teacher`, `#step=N`, `#grid=140x80`, `#safe` (draw the HUD bands, `safeRect` and protect rects), `#dock=band`, `#xy`, `#static` (disable transitions).
 - **Revision `v2.2` (Pass 2 Frontend UX Review):** adds the Teacher Drawer column (§3.2), the Canvas HUD Safe-Frame contract (§3.3), the Pointer / Zoom / Keyboard arbitration state machine (§5), and the exact `screenToGrid` / `gridToScreen` affine contract (§6). Pass 2 findings are listed in §0.
 - **Architectural Guardrails:** Strict inward dependency hierarchy (`src/ui/` → `src/webgpu/` → `src/sim/`), zero `any`, `maxStorageBuffersPerShaderStage ≤ 8`, `@workgroup_size ≤ 256`, and 100% backward compatibility with all existing unit, GPU, and E2E tests (`tests/ui/`, `tests/e2e/`).
 
@@ -62,7 +62,7 @@ Phase 5 implementation in `index.html` and `src/ui/` **MUST** preserve every DOM
 
 1. **Top Bar Selectors (`tests/ui/tooltips.test.ts`, `tests/ui/authoring.test.ts`):**
    - `#btn-toggle-left-sidebar`, `#btn-toggle-right-sidebar`
-   - `#experiment-select`, `#btn-play`, `#btn-step`, `#btn-reset`, `#speed-select`
+   - `#experiment-select`, `#canvas-diff-badge` (`data-diff-state="pristine" | "edited" | "outdated" | "unknown"`), `#canvas-diff-popover` (mounted outside `#top-bar`), `#btn-play`, `#btn-step`, `#btn-reset`, `#speed-select`
    - `#btn-share`, `#btn-save-json`, `#btn-load-json`, `#file-load-json`
    - `#btn-why-world`, `#btn-teacher-toggle`, `#btn-edit-lesson`
 2. **Left Sidebar Selectors (`tests/ui/app.test.ts`, `tests/ui/appBoxPaint.test.ts`, `tests/ui/tooltips.test.ts`):**
@@ -88,6 +88,26 @@ Phase 5 implementation in `index.html` and `src/ui/` **MUST** preserve every DOM
    - `#dialog-world-settings`, `#setting-c`, `#setting-heat`, `#setting-fermi`, `#setting-dx`, `#setting-dt`, `#setting-repulsion`, `#setting-coupling`, `#world-settings-live-status`, `#metric-courant`, `#metric-debye`, `#metric-plasma`, `#btn-apply-world-settings`, `#btn-reset-world-settings`, `#btn-close-world-settings`
    - `#dialog-author-lesson`, `#author-title`, `#author-guidance`, `#author-prediction-enabled`, `#author-prediction-prompt`, `#author-opt-0`, `#author-opt-1`, `#author-opt-2`, `#author-correct-idx`, `#author-prediction-explanation`, `#author-show-voltage`, `#author-show-gate-voltage`, `#author-show-temp`, `#author-show-switch`, `#author-show-probes`, `#btn-author-apply`, `#btn-author-close`
    - `#dialog-why-world`, `#why-world-list`, `#btn-close-why-world`
+   - `#canvas-diff-dialog`, `#btn-diff-download`, `#btn-diff-confirm`, `#btn-diff-cancel`
+
+### 1.3 Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading (Phase UI-1)
+
+- **Divergence & Staleness (`getCanvasDivergence(session)`):** compares the live `SimulationSession` against the step-aware shipped preset baseline at `session.appliedStepIndex`.
+  - Structural divergence (`structural: string[]`): ordered strings `Grid size changed`, `Materials: N cell(s) changed`, `Material settings changed`, `Electrodes changed`, `Probes: +N` / `Probes: -N` / `Probes edited`, `Storyboard edited`, `Title edited`, `Guidance edited`, `Prediction edited`, `UI profile edited`, `World settings changed`. `unlockAllControls` and live student controls (`voltage`, `gateVoltage`, `switchOpen`, `surroundingsTemperature`, `layers`, `activeDockTab`, `scopeMode`, `activeStepIndex`) never mark the canvas edited.
+  - Flip Polarity is a runtime control: cells are also compared against the baseline with `ContactPlus` and `ContactMinus` swapped, the lower count is reported, and electrode phase is compared modulo a half turn, so a flip alone stays pristine and a flip plus an edit reports only the edit.
+  - Staleness (`stale: boolean | 'unknown'`): `false` when `structural.length === 0`; otherwise compares `session.loadedPresetHash` against `computePresetHash(session.preset)` (`undefined -> false`, `null -> 'unknown'`, string -> `loadedPresetHash !== computePresetHash(session.preset)`).
+- **Top-Bar Badge (`#canvas-diff-badge`):** sits next to `#experiment-select` (`min-height: 44px; height: 44px; min-width: 48px`) with `data-diff-state`:
+  - `stale === true` → `Outdated copy` (`data-diff-state="outdated"`, red, tooltip prefix `'Saved before this lesson changed'`).
+  - `stale === 'unknown'` → `May be outdated` (`data-diff-state="unknown"`, amber outline, tooltip prefix `'Saved by an older version'`).
+  - `structural.length > 0` → `Edited` (`data-diff-state="edited"`, amber, no prefix).
+  - Otherwise hidden (`data-diff-state="pristine"`).
+  - Under `@media (max-width: 899px)`, `.brand` text hides, `#btn-why-world` paints the short label `Why?` (its accessible name is unchanged), and top-bar neighbours compact so every `#canvas-diff-badge` label remains uncovered at `390×844`.
+- **Popover & Confirmation Dialog (`#canvas-diff-popover`, `<dialog id="canvas-diff-dialog">`):**
+  - Clicking `#canvas-diff-badge` opens `#canvas-diff-popover` (mounted outside `#top-bar` so `overflow: hidden` never clips it) with **Keep my version** (adopts `computePresetHash(session.preset)` and persists) and **Reset to the shipped lesson** (opens `#canvas-diff-dialog` with **Download my version (.json)**, **Reset**, and **Cancel**).
+  - Switching `#experiment-select` when `structural.length > 0` opens `#canvas-diff-dialog` with **Download my version (.json)**, **Switch lesson**, and **Cancel**.
+- **Save Only Edits (`persistSession`, `LAST_PRESET_KEY`):**
+  - `persistSession(session)` saves `session.preset.id` to `electron-canvas:last-preset`, writes `STORAGE_KEY` (`electron-canvas:experiment-state:v2`) (`v: 2` with `presetHash`, `stepIndex`, `materialOverrides`) when `structural.length > 0`, and removes `STORAGE_KEY` (`electron-canvas:experiment-state:v2`) when `structural.length === 0`.
+  - Startup purges pristine `localStorage` snapshots and loads the shipped preset from code; edited snapshots are restored without re-applying startup `applyLessonStep` on top of saved edits.
 
 ---
 
