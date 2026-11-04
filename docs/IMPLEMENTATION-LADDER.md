@@ -70,7 +70,7 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
    * Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run export:lessons` when lessons change, and `npm run build`.
    * Long-horizon or multi-seed targets (thousands of steps × seeds × voltages) go into the slow suite, `npm run test:long` (created by `PARITY-1`; `tests/long/**`, excluded from `npm test`), and must be run before `ladder done`. `npm test` keeps a fast smoke version of each target (each test file under about 30 s on CPU). For scale: 12,000 CPU steps take about 2–3 minutes per run.
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
-   * If the phase ends `DONE`, finish by running `npm run graph:semantic` in Antigravity. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. Skip it if the phase ends `BLOCKED`. If it fails, record that with `npm run ladder note`; the phase stays `DONE`.
+   * If the phase ends `DONE`, finish by running `npm run graph:semantic` in Antigravity with `BypassSandbox: true`, because it uses tools outside the workspace and starts a nested `agy` session. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. It succeeded only if its output ends with `finalized`; exit 0 alone is not enough, because it can fall back to an AST-only sync. Otherwise paste the end of `graphify-out/.graphify_semantic.log` into `npm run ladder note`; the phase stays `DONE`. Skip it if the phase ends `BLOCKED`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
 9. **Log your friction** in `docs/logs/WORKER-LOG.md`, which the elephant uses to improve the skills and directives.
    * One entry per friction, written when it happens: ambiguous or contradictory instructions, missing hook points, broken commands, slow or misleading tests, environment problems, contract rules that were hard to follow.
@@ -105,7 +105,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
 | **8** | **`HOTFIX-1`** | `DONE` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **10** | **`CI-1`** | `IN_PROGRESS` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `READY` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
@@ -1520,7 +1520,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `CI-1`: Continuous Integration on Push to main
 
 * **Phase ID:** `CI-1`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1554,6 +1554,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `CI-1-1`:** If the repository is private, confirm GitHub Actions minutes are available on the owner's plan before relying on CI.
   * **[Handoff Note]:** From HOTFIX-1: npm run typecheck && npm test && npm run build is 100% green (68/68 test files).
   * **[Handoff Note]:** Added .github/workflows/ci.yml (Node 24.x, npm ci, typecheck, test, ladder:validate, graph:docs --check, export:lessons + git diff --exit-code lessons/, build), documented local-only GPU/long suites in workflow and AGENTS.md §1, added CI badge to README.md; verified all steps pass in a clean clone (68/68 test files, 988 passed, 0 local-state dependencies found).
+  * **[Handoff Note]:** First GitHub Actions CI run on main (commit d7d4bbc, run 4188885...) succeeded in 3m34s.
 
 ---
 

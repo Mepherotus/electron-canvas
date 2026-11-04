@@ -8,8 +8,10 @@
 - WHEN `merge` reads a chunk, THE steps module SHALL drop nodes and edges of `docs/generated/` files, so those indexes stay on the AST tier.
 - WHEN a chunk reports fewer lines read than a file has, THE steps module SHALL cache it as partial and leave it unstamped, so the next run retries it.
 - WHEN more than half of the expected chunks are missing or invalid, THE steps module SHALL exit 1 without changing `graph.json`.
-- WHEN `to_json` refuses to shrink the graph, THE steps module SHALL exit 1.
-- WHEN `finalize` runs, THE steps module SHALL keep existing labels and add only non-empty new labels.
+- WHEN `to_json` refuses to shrink the graph, THE steps module SHALL restore `graph.json` and exit 1.
+- WHEN a changed document is re-extracted or a document is deleted, THE steps module SHALL retire only that document's saved semantic nodes before `to_json`, so its guard still protects every unchanged file.
+- WHEN `finalize` runs, THE steps module SHALL keep existing labels, add only non-empty new labels, and record node-to-label assignments for curated names, never for hub fallback names.
+- WHEN `prepare` finds an unlabeled community with at least `CARRY_SHARE` of its nodes under one recorded label, THE steps module SHALL reuse that label unless another community already holds it, so each name stays on one community.
 @see ./graph-semantic.mjs
 @see ./graphify-daemon.mjs
 """
@@ -29,10 +31,12 @@ PARTIAL = OUT / '.graphify_partial.txt'
 UNLABELED = OUT / '.graphify_unlabeled.json'
 LABELS = OUT / '.graphify_labels.json'
 LABELS_NEW = OUT / '.graphify_labels_new.json'
+NODE_LABELS = OUT / '.graphify_node_labels.json'
 SPEC = '.agent/skills/graphify-update/references/extraction-spec.md'
 SEMANTIC_TYPES = ('document', 'paper', 'image')
 MIN_COMMUNITY_SIZE = 3
 SAMPLE_LABELS = 12
+CARRY_SHARE = 0.6
 
 
 def read_json(path, fallback):
@@ -64,20 +68,75 @@ def set_status(state, uncached=0, unlabeled=0):
     print(f'[graph:update] state={state} uncached={uncached} unlabeled={unlabeled}')
 
 
+def is_placeholder(name):
+    return not name or bool(re.fullmatch(r'Community \d+', name))
+
+
+def community_nodes():
+    members = {}
+    for node in read_json(GRAPH, {'nodes': []}).get('nodes', []):
+        if node.get('community') is not None:
+            members.setdefault(node['community'], []).append(node)
+    return members
+
+
+def is_hub_name(name, nodes):
+    """Graphify's fallback names a community after a member node or its file, so such a name was never curated."""
+    return any(
+        name in (str(n.get('label') or n.get('id')).removesuffix('()'), Path(str(n.get('source_file') or '')).name)
+        for n in nodes
+    )
+
+
+def record_node_labels():
+    """Maps nodes to curated labels, so `carry_labels` can find a name after re-clustering renumbers communities."""
+    members = community_nodes()
+    labels = read_json(LABELS, {})
+    current = {n['id'] for nodes in members.values() for n in nodes}
+    recorded = {k: v for k, v in read_json(NODE_LABELS, {}).items() if k in current}
+    for cid, nodes in members.items():
+        name = labels.get(str(cid))
+        if not is_placeholder(name) and not is_hub_name(name, nodes):
+            recorded.update({n['id']: name for n in nodes})
+    write_json(NODE_LABELS, recorded)
+
+
+def carry_labels():
+    """Restores recorded labels on unlabeled communities that kept a clear majority of their nodes; spends no tokens."""
+    recorded = read_json(NODE_LABELS, {})
+    labels = read_json(LABELS, {})
+    members = community_nodes()
+    used = {name for cid, name in labels.items() if int(cid) in members}
+    carried = 0
+    for cid, nodes in sorted(members.items(), key=lambda item: -len(item[1])):
+        if len(nodes) < MIN_COMMUNITY_SIZE or not is_placeholder(labels.get(str(cid))):
+            continue
+        counts = {}
+        for node in nodes:
+            name = recorded.get(node['id'])
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+        if not counts:
+            continue
+        name = max(sorted(counts), key=counts.get)
+        if counts[name] / len(nodes) >= CARRY_SHARE and name not in used:
+            labels[str(cid)] = name
+            used.add(name)
+            carried += 1
+    if carried:
+        write_json(LABELS, labels)
+    print(f'[graph:update] carried {carried} label(s) over re-clustering')
+    return carried
+
+
 def unlabeled_communities():
     """Communities of at least MIN_COMMUNITY_SIZE nodes with no label, or only a placeholder."""
-    graph = read_json(GRAPH, {'nodes': []})
     labels = read_json(LABELS, {})
-    members = {}
-    for node in graph.get('nodes', []):
-        cid = node.get('community')
-        if cid is not None:
-            members.setdefault(cid, []).append(str(node.get('label') or node.get('id')))
     result = []
-    for cid, names in sorted(members.items()):
-        name = labels.get(str(cid))
-        if len(names) >= MIN_COMMUNITY_SIZE and (not name or re.fullmatch(r'Community \d+', name)):
-            result.append({'id': cid, 'size': len(names), 'sample': sorted(names)[:SAMPLE_LABELS]})
+    for cid, nodes in sorted(community_nodes().items()):
+        if len(nodes) >= MIN_COMMUNITY_SIZE and is_placeholder(labels.get(str(cid))):
+            names = sorted(str(n.get('label') or n.get('id')) for n in nodes)
+            result.append({'id': cid, 'size': len(nodes), 'sample': names[:SAMPLE_LABELS]})
     return result
 
 
@@ -103,6 +162,7 @@ def prepare():
     UNCACHED.write_text('\n'.join(uncached), encoding='utf-8')
     for stale in [*chunk_paths(), PARTIAL, LABELS_NEW]:
         stale.unlink(missing_ok=True)
+    carry_labels()
     set_status('prepared', uncached=len(uncached), unlabeled=len(unlabeled_communities()))
 
 
@@ -145,13 +205,39 @@ def partly_read(coverage):
     return partial
 
 
+def relative(source):
+    path = Path(str(source or ''))
+    try:
+        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def write_graph(graph, communities, labels, replaced):
+    """Writes through `to_json` with its guard armed, after retiring the saved semantic nodes of `replaced` files."""
+    from graphify.export import to_json
+
+    original = GRAPH.read_bytes()
+    saved = json.loads(original)
+    kept = [n for n in saved['nodes'] if n.get('_origin') == 'ast' or relative(n.get('source_file')) not in replaced]
+    if len(kept) < len(saved['nodes']):
+        print(f'[graph:update] retired {len(saved["nodes"]) - len(kept)} saved node(s) of {len(replaced)} replaced file(s)')
+        write_json(GRAPH, {**saved, 'nodes': kept})
+    wrote = False
+    try:
+        wrote = to_json(graph, communities, str(GRAPH), community_labels=labels)
+    finally:
+        if not wrote:
+            GRAPH.write_bytes(original)
+    return wrote
+
+
 def merge():
     from graphify.build import build_merge
     from graphify.cache import save_semantic_cache
     from graphify.cli import _stamped_manifest_files
     from graphify.cluster import cluster, remap_communities_to_previous
     from graphify.detect import save_manifest
-    from graphify.export import to_json
 
     uncached = lines_of(UNCACHED)
     fresh = load_chunks(len(uncached))
@@ -189,13 +275,15 @@ def merge():
             {n['id']: n['community'] for n in previous['nodes'] if n.get('community') is not None},
         )
         labels = {int(k): v for k, v in read_json(LABELS, {}).items()}
-        if not to_json(graph, communities, str(GRAPH), community_labels=labels):
+        dispatched = {f for kind in SEMANTIC_TYPES for f in incremental.get('new_files', {}).get(kind, []) if not is_generated(f)}
+        extracted = {relative(n.get('source_file')) for n in nodes}
+        replaced = {relative(f) for f in deleted} | ({relative(f) for f in dispatched} & extracted)
+        if not write_graph(graph, communities, labels, replaced):
             print('[graph:update] ERROR: refused to shrink graph.json.')
             sys.exit(1)
         print(f'[graph:update] merged: {graph.number_of_nodes()} nodes, {graph.number_of_edges()} edges')
 
         manifest = _stamped_manifest_files(incremental['files'], extraction, Path('.'), partial_source_files=set(partial))
-        dispatched = {f for kind in SEMANTIC_TYPES for f in incremental.get('new_files', {}).get(kind, []) if not is_generated(f)}
         stamped = {f for files in manifest.values() for f in files}
         scan = {f for files in incremental['files'].values() for f in files}
         save_manifest(manifest, root='.', scan_corpus=scan, clear_semantic=(dispatched - stamped) or None)
@@ -216,10 +304,8 @@ def finalize():
             labels[str(cid)] = name.strip()
             added += 1
     write_json(LABELS, labels)
-    communities = {}
-    for node in read_json(GRAPH, {'nodes': []})['nodes']:
-        if node.get('community') is not None:
-            communities.setdefault(int(node['community']), []).append(node['id'])
+    record_node_labels()
+    communities = {int(cid): [n['id'] for n in nodes] for cid, nodes in community_nodes().items()}
     signatures = community_member_sigs(communities)
     write_json(LABELS.with_name(LABELS.name + '.sig'), {str(k): v for k, v in signatures.items()})
     for temp in [*chunk_paths(), INCREMENTAL, CACHED, UNCACHED, PARTIAL, UNLABELED, LABELS_NEW]:

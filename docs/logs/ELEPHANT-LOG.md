@@ -209,3 +209,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Assuming the `--mode auto` flag behaved the same on every account.
 - **Proposed fix:** None further for labelling: the owner's rerun on 2026-11-04 labelled 73 communities and reached `finalized` with the session-only rule. The `Extract` session has not run live yet, because that run had `uncached=0`.
 - **Status:** closed
+
+### 2026-11-04 | CI-1 | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Audit the `CI-1` worker's commit and first CI run, then trace its unfinished graph refresh and the label churn.
+- **Friction:** The phase itself is clean: all CI steps passed on `d7d4bbc` in 3m34s. The worker's `npm run graph:semantic` used `BypassSandbox: true`, found `graphify`, and exited 0, but `agy --help` failed, so the script silently took the AST-only fallback. My first audit called this a failed run and accepted a sandbox theory; the transcript refuted that, and also the worker's `~/.local/bin` proposal. The worker's shell probably lacked `/snap/bin`, the only `agy` location, because `agy` returned ENOENT without it; this is reproduced with a stripped `PATH` but not confirmed in its shell. An exit 0 that did no semantic work is the real defect. Separately, each daemon rebuild re-clusters: labels fell from 122 to 96 to 73 and unlabeled communities rose from 20 to 43 after this session's script edits.
+- **Impact:** A worker reported a semantic refresh that never ran, and each rebuild costs relabelling tokens.
+- **Workaround:** `scripts/graph-semantic.mjs` now adds `/snap/bin`, records every run in `graphify-out/.graphify_semantic.log`, prints `SEMANTIC REFRESH SKIPPED`, and writes `ast-only`. The handoff rule requires a final `finalized` line and `BypassSandbox: true`. `prepare` now carries a label across re-clustering when at least 60 % of a community's nodes held it and no other community holds it.
+- **Suspected cause:** A fallback designed for machines without `agy` reported success on a machine that had it.
+- **Proposed fix:** Reassess after the next worker run. Carryover recovers only part of the churn, so reducing daemon re-clustering would help more; that belongs in Graphify's rebuild path, not this repo.
+- **Status:** open
+
+### 2026-11-04 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Fix `merge` after the first live `Extract` run failed on `to_json`'s guard.
+- **Friction:** `Extract` worked with zero prompts, but Flash gave `README.md` new node ids. `build_merge` replaced the old nodes, then `to_json` compared the result with the saved `graph.json`, which still held them, and refused. My scratch test missed this because it had no prior semantic nodes for the extracted file.
+- **Impact:** One failed owner run, no graph damage; the extraction stayed in the semantic cache.
+- **Workaround:** `merge` now retires only the saved semantic nodes of files replaced or deleted in this run from `graph.json`, then calls `to_json` with its guard armed, and restores the file if it refuses. `force=True` stays unused, so a lost node from an unchanged file is still refused. Replayed with real Graphify on a scratch repo, and covered by tests with a stand-in package.
+- **Suspected cause:** `to_json` protects saved nodes without knowing which files this run re-extracted.
+- **Proposed fix:** None further. The owner's rerun on 2026-11-04 retired 7 saved nodes, labelled 39 communities and reached `finalized`; the 245 `docs/generated` nodes stayed `ast`.
+- **Status:** closed

@@ -399,7 +399,7 @@ function formatOneHopSummary(
 
 /** Appended to every worker prompt and brief (Worker Contract item 7). */
 export const WORKER_GRAPH_RULE =
-  '3. If the phase ends DONE, finish by running `npm run graph:semantic` in Antigravity. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. Skip it if the phase ends BLOCKED. If it fails, record that with `npm run ladder note`; the phase stays DONE.';
+  '3. If the phase ends DONE, finish by running `npm run graph:semantic` in Antigravity with `BypassSandbox: true`, because it uses tools outside the workspace and starts a nested `agy` session. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. It succeeded only if its output ends with `finalized`; exit 0 alone is not enough, because it can fall back to an AST-only sync. Otherwise paste the end of `graphify-out/.graphify_semantic.log` into `npm run ladder note`; the phase stays DONE. Skip it if the phase ends BLOCKED.';
 
 /** Appended to every worker prompt and brief (Worker Contract item 9). */
 export const WORKER_FRICTION_RULE =

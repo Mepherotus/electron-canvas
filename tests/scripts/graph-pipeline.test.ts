@@ -3,8 +3,10 @@
  * @scope Runs both scripts in disposable repositories against a recording `graphify` stub (`GRAPHIFY_BIN`). Covers the gate's Claude Code firewall, mutation-lock pause, Gemini / Ollama / keyless paths, exit-code propagation and the pruning of `docs/generated/*.md` semantic nodes; the daemon's `.graphifyignore` matcher (`compileIgnore`), the `isRelevant` filter against the repository's real ignore file (workflow state and agent instructions excluded), `pruneGeneratedSemantic`, `pruneIgnoredSources`, idempotent start / status / stop including a lost pid file, and that it rebuilds on change, holds rebuilds while `.mutation-lock.json` exists and rebuilds once after the lock goes.
  * @anti-scope Must never call the real `graphify` or any LLM backend, and never start a daemon in this repository.
  * @invariants
+ * - THE tests SHALL fail if an AST-only fallback looks like a semantic refresh, or if label carryover names a new cluster or reuses a name.
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
+ * - THE tests SHALL fail if a re-extracted or deleted document blocks `merge`, or if a lost node of an unchanged file gets past the guard.
  * - THE tests SHALL fail if `agy` is spawned with no LLM work, on a model other than `gemini-3.8-flash-medium`, with more than its exact output files writable, or if a run that wrote nothing exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
@@ -13,13 +15,13 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compileIgnore, isRelevant, pruneGeneratedSemantic, pruneIgnoredSources } from '../../scripts/graphify-daemon.mjs';
 import { childEnv, makeTmpRepo, waitFor, type TmpRepo } from './helpers/tmpRepo.js';
 
-const SCRIPTS = ['scripts/graph-semantic.mjs', 'scripts/graphify-daemon.mjs'];
+const SCRIPTS = ['scripts/graph-semantic.mjs', 'scripts/graphify-daemon.mjs', 'scripts/graph_update_steps.py'];
 
 // Records each call as one line of arguments; STUB_FAIL=<subcommand> makes that subcommand exit 7.
 const STUB = `#!/bin/sh
@@ -148,6 +150,8 @@ describe('graph:semantic gate', () => {
     expect(res.status, res.stdout + res.stderr).toBe(0);
     expect(res.stdout).toMatch(/No raw GEMINI_API_KEY/);
     expect(res.stdout).toMatch(/\/graphify-update/);
+    expect(res.stdout).toMatch(/SEMANTIC REFRESH SKIPPED: agy is unavailable/);
+    expect(JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_update_status.json'), 'utf8')).state).toBe('ast-only');
     expect(calls(log)).toEqual(['update .']);
     const ids = JSON.parse(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).nodes.map((n: { id: string }) => n.id);
     expect(ids).toEqual(['gen_ast', 'doc_sem']);
@@ -287,6 +291,38 @@ describe('keyless semantic pipeline', () => {
     expect(status(r).state).toBe('labelled');
   });
 
+  it('logs paths, exit codes and child stderr for later audits', () => {
+    const { r, env } = setup();
+    expect(stepRun(r, env({ AGY_BIN: agy(r), STUB_FAIL: 'update' })).status).toBe(7);
+    const text = readFileSync(join(r.root, 'graphify-out/.graphify_semantic.log'), 'utf8');
+    expect(text).toMatch(/PATH=.*:\/snap\/bin/);
+    expect(text).toContain(`graphify: ${join(r.root, 'bin/graphify')}`);
+    expect(text).toContain('$ graphify update .');
+    expect(text).toContain('exit 7');
+    expect(text).toContain('gate exit 7');
+  });
+
+  it('logs why agy is unavailable', () => {
+    const { r, env } = setup();
+    stepRun(r, env());
+    expect(readFileSync(join(r.root, 'graphify-out/.graphify_semantic.log'), 'utf8')).toMatch(/agy unavailable: /);
+  });
+
+  it('writes no log while a guard stops the run', () => {
+    const { r, env } = setup();
+    stepRun(r, env({ CLAUDECODE: '1' }));
+    writeFileSync(join(r.root, '.mutation-lock.json'), '{}');
+    stepRun(r, env());
+    expect(existsSync(join(r.root, 'graphify-out/.graphify_semantic.log'))).toBe(false);
+  });
+
+  it('keeps the log bounded', () => {
+    const { r, env } = setup();
+    writeFileSync(join(r.root, 'graphify-out/.graphify_semantic.log'), 'x'.repeat(300 * 1024));
+    stepRun(r, env());
+    expect(statSync(join(r.root, 'graphify-out/.graphify_semantic.log')).size).toBeLessThan(140 * 1024);
+  });
+
   it('rejects an unknown step', () => {
     const { r, log, env } = setup();
     expect(stepRun(r, env(), '--step', 'nope').status).toBe(2);
@@ -304,6 +340,170 @@ describe('keyless semantic pipeline', () => {
     }
     expect(stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1' })).status).toBe(0);
     expect(calls(log)).toEqual([]);
+  });
+});
+
+// A stand-in for the Graphify package that keeps the guard rule that matters: to_json refuses when a saved semantic node is missing.
+const FAKE_GRAPHIFY: Record<string, string> = {
+  'graphify/__init__.py': '',
+  'graphify/build.py': `
+import json
+class G:
+    def __init__(self, ids): self.ids = ids
+    def number_of_nodes(self): return len(self.ids)
+    def number_of_edges(self): return 0
+def build_merge(chunks, graph_path, prune_sources, root, directed):
+    saved = json.load(open(graph_path))['nodes']
+    fresh = [n['id'] for n in chunks[0]['nodes']]
+    gone = {n['source_file'] for n in chunks[0]['nodes']} | set(prune_sources or [])
+    if 'DROP_UNCHANGED' in __import__('os').environ: gone.add('docs/keep.md')
+    return G([n['id'] for n in saved if n.get('source_file') not in gone] + fresh)
+`,
+  'graphify/cache.py': 'def save_semantic_cache(*a, **k): return 1\n',
+  'graphify/cli.py': 'def _stamped_manifest_files(files, extraction, root, partial_source_files=None): return files\n',
+  'graphify/cluster.py': `
+def cluster(graph): return {0: graph.ids}
+def remap_communities_to_previous(communities, previous): return communities
+`,
+  'graphify/detect.py': 'def save_manifest(*a, **k): pass\n',
+  'graphify/export.py': `
+import json, sys
+def to_json(graph, communities, path, community_labels=None):
+    saved = json.load(open(path))['nodes']
+    missing = [n['id'] for n in saved if n.get('_origin') != 'ast' and n['id'] not in graph.ids]
+    if missing:
+        print('Refusing to overwrite', missing, file=sys.stderr)
+        return False
+    json.dump({'nodes': [{'id': i, 'community': 0} for i in graph.ids], 'links': []}, open(path, 'w'))
+    return True
+`,
+};
+
+describe('merge with replaced documents', () => {
+  const SAVED = [
+    { id: 'code_ast', source_file: 'scripts/a.ts', _origin: 'ast', community: 0 },
+    { id: 'readme_old', source_file: 'README.md', _origin: 'semantic', community: 0 },
+    { id: 'keep_doc', source_file: 'docs/keep.md', _origin: 'semantic', community: 0 },
+    { id: 'gone_doc', source_file: 'docs/gone.md', _origin: 'semantic', community: 0 },
+  ];
+  const prepared = (deleted: string[] = []): TmpRepo => {
+    const { r } = setup();
+    for (const [file, text] of Object.entries(FAKE_GRAPHIFY)) r.write(file, text);
+    r.write('README.md', '# changed\n');
+    r.write('graphify-out/graph.json', JSON.stringify({ nodes: SAVED, links: [] }));
+    r.write('graphify-out/.graphify_uncached.txt', 'README.md');
+    r.write('graphify-out/.graphify_incremental.json', JSON.stringify({ files: {}, new_files: { document: ['README.md'] }, deleted_files: deleted }));
+    r.write(
+      'graphify-out/.graphify_chunk_01.json',
+      JSON.stringify({ nodes: [{ id: 'readme_new', label: 'New', source_file: 'README.md' }], edges: [], coverage: { 'README.md': 1 } }),
+    );
+    return r;
+  };
+  const merge = (r: TmpRepo, extra: Record<string, string> = {}) =>
+    spawnSync('python3', ['scripts/graph_update_steps.py', 'merge'], { cwd: r.root, env: { ...process.env, PYTHONPATH: r.root, ...extra }, encoding: 'utf8' });
+  const ids = (r: TmpRepo): string[] => JSON.parse(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).nodes.map((n: { id: string }) => n.id);
+
+  it('accepts new node ids for a re-extracted document', () => {
+    const r = prepared();
+    const res = merge(r);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(res.stdout).toMatch(/retired 1 saved node/);
+    expect(ids(r).sort()).toEqual(['code_ast', 'gone_doc', 'keep_doc', 'readme_new']);
+  });
+
+  it('accepts the removal of a deleted document', () => {
+    const r = prepared(['docs/gone.md']);
+    const res = merge(r);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(ids(r).sort()).toEqual(['code_ast', 'keep_doc', 'readme_new']);
+  });
+
+  it('still refuses to lose a node of an unchanged file, and restores graph.json', () => {
+    const r = prepared();
+    const before = readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8');
+    const res = merge(r, { DROP_UNCHANGED: '1' });
+    expect(res.status).toBe(1);
+    expect(res.stdout).toMatch(/refused to shrink/);
+    expect(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).toBe(before);
+  });
+
+  it('does not retire the saved nodes of a document whose chunk failed', () => {
+    const r = prepared();
+    r.write('graphify-out/.graphify_chunk_01.json', JSON.stringify({ nodes: [], edges: [] }));
+    r.write('graphify-out/.graphify_chunk_02.json', JSON.stringify({ nodes: [], edges: [] }));
+    const res = merge(r);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(ids(r)).toEqual(SAVED.map((n) => n.id));
+  });
+});
+
+describe('label carryover', () => {
+  type Node = { id: string; label: string; community: number };
+  const nodes = (prefix: string, count: number, community: number): Node[] =>
+    Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, label: `${prefix} ${i}`, community }));
+  const python = (r: TmpRepo, code: string) =>
+    spawnSync('python3', ['-c', `import sys; sys.path.insert(0, 'scripts'); import graph_update_steps as s; ${code}`], { cwd: r.root, encoding: 'utf8' });
+  const prepared = (graphNodes: Node[], labels: Record<string, string>, recorded: Record<string, string>): TmpRepo => {
+    const { r } = setup();
+    writeFileSync(join(r.root, 'graphify-out/graph.json'), JSON.stringify({ nodes: graphNodes, links: [] }));
+    writeFileSync(join(r.root, 'graphify-out/.graphify_labels.json'), JSON.stringify(labels));
+    writeFileSync(join(r.root, 'graphify-out/.graphify_node_labels.json'), JSON.stringify(recorded));
+    return r;
+  };
+  const labelsOf = (r: TmpRepo) => JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_labels.json'), 'utf8'));
+  const named = (prefix: string, count: number, name: string): Record<string, string> =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}${i}`, name]));
+
+  it('restores a renumbered community that kept its nodes', () => {
+    const r = prepared(nodes('a', 5, 9), {}, named('a', 5, 'Alpha'));
+    expect(python(r, 's.carry_labels()').status).toBe(0);
+    expect(labelsOf(r)).toEqual({ 9: 'Alpha' });
+  });
+
+  it('applies the 60 percent line and leaves other communities for the LLM', () => {
+    const atLine = prepared(nodes('a', 5, 1), {}, named('a', 3, 'Alpha'));
+    python(atLine, 's.carry_labels()');
+    expect(labelsOf(atLine)).toEqual({ 1: 'Alpha' });
+    atLine.cleanup();
+    repo = null;
+    const below = prepared(nodes('a', 5, 1), {}, named('a', 2, 'Alpha'));
+    python(below, 's.carry_labels()');
+    expect(labelsOf(below)).toEqual({});
+  });
+
+  it('gives a split community name only to the larger part', () => {
+    const r = prepared([...nodes('a', 3, 1), ...nodes('b', 6, 2)], {}, { ...named('a', 3, 'Alpha'), ...named('b', 6, 'Alpha') });
+    python(r, 's.carry_labels()');
+    expect(labelsOf(r)).toEqual({ 2: 'Alpha' });
+  });
+
+  it('never replaces a label or reuses a name held by another community', () => {
+    const r = prepared([...nodes('a', 4, 1), ...nodes('b', 4, 2)], { 1: 'Kept', 2: 'Alpha' }, { ...named('a', 4, 'Other'), ...named('b', 4, 'Other') });
+    python(r, 's.carry_labels()');
+    expect(labelsOf(r)).toEqual({ 1: 'Kept', 2: 'Alpha' });
+    const clash = prepared([...nodes('a', 4, 1), ...nodes('b', 4, 2)], { 1: 'Alpha' }, named('b', 4, 'Alpha'));
+    python(clash, 's.carry_labels()');
+    expect(labelsOf(clash)).toEqual({ 1: 'Alpha' });
+  });
+
+  it('skips communities below the labelling size', () => {
+    const r = prepared(nodes('a', 2, 1), {}, named('a', 2, 'Alpha'));
+    python(r, 's.carry_labels()');
+    expect(labelsOf(r)).toEqual({});
+  });
+
+  it('records curated names but not hub fallback names', () => {
+    const r = prepared([...nodes('a', 3, 1), ...nodes('b', 3, 2)], { 1: 'Curated', 2: 'b 0' }, {});
+    expect(python(r, 's.record_node_labels()').status).toBe(0);
+    const recorded = JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_node_labels.json'), 'utf8'));
+    expect(recorded).toEqual(named('a', 3, 'Curated'));
+  });
+
+  it('treats a name taken from a member file as a hub fallback', () => {
+    const graphNodes = nodes('a', 3, 1).map((n) => ({ ...n, source_file: 'scripts/ladder.ts' }));
+    const r = prepared(graphNodes, { 1: 'ladder.ts' }, {});
+    python(r, 's.record_node_labels()');
+    expect(JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_node_labels.json'), 'utf8'))).toEqual({});
   });
 });
 

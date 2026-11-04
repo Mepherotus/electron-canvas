@@ -11,6 +11,8 @@
  * - WHEN the gate spawns `agy`, THE gate SHALL grant `write_file` on the exact expected output files through a session-only `--settings` value, and SHALL never pass `--dangerously-skip-permissions`.
  * - WHEN `agy` exits 0 without writing its expected files, THE gate SHALL exit 1 instead of continuing.
  * - WHEN `--step <name>` is passed, THE gate SHALL run that deterministic step after the same guards, and SHALL continue to the next step when no LLM work remains.
+ * - WHEN the gate passes its guards, THE gate SHALL append resolved binary paths, `PATH`, exit codes and child stderr to `graphify-out/.graphify_semantic.log`, keeping the file bounded.
+ * - WHEN the keyless path falls back to the AST sync, THE gate SHALL write `ast-only` to the status file and name the reason, so exit 0 is never read as a semantic refresh.
  * - WHEN no backend is configured, THE gate SHALL run only the deterministic `graph:docs` + `graphify update .` sync, print how to get full semantic extraction, and exit with the `graphify update` status.
  * - THE gate SHALL keep `docs/generated/*.md` on the AST tier by running `pruneGeneratedSemantic`, and SHALL drop records of files `.graphifyignore` excludes with `pruneIgnoredSources`, before every `graphify update`.
  * @see ./graphify-daemon.mjs
@@ -28,7 +30,8 @@ import { pruneGeneratedSemantic, pruneIgnoredSources } from './graphify-daemon.m
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TAG = '[graph:semantic]';
-const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` };
+// Agent shells can lack both tool directories, so add them here: uv installs graphify in ~/.local/bin, snap installs agy in /snap/bin.
+const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}:/snap/bin` };
 const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 // GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
@@ -39,14 +42,45 @@ const AGY_PROMPT = (section) => `Read .agent/skills/graphify-update/SKILL.md and
 const LABELS_NEW = path.join('graphify-out', '.graphify_labels_new.json');
 const STATUS_FILE = path.join(ROOT, 'graphify-out', '.graphify_update_status.json');
 const STEPS_SCRIPT = path.join('scripts', 'graph_update_steps.py');
+const LOG_FILE = path.join(ROOT, 'graphify-out', '.graphify_semantic.log');
+const LOG_MAX_BYTES = 256 * 1024;
+const LOG_STDERR_CHARS = 4000;
+let logging = false;
+
+function log(line) {
+  if (logging) fs.appendFileSync(LOG_FILE, `${line}\n`);
+}
+
+function resolved(cmd) {
+  const found = spawnSync('sh', ['-c', `command -v "${cmd}"`], { env: ENV, encoding: 'utf8' }).stdout.trim();
+  if (!found) return `${cmd}: not found`;
+  return `${cmd}: ${found} -> ${fs.existsSync(found) ? fs.realpathSync(found) : 'not a file'}`;
+}
+
+/** Opens the log for this run, keeping only the newest half once it outgrows its limit. */
+function startLog() {
+  fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+  if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > LOG_MAX_BYTES) {
+    fs.writeFileSync(LOG_FILE, fs.readFileSync(LOG_FILE).subarray(-LOG_MAX_BYTES / 2));
+  }
+  logging = true;
+  log(`\n=== ${new Date().toISOString()} ${process.argv.slice(2).join(' ') || '(no arguments)'}`);
+  log(`PATH=${ENV.PATH}`);
+  log(`${resolved(GRAPHIFY)}\n${resolved(AGY)}`);
+}
 
 function step(label, cmd, args) {
   console.log(`${TAG} ${label}: ${cmd === process.execPath ? 'node' : path.basename(cmd)} ${args.join(' ')}`);
-  const res = spawnSync(cmd, args, { cwd: ROOT, env: ENV, stdio: 'inherit' });
+  log(`$ ${path.basename(cmd)} ${args.join(' ')}`);
+  // stdout stays live; stderr is captured so a failure reaches the log.
+  const res = spawnSync(cmd, args, { cwd: ROOT, env: ENV, stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (res.stderr) process.stderr.write(res.stderr);
   if (res.error) {
     console.error(`${TAG} ${label} could not start: ${res.error.message}`);
+    log(`could not start: ${res.error.message}`);
     return 127;
   }
+  log(`exit ${res.status ?? 1}${res.stderr ? `\nstderr: ${res.stderr.slice(-LOG_STDERR_CHARS)}` : ''}`);
   return res.status ?? 1;
 }
 
@@ -80,6 +114,7 @@ function readStatus() {
 
 function pythonStep(name) {
   const python = graphifyPython();
+  log(`python: ${python ?? 'not found'}`);
   if (!python) {
     console.error(`${TAG} cannot find Graphify's Python interpreter; set GRAPHIFY_PYTHON.`);
     return 127;
@@ -114,8 +149,13 @@ function runStep(name) {
   return 0;
 }
 
-function agyAvailable() {
-  return spawnSync(AGY, ['--help'], { env: ENV, stdio: 'ignore' }).status === 0;
+/** Returns null when `agy` runs, or why it does not. */
+function agyProblem() {
+  const res = spawnSync(AGY, ['--help'], { env: ENV, encoding: 'utf8' });
+  if (res.status === 0) return null;
+  const problem = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr).trim().slice(0, 300)}`;
+  log(`agy unavailable: ${problem}`);
+  return problem;
 }
 
 /** Runs one skill section headlessly, allowed to write only `files` and nothing else. */
@@ -173,6 +213,7 @@ function main() {
     return 127;
   }
 
+  startLog();
   const requested = stepArgument();
   if (requested !== null) {
     if (!['prepare', 'merge', 'finalize'].includes(requested)) {
@@ -187,9 +228,12 @@ function main() {
   if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) backend = { name: 'gemini', model: process.env.GRAPHIFY_SEMANTIC_MODEL };
   else if (ollamaModel) backend = { name: 'ollama', model: ollamaModel };
 
-  if (!backend && agyAvailable()) return refreshWithAgy();
+  const unavailable = backend ? null : agyProblem();
+  if (!backend && !unavailable) return refreshWithAgy();
 
   if (!backend) {
+    console.log(`${TAG} SEMANTIC REFRESH SKIPPED: agy is unavailable (${unavailable}).`);
+    fs.writeFileSync(STATUS_FILE, JSON.stringify({ state: 'ast-only', uncached: 0, unlabeled: 0 }));
     console.log(`${TAG} No raw GEMINI_API_KEY / GOOGLE_API_KEY or GRAPHIFY_OLLAMA_MODEL is exported in this shell.`);
     console.log(`${TAG} Running the deterministic AST + WGSL sync instead, so graphify-out/ stays valid (zero LLM tokens).`);
     const docs = syncGeneratedIndexes();
@@ -220,4 +264,6 @@ function main() {
   return 0;
 }
 
-process.exit(main());
+const code = main();
+log(`gate exit ${code}`);
+process.exit(code);

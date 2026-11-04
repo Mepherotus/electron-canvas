@@ -39,3 +39,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** `scripts/elephant-pack.ts:222` → Include `[--include-spec]` in the `--help` usage string so CLI `--help` matches `parseCliArgs` and `AGENTS.md` §1/§12.
 - **Status:** open
+
+### 2026-11-04 | CI-1 | none | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
+- **Task:** Adding `.github/workflows/ci.yml` for continuous integration on push to `main` and pull requests, verifying in a clean clone, and confirming the first GitHub Actions run on `main`.
+- **Friction:** None — every CI step passed on the first run in both the clean `/tmp` clone and the GitHub-hosted runner (3m34s).
+- **Impact:** 0 retries.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** `scripts/graph-semantic.mjs` → Include `os.homedir() + '/.local/bin'` when resolving `graphify` so `npm run graph:semantic` finds `uv tool` installs even when the sandbox strips `~/.local/bin` from `PATH`.
+- **Status:** rejected: the script already adds `~/.local/bin`, and `graphify` ran; `agy` was the missing tool, fixed in `scripts/graph-semantic.mjs`

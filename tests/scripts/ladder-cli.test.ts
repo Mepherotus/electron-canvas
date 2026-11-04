@@ -124,7 +124,8 @@ describe('worker handoff rules', () => {
   });
 
   it('runs the semantic refresh only when the phase ends DONE', () => {
-    expect(WORKER_GRAPH_RULE).toContain('If the phase ends DONE, finish by running `npm run graph:semantic`');
+    expect(WORKER_GRAPH_RULE).toContain('If the phase ends DONE, finish by running `npm run graph:semantic` in Antigravity with `BypassSandbox: true`');
+    expect(WORKER_GRAPH_RULE).toContain('its output ends with `finalized`');
     expect(WORKER_GRAPH_RULE).toContain('Skip it if the phase ends BLOCKED');
   });
 });
