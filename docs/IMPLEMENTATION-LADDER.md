@@ -83,6 +83,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 1. **`HOTFIX-1`**: restores a green `main`, which every other phase's verification gate needs. Small.
 2. **`DOCS-1` → `CI-1`**: both edit `AGENTS.md`, so one after the other. `CI-1` keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge) and `UX-2` (rendering only). Finish all four before step 3.
+   **`HOTFIX-2`** follows `UI-1`, after its own Goldfish review, and finishes before step 3 starts.
 3. **`VER-5F` → `FIX-5F`**: separate worker sessions, so the session that fixes the code did not write the oracles. One combined Goldfish review covers both before either starts. Nothing else runs in this working tree during their mutation stages.
 4. **`PARITY-1`**: the critical path. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. It runs after `FIX-5F` so its baselines record the corrected voltmeters.
 5. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`**: one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it changes the Fermi pressure setup that `L02` depends on, and it edits the same contact logic as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
@@ -107,24 +108,25 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **12** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
-| **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
-| **15** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **16** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **18** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **19** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **20** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **21** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **22** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **23** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **24** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **25** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **26** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **27** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **28** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **12** | **`HOTFIX-2`** | `READY` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
+| **13** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **14** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
+| **15** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
+| **16** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **18** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **19** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **20** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **22** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **23** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **24** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **25** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **26** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **27** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **28** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **30** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -1294,7 +1296,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `UI-1`
 * **Status:** DONE
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
-* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Depended On By (Downstream):** `UX-1`, `7A`, `HOTFIX-2`
 * **Functional Description:**
   * **Problem (owner request and Elephant review, November 2026):** the owner cannot tell whether the canvas on screen is the shipped lesson, their own edited copy, or an outdated snapshot.
     * The app saves the whole session (scene materials, electrodes, probes, storyboard steps, guidance, prediction, UI profile, `worldOverrides`) to `localStorage` key `STORAGE_KEY` (`src/ui/share.ts`) on startup, lesson selection and many other actions. It restores that snapshot on the next load, ahead of the code.
@@ -1413,11 +1415,82 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `HOTFIX-2`: Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation
+
+* **Phase ID:** `HOTFIX-2`
+* **Status:** READY
+* **Depends On (Upstream):** `UI-1`
+* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant review of `UI-1`, November 2026):** `UI-1` is `DONE` and CI is green, but a second review, measured through the real `resolveStartupSession` and `persistSession`, found three defects in the snapshot paths. Each fix below keeps the `UI-1` contract: only structural edits count, and pristine lessons are not saved.
+  * **Defect 1 — startup crash on an unknown preset id.** `resolveStartupSession` (`src/ui/app.ts`) calls `new SimulationSession(lastPresetId)` without a guard, and `getExperimentById` (`src/ui/experiments.ts`) throws for an unknown id, so `initApp` rejects on every load until the origin's storage is cleared. `persistSession` always writes the current preset id, so a saved snapshot and `LAST_PRESET_KEY` normally hold the same id: the snapshot branch catches its own error, clears the snapshot, then reaches the same unguarded call. Measured with `gone-id`: `LAST_PRESET_KEY` alone throws, and snapshot plus `LAST_PRESET_KEY` throws. This regresses the pre-`UI-1` startup, which fell back to the default lesson. Renamed presets are a real case: `getExperimentById` still carries the `f1-thick-thin` alias.
+    * **Required behaviour:** an unknown id under `LAST_PRESET_KEY` starts `f2-field-before-flow`, and that id replaces the stored one through the existing `saveLastPresetId` call. `resolveStartupSession` must not throw for any stored value.
+  * **Defect 2 — restoring an edited lesson loses step state.** `UI-1` correctly skips the startup `applyLessonStep` for an edited snapshot, but `toSerializedState` does not save everything that step set. Measured for every shipped preset and step (a walk to the step, one edited cell, `persistSession`, `resolveStartupSession`, 24 steps in total):
+    * `world.surroundingsTemperature`: `f1-materials-first-principles` step index 0 returns 0.25 instead of 0.15, and step index 2 returns 0.25 instead of 0.05, in the session and in `engine.world`. The simulation then runs at a temperature the step never set.
+    * `activeDockTab`: `band` returns as `scope` on 8 steps.
+    * `scopeMode`: `xy` returns as `yt` on 2 steps.
+    * `activeSpotlightRect`: differs on 1 step, `f8-pn-diode` step index 1. It cannot be recalculated from the active step, because a step without `spotlightRect` keeps the previous step's value.
+    * Source voltage, gate voltage, switch state and layers already round-trip. Do not change them.
+    * **Required behaviour:** add four optional fields to `SerializedExperimentState` (`src/ui/share.ts`): `surroundingsTemperature?: number`, `activeDockTab?: 'scope' | 'band'`, `scopeMode?: 'yt' | 'xy'` and `spotlightRect?: { x0: number; y0: number; x1: number; y1: number } | null`. `toSerializedState` always writes them, and `v` stays `2`.
+    * `fromSerializedState` applies them before `session.buildEngine()`. A saved field wins, including over `state.worldOverrides.surroundingsTemperature`. If a field is absent (`v: 1`, or a `v: 2` state written before this phase), use the value of the step at `appliedStepIndex` when that step defines it; otherwise keep the session's value. Set the session fields directly, and do not call `applyLessonStep`.
+    * **Keeping the values current:** add `persistSession(session)` to a new `change` listener on `#slider-temp` (`input` stays as it is) and to the four dock and scope button handlers that call `session.setDockTab` and `session.setScopeMode`. An edited session then restores what the user last saw. A pristine session still saves nothing, because `persistSession` clears storage for it. This extends what an edited snapshot already carries (voltage and switch state); it does not make runtime changes count as edits, and none of the four fields enters `getCanvasDivergence`.
+  * **Defect 3 — a share link can erase saved edits.** Measured: with an edited snapshot of one lesson stored, opening a pristine `#e=` link of another keeps the snapshot, but the first later `persistSession` sees a pristine session and clears it. Pre-`UI-1` code overwrote the snapshot at startup, so this is an existing loss that `UI-1` narrowed, not a regression. The lesson-switch dialog exists to prevent this loss, and the share path skips it.
+    * **Required behaviour:** a session opened from a `#e=` link never writes or clears storage. Add `snapshotDetached: boolean` to `SimulationSession`, `false` by default and unchanged by `reset` and `loadPreset`. `resolveStartupSession` sets it to `true` on both `#e=` branches, including the fallback session for an undecodable link. `persistSession` returns immediately when it is `true`, before `saveLastPresetId`, so `LAST_PRESET_KEY` is untouched as well.
+    * The `#btn-load-json` handler replaces `session`, so it carries the flag over from the old session to the new one.
+    * **Accepted trade-off:** edits made in a share tab are not saved automatically. The link stays in the URL, so a reload reopens the link and never restored those edits anyway. `#btn-save-json` and the share link still work there.
+  * **Cleanup found by the same review:**
+    * The `KeyR` handler and the `#btn-reset` handler in `initApp` are two identical copies, while `BrowserApp.resetSimulation`, the method `tests/ui/canvas-divergence.test.ts` covers, has no caller in `src/`. Route both handlers through `browserApp.resetSimulation(document)`, keeping the `popoverEl` hide and the `refreshProbeValues()` call, so the tested path is the live path.
+    * Delete `SimulationSession.applyWorldSettings`, which has no callers in `src/` or `tests/`.
+    * Export `sortKeysDeep` from `src/ui/share.ts` and delete its copy `sortKeysDeepLocal` from `src/ui/sessionController.ts`.
+* **Architectural / Design Description:**
+  * Hook points: `resolveStartupSession` and the `#slider-temp`, dock, scope, reset, `KeyR` and `#btn-load-json` handlers (`src/ui/app.ts`); `persistSession`, `toSerializedState`, `fromSerializedState` and `SimulationSession` (`src/ui/sessionController.ts`); `SerializedExperimentState`, `validateSerializedExperimentState` and `sortKeysDeep` (`src/ui/share.ts`).
+  * `validateSerializedExperimentState` rejects a state whose new fields have the wrong type: a non-finite `surroundingsTemperature`, an `activeDockTab` or `scopeMode` outside its union, or a `spotlightRect` that is neither `null` nor a rectangle. Reuse the local `isRect` that checks `step.spotlightRect`, moving it up if it is out of scope.
+  * `exportLessonPresetToJson` does not go through `toSerializedState`, so `lessons/*.json` must stay byte-identical. Share hashes carry the new fields because `toShareHash` uses `toSerializedState`.
+  * The fix stays in `src/ui/`. It changes no physics stage and no shader. `surroundingsTemperature` must reach both engines at startup: `Engine` reads `session.world`, and `WebGPUEngine.create(device, cpuEngine)` must pick the value up from it. Confirm this in the visual gate rather than assuming it.
+  * Update the `@invariants` headers of `src/ui/share.ts`, `src/ui/sessionController.ts` and `src/ui/app.ts`, and the **Save Only Edits** section of `docs/UI-UX-SPEC.md`. No ADR describes snapshot persistence.
+  * **Tests** (extend `tests/ui/canvas-divergence.test.ts` and `tests/ui/share.test.ts`, using a memory storage through the existing `storage` parameters):
+    * Unknown id: `LAST_PRESET_KEY` alone, and snapshot plus `LAST_PRESET_KEY`. Both return `f2-field-before-flow` without throwing, and `LAST_PRESET_KEY` then holds that id.
+    * **For every shipped preset and step:** walk to the step, edit one cell, `persistSession`, `resolveStartupSession`, and assert equal temperature, `activeDockTab`, `scopeMode`, `activeSpotlightRect` and step index, and `engine.world.surroundingsTemperature` equal to the session value. This is the guard against a partial round-trip.
+    * Absent fields: a `v: 1` state and a `v: 2` state without the new fields both take the values of the step at `appliedStepIndex`.
+    * A saved `surroundingsTemperature` wins over `worldOverrides.surroundingsTemperature`.
+    * Each new field with a wrong type is rejected by the validator.
+    * Share link: with a stored snapshot and `LAST_PRESET_KEY`, open a pristine link and an undecodable link, call `persistSession`, edit a cell, call `persistSession` again, then `loadPreset` and `persistSession`. Both stored values stay byte-identical. A session not opened from a link still saves and clears as before.
+    * `lessons/*.json` stay byte-identical.
+  * **Visual review gate:** on the clean `http://127.0.0.1:8124/` origin only, never `localhost:8124`:
+    * In `f1-materials-first-principles`, go to step index 2, paint one cell and reload. Expect the `Edited` badge, step index 2 selected, `#slider-temp` showing 0.05, and the band dock tab active.
+    * Set `electron-canvas:last-preset` to `gone-id` and reload. Expect the default lesson to load with no uncaught error in the console.
+    * With an edited snapshot stored, open a pristine `#e=` link in that origin and change step. Confirm that `electron-canvas:experiment-state:v2` is unchanged.
+  * **Out of scope:**
+    * False `May be outdated` badges from `v: 1` snapshots saved after step 0. A `v: 1` state has no step index, so nothing can tell which baseline it used. It loses no data, and Reset clears it. Measured on 4 of 30 simulated snapshots.
+    * The hardcoded electrode defaults in `applyLessonStep`.
+    * `docs/architecture.md` and `docs/KNOWN-INCONSISTENCIES.md`, which the elephant updates in the drift audit.
+    * Any change to `getCanvasDivergence` or the badge.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read this handoff file (Phase HOTFIX-2) and implement **Phase HOTFIX-2: Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation**.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note HOTFIX-2 "<text>"`, run `npm run ladder status-set HOTFIX-2 BLOCKED` and stop.
+  1. Write the failing tests for Defects 1, 2 and 3 first, and confirm that each fails on the current code.
+  2. Fix Defect 1 in `resolveStartupSession`.
+  3. Fix Defect 2: add the four state fields, their validation and their restore order, then the `persistSession` calls on `#slider-temp` `change` and the dock and scope handlers.
+  4. Fix Defect 3: add `snapshotDetached`, set it on both `#e=` branches, return early in `persistSession`, and carry it through `#btn-load-json`.
+  5. Do the three cleanup items.
+  6. Update the three file headers and `docs/UI-UX-SPEC.md`.
+  7. Follow the visual review gate in the spec and record the results and screenshot paths with `npm run ladder note HOTFIX-2 "<text>"`.
+  8. Run `npm run typecheck && npm test && npm run build`, then `git diff --exit-code lessons/` after `npm run export:lessons`.
+  ```
+* **Missing Information / TODOs:**
+  * **[Handoff Note]:** Scope set by the Elephant review of `UI-1` (2026-11-04) at the owner's request: `UI-1` stays `DONE`, and these fixes go through a Goldfish review as their own phase. `tests/` must not rely on `src/ui/app.ts` running `initApp`; call `resolveStartupSession` and `BrowserApp` methods directly.
+
+---
+
 ## Phase `UX-1`: Guided-Lesson Chrome & Information Design (Visual Review)
 
 * **Phase ID:** `UX-1`
 * **Status:** BLOCKED (PARITY-1)
-* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`
+* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`
 * **Depended On By (Downstream):** `UX-3`, `7A`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02, on a clean `127.0.0.1` origin at 1920×855, WebGPU, lessons `L02`, `L04` and `L08`. Each item below is a proposal with the evidence behind it, ordered by impact on learning.
@@ -1636,7 +1709,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.

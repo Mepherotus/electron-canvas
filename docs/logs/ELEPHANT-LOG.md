@@ -259,3 +259,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The spec listed runtime controls from memory instead of walking every control that a student can reach. The visual gate asks for screenshots but no overlap check.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` → in `UX-1` and `UX-3`, require a rect-overlap check of top-bar controls for each badge label at 390 px.
 - **Status:** open
+
+### 2026-11-04 | UI-1 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Second review of the `UI-1` commit `6f1fd04`, after the first drift audit.
+- **Friction:** CI and the GPU suite are green, yet scratch probes found a startup crash and a physics regression. `resolveStartupSession` calls `new SimulationSession(lastPresetId)` unguarded, so a renamed preset id throws in `initApp`, and the snapshot branch falls through to the same id. Skipping the startup step drops the step's `temperature`, `activeDockTab`, `scopeMode` and `spotlightRect` on restore, because the state does not carry them: `f1-materials-first-principles` step 2 returns at 0.25 instead of 0.05. The spec's walk test covers false badges only, and no test feeds an unknown id to startup.
+- **Impact:** Two defects passed two Goldfish reviews, a worker and a drift audit.
+- **Workaround:** Scheduled the fixes as `HOTFIX-2`, with its own Goldfish review; `UI-1` stays `DONE`.
+- **Suspected cause:** The spec said to skip the startup step without listing what that step also set. Persistence specs listed the happy paths, not stale inputs.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require persistence specs to name a stale-input case for each stored key, and a field-by-field round-trip for each restored state.
+- **Status:** open
