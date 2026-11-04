@@ -958,7 +958,7 @@ Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, pha
 - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
 - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
 - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
-- WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker prompt carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
+- WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker brief says the owner runs the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
 - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
 - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
 - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.

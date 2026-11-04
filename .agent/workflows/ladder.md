@@ -28,7 +28,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
    npx tsx scripts/ladder.ts done <ID>
    ```
    (Optionally record downstream interface notes via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<summary>"`.)
-   If the phase changed `src/`, `tests/`, WGSL shaders, or stable architecture docs (ADRs, `architecture.md`, specs), Antigravity runs `/graphify --update` (interactive `agy`) or `npm run graph:semantic` (scripted; needs `GEMINI_API_KEY` or `GRAPHIFY_OLLAMA_MODEL` for the LLM pass) now; a Claude session records it as a pre-flight step for Antigravity instead and never runs it (`AGENTS.md` §9). The ladder, `docs/audits/`, `docs/logs/` and agent instruction files are excluded from Graphify, so a ladder-only change never needs it.
+   If the phase changed `src/`, `tests/`, WGSL shaders, or stable architecture docs (ADRs, `architecture.md`, specs), the owner runs `/graphify --update` by hand on Gemini 3.8 Flash (interactive `agy`) or `npm run graph:semantic` (scripted; needs `GEMINI_API_KEY` or `GRAPHIFY_OLLAMA_MODEL` for the LLM pass); a worker does not run it, and a Claude session records it as a pre-flight step and never runs it (`AGENTS.md` §9). The ladder, `docs/audits/`, `docs/logs/` and agent instruction files are excluded from Graphify, so a ladder-only change never needs it.
 5. Append every friction met during the phase to `docs/logs/WORKER-LOG.md` in the standard format (`docs/logs/README.md`), at least one entry per phase (severity `none` if nothing went wrong). Do this even when the phase ends `BLOCKED`.
 
 ### 3. State Updates (`mark [phase] <ID> [as] <DONE|READY|IN_PROGRESS|BLOCKED>`, `done <ID>`, `start <ID>`, `status-set <ID> <STATUS>`, `add note [to] [phase] <ID> <text>`, `note <ID> <text>`)
@@ -41,7 +41,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
 ### 4. External Elephant Artifact Pack (`pack [for] elephant [phase <ID>]` | `checkpoint [<ID>]`)
 1. Run:
    ```bash
-   npx tsx scripts/elephant-pack.ts [--phase <ID>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--no-spec] [--include-tests] [--include-scripts] [--clip]
+   npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--include-spec] [--no-spec] [--include-tests] [--include-scripts] [--clip] [--clip-delta]
    # or: npx tsx scripts/ladder.ts pack for elephant [phase <ID>]
    ```
    (By default includes full production code `index.html` + `src/**` in inward layer order and `docs/UI-UX-SPEC.md`; reduction modes `--diff-only` and `--smart` are opt-in).
