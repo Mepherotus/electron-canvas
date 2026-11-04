@@ -14,7 +14,14 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { formatBriefEnvelope, parseLadder, validateLadder } from '../../scripts/ladder.js';
+import {
+  WORKER_FRICTION_RULE,
+  WORKER_GRAPH_RULE,
+  formatBriefEnvelope,
+  formatPromptEnvelope,
+  parseLadder,
+  validateLadder,
+} from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
 const phaseBlock = (id: string, status: string, todos: string[]): string =>
@@ -98,6 +105,21 @@ describe('parseLadder TODO section', () => {
   });
 });
 
+describe('worker handoff rules', () => {
+  it('puts the graph refresh before the friction rule in both envelopes', () => {
+    const phases = parseLadder(fixture());
+    for (const text of [formatPromptEnvelope(phases[0]!), formatBriefEnvelope(phases[0]!, phases)]) {
+      expect(text).toContain(`${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`);
+    }
+  });
+
+  it('runs the refresh only for a DONE phase that changed graph-indexed files', () => {
+    expect(WORKER_GRAPH_RULE).toContain('If the phase ends DONE');
+    expect(WORKER_GRAPH_RULE).toContain('/graphify --update');
+    expect(WORKER_GRAPH_RULE).toContain('Skip it if the phase ends BLOCKED');
+  });
+});
+
 describe('validateLadder', () => {
   const errors = (md: string): string[] => validateLadder(md, parseLadder(md)).errors;
 
@@ -176,5 +198,6 @@ describe('ladder CLI writes', () => {
     expect(out).toContain("## Phase `P3`: Cost $' and $& title");
     expect(out).toContain("| Cost $' and $& title |");
     expect(out.match(/^## Phase `P2`/gm)).toHaveLength(1);
+    expect(out).toContain('Run `npm run ladder done P3`, then `/graphify --update`');
   }, 30_000);
 });

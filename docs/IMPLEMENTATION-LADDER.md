@@ -68,6 +68,7 @@ Every implementation agent follows these rules for every phase. They are repeate
    * Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run export:lessons` when lessons change, and `npm run build`.
    * Long-horizon or multi-seed targets (thousands of steps × seeds × voltages) go into the slow suite, `npm run test:long` (created by `PARITY-1`; `tests/long/**`, excluded from `npm test`), and must be run before `ladder done`. `npm test` keeps a fast smoke version of each target (each test file under about 30 s on CPU). For scale: 12,000 CPU steps take about 2–3 minutes per run.
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
+   * If the phase ends `DONE` and changed `src/`, `tests/`, WGSL shaders or stable architecture docs (ADRs, `architecture.md`, specs), finish by running `/graphify --update` in Antigravity. Skip it if the phase ends `BLOCKED` or changed only the ladder, `docs/audits/`, `docs/logs/` or agent instruction files. If the slash command is unavailable, run `npm run graph:semantic` and record which path its log reports, because without an API key it exits 0 after an AST-only sync. If the refresh fails, record that with `npm run ladder note`; the phase stays `DONE`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
 9. **Log your friction** in `docs/logs/WORKER-LOG.md`, which the elephant uses to improve the skills and directives.
    * One entry per friction, written when it happens: ambiguous or contradictory instructions, missing hook points, broken commands, slow or misleading tests, environment problems, contract rules that were hard to follow.
@@ -142,6 +143,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```markdown
   Keep your reasoning and output concise. Implement **Phase <ID>: <Concise Phase Title>**.
   1. ...
+  N. Run the verification gate, then `npm run ladder done <ID>`, then `/graphify --update` if the phase changed `src/`, `tests/`, WGSL shaders or stable architecture docs.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `<ID>-1`:** <Verification checkpoint or downstream handoff note.>
@@ -910,7 +912,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   1. Baseline: run `npm run mutation:baseline -- docs/audits/VER-5F-mutants.json`. Require 0 `INVALID`, using the repair rule if needed. All eight should report `SURVIVED`; a mutant reported `KILLED` here is a surprise to record with `ladder note`.
   2. Harden: add `C1`–`C3`, `G1`–`G4`, the `B` cases exactly as tabulated, and the static flaw fixes. Each tolerance gets an inline derivation comment. Follow the oracle dispute protocol for any failure on unmutated `src/`.
   3. Kill proof: run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`. Require 8/8 `KILLED` via assertion, 0 `INVALID`, 0 `SURVIVED`, and an empty `git status --porcelain -- src/`.
-  4. Standard gate: run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Run `npm run graph:semantic` only if you created a new test file or architecture doc. Then run `npm run ladder done VER-5F`, record any handoffs with `ladder note`, and log friction in `docs/logs/WORKER-LOG.md`.
+  4. Standard gate: run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Then run `npm run ladder done VER-5F`, then `/graphify --update`, because this phase changes `tests/`. Record any handoffs with `ladder note`, and log friction in `docs/logs/WORKER-LOG.md`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `VER-5F-1`:** 8/8 `KILLED` in `docs/audits/VER-5F-mutation-report.json`, `B` cases present in both columns, `git diff -- src/` empty.
@@ -967,7 +969,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   3. Flip the three named cases to `it`, update the `probes.test.ts` spy counts, and add the flag tests. Change no other expected value.
   4. Update the `@invariants` headers and amend ADR-0017. Run `npm run headers:audit` (0 errors).
   5. Run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Commit, then run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`, which needs a clean `src/` and must still report 8/8 `KILLED`.
-  6. Run `npm run graph:semantic`, because this phase changes `src/` and an ADR. Then run `npm run ladder done FIX-5F`, and log friction in `docs/logs/WORKER-LOG.md`.
+  6. Run `npm run ladder done FIX-5F`, then `/graphify --update`, because this phase changes `src/` and an ADR. Log friction in `docs/logs/WORKER-LOG.md`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `FIX-5F-1`:** All three flipped cases pass as `it`, and `mutation:hardened` on the `VER-5F` spec stays at 8/8 `KILLED`. No `M1`–`M8` snippet is edited by this phase, so the spec stays valid as a regression gate.
@@ -1320,7 +1322,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```markdown
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UI-1) and implement **Phase UI-1: Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UI-1 "<text>"`, run `npm run ladder status-set UI-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UI-1 "<text>"`, run `npm run ladder status-set UI-1 BLOCKED` and stop.
   1. Add `getCanvasDivergence(session)` (structural / runtime / stale) to `src/ui/sessionController.ts` with unit tests for every case in the spec.
   2. Add `presetHash` and `v: 3` to `SerializedExperimentState` (`src/ui/share.ts`), with v2 migration (`stale = 'unknown'`).
   3. Stop persisting pristine sessions: remove the stored snapshot instead, at every `saveStorageState` call site in `src/ui/app.ts`.
@@ -1459,7 +1461,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```markdown
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (Phase UX-2: items 1–6) and implement **Phase UX-2: Canvas Visual Hierarchy**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop.
   1. Take before-screenshots of L02, L04, L05 and L08 on a clean `127.0.0.1` origin (follow the visual review gate).
   2. Implement items 1–6 in the renderer and WGSL render passes, plus the storyboard camera fixes and the pad-framing lint test. Rendering changes must not alter any simulation number (`npm test` unchanged).
   3. Validate shaders with `npm run test:gpu` (and the wgsl-tools MCP when available).
@@ -1540,7 +1542,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```markdown
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase CI-1) and implement **Phase CI-1: Continuous Integration on Push to main**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note CI-1 "<text>"`, run `npm run ladder status-set CI-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note CI-1 "<text>"`, run `npm run ladder status-set CI-1 BLOCKED` and stop.
   1. Add `.github/workflows/ci.yml` with the steps listed in the spec, in that order, on push to `main` and on pull requests (Node 24.x, `npm ci`, npm cache).
   2. Verify locally that every step passes from a clean clone (`git clone` into a temp dir, then `npm ci` and each step). Fix or relocate any test that depends on local-only state, recording each with `npm run ladder note CI-1 "<text>"`.
   3. Document in the workflow and in `AGENTS.md` §1 that the GPU and long suites are local-only, and add the CI badge to `README.md`.
@@ -1570,7 +1572,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * Derive counts (lessons, presets) from `lessons/index.json` or `docs/generated/LESSON-INDEX.md` instead of hard-coding them.
   * For `docs/KNOWN-INCONSISTENCIES.md`, add one row per new issue with an "Owning phase" column.
   * For `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, append a section on Claude Code as a validated elephant, the live-repo review mode, the Worker Contract and the measure CLI. Keep the existing Gemini guidance.
-  * Never delete history in ADRs; add amendments only. These are docs-only changes, so the pre-commit hook refreshes the structural graph; finish with `/graphify . --update`.
+  * Never delete history in ADRs; add amendments only. These are docs-only changes, so the pre-commit hook refreshes the structural graph; the Worker Contract decides whether `/graphify --update` is needed.
   * **Out of scope:** code changes.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Low` | **Budget:** `< 40 tasks`
@@ -1578,11 +1580,11 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```markdown
   Keep your reasoning and output concise. Read `docs/IMPLEMENTATION-LADDER.md` (the Worker Contract and Phase DOCS-1) and implement **Phase DOCS-1: Agent-Facing Docs Reconciliation**.
 
-  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines (CPU `Engine` and `SimulationController` + WebGPU) with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note DOCS-1 "<text>"`, run `npm run ladder status-set DOCS-1 BLOCKED` and stop.
+  0. Follow the Worker Contract at the top of `docs/IMPLEMENTATION-LADDER.md`. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note DOCS-1 "<text>"`, run `npm run ladder status-set DOCS-1 BLOCKED` and stop.
   1. Fix each stale statement listed in the spec, citing the owning ladder phase where a fix is pending, and derive counts instead of hard-coding them.
   2. Add the new rows (with an Owning phase column) to `docs/KNOWN-INCONSISTENCIES.md`, and list `docs/generated/*` and the Worker Contract in `docs/llms.txt`.
   3. Append the Claude Code / live-repo elephant section to `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
-  4. Run `npm run typecheck && npm test && npm run ladder:validate`, then run `/graphify . --update` (semantic refresh) and `npm run ladder done DOCS-1`.
+  4. Run `npm run typecheck && npm test && npm run ladder:validate`, then run `npm run ladder done DOCS-1`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `DOCS-1-1`:** Re-run this reconciliation after `PHYS-0`, `PHYS-0B` and `PHYS-3` land; their measured values replace the interim numbers written here.

@@ -1,12 +1,12 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
- * - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_FRICTION_RULE` so every worker prompt carries the friction-logging duty (Worker Contract item 9).
+ * - WHEN `prompt`, `brief` or `copy` renders a phase envelope, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker prompt carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
  * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
@@ -394,9 +394,15 @@ function formatOneHopSummary(
     .join('\n');
 }
 
+/** Appended to every worker prompt and brief (Worker Contract item 7). */
+export const WORKER_GRAPH_RULE =
+  '3. If the phase ends DONE and changed `src/`, `tests/`, WGSL shaders or stable architecture docs (ADRs, `architecture.md`, specs), finish by running `/graphify --update` in Antigravity. ' +
+  'Skip it if the phase ends BLOCKED or changed only the ladder, `docs/audits/`, `docs/logs/` or agent instruction files. ' +
+  'If the slash command is unavailable, run `npm run graph:semantic` and record which path its log reports. If the refresh fails, record that with `npm run ladder note`; the phase stays DONE.';
+
 /** Appended to every worker prompt and brief (Worker Contract item 9). */
 export const WORKER_FRICTION_RULE =
-  '3. Whether the phase ends DONE or BLOCKED, append every friction you met to `docs/logs/WORKER-LOG.md` in the standard format from `docs/logs/README.md` ' +
+  '4. Whether the phase ends DONE or BLOCKED, append every friction you met to `docs/logs/WORKER-LOG.md` in the standard format from `docs/logs/README.md` ' +
   '(`### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` then the Agent, Task, Friction, Impact, Workaround, Suspected cause, Proposed fix and `Status: open` bullets), ' +
   'at least one entry per phase (severity `none` if nothing went wrong).';
 
@@ -405,7 +411,7 @@ export function formatPromptEnvelope(target: PhaseNode): string {
     `# Phase ${target.id}: ${target.title}`,
     `- **Metadata:** ${target.modelMeta}`,
     `\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\n1. Run \`npm run ladder done ${target.id}\` when verification passes.\n2. Record downstream handoff notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_FRICTION_RULE}`,
+    `\n## Ladder Handoff Rule\n1. Run \`npm run ladder done ${target.id}\` when verification passes.\n2. Record downstream handoff notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`,
   ].join('\n');
 }
 
@@ -432,7 +438,7 @@ export function formatBriefEnvelope(
       ? `\n## Open Checkpoints / Notes\n\n${target.todos}`
       : '',
     `\n## Agent Prompt\n\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_FRICTION_RULE}`,
+    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -1082,6 +1088,7 @@ function scaffoldPhase(
     `  1. Inspect all architectural hook points for Phase \`${opts.id}\` and preserve existing CPU/WebGPU physics and DOM contracts.`,
     '  2. Add unit/integration tests covering the new behavior.',
     '  3. Run `npm run typecheck && npm test` to confirm zero regressions.',
+    '  4. Run `npm run ladder done <ID>`, then `/graphify --update` if the phase changed `src/`, `tests/`, WGSL shaders or stable architecture docs.'.replace('<ID>', opts.id),
     '  ```',
     `* **Missing Information / TODOs:**`,
     `  * **Checkpoint \`${opts.id}-1\`:** Populate concrete file/line hook points and verification assertions prior to execution.`,

@@ -159,3 +159,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The spec judged the path by lesson data alone, and the Worker Contract has no commit rule or semantic-refresh rule.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → state who commits at phase end and when the worker runs the semantic refresh.
 - **Status:** open
+
+### 2026-11-04 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Explain the two `/graphify` commands in Antigravity and add the refresh to the worker prompts.
+- **Friction:** `graphify antigravity install` writes both a global skill, `~/.gemini/config/skills/graphify/SKILL.md`, and a workspace workflow, `.agents/workflows/graphify.md`. Both are named `graphify`, and the workflow only says to follow the skill. Separately, `VER-5F` and `FIX-5F` told workers to run `npm run graph:semantic`, which exits 0 after an AST-only sync inside `agy` because no API key reaches the shell, and `DOCS-1` used `/graphify . --update`.
+- **Impact:** A confusing command picker, and a worker could have reported a semantic refresh that never ran.
+- **Workaround:** Put one rule in the Worker Contract, the phase template, `scaffold` and the Ladder Handoff Rule, and corrected the open prompts. Left the workflow file in place for the owner to decide.
+- **Suspected cause:** The graphify installer's two-part Antigravity setup, and a prompt written before the keyless route was documented.
+- **Proposed fix:** `.agents/workflows/graphify.md` → delete it locally; it is gitignored, and `graphify antigravity install` restores it.
+- **Status:** open
