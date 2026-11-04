@@ -7,7 +7,9 @@
  * - WHEN `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set, THE gate SHALL print the BLOCKED message and exit 1 before running anything.
  * - WHEN `.mutation-lock.json` exists, THE gate SHALL print the PAUSED message and exit 0 without touching `graphify-out/`.
  * - WHEN `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set, THE gate SHALL extract with `--backend gemini`; otherwise WHEN `GRAPHIFY_OLLAMA_MODEL` is set, with `--backend ollama --model <it>`; and SHALL exit with the first non-zero step status.
- * - WHEN no key or Ollama model is set and `agy` is available, THE gate SHALL run `prepare`, finish without `agy` when no file needs extraction and no community needs a name, and otherwise spawn `agy -p` on `AGY_MODEL` and exit 1 unless the status file then reads `finalized`.
+ * - WHEN no key or Ollama model is set and `agy` is available, THE gate SHALL drive every deterministic step itself and spawn `agy -p` on `AGY_MODEL` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists.
+ * - WHEN the gate spawns `agy`, THE gate SHALL grant `write_file` on the exact expected output files through a session-only `--settings` value, and SHALL never pass `--dangerously-skip-permissions`.
+ * - WHEN `agy` exits 0 without writing its expected files, THE gate SHALL exit 1 instead of continuing.
  * - WHEN `--step <name>` is passed, THE gate SHALL run that deterministic step after the same guards, and SHALL continue to the next step when no LLM work remains.
  * - WHEN no backend is configured, THE gate SHALL run only the deterministic `graph:docs` + `graphify update .` sync, print how to get full semantic extraction, and exit with the `graphify update` status.
  * - THE gate SHALL keep `docs/generated/*.md` on the AST tier by running `pruneGeneratedSemantic`, and SHALL drop records of files `.graphifyignore` excludes with `pruneIgnoredSources`, before every `graphify update`.
@@ -33,7 +35,8 @@ const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
 // AGY_BIN and GRAPHIFY_PYTHON do the same for `agy` and Graphify's interpreter.
 const AGY = process.env.AGY_BIN || 'agy';
 const AGY_MODEL = 'gemini-3.8-flash-medium';
-const AGY_PROMPT = 'Read .agent/skills/graphify-update/SKILL.md and follow it exactly.';
+const AGY_PROMPT = (section) => `Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands.`;
+const LABELS_NEW = path.join('graphify-out', '.graphify_labels_new.json');
 const STATUS_FILE = path.join(ROOT, 'graphify-out', '.graphify_update_status.json');
 const STEPS_SCRIPT = path.join('scripts', 'graph_update_steps.py');
 
@@ -115,18 +118,40 @@ function agyAvailable() {
   return spawnSync(AGY, ['--help'], { env: ENV, stdio: 'ignore' }).status === 0;
 }
 
-/** Keyless semantic refresh: deterministic steps here, LLM steps in a headless Flash session. */
+/** Runs one skill section headlessly, allowed to write only `files` and nothing else. */
+function agyTask(section, files) {
+  const allow = files.flatMap((file) => [`write_file(${file})`, `write_file(${path.join(ROOT, file)})`]);
+  const settings = JSON.stringify({ permissions: { allow } });
+  return step(`headless ${section}`, AGY, ['-p', AGY_PROMPT(section), '--model', AGY_MODEL, '--settings', settings]);
+}
+
+function chunkFiles(count) {
+  return Array.from({ length: count }, (_, i) => path.join('graphify-out', `.graphify_chunk_${String(i + 1).padStart(2, '0')}.json`));
+}
+
+function missingOutput(section, files) {
+  if (files.some((file) => fs.existsSync(path.join(ROOT, file)))) return false;
+  console.error(`${TAG} agy exited 0 but ${section} wrote none of its files; see the output above.`);
+  return true;
+}
+
+/** Keyless semantic refresh: every deterministic step runs here, and `agy` only writes data files. */
 function refreshWithAgy() {
-  const status = runStep('prepare');
+  let status = runStep('prepare');
   if (status !== 0) return status;
-  if (readStatus().state === 'finalized') return 0;
-  const spawned = step('headless agent', AGY, ['-p', AGY_PROMPT, '--model', AGY_MODEL, '--mode', 'auto']);
-  if (spawned !== 0) return spawned;
-  if (readStatus().state !== 'finalized') {
-    console.error(`${TAG} agy exited 0 but the refresh did not finish; see ${path.relative(ROOT, STATUS_FILE)}.`);
-    return 1;
+  if (readStatus().state === 'prepared') {
+    const chunks = chunkFiles(readStatus().uncached);
+    status = agyTask('Extract', chunks);
+    if (status !== 0) return status;
+    if (missingOutput('Extract', chunks)) return 1;
+    status = runStep('merge');
+    if (status !== 0) return status;
   }
-  return 0;
+  if (readStatus().state === 'finalized') return 0;
+  status = agyTask('Label', [LABELS_NEW]);
+  if (status !== 0) return status;
+  if (missingOutput('Label', [LABELS_NEW])) return 1;
+  return runStep('finalize');
 }
 
 function stepArgument() {

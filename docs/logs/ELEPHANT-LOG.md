@@ -197,5 +197,15 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Impact:** Permission prompts on every step, and a refresh that could have put semantic nodes on `docs/generated/`.
 - **Workaround:** Left the vendor skill alone. Added `scripts/graph_update_steps.py`, `--step prepare|merge|finalize` on `npm run graph:semantic`, a headless `agy` spawn on `gemini-3.8-flash-medium`, and the `/graphify-update` skill with a verbatim copy of the extraction spec, which keeps cache prompt hashes valid. Deleted `.agents/agents/graphify-updater/`, and workers run the refresh again after `ladder done`.
 - **Suspected cause:** Vendor skill written for agents that may run arbitrary Python, and agent schema assumed from memory.
-- **Proposed fix:** Pending the owner's first real run. If `--step` arguments prompt, add the exact command strings to Antigravity's project grants.
-- **Status:** open
+- **Proposed fix:** Superseded by the 2026-11-04 headless permissions entry below.
+- **Status:** duplicate of the headless permissions entry below
+
+### 2026-11-04 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Fix the first real `npm run graph:semantic` run, which failed at the `agy` spawn.
+- **Friction:** `--mode auto` is not available on this account, so `agy` fell back to default mode, where headless sessions auto-deny any tool without an allow rule. `write_file` was denied, `agy` still exited 0, and the status check reported the failure. Deterministic steps had passed (`uncached=0 unlabeled=63`). My grant-prefix guess was untestable from Claude, and it did not matter once the session stopped running commands.
+- **Impact:** One failed owner run, no graph damage.
+- **Workaround:** Node now runs every deterministic step and starts `agy` only for the `Extract` and `Label` skill sections, which run no commands. `--mode auto` is gone, and each session gets `write_file` on its exact output files through a session-only `--settings` value. `--dangerously-skip-permissions` was rejected: these sessions read repository documents as input, so an all-tools approval is too broad.
+- **Suspected cause:** Assuming the `--mode auto` flag behaved the same on every account.
+- **Proposed fix:** None further for labelling: the owner's rerun on 2026-11-04 labelled 73 communities and reached `finalized` with the session-only rule. The `Extract` session has not run live yet, because that run had `uncached=0`.
+- **Status:** closed

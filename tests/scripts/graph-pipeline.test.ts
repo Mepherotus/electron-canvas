@@ -5,7 +5,7 @@
  * @invariants
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
- * - THE tests SHALL fail if `agy` is spawned with no LLM work, on a model other than `gemini-3.8-flash-medium`, or if an unfinished `agy` run exits 0.
+ * - THE tests SHALL fail if `agy` is spawned with no LLM work, on a model other than `gemini-3.8-flash-medium`, with more than its exact output files writable, or if a run that wrote nothing exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
  * @see ../../scripts/graph-semantic.mjs
@@ -41,14 +41,25 @@ esac
 exit 0
 `;
 
+// Records the call; STUB_AGY_WRITE=1 writes the file the requested section owes.
 const AGY_STUB = `#!/bin/sh
 [ "$1" = "--help" ] && exit 0
 echo "agy $*" >> "$STUB_LOG"
-[ -n "$STUB_AGY_FINISH" ] && echo '{"state":"finalized"}' > graphify-out/.graphify_update_status.json
+if [ -n "$STUB_AGY_WRITE" ]; then
+  case "$2" in
+    *Extract*) echo '{}' > graphify-out/.graphify_chunk_01.json ;;
+    *Label*) echo '{}' > graphify-out/.graphify_labels_new.json ;;
+  esac
+fi
 exit \${STUB_AGY_EXIT:-0}
 `;
 
-const AGY_CALL = 'agy -p Read .agent/skills/graphify-update/SKILL.md and follow it exactly. --model gemini-3.8-flash-medium --mode auto';
+const agyCall = (root: string, section: string, files: string[]): string =>
+  `agy -p Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands. --model gemini-3.8-flash-medium --settings ${JSON.stringify({
+    permissions: { allow: files.flatMap((f) => [`write_file(${f})`, `write_file(${join(root, f)})`]) },
+  })}`;
+const CHUNK = 'graphify-out/.graphify_chunk_01.json';
+const LABELS_NEW = 'graphify-out/.graphify_labels_new.json';
 
 const GRAPH = {
   nodes: [
@@ -193,25 +204,52 @@ describe('keyless semantic pipeline', () => {
     expect(status(r).state).toBe('finalized');
   });
 
-  it('spawns agy on Flash after prepare when files need extraction', () => {
+  it('drives merge and finalize itself around an Extract session', () => {
     const { r, log, env } = setup();
-    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '2', STUB_AGY_FINISH: '1' }));
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1' }));
     expect(res.status, res.stdout + res.stderr).toBe(0);
-    expect(calls(log)).toEqual(['update .', 'py prepare', AGY_CALL]);
+    expect(calls(log)).toEqual(['update .', 'py prepare', agyCall(r.root, 'Extract', [CHUNK]), 'py merge', 'py finalize', 'cluster-only .']);
+    expect(status(r).state).toBe('finalized');
   });
 
-  it('spawns agy after the deterministic merge when only labels are missing', () => {
+  it('allows one chunk file per uncached file and no others', () => {
     const { r, log, env } = setup();
-    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNLABELED: '3', STUB_AGY_FINISH: '1' }));
-    expect(res.status, res.stdout + res.stderr).toBe(0);
-    expect(calls(log)).toEqual(['update .', 'py prepare', 'py merge', AGY_CALL]);
+    stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '2', STUB_AGY_WRITE: '1' }));
+    expect(calls(log)).toContain(agyCall(r.root, 'Extract', [CHUNK, 'graphify-out/.graphify_chunk_02.json']));
   });
 
-  it('exits 1 when agy returns 0 without finishing the refresh', () => {
-    const { r, env } = setup();
-    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1' }));
+  it('runs a Label session after the deterministic merge when only labels are missing', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNLABELED: '3', STUB_AGY_WRITE: '1' }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log)).toEqual(['update .', 'py prepare', 'py merge', agyCall(r.root, 'Label', [LABELS_NEW]), 'py finalize', 'cluster-only .']);
+  });
+
+  it('runs both sessions in order when files and labels both need work', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_UNLABELED: '3', STUB_AGY_WRITE: '1' }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log).map((c) => c.split(' ').slice(0, 2).join(' ').replace(/^agy -p$/, 'agy'))).toEqual(['update .', 'py prepare', 'agy', 'py merge', 'agy', 'py finalize', 'cluster-only .']);
+  });
+
+  it('never requests broad permissions', () => {
+    const { r, log, env } = setup();
+    stepRun(r, env({ AGY_BIN: agy(r), STUB_UNLABELED: '3', STUB_AGY_WRITE: '1' }));
+    const call = calls(log).find((c) => c.startsWith('agy')) ?? '';
+    expect(call).not.toContain('--dangerously-skip-permissions');
+    expect(call).not.toContain('--mode ');
+    expect(call).not.toContain('*');
+  });
+
+  it.each([
+    ['Extract', { STUB_UNCACHED: '1' }, ['update .', 'py prepare']],
+    ['Label', { STUB_UNLABELED: '3' }, ['update .', 'py prepare', 'py merge']],
+  ])('exits 1 and stops when %s writes nothing', (section, extra, before) => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), ...extra }));
     expect(res.status).toBe(1);
-    expect(res.stderr).toMatch(/did not finish/);
+    expect(res.stderr).toMatch(new RegExp(`${section} wrote none of its files`));
+    expect(calls(log).filter((c) => !c.startsWith('agy'))).toEqual(before);
   });
 
   it('propagates a failing agy', () => {
