@@ -238,7 +238,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Checked the main claims against the code, rewrote the phase, and raised its budget.
 - **Suspected cause:** Older phases were specified before Goldfish reviews and before measuring against the code.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require a code-fit pass before a spec reaches the Goldfish.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 code-fit pass
 
 ### 2026-11-04 | UI-1 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -248,7 +248,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Checked the blockers in the code and edited the spec. No further Goldfish review, per the one re-review limit.
 - **Suspected cause:** Same as the first review: writing behaviour from memory.
 - **Proposed fix:** See the open `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` proposal in the entry above.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 code-fit pass
 
 ### 2026-11-04 | UI-1 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -268,4 +268,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Scheduled the fixes as `HOTFIX-2`, with its own Goldfish review; `UI-1` stays `DONE`.
 - **Suspected cause:** The spec said to skip the startup step without listing what that step also set. Persistence specs listed the happy paths, not stale inputs.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require persistence specs to name a stale-input case for each stored key, and a field-by-field round-trip for each restored state.
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 code-fit pass
+
+### 2026-11-04 | — | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Add the code-fit pass to the elephant workflow.
+- **Friction:** Each spec miss in `UI-1` and `HOTFIX-2` needed a different check, so the proposal grew from verifying symbols to six items. My hand check of `HOTFIX-2` still wrote 26 steps instead of the measured 24.
+- **Impact:** None on the phases; the count was corrected before the slice was exported.
+- **Workaround:** The pass now says to measure each stated fact and say how it was measured.
+- **Suspected cause:** Copying a count from memory of earlier output, not from the run itself.
+- **Proposed fix:** None further. Reassess after the `HOTFIX-2` Goldfish review, by how many of its findings the pass should have caught.
 - **Status:** open
