@@ -72,6 +72,8 @@ Before the spec goes to the Goldfish, the elephant runs a **code-fit pass** on i
 5. **Stale input:** for each value read from storage, a URL or a file, say what happens when it is old, missing or invalid.
 6. **Round trip:** for each saved state, compare its fields with what the running session holds, and require a field-by-field test.
 
+The pass covers a phase's whole spec, not only what changed. Run it on every phase before its Goldfish review, and again when a phase written earlier becomes `READY`, because the code has moved since. Blocked phases wait: their upstream phases will change the code they cite. Record it with `npm run ladder note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. The CLI enforces this: `npm run ladder handoff <ID>` refuses a phase without that note, `export-slice` warns, and `npm run ladder done` names each newly `READY` phase that still needs the pass. A phase that skips its Goldfish review still needs the pass. A later spec edit does not clear the note, so rerun the items the edit touches.
+
 ### Step 2 — Goldfish Review in a Fresh Session
 Export the slice and hand it to a fresh Antigravity session (or subagents spawned from one), following the protocol in [§5](#5-goldfish-review-protocol):
 ```text

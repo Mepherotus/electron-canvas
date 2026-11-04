@@ -279,3 +279,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Copying a count from memory of earlier output, not from the run itself.
 - **Proposed fix:** None further. Reassess after the `HOTFIX-2` Goldfish review, by how many of its findings the pass should have caught.
 - **Status:** open
+
+### 2026-11-04 | HOTFIX-2 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** First full code-fit pass, on `HOTFIX-2`, `UX-2`, `VER-5F` and `FIX-5F`, plus a sweep of `file:line` references in open phases.
+- **Friction:** `HOTFIX-2` was hand-checked an hour earlier and still missed three things the pass found: the step camera on restore, runtime controls with no save path, and `#btn-load-json` skipping the validator. `UX-2` used lesson names no code holds, and its pad rule would have flagged 5 deliberate zoomed steps. `VER-5F` and `FIX-5F` needed only the stale `agy --mode auto` mode. Roughly 20 of the 95 `file:line` references no longer point at what they cite, mostly `PARITY-1` and `PHYS-1` to `PHYS-3`.
+- **Impact:** The `HOTFIX-2` slice had to be regenerated. If the owner had already started that Goldfish review, it needs restarting.
+- **Workaround:** Updated the specs, recorded a `Code-fit pass` note on each phase, and made `ladder handoff` refuse a phase without one.
+- **Suspected cause:** Enumerating from a type's fields found what reasoning from the symptom did not.
+- **Proposed fix:** None further. Stale references in blocked phases are left for each phase's pass, because the upstream phases will move that code again.
+- **Status:** open

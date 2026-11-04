@@ -11,7 +11,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -238,6 +238,7 @@ describe('ladder CLI writes', () => {
     expect(missing.stderr).toMatch(/Refusing to start Phase P1: .* is missing/);
     expect(text(r)).toBe(fixture());
 
+    expect(ladder(r, 'note', 'P1', 'Code-fit pass 2026-11-04: checked.').status).toBe(0);
     const written = ladder(r, 'handoff', 'P1', '--no-clip');
     expect(written.status, written.stderr).toBe(0);
     expect(written.stdout).toContain(handoffRelPath('P1'));
@@ -252,6 +253,38 @@ describe('ladder CLI writes', () => {
     expect(ladder(r, 'start', 'P1').status).toBe(0);
     expect(text(r)).toContain('* **Status:** IN_PROGRESS');
   }, 60_000);
+
+  it('handoff refuses a phase without a code-fit pass and writes nothing', () => {
+    const r = setup();
+    const refused = ladder(r, 'handoff', 'P1', '--no-clip');
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/Refusing to write a handoff for Phase P1: run the code-fit pass/);
+    expect(existsSync(join(r.root, handoffRelPath('P1')))).toBe(false);
+  }, 30_000);
+
+  it('a note that only mentions the pass does not satisfy the gate', () => {
+    const r = setup();
+    expect(ladder(r, 'note', 'P1', 'Skipped the code-fit pass for now.').status).toBe(0);
+    expect(ladder(r, 'handoff', 'P1', '--no-clip').status).toBe(1);
+  }, 30_000);
+
+  it('export-slice warns without a code-fit pass and stays quiet with one', () => {
+    const r = setup();
+    const warned = ladder(r, 'export-slice', 'P1', '--no-clip');
+    expect(warned.status).toBe(0);
+    expect(warned.stderr).toMatch(/Phase P1 has no code-fit pass yet/);
+    expect(ladder(r, 'note', 'P1', 'Code-fit pass 2026-11-04: checked.').status).toBe(0);
+    const quiet = ladder(r, 'export-slice', 'P1', '--no-clip');
+    expect(quiet.status).toBe(0);
+    expect(quiet.stderr).not.toMatch(/code-fit pass/);
+  }, 60_000);
+
+  it('done names a promoted phase that still needs its code-fit pass', () => {
+    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture('BLOCKED (P1)') } });
+    const done = ladder(repo, 'done', 'P1');
+    expect(done.status, done.stderr).toBe(0);
+    expect(done.stdout).toMatch(/Phase P2 needs its code-fit pass/);
+  }, 30_000);
 
   it('status-set keeps a free-text reason literal', () => {
     const r = setup();

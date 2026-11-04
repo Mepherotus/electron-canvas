@@ -110,8 +110,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`HOTFIX-2`** | `READY` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **13** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **14** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `Medium` |
-| **15** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `agy --mode auto` | `High` |
+| **14** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
+| **15** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **16** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
 | **17** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **18** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -907,7 +907,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Do not touch:** `voltmeterCalibration.test.ts:87,89` (reverse-bias bounds; see the handoff note) and `:115` (flyback metric, owned by `PHYS-0`).
   * **Runner note:** `scripts/mutation-runner.mjs` classifies a failure as `INVALID` if its message matches a WebGPU error pattern such as `WGSL.*error`. Keep those words out of custom assertion messages, or a real kill reads as `INVALID`.
 * **Prompt Metadata:**
-  * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `agy --mode auto` | **Effort:** `Medium` | **Budget:** `< 60 tasks`
+  * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 60 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase VER-5F) and implement **Phase VER-5F: Voltmeter Verification Hardening**.
@@ -926,6 +926,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant update (2026-11-04): the Recommended Execution Order now puts `VER-5F` and `FIX-5F` after `UI-1` and `UX-2` and before `PARITY-1`, so no other phase is meant to overlap their mutation stages. The "Run alone" rule stands as the check. This phase and `FIX-5F` take one combined Goldfish review; each still runs in its own worker session.
   * **[Handoff Note]:** Combined Goldfish review 2026-11-04 resolved (spec above already edited to match), 0 blockers. FIX: G1-1 one tolerance definition and `N = 206` for `G3`, with `docs/audits/VER-5F-mutants.json` oracle text aligned; G1-2 floors from 0.8 × the lowest 3-seed mean; G2-1 75×47 nodes; G2-2 field write order; G5-1 `BLOCKED` if a sole-kill oracle fails; G6-1 shared helper and `B1b` companion. REJECT: the G1-1 option of accepting either bound; the G1-2 `:428` band around 4 V, because clean `src/` reads 1.4 V at zero steps; the G6-2 `rawResults[1]` evidence, because no test asserts it. The review's 8/8 `SURVIVED` and `KILLED` results were traced by hand, so `mutation:baseline` is still the first real run.
   * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
+  * **[Handoff Note]:** Code-fit pass 2026-11-04: all eight mutant snippets match exactly once; every cited test line matches; floors re-measured unchanged (f1-wide-vs-narrow V_wire seed-min 2.3945, f4-capacitor V_cap seed-min 3.5033, CPU only). Mode changed to Normal because agy --mode auto is not available on this account. Enumerate, removed-behaviour, stale-input and round-trip items do not apply: this phase changes tests only.
 
 ---
 
@@ -962,7 +963,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Contracts:** update the `@invariants` headers of `probes.ts`, `thermostat.ts`, `layout.ts`, `common.ts`, `state.ts` and `diagnostics.ts`. In `diagnostics.ts`, also add `voltmeterSampleCount` to `@scope` and correct the stale `max(16, ceil(2 * L / dx))` count in the `voltageBetween` invariant. Then append `## Amendment (November 2026) — voltmeter branch predicate and sample count` to ADR-0017, citing `voltmeterSampleCount` and `paramHasElectrodes` by symbol rather than copying the numbers.
   * **Out of scope:** the `switchOpen` gate itself, moving `V_switch`, flyback targets and transit windows (all `PHYS-0`), and any physics stage.
 * **Prompt Metadata:**
-  * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `agy --mode auto` | **Effort:** `High` | **Budget:** `< 60 tasks`
+  * **Model:** `Gemini 4 Argon or Gemini 3.1 Pro` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Keep your reasoning and output concise. Read this handoff file (the Worker Contract and Phase FIX-5F) and implement **Phase FIX-5F: Voltmeter Branch & Quadrature Parity**.
@@ -983,6 +984,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant update (2026-11-04), superseding item (2) of the F-2 note above: the `Mutation Regression` field in this section now makes `ladder done FIX-5F` enforce the gate. It refuses unless `docs/audits/VER-5F-mutation-report.json` passes the usual checks and `src/` and `tests/` match the report's `gitHead`, so a pre-fix report cannot pass. The manual read is no longer required. Items (1) and (3) stand, and a change to `src/` or `tests/` after the run means running `mutation:hardened` again.
   * **[Handoff Note]:** Elephant update (2026-11-04): `PARITY-1` now depends on this phase, so its baselines record the corrected voltmeters. Keep the `B1` and `B2` contracts stable for it, and hand it any behaviour change through `ladder note PARITY-1`. This phase runs in a new worker session, not the session that did `VER-5F`.
   * **[Handoff Note]:** Combined Goldfish review 2026-11-04 resolved (spec above already edited to match), 0 blockers. FIX: G3-1 decode bit 24 in `unpackSimParams`; G3-2 flag-clearing test goes in `tests/gpu/pump.test.ts`, not the `tests/gpu/state.test.ts` the review suggested, because the existing `updatePumpContacts` test is there; G3-3 line range, test title and `diagnostics.ts` header. G6-2: `G3` moves from 200 to 206 samples here, which its budget already covers, so no `G3` edit is needed.
+  * **[Handoff Note]:** Code-fit pass 2026-11-04: bit 24 is free, and packSimFlags, paramUsePinnedPhi, updatePumpContacts, the thermostat.ts source-on condition, the packProbeDefs default of 200, the probes.test.ts spy counts of 8 and 40, and the diagnostics.ts stale count all match the spec. Mode changed to Normal. Rerun if VER-5F changes anything this phase cites.
 
 ---
 
@@ -1433,17 +1435,20 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
     * Source voltage, gate voltage, switch state and layers already round-trip. Do not change them.
     * **Required behaviour:** add four optional fields to `SerializedExperimentState` (`src/ui/share.ts`): `surroundingsTemperature?: number`, `activeDockTab?: 'scope' | 'band'`, `scopeMode?: 'yt' | 'xy'` and `spotlightRect?: { x0: number; y0: number; x1: number; y1: number } | null`. `toSerializedState` always writes them, and `v` stays `2`.
     * `fromSerializedState` applies them before `session.buildEngine()`. A saved field wins, including over `state.worldOverrides.surroundingsTemperature`. If a field is absent (`v: 1`, or a `v: 2` state written before this phase), use the value of the step at `appliedStepIndex` when that step defines it; otherwise keep the session's value. Set the session fields directly, and do not call `applyLessonStep`.
-    * **Keeping the values current:** add `persistSession(session)` to a new `change` listener on `#slider-temp` (`input` stays as it is) and to the four dock and scope button handlers that call `session.setDockTab` and `session.setScopeMode`. An edited session then restores what the user last saw. A pristine session still saves nothing, because `persistSession` clears storage for it. This extends what an edited snapshot already carries (voltage and switch state); it does not make runtime changes count as edits, and none of the four fields enters `getCanvasDivergence`.
+    * **Keeping the values current:** none of the voltage, gate and temperature slider listeners, `switchBtn`, `switchToggle`, `sourceToggle`, the canvas switch tap in `src/ui/workspaceEvents.ts`, or the dock and scope buttons calls `persistSession`, so a snapshot holds their values from the last structural save. Do not add a call to each. In `initApp`, call `persistSession(session)` from one `pagehide` listener on `window` and from a `visibilitychange` listener on `document` when `document.visibilityState === 'hidden'`. Every runtime control is then covered in one place. A pristine session still saves nothing, because `persistSession` clears storage for it. Runtime changes still do not count as edits, and none of the four fields enters `getCanvasDivergence`.
+    * **Camera:** `applyLessonStep` also moves the camera, and startup now ends in `fitCameraToSafeRect()` for a restored session, so a saved step comes back framed on the whole grid. All 24 step `cameraRect` values in `src/ui/experiments.ts` are explicit and depend only on the step, so this one is not saved. Add `SimulationSession.getActiveStepCameraRect(): GridRect`, returning the active step's `cameraRect`, or the whole scene when the step has none, and use it in step 8 of `applyLessonStep`. In `initApp`, when `shouldApplyStartupStep` is `false` and the session has steps, move the camera to that rect after `fitCameraToSafeRect()`.
+    * `predictionChoice`, `predictionRevealed`, `visitedSteps` and `stepPage` were not restored before `UI-1` either, and no step sets them. Leave them.
   * **Defect 3 — a share link can erase saved edits.** Measured: with an edited snapshot of one lesson stored, opening a pristine `#e=` link of another keeps the snapshot, but the first later `persistSession` sees a pristine session and clears it. Pre-`UI-1` code overwrote the snapshot at startup, so this is an existing loss that `UI-1` narrowed, not a regression. The lesson-switch dialog exists to prevent this loss, and the share path skips it.
     * **Required behaviour:** a session opened from a `#e=` link never writes or clears storage. Add `snapshotDetached: boolean` to `SimulationSession`, `false` by default and unchanged by `reset` and `loadPreset`. `resolveStartupSession` sets it to `true` on both `#e=` branches, including the fallback session for an undecodable link. `persistSession` returns immediately when it is `true`, before `saveLastPresetId`, so `LAST_PRESET_KEY` is untouched as well.
     * The `#btn-load-json` handler replaces `session`, so it carries the flag over from the old session to the new one.
     * **Accepted trade-off:** edits made in a share tab are not saved automatically. The link stays in the URL, so a reload reopens the link and never restored those edits anyway. `#btn-save-json` and the share link still work there.
+  * **Defect 4 — `#btn-load-json` skips the validator.** The handler passes `JSON.parse` output straight to `SimulationSession.fromSerializedState`, while `loadStorageState` and `decodeExperimentHash` both validate. The new fields would be assigned to the session unchecked from a hand-edited or outdated file. Call `validateSerializedExperimentState(parsed)` first, and on `null` show the existing `Failed to load experiment JSON.` alert and leave the session unchanged. `lessons/*.json` must still load: `tests/ui/lessonExport.test.ts` already validates exported lessons.
   * **Cleanup found by the same review:**
     * The `KeyR` handler and the `#btn-reset` handler in `initApp` are two identical copies, while `BrowserApp.resetSimulation`, the method `tests/ui/canvas-divergence.test.ts` covers, has no caller in `src/`. Route both handlers through `browserApp.resetSimulation(document)`, keeping the `popoverEl` hide and the `refreshProbeValues()` call, so the tested path is the live path.
     * Delete `SimulationSession.applyWorldSettings`, which has no callers in `src/` or `tests/`.
     * Export `sortKeysDeep` from `src/ui/share.ts` and delete its copy `sortKeysDeepLocal` from `src/ui/sessionController.ts`.
 * **Architectural / Design Description:**
-  * Hook points: `resolveStartupSession` and the `#slider-temp`, dock, scope, reset, `KeyR` and `#btn-load-json` handlers (`src/ui/app.ts`); `persistSession`, `toSerializedState`, `fromSerializedState` and `SimulationSession` (`src/ui/sessionController.ts`); `SerializedExperimentState`, `validateSerializedExperimentState` and `sortKeysDeep` (`src/ui/share.ts`).
+  * Hook points: `resolveStartupSession`, the end of `initApp`, and the reset, `KeyR` and `#btn-load-json` handlers (`src/ui/app.ts`); `persistSession`, `toSerializedState`, `fromSerializedState`, `applyLessonStep` and `SimulationSession` (`src/ui/sessionController.ts`); `SerializedExperimentState`, `validateSerializedExperimentState` and `sortKeysDeep` (`src/ui/share.ts`).
   * `validateSerializedExperimentState` rejects a state whose new fields have the wrong type: a non-finite `surroundingsTemperature`, an `activeDockTab` or `scopeMode` outside its union, or a `spotlightRect` that is neither `null` nor a rectangle. Reuse the local `isRect` that checks `step.spotlightRect`, moving it up if it is out of scope.
   * `exportLessonPresetToJson` does not go through `toSerializedState`, so `lessons/*.json` must stay byte-identical. Share hashes carry the new fields because `toShareHash` uses `toSerializedState`.
   * The fix stays in `src/ui/`. It changes no physics stage and no shader. `surroundingsTemperature` must reach both engines at startup: `Engine` reads `session.world`, and `WebGPUEngine.create(device, cpuEngine)` must pick the value up from it. Confirm this in the visual gate rather than assuming it.
@@ -1453,11 +1458,13 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
     * **For every shipped preset and step:** walk to the step, edit one cell, `persistSession`, `resolveStartupSession`, and assert equal temperature, `activeDockTab`, `scopeMode`, `activeSpotlightRect` and step index, and `engine.world.surroundingsTemperature` equal to the session value. This is the guard against a partial round-trip.
     * Absent fields: a `v: 1` state and a `v: 2` state without the new fields both take the values of the step at `appliedStepIndex`.
     * A saved `surroundingsTemperature` wins over `worldOverrides.surroundingsTemperature`.
-    * Each new field with a wrong type is rejected by the validator.
+    * `getActiveStepCameraRect` returns each step's `cameraRect` for every shipped preset, and the whole scene for a step without one.
+    * Each new field with a wrong type is rejected by the validator, and every file in `lessons/` still passes it.
     * Share link: with a stored snapshot and `LAST_PRESET_KEY`, open a pristine link and an undecodable link, call `persistSession`, edit a cell, call `persistSession` again, then `loadPreset` and `persistSession`. Both stored values stay byte-identical. A session not opened from a link still saves and clears as before.
     * `lessons/*.json` stay byte-identical.
   * **Visual review gate:** on the clean `http://127.0.0.1:8124/` origin only, never `localhost:8124`:
-    * In `f1-materials-first-principles`, go to step index 2, paint one cell and reload. Expect the `Edited` badge, step index 2 selected, `#slider-temp` showing 0.05, and the band dock tab active.
+    * In `f1-materials-first-principles`, go to step index 2, paint one cell and reload. Expect the `Edited` badge, step index 2 selected, `#slider-temp` showing 0.05, the band dock tab active, and the camera on that step's `cameraRect`, not the whole grid.
+    * In that edited session, move `#slider-temp` and reload. Expect the moved value.
     * Set `electron-canvas:last-preset` to `gone-id` and reload. Expect the default lesson to load with no uncaught error in the console.
     * With an edited snapshot stored, open a pristine `#e=` link in that origin and change step. Confirm that `electron-canvas:experiment-state:v2` is unchanged.
   * **Out of scope:**
@@ -1472,17 +1479,19 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   Keep your reasoning and output concise. Read this handoff file (Phase HOTFIX-2) and implement **Phase HOTFIX-2: Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation**.
 
   0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note HOTFIX-2 "<text>"`, run `npm run ladder status-set HOTFIX-2 BLOCKED` and stop.
-  1. Write the failing tests for Defects 1, 2 and 3 first, and confirm that each fails on the current code.
+  1. Write the failing tests for Defects 1, 2, 3 and 4 first where the code can be reached from a test, and confirm that each fails on the current code.
   2. Fix Defect 1 in `resolveStartupSession`.
-  3. Fix Defect 2: add the four state fields, their validation and their restore order, then the `persistSession` calls on `#slider-temp` `change` and the dock and scope handlers.
+  3. Fix Defect 2: add the four state fields, their validation and their restore order, then the `pagehide` and `visibilitychange` listeners, then `getActiveStepCameraRect` and the startup camera move.
   4. Fix Defect 3: add `snapshotDetached`, set it on both `#e=` branches, return early in `persistSession`, and carry it through `#btn-load-json`.
-  5. Do the three cleanup items.
-  6. Update the three file headers and `docs/UI-UX-SPEC.md`.
-  7. Follow the visual review gate in the spec and record the results and screenshot paths with `npm run ladder note HOTFIX-2 "<text>"`.
-  8. Run `npm run typecheck && npm test && npm run build`, then `git diff --exit-code lessons/` after `npm run export:lessons`.
+  5. Fix Defect 4 in the `#btn-load-json` handler.
+  6. Do the three cleanup items.
+  7. Update the three file headers and `docs/UI-UX-SPEC.md`.
+  8. Follow the visual review gate in the spec and record the results and screenshot paths with `npm run ladder note HOTFIX-2 "<text>"`.
+  9. Run `npm run typecheck && npm test && npm run build`, then `git diff --exit-code lessons/` after `npm run export:lessons`.
   ```
 * **Missing Information / TODOs:**
   * **[Handoff Note]:** Scope set by the Elephant review of `UI-1` (2026-11-04) at the owner's request: `UI-1` stays `DONE`, and these fixes go through a Goldfish review as their own phase. `tests/` must not rely on `src/ui/app.ts` running `initApp`; call `resolveStartupSession` and `BrowserApp` methods directly.
+  * **[Handoff Note]:** Code-fit pass 2026-11-04: verified symbols and DOM ids; measured Defects 1-3 through resolveStartupSession and persistSession (24 steps, 96 step jumps); enumerated LessonStep and SimulationSession fields and every runtime control. The pass added the camera restore, the pagehide and visibilitychange save, and Defect 4.
 
 ---
 
@@ -1545,23 +1554,25 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
-  * **Source:** Elephant visual review, 2026-11-02 (clean origin, 1920×855, WebGPU). Each item is measured against the visual-encoding standard in the `didactical-physics-visualization` skill.
+  * **Source:** Elephant visual review, 2026-11-02 (clean origin, 1920×855, WebGPU). Each item is measured against the visual-encoding standard in the `didactical-physics-visualization` skill. Lesson names map to preset ids: `L02` is `f2-field-before-flow`, `L04` is `f4-capacitor`, `L05` is `f5-inductor`, `L08` is `f8-pn-diode`. Each **Proposal** below is the requirement unless Checkpoint `UX-2-1` changes it.
     1. **Dopant ions dominate the scene.** `L08` draws acceptor and donor ions as large saturated squares (about 70% of a cell) with ⊖/⊕ glyphs, which drowns out the electrons and hole rings the lesson is about. The standard asks for subtle fixed background dots (`#FD7C8F` acceptor, `#7CD4FD` donor).
        * **Proposal:** at most 35% of cell size and 40–60% opacity, with glyphs only at zoom ≥ 2.5×. Carriers must be the most salient layer.
     2. **The voltage map floods empty space.** In `L02` Step 2 and `L08` at 0 V, large vacuum areas are tinted red/blue.
-       * **Proposal:** mask the potential map to material cells by default, with a "Show in vacuum" option, or cap vacuum opacity at 25%.
-    3. **Battery contacts are cropped.** The `L02` Step 1 camera shows only slivers of both PSU pads; in `L08` the pads are off-screen while their labels are visible.
-       * **Proposal:** every step that talks about voltage or current frames at least 2 cells of each pad. Add a storyboard lint test for this.
+       * **Proposal:** cap the potential map's opacity at 25% on vacuum cells (`matCode == 0` in `WGSL_RENDER_GRID`). Do not add a "Show in vacuum" option: it would need a new layer bit, a control and a saved field, and the capped map still shows the field in a capacitor gap.
+    3. **Battery contacts are cropped.** The `L02` step index 2 camera (`10,14,60,34`) holds 45 of each pad's 99 cells; in `L08` step index 3 no pad cell is in the frame while the pad labels are visible.
+       * **Proposal:** every step with a non-zero `sourceVoltage` frames at least 2 cell columns of each pad. Add a storyboard lint test in `tests/ui/` that checks this from `buildScene()` and each `cameraRect`.
+       * **Allowed exceptions:** measured on 2026-11-04, 5 of the 20 steps with a non-zero `sourceVoltage` frame no cell of at least one pad, on purpose, because they zoom into a detail: `f1-materials-first-principles` step indices 1 and 2, `f1-wide-vs-narrow` 2, `f5-inductor` 1, `f8-pn-diode` 3. List exactly these five in the lint test as an allowlist with a one-line reason each. Hide a PSU badge when its pad is outside the frame, so a detail view never shows a label without its pad. `L02` step index 2 is not on the list and must be fixed.
     4. **Wasted canvas.** In full view the `L02` circuit fills about 20% of the canvas height.
-       * **Proposal:** full-view steps fit the camera to the scene's material bounding box plus a margin, rather than the whole 70×40 grid.
+       * **Proposal:** the 6 steps with `cameraRect` `0,0,70,40` fit the scene's material bounding box plus a 2-cell margin. Expect a modest gain, not a full-height circuit: `L02` spans 62 of 70 cells, so its width limits the zoom. Report the measured circuit height before and after.
     5. **Electron tails are noisy.** At 0 V, velocity tails render as long white streaks that dominate the picture.
        * **Proposal:** cyan-tinted tails (`#00E5FF`), length capped and faded relative to thermal speed, so thermal motion reads as jitter and drift reads as direction.
     6. **E-field arrows add noise.** A dense arrow lattice covers conductors and semiconductors even at 0 V.
-       * **Proposal:** cull arrows below a visibility threshold and inside equipotential conductors, and scale arrow density with zoom. Keep the sub-linear adaptive gain from the skill.
+       * **Proposal:** in `WGSL_RENDER_VECTORS`, cull arrows that sit at the `max(0.2, lenScale)` length floor and arrows on conductor sites, and scale arrow density with zoom. Keep the sub-linear adaptive gain from the skill.
 * **Architectural / Design Description:**
-  * Hook points: `src/webgpu/renderer.ts` and its WGSL render passes (dopant sprite size and opacity, voltage-map mask, tail colour and length, arrow culling); the camera rects in `src/ui/experiments.ts`; and a new storyboard lint test in `tests/ui/`.
+  * Hook points: `src/webgpu/renderer.ts` and `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS` and `WGSL_RENDER_PARTICLES` in `src/webgpu/wgsl/renderShaders.ts` (dopant radius and alpha, vacuum opacity, tail colour and `tailLen`, arrow culling); PSU badges in `src/ui/overlay.ts`; the camera rects in `src/ui/experiments.ts`; and a new storyboard lint test in `tests/ui/`.
+  * Changing a `cameraRect` changes the lesson data: run `npm run export:lessons` and commit `lessons/*.json`. It also changes `computePresetHash`, so an edited snapshot of those lessons shows `Outdated copy`. That is the intended `UI-1` behaviour, not a bug.
   * Rendering only: never read back from the GPU during playback, and keep explicit WGSL struct offset comments.
-  * Update `docs/UI-UX-SPEC.md` (visual hierarchy section, v2.3) and the headers.
+  * Update `docs/UI-UX-SPEC.md` (visual hierarchy section, v2.3), its version reference in `AGENTS.md`, and the headers.
   * Visual review gate: open the app on a clean origin (`http://127.0.0.1:8124/`), clear that origin's `localStorage` / IndexedDB / Cache Storage, hard-reload, and confirm the default preset loads. Never clear storage on `localhost:8124`, which holds the owner's edited canvases. Capture before/after screenshots at 1920×1080 and at a 390×844 viewport (an iframe of that size works when the window cannot shrink), and list them with `npm run ladder note <ID> "<what changed, screenshot paths>"`. Compare `L02`, `L04`, `L05` and `L08` at the same camera before and after.
   * **Out of scope:** physics, and HUD numbers.
 * **Prompt Metadata:**
@@ -1571,15 +1582,16 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   Keep your reasoning and output concise. Read this handoff file (Phase UX-2: items 1–6) and implement **Phase UX-2: Canvas Visual Hierarchy**.
 
   0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop.
-  1. Take before-screenshots of L02, L04, L05 and L08 on a clean `127.0.0.1` origin (follow the visual review gate).
+  1. Take before-screenshots of L02, L04, L05 and L08 on a clean `127.0.0.1` origin (follow the visual review gate). Apply item 1 to `L08` only, record a side-by-side screenshot with `npm run ladder note UX-2 "<text>"`, run `npm run ladder status-set UX-2 BLOCKED` and stop for Checkpoint `UX-2-1`. Continue when the owner has answered.
   2. Implement items 1–6 in the renderer and WGSL render passes, plus the storyboard camera fixes and the pad-framing lint test. Rendering changes must not alter any simulation number (`npm test` unchanged).
   3. Validate shaders with `npm run test:gpu` (and the wgsl-tools MCP when available).
   4. Update `docs/UI-UX-SPEC.md` (v2.3 visual hierarchy) and the headers, and record before/after screenshot paths via `npm run ladder note UX-2 "<text>"`.
-  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
+  5. Run `npm run export:lessons`, then `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `UX-2-1`:** Confirm the dopant styling with the owner, using a side-by-side screenshot, before applying it across all lessons.
   * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
+  * **[Handoff Note]:** Code-fit pass 2026-11-04: verified render hook points and that WGSL_RENDER_GRID and WGSL_RENDER_VECTORS can read site materials without a new binding; measured pad framing and material bounds from buildScene for all 24 steps. Screenshots from the 2026-11-02 review were not retaken, so each visual claim is unverified until prompt step 1.
 
 ---
 

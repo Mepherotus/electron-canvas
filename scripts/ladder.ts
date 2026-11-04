@@ -8,6 +8,7 @@
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
  * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
+ * - WHEN `handoff <ID>` is invoked on a phase without a `Code-fit pass` handoff note, THE ladder CLI SHALL refuse without writing the file; `export-slice <ID>` SHALL warn on stderr, and `done <ID>` SHALL name the newly promoted phases that still need the pass.
  * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
  * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker brief carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
@@ -423,6 +424,18 @@ export function formatPromptEnvelope(target: PhaseNode): string {
   ].join('\n');
 }
 
+const CODE_FIT_NOTE = /^\s*\* \*\*\[Handoff Note\]:\*\* Code-fit pass\b/m;
+
+/** True once the elephant has recorded `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 for this phase. */
+export function hasCodeFitPass(target: PhaseNode): boolean {
+  return CODE_FIT_NOTE.test(target.rawBlock);
+}
+
+/** The instruction every code-fit message repeats, so the note format has one source. */
+export function formatCodeFitInstruction(phaseId: string): string {
+  return `run the code-fit pass (docs/EXTERNAL-ELEPHANT-WORKFLOW.md Step 1), then npm run ladder note ${phaseId} "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`;
+}
+
 function extractWorkerContract(md: string): string {
   return md.match(/^## Worker Contract[^\n]*\n([\s\S]*?)(?=^## )/m)?.[1]?.trim() ?? '';
 }
@@ -806,6 +819,13 @@ function applyDoneStatus(md: string, target: PhaseNode): void {
     `✓ Marked Phase ${target.id} as DONE in docs/IMPLEMENTATION-LADDER.md` +
       (promoted.length > 0 ? ` (newly unblocked READY: ${promoted.join(', ')})` : ''),
   );
+  const parsedPhases = parseLadder(nextMd);
+  for (const id of promoted) {
+    const phase = parsedPhases.find((p) => p.id === id);
+    if (phase && !hasCodeFitPass(phase)) {
+      console.log(`→ Phase ${id} needs its code-fit pass: ${formatCodeFitInstruction(id)}`);
+    }
+  }
 }
 
 function applyCustomStatus(md: string, target: PhaseNode, rawStatus: string): void {
@@ -1323,6 +1343,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   );
   if (sliceMatch?.[1]) {
     const target = findPhaseOrExit(sliceMatch[1], phases);
+    if (!hasCodeFitPass(target)) {
+      console.warn(`⚠ Phase ${target.id} has no code-fit pass yet: ${formatCodeFitInstruction(target.id)}`);
+    }
     exportPhaseSlice(target, phases);
     return;
   }
@@ -1331,6 +1354,10 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   const handoffMatch = joined.match(/^handoff(?:\s+for)?(?:\s+phase)?\s+([^\s]+)$/i);
   if (handoffMatch?.[1]) {
     const target = findPhaseOrExit(handoffMatch[1], phases);
+    if (!hasCodeFitPass(target)) {
+      console.error(`✗ Refusing to write a handoff for Phase ${target.id}: ${formatCodeFitInstruction(target.id)}`);
+      process.exit(1);
+    }
     const rel = writeHandoff(md, target, phases);
     const envelope = formatPromptEnvelope(target);
     console.log(`✓ Wrote worker handoff for Phase ${target.id} to ${rel}\n\n${envelope}`);

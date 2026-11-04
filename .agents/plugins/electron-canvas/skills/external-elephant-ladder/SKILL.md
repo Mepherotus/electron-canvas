@@ -50,7 +50,7 @@ Always inspect the live DAG via `scripts/ladder.ts` rather than reading the enti
 
 Before executing a phase, run a zero-assumption **Goldfish Review** so stale assumptions, missing hook points and unmeasurable gates are caught before code is edited. Full protocol: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5–§6.
 
-Before exporting the slice, the elephant runs the code-fit pass in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1.
+Before exporting the slice, the elephant runs the code-fit pass in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 and records it with `npx tsx scripts/ladder.ts note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. `ladder handoff <ID>` refuses a phase without that note.
 
 1. **Use a Fresh Context:** The review must run in a new session or subagent that has seen nothing but the slice. Never run it inside the elephant's conversation or inside the session that will implement the phase. If no fresh context is available, skip the review rather than run it in place.
 2. **Export Isolated 1-Hop Slice:**
