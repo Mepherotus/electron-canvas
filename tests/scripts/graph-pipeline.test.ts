@@ -5,6 +5,7 @@
  * @invariants
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
+ * - THE tests SHALL fail if `agy` is spawned with no LLM work, on a model other than `gemini-3.8-flash-medium`, or if an unfinished `agy` run exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
  * @see ../../scripts/graph-semantic.mjs
@@ -26,6 +27,28 @@ echo "$*" >> "$STUB_LOG"
 [ -n "$STUB_FAIL" ] && [ "$1" = "$STUB_FAIL" ] && exit 7
 exit 0
 `;
+
+// Records each pipeline step and writes the status file the real steps write.
+const PYTHON_STUB = `#!/bin/sh
+echo "py $2" >> "$STUB_LOG"
+[ "$2" = "$STUB_FAIL" ] && exit 7
+status=graphify-out/.graphify_update_status.json
+case "$2" in
+  prepare) echo "{\\"state\\":\\"prepared\\",\\"uncached\\":\${STUB_UNCACHED:-0},\\"unlabeled\\":\${STUB_UNLABELED:-0}}" > "$status" ;;
+  merge) echo "{\\"state\\":\\"merged\\",\\"uncached\\":0,\\"unlabeled\\":\${STUB_UNLABELED:-0}}" > "$status" ;;
+  finalize) echo '{"state":"labelled","uncached":0,"unlabeled":0}' > "$status" ;;
+esac
+exit 0
+`;
+
+const AGY_STUB = `#!/bin/sh
+[ "$1" = "--help" ] && exit 0
+echo "agy $*" >> "$STUB_LOG"
+[ -n "$STUB_AGY_FINISH" ] && echo '{"state":"finalized"}' > graphify-out/.graphify_update_status.json
+exit \${STUB_AGY_EXIT:-0}
+`;
+
+const AGY_CALL = 'agy -p Read .agent/skills/graphify-update/SKILL.md and follow it exactly. --model gemini-3.8-flash-medium --mode auto';
 
 const GRAPH = {
   nodes: [
@@ -54,15 +77,29 @@ function setup(): { r: TmpRepo; log: string; env: (extra?: Record<string, string
     files: {
       'scripts/export-graph-docs.ts': "console.log('stub graph:docs');\n",
       'bin/graphify': STUB,
+      'bin/python': PYTHON_STUB,
+      'bin/agy': AGY_STUB,
       'graphify-out/graph.json': JSON.stringify(GRAPH),
     },
     nodeModules: true,
   });
-  chmodSync(join(r.root, 'bin/graphify'), 0o755);
+  for (const bin of ['graphify', 'python', 'agy']) chmodSync(join(r.root, 'bin', bin), 0o755);
   repo = r;
   const log = join(r.root, 'stub.log');
   writeFileSync(log, '');
-  return { r, log, env: (extra = {}) => childEnv({ GRAPHIFY_BIN: join(r.root, 'bin/graphify'), STUB_LOG: log, ...extra }) };
+  return {
+    r,
+    log,
+    // AGY_BIN points at nothing by default, so no test can reach a real agy on this machine.
+    env: (extra = {}) =>
+      childEnv({
+        GRAPHIFY_BIN: join(r.root, 'bin/graphify'),
+        GRAPHIFY_PYTHON: join(r.root, 'bin/python'),
+        AGY_BIN: join(r.root, 'bin/no-agy'),
+        STUB_LOG: log,
+        ...extra,
+      }),
+  };
 }
 
 const calls = (log: string): string[] =>
@@ -99,7 +136,7 @@ describe('graph:semantic gate', () => {
     const res = run(r, env());
     expect(res.status, res.stdout + res.stderr).toBe(0);
     expect(res.stdout).toMatch(/No raw GEMINI_API_KEY/);
-    expect(res.stdout).toMatch(/\/graphify --update/);
+    expect(res.stdout).toMatch(/\/graphify-update/);
     expect(calls(log)).toEqual(['update .']);
     const ids = JSON.parse(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).nodes.map((n: { id: string }) => n.id);
     expect(ids).toEqual(['gen_ast', 'doc_sem']);
@@ -139,6 +176,96 @@ describe('graph:semantic gate', () => {
     run(r, env({ GEMINI_API_KEY: 'x' }));
     run(r, env());
     expect(readFileSync(log, 'utf8')).not.toMatch(/--no-viz|--force/);
+  });
+});
+
+describe('keyless semantic pipeline', () => {
+  const agy = (r: TmpRepo): string => join(r.root, 'bin/agy');
+  const stepRun = (r: TmpRepo, env: NodeJS.ProcessEnv, ...args: string[]) =>
+    spawnSync(process.execPath, [join(r.root, 'scripts/graph-semantic.mjs'), ...args], { cwd: r.root, env, encoding: 'utf8', timeout: 30_000 });
+  const status = (r: TmpRepo) => JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_update_status.json'), 'utf8'));
+
+  it('finishes without agy when no file needs extraction and no community needs a name', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r) }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log)).toEqual(['update .', 'py prepare', 'py merge', 'py finalize', 'cluster-only .']);
+    expect(status(r).state).toBe('finalized');
+  });
+
+  it('spawns agy on Flash after prepare when files need extraction', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '2', STUB_AGY_FINISH: '1' }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log)).toEqual(['update .', 'py prepare', AGY_CALL]);
+  });
+
+  it('spawns agy after the deterministic merge when only labels are missing', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNLABELED: '3', STUB_AGY_FINISH: '1' }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log)).toEqual(['update .', 'py prepare', 'py merge', AGY_CALL]);
+  });
+
+  it('exits 1 when agy returns 0 without finishing the refresh', () => {
+    const { r, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1' }));
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/did not finish/);
+  });
+
+  it('propagates a failing agy', () => {
+    const { r, env } = setup();
+    expect(stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_AGY_EXIT: '5' })).status).toBe(5);
+  });
+
+  it('prefers a configured key over agy', () => {
+    const { r, log, env } = setup();
+    expect(stepRun(r, env({ AGY_BIN: agy(r), GEMINI_API_KEY: 'x' })).status).toBe(0);
+    expect(calls(log).some((c) => c.startsWith('agy'))).toBe(false);
+  });
+
+  it('prepare keeps generated indexes on the AST tier', () => {
+    const { r, env } = setup();
+    expect(stepRun(r, env(), '--step', 'prepare').status).toBe(0);
+    const ids = JSON.parse(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).nodes.map((n: { id: string }) => n.id);
+    expect(ids).toEqual(['gen_ast', 'doc_sem']);
+  });
+
+  it('--step merge stops for labels, and finalizes when none are missing', () => {
+    const { r, log, env } = setup();
+    expect(stepRun(r, env({ STUB_UNLABELED: '1' }), '--step', 'merge').status).toBe(0);
+    expect(calls(log)).toEqual(['py merge']);
+    writeFileSync(log, '');
+    expect(stepRun(r, env(), '--step', 'merge').status).toBe(0);
+    expect(calls(log)).toEqual(['py merge', 'py finalize', 'cluster-only .']);
+    expect(status(r).state).toBe('finalized');
+  });
+
+  it('--step finalize stops at a failing step without claiming success', () => {
+    const { r, env } = setup();
+    const res = stepRun(r, env({ STUB_FAIL: 'cluster-only' }), '--step', 'finalize');
+    expect(res.status).toBe(7);
+    expect(status(r).state).toBe('labelled');
+  });
+
+  it('rejects an unknown step', () => {
+    const { r, log, env } = setup();
+    expect(stepRun(r, env(), '--step', 'nope').status).toBe(2);
+    expect(calls(log)).toEqual([]);
+  });
+
+  it('keeps both guards on every step', () => {
+    const { r, log, env } = setup();
+    for (const name of ['prepare', 'merge', 'finalize']) {
+      expect(stepRun(r, env({ CLAUDECODE: '1' }), '--step', name).status).toBe(1);
+    }
+    writeFileSync(join(r.root, '.mutation-lock.json'), '{}');
+    for (const name of ['prepare', 'merge', 'finalize']) {
+      expect(stepRun(r, env(), '--step', name).status).toBe(0);
+    }
+    expect(stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1' })).status).toBe(0);
+    expect(calls(log)).toEqual([]);
   });
 });
 

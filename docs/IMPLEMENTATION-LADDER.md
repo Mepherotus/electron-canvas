@@ -70,7 +70,7 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
    * Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run export:lessons` when lessons change, and `npm run build`.
    * Long-horizon or multi-seed targets (thousands of steps × seeds × voltages) go into the slow suite, `npm run test:long` (created by `PARITY-1`; `tests/long/**`, excluded from `npm test`), and must be run before `ladder done`. `npm test` keeps a fast smoke version of each target (each test file under about 30 s on CPU). For scale: 12,000 CPU steps take about 2–3 minutes per run.
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
-   * Do not run `/graphify --update` or `npm run graph:semantic`, even if `AGENTS.md` §9 lists a trigger. The owner runs the semantic graph refresh by hand on Gemini 3.8 Flash after reviewing the phase.
+   * If the phase ends `DONE`, finish by running `npm run graph:semantic` in Antigravity. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. Skip it if the phase ends `BLOCKED`. If it fails, record that with `npm run ladder note`; the phase stays `DONE`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
 9. **Log your friction** in `docs/logs/WORKER-LOG.md`, which the elephant uses to improve the skills and directives.
    * One entry per friction, written when it happens: ambiguous or contradictory instructions, missing hook points, broken commands, slow or misleading tests, environment problems, contract rules that were hard to follow.
@@ -145,7 +145,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```markdown
   Keep your reasoning and output concise. Using this handoff file, implement **Phase <ID>: <Concise Phase Title>**.
   1. ...
-  N. Run the verification gate, then `npm run ladder done <ID>`.
+  N. Run the verification gate, then `npm run ladder done <ID>`, then `npm run graph:semantic`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `<ID>-1`:** <Verification checkpoint or downstream handoff note.>
@@ -914,7 +914,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   1. Baseline: run `npm run mutation:baseline -- docs/audits/VER-5F-mutants.json`. Require 0 `INVALID`, using the repair rule if needed. All eight should report `SURVIVED`; a mutant reported `KILLED` here is a surprise to record with `ladder note`.
   2. Harden: add `C1`–`C3`, `G1`–`G4`, the `B` cases exactly as tabulated, and the static flaw fixes. Each tolerance gets an inline derivation comment. Follow the oracle dispute protocol for any failure on unmutated `src/`.
   3. Kill proof: run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`. Require 8/8 `KILLED` via assertion, 0 `INVALID`, 0 `SURVIVED`, and an empty `git status --porcelain -- src/`.
-  4. Standard gate: run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Then run `npm run ladder done VER-5F`. Record any handoffs with `ladder note`, and log friction in `docs/logs/WORKER-LOG.md`.
+  4. Standard gate: run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Then run `npm run ladder done VER-5F`, then `npm run graph:semantic`. Record any handoffs with `ladder note`, and log friction in `docs/logs/WORKER-LOG.md`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `VER-5F-1`:** 8/8 `KILLED` in `docs/audits/VER-5F-mutation-report.json`, `B` cases present in both columns, `git diff -- src/` empty.
@@ -971,7 +971,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   3. Flip the three named cases to `it`, update the `probes.test.ts` spy counts, and add the flag tests. Change no other expected value.
   4. Update the `@invariants` headers and amend ADR-0017. Run `npm run headers:audit` (0 errors).
   5. Run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Commit, then run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`, which needs a clean `src/` and must still report 8/8 `KILLED`.
-  6. Run `npm run ladder done FIX-5F`. Log friction in `docs/logs/WORKER-LOG.md`.
+  6. Run `npm run ladder done FIX-5F`, then `npm run graph:semantic`. Log friction in `docs/logs/WORKER-LOG.md`.
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `FIX-5F-1`:** All three flipped cases pass as `it`, and `mutation:hardened` on the `VER-5F` spec stays at 8/8 `KILLED`. No `M1`–`M8` snippet is edited by this phase, so the spec stays valid as a regression gate.

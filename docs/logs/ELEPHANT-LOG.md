@@ -189,3 +189,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** None; the elephant now reminds the owner when a phase needs a refresh.
 - **Status:** closed
+
+### 2026-11-04 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Audit `/graphify --update` friction and automate the post-phase semantic refresh on Gemini 3.8 Flash.
+- **Friction:** The brief assumed `graphify-updater/agent.md` used a known schema and that `npm` and `node` were allowlisted. `agy agents` listed neither that agent nor `webgpu-debugger`, the only `agent.md` examples use just `name`, `description`, `tools` and `hidden`, `gemini-3.8-flash` is not a listed model id, and only specific npm scripts are granted. The vendor skill runs more than 15 templated `$(cat ...) -c` blocks, and it skips the mutation lock, the generated index export and both prunes.
+- **Impact:** Permission prompts on every step, and a refresh that could have put semantic nodes on `docs/generated/`.
+- **Workaround:** Left the vendor skill alone. Added `scripts/graph_update_steps.py`, `--step prepare|merge|finalize` on `npm run graph:semantic`, a headless `agy` spawn on `gemini-3.8-flash-medium`, and the `/graphify-update` skill with a verbatim copy of the extraction spec, which keeps cache prompt hashes valid. Deleted `.agents/agents/graphify-updater/`, and workers run the refresh again after `ladder done`.
+- **Suspected cause:** Vendor skill written for agents that may run arbitrary Python, and agent schema assumed from memory.
+- **Proposed fix:** Pending the owner's first real run. If `--step` arguments prompt, add the exact command strings to Antigravity's project grants.
+- **Status:** open
