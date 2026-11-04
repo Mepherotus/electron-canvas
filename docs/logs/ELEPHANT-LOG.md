@@ -309,3 +309,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The round-trip probes built sessions through `fromSerializedState` at the default temperature, so they could report the loss but not test the fix. The spec's ordering was never run.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → a required behaviour that changes control flow gets prototyped in memory before the spec is released, including every later caller on the path. Also read `docs/KNOWN-INCONSISTENCIES.md` for the area being changed.
 - **Status:** open
+
+### 2026-11-05 | HOTFIX-2 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the second `HOTFIX-2` worker block.
+- **Friction:** The step fallback I specified for absent fields also applied to `v: 1` lesson files, which describe a preset, not a step. `tests/ui/lessons.test.ts` requires their `worldOverrides` to hold. The in-memory prototype could not see this, because it only ran my own probe. The worker had finished all five defects, and it reverted that work when it blocked, for the second time, so a one-line spec fix costs a full reimplementation.
+- **Impact:** A second worker run lost, on an almost complete implementation.
+- **Workaround:** Applied the restore rule in a disposable copy and ran the real UI and e2e suites before releasing the spec. Added a Worker Contract line: on a block, leave the work in the tree and list what is finished.
+- **Suspected cause:** Prototyping against a custom probe instead of the existing tests. The contract said to stop but not what to do with finished work.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → extend the proposed prototype rule: run it in a disposable copy against the existing test suites, not only a custom probe.
+- **Status:** open
