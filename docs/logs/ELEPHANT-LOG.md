@@ -459,3 +459,43 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** A blanket ignore of agent folders written when they held only scratch state.
 - **Proposed fix:** `graphify antigravity install` rewrites the rule, so review the diff after any reinstall.
 - **Status:** adopted → `AGENTS.md` §2 states what is tracked
+
+### 2026-11-05 | PARITY-1 | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the 19 Goldfish findings on `PARITY-1` (9 🔴, 9 🟡, 1 🟢).
+- **Friction:** The code-fit pass prototyped F4 but not F2 or the Stage A harness, so 9 blockers reached the Goldfish, and most sat on control flow the pass never ran: the CPU path never calls `sample()`, and `stepFrame()` samples before a flush can resolve. Prototyping F2 then found two things the review also missed: a true 128-step window doubles HUD jitter, because today's default is 512 steps, and the `hidden` attribute loses to `.world-setting-card { display: flex }`.
+- **Impact:** A rewrite of Stages A and B and of the prompt, one more prototype, and a likely second Goldfish review.
+- **Workaround:** Prototyped F2, `stepFrameSettled` and the `flock` re-exec in a disposable copy and against the real suites before writing the resolutions.
+- **Suspected cause:** Step 1 item 7 was applied to one finding instead of to every changed control flow in a phase that has several.
+- **Proposed fix:** Prototype every Stage in a multi-stage phase, not only the first fix found, and add a check to item 4 that `hidden` on a styled element really hides it.
+- **Status:** open
+
+### 2026-11-05 | PARITY-1 | minor | review
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Verify the Goldfish evidence for `PARITY-1` against the code.
+- **Friction:** Several findings cited facts that are false: `warmupSteps` of 50 and 150 (only 220 and 120 exist), a `preset.defaultVoltage` fallback in `measure.ts` (the defaults are `null`), `.setting-card` at `index.html:2408`, and a `resolveCaseWorld` helper. The conclusions mostly held, but only reading the code separated the two.
+- **Impact:** Every finding needed its own check, and three parts were rejected.
+- **Workaround:** Read each cited symbol, and recorded each correction in the finding's ladder note.
+- **Suspected cause:** Long reviews state plausible values from memory instead of quoting the tree.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5 → require evidence as a quoted line, with the exact code, for any numeric or symbol claim.
+- **Status:** open
+
+### 2026-11-05 | PARITY-1 | major | review
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Run the `PARITY-1` Goldfish re-review as a headless `agy -p` session on Gemini 4 Argon (High).
+- **Friction:** The session exited 0 and wrote a well-formed report on a spec that does not exist. It reviewed Stages C to G, with `runCaseGpu`, `ALL_CASES`, `evaluateCriterion`, `f6-rlc`, `f7-hall` and a `relaxCoupling` removal; none of those is in the slice, and the first five are nowhere in `src/`, `feasibility/` or `scripts/`. Its "lines 113–118" are handoff notes, and some of its quoted code is not in the tree. A few of its points still held when restated against the real spec.
+- **Impact:** One review run lost. Only checking its terms against the slice showed this, because it looked normal and cited real line numbers such as `src/sim/engine.ts:742`.
+- **Workaround:** Moved the report to `.agent/tmp/phase-PARITY-1-goldfish-2-invalid.md`, set its log entry to `rejected`, and applied only the four points that held. Cause not established.
+- **Suspected cause:** Unknown. The first review ran interactively and matched the slice; this one was headless and its stages may have run in subagents.
+- **Proposed fix:** Start every Goldfish report by copying the slice's Stage headings and prompt step numbers verbatim, and have the elephant compare them with the slice before reading any finding. Owner decision, 2026-11-05: Goldfish reviews run by hand in Antigravity until headless mode is verified. A second headless run was stopped before it finished.
+- **Status:** open
+
+### 2026-11-05 | PARITY-1 | none | review
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Resolve the interactive Goldfish re-review of `PARITY-1` (0 🔴, 5 🟡, 8 🟢).
+- **Friction:** None that slowed the work. The interactive review, run by the owner, passed the verbatim Stage check on the first read and found real gaps, including one that would have read as a pass: the `f2` probe without `syncGpuProbes()`. One cited symbol, `DEFAULT_TRACE_STEPS`, does not exist, and one preset was misnamed.
+- **Impact:** Thirteen small spec edits and no further review.
+- **Workaround:** Checked every cited fact and recorded the two corrections in the ladder notes.
+- **Suspected cause:** N/A
+- **Proposed fix:** Add the verbatim Stage check to the Goldfish protocol in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5 at the next drift audit.
+- **Status:** open

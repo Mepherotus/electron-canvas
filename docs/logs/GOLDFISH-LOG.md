@@ -101,3 +101,31 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Antigravity snapshots `<mcp_servers>` for the first turn before stdio/CDP plugin MCP servers finish async initialization.
 - **Proposed fix:** `AGENTS.md §9` → note that on the very first turn of a new Antigravity session, `electron-canvas_*` plugin MCP servers may finish booting 1–50 s after the initial `<mcp_servers>` prompt snapshot, so agents should check `/home/mepherotus/.gemini/antigravity/mcp/electron-canvas_*` or call `call_mcp_tool` directly rather than relying solely on the initial `<mcp_servers>` block.
 - **Status:** adopted → `AGENTS.md` §9 WebGPU Debugging Stack item 5
+
+### 2026-11-05 | PARITY-1 | minor | tooling
+- **Agent:** goldfish · Antigravity / Gemini 4 Argon (High)
+- **Task:** Pre-execution Goldfish review (stages G1–G4 via fresh subagents) of `.agent/tmp/phase-PARITY-1-slice.md`.
+- **Friction:** (1) Calling the `codegraph` MCP tool `codegraph_explore` without an explicit `projectPath` argument failed on the first call in subagent G2 because the MCP server's default working directory resolved to `/mnt/c/Users/pdent/AppData/Local/Programs/antigravity` rather than `/home/mepherotus/Projects/Electron Canvas`; (2) `.agent/tmp/phase-PARITY-1-slice.md` references `Worker Contract` rules 5, 7, and 8 (`lines 66, 83, 99, 112`), which `scripts/ladder.ts handoff <ID>` prepends to `.agent/tmp/phase-<ID>-handoff.md` but `scripts/ladder.ts export-slice <ID>` omits from `.agent/tmp/phase-<ID>-slice.md`.
+- **Impact:** 1 extra `codegraph_explore` call in G2 (~5 seconds) and minor context ambiguity in G1 for numbered Worker Contract rules.
+- **Workaround:** Passed `projectPath: "/home/mepherotus/Projects/Electron Canvas"` explicitly in `codegraph_explore` calls and flagged the uninlined `Worker Contract` references in G1-3.
+- **Suspected cause:** `codegraph` MCP server inherits the Windows host launcher CWD when spawned without `--project`, and `scripts/ladder.ts export-slice` exports only the phase section without the `Worker Contract` header block.
+- **Proposed fix:** `AGENTS.md §9` / `scripts/ladder.ts` → document passing `projectPath` to `codegraph_explore` MCP calls (or set `cwd` in the MCP server config), and include the `Worker Contract` section in `export-slice` (or reference rules by name rather than number in phase slices).
+- **Status:** open
+
+
+### 2026-11-05 | PARITY-1 | blocker | missing-context
+- **Symptom:** Stage D in `.agent/tmp/phase-PARITY-1-slice.md` (lines 113–118) removes `relaxCoupling` from `WorldSettings`, `DEFAULT_RELAX_COUPLING` from `src/sim/world.ts`, and `alpha`/`dirichletAlpha` from `relaxDirichletPhi` in `src/sim/poisson.ts`, but omits three callers (`src/sim/engine.ts:27,742,926`, `src/ui/sessionController.ts:37,120,130,682-683`, and `src/ui/share.ts:432`), misidentifies `WORLD_SETTINGS_DESCRIPTIONS.relaxCoupling` in `src/ui/strings.ts:40,255-276` as `UI_STRINGS.tooltips['setting-coupling']`, and references a nonexistent `src/sim/grid.ts`. Additionally, Stage B's first-sample EMA rule (`elapsedSteps = 4` on the first sample) conflicts with the 4-step vs 8-step EMA equivalence test unless the initial `t = 0` sample / `lastSampleTime` rule is specified, and MCP tool `codegraph_explore` was refused (`tool codegraph_explore is not enabled for server codegraph`).
+- **Root cause:** The Stage D caller list in `docs/IMPLEMENTATION-LADDER.md` did not include all TypeScript callers of `DEFAULT_RELAX_COUPLING` and `WorldSettings['relaxCoupling']`, and the `codegraph` MCP server was not enabled in this review session's tool configuration.
+- **Fix:** Update the `PARITY-1` specification in `docs/IMPLEMENTATION-LADDER.md` (and re-export `.agent/tmp/phase-PARITY-1-slice.md`) to list `src/sim/engine.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts:38,468`, and `src/ui/share.ts:432` in Stage D, point to `WORLD_SETTINGS_DESCRIPTIONS.relaxCoupling` in `src/ui/strings.ts`, clarify the `t = 0` / `lastSampleTime` initial condition and `ProbeManager.clear()` reset in Stage B, and specify probe deduplication in Stage A's continuous replay.
+- **Status:** rejected: this entry describes a Stage D that is not in `PARITY-1`; see the 2026-11-05 entry in `ELEPHANT-LOG.md`
+
+
+### 2026-11-05 | PARITY-1 | none | workflow
+- **Agent:** goldfish · Antigravity / Gemini 4 Argon (High)
+- **Task:** Re-review (Goldfish pass 2, stages G1–G4 via fresh subagents plus lead verification) of `.agent/tmp/phase-PARITY-1-slice.md` to `.agent/tmp/phase-PARITY-1-goldfish-2.md`.
+- **Friction:** None — the Validity Check rule in `.agent/tmp/phase-PARITY-1-goldfish-prompt.md` (quoting Stage A/B headers and prompt steps verbatim and verifying every `<file>:<line>` against the live tree) caught and filtered out any ungrounded subagent claims before writing the report.
+- **Impact:** Zero retries or blocked steps.
+- **Workaround:** Verified all subagent findings and `<file>:<line>` quotes directly against `.agent/tmp/phase-PARITY-1-slice.md` and the live tree in the lead session.
+- **Suspected cause:** N/A
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/ladder/SKILL.md` → keep the verbatim Stage/Prompt Validity Check requirement in all Goldfish prompts and require subagents to include the verbatim slice quote in each finding.
+- **Status:** open
