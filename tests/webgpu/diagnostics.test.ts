@@ -2,10 +2,10 @@
  * @module tests/webgpu/diagnostics.test.ts — Headless Dawn WebGPU verification of GPU-native diagnostic reductions and non-blocking double-buffered staging readbacks.
  * @scope Voltmeter, thermometer, and ammeter GPU-reduction parity with CPU diagnostics, plus non-blocking staging ring behavior.
  * @invariants
- * - THE diagnostics parity tests SHALL verify that GPU-reduced voltmeter line integrals match CPU `voltageBetween` to floating-point parity.
- * - THE diagnostics parity tests SHALL verify that GPU-reduced thermometer kinetic temperature matches CPU `regionTemperature`.
- * - THE diagnostics parity tests SHALL verify that GPU ammeter probe reductions match CPU `evaluateProbe` (5-slice Gaussian `lineCurrent` band integral) and `counters` match `counterAcc` and CPU `CrossingCounter.electronCount`.
- * - THE diagnostics parity tests SHALL verify that `pollDiagnostics()` is strictly non-blocking and respects the 2-buffer staging ring state transitions.
+ * - WHEN `reduceDiagnostics` evaluates a voltmeter probe, THE diagnostics parity tests SHALL verify that GPU-reduced voltmeter readings match CPU `voltageBetween` or `evaluateProbe` within derived `f32` error budgets (`8*N*eps*|V|` for open-branch line integrals and `8*eps*|phi|max + 2*eps*L*|grad phi|` for closed-branch potential differences) and carry a non-zero companion on zero-valued assertions.
+ * - WHEN `reduceDiagnostics` evaluates a thermometer probe, THE diagnostics parity tests SHALL verify that GPU-reduced thermometer kinetic temperature matches CPU `regionTemperature`.
+ * - WHEN `reduceDiagnostics` evaluates an ammeter probe, THE diagnostics parity tests SHALL verify that GPU ammeter probe reductions match CPU `evaluateProbe` (5-slice Gaussian `lineCurrent` band integral) and `counters` match `counterAcc` and CPU `CrossingCounter.electronCount`.
+ * - WHEN `pollDiagnostics()` is invoked, THE diagnostics parity tests SHALL verify that `pollDiagnostics()` is strictly non-blocking and respects the 2-buffer staging ring state transitions.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  */
 
@@ -76,7 +76,10 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       gpu.runDiagnostics();
       const diag = await gpu.flushDiagnostics();
 
-      expect(diag.probeResults[0]).toBeCloseTo(cpuVoltage, 3);
+      // Open-branch GPU budget: 8 * N * eps * |V| with N = 200 samples and eps = 2^-23.
+      const epsF32 = 2 ** -23;
+      const openBudget = 8 * samples * epsF32 * Math.abs(cpuVoltage);
+      expect(Math.abs(diag.probeResults[0] - cpuVoltage)).toBeLessThanOrEqual(openBudget);
     } finally {
       gpu.destroy();
     }
@@ -254,6 +257,7 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
     paintRect(scene, 5, 5, 6, 6, MaterialCode.Metal);
     const cpu = new Engine(scene, DEFAULT_WORLD);
     expect(cpu.nuclei.count).toBe(1);
+    cpu.grid.ex.fill(0.5);
 
     const gpu = await WebGPUEngine.create(device, cpu);
     try {
@@ -274,6 +278,14 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
           bx: 5.0,
           by: 5.0,
         },
+        // Probe 2: Non-zero companion voltmeter in the same dispatch
+        {
+          type: 'voltmeter',
+          ax: 2.0,
+          ay: 8.0,
+          bx: 12.0,
+          by: 8.0,
+        },
       ]);
 
       // Instead of manual runDiagnostics, call gpu.step(1) which triggers finishStep
@@ -282,7 +294,8 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       const diag = await gpu.flushDiagnostics();
       // Single nucleus: count <= 1 -> T = 0
       expect(diag.probeResults[0]).toBeCloseTo(0, 6);
-      // Zero-length segment -> V = 0
+      // Zero-length segment -> V = 0, with non-zero companion from probe 2 in the same dispatch
+      expect(Math.abs(diag.probeResults[2])).toBeGreaterThan(1e-3);
       expect(diag.probeResults[1]).toBeCloseTo(0, 6);
     } finally {
       gpu.destroy();
@@ -438,7 +451,27 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       };
       const cpuI = evaluateProbe(ammeterProbe, shadow);
 
-      expect(diag.probeResults[0]).toBeCloseTo(cpuV, 3);
+      // Closed-branch GPU budget: 8*eps*|phi|max + 2*eps*L*|grad phi| over shadow.grid.phi, with eps = 2^-23 and L = 16.
+      const epsF32 = 2 ** -23;
+      const { nx, ny, dx, phi } = shadow.grid;
+      const stride = nx + 1;
+      let phiMax = 0;
+      let gradPhiMax = 0;
+      for (let j = 0; j <= ny; j++) {
+        for (let i = 0; i <= nx; i++) {
+          const val = Math.abs(phi[j * stride + i]);
+          if (val > phiMax) phiMax = val;
+          if (i < nx && j < ny) {
+            const gx = (phi[j * stride + i + 1] - phi[j * stride + i]) / dx;
+            const gy = (phi[(j + 1) * stride + i] - phi[j * stride + i]) / dx;
+            const g = Math.hypot(gx, gy);
+            if (g > gradPhiMax) gradPhiMax = g;
+          }
+        }
+      }
+      const L = Math.max(vAx, vAy, vBx, vBy);
+      const closedVBudget = 8 * epsF32 * phiMax + 2 * epsF32 * L * gradPhiMax;
+      expect(Math.abs(diag.probeResults[0] - cpuV)).toBeLessThanOrEqual(closedVBudget);
       expect(diag.probeResults[1]).toBeCloseTo(cpuI, 3);
       expect(diag.counters[0]).toBe(shadow.crossingCounters[0].electronCount);
       expect(diag.probeResults[2]).toBeCloseTo(cpuT, 3);
