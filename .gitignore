@@ -35,7 +35,8 @@ Thumbs.db
 feasibility/results/quick/
 # ==========================================================
 # Ephemeral AI Agent Scratchpads & Local Session State
-# (Note: AGENTS.md, GEMINI.md, CLAUDE.md, and docs/ ARE tracked)
+# (AGENTS.md, GEMINI.md, CLAUDE.md, docs/ and agent configuration ARE tracked:
+# skills, rules, agents, workflows, .claude/skills and .claude/settings.json)
 # ==========================================================
 implementation_plan.md
 task.md
@@ -46,14 +47,12 @@ walkthrough.md
 !.agent/skills/
 !.agent/workflows/
 .agent/tmp/
-.agents/skills/
-.agents/rules/
-.agents/agents/
 .agents/scratch/
-.agents/workflows/
 artifacts/
 .gemini/
-.claude/
+.claude/*
+!.claude/skills/
+!.claude/settings.json
 .cursor/
 .windsurf/
 .aider*

@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsx scripts/ladder.ts brief *)",
+      "Bash(npx tsx scripts/ladder.ts validate *)",
+      "Bash(npx tsx scripts/ladder.ts ready *)",
+      "Bash(npx tsx scripts/ladder.ts status *)",
+      "Bash(npx tsx scripts/ladder.ts next *)",
+      "Bash(npx tsx scripts/ladder.ts prompt *)",
+      "Bash(npx tsx scripts/ladder.ts export-slice *)",
+      "Bash(npx tsx scripts/ladder.ts get *)",
+      "Bash(git --no-optional-locks log *)",
+      "Bash(git --no-optional-locks show *)",
+      "Bash(git --no-optional-locks diff *)",
+      "Bash(git --no-optional-locks status)",
+      "Bash(git --no-optional-locks status *)",
+      "Bash(npm run typecheck)",
+      "Bash(npm test)",
+      "Bash(npm run measure *)",
+      "Bash(npm run --silent measure *)",
+      "mcp__wgsl-tools__validate_and_reflect_wgsl",
+      "mcp__wgsl-tools__describe_buffer_layout",
+      "mcp__wgsl-tools__compile_wgsl_dawn"
+    ]
+  }
+}
