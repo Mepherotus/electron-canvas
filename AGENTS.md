@@ -146,7 +146,9 @@
   2. Headless Dawn Compute & Render Verification (`bash scripts/test-gpu.sh`).
   3. Live Browser WebGPU Inspection (`electron-canvas_chrome-devtools` & `electron-canvas_playwright-webgpu` MCP).
   4. `electron-canvas_*` are the Antigravity plugin names (`.agents/plugins/electron-canvas/mcp_config.json`); Claude Code sees only `wgsl-tools`, as `mcp__wgsl-tools__*` (`.mcp.json`), and `chrome-devtools` and `playwright-webgpu` are not configured for Claude Code.
-  5. **Known limit (November 2026):** the plugin's three stdio servers use repo-relative paths, and Antigravity's language server does not start in the workspace, so they fail to load there, and `webgpu-debugger` has no working tools. Until that is fixed, use `scripts/wgsl-check.ts`, `scripts/test-gpu.sh` and raw CDP scripts run with `BypassSandbox: true`. The `graphify` MCP server has the same relative-path fault, so use the `graphify` CLI with `BypassSandbox: true`.
+  5. Antigravity's language server does not start in the workspace, so the plugin config never uses repo-relative paths. `chrome-devtools` and `playwright-webgpu` run through pinned `npx` packages. `wgsl-tools` is a global command linked to `.agents/tools/wgsl-tools`, and must stay linked, not copied, because `compile_wgsl_dawn` finds Dawn through its own location. If a server is unavailable, use `scripts/wgsl-check.ts`, `scripts/test-gpu.sh` or a raw CDP script with `BypassSandbox: true`.
+  6. **`wgsl-tools` setup on a new machine:** run `npm install && npm run build && npm link` in `.agents/tools/wgsl-tools`, then link the command into a directory on the language server's `PATH`: `sudo ln -s "$(npm prefix -g)/bin/wgsl-tools" /usr/local/bin/wgsl-tools`.
+  7. There is no `graphify` MCP server, because it needs a per-project path. Use the `graphify` CLI, with `BypassSandbox: true` in Antigravity.
 
 ## 10. Known Context Drift
 Some ADRs, file headers, comments and rules may have historical context drift. Before trusting any doc claim that conflicts with the code, check `docs/KNOWN-INCONSISTENCIES.md`. The code and passing tests win over prose.

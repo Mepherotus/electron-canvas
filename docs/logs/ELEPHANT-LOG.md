@@ -168,7 +168,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Put one rule in the Worker Contract, the phase template, `scaffold` and the Ladder Handoff Rule, and corrected the open prompts. Left the workflow file in place for the owner to decide.
 - **Suspected cause:** The graphify installer's two-part Antigravity setup, and a prompt written before the keyless route was documented.
 - **Proposed fix:** `.agents/workflows/graphify.md` → delete it locally; it is gitignored, and `graphify antigravity install` restores it.
-- **Status:** open
+- **Status:** adopted → file deleted locally on 2026-11-05; only `graphify antigravity install` recreates it
 
 ### 2026-11-04 | — | minor | workflow
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -348,4 +348,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Fixed the scripts with tests, corrected the docs, and recorded the broken MCP servers as a known limit until the owner approves the machine-level fix.
 - **Suspected cause:** Claude Code cannot observe Antigravity, so claims about it came from single reports and inference.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → when the elephant documents harness behaviour it cannot observe, mark it unverified until a worker or reviewer confirms it.
+- **Status:** open
+
+### 2026-11-05 | — | minor | environment
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Repair the Antigravity MCP servers.
+- **Friction:** The plugin's relative `run.sh` paths never resolved, because the language server starts in a Windows directory. Absolute paths would have fixed that but published a home path in a tracked file. The owner asked for local installs, which work for three servers. `graphify` needs a per-project path, so it was dropped. `wgsl-tools` cannot be copied, because it finds Dawn through its own location.
+- **Impact:** None of the three stdio servers worked in Antigravity until now, and `webgpu-debugger` had no working tools.
+- **Workaround:** Pinned `npx` commands for two servers, a linked global `wgsl-tools`, and no `graphify` MCP server. Each started from a foreign directory, and `compile_wgsl_dawn` compiled a shader through the link.
+- **Suspected cause:** The plugin config was written for a server that starts in the workspace.
+- **Proposed fix:** None further if the check in Antigravity passes. `/usr/local/bin/wgsl-tools` needs `sudo`, so it stays a documented owner step.
 - **Status:** open

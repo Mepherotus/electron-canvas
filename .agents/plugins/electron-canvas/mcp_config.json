@@ -4,24 +4,28 @@
       "url": "https://mcp.mdn.mozilla.net/"
     },
     "wgsl-tools": {
-      "command": "/bin/bash",
-      "args": [
-        ".agents/tools/wgsl-tools/run.sh"
-      ]
+      "command": "wgsl-tools"
     },
     "chrome-devtools": {
-      "command": "/bin/bash",
+      "command": "npx",
       "args": [
-        ".agents/tools/chrome-devtools-mcp/run.sh"
+        "-y",
+        "chrome-devtools-mcp@1.12.0",
+        "--browserUrl",
+        "http://127.0.0.1:9222",
+        "--no-usage-statistics"
       ],
       "env": {
         "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1"
       }
     },
     "playwright-webgpu": {
-      "command": "/bin/bash",
+      "command": "npx",
       "args": [
-        ".agents/tools/playwright-mcp/run.sh"
+        "-y",
+        "@playwright/mcp@0.0.84",
+        "--cdp-endpoint",
+        "http://127.0.0.1:9222"
       ]
     }
   }
