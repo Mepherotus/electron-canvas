@@ -118,8 +118,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
-| **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
-| **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
+| **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
+| **14** | **`FIX-5F`** | `READY` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `READY` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **17** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -877,7 +877,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `VER-5F`: Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins
 
 * **Phase ID:** `VER-5F`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `5F`, `HOTFIX-1`
 * **Depended On By (Downstream):** `FIX-5F`, `7A`
 * **Functional Description:**
@@ -946,7 +946,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `FIX-5F`: Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count
 
 * **Phase ID:** `FIX-5F`
-* **Status:** BLOCKED (VER-5F)
+* **Status:** READY
 * **Depends On (Upstream):** `VER-5F`
 * **Depended On By (Downstream):** `PARITY-1`, `PHYS-0`, `7A`
 * **Functional Description:**
@@ -998,6 +998,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant update (2026-11-04): `PARITY-1` now depends on this phase, so its baselines record the corrected voltmeters. Keep the `B1` and `B2` contracts stable for it, and hand it any behaviour change through `ladder note PARITY-1`. This phase runs in a new worker session, not the session that did `VER-5F`.
   * **[Handoff Note]:** Combined Goldfish review 2026-11-04 resolved (spec above already edited to match), 0 blockers. FIX: G3-1 decode bit 24 in `unpackSimParams`; G3-2 flag-clearing test goes in `tests/gpu/pump.test.ts`, not the `tests/gpu/state.test.ts` the review suggested, because the existing `updatePumpContacts` test is there; G3-3 line range, test title and `diagnostics.ts` header. G6-2: `G3` moves from 200 to 206 samples here, which its budget already covers, so no `G3` edit is needed.
   * **[Handoff Note]:** Code-fit pass 2026-11-04: bit 24 is free, and packSimFlags, paramUsePinnedPhi, updatePumpContacts, the thermostat.ts source-on condition, the packProbeDefs default of 200, the probes.test.ts spy counts of 8 and 40, and the diagnostics.ts stale count all match the spec. Mode changed to Normal. Rerun if VER-5F changes anything this phase cites.
+  * **[Handoff Note]:** VER-5F DONE: 8/8 mutants KILLED in docs/audits/VER-5F-mutation-report.json. Target-oracle it.fails pins are in tests/sim/voltmeterCalibration.test.ts (B2 CPU target) and tests/gpu/thermostat.test.ts (B1a GPU target, B1b GPU target with probe 1 companion asserted before probe 0, B2 CPU target).
 
 ---
 

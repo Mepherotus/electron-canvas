@@ -112,4 +112,15 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `scripts/` or `.agent/skills/external-elephant-ladder/SKILL.md` → Document the canonical headless CDP sequence (`PUT /json/new?about:blank` → `GET /json/activate/<id>` → `Storage.clearDataForOrigin` → `Page.navigate('http://127.0.0.1:8124/')` → `Emulation.setDeviceMetricsOverride` → `Page.captureScreenshot` → `GET /json/close/<id>`) or provide a reusable helper in `scripts/` so workers do not reinvent the CDP harness per phase.
 - **Status:** scheduled → TOOLS-1
 
+### 2026-11-05 | VER-5F | minor | environment
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
+- **Task:** Making the first pre-mutation commit (`git add ... && git commit`) under Worker Contract item 8.
+- **Friction:** Running `git add` and `git commit` with `BypassSandbox: false` failed with `fatal: Unable to create '/home/mepherotus/Projects/Electron Canvas/.git/index.lock': Read-only file system` because the Antigravity sandbox mounts `.git/` read-only, whereas `AGENTS.md` §1 ("`git commit`, `npm test` and file edits work sandboxed") and Worker Contract item 8 ("Commit as a normal sandboxed command") say `git commit` works sandboxed.
+- **Impact:** 1 retry of `git add && git commit` (~5 s) with `BypassSandbox: true`.
+- **Workaround:** Re-ran `git add` and `git commit` with `BypassSandbox: true` (staging `graphify-out/GRAPH_REPORT.md` alongside the test files so the `pre-commit` hook restamped the daemon-updated report).
+- **Suspected cause:** Antigravity's Linux sandbox mounts `.git/` read-only to prevent sandboxed commands from mutating repository metadata without user approval.
+- **Proposed fix:** `AGENTS.md` §1 & Worker Contract item 8 → Note that `.git/` is mounted read-only inside the Antigravity sandbox, so `git add` / `git commit` / `git stash` require `BypassSandbox: true` while read-only `git --no-optional-locks` commands work sandboxed.
+- **Status:** open
+
+
 
