@@ -439,3 +439,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Dependency lines were edited by hand or by `scaffold` with nothing comparing them to the matrix.
 - **Proposed fix:** None further; `checkMatrixDrift` in `scripts/ladder.ts` now fails `validate`. Ranges expand in block order, not matrix order, so `6A`–`6C` also covers `HOTFIX-1` and `PARITY-1`; keep that in mind when writing a range.
 - **Status:** open
+
+### 2026-11-05 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Remove the duplicate `/ladder` entry the owner saw in Antigravity.
+- **Friction:** `/ladder` was defined twice, in `.agent/workflows/ladder.md` and in the plugin skill, with near-identical text kept in step by hand.
+- **Impact:** Two menu entries for one command, and every workflow edit had to be made twice.
+- **Workaround:** Deleted the workflow; `.claude/skills/ladder` already links to the skill.
+- **Suspected cause:** The skill began as a mirror of the workflow, and the workflow was never retired.
+- **Proposed fix:** `.agent/skills/external-elephant-ladder/SKILL.md` is an identical copy of the plugin skill and may show the same duplicate; remove it if Antigravity lists it twice.
+- **Status:** open

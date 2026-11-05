@@ -206,12 +206,12 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
   - `npm run ladder done <ID>`: Mark phase `<ID>` as `DONE` in `docs/IMPLEMENTATION-LADDER.md`, promote newly unblocked downstream phases to `READY`, and name each one that still needs its code-fit pass. In Antigravity, the worker then runs `npm run graph:semantic` with `BypassSandbox: true` and checks for `finalized`.
   - `npm run ladder status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE>`: Explicitly set phase `<ID>` status.
   - `npm run ladder note <ID> "<text>"`: Append `* **[Handoff Note]:** <text>` under `Missing Information / TODOs` of phase `<ID>` in `docs/IMPLEMENTATION-LADDER.md`.
-- **Harness-Agnostic `/ladder` Command & Skills (`.agent/workflows/ladder.md`, `.agent/skills/external-elephant-ladder/SKILL.md`, `.agents/plugins/electron-canvas/skills/ladder/SKILL.md`)**:
+- **Harness-Agnostic `/ladder` Command & Skills (`.agents/plugins/electron-canvas/skills/ladder/SKILL.md`, `.agent/skills/external-elephant-ladder/SKILL.md`)**:
   Whenever the user invokes `/ladder <arguments>` in any agent harness:
   1. **Read-Only Queries** (`get dag`, `get implementable nodes`, `get prompt for phase <ID>`, `get brief for phase <ID>`, `status`, `ready`, `next`, `validate`, `export-slice <ID>`): Run `npx tsx scripts/ladder.ts <arguments> --no-clip`, output the CLI result **verbatim**, and **STOP** without modifying any repository files.
   2. **Execution Command** (`execute [phase] <ID>` or `implement [phase] <ID>`): Run `npx tsx scripts/ladder.ts start <ID> && cat .agent/tmp/phase-<ID>-handoff.md`, execute the phase implementation prompt, run its verification gate, and upon passing run `npx tsx scripts/ladder.ts done <ID>`.
   3. **State Updates** (`mark [phase] <ID> [as] <STATUS>`, `done <ID>`, `start <ID>`, `add note [to] [phase] <ID> "<text>"`): Run `npx tsx scripts/ladder.ts <arguments>` and display the confirmation output.
-  4. **Artifact Pack, Scaffolding & Goldfish/Drift Audits** (`pack for elephant [phase <ID>]`, `add phase <ID> ...`, `goldfish <ID>`, `drift <ID>`): Follow `.agent/workflows/ladder.md` and `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
+  4. **Artifact Pack, Scaffolding & Goldfish/Drift Audits** (`pack for elephant [phase <ID>]`, `add phase <ID> ...`, `goldfish <ID>`, `drift <ID>`): Follow `.agents/plugins/electron-canvas/skills/ladder/SKILL.md` and `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`.
 
 ## 13. Mutation Gate Contract (`scripts/mutation-runner.mjs`)
 - **Spec:** `docs/audits/<PHASE_ID>-mutants.json`, an array (or `{ "mutants": [...] }`) of `{ "id", "targetFile": "src/...", "targetTest": "tests/...", "archetype", "originalSnippet", "mutatedSnippet" }`. `originalSnippet` must match the target file exactly once; ids are unique `[A-Za-z0-9._-]+`.
