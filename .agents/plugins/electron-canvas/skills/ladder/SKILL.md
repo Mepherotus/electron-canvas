@@ -67,12 +67,12 @@ The goldfish must run in a **fresh session or subagent** that has seen nothing b
    - **G2 Code fit:** verify every file, symbol, signature, selector, buffer binding and test name against the live tree.
    - **G3 Physics & invariants:** check against `AGENTS.md` §3–§4, §8 and the cited ADRs.
    - **G4 Readiness:** numeric, measurable acceptance thresholds and a gate that would catch a wrong implementation.
-3. Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md` and reply with that path only.
+3. Each stage returns its findings to the coordinating session with `send_message` and writes no shared file. The coordinator writes the findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md` and replies with that path only. Never read conversation transcripts or an existing goldfish file, and do not start the Graphify daemon.
 4. Append the friction you met while reviewing (an unclear slice, references you could not follow, failing tools) to `docs/logs/GOLDFISH-LOG.md` in the standard format, `### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` followed by the **Agent**, **Task**, **Friction**, **Impact**, **Workaround**, **Suspected cause**, **Proposed fix** and **Status: open** bullets (template and categories: `docs/logs/README.md`); end with at least one entry, severity `none` if nothing went wrong. This log is the only file a goldfish may write besides its findings report.
 5. Do **not** edit code, the ladder, or ladder notes, and do not start implementing. The elephant resolves each finding (FIX / DEFER / REJECT) and records it with `npx tsx scripts/ladder.ts note <ID> "..."`; the worker then starts Phase `<ID>` in a new session.
 
 ### 7. Post-Execution Code-vs-Spec Drift Audit (`drift <ID>`)
-1. Export `.agent/tmp/phase-<ID>-slice.md` (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (plus any working tree changes).
+1. Export `.agent/tmp/phase-<ID>-slice.md` (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a two-commit mutation phase), plus any working tree changes.
 2. Audit the completed implementation in `src/` and `tests/` against Phase `<ID>`'s specification in `docs/IMPLEMENTATION-LADDER.md` and `docs/UI-UX-SPEC.md`.
 3. Report any spec-vs-code drift and log downstream handoff notes via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<drift finding or remediation>"`.
 4. Update the references in the same audit (full rules: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, Step 5):

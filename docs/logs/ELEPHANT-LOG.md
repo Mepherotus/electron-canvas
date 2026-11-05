@@ -158,7 +158,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded the divergence and the stale drawer sliders on `UI-1`, and flagged the commit and semantic refresh to the owner.
 - **Suspected cause:** The spec judged the path by lesson data alone, and the Worker Contract has no commit rule or semantic-refresh rule.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → state who commits at phase end and when the worker runs the semantic refresh.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 8
 
 ### 2026-11-04 | — | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -338,4 +338,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Checked every open entry against the repo and wrote `.agent/tmp/antigravity-friction-review-prompt.md`.
 - **Suspected cause:** The README asks for all `open` entries to be triaged in each audit, and my audits did not.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` § Step 5 → count `open` entries in each audit and report the number to the owner.
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 5 item 4
+
+### 2026-11-05 | — | major | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Apply the Antigravity adversarial review.
+- **Friction:** The review refuted documentation I had trusted and one rule I had proposed. `finalized` did not prove a refresh, my two-commit rule broke `/ladder drift` and `VER-5F`, the plugin's MCP servers never loaded, and `codegraph_context` does not exist. Each of these had been written down as fact without anyone observing it from inside Antigravity.
+- **Impact:** Workers and reviewers were following instructions that fail on the first call, and a skipped semantic refresh could pass as done.
+- **Workaround:** Fixed the scripts with tests, corrected the docs, and recorded the broken MCP servers as a known limit until the owner approves the machine-level fix.
+- **Suspected cause:** Claude Code cannot observe Antigravity, so claims about it came from single reports and inference.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → when the elephant documents harness behaviour it cannot observe, mark it unverified until a worker or reviewer confirms it.
 - **Status:** open

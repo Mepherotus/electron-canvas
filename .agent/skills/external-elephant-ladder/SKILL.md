@@ -19,7 +19,7 @@ The full loop (spec → Goldfish review → resolve → execute → drift audit)
 
 ## 0. Navigation & Graph Duties
 
-- Orient with `graphify-out/GRAPH_REPORT.md` and targeted `graphify query "<topic>" --budget <N>` / `explain` / `path`; read code with `codegraph_explore`; no broad `grep` / `rg` / `find` sweeps across `src/`. Check `npm run graph:daemon:status` at session start and start the daemon if stopped.
+- Orient with `graphify-out/GRAPH_REPORT.md` and targeted `graphify query "<topic>" --budget <N>` / `explain` / `path`; read code with `codegraph_explore`; no broad `grep` / `rg` / `find` sweeps across `src/`. Check `npm run graph:daemon:status` at session start and start the daemon if stopped (with `BypassSandbox: true` in Antigravity). Read-only sessions, such as a Goldfish review, never start it.
 - `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `docs/logs/`, elephant packs and agent instruction files are excluded from Graphify; read them directly. Graphify maps the system (code, WGSL, stable architecture docs).
 - Semantic Graphify extraction (`npm run graph:semantic`) belongs to Antigravity only. When the elephant (Claude) sees unlabeled `Community N` clusters or stale descriptions before an audit, it lists `/graphify --update` (or `npm run graph:semantic`) as an Antigravity pre-flight step and does not run it.
 
@@ -63,7 +63,7 @@ Before exporting the slice, the elephant runs the code-fit pass in `docs/EXTERNA
    - **G2 Code fit:** verify every referenced file, function signature, DOM ID, buffer binding and test name against `src/`, `index.html`, and `docs/UI-UX-SPEC.md`.
    - **G3 Physics & invariants:** check `maxStorageBuffersPerShaderStage <= 8`, `@workgroup_size <= 256`, `y-up` grid coordinates (`j = 0` at bottom), `src/ui/ -> src/webgpu/ -> src/sim/` inward dependencies, operator locality, CPU/WebGPU parity, and the ADRs the slice cites.
    - **G4 Readiness:** acceptance thresholds are numeric and measurable, and the gate would catch a wrong implementation.
-4. **Report, Don't Fix:** Write findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md`. The Goldfish edits neither code nor the ladder; the only file it may append to is `docs/logs/GOLDFISH-LOG.md`, where it logs the friction of doing the review (not findings about the phase) in the standard format, ending with at least one entry.
+4. **Report, Don't Fix:** Each stage returns its findings to the coordinating session with `send_message` and writes no shared file; never read conversation transcripts or an existing goldfish file. The coordinator writes the findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md`. The Goldfish edits neither code nor the ladder; the only file it may append to is `docs/logs/GOLDFISH-LOG.md`, where it logs the friction of doing the review (not findings about the phase) in the standard format, ending with at least one entry.
 5. **Elephant Resolves:** The elephant verifies each finding, assigns FIX / DEFER / REJECT, edits the phase spec, and records one line per finding:
    ```bash
    npx tsx scripts/ladder.ts note <ID> "Goldfish G2-3 🔴 FIX: <what changed in the spec>"
@@ -106,7 +106,7 @@ Run execution in a new session that did not perform the Goldfish review, after t
 
 After implementation (or before closing out a milestone), verify that the actual implementation in `src/` matches `docs/IMPLEMENTATION-LADDER.md` and `docs/UI-UX-SPEC.md`:
 
-1. Export the phase slice (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect the git diff (`git --no-optional-locks diff --stat HEAD~1..HEAD` or working tree diff).
+1. Export the phase slice (`npx tsx scripts/ladder.ts export-slice <ID> --no-clip`) and inspect the git diff (`git --no-optional-locks diff --stat HEAD~1..HEAD`, `HEAD~2..HEAD` for a two-commit mutation phase, or the working tree diff).
 2. Check every deliverable in `Functional Description`, `Architectural / Design Description`, and `docs/UI-UX-SPEC.md` against the modified files in `src/` and `tests/`.
 3. If any drift or deferred edge case is found, either remediate it immediately in code/tests or record an explicit handoff note on the appropriate downstream phase via `npx tsx scripts/ladder.ts note <DOWNSTREAM_ID> "<drift remediation note>"`.
 4. **Triage the friction logs:** read every `open` entry in `docs/logs/ELEPHANT-LOG.md`, `GOLDFISH-LOG.md` and `WORKER-LOG.md`, set its **Status** (`adopted → <commit or file § section>`, `scheduled → <phase ID>`, `rejected: <reason>`, `duplicate of …`), and turn recurring friction into edits to the skills, `AGENTS.md`, the Worker Contract or the tools. Log your own friction from this audit in `ELEPHANT-LOG.md`.

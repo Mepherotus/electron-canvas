@@ -8,7 +8,7 @@ description: Fast semantic Graphify refresh for Electron Canvas. Extracts change
 This is a fast path:
 - Skip `AGENTS.md` §9.0 and §9.1 orientation. Do not read `GRAPH_REPORT.md`, run `graphify query`, or check the daemon.
 - Never run inline `python -c`, `$()` subshells, `graphify extract` or `graphify label`.
-- Read and write only inside this repository. `BypassSandbox` is not needed.
+- Read and write only inside this repository. In Antigravity, run each `npm run graph:semantic -- --step` command with `BypassSandbox: true`, because Graphify's Python lives under `~/.local`. The **Extract** and **Label** sections need no commands.
 
 `npm run graph:semantic` normally runs this for you: it does all the deterministic steps and starts a headless session for the **Extract** and **Label** sections below. That session runs no commands.
 

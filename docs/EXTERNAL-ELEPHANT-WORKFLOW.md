@@ -104,13 +104,13 @@ The worker also appends its friction to `docs/logs/WORKER-LOG.md` (Worker Contra
 Marking `<ID>` as `DONE` automatically promotes any newly unblocked downstream phases in `docs/IMPLEMENTATION-LADDER.md` from `BLOCKED` to `READY`.
 
 ### Step 5 — Elephant Drift Audit
-The elephant audits the completed code against the spec (`/ladder drift <ID>`), runs the simulation to check physical claims rather than trusting commit messages, and feeds any remediation into the next phase.
+The elephant audits the completed code against the spec (`/ladder drift <ID>`, with `HEAD~1..HEAD` for a standard phase and `HEAD~2..HEAD` for a two-commit mutation phase), runs the simulation to check physical claims rather than trusting commit messages, and feeds any remediation into the next phase.
 
 The drift audit also covers **references** — every place that describes the code the phase changed — and the elephant updates them in the same audit rather than logging them for later:
 1. **Module contract headers.** Run `npm run headers:audit` (it must report 0 errors) and read the `@scope`, `@anti-scope`, `@invariants` and `@see` of every module in the phase diff. Fix renamed or removed symbols, invariants the code no longer satisfies, and `@see` links that point at the wrong or a superseded ADR. Keep the format the contracts index parses: `@module <repo-relative path> — <description>`, one `@see` target per line, each invariant on a single line starting with `- ` and phrased in EARS (`WHEN … THE <module> SHALL …`).
 2. **ADRs.** If the phase changed a decision an ADR records, append a dated `## Amendment (<Month YYYY>) — <topic>` that says which earlier text it supersedes. Never rewrite history.
 3. **Docs and indexes.** Update `docs/architecture.md`, `README.md`, `docs/llms.txt` and the skills where they describe the changed behaviour; move fixed items in `docs/KNOWN-INCONSISTENCIES.md` to the resolved list and add new rule-vs-code contradictions with their owning phase. Cite symbols and files rather than copying tuned constants.
-4. **Friction logs.** Triage every `open` entry in the three logs (§7) and log the audit's own friction in `docs/logs/ELEPHANT-LOG.md`.
+4. **Friction logs.** Triage every `open` entry in the three logs (§7), not only the phase's own, tell the owner how many stay open, and log the audit's own friction in `docs/logs/ELEPHANT-LOG.md`.
 5. **Regenerate and verify.** Run `npm run graph:docs` (or let the pre-commit hook do it) so `docs/generated/MODULE-CONTRACTS.md` matches, and `npm test`, which includes the header check.
 
 With a chat elephant, generate a pack first:
@@ -164,9 +164,11 @@ Upload or paste `artifacts/elephant-pack-latest.md` into a **fresh chat** with a
    - the files, symbols, ADRs and tests the slice references, read from the live working tree (`codegraph_explore` for code);
    - `AGENTS.md` as the project's invariant list.
 3. A goldfish never receives the full `docs/IMPLEMENTATION-LADDER.md`, an elephant pack, the elephant's reasoning, or any earlier conversation. If the slice is not self-contained, that is a finding, not a reason to go and read more of the ladder.
+4. A goldfish never reads Antigravity conversation transcripts (`~/.gemini/antigravity/brain/`) or an existing `.agent/tmp/phase-*-goldfish*.md`. Subagents do not inherit the parent conversation, but `read_file` can reach both, so isolation depends on this rule.
+5. A read-only session does not start the Graphify daemon, which writes to the repo.
 
 ### 5.2 Review Stages
-Run each stage as its own fresh reviewer: an Antigravity subagent (`invoke_subagent`) when the session supports it, otherwise a separate new chat. Stages G1 and G2 matter most and should always run; G3 and G4 may be skipped for UI-only or tooling-only phases.
+Run each stage as its own fresh reviewer: an Antigravity subagent (`invoke_subagent`) spawned from a fresh Goldfish session, otherwise a separate new chat. That session is the coordinator; it never comes from a worker or elephant session. Stages G1 and G2 matter most and should always run; G3 and G4 may be skipped for UI-only or tooling-only phases.
 
 | Stage | Reviewer question | What it checks |
 | :--- | :--- | :--- |
@@ -176,7 +178,7 @@ Run each stage as its own fresh reviewer: an Antigravity subagent (`invoke_subag
 | **G4 — Readiness** | *Will the worker know when it is done, and will the gate catch a wrong implementation?* | Acceptance thresholds are numeric and measurable (`npm run measure`, named tests), the gate names its commands, failure modes have a stated response, and no target has been softened to make it pass. |
 
 ### 5.3 Output Format
-Every reviewer appends to `.agent/tmp/phase-<ID>-goldfish.md` (git-ignored) under a heading for its stage, and returns only the file path to the chat. Each finding uses this shape (the example is illustrative, not a real finding):
+Each stage returns its findings to the coordinator with `send_message` and touches no shared file, so a later stage cannot read an earlier stage's findings and parallel stages cannot overwrite each other. The coordinator then writes `.agent/tmp/phase-<ID>-goldfish.md` (git-ignored) with one heading per stage, and returns only the file path to the chat. A re-review writes to `phase-<ID>-goldfish-2.md`. Without subagents, run the stages in order in separate chats. Each finding uses this shape (the example is illustrative, not a real finding):
 
 ```markdown
 ### G2-3 🔴 Blocker — `stageDeposit` has no `bondMask` parameter
@@ -195,15 +197,17 @@ Paste into a fresh Antigravity session, replacing `<ID>` and `<STAGES>`:
 You are a Goldfish reviewer for Electron Canvas Phase <ID>. You have no prior context and must not look for any.
 Read only .agent/tmp/phase-<ID>-slice.md, AGENTS.md, and the files, symbols, ADRs and tests the slice references
 (use codegraph_explore for code). Do not open docs/IMPLEMENTATION-LADDER.md or any elephant pack.
+Do not read conversation transcripts or any existing .agent/tmp/phase-*-goldfish*.md, and do not start the Graphify daemon.
 Run stages <STAGES> from docs/EXTERNAL-ELEPHANT-WORKFLOW.md §5.2, each in its own fresh subagent if you can spawn one.
-Write findings in the §5.3 format to .agent/tmp/phase-<ID>-goldfish.md and reply with that path only.
+Each subagent returns its findings to you with send_message and writes no shared file.
+Then write all findings in the §5.3 format to .agent/tmp/phase-<ID>-goldfish.md and reply with that path only.
 Then append the friction you met while reviewing (not findings about the phase) to docs/logs/GOLDFISH-LOG.md
 in the format from docs/logs/README.md, at least one entry (severity none if nothing went wrong).
 Do not edit code, the ladder, or ladder notes. Do not start implementing the phase.
 ```
 
 ### 5.5 Using the EGM Plugin Instead
-The upstream EGM plugin (`egm-review`) can drive the same review when the Antigravity session exposes `invoke_subagent`; it stops by design if it cannot spawn fresh subagents. If you use it: point it at `.agent/tmp/phase-<ID>-slice.md`, choose the **Consolidated report** preset, and hand the resulting report to the elephant. Do not run `egm-resolve` in Antigravity: it would edit the exported slice rather than the ladder, and resolution belongs to the elephant. EGM's generic rubrics do not know this project's physics invariants, so keep stage G3 from §5.2 even when EGM covers the others.
+The upstream EGM plugin (`egm-review`) is not installed here. If it is added, it can drive the same review when the Antigravity session exposes `invoke_subagent`; it stops by design if it cannot spawn fresh subagents. If you use it: point it at `.agent/tmp/phase-<ID>-slice.md`, choose the **Consolidated report** preset, and hand the resulting report to the elephant. Do not run `egm-resolve` in Antigravity: it would edit the exported slice rather than the ladder, and resolution belongs to the elephant. EGM's generic rubrics do not know this project's physics invariants, so keep stage G3 from §5.2 even when EGM covers the others.
 
 ---
 
