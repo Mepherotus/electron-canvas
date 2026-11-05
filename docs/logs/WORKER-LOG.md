@@ -132,3 +132,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` → Keep the `Mutation Regression` field and explicit symbol/line-range handoff notes on verification-paired fix phases.
 - **Status:** adopted → no action needed; `Mutation Regression` stays in `docs/IMPLEMENTATION-LADDER.md` and `AGENTS.md` §13
 
+### 2026-11-05 | TOOLS-1 | none | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (High)
+- **Task:** Implementing Phase TOOLS-1 (`scripts/cdp-visual-check.mjs`, `scripts/cdp-visual-check.d.mts`, `tests/scripts/cdp-visual-check.test.ts`, live clean-origin verification on `http://127.0.0.1:8124/`, and `AGENTS.md` §1 documentation).
+- **Friction:** none — the handoff spec in `.agent/tmp/phase-TOOLS-1-handoff.md` specified the exact CDP sequence, readiness polling predicate, `127.0.0.1` hostname guard, `.d.mts` typing requirement, and `headers:audit` expectations; all unit tests and live Chrome CDP checks passed on the first run.
+- **Impact:** none
+- **Workaround:** none
+- **Suspected cause:** unknown
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (Worker Contract item 5) → Point visual review gates at `node scripts/cdp-visual-check.mjs --label <name>` (with `BypassSandbox: true`).
+- **Status:** open
+
+

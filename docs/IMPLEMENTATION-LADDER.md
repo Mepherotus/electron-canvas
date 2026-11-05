@@ -120,8 +120,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
-| **15** | **`TOOLS-1`** | `READY` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
-| **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
+| **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
 | **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -1628,7 +1628,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `TOOLS-1`: Reusable CDP Visual Check Helper
 
 * **Phase ID:** `TOOLS-1`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `HOTFIX-2`
 * **Depended On By (Downstream):** `UX-2`, `7A`
 * **Functional Description:**
@@ -1663,13 +1663,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `TOOLS-1-1`:** Before the handoff, the elephant runs the code-fit pass on this phase and decides whether a Goldfish review is worth it for a tooling phase this small.
   * **[Handoff Note]:** Scheduled 2026-11-05 from the `HOTFIX-2` tooling friction and claim C5 of `.agent/tmp/antigravity-friction-review.md`. `UX-2` waits for this phase so its visual gate uses the helper.
   * **[Handoff Note]:** Code-fit pass 2026-11-05: #experiment-select and #webgpu-fallback exist, app.ts fills the select after the first WebGPUEngine.create, and no top-level await follows that in initApp. Node 24 has fetch and WebSocket, tests/scripts is in the npm test include, and artifacts/ is ignored. Run live on Chrome 157 against the clean 127.0.0.1:8124 origin: PUT /json/new, /json/activate, Storage.clearDataForOrigin on about:blank, Page.navigate and /json/close all worked; the app was ready in 639 ms with 12 options, overlay hidden, 0 exceptions and 1 Log warning (powerPreference). The spec above now states the command, the fallback failure, the error levels, the .d.mts file and the headers:audit limit. Goldfish skipped: elephant decision under TOOLS-1-1, because this is a small tooling phase with no app code and its sequence was run live here.
+  * **[Handoff Note]:** Live CDP visual check executed via 'node scripts/cdp-visual-check.mjs --label tools-1' against clean http://127.0.0.1:8124/ origin on Headless Chrome (127.0.0.1:9222): output paths artifacts/visual/tools-1-1920x1080.png (227 KB) and artifacts/visual/tools-1-390x844.png (8.2 KB). Result: PASS url=http://127.0.0.1:8124/ preset=f2-field-before-flow options=12 screenshots=2 errors=0 warnings=1 ([Log.warning] powerPreference ignored on Windows). Updated AGENTS.md §1 to document 'node scripts/cdp-visual-check.mjs'; for the elephant: point Worker Contract item 5 in docs/IMPLEMENTATION-LADDER.md at 'node scripts/cdp-visual-check.mjs [--url http://127.0.0.1:8124/] [--cdp http://127.0.0.1:9222] [--out artifacts/visual] [--label <name>] [--timeout-ms 20000]' (or import 'runVisualCheck(options, transport)' from 'scripts/cdp-visual-check.mjs') with BypassSandbox: true.
 
 ---
 
 ## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
 
 * **Phase ID:** `UX-2`
-* **Status:** BLOCKED (TOOLS-1)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `TOOLS-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1712,6 +1713,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
   * **[Handoff Note]:** Code-fit pass 2026-11-04: verified render hook points and that WGSL_RENDER_GRID and WGSL_RENDER_VECTORS can read site materials without a new binding; measured pad framing and material bounds from buildScene for all 24 steps. Screenshots from the 2026-11-02 review were not retaken, so each visual claim is unverified until prompt step 1.
   * **[Handoff Note]:** Elephant task before this phase's Goldfish review (2026-11-05): clean up docs/UI-UX-SPEC.md. Four ids exist only in the mockup: #group-source-toggle (§1.1), #btn-close-world-settings, #why-world-list and #btn-close-why-world (§1.2). Stale names: ensureMaterialEditorDom (wrong case), ScopeRenderer, springK, and src/sim/fields.ts, which is src/sim/field.ts. Re-check each against the code first. The §5.2 callout states go to UX-0, not here. This is also the time to rerun this phase's code-fit items, because TOOLS-1 changes its visual gate: use scripts/cdp-visual-check.mjs.
+  * **[Handoff Note]:** TOOLS-1 delivered scripts/cdp-visual-check.mjs (and scripts/cdp-visual-check.d.mts). Run 'node scripts/cdp-visual-check.mjs --label <name>' with BypassSandbox: true (writes artifacts/visual/<name>-1920x1080.png and artifacts/visual/<name>-390x844.png after clearing http://127.0.0.1:8124 storage on about:blank and polling for #experiment-select options), or import 'runVisualCheck(options, transport)' from 'scripts/cdp-visual-check.mjs'.
 
 ---
 
@@ -1875,4 +1877,5 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From UI-1: SerializedExperimentState emits v: 2 with presetHash, stepIndex, and materialOverrides (lessons/*.json remain v: 1 via exportLessonPresetToJson); getCanvasDivergence(session) and persistSession(session) are exported from src/ui/sessionController.ts.
   * **[Handoff Note]:** HOTFIX-2 DONE: Snapshot restore safety (Defects 1-5) landed in src/ui/share.ts, src/ui/sessionController.ts, and src/ui/app.ts; lessons/*.json remain v: 1 and byte-identical.
   * **[Handoff Note]:** From FIX-5F: No new third-party dependencies or license changes; ADR-0017 amended with November 2026 voltmeter branch predicate and sample count.
+  * **[Handoff Note]:** TOOLS-1 added scripts/cdp-visual-check.mjs, scripts/cdp-visual-check.d.mts, and tests/scripts/cdp-visual-check.test.ts (zero external dependencies; uses Node built-in fetch and WebSocket).
 
