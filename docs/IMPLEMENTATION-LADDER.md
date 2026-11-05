@@ -119,10 +119,10 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
-| **14** | **`FIX-5F`** | `READY` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
+| **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `READY` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
 | **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **20** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -617,7 +617,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PARITY-1`: Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility
 
 * **Phase ID:** `PARITY-1`
-* **Status:** BLOCKED (HOTFIX-1, FIX-5F)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
 * **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`
 * **Functional Description:**
@@ -693,6 +693,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `PARITY-1-2`:** After this phase, every downstream verification gate (`6.0`, `6B`, `PHYS-*`) must report both engines' numbers from the Stage A harness, not CPU-only numbers.
   * **[Handoff Note]:** Elephant update (2026-11-04): `FIX-5F` is now upstream of this phase. Start from its commit, and measure voltmeters after the `B1` and `B2` fixes.
   * **[Handoff Note]:** From HOTFIX-1: SimulationSession constructor/loadPreset/reset now call resetMaterialsToDefault() before buildEngine(), and applyLessonStep enforces absolute step material semantics (DEFAULT_MATERIALS + step.materialOverrides synced before morphSceneCells, gpuEngine.updateMaterialTable() called every step). npm test is 68/68 green.
+  * **[Handoff Note]:** From FIX-5F: CPU and WebGPU voltmeters now share the canonical B1 closed-switch predicate (|dPhi| > 1e-12 || hasElectrodes via paramHasElectrodes() on GPU / engine.electrodes.length > 0 on CPU) and B2 midpoint sample count voltmeterSampleCount(segmentLength) = max(200, ceil(8 * segmentLength)) (exported from src/sim/diagnostics.ts). Record PARITY-1 baselines against these unified voltmeter contracts.
 
 ---
 
@@ -946,7 +947,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `FIX-5F`: Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count
 
 * **Phase ID:** `FIX-5F`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `VER-5F`
 * **Depended On By (Downstream):** `PARITY-1`, `PHYS-0`, `7A`
 * **Functional Description:**
@@ -1000,6 +1001,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Code-fit pass 2026-11-04: bit 24 is free, and packSimFlags, paramUsePinnedPhi, updatePumpContacts, the thermostat.ts source-on condition, the packProbeDefs default of 200, the probes.test.ts spy counts of 8 and 40, and the diagnostics.ts stale count all match the spec. Mode changed to Normal. Rerun if VER-5F changes anything this phase cites.
   * **[Handoff Note]:** VER-5F DONE: 8/8 mutants KILLED in docs/audits/VER-5F-mutation-report.json. Target-oracle it.fails pins are in tests/sim/voltmeterCalibration.test.ts (B2 CPU target) and tests/gpu/thermostat.test.ts (B1a GPU target, B1b GPU target with probe 1 companion asserted before probe 0, B2 CPU target).
   * **[Handoff Note]:** Elephant audit of VER-5F (2026-11-05): the spec above now flips four cases, because B2 CPU is pinned in both test files. C1-C3, G1-G4, B cases and static fixes all match the spec, and the report's gitHead is dde1377. The earlier code-fit pass stands for src/ hook points: VER-5F changed no src/ file.
+  * **[Handoff Note]:** FIX-5F DONE (gitHead dd6a291): (1) B1 closed-switch GPU voltmeter predicate in src/webgpu/stages/thermostat.ts (reduceDiagnostics) changed from params.sourceOn != 0u to paramHasElectrodes() (bit 24 of SimParams._pad0 via SIM_FLAG_HAS_ELECTRODES in src/webgpu/layout.ts, set in GpuState.create and updatePumpContacts in src/webgpu/state.ts); B1a GPU reading on no-contact source-on phi=0 changed 0 -> -5.0 V (matching CPU -5.0 V), and B1b GPU probe 0 reading on contact scene with source off changed -5.0 -> 0.0 V (matching CPU 0.0 V). (2) B2 shared quadrature sample count voltmeterSampleCount(L) = max(200, ceil(8 * L)) added to src/sim/diagnostics.ts and wired into evaluateProbe (src/ui/probes.ts, replacing max(8, ceil(2 * L))) and packProbeDefs (src/webgpu/layout.ts, replacing flat 200 default when p.samples is omitted); B2 CPU open-switch sawtooth reading on L=3.1 changed -0.03125 (8 samples) -> -0.10725 (200 samples, matching GPU and N=200000 reference within 1e-3); tests/ui/probes.test.ts:304-344 voltmeter spy sample counts updated 8 -> 200 (L=2.5) and 40 -> 200 (L=20). (3) Flipped 4 VER-5F it.fails pins to it; VER-5F hardened mutation regression gate passed 8/8 KILLED (0 SURVIVED, 0 INVALID).
 
 ---
 
@@ -1057,6 +1059,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
   * **Checkpoint `PHYS-0-2`:** Run order. When no switch is open, B2/B3 must not change physics, so `PHYS-0` can run in parallel with `6B` and `6.0`. It must land before any lesson puts more than one `Switch` in a scene, because the global gate (H4) would couple independent switches. (`6D` uses transistor switching stages, not `Switch` material, so it has no hard dependency.)
   * **[Handoff Note]:** Elephant update (2026-11-04): `PHYS-0C` is now upstream of this phase because both edit the contact logic in `src/sim/engine.ts` and the matching rule in `src/webgpu/stages/push.ts`. The evidence numbers in this phase predate `PHYS-0C`, so re-measure them in Stage A before relying on them.
+  * **[Handoff Note]:** From FIX-5F: CPU evaluateProbe and GPU packProbeDefs/reduceDiagnostics now agree on both the B1 closed-switch branch predicate (paramHasElectrodes() / engine.electrodes.length > 0) and B2 open-switch quadrature count voltmeterSampleCount(segmentLength) = max(200, ceil(8 * segmentLength)), eliminating the pre-existing B1/B2 CPU/GPU voltmeter divergence before PHYS-0 flyback work.
 
 ---
 
@@ -1867,4 +1870,5 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** CI-1 added [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml) at the top of README.md; keep the CI status badge when rewriting README.md in 7A.
   * **[Handoff Note]:** From UI-1: SerializedExperimentState emits v: 2 with presetHash, stepIndex, and materialOverrides (lessons/*.json remain v: 1 via exportLessonPresetToJson); getCanvasDivergence(session) and persistSession(session) are exported from src/ui/sessionController.ts.
   * **[Handoff Note]:** HOTFIX-2 DONE: Snapshot restore safety (Defects 1-5) landed in src/ui/share.ts, src/ui/sessionController.ts, and src/ui/app.ts; lessons/*.json remain v: 1 and byte-identical.
+  * **[Handoff Note]:** From FIX-5F: No new third-party dependencies or license changes; ADR-0017 amended with November 2026 voltmeter branch predicate and sample count.
 

@@ -122,5 +122,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `AGENTS.md` §1 & Worker Contract item 8 → Note that `.git/` is mounted read-only inside the Antigravity sandbox, so `git add` / `git commit` / `git stash` require `BypassSandbox: true` while read-only `git --no-optional-locks` commands work sandboxed.
 - **Status:** adopted → `AGENTS.md` § 1 Antigravity Sandbox and Worker Contract items 3 and 8
 
-
+### 2026-11-05 | FIX-5F | none | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (High)
+- **Task:** Implementing Phase FIX-5F (GPU closed-switch voltmeter `paramHasElectrodes()` branch predicate `B1`, shared `voltmeterSampleCount` quadrature count `B2`, flipping the four `VER-5F` `it.fails` pins, and verifying the `VER-5F` hardened mutation regression gate).
+- **Friction:** none — all hook points, test line numbers, header contracts, and mutation regression gate checks in `.agent/tmp/phase-FIX-5F-handoff.md` matched the codebase and executed without retries.
+- **Impact:** none
+- **Workaround:** none
+- **Suspected cause:** unknown
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` → Keep the `Mutation Regression` field and explicit symbol/line-range handoff notes on verification-paired fix phases.
+- **Status:** open
 
