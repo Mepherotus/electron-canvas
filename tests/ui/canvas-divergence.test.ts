@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   MaterialCode,
@@ -7,7 +9,7 @@ import {
   DEFAULT_MATERIALS,
   resetMaterialsToDefault,
 } from '../../src/sim/materials.js';
-import { DEFAULT_WORLD, DEFAULT_RELAX_COUPLING } from '../../src/sim/world.js';
+import { DEFAULT_WORLD, DEFAULT_RELAX_COUPLING, StabilityError } from '../../src/sim/world.js';
 import { applyPatchMaterials } from '../../src/sim/morph.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { exportLessonPresetToJson } from '../../src/ui/lessonExport.js';
@@ -17,6 +19,7 @@ import {
   saveStorageState,
   loadStorageState,
   clearStorageState,
+  saveLastPresetId,
   loadLastPresetId,
   computePresetHash,
   encodeExperimentHash,
@@ -28,6 +31,7 @@ import {
   getCanvasDivergence,
   persistSession,
 } from '../../src/ui/sessionController.js';
+import * as appModule from '../../src/ui/app.js';
 import {
   BrowserApp,
   syncCanvasDiffBadge,
@@ -926,6 +930,265 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
         DEFAULT_MATERIALS[MaterialCode.Silicon].bindingEnergy,
         2,
       );
+    });
+  });
+
+  describe('Phase HOTFIX-2 — Snapshot Restore Safety (Defects 1–5)', () => {
+    it('Defect 1: unknown preset id under LAST_PRESET_KEY alone or with snapshot falls back to f2-field-before-flow and overwrites LAST_PRESET_KEY', () => {
+      const storage1 = createMemoryStorage();
+      saveLastPresetId('gone-id', storage1);
+      const res1 = resolveStartupSession('', storage1);
+      expect(res1.session.preset.id).toBe('f2-field-before-flow');
+      expect(res1.shouldApplyStartupStep).toBe(true);
+      expect(res1.fromShareHash).toBe(false);
+      expect(loadLastPresetId(storage1)).toBe('f2-field-before-flow');
+
+      const storage2 = createMemoryStorage();
+      const base = new SimulationSession('f2-field-before-flow').toSerializedState();
+      saveStorageState({ ...base, presetId: 'gone-id' }, storage2);
+      saveLastPresetId('gone-id', storage2);
+      const res2 = resolveStartupSession('', storage2);
+      expect(res2.session.preset.id).toBe('f2-field-before-flow');
+      expect(res2.shouldApplyStartupStep).toBe(true);
+      expect(res2.fromShareHash).toBe(false);
+      expect(loadStorageState(storage2)).toBeNull();
+      expect(loadLastPresetId(storage2)).toBe('f2-field-before-flow');
+    });
+
+    it('Defect 2: round-trips surroundingsTemperature, activeDockTab, scopeMode, activeSpotlightRect, and stepIndex for every shipped preset and step', () => {
+      for (const preset of STAGE1_EXPERIMENTS) {
+        const session = new SimulationSession(preset.id);
+        const stepCount = session.steps.length;
+        for (let i = 0; i < stepCount; i++) {
+          const s = new SimulationSession(preset.id);
+          for (let k = 0; k <= i; k++) {
+            s.applyLessonStep(k, { skipWarmup: true });
+          }
+          // Edit one cell
+          const vacIdx = s.scene.materials.findIndex((m) => m === MaterialCode.Vacuum);
+          expect(vacIdx).toBeGreaterThanOrEqual(0);
+          s.scene.materials[vacIdx] = MaterialCode.Silicon;
+
+          const expectedTemp = s.world.surroundingsTemperature;
+          const expectedDock = s.activeDockTab;
+          const expectedMode = s.scopeMode;
+          const expectedSpotlight = s.activeSpotlightRect ? { ...s.activeSpotlightRect } : null;
+
+          const storage = createMemoryStorage();
+          persistSession(s, storage);
+
+          const resolved = resolveStartupSession('', storage);
+          const restored = resolved.session;
+          expect(
+            restored.world.surroundingsTemperature,
+            `preset ${preset.id} step ${i} session temp`,
+          ).toBe(expectedTemp);
+          expect(
+            restored.engine.world.surroundingsTemperature,
+            `preset ${preset.id} step ${i} engine temp`,
+          ).toBe(expectedTemp);
+          expect(
+            restored.activeDockTab,
+            `preset ${preset.id} step ${i} activeDockTab`,
+          ).toBe(expectedDock);
+          expect(
+            restored.scopeMode,
+            `preset ${preset.id} step ${i} scopeMode`,
+          ).toBe(expectedMode);
+          expect(
+            restored.activeSpotlightRect,
+            `preset ${preset.id} step ${i} activeSpotlightRect`,
+          ).toEqual(expectedSpotlight);
+          expect(
+            restored.activeStepIndex,
+            `preset ${preset.id} step ${i} activeStepIndex`,
+          ).toBe(i);
+          expect(
+            restored.appliedStepIndex,
+            `preset ${preset.id} step ${i} appliedStepIndex`,
+          ).toBe(i);
+        }
+      }
+    });
+
+    it('Defect 2: absent fields on v: 2 with numeric stepIndex fall back to step values, while v: 1 keeps session values and saved surroundingsTemperature wins over worldOverrides', () => {
+      // v: 2 with numeric stepIndex and absent fields takes step values at appliedStepIndex
+      const f1 = new SimulationSession('f1-materials-first-principles');
+      f1.applyLessonStep(2, { skipWarmup: true });
+      const v2State: any = f1.toSerializedState();
+      delete v2State.surroundingsTemperature;
+      delete v2State.activeDockTab;
+      delete v2State.scopeMode;
+      delete v2State.spotlightRect;
+
+      const restoredV2 = SimulationSession.fromSerializedState(v2State);
+      expect(restoredV2.world.surroundingsTemperature).toBe(0.05);
+      expect(restoredV2.engine.world.surroundingsTemperature).toBe(0.05);
+      expect(restoredV2.activeDockTab).toBe('band');
+
+      // v: 1 state (e.g. f1-materials-first-principles.json) keeps session worldOverrides temperature (0.25), not step 0 (0.15)
+      const f1JsonPath = path.resolve(
+        process.cwd(),
+        'lessons',
+        'f1-materials-first-principles.json',
+      );
+      const f1V1State = JSON.parse(fs.readFileSync(f1JsonPath, 'utf-8'));
+      expect(f1V1State.v).toBe(1);
+      expect(f1V1State.stepIndex).toBeUndefined();
+      const restoredV1 = SimulationSession.fromSerializedState(f1V1State);
+      expect(restoredV1.world.surroundingsTemperature).toBe(0.25);
+      expect(restoredV1.engine.world.surroundingsTemperature).toBe(0.25);
+
+      // Saved surroundingsTemperature wins over worldOverrides.surroundingsTemperature, and spotlightRect: null wins over step spotlightRect
+      const f8 = new SimulationSession('f8-pn-diode');
+      f8.applyLessonStep(0, { skipWarmup: true });
+      expect(f8.activeSpotlightRect).not.toBeNull();
+      const customState: any = {
+        ...f8.toSerializedState(),
+        worldOverrides: { ...(f8.worldOverrides ?? {}), surroundingsTemperature: 0.45 },
+        surroundingsTemperature: 0.12,
+        spotlightRect: null,
+      };
+      const restoredCustom = SimulationSession.fromSerializedState(customState);
+      expect(restoredCustom.world.surroundingsTemperature).toBe(0.12);
+      expect(restoredCustom.engine.world.surroundingsTemperature).toBe(0.12);
+      expect(restoredCustom.activeSpotlightRect).toBeNull();
+    });
+
+    it('Defect 3: a session opened from a #e= link (valid or undecodable) sets snapshotDetached = true and never writes or clears storage', () => {
+      const storage = createMemoryStorage();
+      const savedEdited = new SimulationSession('f5-inductor');
+      savedEdited.selectedBrush = 'metal';
+      savedEdited.brushSize = 1;
+      savedEdited.paintCell(0, 0);
+      persistSession(savedEdited, storage);
+
+      const initialSnapshotRaw = storage.getItem(STORAGE_KEY);
+      const initialLastPreset = storage.getItem(LAST_PRESET_KEY);
+      expect(initialSnapshotRaw).not.toBeNull();
+      expect(initialLastPreset).toBe('f5-inductor');
+
+      // 1. Open pristine #e= link
+      const pristineShare = new SimulationSession('f2-field-before-flow');
+      const validHash = pristineShare.toShareHash();
+      const resolvedValid = resolveStartupSession(validHash, storage);
+      expect((resolvedValid.session as any).snapshotDetached).toBe(true);
+
+      persistSession(resolvedValid.session, storage);
+      resolvedValid.session.selectedBrush = 'metal';
+      resolvedValid.session.brushSize = 1;
+      resolvedValid.session.paintCell(0, 0);
+      persistSession(resolvedValid.session, storage);
+      resolvedValid.session.loadPreset('f4-capacitor');
+      expect((resolvedValid.session as any).snapshotDetached).toBe(true);
+      resolvedValid.session.reset();
+      expect((resolvedValid.session as any).snapshotDetached).toBe(true);
+      persistSession(resolvedValid.session, storage);
+
+      expect(storage.getItem(STORAGE_KEY)).toBe(initialSnapshotRaw);
+      expect(storage.getItem(LAST_PRESET_KEY)).toBe(initialLastPreset);
+
+      // 2. Open undecodable #e= link
+      const resolvedInvalid = resolveStartupSession('#e=!!!bad_payload!!!', storage);
+      expect((resolvedInvalid.session as any).snapshotDetached).toBe(true);
+      persistSession(resolvedInvalid.session, storage);
+      resolvedInvalid.session.selectedBrush = 'metal';
+      resolvedInvalid.session.brushSize = 1;
+      resolvedInvalid.session.paintCell(0, 0);
+      persistSession(resolvedInvalid.session, storage);
+      resolvedInvalid.session.loadPreset('f4-capacitor');
+      persistSession(resolvedInvalid.session, storage);
+
+      expect(storage.getItem(STORAGE_KEY)).toBe(initialSnapshotRaw);
+      expect(storage.getItem(LAST_PRESET_KEY)).toBe(initialLastPreset);
+
+      // 3. Normal session (not opened from #e= link) still saves and clears as before
+      const normalStorage = createMemoryStorage();
+      const resolvedNormal = resolveStartupSession('', normalStorage);
+      expect((resolvedNormal.session as any).snapshotDetached).toBe(false);
+      resolvedNormal.session.selectedBrush = 'metal';
+      resolvedNormal.session.brushSize = 1;
+      resolvedNormal.session.paintCell(0, 0);
+      persistSession(resolvedNormal.session, normalStorage);
+      expect(loadStorageState(normalStorage)).not.toBeNull();
+      resolvedNormal.session.undo();
+      persistSession(resolvedNormal.session, normalStorage);
+      expect(loadStorageState(normalStorage)).toBeNull();
+    });
+
+    it('Defect 4: resolveLoadedSession validates JSON, schema, and presetId without mutating MATERIALS or current session on failure, and copies snapshotDetached on success', () => {
+      const resolveLoadedSession = (appModule as any).resolveLoadedSession as (
+        raw: string,
+        current: SimulationSession,
+      ) => SimulationSession | null;
+      expect(typeof resolveLoadedSession).toBe('function');
+
+      const current = new SimulationSession('f2-field-before-flow');
+      (current as any).snapshotDetached = true;
+      current.updateMaterialParameters(MaterialCode.Silicon, { bindingEnergy: 2.85 });
+      const matBefore = structuredClone(MATERIALS);
+
+      // 1. Invalid JSON
+      expect(resolveLoadedSession('{not-json', current)).toBeNull();
+      expect(MATERIALS).toEqual(matBefore);
+
+      // 2. Rejected schema
+      expect(
+        resolveLoadedSession(
+          JSON.stringify({ ...current.toSerializedState(), v: 99 }),
+          current,
+        ),
+      ).toBeNull();
+      expect(MATERIALS).toEqual(matBefore);
+
+      // 3. Unknown presetId (checked before SimulationSession constructor resets MATERIALS)
+      expect(
+        resolveLoadedSession(
+          JSON.stringify({ ...current.toSerializedState(), presetId: 'unknown-preset-xyz' }),
+          current,
+        ),
+      ).toBeNull();
+      expect(MATERIALS).toEqual(matBefore);
+
+      // 4. Valid state builds session and copies snapshotDetached from current
+      const targetSession = new SimulationSession('f4-capacitor');
+      const validRaw = JSON.stringify(targetSession.toSerializedState());
+      (current as any).snapshotDetached = true;
+      const loadedDetached = resolveLoadedSession(validRaw, current);
+      expect(loadedDetached).not.toBeNull();
+      expect(loadedDetached!.preset.id).toBe('f4-capacitor');
+      expect((loadedDetached as any).snapshotDetached).toBe(true);
+
+      (current as any).snapshotDetached = false;
+      const loadedAttached = resolveLoadedSession(validRaw, current);
+      expect(loadedAttached).not.toBeNull();
+      expect((loadedAttached as any).snapshotDetached).toBe(false);
+    });
+
+    it('Defect 5: buildEngine succeeds across every preset and step (3 builds each), preserves surroundingsTemperature, and still throws StabilityError on Courant violation', () => {
+      for (const preset of STAGE1_EXPERIMENTS) {
+        const session = new SimulationSession(preset.id);
+        for (let i = 0; i < session.steps.length; i++) {
+          session.applyLessonStep(i, { skipWarmup: true });
+          const expectedT = session.world.surroundingsTemperature;
+          for (let b = 0; b < 3; b++) {
+            expect(() => session.buildEngine(), `preset ${preset.id} step ${i} build ${b}`).not.toThrow();
+            expect(session.world.surroundingsTemperature).toBe(expectedT);
+            expect(session.engine.world.surroundingsTemperature).toBe(expectedT);
+          }
+        }
+      }
+
+      // At or above lesson temperature, builds at requested value
+      const highTempSession = new SimulationSession('f2-field-before-flow');
+      highTempSession.world.surroundingsTemperature = 0.75;
+      highTempSession.buildEngine();
+      expect(highTempSession.engine.world.surroundingsTemperature).toBe(0.75);
+
+      // Raising world.dt past Courant limit still throws StabilityError
+      const unstableSession = new SimulationSession('f2-field-before-flow');
+      unstableSession.world.dt = 5.0;
+      expect(() => unstableSession.buildEngine()).toThrow(StabilityError);
     });
   });
 });

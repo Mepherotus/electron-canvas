@@ -1,7 +1,7 @@
 /**
  * @module src/ui/share.ts — Experiment state serialization (`v: 1 | 2`), preset FNV-1a fingerprinting (`computePresetHash`), Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
  * @scope
- * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, `LAST_PRESET_KEY`, `computePresetHash`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
+ * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, `LAST_PRESET_KEY`, `sortKeysDeep`, `computePresetHash`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
  * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`StorageLike`, `saveStorageState`, `loadStorageState`, `clearStorageState`, `saveLastPresetId`, `loadLastPresetId`).
  * @anti-scope
  * - Must never rely on external backend servers or network APIs for state persistence; all sharing and storage must operate offline-first via URL hashes and `localStorage`.
@@ -9,7 +9,7 @@
  * @invariants
  * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
  * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
- * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, and `materialOverrides`) and reject any other version or malformed field.
+ * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) and reject any other version or malformed field.
  * - WHEN `computePresetHash(preset)` is called, THE share module SHALL return a deterministic 8-character lowercase hex 32-bit FNV-1a hash over the recursively key-sorted JSON of the preset's scene, probes, steps, guidance, prediction, UI profile, `worldOverrides`, title, and subtitle.
  * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -56,6 +56,10 @@ export interface SerializedExperimentState {
   presetHash?: string;
   stepIndex?: number | null;
   materialOverrides?: Partial<Record<MaterialCode, MaterialPatch>>;
+  surroundingsTemperature?: number;
+  activeDockTab?: 'scope' | 'band';
+  scopeMode?: 'yt' | 'xy';
+  spotlightRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   title?: string;
   subtitle?: string;
   scene: {
@@ -372,6 +376,41 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     return null;
   }
 
+  const isRect = (r: unknown): boolean => {
+    if (!r || typeof r !== 'object') return false;
+    const rect = r as Record<string, unknown>;
+    return (
+      typeof rect.x0 === 'number' &&
+      Number.isFinite(rect.x0) &&
+      typeof rect.y0 === 'number' &&
+      Number.isFinite(rect.y0) &&
+      typeof rect.x1 === 'number' &&
+      Number.isFinite(rect.x1) &&
+      typeof rect.y1 === 'number' &&
+      Number.isFinite(rect.y1)
+    );
+  };
+
+  if (
+    s.surroundingsTemperature !== undefined &&
+    (typeof s.surroundingsTemperature !== 'number' || !Number.isFinite(s.surroundingsTemperature))
+  ) {
+    return null;
+  }
+  if (
+    s.activeDockTab !== undefined &&
+    s.activeDockTab !== 'scope' &&
+    s.activeDockTab !== 'band'
+  ) {
+    return null;
+  }
+  if (s.scopeMode !== undefined && s.scopeMode !== 'yt' && s.scopeMode !== 'xy') {
+    return null;
+  }
+  if (s.spotlightRect !== undefined && s.spotlightRect !== null && !isRect(s.spotlightRect)) {
+    return null;
+  }
+
   if (s.worldOverrides !== undefined) {
     if (!s.worldOverrides || typeof s.worldOverrides !== 'object' || Array.isArray(s.worldOverrides)) {
       return null;
@@ -473,20 +512,6 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
 
   if (s.steps !== undefined) {
     if (!Array.isArray(s.steps)) return null;
-    const isRect = (r: unknown): boolean => {
-      if (!r || typeof r !== 'object') return false;
-      const rect = r as Record<string, unknown>;
-      return (
-        typeof rect.x0 === 'number' &&
-        Number.isFinite(rect.x0) &&
-        typeof rect.y0 === 'number' &&
-        Number.isFinite(rect.y0) &&
-        typeof rect.x1 === 'number' &&
-        Number.isFinite(rect.x1) &&
-        typeof rect.y1 === 'number' &&
-        Number.isFinite(rect.y1)
-      );
-    };
     for (const st of s.steps) {
       if (!st || typeof st !== 'object') return null;
       const step = st as Partial<LessonStep>;
@@ -606,7 +631,7 @@ export function decodeExperimentHash(hash: string): SerializedExperimentState | 
   }
 }
 
-function sortKeysDeep(val: unknown): unknown {
+export function sortKeysDeep(val: unknown): unknown {
   if (Array.isArray(val)) {
     return val.map(sortKeysDeep);
   }

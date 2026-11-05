@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { MaterialCode, createScene, paintRect } from '../../src/sim/scene.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
@@ -8,6 +10,7 @@ import {
   decodeRleBase64Url,
   encodeExperimentHash,
   decodeExperimentHash,
+  validateSerializedExperimentState,
   saveStorageState,
   loadStorageState,
   clearStorageState,
@@ -586,6 +589,112 @@ describe('Experiment Share & Storage Codec', () => {
         const h2 = computePresetHash(preset);
         expect(h1).toBe(h2);
         expect(h1).toMatch(/^[0-9a-f]{8}$/);
+      }
+    });
+
+    it('validates HOTFIX-2 step state fields (surroundingsTemperature, activeDockTab, scopeMode, spotlightRect) and accepts all lessons/*.json', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const baseState: SerializedExperimentState = {
+        v: 2,
+        presetId: 'f1-wide-vs-narrow',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+
+      // Valid values for the four optional fields
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          surroundingsTemperature: 0.15,
+          activeDockTab: 'band',
+          scopeMode: 'xy',
+          spotlightRect: { x0: 1, y0: 2, x1: 8, y1: 9 },
+        }),
+      ).not.toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          spotlightRect: null,
+        }),
+      ).not.toBeNull();
+
+      // Reject non-finite or non-number surroundingsTemperature
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          surroundingsTemperature: '0.15',
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          surroundingsTemperature: Number.NaN,
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          surroundingsTemperature: Number.POSITIVE_INFINITY,
+        }),
+      ).toBeNull();
+
+      // Reject activeDockTab outside union
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          activeDockTab: 'invalid',
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          activeDockTab: 123,
+        }),
+      ).toBeNull();
+
+      // Reject scopeMode outside union
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          scopeMode: 'polar',
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          scopeMode: true,
+        }),
+      ).toBeNull();
+
+      // Reject spotlightRect that is neither null nor a valid rectangle
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          spotlightRect: 'none',
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          spotlightRect: { x0: 0, y0: 0, x1: 5 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          spotlightRect: { x0: 0, y0: 0, x1: 5, y1: Number.NaN },
+        }),
+      ).toBeNull();
+
+      // Every file in lessons/*.json (except index.json) still passes validateSerializedExperimentState
+      const lessonsDir = path.resolve(process.cwd(), 'lessons');
+      const files = fs.readdirSync(lessonsDir).filter((f) => f.endsWith('.json') && f !== 'index.json');
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) {
+        const raw = fs.readFileSync(path.join(lessonsDir, file), 'utf-8');
+        const parsed = JSON.parse(raw);
+        expect(validateSerializedExperimentState(parsed), `lesson file ${file}`).not.toBeNull();
       }
     });
   });

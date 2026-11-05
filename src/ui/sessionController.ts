@@ -22,7 +22,8 @@
  * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, and set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
- * - WHEN `persistSession(session)` is called, THE sessionController module SHALL write `session.toSerializedState()` (`v: 2`) to storage only when `structural` is non-empty or `stale` is truthy, and SHALL call `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
+ * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
+ * - WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine` and call `this.engine.setSurroundingsTemperature(requested)` when `requested < lessonT` so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `engine.world.surroundingsTemperature`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -101,6 +102,7 @@ import {
   clearStorageState,
   saveLastPresetId,
   computePresetHash,
+  sortKeysDeep,
 } from './share.js';
 import { SceneHistoryStack, type CanvasSnapshot } from './history.js';
 import { morphSceneCells, applyPatchMaterials } from '../sim/morph.js';
@@ -406,23 +408,6 @@ interface StepBaseline {
   presetHash: string;
 }
 
-function sortKeysDeepLocal(val: unknown): unknown {
-  if (Array.isArray(val)) {
-    return val.map(sortKeysDeepLocal);
-  }
-  if (val !== null && typeof val === 'object') {
-    const obj = val as Record<string, unknown>;
-    const sorted: Record<string, unknown> = {};
-    for (const k of Object.keys(obj).sort()) {
-      if (obj[k] !== undefined) {
-        sorted[k] = sortKeysDeepLocal(obj[k]);
-      }
-    }
-    return sorted;
-  }
-  return val;
-}
-
 const baselineCache = new WeakMap<ExperimentPreset, Map<number | null, StepBaseline>>();
 
 function getStepBaseline(preset: ExperimentPreset, stepIndex: number | null): StepBaseline {
@@ -490,9 +475,9 @@ function getStepBaseline(preset: ExperimentPreset, stepIndex: number | null): St
   }
 
   const probes = (step?.probes ?? preset.defaultProbes).map((p) => ({ ...p }));
-  const stepsJson = JSON.stringify(sortKeysDeepLocal(presetSteps));
-  const predictionJson = JSON.stringify(sortKeysDeepLocal(preset.prediction ?? null));
-  const uiProfileJson = JSON.stringify(sortKeysDeepLocal(preset.uiProfile));
+  const stepsJson = JSON.stringify(sortKeysDeep(presetSteps));
+  const predictionJson = JSON.stringify(sortKeysDeep(preset.prediction ?? null));
+  const uiProfileJson = JSON.stringify(sortKeysDeep(preset.uiProfile));
   const bareBaseline = stepIndex !== null ? stepMap.get(null) : undefined;
   const presetHash = bareBaseline ? bareBaseline.presetHash : computePresetHash(preset);
 
@@ -655,7 +640,7 @@ export function getCanvasDivergence(session: SimulationSession): CanvasDivergenc
   }
 
   // 6. Storyboard edited
-  if (JSON.stringify(sortKeysDeepLocal(session.steps)) !== baseline.stepsJson) {
+  if (JSON.stringify(sortKeysDeep(session.steps)) !== baseline.stepsJson) {
     structural.push('Storyboard edited');
   }
 
@@ -674,13 +659,13 @@ export function getCanvasDivergence(session: SimulationSession): CanvasDivergenc
 
   // 9. Prediction edited
   const effPred = session.getEffectivePrediction() ?? null;
-  if (JSON.stringify(sortKeysDeepLocal(effPred)) !== baseline.predictionJson) {
+  if (JSON.stringify(sortKeysDeep(effPred)) !== baseline.predictionJson) {
     structural.push('Prediction edited');
   }
 
   // 10. UI profile edited
   const effProf = session.getEffectiveUIProfile();
-  if (JSON.stringify(sortKeysDeepLocal(effProf)) !== baseline.uiProfileJson) {
+  if (JSON.stringify(sortKeysDeep(effProf)) !== baseline.uiProfileJson) {
     structural.push('UI profile edited');
   }
 
@@ -730,6 +715,9 @@ export function persistSession(
   session: SimulationSession,
   storage?: Pick<Storage, 'setItem'> & { removeItem?: (key: string) => void },
 ): void {
+  if (session.snapshotDetached) {
+    return;
+  }
   saveLastPresetId(session.preset.id, storage);
   const { structural, stale } = getCanvasDivergence(session);
   if (structural.length > 0 || Boolean(stale)) {
@@ -793,6 +781,7 @@ export class SimulationSession {
   activeStepIndex: number = 0;
   appliedStepIndex: number | null = null;
   loadedPresetHash?: string | null = undefined;
+  snapshotDetached: boolean = false;
   activeSpotlightRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
   visitedSteps: Set<number> = new Set([0]);
   stepPage: number = 0;
@@ -1346,12 +1335,6 @@ export class SimulationSession {
     resetMaterialsToDefault(code);
     this.sceneVersion++;
     this.buildEngine();
-  }
-
-  applyWorldSettings(patch: Partial<WorldSettings>): void {
-    this.world = { ...this.world, ...patch };
-    this.worldOverrides = { ...(this.worldOverrides ?? {}), ...patch };
-    this.engine.syncWorldParams(this.world);
   }
 
   getElectrodeConfig(id: number): ElectrodeConfig | undefined {
@@ -2210,7 +2193,18 @@ export class SimulationSession {
   }
 
   buildEngine(): Engine {
-    this.engine = new Engine(this.scene, this.world);
+    const requested = this.world.surroundingsTemperature;
+    const lessonT =
+      this.preset.worldOverrides?.surroundingsTemperature ??
+      DEFAULT_WORLD.surroundingsTemperature;
+    const buildT = Math.max(requested, lessonT);
+    this.engine = new Engine(this.scene, {
+      ...this.world,
+      surroundingsTemperature: buildT,
+    });
+    if (buildT !== requested) {
+      this.engine.setSurroundingsTemperature(requested);
+    }
     const gateVoltage =
       this.lastGateVoltage !== undefined ? this.lastGateVoltage : this.preset.defaultGateVoltage;
     if (gateVoltage !== undefined) {
@@ -2228,6 +2222,10 @@ export class SimulationSession {
       probes: this.probes.map((p) => ({ ...p })),
       unlockAll: this.unlockAllControls,
       stepIndex: this.appliedStepIndex,
+      surroundingsTemperature: this.world.surroundingsTemperature,
+      activeDockTab: this.activeDockTab,
+      scopeMode: this.scopeMode,
+      spotlightRect: this.activeSpotlightRect ? { ...this.activeSpotlightRect } : null,
     };
     if (this.loadedPresetHash !== null) {
       state.presetHash =
@@ -2421,9 +2419,35 @@ export class SimulationSession {
       );
     }
     session.visitedSteps = new Set([session.activeStepIndex]);
-    session.activeSpotlightRect = session.steps[session.activeStepIndex]?.spotlightRect
-      ? { ...session.steps[session.activeStepIndex].spotlightRect! }
-      : null;
+
+    const fallbackStep =
+      typeof state.stepIndex === 'number' && session.appliedStepIndex !== null
+        ? session.steps[session.appliedStepIndex]
+        : undefined;
+    if (state.surroundingsTemperature !== undefined) {
+      session.world.surroundingsTemperature = state.surroundingsTemperature;
+    } else if (fallbackStep?.temperature !== undefined) {
+      session.world.surroundingsTemperature = fallbackStep.temperature;
+    }
+    if (state.activeDockTab !== undefined) {
+      session.activeDockTab = state.activeDockTab;
+    } else if (fallbackStep?.activeDockTab !== undefined) {
+      session.activeDockTab = fallbackStep.activeDockTab;
+    }
+    if (state.scopeMode !== undefined) {
+      session.scopeMode = state.scopeMode;
+    } else if (fallbackStep?.scopeMode !== undefined) {
+      session.scopeMode = fallbackStep.scopeMode;
+    }
+    if (state.spotlightRect !== undefined) {
+      session.activeSpotlightRect = state.spotlightRect
+        ? { ...state.spotlightRect }
+        : null;
+    } else if (fallbackStep?.spotlightRect !== undefined) {
+      session.activeSpotlightRect = fallbackStep.spotlightRect
+        ? { ...fallbackStep.spotlightRect }
+        : null;
+    }
 
     const matOverrides =
       state.materialOverrides !== undefined

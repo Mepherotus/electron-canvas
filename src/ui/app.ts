@@ -1,6 +1,6 @@
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; the `cpuEngine.step()` branch for a missing `gpuEngine` is never reached in the browser, because `initApp` shows `#webgpu-fallback` and returns when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -14,7 +14,9 @@
  * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
  * - WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
  * - WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
- * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call.
+ * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
+ * - WHEN `resolveLoadedSession(raw, current)` parses an uploaded JSON file, THE ui/app module SHALL validate the payload with `validateSerializedExperimentState` and `getExperimentById` before constructing `SimulationSession` so `MATERIALS` and `current` remain untouched on failure, and SHALL copy `current.snapshotDetached` onto the returned session.
+ * - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
  * - WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
@@ -107,6 +109,7 @@ import {
   decodeExperimentHash,
   serializeScene,
   deserializeScene,
+  validateSerializedExperimentState,
   type SerializedExperimentState,
   computePresetHash,
   saveStorageState,
@@ -311,6 +314,7 @@ export function resolveStartupSession(
   if (urlHash.includes('#e=')) {
     try {
       const session = SimulationSession.fromShareHash(urlHash);
+      session.snapshotDetached = true;
       const { structural } = getCanvasDivergence(session);
       return {
         session,
@@ -319,6 +323,7 @@ export function resolveStartupSession(
       };
     } catch {
       const session = new SimulationSession('f2-field-before-flow');
+      session.snapshotDetached = true;
       return {
         session,
         shouldApplyStartupStep: true,
@@ -354,13 +359,40 @@ export function resolveStartupSession(
   }
 
   const lastPresetId = loadLastPresetId(storage ?? undefined) ?? 'f2-field-before-flow';
-  const session = new SimulationSession(lastPresetId);
+  let session: SimulationSession;
+  try {
+    session = new SimulationSession(lastPresetId);
+  } catch {
+    session = new SimulationSession('f2-field-before-flow');
+  }
   saveLastPresetId(session.preset.id, storage ?? undefined);
   return {
     session,
     shouldApplyStartupStep: true,
     fromShareHash: false,
   };
+}
+
+/**
+ * Validates raw JSON text and reconstructs a `SimulationSession`, preserving
+ * `snapshotDetached` from `current` and returning `null` without mutating
+ * `MATERIALS` or `current` when parsing, validation, or preset lookup fails.
+ */
+export function resolveLoadedSession(
+  raw: string,
+  current: SimulationSession,
+): SimulationSession | null {
+  try {
+    const parsed = JSON.parse(raw);
+    const validated = validateSerializedExperimentState(parsed);
+    if (!validated) return null;
+    getExperimentById(validated.presetId);
+    const loaded = SimulationSession.fromSerializedState(validated);
+    loaded.snapshotDetached = current.snapshotDetached;
+    return loaded;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1949,15 +1981,9 @@ export async function initApp(): Promise<void> {
 
   if (resetBtn) {
     resetBtn.addEventListener('click', async () => {
-      session.reset();
       if (popoverEl) popoverEl.style.display = 'none';
-      await rebuildEngines(false);
-      if (session.steps.length > 0) {
-        browserApp!.applyLessonStep(session.activeStepIndex);
-      }
-      persistSession(session);
+      await browserApp!.resetSimulation(document);
       refreshProbeValues();
-      updateUI();
     });
   }
 
@@ -2125,16 +2151,15 @@ export async function initApp(): Promise<void> {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = async () => {
-        try {
-          const parsed = JSON.parse(reader.result as string);
-          session = SimulationSession.fromSerializedState(parsed);
-          browserApp!.session = session;
-          persistSession(session);
-          await rebuildEngines(true);
-        } catch (e) {
+        const loaded = resolveLoadedSession(String(reader.result ?? ''), session);
+        if (!loaded) {
           alert('Failed to load experiment JSON.');
-          console.error(e);
+          return;
         }
+        session = loaded;
+        browserApp!.session = session;
+        persistSession(session);
+        await rebuildEngines(true);
       };
       reader.readAsText(file);
       fileLoadInput.value = '';
@@ -3170,15 +3195,9 @@ export async function initApp(): Promise<void> {
     // KeyR -> Reset simulation
     if (e.code === 'KeyR' && !isCtrlOrMeta) {
       e.preventDefault();
-      session.reset();
       if (popoverEl) popoverEl.style.display = 'none';
-      await rebuildEngines(false);
-      if (session.steps.length > 0) {
-        browserApp!.applyLessonStep(session.activeStepIndex);
-      }
-      persistSession(session);
+      await browserApp!.resetSimulation(document);
       refreshProbeValues();
-      updateUI();
       return;
     }
 
@@ -3257,9 +3276,22 @@ export async function initApp(): Promise<void> {
     await browserApp.handleSpaceKeyUp(e, document);
   });
 
+  window.addEventListener('pagehide', () => {
+    persistSession(session);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      persistSession(session);
+    }
+  });
+
   browserApp.updateHoverStatusBar(null, document);
   if (shouldApplyStartupStep && session.steps.length > 0) {
     browserApp.applyLessonStep(session.activeStepIndex);
+  } else {
+    syncGpuProbes();
+    syncGpuParams();
+    refreshProbeValues();
   }
   suppressStartupPersist = false;
   if (!fromShareHash) {
