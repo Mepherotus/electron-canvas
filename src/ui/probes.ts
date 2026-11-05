@@ -8,8 +8,8 @@
  * - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
  * - Must never issue blocking GPU buffer readbacks directly; consumes the non-blocking cached GPU diagnostics passed to `ProbeManager.sample` / `refresh`, or evaluates CPU `Engine` state via `evaluateProbe`.
  * @invariants
- * - THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied, and SHALL fall back to direct `cpuEngine` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
- * - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) and exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager` so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
+ * - THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied (deduplicating repeated `gpuDiagnostics.seq` values in `sample`), and SHALL fall back to direct `cpuEngine` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
+ * - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with step-normalized sliding-window temporal averaging (`averagingWindow`, default `512` simulation steps) and elapsed-time-normalized exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager.sample` (while `refresh` never mutates `emaValues`) so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
  * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied `hitRadiusSites` in world lattice units (the UI passes the 24 CSS px radius / 48 px touch target from `getProbeHitRadiusSites`).
  * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`) and `|dPhi| > 1e-12 || engine.electrodes.length > 0`, and otherwise via `voltageBetween` (`-\int E \cdot dl`) with `voltmeterSampleCount(segmentLength)` midpoint samples so rotational Faraday inductive flyback (`-\partial_t B`) across an open switch gap is captured in full.
  * - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
@@ -171,18 +171,26 @@ export class TimeSeriesRing {
     return this._count;
   }
 
-  latestAverage(windowSize: number = 1): number {
+  latestAverage(windowSteps: number = 1, dt: number = 1): number {
     if (this._count === 0) {
       return 0;
     }
-    const w = Math.max(1, Math.round(windowSize || 1));
-    const k = Math.min(this._count, w);
-    let sum = 0;
-    for (let i = 0; i < k; i++) {
+    const w = Math.max(1, Math.round(windowSteps || 1));
+    const maxSamples = Math.min(this._count, w);
+    const newestIdx = (this._head - 1 + this.capacity) % this.capacity;
+    const tLatest = this._times[newestIdx];
+    const cutoff = tLatest - (w - 0.5) * dt;
+    let sum = 0 + this._values[newestIdx];
+    let n = 1;
+    for (let i = 1; i < maxSamples; i++) {
       const idx = (this._head - 1 - i + this.capacity) % this.capacity;
+      if (this._times[idx] <= cutoff) {
+        break;
+      }
       sum += this._values[idx];
+      n++;
     }
-    return sum / k;
+    return sum / n;
   }
 
   clear(): void {
@@ -271,13 +279,14 @@ export function computeAveragedSeries(
 }
 
 /**
- * Computes the mean of the latest `w` samples in a time series ring buffer without heap allocation.
+ * Computes the mean of the samples within the latest `windowSteps` simulation steps in a time series ring buffer without heap allocation.
  */
 export function computeLatestAveragedValue(
   ring: TimeSeriesRing,
-  windowSize: number,
+  windowSteps: number,
+  dt: number = 1,
 ): number {
-  return ring.latestAverage(windowSize);
+  return ring.latestAverage(windowSteps, dt);
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -376,8 +385,10 @@ export class ProbeManager {
   readonly emaValues = new Map<string, number>();
   averagingWindow: number;
   ammeterEmaAlpha: number;
+  private lastSampledSeq = 0;
+  private lastSampleTime: number | null = null;
 
-  constructor(averagingWindow: number = 128, ammeterEmaAlpha: number = 0.15) {
+  constructor(averagingWindow: number = 512, ammeterEmaAlpha: number = 0.15) {
     this.averagingWindow = averagingWindow;
     this.ammeterEmaAlpha = ammeterEmaAlpha;
   }
@@ -395,11 +406,17 @@ export class ProbeManager {
     this.rings.clear();
     this.latestValues.clear();
     this.emaValues.clear();
+    this.lastSampledSeq = 0;
+    this.lastSampleTime = null;
   }
 
-  private smoothAmmeterValue(probeId: string, windowAvg: number): number {
+  private smoothAmmeterValue(
+    probeId: string,
+    windowAvg: number,
+    alpha: number = this.ammeterEmaAlpha,
+  ): number {
     const prev = this.emaValues.get(probeId) ?? 0;
-    const nextEma = prev + this.ammeterEmaAlpha * (windowAvg - prev);
+    const nextEma = prev + alpha * (windowAvg - prev);
     this.emaValues.set(probeId, nextEma);
     return Math.abs(nextEma) < 0.005 ? 0 : nextEma;
   }
@@ -410,16 +427,36 @@ export class ProbeManager {
     engine: Engine,
     gpuDiagnostics?: DecodedDiagnostics | null,
   ): void {
+    if (
+      gpuDiagnostics?.seq !== undefined &&
+      gpuDiagnostics.seq === this.lastSampledSeq
+    ) {
+      return;
+    }
+    if (gpuDiagnostics?.seq !== undefined) {
+      this.lastSampledSeq = gpuDiagnostics.seq;
+    }
+    const dt = engine.world.dt;
+    const elapsedSteps =
+      this.lastSampleTime === null
+        ? 4
+        : Math.max(0, (time - this.lastSampleTime) / dt);
+    this.lastSampleTime = time;
+    const alpha = 1 - Math.pow(1 - this.ammeterEmaAlpha, elapsedSteps / 4);
     for (let i = 0; i < probes.length; i++) {
       const probe = probes[i];
       const val = evaluateProbe(probe, engine, gpuDiagnostics, i);
       const ring = this.getRing(probe.id);
       ring.push(time, val);
-      const windowAvg = computeLatestAveragedValue(ring, this.averagingWindow);
+      const windowAvg = computeLatestAveragedValue(
+        ring,
+        this.averagingWindow,
+        dt,
+      );
       this.latestValues.set(
         probe.id,
         probe.type === 'ammeter'
-          ? this.smoothAmmeterValue(probe.id, windowAvg)
+          ? this.smoothAmmeterValue(probe.id, windowAvg, alpha)
           : windowAvg,
       );
     }
@@ -430,23 +467,31 @@ export class ProbeManager {
     engine: Engine,
     gpuDiagnostics?: DecodedDiagnostics | null,
   ): void {
+    const dt = engine.world.dt;
     for (let i = 0; i < probes.length; i++) {
       const probe = probes[i];
       const ring = this.getRing(probe.id);
       if (ring.count > 0) {
-        const windowAvg = computeLatestAveragedValue(ring, this.averagingWindow);
-        this.latestValues.set(
-          probe.id,
-          probe.type === 'ammeter'
-            ? this.smoothAmmeterValue(probe.id, windowAvg)
-            : windowAvg,
+        const windowAvg = computeLatestAveragedValue(
+          ring,
+          this.averagingWindow,
+          dt,
         );
+        if (probe.type === 'ammeter') {
+          const rawEma = this.emaValues.get(probe.id) ?? windowAvg;
+          const shown = Math.abs(rawEma) < 0.005 ? 0 : rawEma;
+          this.latestValues.set(probe.id, shown);
+        } else {
+          this.latestValues.set(probe.id, windowAvg);
+        }
       } else {
         const val = evaluateProbe(probe, engine, gpuDiagnostics, i);
         this.latestValues.set(
           probe.id,
           probe.type === 'ammeter'
-            ? this.smoothAmmeterValue(probe.id, val)
+            ? Math.abs(val) < 0.005
+              ? 0
+              : val
             : val,
         );
       }

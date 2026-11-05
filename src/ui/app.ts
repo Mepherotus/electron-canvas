@@ -150,6 +150,7 @@ import {
   getInitialScopeAveragingWindow,
   applyElectrodeConfigPatch,
   flipBatteryPolarity,
+  buildGpuWarmupHooks,
   morphSceneCells,
   SETTING_KEY_TO_ID,
   CANONICAL_WORLD_SETTINGS_DEFAULTS,
@@ -167,6 +168,7 @@ export {
   getInitialScopeAveragingWindow,
   applyElectrodeConfigPatch,
   flipBatteryPolarity,
+  buildGpuWarmupHooks,
   morphSceneCells,
   SETTING_KEY_TO_ID,
   CANONICAL_WORLD_SETTINGS_DEFAULTS,
@@ -737,8 +739,8 @@ export class BrowserApp {
   ): string {
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
     const text = cell
-      ? this.session.formatCellTelemetry(cell.i, cell.j)
-      : this.session.formatCellTelemetry(null, null);
+      ? this.session.formatCellTelemetry(cell.i, cell.j, Boolean(this.gpuEngine))
+      : this.session.formatCellTelemetry(null, null, Boolean(this.gpuEngine));
     if (targetDoc) {
       const statusBar = targetDoc.getElementById('status-bar');
       if (statusBar) {
@@ -1208,9 +1210,9 @@ export async function initApp(): Promise<void> {
   const btnScopeXy = document.getElementById('btn-scope-xy') as HTMLButtonElement | null;
   const btnScopeGhost = document.getElementById('btn-scope-ghost') as HTMLButtonElement | null;
 
-  let scopeAveragingWindow = scopeAvgSelect?.value ? parseInt(scopeAvgSelect.value, 10) : 128;
+  let scopeAveragingWindow = scopeAvgSelect?.value ? parseInt(scopeAvgSelect.value, 10) : 512;
   if (isNaN(scopeAveragingWindow) || scopeAveragingWindow <= 0) {
-    scopeAveragingWindow = 128;
+    scopeAveragingWindow = 512;
   }
   let scopeTimePerDiv = 1.0;
 
@@ -1245,7 +1247,11 @@ export async function initApp(): Promise<void> {
             : p.type === 'ammeter'
               ? `${val >= 0 ? '+' : ''}${val.toFixed(3)} ${unit}`
               : `${val.toFixed(2)} ${unit}`;
-        return `<span class="scope-legend-item" data-probe-id="${p.id}" style="color: ${color}; border-color: ${color};"><span class="scope-legend-dot" style="background: ${color};"></span>${p.label}: ${formatted}</span>`;
+        const title =
+          p.type === 'ammeter'
+            ? `Average of the last ${scopeAveragingWindow} simulation steps, then smoothed`
+            : `Average of the last ${scopeAveragingWindow} simulation steps`;
+        return `<span class="scope-legend-item" data-probe-id="${p.id}" title="${title}" style="color: ${color}; border-color: ${color};"><span class="scope-legend-dot" style="background: ${color};"></span>${p.label}: ${formatted}</span>`;
       })
       .join('');
   }
@@ -1475,8 +1481,29 @@ export async function initApp(): Promise<void> {
     if (ghostSnap) {
       session.snapshotGhostTrace(ghostSnap);
     }
+    const prevTime = session.engine.time;
+    const warmupHooks = buildGpuWarmupHooks({
+      getCpuEngine: () => {
+        cpuEngine = session.engine;
+        return cpuEngine;
+      },
+      getGpuEngine: () => gpuEngine,
+      syncGpuParams: () => {
+        cpuEngine = session.engine;
+        syncGpuParams();
+      },
+      refreshGpuElectrodes: () => {
+        cpuEngine = session.engine;
+        refreshGpuElectrodes();
+      },
+      advanceSimTime: (dt) => {
+        simTime += dt;
+      },
+    });
     const step = session.applyLessonStep(stepIndex, {
       gpuEngine,
+      gpuWarmupStart: warmupHooks.gpuWarmupStart,
+      gpuWarmupFrame: warmupHooks.gpuWarmupFrame,
       probeRings,
       camera,
       safeRect: safe,
@@ -1487,6 +1514,9 @@ export async function initApp(): Promise<void> {
         session.pause();
         void rebuildEngines(false);
       } else {
+        if (!gpuEngine) {
+          simTime += Math.max(0, session.engine.time - prevTime);
+        }
         syncGpuProbes();
         syncGpuParams();
         refreshProbeValues();
@@ -2724,7 +2754,7 @@ export async function initApp(): Promise<void> {
   if (scopeAvgSelect) {
     scopeAvgSelect.addEventListener('change', () => {
       const parsed = parseInt(scopeAvgSelect.value, 10);
-      scopeAveragingWindow = !isNaN(parsed) && parsed > 0 ? parsed : 128;
+      scopeAveragingWindow = !isNaN(parsed) && parsed > 0 ? parsed : 512;
       probeManager.averagingWindow = scopeAveragingWindow;
       refreshProbeValues();
     });
@@ -2916,16 +2946,8 @@ export async function initApp(): Promise<void> {
         for (let s = 0; s < session.stepsPerFrame; s++) {
           cpuEngine.step();
           simTime += cpuEngine.world.dt;
-
-          // Push probe measurements to oscilloscope ring buffer
-          for (let i = 0; i < session.probes.length; i++) {
-            const probe = session.probes[i];
-            const val = evaluateProbe(probe, cpuEngine);
-            const ring = getProbeRing(probe.id);
-            ring.push(simTime, val);
-          }
         }
-        probeManager.refresh(session.probes, cpuEngine);
+        probeManager.sample(session.probes, simTime, cpuEngine);
       }
     }
 
@@ -3020,7 +3042,7 @@ export async function initApp(): Promise<void> {
           latestValue: latestProbeValues.get(p.id),
         }));
         renderOscilloscope(scopeCtx, scopeCanvas.width, scopeCanvas.height, series, {
-          averagingWindow: scopeAveragingWindow,
+          averagingWindow: Math.max(1, Math.round(scopeAveragingWindow / session.stepsPerFrame)),
           timePerDiv: scopeTimePerDiv,
           mode: session.scopeMode,
           events: scopeEvents,

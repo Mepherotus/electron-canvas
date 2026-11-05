@@ -1158,6 +1158,94 @@ describe('ProbeManager and GPU Diagnostic Feeding', () => {
     expect(resolveProbeColor(probes[2], probes)).toBe('#34d399');
     expect(resolveProbeColor(probes[3], probes)).toBe('#f59e0b');
   });
+
+  test('TimeSeriesRing.latestAverage(W, dt) spans W simulation steps across 1, 4, and 16 steps/frame and caps at W samples', () => {
+    const dt = 0.01;
+    const W = 512;
+
+    for (const spf of [1, 4, 16]) {
+      const ring = new TimeSeriesRing(2048);
+      const totalFrames = Math.ceil((W * 2) / spf);
+      const expectedSamplesInWindow = Math.floor(W / spf);
+      for (let f = 1; f <= totalFrames; f++) {
+        const t = f * spf * dt;
+        // Push 0 for older frames, 10 for the most recent expectedSamplesInWindow frames
+        const v = f > totalFrames - expectedSamplesInWindow ? 10 : 0;
+        ring.push(t, v);
+      }
+      expect(ring.latestAverage(W, dt)).toBeCloseTo(10, 8);
+    }
+
+    // Sub-dt spacing: caps at W samples even if time span would allow more
+    const denseRing = new TimeSeriesRing(1024);
+    for (let i = 1; i <= 20; i++) {
+      const v = i > 10 ? 20 : 0;
+      denseRing.push(i * 0.1 * dt, v);
+    }
+    expect(denseRing.latestAverage(10, dt)).toBeCloseTo(20, 8);
+  });
+
+  test('ProbeManager.refresh is non-mutating, sample deduplicates seq, and EMA scales with elapsed steps', () => {
+    const scene = createScene(16, 16, 42);
+    const engine = new Engine(scene);
+    const probe: AmmeterProbe = {
+      id: 'i1',
+      type: 'ammeter',
+      label: 'I1',
+      x0: 2,
+      y0: 2,
+      x1: 2,
+      y1: 8,
+    };
+
+    const manager = new ProbeManager(1);
+    const diagSeq1 = {
+      probeResults: new Float32Array([2.0]),
+      rawResults: new Float32Array(64),
+      counters: new Int32Array(8),
+      seq: 1,
+    };
+    manager.sample([probe], 0.04, engine, diagSeq1);
+    expect(manager.getRing('i1').count).toBe(1);
+
+    // Duplicate seq pushes nothing
+    const diagSeq1Dup = {
+      probeResults: new Float32Array([99.0]),
+      rawResults: new Float32Array(64),
+      counters: new Int32Array(8),
+      seq: 1,
+    };
+    manager.sample([probe], 0.08, engine, diagSeq1Dup);
+    expect(manager.getRing('i1').count).toBe(1);
+    expect(manager.latestValues.get('i1')).toBeCloseTo(0.3, 6);
+
+    // Repeated refresh() calls do not mutate latestValues or emaValues
+    const beforeLatest = manager.latestValues.get('i1');
+    for (let k = 0; k < 5; k++) {
+      manager.refresh([probe], engine, diagSeq1Dup);
+    }
+    expect(manager.latestValues.get('i1')).toBe(beforeLatest);
+
+    // Elapsed-step EMA equivalence: sampling constant input every 4 steps vs every 8 steps
+    const dt = engine.world.dt;
+    const m4 = new ProbeManager(1);
+    const m8 = new ProbeManager(1);
+    const constDiag = (seq: number, val: number) => ({
+      probeResults: new Float32Array([val]),
+      rawResults: new Float32Array(64),
+      counters: new Int32Array(8),
+      seq,
+    });
+
+    m4.sample([probe], 0, engine, constDiag(1, 0));
+    m8.sample([probe], 0, engine, constDiag(1, 0));
+
+    m4.sample([probe], 4 * dt, engine, constDiag(2, 5.0));
+    m4.sample([probe], 8 * dt, engine, constDiag(3, 5.0));
+    m8.sample([probe], 8 * dt, engine, constDiag(2, 5.0));
+
+    expect(m4.latestValues.get('i1')).toBeCloseTo(m8.latestValues.get('i1')!, 8);
+  });
 });
 
 

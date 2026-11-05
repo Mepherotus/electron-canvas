@@ -6,6 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "test:gpu": "bash scripts/test-gpu.sh",
+    "test:long": "GPU_VITEST_CONFIG=vitest.long.config.ts bash scripts/test-gpu.sh",
     "test:all": "npm run typecheck && npm test && npm run test:gpu && npm run build",
     "debug:chrome": "bash scripts/headless_chrome_debug.sh",
     "typecheck": "tsc --noEmit",

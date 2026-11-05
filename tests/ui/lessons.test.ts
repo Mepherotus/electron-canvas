@@ -97,6 +97,7 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
       if (preset.prediction) {
         expect(validated!.prediction).toEqual(preset.prediction);
       }
+      expect(validated!.steps).toEqual(preset.steps);
     }
   });
 

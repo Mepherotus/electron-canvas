@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /**
  * @module feasibility/run.ts — CLI runner (`npm run feasibility`) for feasibility cases F1 through F8.
- * @scope Owns `CliOptions`, `parseArgs` (`--quick`, `--only`, `--seeds`, `--set key=value`, `--set mat.<Material>.<field>=value`, `--tag`), `resultPath`, `getEngineCommit`, `getEngineDirty`, and `runFeasibilityCli`.
+ * @scope Owns `CliOptions`, `parseArgs` (`--quick`, `--only`, `--seeds`, `--lesson-world`, `--set key=value`, `--set mat.<Material>.<field>=value`, `--tag`), `resultPath`, `getEngineCommit`, `getEngineDirty`, and `runFeasibilityCli`.
  * @anti-scope Must never weaken a case's pass criteria; overrides are recorded in the result file so tuned runs stay distinguishable.
  * @invariants
  * - WHEN a case finishes, THE run module SHALL write its result JSON under `feasibility/results/` (or `feasibility/results/quick/` with `--quick`) named by case id and optional tag, recording the engine commit and whether the working tree was dirty.
+ * - WHEN `--lesson-world` is passed, THE run module SHALL merge `LESSON_WORLD_OVERRIDES` into `opts.overrides` so any subsequent `--set` flags take precedence.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { CASES, type FeasibilityResult } from './harness.js';
+import { LESSON_WORLD_OVERRIDES } from './types.js';
 import type { WorldSettings } from '../src/sim/world.js';
 import {
   type MaterialOverrides,
@@ -61,6 +63,8 @@ export function parseArgs(args: string[]): CliOptions {
     const arg = args[i];
     if (arg === '--quick') {
       opts.quick = true;
+    } else if (arg === '--lesson-world') {
+      Object.assign(opts.overrides, LESSON_WORLD_OVERRIDES);
     } else if (arg === '--only' && i + 1 < args.length) {
       opts.only = args[++i];
     } else if (arg.startsWith('--only=')) {

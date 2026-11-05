@@ -97,6 +97,7 @@ export class WebGPUEngine {
     rawResults: new Float32Array(PROBE_RESULTS_SIZE / 4),
     counters: new Int32Array(8),
     bandProfile: new Float32Array(64),
+    seq: 0,
   };
 
   constructor(state: GpuState) {
@@ -213,6 +214,7 @@ export class WebGPUEngine {
           try {
             const mapped = activeSlot.buffer.getMappedRange();
             const decoded = unpackDiagnostics(mapped);
+            decoded.seq = requestSeq;
             if (requestSeq >= this.lastReceivedDiagnosticSeq) {
               this.lastReceivedDiagnosticSeq = requestSeq;
               this.cachedDiagnostics = decoded;

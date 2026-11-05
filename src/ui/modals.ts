@@ -132,9 +132,6 @@ export function updateWorldSettingsLiveStatus(
 
   const baseReport = checkStability(testWorld, 1.0);
   const warnings = [...baseReport.warnings];
-  if (testWorld.relaxCoupling !== undefined && testWorld.relaxCoupling > 0.05) {
-    warnings.push('Faraday induction warning: relaxCoupling > 0.05 attenuates inductive back-EMF');
-  }
 
   const report: StabilityReport = {
     ...baseReport,

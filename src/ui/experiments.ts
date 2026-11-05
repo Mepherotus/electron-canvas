@@ -17,6 +17,7 @@ import {
   type Scene,
 } from '../sim/scene.js';
 import {
+  CANONICAL_LESSON_WORLD,
   DEFAULT_FERMI_PRESSURE,
   type WorldSettings,
 } from '../sim/world.js';
@@ -122,17 +123,7 @@ export interface ExperimentPreset {
 
 export type ExperimentDefinition = ExperimentPreset;
 
-export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
-  c: 5,
-  epsilon0: 1.0,
-  latticeScattering: 'displacementOnly',
-  coreRepulsion: 0.45,
-  coreRadius: 0.5,
-  surroundingsTemperature: 0.25,
-  pumpRate: 8,
-  heatExchangeRate: 0.1,
-  fermiPressure: DEFAULT_FERMI_PRESSURE,
-};
+export { CANONICAL_LESSON_WORLD };
 
 /**
  * Builds L01 first-principles materials bar scene (70x40, left-to-right rail):

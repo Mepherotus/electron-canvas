@@ -1,17 +1,23 @@
 /**
  * @module feasibility/types.ts — Shared types and the world-settings resolver for the feasibility suite.
- * @scope Owns `RunOptions`, `FeasibilityResult`, `FeasibilityCase`, and `resolveWorldSettings`; re-exports `MaterialOverrides`.
+ * @scope Owns `RunOptions`, `FeasibilityResult`, `FeasibilityCase`, `LESSON_WORLD_OVERRIDES`, and `resolveWorldSettings`; re-exports `MaterialOverrides`.
  * @anti-scope Must never import UI, DOM or WebGPU modules.
  * @invariants
  * - WHEN `resolveWorldSettings` overrides `c` without an explicit `dt`, THE types module SHALL merge onto `DEFAULT_WORLD` and reset `dt = 0.35 * dx / c` so the light Courant condition still holds before `new Engine(...)` runs `checkStability`.
+ * - THE types module SHALL export `LESSON_WORLD_OVERRIDES` combining `CANONICAL_LESSON_WORLD` with `dt: DEFAULT_WORLD.dt` so lesson-regime feasibility runs match interactive preset world settings without importing `src/ui/*`.
  * @see ../docs/adr/0018-explicit-solver-regime-configuration.md
  */
 
 import type { WorldSettings, StabilityReport } from '../src/sim/world.js';
-import { DEFAULT_WORLD } from '../src/sim/world.js';
+import { CANONICAL_LESSON_WORLD, DEFAULT_WORLD } from '../src/sim/world.js';
 import type { MaterialOverrides } from './materialOverrides.js';
 
 export type { MaterialOverrides } from './materialOverrides.js';
+
+export const LESSON_WORLD_OVERRIDES: Partial<WorldSettings> = {
+  ...CANONICAL_LESSON_WORLD,
+  dt: DEFAULT_WORLD.dt,
+};
 
 export interface RunOptions {
   quick: boolean;

@@ -681,6 +681,7 @@ export interface DecodedDiagnostics {
   rawResults: Float32Array;
   counters: Int32Array;
   bandProfile?: Float32Array;
+  seq?: number;
 }
 
 export function unpackDiagnostics(b: ArrayBuffer): DecodedDiagnostics {

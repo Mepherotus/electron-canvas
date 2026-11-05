@@ -17,17 +17,17 @@ fi
 cd "$ROOT"
 NPX="$(command -v npx)"
 
-# Serialize hardware Dawn /dev/dxg access across parallel /teamwork-preview agents.
+# Serialize headless Dawn (Mesa llvmpipe) access across parallel /teamwork-preview agents.
 # /tmp is the shared host /tmp, so the lock is visible across sandboxed agent commands.
 LOCK_FILE="/tmp/electron-canvas-gpu.lock"
 LOCK_TIMEOUT="${GPU_LOCK_TIMEOUT:-600}"
 if ! command -v flock >/dev/null 2>&1; then
-  exec "$NPX" vitest run --config vitest.gpu.config.ts "$@"
+  exec "$NPX" vitest run --config "${GPU_VITEST_CONFIG:-vitest.gpu.config.ts}" "$@"
 fi
 
 set +e
 flock --timeout "$LOCK_TIMEOUT" --conflict-exit-code 75 "$LOCK_FILE" \
-  "$NPX" vitest run --config vitest.gpu.config.ts "$@"
+  "$NPX" vitest run --config "${GPU_VITEST_CONFIG:-vitest.gpu.config.ts}" "$@"
 STATUS=$?
 set -e
 if [ "$STATUS" -eq 75 ]; then

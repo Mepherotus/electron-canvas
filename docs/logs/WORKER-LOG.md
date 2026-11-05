@@ -142,4 +142,15 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (Worker Contract item 5) → Point visual review gates at `node scripts/cdp-visual-check.mjs --label <name>` (with `BypassSandbox: true`).
 - **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 5
 
+### 2026-11-05 | PARITY-1 | minor | runtime
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (High)
+- **Task:** Running `npm run measure -- --engine gpu` in standalone Node CLI (`scripts/measure.ts`) outside Vitest's GPU setup hook.
+- **Friction:** `WebGPUEngine.create()` threw `ReferenceError: GPUBufferUsage is not defined` when invoked from `scripts/measure.ts` CLI because `import('webgpu')` in Dawn does not populate `globalThis.GPUBufferUsage` / `GPUMapMode` / `GPUShaderStage` unless `Object.assign(globalThis, mod.globals)` is called before creating `WebGPUEngine`.
+- **Impact:** 1 retry (~5 s) on the first `--engine gpu` CLI measurement.
+- **Workaround:** Added `Object.assign(globalThis, mod.globals);` in `scripts/measure.ts` (`runMainWithEngine`) right after `const mod = await import('webgpu')`, matching `feasibility/gpu-parity.ts:286`.
+- **Suspected cause:** Vitest GPU suites load Dawn globals in test helpers, whereas standalone Node CLI entrypoints must explicitly copy `mod.globals` onto `globalThis`.
+- **Proposed fix:** `AGENTS.md` §6 (Headless WebGPU Rules) → Note that standalone Node CLI scripts importing `'webgpu'` directly must call `Object.assign(globalThis, globals)` alongside pinning the `GPU` instance.
+- **Status:** open
+
+
 

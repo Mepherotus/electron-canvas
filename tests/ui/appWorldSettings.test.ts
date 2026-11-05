@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { SimulationSession, BrowserApp } from '../../src/ui/app.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
@@ -278,13 +280,17 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(statusBanner?.textContent).toContain('Courant');
     });
 
-    it('surfaces Faraday warning when relaxCoupling exceeds 0.05', () => {
+    it('does not raise a Faraday warning when relaxCoupling exceeds 0.05 and hides the relaxCoupling card in index.html', () => {
       browserApp.populateWorldSettingsModal(mockDoc);
       mockDoc.getElementById('setting-coupling')!.value = '0.08';
 
       const report = browserApp.updateWorldSettingsLiveStatus(mockDoc);
+      expect(report.ok).toBe(true);
       const statusBanner = mockDoc.getElementById('world-settings-live-status');
-      expect(statusBanner?.textContent).toMatch(/Faraday/i);
+      expect(statusBanner?.textContent ?? '').not.toMatch(/Faraday/i);
+
+      const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+      expect(html).toMatch(/<article\s+class="world-setting-card"\s+data-setting="relaxCoupling"\s+hidden>/);
     });
 
     it('is invoked by populateWorldSettingsModal upon opening the modal', () => {

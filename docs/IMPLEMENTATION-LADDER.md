@@ -125,23 +125,23 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1` | Gemini Argon | `Normal` | `High` |
-| **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1` | Gemini Argon | `Normal` | `High` |
+| **18** | **`PHYS-0C`** | `READY` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **20** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **22** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **23** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **21** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **22** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **23** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
 | **24** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
 | **25** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **26** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
 | **27** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **30** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **31** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **32** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **33** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **32** | **`HOTFIX-3`** | `READY` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **33** | **`PERF-1`** | `READY` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **34** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
@@ -467,7 +467,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `6.0`: Headless Device & Circuit Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`)
 
 * **Phase ID:** `6.0`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
@@ -622,7 +622,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PARITY-1`: Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility
 
 * **Phase ID:** `PARITY-1`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
 * **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`
 * **Functional Description:**
@@ -772,13 +772,16 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Goldfish-2 G4-3 🟢 FIX: 29 replay windows after skipping sandbox-editor.
   * **[Handoff Note]:** Goldfish-2 G4-4 🟢 FIX: each long file starts after the previous exits, and both feasibility files write JSON to artifacts/long/.
   * **[Handoff Note]:** Code-fit addendum 2026-11-05: added the adapter to harness reports and the test-gpu.sh comment fix after the elephant confirmed headless Dawn is llvmpipe. getAdapterString exists in feasibility/gpu-parity.ts and already wrote llvmpipe to feasibility/results/gpu-parity.json. Comparing llvmpipe with an Intel GPU found no parity failure on 12 channels, so no spec target changes.
+  * **[Handoff Note]:** 3-seed evidence table (artifacts/long/evidence-*.json, adapter=llvmpipe): (1) f7-silicon-temperature V=6: T=0.25 CPU T_silicon raw=0.2245 hud=0.2285, I_silicon raw=0.1638 hud=0.8512 | GPU T_silicon raw=0.2327 hud=0.2328, I_silicon raw=0.1815 hud=0.9328; T=0.65 CPU T_silicon raw=0.5632 hud=0.4457, I_silicon raw=1.7784 hud=1.5319 | GPU T_silicon raw=0.6088 hud=0.4856, I_silicon raw=1.5658 hud=1.5303; L06 NTC ratio I(0.65)/I(0.25) [PARITY-1-1]: CPU raw=10.86x hud=1.80x, GPU raw=8.63x hud=1.64x. (2) f5-inductor V=8: CPU I_coil raw=1.0261 hud=0.9884, V_switch raw=0.6720 hud=0.5475 | GPU I_coil raw=1.2353 hud=0.9941, V_switch raw=0.7790 hud=0.5856. (3) f4-capacitor V=4 warm=500 window=400: CPU V_cap raw=3.4428 hud=2.9066, I_in raw=-0.1991 hud=-0.5119 | GPU V_cap raw=3.5150 hud=2.9777, I_in raw=-0.3239 hud=-0.5193. (4) f2-field-before-flow V=8 I:35,20,35,26: CPU I raw=-4.2970 hud=-3.3730 | GPU I raw=-3.9244 hud=-3.0037. (5) f1-wide-vs-narrow V=8: CPU V_wire raw=5.0702 hud=5.6280, I_wide raw=-4.0537 hud=-3.0991, I_narrow raw=-3.5834 hud=-3.6160, T_wire raw=0.3245 hud=0.2776 | GPU V_wire raw=5.8990 hud=6.0966, I_wide raw=-4.3665 hud=-3.2907, I_narrow raw=-4.6420 hud=-3.7321, T_wire raw=0.3626 hud=0.3056. (6) f8-pn-diode V=-6,6: V=-6 CPU V_diode raw=6.2046 hud=4.2054, I_diode raw=-0.1831 hud=-0.1615 | GPU V_diode raw=5.7413 hud=3.9239, I_diode raw=-0.1736 hud=-0.1342; V=+6 CPU V_diode raw=-4.7135 hud=-3.3789, I_diode raw=1.6044 hud=0.8162 | GPU V_diode raw=-4.4852 hud=-3.1871, I_diode raw=1.2349 hud=0.6696; rectification |I(+6)/I(-6)| [PARITY-1-1]: CPU raw=8.76x hud=5.05x, GPU raw=7.11x hud=4.99x.
+  * **[Handoff Note]:** 5F audit ruling (f8-pn-diode reverse-bias -6 V vs 1.15x = 6.9000 V): In direct preset measurement (evidence-f8-pn-diode-{cpu,gpu}.json, warm=400, window=600 from t=0), both engines stay within 1.15x: CPU V_diode=6.2046 V (1.034x, seedMeans=[6.2659, 6.1380, 6.2098]), GPU V_diode=5.7413 V (0.957x, seedMeans=[5.8065, 5.6567, 5.7606]). In continuous storyboard replay (artifacts/long/lesson-parity.json step 3, immediately following step 2 +6 V forward injection), GPU stays within 1.15x at V_diode=6.6666 V (sd=0.2011, 1.111x), whereas CPU exceeds 6.9000 V at V_diode=7.1604 V (sd=0.1497, 1.193x) and is tracked in tests/long/lesson-parity.test.ts KNOWN_GAPS (check='bound-cpu', cause='5F-1 ruling').
+  * **[Handoff Note]:** KNOWN_GAPS summary (artifacts/long/): (A) tests/long/feasibility-parity.test.ts: 0 gaps (5/5 passed: F7_free_T03 cpu=6.5333 gpu=7.5250 tol=1.1043; F7_free_T08 cpu=11.4083 gpu=11.4000 tol=1.1408; F1_crossings cpu=11.3333 gpu=12.0000 tol=7.0000; gaussGrowth=4.858e-6 < 1e-3). (B) tests/long/lesson-parity.test.ts: 25 gaps out of 82 checks — 3 HOTFIX-3 (f1-materials-first-principles step 2 V_bar cpu=3.0062 gpu=2.5817, step 2 I_bar cpu=-1.4784 gpu=-2.1898, step 3 I_bar cpu=-0.4394 gpu=-0.2901), 1 5F-1 ruling (f8-pn-diode step 3 V_diode bound-cpu cpu=7.1604 gpu=6.6666), and 21 unattributed parity rows: f2-field-before-flow step 1 I (cpu=-4.7271 gpu=-3.8927), step 3 I (cpu=-4.8955 gpu=-6.9222); f1-wide-vs-narrow step 0 V_wire (5.0702 vs 5.8990) & I_narrow (-3.5834 vs -4.6420), step 1 V_wire (4.5547 vs 6.0026) & I_wide (-1.4182 vs -4.6081) & I_narrow (-1.4468 vs -4.5466), step 2 V_wire (4.1577 vs 5.8259) & I_wide (-1.1262 vs -4.6549) & I_narrow (-1.2177 vs -4.3707) & T_wire (0.4198 vs 0.5326), step 3 V_wire (3.9742 vs 5.8568) & I_wide (-1.1602 vs -4.5546) & I_narrow (-1.1352 vs -4.4490) & T_wire (0.3718 vs 0.6004); f3-energy-through-field step -1 I_wire (-1.0874 vs -0.9408); f4-capacitor step 2 V_cap (-2.2955 vs -3.0689); f5-inductor step 1 V_switch (0.7898 vs 1.0880), step 2 V_switch (2.1343 vs 4.4663), step 3 V_switch (2.5631 vs 5.2991); f8-pn-diode step 1 V_diode (0.5012 vs -0.0341). (C) tests/long/feasibility-lesson.test.ts: 2 passed (F2 tFar=0.250, F7 free_T03=0.13 free_T05=171.43 free_T08=290.82), 6 gaps in LESSON_WORLD_OVERRIDES: F1 (ratioWidth=1.0171, tempRise=-0.0105), F3 (balanceError=1.9956 > 0.3152), F4 (dielectricRatio=0.7792 < 1.3), F5 (peak_spiral=1.1309 < 3.0, rise_spiral=0.0000), F6 (ratio_disp=0.8951 < 1.3), F8 (disp_plusE=-0.0134, disp_minusE=0.0509).
 
 ---
 
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
@@ -1147,7 +1150,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PHYS-0C`: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure
 
 * **Phase ID:** `PHYS-0C`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`
 * **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-1`, `7A`
 * **Functional Description:**
@@ -1235,6 +1238,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
   * **[Handoff Note]:** Elephant review (November 2026), hook points re-verified against main: CPU Boris call is engine.ts:450 (no c argument; clamp at 453); GPU Boris call is stages/push.ts:774 (passes 0.0; clamp at 777-778); 'void relaxCoupling' is poisson.ts:199; CPU jAlpha = 0.15 is poisson.ts:269 (used at 307, 351); GPU 0.05 is stages/fields.ts:408, 446; CPU localRho > 0.35 is engine.ts:386/402/419/435; GPU localRho > 0.45 is stages/push.ts:731/741/752/762; PSU ramp is psu.ts:293.
   * **[Handoff Note]:** From PARITY-1 Goldfish resolution: PARITY-1 records its failing CPU/GPU observables as unattributed KNOWN_GAPS rows and runs no constant-equalization sweeps. Attribute those rows here by equalizing jAlpha and localRho in a disposable copy before changing either constant.
+  * **[Handoff Note]:** PARITY-1 handoff: tests/long/lesson-parity.test.ts exports KNOWN_GAPS (21 unattributed CPU/GPU parity rows across f2-field-before-flow, f1-wide-vs-narrow, f3-energy-through-field, f4-capacitor, f5-inductor, f8-pn-diode, plus 1 5F-1 ruling row on f8-pn-diode step 3 V_diode bound-cpu=7.1604 V); tests/long/feasibility-lesson.test.ts exports KNOWN_GAPS (F1, F3, F4, F5, F6, F8 in LESSON_WORLD_OVERRIDES); scripts/measure.ts exports replayLessonSteps and runAppMeasurement (--engine cpu|gpu --step <n> --dwell <steps>).
 
 
 ---
@@ -1288,7 +1292,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PHYS-0B`: Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor
 
 * **Phase ID:** `PHYS-0B`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `PARITY-1`
 * **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`
 * **Functional Description:**
@@ -1387,6 +1391,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
   * **[Handoff Note]:** Elephant review, unlisted thresholds and branches: harmonic vs anharmonic bond force switches on k < 3.5 (bondDynamics.ts:244-246, so Insulator k = 4 is purely harmonic); semiconductor ionization path gated on Ef < 3.0 (bondDynamics.ts:355); freeing proximity gate distSq < 0.36 (bondDynamics.ts:350); hostStiffness bindingEnergy >= 3.0 (bonds.ts:162); isSemiSpot = freeing < 3.0 in capture (bondDynamics.ts:~645); interface-release fieldOk thresholds (-E.d >= 0.01, phi > 0.05, 0.08 offsets); and vOut = max(0.5, sqrt(2*dEneed/m)) (bondDynamics.ts:~370), whose 0.5 floor injects kinetic energy when dEneed is small.
   * **[Handoff Note]:** From HOTFIX-1 worker friction (2026-11-04): `DEFAULT_MATERIALS` gives Silicon, Donor and Acceptor `freeingEnergy` 1.5 but `bindingEnergy` 0.8, and `updateMaterialSpec` couples the two when a patch sets only one. Measured spot energies still match a fresh engine after a step restore (`Silicon` 0.800), so nothing is broken today. Decide here whether `freeingEnergy` stays as a separate field.
+  * **[Handoff Note]:** Acceptance criteria from PARITY-1 (F8): un-skip and pass the two skipped tests in tests/sim/pn-junction.test.ts:304 ('maintains reverse-bias leakage I_rev < 0.02 A and rectification |I_fwd / I_rev| >= 20 in dampedWall=true lesson regime') and tests/sim/pn-junction.test.ts:339 ('keeps junction built-in potential drop bounded (|V_diode| <= 1.15 * |V_ext|) under reverse bias in dampedWall=true lesson regime').
 
 
 ---
@@ -1616,7 +1621,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `UX-0`: UI/UX Spec Design Review & Phone Layout Contract
 
 * **Phase ID:** `UX-0`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
@@ -1927,7 +1932,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `HOTFIX-3`: GPU State Preservation Across Lesson Cell Patches
 
 * **Phase ID:** `HOTFIX-3`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -1948,13 +1953,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `HOTFIX-3-1`:** Populate concrete file/line hook points and verification assertions prior to execution.
   * **[Handoff Note]:** Elephant, 2026-11-05: likely fix is `syncTo` before the patch, which makes the path async on both the controller and the browser path (`PARITY-1` F10). This phase needs its own code-fit pass and Goldfish review before a handoff. Its acceptance test is the `KNOWN_GAPS` rows for `f1-materials-first-principles` in `tests/long/lesson-parity.test.ts`, if they fail on this cause.
+  * **[Handoff Note]:** PARITY-1 handoff: tests/long/lesson-parity.test.ts KNOWN_GAPS contains 3 rows tagged cause='HOTFIX-3' on f1-materials-first-principles (step 2 V_bar, step 2 I_bar, step 3 I_bar) where applyLessonStep cellPatches reset GPU particles over live fields. Retire those 3 KNOWN_GAPS rows when fixing F11.
 
 ---
 
 ## Phase `PERF-1`: Test Suite Speed, Chrome Lifecycle & Hardware Parity Check
 
 * **Phase ID:** `PERF-1`
-* **Status:** BLOCKED (PARITY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**

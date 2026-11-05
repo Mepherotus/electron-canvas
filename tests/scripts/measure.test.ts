@@ -1,14 +1,24 @@
 /**
- * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` CLI.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation, and that `runMeasurement` aggregates seeds, reports open-switch transients, surfaces `StabilityError` per combination, and restores the material table.
+ * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` CLI and `feasibility/run.ts` flag parser.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation, `runMeasurement` seed aggregation, `runAppMeasurement` and `replayLessonSteps` app-faithful measurement, and `feasibility/run.ts` `--lesson-world` parsing.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts` and `tests/sim/`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
  */
 
 import { describe, expect, it } from 'vitest';
-import { formatMeasureReport, parseMeasureArgs, runMeasurement } from '../../scripts/measure.js';
+import {
+  formatMeasureReport,
+  parseMeasureArgs,
+  replayLessonSteps,
+  runAppMeasurement,
+  runMeasurement,
+} from '../../scripts/measure.js';
+import { parseArgs as parseFeasibilityArgs } from '../../feasibility/run.js';
+import { LESSON_WORLD_OVERRIDES } from '../../feasibility/types.js';
 import { DEFAULT_MATERIALS, MATERIALS, MaterialCode } from '../../src/sim/materials.js';
+import { getExperimentById } from '../../src/ui/experiments.js';
+import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
 
 describe('parseMeasureArgs', () => {
   it('parses lists, seed ranges, repeated flags, --flag=value and negative voltages', () => {
@@ -50,6 +60,38 @@ describe('parseMeasureArgs', () => {
     expect(() => parseMeasureArgs(['--preset', 'f5-inductor', '--world', 'notAKey=1'])).toThrow(/unknown WorldSettings key/);
     expect(() => parseMeasureArgs(['--preset', 'f5-inductor', '--material', 'Unobtainium.bindingEnergy=1'])).toThrow(/unknown material/);
     expect(() => parseMeasureArgs(['--preset', 'f5-inductor', '--material', 'Silicon.colour=1'])).toThrow(/unknown key/);
+  });
+
+  it('parses --engine, --step, and --dwell and rejects invalid flag combinations', () => {
+    const o = parseMeasureArgs([
+      '--preset', 'f1-wide-vs-narrow',
+      '--engine', 'cpu',
+      '--step', '1',
+      '--dwell', '8',
+    ]);
+    expect(o.engine).toBe('cpu');
+    expect(o.step).toBe(1);
+    expect(o.dwell).toBe(8);
+
+    expect(() => parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--step', '0'])).toThrow(/--step and --dwell require --engine/);
+    expect(() => parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--dwell', '10'])).toThrow(/--step and --dwell require --engine/);
+    expect(() =>
+      parseMeasureArgs([
+        '--preset', 'f1-wide-vs-narrow',
+        '--engine', 'cpu',
+        '--step', '0',
+        '--material', 'Silicon.bindingEnergy=0.04',
+      ]),
+    ).toThrow(/--material cannot be combined with --step/);
+    expect(() =>
+      parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--engine', 'gpu', '--counter', 'sw:1,1,2,2']),
+    ).toThrow(/cannot be used with --engine gpu/);
+    expect(() =>
+      parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--engine', 'gpu', '--region', 'gap:1,1,2,2']),
+    ).toThrow(/cannot be used with --engine gpu/);
+    expect(() =>
+      parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--engine', 'gpu', '--bz', '5,5']),
+    ).toThrow(/cannot be used with --engine gpu/);
   });
 });
 
@@ -99,5 +141,56 @@ describe('runMeasurement', () => {
       parseMeasureArgs(['--preset', 'f7-silicon-temperature', '--material', 'Silicon.bindingEnergy=0.04', '--warm', '1', '--window', '1']),
     );
     expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBe(DEFAULT_MATERIALS[MaterialCode.Silicon].bindingEnergy);
+  });
+
+  it('runs app-faithful CPU measurement with replayLessonSteps, hud, and seedMeans, and validates --step bounds', async () => {
+    const report = await runAppMeasurement(
+      parseMeasureArgs([
+        '--preset', 'f1-wide-vs-narrow',
+        '--engine', 'cpu',
+        '--step', '1',
+        '--dwell', '4',
+        '--seeds', '1-2',
+        '--warm', '4',
+        '--window', '4',
+      ]),
+    );
+    expect(report.combos).toHaveLength(1);
+    const [combo] = report.combos;
+    expect(combo.closed.length).toBeGreaterThan(0);
+    for (const ch of combo.closed) {
+      expect(typeof ch.hud).toBe('number');
+      expect(Number.isFinite(ch.hud)).toBe(true);
+      expect(ch.seedMeans).toHaveLength(2);
+    }
+    expect(formatMeasureReport(report)).toContain('cpu engine through SimulationController');
+    expect(formatMeasureReport(report)).toContain('hud');
+
+    // Out-of-range --step throws clear error
+    await expect(
+      runAppMeasurement(
+        parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--engine', 'cpu', '--step', '99', '--warm', '2', '--window', '2']),
+      ),
+    ).rejects.toThrow(/out of range/);
+
+    // Direct replayLessonSteps without dwell records every step 0..lastStep
+    const preset = getExperimentById('f1-wide-vs-narrow')!;
+    const session = new SimulationSession(preset.id);
+    const controller = new SimulationController({ session });
+    const windows = await replayLessonSteps(controller, {
+      lastStep: 1,
+      warm: 4,
+      window: 4,
+    });
+    expect(windows).toHaveLength(2);
+    expect(windows[0].stepIndex).toBe(0);
+    expect(windows[1].stepIndex).toBe(1);
+  });
+
+  it('feasibility parseArgs applies LESSON_WORLD_OVERRIDES on --lesson-world and lets --set override it', () => {
+    const opts = parseFeasibilityArgs(['--lesson-world', '--set', 'c=8']);
+    expect(opts.overrides.dampedWall).toBe(LESSON_WORLD_OVERRIDES.dampedWall);
+    expect(opts.overrides.fermiPressure).toBe(LESSON_WORLD_OVERRIDES.fermiPressure);
+    expect(opts.overrides.c).toBe(8);
   });
 });

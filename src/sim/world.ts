@@ -1,6 +1,6 @@
 /**
  * @module src/sim/world.ts — Defines simulation world physical parameters, default constants, and the triple numerical stability verification gate.
- * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
+ * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
  * @anti-scope Must never import engine, particle, UI, or WebGPU modules; must never allow unstable `(dx, dt, c, T)` combinations to bypass `checkStability`.
  * @invariants
  * - THE world module SHALL verify four dimensionless stability ratios in `checkStability`: light Courant (`c * dt * sqrt(2) / dx <= 1.0`), plasma frequency (`omega_p * dt <= 0.2`), Debye length (`dx / lambda_D <= 1.0`), and particle CFL (`v_max * dt / dx < 1.0`).
@@ -86,6 +86,18 @@ export const DEFAULT_WORLD: WorldSettings = {
   heatExchangeRate: 0.001,
   pumpRate: 1,
   fermiPressure: 0,
+};
+
+export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
+  c: 5,
+  epsilon0: 1.0,
+  latticeScattering: 'displacementOnly',
+  coreRepulsion: 0.45,
+  coreRadius: 0.5,
+  surroundingsTemperature: 0.25,
+  pumpRate: 8,
+  heatExchangeRate: 0.1,
+  fermiPressure: DEFAULT_FERMI_PRESSURE,
 };
 
 /**

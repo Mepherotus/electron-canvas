@@ -166,7 +166,7 @@ export const f5Case: FeasibilityCase = {
       const cWorld: WorldSettings = {
         ...baseWorld,
         c: cVal,
-        dt: (0.35 * baseWorld.dx) / cVal,
+        dt: opts.world?.dt ?? (0.35 * baseWorld.dx) / cVal,
       };
 
       const stability = checkStability(cWorld, 1);

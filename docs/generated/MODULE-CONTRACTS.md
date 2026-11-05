@@ -258,7 +258,7 @@ Couples lattice nuclei, bound electrons, and conduction electrons to a Fluctuati
 ## Module `src/sim/world.ts`
 
 Defines simulation world physical parameters, default constants, and the triple numerical stability verification gate.
-- **Scope:** Owns `WorldSettings`, `DEFAULT_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
+- **Scope:** Owns `WorldSettings`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
 - **Anti-scope:** Must never import engine, particle, UI, or WebGPU modules; must never allow unstable `(dx, dt, c, T)` combinations to bypass `checkStability`.
 
 **Invariants:**
@@ -478,8 +478,8 @@ Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window 
 
 **Invariants:**
 
-- THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied, and SHALL fall back to direct `cpuEngine` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
-- THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with sliding-window temporal averaging (`averagingWindow`) and exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager` so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
+- THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied (deduplicating repeated `gpuDiagnostics.seq` values in `sample`), and SHALL fall back to direct `cpuEngine` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
+- THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with step-normalized sliding-window temporal averaging (`averagingWindow`, default `512` simulation steps) and elapsed-time-normalized exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager.sample` (while `refresh` never mutates `emaValues`) so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
 - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied `hitRadiusSites` in world lattice units (the UI passes the 24 CSS px radius / 48 px touch target from `getProbeHitRadiusSites`).
 - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`) and `|dPhi| > 1e-12 || engine.electrodes.length > 0`, and otherwise via `voltageBetween` (`-\int E \cdot dl`) with `voltmeterSampleCount(segmentLength)` midpoint samples so rotational Faraday inductive flyback (`-\partial_t B`) across an open switch gap is captured in full.
 - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
@@ -495,8 +495,8 @@ Headless simulation session coordinator, state machine, step-aware divergence de
 **Scope:**
 
 - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, electrode management, undo/redo history stack, and URL hash / JSON serialization.
-- `SimulationController`: dual-engine execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping.
-- `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, and `resizeSceneNonDestructive`.
+- `SimulationController`: dual-engine execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping (`stepFrame`, `stepFrameSettled`).
+- `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, `buildGpuWarmupHooks`, `GpuWarmupHookContext`, and `resizeSceneNonDestructive`.
 
 **Anti-scope:**
 
@@ -516,12 +516,12 @@ Headless simulation session coordinator, state machine, step-aware divergence de
 - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
 - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
 - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
-- WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, and set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural.
+- WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural, and when `gpuWarmupFrame` is provided on a GPU warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized with CPU warmup.
 - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
 - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
 - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
 - WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine` and call `this.engine.setSurroundingsTemperature(requested)` when `requested < lessonT` so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `engine.world.surroundingsTemperature`.
-- WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` in O(1) allocation-free scratch buffers without mutating simulation state.
+- WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
 - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
@@ -993,17 +993,17 @@ Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, pha
 
 ## Module `scripts/measure.ts`
 
-Headless multi-seed measurement CLI for lesson presets.
-- **Scope:** Owns `MeasureOptions`, `MeasureReport`, `parseMeasureArgs`, `runMeasurement`, `formatMeasureReport`, and the `npm run measure` entry point. Builds a preset scene on the CPU `Engine`, applies optional voltage / temperature / world / material / paint overrides, and reports probe, `Bz` sample, free-electron region-count, and crossing-counter statistics across seeds, optionally across an open-switch transient.
+Headless multi-seed measurement CLI for lesson presets across direct CPU `Engine` and `SimulationController` (`--engine cpu|gpu`) execution paths.
+- **Scope:** Owns `MaterialOverride`, `PaintOverride`, `SegmentChannel`, `PointChannel`, `MeasureOptions`, `ChannelStats`, `TransientStats`, `ComboReport`, `MeasureReport`, `StepWindow`, `parseMeasureArgs`, `runMeasurement`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport`, and `main`.
 - **Anti-scope:** Must never modify files under `src/`, `tests/`, `lessons/`, or `docs/`, never tune physics constants on the caller's behalf, and never bypass `checkStability` (a `StabilityError` is reported per combination, not suppressed).
 
 **Invariants:**
 
-- THE measure CLI SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before constructing a fresh `Engine`, so seeds are independent.
-- THE measure CLI SHALL average each channel over exactly `window` steps after `warm` warmup steps, and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
-- WHEN `--material` overrides are passed, THE measure CLI SHALL apply them through `updateMaterialSpec` before each scene is built and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
+- THE measure CLI SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before constructing a fresh `Engine` or rebuilding `SimulationController`, so seeds are independent.
+- THE measure CLI SHALL average each channel over `window` steps after `warm` warmup steps (in whole `stepsPerFrame` frames when `--engine` is set), and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
+- WHEN `--material` overrides are passed, THE measure CLI SHALL apply them through `updateMaterialSpec` before building the engine and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
 - THE measure CLI SHALL report a `StabilityError` for a combination as that combination's `error` and continue with the remaining combinations.
-- THE measure CLI SHALL contain zero `any` and import only from `src/sim/`, `src/ui/experiments.ts`, and `src/ui/probes.ts`.
+- WHEN `--engine gpu` is invoked from `main()` without `ELECTRON_CANVAS_GPU_LOCK_HELD`, THE measure CLI SHALL serialize execution under `/tmp/electron-canvas-gpu.lock` via `flock` and pin the Dawn `GPU` instance for the lifetime of `GPUDevice`.
 
 ## Module `scripts/wgsl-check.ts`
 
@@ -1183,12 +1183,13 @@ CLI (`npx tsx feasibility/report-tables.ts [dir]`) that renders markdown summary
 ## Module `feasibility/run.ts`
 
 CLI runner (`npm run feasibility`) for feasibility cases F1 through F8.
-- **Scope:** Owns `CliOptions`, `parseArgs` (`--quick`, `--only`, `--seeds`, `--set key=value`, `--set mat.<Material>.<field>=value`, `--tag`), `resultPath`, `getEngineCommit`, `getEngineDirty`, and `runFeasibilityCli`.
+- **Scope:** Owns `CliOptions`, `parseArgs` (`--quick`, `--only`, `--seeds`, `--lesson-world`, `--set key=value`, `--set mat.<Material>.<field>=value`, `--tag`), `resultPath`, `getEngineCommit`, `getEngineDirty`, and `runFeasibilityCli`.
 - **Anti-scope:** Must never weaken a case's pass criteria; overrides are recorded in the result file so tuned runs stay distinguishable.
 
 **Invariants:**
 
 - WHEN a case finishes, THE run module SHALL write its result JSON under `feasibility/results/` (or `feasibility/results/quick/` with `--quick`) named by case id and optional tag, recording the engine commit and whether the working tree was dirty.
+- WHEN `--lesson-world` is passed, THE run module SHALL merge `LESSON_WORLD_OVERRIDES` into `opts.overrides` so any subsequent `--set` flags take precedence.
 
 ## Module `feasibility/scenes.ts`
 
@@ -1203,12 +1204,13 @@ Scene generators for feasibility cases F1 through F8.
 ## Module `feasibility/types.ts`
 
 Shared types and the world-settings resolver for the feasibility suite.
-- **Scope:** Owns `RunOptions`, `FeasibilityResult`, `FeasibilityCase`, and `resolveWorldSettings`; re-exports `MaterialOverrides`.
+- **Scope:** Owns `RunOptions`, `FeasibilityResult`, `FeasibilityCase`, `LESSON_WORLD_OVERRIDES`, and `resolveWorldSettings`; re-exports `MaterialOverrides`.
 - **Anti-scope:** Must never import UI, DOM or WebGPU modules.
 
 **Invariants:**
 
 - WHEN `resolveWorldSettings` overrides `c` without an explicit `dt`, THE types module SHALL merge onto `DEFAULT_WORLD` and reset `dt = 0.35 * dx / c` so the light Courant condition still holds before `new Engine(...)` runs `checkStability`.
+- THE types module SHALL export `LESSON_WORLD_OVERRIDES` combining `CANONICAL_LESSON_WORLD` with `dt: DEFAULT_WORLD.dt` so lesson-regime feasibility runs match interactive preset world settings without importing `src/ui/*`.
 - **See:** [docs/adr/0018-explicit-solver-regime-configuration.md](../adr/0018-explicit-solver-regime-configuration.md)
 
 ## Module `bench/browser.ts`

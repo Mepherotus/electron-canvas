@@ -5,6 +5,7 @@ import { MaterialCode, siteMaterial } from '../../src/sim/scene.js';
 import { UI_STRINGS } from '../../src/ui/strings.js';
 import {
   SimulationSession,
+  SimulationController,
   BrowserApp,
   getProbeHitRadiusSites,
   getInitialScopeAveragingWindow,
@@ -411,19 +412,20 @@ describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §
     expect(appTs).toContain('computeLatestAveragedValue');
   });
 
-  it('initializes scopeAveragingWindow from DOM select value with 128 fallback', () => {
+  it('initializes scopeAveragingWindow from DOM select value with 512 fallback', () => {
     const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
     expect(appTs).toMatch(
-      /let\s+scopeAveragingWindow\s*=\s*scopeAvgSelect\?\.value\s*\?\s*parseInt\(scopeAvgSelect\.value,\s*10\)\s*:\s*128/,
+      /let\s+scopeAveragingWindow\s*=\s*scopeAvgSelect\?\.value\s*\?\s*parseInt\(scopeAvgSelect\.value,\s*10\)\s*:\s*512/,
     );
     expect(appTs).not.toMatch(/let\s+scopeAveragingWindow\s*=\s*16;/);
 
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '512' } as any) })).toBe(512);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '128' } as any) })).toBe(128);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '64' } as any) })).toBe(64);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '16' } as any) })).toBe(16);
-    expect(getInitialScopeAveragingWindow({ getElementById: () => null })).toBe(128);
-    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: 'invalid' } as any) })).toBe(128);
-    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '-5' } as any) })).toBe(128);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => null })).toBe(512);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: 'invalid' } as any) })).toBe(512);
+    expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '-5' } as any) })).toBe(512);
   });
 
 
@@ -466,8 +468,11 @@ describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §
   it('includes #btn-flip-polarity, signed voltage slider [-20, 20], and smooth scope averaging options in index.html', () => {
     expect(html).toContain('id="btn-flip-polarity"');
     expect(html).toMatch(/id="slider-voltage"[^>]*min="-20"[^>]*max="20"/);
-    expect(html).toMatch(/<option value="128" selected>/);
+    expect(html).toContain('<option value="1">');
+    expect(html).toContain('<option value="64">');
     expect(html).toContain('<option value="256">');
+    expect(html).toMatch(/<option value="512" selected>/);
+    expect(html).toContain('<option value="1024">');
   });
 
   it('initializes voltageKernelRadius=3, voltageMapMode="potential", activeElectrodeId=null', () => {
@@ -1775,6 +1780,74 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     const attachWorkspaceIdx = appTs.indexOf('workspaceController = attachWorkspaceEvents(', initAppIdx);
     const startupStepIdx = appTs.indexOf('browserApp.applyLessonStep(session.activeStepIndex);', attachWorkspaceIdx);
     expect(startupStepIdx).toBeGreaterThan(attachWorkspaceIdx);
+  });
+
+  it('SimulationController.applyLessonStep steps GPU engine during warmupSteps and advances simTime on CPU and GPU', () => {
+    // 1. CPU branch: f8-pn-diode step 0 has warmupSteps = 120
+    const cpuSession = new SimulationSession('f8-pn-diode');
+    const cpuCtrl = new SimulationController({ session: cpuSession });
+    expect(cpuCtrl.simTime).toBe(0);
+    expect(cpuCtrl.applyLessonStep(0)).toBeTruthy();
+    expect(cpuCtrl.simTime).toBeCloseTo(120 * cpuSession.world.dt, 8);
+
+    // 2. GPU branch with mock gpuEngine
+    const gpuSession = new SimulationSession('f8-pn-diode');
+    const stepCalls: number[] = [];
+    const updateProbesMock = vi.fn();
+    const mockGpuEngine = {
+      step: vi.fn((n: number) => {
+        stepCalls.push(n);
+      }),
+      updateProbes: updateProbesMock,
+      syncProbes: updateProbesMock,
+      syncSceneMaterials: vi.fn(),
+      syncSceneElectrodes: vi.fn(),
+      updateMaterialTable: vi.fn(),
+      setSurroundingsTemperature: vi.fn(),
+      setSwitchOpen: vi.fn(),
+      setSource: vi.fn(),
+      uploadPhi: vi.fn(),
+      updatePumpContacts: vi.fn(),
+      updateParams: vi.fn(),
+      setGateVoltage: vi.fn(),
+      pollDiagnostics: vi.fn(() => null),
+      getDiagnostics: vi.fn(() => null),
+      state: { params: { usePinnedPhi: 1 } },
+    } as unknown as WebGPUEngine;
+
+    const gpuCtrl = new SimulationController({ session: gpuSession });
+    gpuCtrl.gpuEngine = mockGpuEngine;
+    expect(gpuCtrl.applyLessonStep(0)).toBeTruthy();
+    const totalGpuSteps = stepCalls.reduce((a, b) => a + b, 0);
+    expect(totalGpuSteps).toBe(120);
+    expect(gpuCtrl.simTime).toBeCloseTo(120 * gpuSession.world.dt, 8);
+    expect(updateProbesMock).toHaveBeenCalled();
+  });
+
+  it('getCellTelemetry samples cell-center potential and formatCellTelemetry hides stale CPU field numbers when gpuActive=true', () => {
+    const session = new SimulationSession('f1-wide-vs-narrow');
+    const grid = session.engine.grid;
+    const ci = 10;
+    const cj = 10;
+    grid.phi.fill(0);
+    const ni = Math.floor((ci + 0.5) / grid.dx);
+    const nj = Math.floor((cj + 0.5) / grid.dx);
+    const stride = grid.nx + 1;
+    grid.phi[nj * stride + ni] = 4.0;
+    grid.phi[nj * stride + (ni + 1)] = 4.0;
+    grid.phi[(nj + 1) * stride + ni] = 4.0;
+    grid.phi[(nj + 1) * stride + (ni + 1)] = 4.0;
+
+    const telemetry = session.getCellTelemetry(ci, cj);
+    expect(telemetry.phi).toBeCloseTo(grid.samplePhi(ci + 0.5, cj + 0.5), 8);
+    expect(telemetry.phi).toBeCloseTo(4.0, 8);
+
+    const cpuText = session.formatCellTelemetry(ci, cj, false);
+    expect(cpuText).toContain('φ = +4.00 V');
+
+    const gpuText = session.formatCellTelemetry(ci, cj, true);
+    expect(gpuText).toContain('φ = — V · |E| = — V/cell');
+    expect(gpuText).not.toContain('+4.00 V');
   });
 });
 
