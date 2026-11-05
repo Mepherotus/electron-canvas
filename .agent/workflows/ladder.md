@@ -53,7 +53,7 @@ Use this harness-agnostic workflow whenever `/ladder <arguments>` is invoked or 
    npx tsx scripts/ladder.ts scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"]
    ```
 2. Inspect `src/` (orient with `graphify-out/GRAPH_REPORT.md` and `graphify query "<topic>" --budget <N>`, then read code with `codegraph_explore`; no broad `grep` sweeps) to identify exact codebase hook points, struct/buffer layouts, and test files for the newly scaffolded phase, and populate its `Functional Description`, `Architectural / Design Description`, and `Prompt for the Implementation Agent` in `docs/IMPLEMENTATION-LADDER.md`.
-3. Run `npx tsx scripts/ladder.ts validate` to confirm all 9 sections, backticked references, and DAG acyclicity pass.
+3. Run `npx tsx scripts/ladder.ts validate` to confirm all 9 sections, backticked references, DAG acyclicity, and the Master Execution Matrix rows of unfinished phases pass.
 
 ### 6. Pre-Execution Goldfish Review (`goldfish <ID>`)
 The goldfish must run in a **fresh session or subagent** that has seen nothing but the slice and the files it references. Never run it inside the elephant's conversation or inside the session that will implement Phase `<ID>`; if no fresh context is available, stop and say so instead of reviewing in place. Full protocol: `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5.

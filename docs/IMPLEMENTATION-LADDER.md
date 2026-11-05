@@ -123,24 +123,24 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
-| **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3` | Gemini Argon | `Normal` | `High` |
 | **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **20** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **21** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
 | **22** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
 | **23** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **24** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **24** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
 | **25** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **26** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **27** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **28** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **28** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
 | **29** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **30** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **30** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **31** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **32** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **33** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **33** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 

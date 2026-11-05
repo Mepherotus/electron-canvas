@@ -429,3 +429,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** A check on a process name, written in the same shell that contains the name, and no look at the log before reporting the run as still going.
 - **Proposed fix:** Run the long command itself in the background so the harness reports its exit, instead of a separate waiter.
 - **Status:** open
+
+### 2026-11-05 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Sync the `Master Execution Matrix` with the phase blocks and make `validate` fail on drift.
+- **Friction:** `scaffold` updated a neighbour's block line but not its matrix row, so it was a source of this drift and every `--after` or `--before` run would have failed the new check. The task's list of affected unfinished phases also left out `6C` and `6D`, whose rows omitted `5A`–`5F` and, for `6D`, `6A`–`6C`; a comparison through `extractReferencedPhaseIds` found them.
+- **Impact:** One extra change to `scaffoldPhase`, and two more rows than listed.
+- **Workaround:** `scaffoldPhase` now writes the token to both neighbours' rows, and all unfinished rows were copied from their blocks.
+- **Suspected cause:** Dependency lines were edited by hand or by `scaffold` with nothing comparing them to the matrix.
+- **Proposed fix:** None further; `checkMatrixDrift` in `scripts/ladder.ts` now fails `validate`. Ranges expand in block order, not matrix order, so `6A`–`6C` also covers `HOTFIX-1` and `PARITY-1`; keep that in mind when writing a range.
+- **Status:** open

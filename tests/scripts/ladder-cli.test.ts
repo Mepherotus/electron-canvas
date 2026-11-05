@@ -7,6 +7,8 @@
  * - THE tests SHALL fail if `note` places a note anywhere but the end of the TODO section.
  * - THE tests SHALL fail if a replacement pattern in free text changes any other ladder text.
  * - THE tests SHALL fail if `validate` accepts a status outside `READY`, `IN_PROGRESS`, `BLOCKED` and `DONE`.
+ * - THE tests SHALL fail if `validate` accepts a matrix row of an unfinished phase that resolves to other phases than its block, or rejects a DONE row or an equivalent range.
+ * - THE tests SHALL fail if `scaffold` leaves a neighbouring matrix row behind its block.
  * @see ../../scripts/ladder.ts
  */
 
@@ -29,14 +31,14 @@ import {
 } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
-const phaseBlock = (id: string, status: string, todos: string[]): string =>
+const phaseBlock = (id: string, status: string, todos: string[], up = '—', down = '—'): string =>
   [
     `## Phase \`${id}\`: Title of ${id}`,
     '',
     `* **Phase ID:** \`${id}\``,
     `* **Status:** ${status}`,
-    '* **Depends On (Upstream):** —',
-    '* **Depended On By (Downstream):** —',
+    `* **Depends On (Upstream):** ${up}`,
+    `* **Depended On By (Downstream):** ${down}`,
     '* **Functional Description:**',
     '  * Does a thing.',
     '* **Architectural / Design Description:**',
@@ -76,6 +78,36 @@ const fixture = (statusP2 = 'READY', extraTodo: string[] = []): string =>
     '',
     phaseBlock('P2', statusP2, ['**Checkpoint `P2-1`:** only entry.', ...extraTodo]),
     '',
+  ].join('\n');
+
+interface DagPhase {
+  id: string;
+  status?: string;
+  up?: string;
+  down?: string;
+  rowUp?: string;
+  rowDown?: string;
+}
+
+/** A ladder whose matrix cells equal the block lines unless `rowUp` / `rowDown` override them. */
+const dagFixture = (dagPhases: readonly DagPhase[], extraRows: string[] = []): string =>
+  [
+    '## Master Execution Matrix',
+    '',
+    '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+    ...dagPhases.map(
+      (p, i) =>
+        `| **${i + 1}** | **\`${p.id}\`** | \`READY\` | Title | ${p.rowUp ?? p.up ?? '—'} | ${p.rowDown ?? p.down ?? '—'} | M | \`Normal\` | \`Low\` |`,
+    ),
+    ...extraRows,
+    '',
+    ...dagPhases.flatMap((p) => [
+      phaseBlock(p.id, p.status ?? 'READY', ['Entry.'], p.up, p.down),
+      '',
+      '---',
+      '',
+    ]),
   ].join('\n');
 
 describe('parseLadder TODO section', () => {
@@ -189,6 +221,87 @@ describe('validateLadder', () => {
     expect(errors(fixture('READY', ['**Mutation Regression:** `P9`'])).join('\n')).toMatch(
       /Phase P2: unresolved reference `P9` in "Mutation Regression"/,
     );
+  });
+});
+
+describe('validateLadder matrix drift', () => {
+  const errors = (md: string): string[] => validateLadder(md, parseLadder(md)).errors;
+  const P1: DagPhase = { id: 'P1', down: '`P2`' };
+
+  it('accepts the real ladder', () => {
+    const md = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+    expect(errors(md)).toEqual([]);
+  });
+
+  it('names a phase the row omits from either column', () => {
+    expect(errors(dagFixture([{ ...P1, rowDown: '—' }, { id: 'P2', up: '`P1`' }]))).toEqual([
+      'Phase P1: matrix "Downstream Deps" differs from its block (missing: P2; extra: none).',
+    ]);
+    expect(errors(dagFixture([P1, { id: 'P2', up: '`P1`', rowUp: '—' }]))).toEqual([
+      'Phase P2: matrix "Upstream Deps" differs from its block (missing: P1; extra: none).',
+    ]);
+  });
+
+  it('names a phase only the row has', () => {
+    const md = dagFixture([P1, { id: 'P2', up: '`P1`', rowDown: '`P1`' }]);
+    expect(errors(md)).toEqual([
+      'Phase P2: matrix "Downstream Deps" differs from its block (missing: none; extra: P1).',
+    ]);
+  });
+
+  it('treats a row token that names no phase as drift', () => {
+    const md = dagFixture([P1, { id: 'P2', up: '`P1`', rowUp: '`P1`, `P9`' }]);
+    expect(errors(md)).toEqual(['Phase P2: unresolved reference `P9` in matrix "Upstream Deps".']);
+  });
+
+  it('expands ranges on both sides in block order', () => {
+    const phases: DagPhase[] = [
+      { id: 'P1' },
+      { id: 'P2' },
+      { id: 'P3' },
+      { id: 'P4', up: '`P1`, `P2`, `P3`', rowUp: '`P1`–`P3`' },
+      { id: 'P5', up: '`P1`–`P3`', rowUp: '`P1`, `P2`, `P3`' },
+    ];
+    expect(errors(dagFixture(phases))).toEqual([]);
+    expect(errors(dagFixture([...phases.slice(0, 3), { id: 'P4', up: '`P1`, `P3`', rowUp: '`P1`–`P3`' }]))).toEqual([
+      'Phase P4: matrix "Upstream Deps" differs from its block (missing: none; extra: P2).',
+    ]);
+  });
+
+  it('ignores the row of a DONE phase by its block status', () => {
+    const drifted: DagPhase = { id: 'P1', down: '`P2`', rowDown: '—' };
+    expect(errors(dagFixture([{ ...drifted, status: 'DONE' }, { id: 'P2', up: '`P1`' }]))).toEqual([]);
+    expect(errors(dagFixture([{ ...drifted, status: 'BLOCKED (P2)' }, { id: 'P2', up: '`P1`' }])).join('\n')).toMatch(
+      /Phase P1: matrix "Downstream Deps"/,
+    );
+  });
+
+  it('requires a row for every unfinished phase and a block for every row', () => {
+    const noRow = dagFixture([P1, { id: 'P2', up: '`P1`' }]).replace(/^\| \*\*2\*\*.*\n/m, '');
+    expect(errors(noRow)).toEqual(['Phase P2: missing Master Execution Matrix row.']);
+
+    const doneNoRow = dagFixture([P1, { id: 'P2', up: '`P1`', status: 'DONE' }]).replace(/^\| \*\*2\*\*.*\n/m, '');
+    expect(errors(doneNoRow)).toEqual([]);
+
+    const extraRow = '| **9** | **`P9`** | `READY` | Title | — | — | M | `Normal` | `Low` |';
+    expect(errors(dagFixture([{ id: 'P1' }], [extraRow]))).toEqual([
+      'Phase P9: Master Execution Matrix row has no phase block.',
+    ]);
+  });
+
+  it('rejects a duplicate row, a row with shifted columns and a ladder without a matrix', () => {
+    const dup = '| **2** | **`P1`** | `READY` | Title | — | — | M | `Normal` | `Low` |';
+    expect(errors(dagFixture([{ id: 'P1' }], [dup]))).toEqual([
+      'Phase P1: duplicate Master Execution Matrix row.',
+    ]);
+
+    const shifted = '| **2** | **`P2`** | `READY` | Title | with pipe | — | — | M | `Normal` | `Low` |';
+    expect(errors(dagFixture([{ id: 'P1' }], [shifted])).join('\n')).toContain(
+      `Malformed Master Execution Matrix row: ${shifted}`,
+    );
+
+    const noMatrix = dagFixture([{ id: 'P1' }]).replace('## Master Execution Matrix', '## Renamed');
+    expect(errors(noMatrix)).toEqual(['Missing "## Master Execution Matrix" table.']);
   });
 });
 
@@ -306,5 +419,15 @@ describe('ladder CLI writes', () => {
     expect(out).toContain("| Cost $' and $& title |");
     expect(out.match(/^## Phase `P2`/gm)).toHaveLength(1);
     expect(out).toContain('4. Run `npm run ladder done P3`, then `npm run graph:semantic`.');
+  }, 30_000);
+
+  it('scaffold keeps the matrix rows of both neighbours equal to their blocks', () => {
+    const r = setup();
+    const res = ladder(r, 'scaffold', 'P3', 'Middle', '--after', 'P1', '--before', 'P2');
+    expect(res.status, res.stderr).toBe(0);
+    const out = text(r);
+    expect(out).toMatch(/^\| \*\*\d+\*\* \| \*\*`P1`\*\* \| `READY` \| Title of P1 \| — \| `P3` \| M \|/m);
+    expect(out).toMatch(/^\| \*\*\d+\*\* \| \*\*`P2`\*\* \| `READY` \| Title of P2 \| `P3` \| — \| M \|/m);
+    expect(validateLadder(out, parseLadder(out)).errors).toEqual([]);
   }, 30_000);
 });

@@ -1,11 +1,13 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatHandoff`, `handoffFingerprint`, `checkHandoff`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatHandoff`, `handoffFingerprint`, `checkHandoff`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
+ * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
  * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
  * - WHEN `handoff <ID>` is invoked on a phase without a `Code-fit pass` handoff note, THE ladder CLI SHALL refuse without writing the file; `export-slice <ID>` SHALL warn on stderr, and `done <ID>` SHALL name the newly promoted phases that still need the pass.
@@ -87,6 +89,29 @@ function replaceLiteral(text: string, search: string | RegExp, replacement: stri
 function dedentBlock(text: string, spaces: number = 2): string {
   const prefix = new RegExp(`^ {1,${spaces}}`, 'gm');
   return text.replace(prefix, '').trim();
+}
+
+/** Group 2 holds the body rows of the `Master Execution Matrix` table. */
+const MATRIX_SECTION_REGEX =
+  /(^## Master Execution Matrix\r?\n[\s\S]*?\r?\n\|?\s*:?---+:?\s*\|[^\r\n]*\r?\n)((?:\|[^\r\n]*\r?\n)+)/m;
+const MATRIX_ROW_ID_REGEX = /^\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*/;
+const MATRIX_COLUMN_COUNT = 9;
+const MATRIX_UPSTREAM_COLUMN = 4;
+const MATRIX_DOWNSTREAM_COLUMN = 5;
+
+function matrixRowLines(md: string): string[] | null {
+  const rowsBlock = md.match(MATRIX_SECTION_REGEX)?.[2];
+  return rowsBlock
+    ? rowsBlock
+        .trimEnd()
+        .split(/\r?\n/)
+        .filter((line) => line.trim().startsWith('|'))
+    : null;
+}
+
+/** The `|`-separated parts of a row, whose column `n` sits at index `n + 1`. */
+function matrixRowCells(row: string): string[] {
+  return row.split('|').slice(1, -1);
 }
 
 export function extractHistoricalBaselineIds(md: string): Set<string> {
@@ -242,6 +267,83 @@ export interface ValidationResult {
   errors: string[];
 }
 
+/** Backticked tokens of `spec` that name neither a phase, a historical baseline ID, nor a range of those. */
+function findUnresolvedTokens(
+  spec: string,
+  isKnownId: (upperId: string) => boolean,
+): string[] {
+  const unresolved: string[] = [];
+  for (const m of spec.matchAll(/`([^`]+)`/g)) {
+    const rawToken = (m[1] ?? '').trim();
+    if (isKnownId(rawToken.toUpperCase())) continue;
+    const rangeParts = rawToken.split(/\s*(?:–|—|-|\.\.)\s*/);
+    if (rangeParts.length === 2 && rangeParts.every((part) => isKnownId(part.toUpperCase()))) {
+      continue;
+    }
+    unresolved.push(rawToken);
+  }
+  return unresolved;
+}
+
+/**
+ * Compares the matrix with the phase blocks, which are the DAG. Both sides go through
+ * `extractReferencedPhaseIds`, so a range means the same phases on either side. DONE phases are
+ * skipped by their block status, because their rows abbreviate history that no longer schedules work.
+ */
+export function checkMatrixDrift(md: string, phases: readonly PhaseNode[]): string[] {
+  const rows = matrixRowLines(md);
+  if (!rows) return ['Missing "## Master Execution Matrix" table.'];
+
+  const errors: string[] = [];
+  const phaseIds = new Set(phases.map((p) => p.id.toUpperCase()));
+  const baselineIds = extractHistoricalBaselineIds(md);
+  const isKnownId = (upperId: string): boolean => phaseIds.has(upperId) || baselineIds.has(upperId);
+
+  const rowsById = new Map<string, string[]>();
+  for (const row of rows) {
+    const id = row.match(MATRIX_ROW_ID_REGEX)?.[1]?.trim();
+    const cells = matrixRowCells(row);
+    if (!id || cells.length !== MATRIX_COLUMN_COUNT) {
+      errors.push(`Malformed Master Execution Matrix row: ${row}`);
+      continue;
+    }
+    if (rowsById.has(id.toUpperCase())) {
+      errors.push(`Phase ${id}: duplicate Master Execution Matrix row.`);
+    }
+    rowsById.set(id.toUpperCase(), cells);
+    if (!phaseIds.has(id.toUpperCase())) {
+      errors.push(`Phase ${id}: Master Execution Matrix row has no phase block.`);
+    }
+  }
+
+  for (const p of phases) {
+    if (isPhaseDone(p)) continue;
+    const cells = rowsById.get(p.id.toUpperCase());
+    if (!cells) {
+      errors.push(`Phase ${p.id}: missing Master Execution Matrix row.`);
+      continue;
+    }
+    for (const [column, cell, blockSpec] of [
+      ['Upstream Deps', cells[MATRIX_UPSTREAM_COLUMN] ?? '', p.dependsOn],
+      ['Downstream Deps', cells[MATRIX_DOWNSTREAM_COLUMN] ?? '', p.dependedOnBy],
+    ] as const) {
+      for (const token of findUnresolvedTokens(cell, isKnownId)) {
+        errors.push(`Phase ${p.id}: unresolved reference \`${token}\` in matrix "${column}".`);
+      }
+      const matrixIds = extractReferencedPhaseIds(cell, phases);
+      const blockIds = extractReferencedPhaseIds(blockSpec, phases);
+      const missing = blockIds.filter((id) => !matrixIds.includes(id));
+      const extra = matrixIds.filter((id) => !blockIds.includes(id));
+      if (missing.length > 0 || extra.length > 0) {
+        errors.push(
+          `Phase ${p.id}: matrix "${column}" differs from its block (missing: ${missing.join(', ') || 'none'}; extra: ${extra.join(', ') || 'none'}).`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
 export function validateLadder(
   md: string,
   phases: readonly PhaseNode[],
@@ -311,26 +413,11 @@ export function validateLadder(
       ['Depends On (Upstream)', p.dependsOn],
       ['Depended On By (Downstream)', p.dependedOnBy],
     ] as const) {
-      for (const m of spec.matchAll(/`([^`]+)`/g)) {
-        const rawToken = (m[1] ?? '').trim();
-        const upper = rawToken.toUpperCase();
-        if (phaseMap.has(upper) || baselineIds.has(upper)) {
-          continue;
-        }
-        const rangeParts = rawToken.split(/\s*(?:–|—|-|\.\.)\s*/);
-        if (
-          rangeParts.length === 2 &&
-          rangeParts.every(
-            (part) =>
-              phaseMap.has(part.toUpperCase()) ||
-              baselineIds.has(part.toUpperCase()),
-          )
-        ) {
-          continue;
-        }
-        errors.push(
-          `Phase ${p.id}: unresolved reference \`${rawToken}\` in "${label}".`,
-        );
+      for (const token of findUnresolvedTokens(
+        spec,
+        (upperId) => phaseMap.has(upperId) || baselineIds.has(upperId),
+      )) {
+        errors.push(`Phase ${p.id}: unresolved reference \`${token}\` in "${label}".`);
       }
     }
   }
@@ -377,6 +464,8 @@ export function validateLadder(
       dfs(u);
     }
   }
+
+  errors.push(...checkMatrixDrift(md, phases));
 
   return { valid: errors.length === 0, errors };
 }
@@ -991,6 +1080,19 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
   return { id: rawId, title, afterIds, beforeIds, model };
 }
 
+function appendDependencyToken(currentVal: string, newTokenId: string): string {
+  const tokenPattern = new RegExp(
+    `\`${newTokenId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\``,
+    'i',
+  );
+  if (tokenPattern.test(currentVal)) {
+    return currentVal;
+  }
+  return currentVal === '—' || currentVal === '-' || !currentVal
+    ? `\`${newTokenId}\``
+    : `${currentVal}, \`${newTokenId}\``;
+}
+
 function appendDependencyTokenToLine(
   rawBlock: string,
   fieldLabel: 'Depends On (Upstream)' | 'Depended On By (Downstream)',
@@ -1000,19 +1102,25 @@ function appendDependencyTokenToLine(
   const lineRegex = new RegExp(`^(\\* \\*\\*${escapedLabel}:\\*\\*\\s*)(.+)$`, 'm');
   const match = rawBlock.match(lineRegex);
   if (!match?.[1] || !match[2]) return rawBlock;
-  const currentVal = match[2].trim();
-  const tokenPattern = new RegExp(
-    `\`${newTokenId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\``,
-    'i',
-  );
-  if (tokenPattern.test(currentVal)) {
-    return rawBlock;
-  }
-  const updatedVal =
-    currentVal === '—' || currentVal === '-' || !currentVal
-      ? `\`${newTokenId}\``
-      : `${currentVal}, \`${newTokenId}\``;
+  const updatedVal = appendDependencyToken(match[2].trim(), newTokenId);
   return replaceLiteral(rawBlock, lineRegex, `${match[1]}${updatedVal}`);
+}
+
+/** Keeps a neighbour's matrix row equal to the block line that `appendDependencyTokenToLine` changed. */
+function appendDependencyTokenToMatrixRow(
+  md: string,
+  phaseId: string,
+  column: typeof MATRIX_UPSTREAM_COLUMN | typeof MATRIX_DOWNSTREAM_COLUMN,
+  newTokenId: string,
+): string {
+  const row = matrixRowLines(md)?.find(
+    (line) => line.match(MATRIX_ROW_ID_REGEX)?.[1]?.trim().toUpperCase() === phaseId.toUpperCase(),
+  );
+  if (!row) return md;
+  const cells = matrixRowCells(row);
+  if (cells.length !== MATRIX_COLUMN_COUNT) return md;
+  cells[column] = ` ${appendDependencyToken((cells[column] ?? '').trim(), newTokenId)} `;
+  return replaceLiteral(md, row, `|${cells.join('|')}|`);
 }
 
 function updateMasterMatrixWithScaffold(
@@ -1022,24 +1130,16 @@ function updateMasterMatrixWithScaffold(
   upstreamCell: string,
   downstreamCell: string,
 ): string {
-  const matrixSectionRegex =
-    /(^## Master Execution Matrix\r?\n[\s\S]*?\r?\n\|?\s*:?---+:?\s*\|[^\r\n]*\r?\n)((?:\|[^\r\n]*\r?\n)+)/m;
-  const match = md.match(matrixSectionRegex);
-  if (!match?.[1] || !match[2]) {
+  const headerPart = md.match(MATRIX_SECTION_REGEX)?.[1];
+  const rowLines = matrixRowLines(md);
+  if (!headerPart || !rowLines) {
     return md;
   }
-
-  const headerPart = match[1];
-  const rowsBlock = match[2];
-  const rowLines = rowsBlock
-    .trimEnd()
-    .split(/\r?\n/)
-    .filter((line) => line.trim().startsWith('|'));
 
   const newRow = `| **0** | **\`${opts.id}\`** | \`${matrixStatus}\` | ${opts.title} | ${upstreamCell} | ${downstreamCell} | ${opts.model} | \`Normal\` | \`High\` |`;
 
   const extractRowPhaseId = (row: string): string => {
-    const m = row.match(/^\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*/);
+    const m = row.match(MATRIX_ROW_ID_REGEX);
     return (m?.[1] ?? '').trim().toUpperCase();
   };
 
@@ -1069,7 +1169,7 @@ function updateMasterMatrixWithScaffold(
 
   return replaceLiteral(
     md,
-    matrixSectionRegex,
+    MATRIX_SECTION_REGEX,
     `${headerPart}${renumberedRows.join('\n')}\n`,
   );
 }
@@ -1139,6 +1239,7 @@ function scaffoldPhase(
         opts.id,
       );
       nextMd = replaceLiteral(nextMd, upNode.rawBlock, updatedBlock);
+      nextMd = appendDependencyTokenToMatrixRow(nextMd, upNode.id, MATRIX_DOWNSTREAM_COLUMN, opts.id);
       upNode.rawBlock = updatedBlock;
     }
   }
@@ -1153,6 +1254,7 @@ function scaffoldPhase(
         opts.id,
       );
       nextMd = replaceLiteral(nextMd, downNode.rawBlock, updatedBlock);
+      nextMd = appendDependencyTokenToMatrixRow(nextMd, downNode.id, MATRIX_UPSTREAM_COLUMN, opts.id);
       downNode.rawBlock = updatedBlock;
     }
   }
