@@ -118,7 +118,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Left unchanged for the owner to decide.
 - **Suspected cause:** Allow-list written before the newer subcommands.
 - **Proposed fix:** `.claude/settings.json` → owner chooses which read-only subcommands to allow.
-- **Status:** open
+- **Status:** adopted → `.claude/settings.json` allows `export-slice` and `get`; commands that write stay prompted
 
 ### 2026-11-04 | — | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -348,7 +348,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Fixed the scripts with tests, corrected the docs, and recorded the broken MCP servers as a known limit until the owner approves the machine-level fix.
 - **Suspected cause:** Claude Code cannot observe Antigravity, so claims about it came from single reports and inference.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → when the elephant documents harness behaviour it cannot observe, mark it unverified until a worker or reviewer confirms it.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1
 
 ### 2026-11-05 | — | minor | environment
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -359,3 +359,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The plugin config was written for a server that starts in the workspace.
 - **Proposed fix:** None further if the check in Antigravity passes. `/usr/local/bin/wgsl-tools` needs `sudo`, so it stays a documented owner step.
 - **Status:** adopted → the Antigravity check on 2026-11-05 passed all six steps; `.agents/plugins/electron-canvas/mcp_config.json`
+
+### 2026-11-05 | — | none | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Persist the pending actions in the ladder.
+- **Friction:** None. The pending items lived only in chat, so `TOOLS-1` and `UX-0` now hold them as phases, with notes on `UX-2` and `VER-5F` for the rest.
+- **Impact:** None.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** None further.
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md`

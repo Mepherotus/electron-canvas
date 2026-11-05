@@ -90,15 +90,16 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
 1. **`HOTFIX-1`**: restores a green `main`, which every other phase's verification gate needs. Small.
-2. **`DOCS-1` → `CI-1`**: both edit `AGENTS.md`, so one after the other. `CI-1` keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge) and `UX-2` (rendering only). Finish all four before step 3.
+2. **`DOCS-1` → `CI-1`**: both edit `AGENTS.md`, so one after the other. `CI-1` keeps `main` green, since the owner pushes to `main` directly. **In parallel:** `UI-1` (modified/outdated canvas badge). Finish all three before step 3.
    **`HOTFIX-2`** follows `UI-1`, after its own Goldfish review, and finishes before step 3 starts.
 3. **`VER-5F` → `FIX-5F`**: separate worker sessions, so the session that fixes the code did not write the oracles. One combined Goldfish review covers both before either starts. Nothing else runs in this working tree during their mutation stages.
+   **`TOOLS-1` → `UX-2`** follow `FIX-5F` (owner decision, 2026-11-05: nothing on the critical path needs `UX-2`, which only feeds `7A`). `UX-2` may move after `PARITY-1` if the owner wants the critical path to keep moving.
 4. **`PARITY-1`**: the critical path. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. It runs after `FIX-5F` so its baselines record the corrected voltmeters.
 5. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`**: one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it changes the Fermi pressure setup that `L02` depends on, and it edits the same contact logic as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
 6. **`6.0` and `6B`**. **In parallel.**
 7. **`PHYS-1` → `PHYS-2` → `PHYS-3`**.
 8. **`6C` → `6D`**.
-9. **`UX-1` → `UX-3`**: any time after their upstreams are done, when capacity allows.
+9. **`UX-0` → `UX-1` → `UX-3`**: any time after their upstreams are done, when capacity allows.
 10. **`7A`**: last.
 
 ## Master Execution Matrix
@@ -117,24 +118,26 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
-| **13** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **14** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
-| **15** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
-| **16** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **18** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **19** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **20** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **22** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **23** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **24** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **25** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **26** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **27** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **28** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **30** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **13** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
+| **14** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
+| **15** | **`TOOLS-1`** | `READY` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
+| **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `BLOCKED` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **20** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **22** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **23** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **24** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **25** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **26** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **28** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `6.0`, `6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **30** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **31** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **32** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `HOTFIX-1`, `CI-1`, `6A-R`, `DOCS-1`, `VER-5F`, `FIX-5F` | Release `v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -616,7 +619,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PARITY-1`
 * **Status:** BLOCKED (HOTFIX-1, FIX-5F)
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
-* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`
+* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
   * **Evidence (headless Dawn, seed 1, same preset / voltage / temperature / window on both paths; GPU through `new SimulationController({ presetId, device })` and `stepFrame()`, exactly as the app runs it):**
@@ -936,6 +939,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Combined Goldfish review 2026-11-04 resolved (spec above already edited to match), 0 blockers. FIX: G1-1 one tolerance definition and `N = 206` for `G3`, with `docs/audits/VER-5F-mutants.json` oracle text aligned; G1-2 floors from 0.8 × the lowest 3-seed mean; G2-1 75×47 nodes; G2-2 field write order; G5-1 `BLOCKED` if a sole-kill oracle fails; G6-1 shared helper and `B1b` companion. REJECT: the G1-1 option of accepting either bound; the G1-2 `:428` band around 4 V, because clean `src/` reads 1.4 V at zero steps; the G6-2 `rawResults[1]` evidence, because no test asserts it. The review's 8/8 `SURVIVED` and `KILLED` results were traced by hand, so `mutation:baseline` is still the first real run.
   * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
   * **[Handoff Note]:** Code-fit pass 2026-11-04: all eight mutant snippets match exactly once; every cited test line matches; floors re-measured unchanged (f1-wide-vs-narrow V_wire seed-min 2.3945, f4-capacitor V_cap seed-min 3.5033, CPU only). Mode changed to Normal because agy --mode auto is not available on this account. Enumerate, removed-behaviour, stale-input and round-trip items do not apply: this phase changes tests only.
+  * **[Handoff Note]:** Elephant update (2026-11-05), superseding the order in the earlier note: this phase now runs before UX-2, and HOTFIX-2 and UI-1 are DONE. The drift audit of this phase is the first live test of four things, so check each one: the two-commit rule in Worker Contract item 8, the gitHead check on a phase's own mutation report, the pre-commit restamp of graphify-out/GRAPH_REPORT.md from a sandboxed commit, and a real finalized from npm run graph:semantic, which also picks up the WGSL_DEPOSIT and WGSL_BOND_HELPERS exports.
 
 ---
 
@@ -1432,7 +1436,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `HOTFIX-2`
 * **Status:** DONE
 * **Depends On (Upstream):** `UI-1`
-* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Depended On By (Downstream):** `UX-1`, `7A`, `TOOLS-1`
 * **Functional Description:**
   * **Problem (Elephant review of `UI-1`, November 2026):** `UI-1` is `DONE` and CI is green, but a second review, measured through the real `resolveStartupSession` and `persistSession`, found three defects in the snapshot paths. Each fix below keeps the `UI-1` contract: only structural edits count, and pristine lessons are not saved.
   * **Defect 1 — startup crash on an unknown preset id.** `resolveStartupSession` (`src/ui/app.ts`) calls `new SimulationSession(lastPresetId)` without a guard, and `getExperimentById` (`src/ui/experiments.ts`) throws for an unknown id, so `initApp` rejects on every load until the origin's storage is cleared. `persistSession` always writes the current preset id, so a saved snapshot and `LAST_PRESET_KEY` normally hold the same id: the snapshot branch catches its own error, clears the snapshot, then reaches the same unguarded call. Measured with `gone-id`: `LAST_PRESET_KEY` alone throws, and snapshot plus `LAST_PRESET_KEY` throws. This regresses the pre-`UI-1` startup, which fell back to the default lesson. Renamed presets are a real case: `getExperimentById` still carries the `f1-thick-thin` alias.
@@ -1521,11 +1525,51 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `UX-0`: UI/UX Spec Design Review & Phone Layout Contract
+
+* **Phase ID:** `UX-0`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `PARITY-1`
+* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Functional Description:**
+  * **Problem (Elephant review, November 2026):** `docs/UI-UX-SPEC.md` had its two design reviews on 2026-10-30, while it was still a plan. Since then `5A`–`5E`, `6A`, `UI-1` and `HOTFIX-2` have landed, and later audits only fixed specific drift. `UX-1` and `UX-3` are its biggest upcoming users.
+  * **Deliverables:**
+    1. A section-by-section check of behaviour, not only names, against the live app. Each statement ends up matching the code, or is listed as a defect for a phase to own.
+    2. A phone layout contract for widths up to 768 px. The spec targets 1920×1080 and has none, yet `UX-3` must build one. `UX-3`'s proposal is the starting point.
+    3. A decision on the top bar: the spec fixes `#top-bar` at 44 px, while `AGENTS.md` §5 requires 48 × 48 px touch targets. `UI-1` deferred this to `UX-3`.
+    4. A check of §5.2: it lists `DRAG_CALLOUT`, `DRAG_PIN` and `RESIZE_CALLOUT`, which do not appear in `src/` or `ArbiterMode`. State how callouts really handle dragging, and correct the state machine or the code's owner.
+    5. A split between the binding contract and history. §0, §1, §2 and §4 mostly hold audit findings and hook points for finished phases.
+* **Architectural / Design Description:**
+  * This phase changes `docs/UI-UX-SPEC.md` and its mockup, and no `src/` code. A defect goes to a ladder note on the phase that owns it.
+  * Keep existing DOM ids and contracts that tests pin. Do this after `PARITY-1`, so it reviews the code `UX-1` and `UX-3` will build on.
+  * Use `scripts/cdp-visual-check.mjs` from `TOOLS-1` for browser checks, and only the `127.0.0.1:8124` origin.
+  * Bump the spec version, and update its reference in `AGENTS.md`.
+  * **Out of scope:** implementing the phone layout, which `UX-3` owns.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 80 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read this handoff file (Phase UX-0) and implement **Phase UX-0: UI/UX Spec Design Review & Phone Layout Contract**.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test or skip one; if a target cannot be met, record the measured values with `npm run ladder note UX-0 "<text>"`, run `npm run ladder status-set UX-0 BLOCKED` and stop, leaving your work in place; never revert it.
+  1. Check each spec section against the live app and record every defect.
+  2. Write the phone layout contract and the top-bar decision, and record the decision with `npm run ladder note UX-0 "<text>"` for the owner to confirm.
+  3. Resolve the §5.2 callout states.
+  4. Separate the binding contract from the history.
+  5. Run `npm run typecheck && npm test && npm run headers:audit && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `UX-0-1`:** The owner confirms the phone layout and the 44 or 48 px top bar before `UX-3` starts.
+  * **Checkpoint `UX-0-2`:** When this phase becomes `READY`, the elephant runs the code-fit pass and a Goldfish review, as for any phase.
+  * **[Handoff Note]:** Scheduled 2026-11-05 at the owner's request. The small cleanup of dead names is separate and sits on `UX-2`.
+
+---
+
 ## Phase `UX-1`: Guided-Lesson Chrome & Information Design (Visual Review)
 
 * **Phase ID:** `UX-1`
-* **Status:** BLOCKED (PARITY-1)
-* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`
+* **Status:** BLOCKED (UX-0)
+* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`
 * **Depended On By (Downstream):** `UX-3`, `7A`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02, on a clean `127.0.0.1` origin at 1920×855, WebGPU, lessons `L02`, `L04` and `L08`. Each item below is a proposal with the evidence behind it, ordered by impact on learning.
@@ -1575,11 +1619,49 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `TOOLS-1`: Reusable CDP Visual Check Helper
+
+* **Phase ID:** `TOOLS-1`
+* **Status:** READY
+* **Depends On (Upstream):** `HOTFIX-2`
+* **Depended On By (Downstream):** `UX-2`, `7A`
+* **Functional Description:**
+  * **Problem (Antigravity adversarial review, November 2026):** every visual gate hand-writes a raw CDP script. The `HOTFIX-2` worker did, and its script read app state before `initApp` had finished. `electron-canvas_chrome-devtools` and `electron-canvas_playwright-webgpu` now work, but a multi-step gate through them takes many separate tool calls, and neither exposes CDP `Storage.clearDataForOrigin`.
+  * **Deliverable:** `scripts/cdp-visual-check.mjs`, usable as a command and as an importable module, so `UX-2`, `UX-0`, `UX-1` and `UX-3` share one tested sequence.
+  * The sequence, each step measured in the review: `PUT /json/new?about:blank`, `GET /json/activate/<id>`, `Storage.clearDataForOrigin` for `http://127.0.0.1:8124` while on `about:blank`, `Page.navigate`, wait for the app, set each viewport with `Emulation.setDeviceMetricsOverride` (1920×1080 and 390×844), `Page.captureScreenshot`, and `GET /json/close/<id>` in a `finally`.
+  * **Waiting for the app:** `Page.navigate` and `Page.reload` return before `initApp` finishes. After each, poll until `#experiment-select` has options or `#webgpu-fallback` is shown, with a stated timeout that fails the run.
+  * **Reporting:** collect `Runtime.exceptionThrown` and console errors, and exit non-zero if any occurred.
+  * **Safety:** refuse any target whose host is not `127.0.0.1`, so the helper can never clear storage on `localhost:8124`, which holds the owner's edited canvases.
+* **Architectural / Design Description:**
+  * Use Node's built-in `fetch` and `WebSocket`. Add no dependency.
+  * Inject the transport, so tests can drive the sequence with a fake CDP endpoint. `tests/scripts/cdp-visual-check.test.ts` covers the step order, the readiness poll and its timeout, the `127.0.0.1` refusal, tab cleanup after a failure, and a non-zero exit on a page error.
+  * Run it with `BypassSandbox: true` in Antigravity (Worker Contract item 5).
+  * Document the command in `AGENTS.md` §1, and leave a `ladder note` for the elephant to point Worker Contract item 5 at it. Give the script a `@module` header that passes `npm run headers:audit`.
+  * **Out of scope:** changing the MCP servers, and any app code.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `Medium` | **Budget:** `< 50 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read this handoff file (Phase TOOLS-1) and implement **Phase TOOLS-1: Reusable CDP Visual Check Helper**.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; this phase changes no physics, so no `npm run measure` runs are needed; never weaken a test or skip one; if a target cannot be met, record the measured values with `npm run ladder note TOOLS-1 "<text>"`, run `npm run ladder status-set TOOLS-1 BLOCKED` and stop, leaving your work in place; never revert it.
+  1. Write `tests/scripts/cdp-visual-check.test.ts` first, against an injected fake transport.
+  2. Implement `scripts/cdp-visual-check.mjs` with its header.
+  3. Run it for real on the clean `http://127.0.0.1:8124/` origin, at both viewports, and record the output paths with `npm run ladder note TOOLS-1 "<text>"`.
+  4. Update `AGENTS.md` §1, and record the Worker Contract change for the elephant with `npm run ladder note TOOLS-1 "<text>"`.
+  5. Run `npm run typecheck && npm test && npm run headers:audit && npm run build`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `TOOLS-1-1`:** Before the handoff, the elephant runs the code-fit pass on this phase and decides whether a Goldfish review is worth it for a tooling phase this small.
+  * **[Handoff Note]:** Scheduled 2026-11-05 from the `HOTFIX-2` tooling friction and claim C5 of `.agent/tmp/antigravity-friction-review.md`. `UX-2` waits for this phase so its visual gate uses the helper.
+
+---
+
 ## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
 
 * **Phase ID:** `UX-2`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`, `HOTFIX-1`
+* **Status:** BLOCKED (TOOLS-1)
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`, `TOOLS-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02 (clean origin, 1920×855, WebGPU). Each item is measured against the visual-encoding standard in the `didactical-physics-visualization` skill. Lesson names map to preset ids: `L02` is `f2-field-before-flow`, `L04` is `f4-capacitor`, `L05` is `f5-inductor`, `L08` is `f8-pn-diode`. Each **Proposal** below is the requirement unless Checkpoint `UX-2-1` changes it.
@@ -1620,6 +1702,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `UX-2-1`:** Confirm the dopant styling with the owner, using a side-by-side screenshot, before applying it across all lessons.
   * **[Handoff Note]:** From HOTFIX-1: main test suite restored to 68/68 green.
   * **[Handoff Note]:** Code-fit pass 2026-11-04: verified render hook points and that WGSL_RENDER_GRID and WGSL_RENDER_VECTORS can read site materials without a new binding; measured pad framing and material bounds from buildScene for all 24 steps. Screenshots from the 2026-11-02 review were not retaken, so each visual claim is unverified until prompt step 1.
+  * **[Handoff Note]:** Elephant task before this phase's Goldfish review (2026-11-05): clean up docs/UI-UX-SPEC.md. Four ids exist only in the mockup: #group-source-toggle (§1.1), #btn-close-world-settings, #why-world-list and #btn-close-why-world (§1.2). Stale names: ensureMaterialEditorDom (wrong case), ScopeRenderer, springK, and src/sim/fields.ts, which is src/sim/field.ts. Re-check each against the code first. The §5.2 callout states go to UX-0, not here. This is also the time to rerun this phase's code-fit items, because TOOLS-1 changes its visual gate: use scripts/cdp-visual-check.mjs.
 
 ---
 
@@ -1750,7 +1833,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
