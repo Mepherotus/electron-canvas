@@ -71,7 +71,7 @@ Before the spec goes to the Goldfish, the elephant runs a **code-fit pass** on i
 4. **Removed behaviour:** when the spec removes, skips or moves a call, list everything that call and its callers also did, and say what happens to each.
 5. **Stale input:** for each value read from storage, a URL or a file, say what happens when it is old, missing or invalid.
 6. **Round trip:** for each saved state, compare its fields with what the running session holds, and require a field-by-field test.
-7. **Prototype:** when a required behaviour changes control flow, apply it in a disposable copy and run the existing test suites there, following the whole path including later callers. A custom probe alone is not enough.
+7. **Prototype:** when a required behaviour changes control flow, apply it in a disposable copy and run the existing test suites there, following the whole path including later callers. A custom probe alone is not enough. In a multi-stage phase, prototype every Stage, not only the first fix found.
 
 When a spec, skill or instruction states how Antigravity or another harness behaves, and the elephant has not seen that behaviour confirmed by a worker, reviewer or log, mark the claim `unverified` in the text. Remove the mark only when someone has observed it from inside that harness.
 
@@ -193,6 +193,8 @@ Each stage returns its findings to the coordinator with `send_message` and touch
 ```
 
 Severities: **🔴 Blocker** (the worker would build the wrong thing or break an invariant), **🟡 Major** (likely rework or an unmeasurable gate), **🟢 Nit** (wording, clarity). Goldfish reviewers report findings only; they do not edit code, the ladder, or notes. The one other file a goldfish writes is its friction log, `docs/logs/GOLDFISH-LOG.md` (§7).
+
+Every report opens with the slice's Stage headings and prompt step numbers copied verbatim, and the elephant compares them with the slice before reading any finding. A numeric or symbol claim quotes the exact line of code it rests on.
 
 ### 5.4 Ready-to-Paste Goldfish Prompt
 Paste into a fresh Antigravity session, replacing `<ID>` and `<STAGES>`:

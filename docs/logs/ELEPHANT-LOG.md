@@ -428,7 +428,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Read the log and the result timestamps, and stopped the waiter.
 - **Suspected cause:** A check on a process name, written in the same shell that contains the name, and no look at the log before reporting the run as still going.
 - **Proposed fix:** Run the long command itself in the background so the harness reports its exit, instead of a separate waiter.
-- **Status:** open
+- **Status:** adopted → working practice; no document change needed
 
 ### 2026-11-05 | — | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -438,7 +438,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** `scaffoldPhase` now writes the token to both neighbours' rows, and all unfinished rows were copied from their blocks.
 - **Suspected cause:** Dependency lines were edited by hand or by `scaffold` with nothing comparing them to the matrix.
 - **Proposed fix:** None further; `checkMatrixDrift` in `scripts/ladder.ts` now fails `validate`. Ranges expand in block order, not matrix order, so `6A`–`6C` also covers `HOTFIX-1` and `PARITY-1`; keep that in mind when writing a range.
-- **Status:** open
+- **Status:** adopted → `checkMatrixDrift` in `scripts/ladder.ts`
 
 ### 2026-11-05 | — | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -468,7 +468,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Prototyped F2, `stepFrameSettled` and the `flock` re-exec in a disposable copy and against the real suites before writing the resolutions.
 - **Suspected cause:** Step 1 item 7 was applied to one finding instead of to every changed control flow in a phase that has several.
 - **Proposed fix:** Prototype every Stage in a multi-stage phase, not only the first fix found, and add a check to item 4 that `hidden` on a styled element really hides it.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 item 7
 
 ### 2026-11-05 | PARITY-1 | minor | review
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -478,7 +478,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Read each cited symbol, and recorded each correction in the finding's ladder note.
 - **Suspected cause:** Long reviews state plausible values from memory instead of quoting the tree.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5 → require evidence as a quoted line, with the exact code, for any numeric or symbol claim.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5.3
 
 ### 2026-11-05 | PARITY-1 | major | review
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -488,7 +488,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Moved the report to `.agent/tmp/phase-PARITY-1-goldfish-2-invalid.md`, set its log entry to `rejected`, and applied only the four points that held. Cause not established.
 - **Suspected cause:** Unknown. The first review ran interactively and matched the slice; this one was headless and its stages may have run in subagents.
 - **Proposed fix:** Start every Goldfish report by copying the slice's Stage headings and prompt step numbers verbatim, and have the elephant compare them with the slice before reading any finding. Owner decision, 2026-11-05: Goldfish reviews run by hand in Antigravity until headless mode is verified. A second headless run was stopped before it finished.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5.3
 
 ### 2026-11-05 | PARITY-1 | none | review
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -498,7 +498,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Checked every cited fact and recorded the two corrections in the ladder notes.
 - **Suspected cause:** N/A
 - **Proposed fix:** Add the verbatim Stage check to the Goldfish protocol in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5 at the next drift audit.
-- **Status:** open
+- **Status:** duplicate → the 2026-11-05 PARITY-1 major review entry above
 
 ### 2026-11-05 | PARITY-1 | minor | environment
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -509,3 +509,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The adapter was never surfaced in test output.
 - **Proposed fix:** Print the adapter in `measure` reports, and state in `AGENTS.md` §6 that headless Dawn runs on `llvmpipe`.
 - **Status:** adopted → `AGENTS.md` §6 and `PARITY-1` Stage A; the rest is `PERF-1`
+
+### 2026-11-06 | PARITY-1 | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Drift audit of `PARITY-1` under the owner's instruction not to rerun the full suite.
+- **Friction:** The evidence table's HUD column used 400 warmup steps, so the 512-step HUD window still held the startup transient: `f7-silicon-temperature` `I_silicon` shows HUD 0.83 against raw 0.09 at warm 400, and 0.17 against 0.18 at warm 3000 (CPU, seeds 1-2). The spec's prompt step 7 did not ask for a warmup longer than the window.
+- **Impact:** About 5 minutes of spot measurement; the HUD columns of the table cannot be read as steady-state values.
+- **Workaround:** Recorded the limit in a `PARITY-1` audit note.
+- **Suspected cause:** The phase spec set the HUD window to 512 steps without revisiting the 400-step default of `--warm`.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → when a spec compares a windowed estimator, require warmup of at least the window length.
+- **Status:** open

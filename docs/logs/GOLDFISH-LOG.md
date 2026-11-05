@@ -110,7 +110,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Passed `projectPath: "/home/mepherotus/Projects/Electron Canvas"` explicitly in `codegraph_explore` calls and flagged the uninlined `Worker Contract` references in G1-3.
 - **Suspected cause:** `codegraph` MCP server inherits the Windows host launcher CWD when spawned without `--project`, and `scripts/ladder.ts export-slice` exports only the phase section without the `Worker Contract` header block.
 - **Proposed fix:** `AGENTS.md §9` / `scripts/ladder.ts` → document passing `projectPath` to `codegraph_explore` MCP calls (or set `cwd` in the MCP server config), and include the `Worker Contract` section in `export-slice` (or reference rules by name rather than number in phase slices).
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` §9 step 2 (`projectPath`); rejected for the slice change, because a Goldfish reviews the phase, not the Worker Contract
 
 
 ### 2026-11-05 | PARITY-1 | blocker | missing-context
@@ -128,4 +128,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Verified all subagent findings and `<file>:<line>` quotes directly against `.agent/tmp/phase-PARITY-1-slice.md` and the live tree in the lead session.
 - **Suspected cause:** N/A
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/ladder/SKILL.md` → keep the verbatim Stage/Prompt Validity Check requirement in all Goldfish prompts and require subagents to include the verbatim slice quote in each finding.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5.3

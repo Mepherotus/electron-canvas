@@ -150,7 +150,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added `Object.assign(globalThis, mod.globals);` in `scripts/measure.ts` (`runMainWithEngine`) right after `const mod = await import('webgpu')`, matching `feasibility/gpu-parity.ts:286`.
 - **Suspected cause:** Vitest GPU suites load Dawn globals in test helpers, whereas standalone Node CLI entrypoints must explicitly copy `mod.globals` onto `globalThis`.
 - **Proposed fix:** `AGENTS.md` §6 (Headless WebGPU Rules) → Note that standalone Node CLI scripts importing `'webgpu'` directly must call `Object.assign(globalThis, globals)` alongside pinning the `GPU` instance.
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` §6
 
 
 

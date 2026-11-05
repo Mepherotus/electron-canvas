@@ -64,7 +64,10 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 | Test/app parity | Lesson tests never replay storyboard steps (voltage, temperature, overrides, warm-up), and CPU and GPU heating/generation diverge beyond seed noise (`f7` lattice ~25% hotter on GPU). | `PARITY-1` |
 | Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. Steps and `#slider-temp` lower a running engine past that check, and `SimulationSession.buildEngine` builds at the lesson temperature and then applies the lower value, so a rebuild does not throw. | `6A-R` |
 | Older `v: 1` snapshots | A `v: 1` state has no step index. A snapshot of an untouched lesson saved after step 0 can show a false `May be outdated` badge (Reset clears it), and an edited `spotlightRect` in its `steps` is ignored on load. A saved electrode `dcVoltage` is also rewritten from the source voltage on restore, in any version. | None; accepted |
-| Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded (`void relaxCoupling;` in `src/sim/poisson.ts`); `jAlpha` is hard-coded instead (§2.3). | `PHYS-1` |
+| Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded (`void relaxCoupling;` in `src/sim/poisson.ts`); `jAlpha` is hard-coded instead (§2.3). `PARITY-1` hid its World Settings card and removed its warning; the session field and saved values remain. | `PHYS-1` |
+| CPU/GPU parity on lesson replays | `tests/long/lesson-parity.test.ts` `KNOWN_GAPS` holds 25 `it.fails` rows of 82 checks: 21 unattributed, 3 `HOTFIX-3`, 1 `5F-1 ruling`. Largest: `f1-wide-vs-narrow` steps 1-3 `I_wide` about -1.2 to -1.4 on CPU against -4.6 on GPU. | `PHYS-1` attributes; `PHYS-0`, `PHYS-0B`, `PHYS-3`, `HOTFIX-3` own subsets (ladder notes) |
+| Feasibility in the lesson regime | `tests/long/feasibility-lesson.test.ts` passes F2 and F7 only; F1, F3, F4, F5, F6 and F8 are `it.fails` under `LESSON_WORLD_OVERRIDES`. | F1, F6 `PHYS-1`; F3 `PHYS-2`; F4 `PHYS-0B`; F5 `PHYS-0`; F8 `PHYS-3` |
+| Live hover telemetry | In GPU mode the status bar prints `φ = — V · |E| = — V/cell`, because a live value needs a diagnostics slot that does not exist yet. | Unowned; decide with `UX-1` |
 
 ---
 
