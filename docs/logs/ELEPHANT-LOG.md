@@ -499,3 +499,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A
 - **Proposed fix:** Add the verbatim Stage check to the Goldfish protocol in `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5 at the next drift audit.
 - **Status:** open
+
+### 2026-11-05 | PARITY-1 | minor | environment
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Review `artifacts/test-performance-findings.md` and decide whether a hotfix should precede `PARITY-1`.
+- **Friction:** Every "GPU" number in the ladder comes from `llvmpipe`, and nothing in the docs says so; `AGENTS.md` and `scripts/test-gpu.sh` talk about `/dev/dxg`, and only `feasibility/results/gpu-parity.json` records the adapter. The report's timings also did not reproduce: `npm test` took 108 s here, not 3.5 minutes. Its "1-line" device fix would break ADR-0012, because Vitest resets modules between files and the pin would be lost.
+- **Impact:** A same-code comparison against the Intel gen-12lp GPU in headless Chrome was needed before deciding.
+- **Workaround:** Measured 12 channels at 3 seeds on both adapters. All 12 pass the parity rule, so `llvmpipe` is a usable stand-in, and no hotfix is needed.
+- **Suspected cause:** The adapter was never surfaced in test output.
+- **Proposed fix:** Print the adapter in `measure` reports, and state in `AGENTS.md` §6 that headless Dawn runs on `llvmpipe`.
+- **Status:** adopted → `AGENTS.md` §6 and `PARITY-1` Stage A; the rest is `PERF-1`

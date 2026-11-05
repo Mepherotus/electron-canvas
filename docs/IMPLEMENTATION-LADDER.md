@@ -97,6 +97,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 3. **`VER-5F` → `FIX-5F`**: separate worker sessions, so the session that fixes the code did not write the oracles. One combined Goldfish review covers both before either starts. Nothing else runs in this working tree during their mutation stages.
    **`TOOLS-1`** follows `FIX-5F` (owner decision, 2026-11-05). **`UX-2`** moves after `PARITY-1` (owner decision, 2026-11-05): nothing on the critical path needs it, and it only feeds `7A`.
 4. **`PARITY-1`**: the critical path. It provides the two-engine measurement harness and `npm run test:long` that every later gate uses. It runs after `FIX-5F` so its baselines record the corrected voltmeters.
+   **`PERF-1`** follows `PARITY-1` and runs before step 5 (owner decision, 2026-11-05): it needs `npm run test:long`, it shortens every later gate, and it edits the tests those phases re-measure, so it does not run alongside them.
 5. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`**: one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it changes the Fermi pressure setup that `L02` depends on, and it edits the same contact logic as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
 6. **`6.0` and `6B`**. **In parallel.**
 7. **`PHYS-1` → `PHYS-2` → `PHYS-3`**.
@@ -124,7 +125,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `READY` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1` | Gemini Argon | `Normal` | `High` |
 | **18** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **20** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -140,7 +141,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **30** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **31** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **32** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **33** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **33** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **34** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -622,7 +624,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PARITY-1`
 * **Status:** READY
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
-* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`
+* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
   * **Evidence (headless Dawn, seed 1, same preset / voltage / temperature / window on both paths; GPU through `new SimulationController({ presetId, device })` and `stepFrame()`, which follows the browser's frame loop but is not the same code; see F10):**
@@ -675,8 +677,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
     * `--engine gpu` runs headless Dawn. Import `webgpu` dynamically so `--engine cpu` keeps working where Dawn is absent, pin the `GPU` object, and destroy the device before unpinning (ADR-0012). Update the `measure.ts` header, whose import rule forbids `sessionController.ts` today.
       * Only the CLI entry point takes the lock. `flock` is not re-entrant across opens, so a `runAppMeasurement` that locked would wait on `scripts/test-gpu.sh` until it timed out. When `ELECTRON_CANVAS_GPU_LOCK_HELD` is unset, `main()` re-executes itself with that variable set, through `spawnSync('flock', ['--timeout', GPU_LOCK_TIMEOUT or 600, '--conflict-exit-code', '75', '/tmp/electron-canvas-gpu.lock', process.execPath, ...process.execArgv, script, ...argv], { stdio: 'inherit' })`, and exits with its status. Prototyped: the child holds the lock. If `flock` is missing it runs unlocked, as `scripts/test-gpu.sh` does.
       * `runAppMeasurement` never locks and never creates a device when `ctx.device` is passed. Tests pass `await getTestDevice()` from `tests/gpu/helpers/device.ts`, so one pinned Dawn instance serves the whole run.
-    * Report the raw window mean and the HUD estimator side by side. `ChannelStats` gains optional `hud?: number`, the mean over seeds of each seed's window mean of `ProbeManager.latestValues`, and `seedMeans: number[]`, which the parity rule needs for its standard deviations and which `runMeasurement` sets too. Channels that are not probes have no `hud`. Print it as one more column, `-` when there is none, and include it in `--json`. With `--engine`, the report header says `<engine> engine through SimulationController`.
-    * Create the slow suite: `vitest.long.config.ts` with `include: ['tests/long/**/*.test.ts']`, `pool: 'forks'`, `poolOptions: { forks: { singleFork: true } }`, `testTimeout` and `hookTimeout` of `3_600_000`, `teardownTimeout: 30_000` and `reporters: ['basic']`, and `tests/long/**` added to `exclude` in `vitest.config.ts`. In `scripts/test-gpu.sh`, replace both hard-coded configs with `--config "${GPU_VITEST_CONFIG:-vitest.gpu.config.ts}"`, and add `"test:long": "GPU_VITEST_CONFIG=vitest.long.config.ts bash scripts/test-gpu.sh"` to `package.json`, so every long test holds the same lock and arguments reach Vitest. `AGENTS.md` §1 already lists the command. Every later phase puts its multi-seed, long-horizon targets there (Worker Contract rule 7).
+    * Report the raw window mean and the HUD estimator side by side. `ChannelStats` gains optional `hud?: number`, the mean over seeds of each seed's window mean of `ProbeManager.latestValues`, and `seedMeans: number[]`, which the parity rule needs for its standard deviations and which `runMeasurement` sets too. Channels that are not probes have no `hud`. Print it as one more column, `-` when there is none, and include it in `--json`. With `--engine`, the report header says `<engine> engine through SimulationController`. With `--engine gpu`, the header and `MeasureReport.adapter` also name the adapter, from `getAdapterString(device)` in `feasibility/gpu-parity.ts`, and `artifacts/long/lesson-parity.json` records it. Headless Dawn on this machine is `llvmpipe`, a software renderer, and a number that says GPU should say which one.
+    * Create the slow suite: `vitest.long.config.ts` with `include: ['tests/long/**/*.test.ts']`, `pool: 'forks'`, `poolOptions: { forks: { singleFork: true } }`, `testTimeout` and `hookTimeout` of `3_600_000`, `teardownTimeout: 30_000` and `reporters: ['basic']`, and `tests/long/**` added to `exclude` in `vitest.config.ts`. In `scripts/test-gpu.sh`, replace both hard-coded configs with `--config "${GPU_VITEST_CONFIG:-vitest.gpu.config.ts}"`, and add `"test:long": "GPU_VITEST_CONFIG=vitest.long.config.ts bash scripts/test-gpu.sh"` to `package.json`, so every long test holds the same lock and arguments reach Vitest. Correct the comment above the lock, which calls this hardware `/dev/dxg` access. `AGENTS.md` §1 already lists the command. Every later phase puts its multi-seed, long-horizon targets there (Worker Contract rule 7).
     * Add `tests/long/lesson-parity.test.ts`. For each preset, seed (1, 2, 3) and engine it runs one continuous replay, as a learner does: apply step 0, run 400 warmup and 600 window steps, apply step 1, and so on. A stepless preset gets one warmup and window as it loads. Export the replay from `scripts/measure.ts` so `--step` and this test share it: `replayLessonSteps(controller, { lastStep, warm, window, dwell?, afterApply? }): Promise<StepWindow[]>`, where `StepWindow` is `{ stepIndex, channels: { label, raw, hud }[] }`. It applies steps `0..lastStep` and calls `afterApply(stepIndex)` right after each one. With `lastStep` of −1 it applies no step, calls `afterApply(-1)` and runs one warmup and window as the preset loads. Without `dwell`, every step gets `warm` and `window` and returns a `StepWindow`. With `dwell`, the earlier steps run `dwell` steps and return nothing, which is how `--step` works; `--V`, `--T` and CLI probes go in `afterApply` for the last step.
       * Run each preset's replays once, in a `beforeAll`, and register one `it` per step and probe against the cached result, or `it.fails` when `(presetId, stepIndex, label, check)` is in `KNOWN_GAPS`. `check` is `parity`, `bound-cpu` or `bound-gpu`, because a voltmeter can pass parity and fail its bound. Never put several observables in one `it.fails`: it passes on the first throw and hides the rest, and repeating the simulation per probe would multiply the runtime. Probe labels are known at collection time from `step.probes`, the previous step's probes, or `defaultProbes`.
       * The rule compares raw window means: `|gpuMean - cpuMean| <= max(3 * sqrt((cpuSd² + gpuSd²) / 3), 0.1 * |cpuMean|, 0.02)`, with `sampleSd` from `feasibility/analysis.ts` over the per-seed means. This is the `runGpuParity` rule plus an absolute floor for means near zero. The `hud` values are reported, not asserted here: over one 600-step window they differ from the raw mean by noise alone (seed 1 prototype: `I_narrow` −1.69 raw against −1.92 HUD on the CPU). The F2 unit tests are the estimator's gate. The replay does not clear `ProbeManager` between steps, because the browser does not, so the 512-step HUD window still holds samples from before the step during the first 112 window steps. Raw means are not affected.
@@ -769,6 +771,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Goldfish-2 G4-2 🟡 FIX: new prompt step 7 measures every evidence-table row directly with the harness at its own conditions; recording moves to step 8.
   * **[Handoff Note]:** Goldfish-2 G4-3 🟢 FIX: 29 replay windows after skipping sandbox-editor.
   * **[Handoff Note]:** Goldfish-2 G4-4 🟢 FIX: each long file starts after the previous exits, and both feasibility files write JSON to artifacts/long/.
+  * **[Handoff Note]:** Code-fit addendum 2026-11-05: added the adapter to harness reports and the test-gpu.sh comment fix after the elephant confirmed headless Dawn is llvmpipe. getAdapterString exists in feasibility/gpu-parity.ts and already wrote llvmpipe to feasibility/results/gpu-parity.json. Comparing llvmpipe with an Intel GPU found no parity failure on 12 channels, so no spec target changes.
 
 ---
 
@@ -1948,11 +1951,73 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `PERF-1`: Test Suite Speed, Chrome Lifecycle & Hardware Parity Check
+
+* **Phase ID:** `PERF-1`
+* **Status:** BLOCKED (PARITY-1)
+* **Depends On (Upstream):** `PARITY-1`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Problem (Elephant review of `artifacts/test-performance-findings.md`, 2026-11-05):** one test file dominates `npm run test:gpu`, the headless Chrome instance has to be started by hand, and no gate compares the software GPU with a real one.
+  * **Measured on 2026-11-05, at commit `c5db850`:**
+    * `npm test`: 108 s wall, 70 files. The slowest by worker time are `tests/scripts/graph-pipeline.test.ts` (87 s) and `tests/scripts/mutation-runner.test.ts` (46 s).
+    * `npm run test:gpu`: 219 s wall, 21 files, of which `tests/gpu/sessionController.test.ts` takes 170 s.
+    * `tests/feasibility/cases.test.ts` takes 26 s and `tests/feasibility/smoke.test.ts` 18 s, and they run the same cases at different seeds.
+  * **Adapters:** headless Dawn finds only `llvmpipe` (Mesa 26.0.8, LLVM 21.1.8). `mesa-vulkan-drivers` here ships no `dzn` driver. Headless Chrome picks the integrated Intel gen-12lp GPU; the machine also has an NVIDIA GPU. The same code, 3 seeds, 400 warmup and 600 window steps, gave these raw means:
+
+    | Condition | Channel | `llvmpipe` | Intel gen-12lp |
+    | :--- | :--- | ---: | ---: |
+    | `f7-silicon-temperature`, 6 V, T = 0.25 | `I_silicon` / `T_silicon` | 0.241 / 0.233 | 0.142 / 0.233 |
+    | `f7-silicon-temperature`, 6 V, T = 0.65 | `I_silicon` / `T_silicon` | 2.02 / 0.766 | 2.04 / 0.708 |
+    | `f1-wide-vs-narrow`, 8 V | `I_narrow` / `V_wire` | −4.65 / 5.94 | −4.58 / 5.99 |
+    | `f5-inductor`, 8 V | `I_coil` / `V_switch` | 1.24 / 0.78 | 1.21 / 0.81 |
+    | `f8-pn-diode`, 6 V | `I_diode` / `V_diode` | 1.24 / −4.49 | 1.34 / −4.49 |
+
+    All 12 channels pass the `PARITY-1` rule, so `llvmpipe` is a fair stand-in at these seeds. The NVIDIA GPU is untested, and the tolerance on `I_silicon` at T = 0.25 is too wide to prove much. Cost was 18 s per 1,000 steps on `llvmpipe` and 4 s on Intel.
+  * **Deliverables:** a faster `npm run test:gpu`, a headless Chrome that starts when needed and closes afterwards on the discrete GPU, and a repeatable hardware parity check.
+* **Architectural / Design Description:**
+  * **Stage A — Move slow tests, weaken none:**
+    * In `tests/gpu/sessionController.test.ts`, reduce frame counts in tests that check controller plumbing, and move the runs of 1,500 steps or more that check physics to `tests/long/`. Every moved assertion stays, unchanged, and a short smoke version stays in `npm run test:gpu` (Worker Contract rule 7).
+    * Merge `tests/feasibility/smoke.test.ts` into `tests/feasibility/cases.test.ts`, keeping both files' assertions, including that a case reports the seeds it was given. Keep the `F8 honours surroundingsTemperature override` test: it tests an override, so it cannot reuse a default run.
+    * In `tests/sim/inductor-spike.test.ts`, move the multi-seed loop to `tests/long/` and keep one seed in `npm test`.
+    * In `tests/scripts/mutation-runner.test.ts` and `tests/scripts/graph-pipeline.test.ts`, keep one real end-to-end run and use a stub for the rest. Their regression coverage in `AGENTS.md` §13 must stay.
+  * **Stage B — Chrome lifecycle (owner decision, 2026-11-05):** the owner accepts the discrete GPU for these short runs, in exchange for not starting Chrome by hand.
+    * Add `--force_high_performance_gpu` to `scripts/headless_chrome_debug.sh`. The elephant has not tested this flag in headless mode, so confirm the adapter it gives.
+    * Add `ensureHeadlessChrome()` to `scripts/cdp-visual-check.mjs`: probe port 9222, reuse an instance that answers, and otherwise start one through the script and wait for the port.
+    * Close only an instance this run started. Other sessions may be using one that was already there. Close with CDP `Browser.close` on the `webSocketDebuggerUrl` from `/json/version`, because killing the WSL process may leave `chrome.exe` running on Windows. Close in a `finally`, and also on a failed check.
+    * Print the adapter's vendor and architecture with every visual check, so a silent fallback to Intel shows up.
+  * **Stage C — Hardware parity check:** add `npm run hw:parity`, which runs the conditions in the table above on `llvmpipe` and on the browser's GPU, through the same `SimulationController` code and the `PARITY-1` rule, and writes `artifacts/long/hw-parity.json` with both adapters.
+    * Bundle the shared code with esbuild as an IIFE and inject it with `Runtime.evaluate`. Prototyped in a disposable script: this ran on a tab opened at `http://127.0.0.1:8124/lessons/index.json`, which is a secure context and does not start the app, so it writes nothing to that origin's storage. Never use `localhost:8124`.
+    * The code that runs in the browser must not import Node modules, so split what it needs from `scripts/measure.ts`.
+    * A failing channel is a finding: record both means with `npm run ladder note PERF-1 "<text>"`. It does not block this phase, and the elephant schedules it.
+  * **Out of scope, each with a reason:**
+    * Keeping one GPU device across test files: Vitest resets modules between files in `singleFork`, so the pinned `GPU` in `tests/gpu/helpers/device.ts` would be lost while the device lives, which ADR-0012 forbids. The saving is about 28 s.
+    * Batching `readSnapshot()`: it is not on the frame path, and it changes `src/webgpu/` for a small gain.
+    * Installing `dzn`: it is not in the installed package, and Dawn on it is unverified.
+    * Running `npm run test:long` in Chrome: Vitest would need a CDP bridge, and `tests/long/feasibility-lesson.test.ts` runs on the CPU anyway.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Read this handoff file and implement **Phase PERF-1: Test Suite Speed, Chrome Lifecycle & Hardware Parity Check**.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure on both engines with the `PARITY-1` harness, 3 seeds; never weaken a test, swap a metric, tune a constant to pass, or skip a test; if a target cannot be met, record the measured values with `npm run ladder note PERF-1 "<text>"`, run `npm run ladder status-set PERF-1 BLOCKED` and stop, leaving your work in place; never revert it. A failing `hw:parity` channel is a finding, not a blocker.
+  1. Stage A: before moving anything, list every assertion in the tests you will change. Afterwards, show that each one still runs in `npm test`, `npm run test:gpu` or `npm run test:long`. Record the new `npm run test:gpu` and `npm test` wall times with `npm run ladder note PERF-1 "<text>"`.
+  2. Stage B: add the flag and `ensureHeadlessChrome()`, with tests for reusing a running instance, closing only one this run started, and closing after a failed check. Confirm the adapter with a real run, and update the `AGENTS.md` §1 entry.
+  3. Stage C: add `npm run hw:parity`, run it, and record the table with both adapters.
+  4. Update the `@invariants` headers of every touched file, then run `npm run headers:audit` and `npm run graph:docs`.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run test:long` for each long file you changed.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PERF-1-1`:** This spec was written before `PARITY-1` landed. Run the code-fit pass when this phase becomes `READY`, because `PARITY-1` changes `scripts/measure.ts`, `scripts/test-gpu.sh`, `tests/long/` and the probe code this phase builds on. Re-measure the timings then.
+
+---
+
 ## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`
 * **Depended On By (Downstream):** `Release v2.0`
 * **Functional Description:**
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
