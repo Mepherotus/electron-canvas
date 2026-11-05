@@ -61,6 +61,8 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
    * Open the app on a clean origin, `http://127.0.0.1:8124/`. Clear that origin's `localStorage`, IndexedDB and Cache Storage, hard-reload, and confirm the default preset loads.
    * Never clear storage on `localhost:8124`, which holds the owner's edited canvases.
    * Capture before/after screenshots at 1920×1080 and at a 390×844 viewport.
+   * In Antigravity, run every command that binds or connects to `127.0.0.1:8124` or `127.0.0.1:9222` with `BypassSandbox: true`, and probe both ports before starting a server, so you reuse one that is already running.
+   * An edited session saves itself on `pagehide`, so `localStorage.clear()` followed by a reload does not stick. Clear with CDP `Storage.clearDataForOrigin` from `about:blank`, or change storage from a `#e=` tab.
 6. **Keep contracts in sync.**
    * Update the `@invariants` header of every touched file.
    * Append `## Amendment (<Month YYYY>) — <topic>` to every ADR whose contract changes; never delete ADR history.
@@ -108,7 +110,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **12** | **`HOTFIX-2`** | `READY` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
+| **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **13** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **14** | **`VER-5F`** | `READY` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
 | **15** | **`FIX-5F`** | `BLOCKED` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
@@ -1421,7 +1423,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `HOTFIX-2`: Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation
 
 * **Phase ID:** `HOTFIX-2`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `UI-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
@@ -1508,6 +1510,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Goldfish re-review 2026-11-05: PASS with 0 findings; Defect 5 measurements and the 30-combination prototype were reproduced independently. This was the one allowed re-review. Status returned to READY for a new worker session; the earlier worker's code was reverted, so start from the current tree.
   * **[Handoff Note]:** BLOCKER (Defect 2 absent-field fallback conflicts with tests/ui/lessons.test.ts:119,132): All 55 tests in tests/ui/share.test.ts and tests/ui/canvas-divergence.test.ts (including all 6 new Defect 1-5 tests) pass, and 68/69 test files in npm test pass, but tests/ui/lessons.test.ts fails on lessons/f1-materials-first-principles.json. Specifically: (1) lessons/f1-materials-first-principles.json is a v: 1 payload with stepIndex: undefined, surroundingsTemperature: undefined, worldOverrides: { surroundingsTemperature: 0.25 }, and steps[0].temperature: 0.15. (2) In SimulationSession.fromSerializedState, state.stepIndex === undefined on a preset with steps sets session.appliedStepIndex = 0 (src/ui/sessionController.ts:2405-2415). (3) Per Defect 2 spec ('If a field is absent (v: 1, or a v: 2 state written before this phase), use the value of the step at appliedStepIndex when that step defines it, reading step.temperature for surroundingsTemperature'), fromSerializedState sets session.world.surroundingsTemperature = steps[0].temperature = 0.15. (4) This breaks tests/ui/lessons.test.ts in two places on f1-materials-first-principles.json: line 119 asserts expect(session.world[key]).toBe(val) for every entry in state.worldOverrides (failing with expected 0.15 to be 0.25), and line 132 calls new Engine(refScene, session.world) directly (bypassing session.buildEngine()), which throws StabilityError ('Debye length condition violated: dx/lambda_D = 1.2910 > 1.0') when session.world.surroundingsTemperature === 0.15. Either tests/ui/lessons.test.ts:117-135 needs to be in scope to account for step-0 temperature override and build via session.buildEngine(), or fromSerializedState should only fall back to appliedStep.temperature when state.worldOverrides?.surroundingsTemperature is absent (or when state.stepIndex !== undefined).
   * **[Handoff Note]:** Second blocker resolved 2026-11-05 (spec above edited to match), supersedes the proposals in the second BLOCKER note. The worker's report is correct and tests/ui/lessons.test.ts stays unchanged. The step fallback now needs a numeric state.stepIndex, so a v: 1 lesson file keeps its worldOverrides temperature. Verified this time in a disposable copy with Defect 2's restore and Defect 5 applied: typecheck clean, and tests/ui, tests/e2e and tests/sim/engine.test.ts pass (29 files, 662 tests). The previous implementation was reverted, so start from the current tree. No re-review: the one allowed re-review is used, and this narrows a fallback.
+  * **[Handoff Note]:** Visual review gate PASS on clean http://127.0.0.1:8124/ origin (0 console errors, 0 uncaught exceptions): (1) f1-materials-first-principles step 2 paint cell + reload -> badge Edited, step index 2 active, #slider-temp = 0.05, band dock tab active, camera zoom 233% on step cameraRect; (2) #slider-temp moved to 0.40 + reload -> restored 0.40 via pagehide persistSession; (3) Play in restored session -> V_bar (+0.00 V -> +2.53 V) and I_bar (+0.000 A -> -1.066 A) update live via startup syncGpuProbes/syncGpuParams/refreshProbeValues; (4) pristine #e= link opened + step change + reload -> electron-canvas:experiment-state:v2 byte-identical; (5) from #e= tab, removed experiment-state:v2 and set electron-canvas:last-preset=gone-id, opened http://127.0.0.1:8124/ -> fell back to f2-field-before-flow and overwrote last-preset. Screenshots: /home/mepherotus/.gemini/antigravity/brain/561ed79d-20c4-4c7a-a10f-091b9e668dcb/hotfix2-clean-1920x1080.png, hotfix2-clean-390x844.png, hotfix2-edited-1920x1080.png, hotfix2-edited-390x844.png.
 
 ---
 
@@ -1560,6 +1563,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `UX-1-1`:** Items 4 and 9 were seen once and need confirming before any fix.
   * **[Handoff Note]:** From UI-1: #top-bar now mounts #canvas-diff-badge next to #experiment-select with #canvas-diff-popover and <dialog id="canvas-diff-dialog"> outside #top-bar; persistSession(session) in src/ui/sessionController.ts replaces direct saveStorageState calls.
+  * **[Handoff Note]:** HOTFIX-2 DONE: SerializedExperimentState (v: 2) now round-trips surroundingsTemperature, activeDockTab, scopeMode, and spotlightRect; initApp persists on pagehide/visibilitychange(hidden) and runs syncGpuProbes/syncGpuParams/refreshProbeValues when startup applyLessonStep is skipped; #e= sessions set session.snapshotDetached = true so persistSession never overwrites localStorage; resolveLoadedSession validates JSON uploads before mutating MATERIALS.
 
 ---
 
@@ -1768,4 +1772,5 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From DOCS-1: Agent-facing docs (AGENTS.md, skills, KNOWN-INCONSISTENCIES, EXTERNAL-ELEPHANT-WORKFLOW, llms.txt) reconciled; elephant-pack CLI flag list unified across AGENTS.md §1/§12 and ladder workflows/skills, external-elephant-ladder skill mirrors synced (0 diff), and MCP harness naming documented in AGENTS.md §9. Checkpoint DOCS-1-1 remains scheduled after PHYS-0/0B/3.
   * **[Handoff Note]:** CI-1 added [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml) at the top of README.md; keep the CI status badge when rewriting README.md in 7A.
   * **[Handoff Note]:** From UI-1: SerializedExperimentState emits v: 2 with presetHash, stepIndex, and materialOverrides (lessons/*.json remain v: 1 via exportLessonPresetToJson); getCanvasDivergence(session) and persistSession(session) are exported from src/ui/sessionController.ts.
+  * **[Handoff Note]:** HOTFIX-2 DONE: Snapshot restore safety (Defects 1-5) landed in src/ui/share.ts, src/ui/sessionController.ts, and src/ui/app.ts; lessons/*.json remain v: 1 and byte-identical.
 

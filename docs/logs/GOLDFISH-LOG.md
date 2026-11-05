@@ -68,7 +68,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Documented as Blocker/Major/Nit findings `G1-1`, `G2-1`, `G3-1`, and `G4-1`–`G4-4` in `.agent/tmp/phase-HOTFIX-2-goldfish.md`.
 - **Suspected cause:** Assuming from the name `fitCameraToSafeRect()` at `src/ui/app.ts:3270` that it framed the whole scene rather than `activeStep?.cameraRect`, and adding the `pagehide` listener in the code-fit pass without re-ordering the visual gate's `gone-id` reload check.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md § Phase HOTFIX-2` → use `session.getActiveStepCameraRect()` inside `fitCameraToSafeRect()` (`src/ui/app.ts:1116-1122`), call `syncGpuProbes()` at startup in `initApp()`, swap Visual Review Gate bullets 3 and 4 so `gone-id` runs from the detached `#e=` session after removing `STORAGE_KEY`, and run `npm run build` before the visual review gate.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `HOTFIX-2` Goldfish resolution
 
 
 ### 2026-11-05 | HOTFIX-2 | none | workflow
@@ -79,4 +79,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md § Phase HOTFIX-2` → no changes needed; ready for worker execution.
-- **Status:** open
+- **Status:** adopted → no action needed

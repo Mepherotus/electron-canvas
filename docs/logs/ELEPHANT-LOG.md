@@ -278,7 +278,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** The pass now says to measure each stated fact and say how it was measured.
 - **Suspected cause:** Copying a count from memory of earlier output, not from the run itself.
 - **Proposed fix:** None further. Reassess after the `HOTFIX-2` Goldfish review, by how many of its findings the pass should have caught.
-- **Status:** open
+- **Status:** adopted → the review found 7 issues on a passed spec, so Step 1 gained items 1, 4 and 7
 
 ### 2026-11-04 | HOTFIX-2 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -288,7 +288,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Updated the specs, recorded a `Code-fit pass` note on each phase, and made `ladder handoff` refuse a phase without one.
 - **Suspected cause:** Enumerating from a type's fields found what reasoning from the symptom did not.
 - **Proposed fix:** None further. Stale references in blocked phases are left for each phase's pass, because the upstream phases will move that code again.
-- **Status:** open
+- **Status:** adopted → `ladder handoff` code-fit gate
 
 ### 2026-11-04 | HOTFIX-2 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -298,7 +298,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Removed the camera work, widened the startup sync to match `applyLessonStepFn`, and reordered the gate.
 - **Suspected cause:** Claiming behaviour from a function's name, and stopping the removed-behaviour trace one call level short. This is the same fault the pass exists to catch, in the elephant's own session.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → in **Verify**, a claim about what a function does needs its body read, and in **Removed behaviour**, trace the callers of the removed call as well.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 code-fit pass
 
 ### 2026-11-05 | HOTFIX-2 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -308,7 +308,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added Defect 5, and prototyped the fix in memory on every preset and step before writing it.
 - **Suspected cause:** The round-trip probes built sessions through `fromSerializedState` at the default temperature, so they could report the loss but not test the fix. The spec's ordering was never run.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → a required behaviour that changes control flow gets prototyped in memory before the spec is released, including every later caller on the path. Also read `docs/KNOWN-INCONSISTENCIES.md` for the area being changed.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 code-fit pass
 
 ### 2026-11-05 | HOTFIX-2 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -318,4 +318,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Applied the restore rule in a disposable copy and ran the real UI and e2e suites before releasing the spec. Added a Worker Contract line: on a block, leave the work in the tree and list what is finished.
 - **Suspected cause:** Prototyping against a custom probe instead of the existing tests. The contract said to stop but not what to do with finished work.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → extend the proposed prototype rule: run it in a disposable copy against the existing test suites, not only a custom probe.
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 code-fit pass
+
+### 2026-11-05 | HOTFIX-2 | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Drift audit of the `HOTFIX-2` worker.
+- **Friction:** The code matches the spec. The only audit finding is small: replacing the spotlight assignment means a `v: 1` file ignores an edited `spotlightRect` in its `steps`. That followed a Goldfish suggestion I accepted without checking the `v: 1` case, and it is recorded as accepted in `docs/KNOWN-INCONSISTENCIES.md`. The worker's code sits uncommitted after `ladder done`, because the phase prompt has no commit step.
+- **Impact:** None on behaviour for shipped lessons. The owner has to commit the phase.
+- **Workaround:** Committed separately on request.
+- **Suspected cause:** The Worker Contract does not say who commits, which an earlier open entry already raised.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → state who commits at phase end.
 - **Status:** open

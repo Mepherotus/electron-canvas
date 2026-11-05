@@ -65,12 +65,13 @@ The elephant scaffolds new phases (`npx tsx scripts/ladder.ts scaffold ...`) or 
 
 Before the spec goes to the Goldfish, the elephant runs a **code-fit pass** on it. `validate` checks only the phase structure and its dependencies, and a spec written from memory spends the Goldfish review on errors the elephant could have found. The pass runs in the elephant's own session and does not replace the Goldfish review. Work through each item that applies:
 
-1. **Verify:** open every file, symbol, field and DOM id the spec names in the live tree.
+1. **Verify:** open every file, symbol, field and DOM id the spec names in the live tree. A claim about what a function does needs its body read, not just its name. Check `docs/KNOWN-INCONSISTENCIES.md` for the area.
 2. **Measure:** run anything the spec states as fact (counts, values, current behaviour) and do not derive it. Say how it was measured.
 3. **Enumerate:** when the spec defines a set (runtime controls, call sites, presets, code paths), list that set from the code, not from memory.
-4. **Removed behaviour:** when the spec removes, skips or moves a call, list everything that call also did, and say what happens to each.
+4. **Removed behaviour:** when the spec removes, skips or moves a call, list everything that call and its callers also did, and say what happens to each.
 5. **Stale input:** for each value read from storage, a URL or a file, say what happens when it is old, missing or invalid.
 6. **Round trip:** for each saved state, compare its fields with what the running session holds, and require a field-by-field test.
+7. **Prototype:** when a required behaviour changes control flow, apply it in a disposable copy and run the existing test suites there, following the whole path including later callers. A custom probe alone is not enough.
 
 The pass covers a phase's whole spec, not only what changed. Run it on every phase before its Goldfish review, and again when a phase written earlier becomes `READY`, because the code has moved since. Blocked phases wait: their upstream phases will change the code they cite. Record it with `npm run ladder note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. The CLI enforces this: `npm run ladder handoff <ID>` refuses a phase without that note, `export-slice` warns, and `npm run ladder done` names each newly `READY` phase that still needs the pass. A phase that skips its Goldfish review still needs the pass. A later spec edit does not clear the note, so rerun the items the edit touches.
 

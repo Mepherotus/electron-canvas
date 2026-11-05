@@ -59,12 +59,11 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 
 | Issue | Measured state | Owning phase |
 |---|---|---|
-| PSU test sign | `tests/sim/psu.test.ts` ("sustains non-stalling DC current…") fails on main (`avgEx = -0.01515`) after `6A` moved `ContactPlus` to the right end of `f1-wide-vs-narrow`. | `HOTFIX-1` |
 | Inductor flyback | `f5-inductor` / `L05` open-switch peak is about 0.21–0.24 × V_source with no flux collapse; the spec and skills promised > 1.5 × V_source. | `PHYS-0` |
 | Dielectric leakage | About 2 A DC through the `L04` capacitor at 10 V after ~2,500 steps; 4 V holds. | `PHYS-0B` |
 | Test/app parity | Lesson tests never replay storyboard steps (voltage, temperature, overrides, warm-up), and CPU and GPU heating/generation diverge beyond seed noise (`f7` lattice ~25% hotter on GPU). | `PARITY-1` |
-| Stale saved state | `localStorage` snapshots from older builds silently override updated presets; no snapshot versioning or modified-canvas indicator. | `UI-1` |
-| Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. | `6A-R` |
+| Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. Steps and `#slider-temp` lower a running engine past that check, and `SimulationSession.buildEngine` builds at the lesson temperature and then applies the lower value, so a rebuild does not throw. | `6A-R` |
+| Older `v: 1` snapshots | A `v: 1` state has no step index. A snapshot of an untouched lesson saved after step 0 can show a false `May be outdated` badge (Reset clears it), and an edited `spotlightRect` in its `steps` is ignored on load. A saved electrode `dcVoltage` is also rewritten from the source voltage on restore, in any version. | None; accepted |
 | Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded (`void relaxCoupling;` in `src/sim/poisson.ts`); `jAlpha` is hard-coded instead (§2.3). | `PHYS-1` |
 
 ---

@@ -59,7 +59,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Poll `data-diff-state === 'pristine'` after `#btn-diff-confirm` click in the CDP verification script.
 - **Suspected cause:** Async `WebGPUEngine.create` inside `BrowserApp.confirmDiffDialog` (`src/ui/app.ts:967`).
 - **Proposed fix:** none
-- **Status:** open
+- **Status:** adopted → no action needed
 
 ### 2026-11-05 | HOTFIX-2 | blocker | spec
 - **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
@@ -81,3 +81,35 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The Defect 5 in-memory prototype verified `SimulationSession.fromSerializedState` + `session.buildEngine()`, whereas `tests/ui/lessons.test.ts:117-135` asserts `session.world` equals `state.worldOverrides` verbatim and calls `new Engine(refScene, session.world)` directly on `v: 1` `lessons/*.json` files where `stepIndex` and `surroundingsTemperature` are absent.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (Phase `HOTFIX-2`) → Either include `tests/ui/lessons.test.ts:117-135` in `HOTFIX-2` scope (accounting for `steps[0].temperature` overriding `worldOverrides.surroundingsTemperature` and constructing `refEngine` at `Math.max(session.world.surroundingsTemperature, lessonT)`), or specify that `fromSerializedState` only falls back to `appliedStep.temperature` when `state.worldOverrides?.surroundingsTemperature === undefined` (or when `state.stepIndex !== undefined`).
 - **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` `HOTFIX-2` Defect 2 fallback rule
+
+### 2026-11-05 | HOTFIX-2 | minor | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
+- **Task:** Executing the 5-step CDP visual review gate on `http://127.0.0.1:8124/` after adding the `pagehide` / `visibilitychange` `persistSession` listeners.
+- **Friction:** With `window.addEventListener('pagehide', () => persistSession(session))` active (`src/ui/app.ts`), calling `localStorage.clear()` via `Runtime.evaluate` on a live app tab and immediately invoking `Page.reload` causes the unloading page's `pagehide` listener to re-persist its in-memory edited `session` into `localStorage` before the reload completes.
+- **Impact:** 1 extra CDP script iteration (~1 minute) to clear origin storage before navigation (`Storage.clearDataForOrigin`) or mutate `localStorage` from a detached `#e=` tab (`snapshotDetached === true`) where `persistSession` is a no-op.
+- **Workaround:** Used `Storage.clearDataForOrigin` before navigating to `http://127.0.0.1:8124/` for the clean-origin check, and cleared `electron-canvas:experiment-state:v2` / set `electron-canvas:last-preset = "gone-id"` from the detached `#e=` tab (`session.snapshotDetached === true`) for Gate 5.
+- **Suspected cause:** `pagehide` persistence fires synchronously during `Page.reload` unload unless the current session is pristine or `snapshotDetached`.
+- **Proposed fix:** `.agent/skills/external-elephant-ladder/SKILL.md` (Visual Review Gate) → Note that because `initApp` persists edited sessions on `pagehide`, automated CDP tests that reset `localStorage` between checks should either clear via `Storage.clearDataForOrigin` on `about:blank` before navigating or mutate `localStorage` from a pristine/detached `#e=` session.
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 5
+
+### 2026-11-05 | HOTFIX-2 | minor | environment
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
+- **Task:** Starting and connecting to the local HTTP server (`http://127.0.0.1:8124/`) and headless Windows Chrome CDP (`http://127.0.0.1:9222/`) for the UI visual review gate.
+- **Friction:** Following the global "Try Sandboxed First (`BypassSandbox: false`)" rule, I ran `npm run server:info`, `curl http://127.0.0.1:8124/`, `curl http://127.0.0.1:9222/json/version`, `node scripts/serve.js`, and `bash scripts/headless_chrome_debug.sh` with `BypassSandbox: false`. Inside the Linux sandbox, network/loopback and port binding are isolated or blocked (`curl` exited `7` connection refused; `node scripts/serve.js` failed with `EPERM: operation not permitted 0.0.0.0:8124`; `headless_chrome_debug.sh` timed out waiting for port `9222`). Furthermore, when I then launched `node scripts/serve.js` with `BypassSandbox: true`, it failed with `EADDRINUSE: address already in use 0.0.0.0:8124` because the host already had a server running on `8124` (whose `.server-info.json` was missing or stale inside the workspace).
+- **Impact:** 5 wasted tool calls and failed background tasks before checking `127.0.0.1:8124` and `127.0.0.1:9222` with `BypassSandbox: true`.
+- **Workaround:** Used `BypassSandbox: true` on a single readiness check (`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8124/ && curl -s http://127.0.0.1:9222/json/version`) to verify whether host ports `8124` and `9222` are already live before spawning `serve.js` or `headless_chrome_debug.sh`, and ran the CDP visual verification script (`node .../scratch/verify-hotfix2-visual.mjs`) with `BypassSandbox: true` while keeping file preparation inside the sandbox (`BypassSandbox: false`).
+- **Suspected cause:** `AGENTS.md` §1 notes `bash scripts/headless_chrome_debug.sh` requires `BypassSandbox: true`, but neither `AGENTS.md` nor the Worker Contract / `.agent/skills/external-elephant-ladder/SKILL.md` states that all localhost loopback traffic (`127.0.0.1:8124` and `127.0.0.1:9222`) and CDP client scripts also require `BypassSandbox: true` because the Linux sandbox blocks loopback sockets.
+- **Proposed fix:** `AGENTS.md` §1 & `.agent/skills/external-elephant-ladder/SKILL.md` (Visual Review Gate) → Explicitly state that in the Linux sandbox, any command that binds a port or connects to `127.0.0.1:8124` / `127.0.0.1:9222` (including `curl` probes, `node scripts/serve.js`, `bash scripts/headless_chrome_debug.sh`, and CDP verification scripts) MUST run with `BypassSandbox: true`, while writing the scratch script itself stays sandboxed; instruct workers to first probe `http://127.0.0.1:8124/` and `http://127.0.0.1:9222/json/version` with `BypassSandbox: true` so they reuse existing host servers instead of hitting `EADDRINUSE`.
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 5
+
+### 2026-11-05 | HOTFIX-2 | minor | tooling
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
+- **Task:** Running the 5-step visual verification gate and capturing desktop (`1920x1080`) and mobile (`390x844`) screenshots via Headless Chrome CDP (`127.0.0.1:9222`).
+- **Friction:** When driving headless Chrome directly over WebSocket CDP (`ws://127.0.0.1:9222/devtools/page/<id>`), creating a new tab via `PUT http://127.0.0.1:9222/json/new` and calling `Page.captureScreenshot` before the target is foregrounded fails with CDP error `-32000: Not attached to an active page`.
+- **Impact:** 1 retry of the scratch verification script.
+- **Workaround:** Structured the scratch CDP script (`scratch/verify-hotfix2-visual.mjs`, run with `BypassSandbox: true`) using raw Node `WebSocket` + `fetch`: (1) `PUT http://127.0.0.1:9222/json/new?about:blank`, (2) `GET http://127.0.0.1:9222/json/activate/<target.id>` to foreground the tab, (3) enable `Page`, `Runtime`, `Log`, `Storage`, and `Emulation` domains and attach `Runtime.consoleAPICalled` / `Runtime.exceptionThrown` listeners, (4) call `Storage.clearDataForOrigin({ origin: 'http://127.0.0.1:8124', storageTypes: 'all' })` while on `about:blank`, (5) `Page.navigate({ url: 'http://127.0.0.1:8124/' })`, (6) resize via `Emulation.setDeviceMetricsOverride` (`1920x1080` and `390x844`) and capture PNGs via `Page.captureScreenshot`, (7) execute Gates 1–5 via `Runtime.evaluate` + `Page.reload` / `Page.navigate`, and (8) close the tab via `GET http://127.0.0.1:9222/json/close/<target.id>`.
+- **Suspected cause:** Headless Windows Chrome (`--headless=new`) requires a newly created target to be activated (`/json/activate/<id>`) before `Page.captureScreenshot` succeeds.
+- **Proposed fix:** `scripts/` or `.agent/skills/external-elephant-ladder/SKILL.md` → Document the canonical headless CDP sequence (`PUT /json/new?about:blank` → `GET /json/activate/<id>` → `Storage.clearDataForOrigin` → `Page.navigate('http://127.0.0.1:8124/')` → `Emulation.setDeviceMetricsOverride` → `Page.captureScreenshot` → `GET /json/close/<id>`) or provide a reusable helper in `scripts/` so workers do not reinvent the CDP harness per phase.
+- **Status:** open
+
+

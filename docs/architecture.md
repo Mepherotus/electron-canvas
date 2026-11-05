@@ -207,4 +207,4 @@ Experiment state serialization (`src/ui/share.ts`) provides full offline portabi
 - **Transport Formats**:
   - **URL Hash (`#e=...`)**: Base64Url-encoded compressed state string for one-click assignment links.
   - **JSON Export / Import**: Lossless `.json` lesson files for curriculum repositories and offline distribution.
-  - **Local Persistence**: Automatic backup in browser `localStorage` (`STORAGE_KEY = 'electron-canvas:experiment-state:v2'`).
+  - **Local Persistence**: `persistSession` keeps one snapshot of an edited session in browser `localStorage` (`STORAGE_KEY`), and saves nothing for a pristine lesson. A session opened from a `#e=` link never touches storage (`snapshotDetached`).
