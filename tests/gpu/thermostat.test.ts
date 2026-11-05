@@ -836,9 +836,9 @@ describe('ThermostatStage and finishStep', () => {
     expect(Math.abs(cpuV - -5)).toBeLessThanOrEqual(CPU_ALGEBRA_TOL);
   });
 
-  // Target-oracle pin for FIX-5F: GPU currently checks params.sourceOn != 0u instead of electrode presence,
-  // returning dPhi = 0 instead of falling back to -int E . dl = -5 when no contacts exist.
-  it.fails('B1a (fails today, FIX-5F target): GPU reads -5 on no-contact scene with source on and phi = 0', async () => {
+  // Target-oracle pin for FIX-5F: GPU checks paramHasElectrodes() for electrode presence,
+  // falling back to -int E . dl = -5 when no contacts exist.
+  it('B1a (fails today, FIX-5F target): GPU reads -5 on no-contact scene with source on and phi = 0', async () => {
     const { gpuV } = await runB1aCase();
     // Open-branch GPU budget: 8*N*eps*|V| with N = 200 and |V| = 5.
     const openTol = 8 * 200 * EPS_F32 * 5;
@@ -856,8 +856,8 @@ describe('ThermostatStage and finishStep', () => {
   });
 
   // Target-oracle pin for FIX-5F: when contacts exist and source is off, GPU probe 0 on flat phi = 0
-  // currently falls through to -int E . dl = -5 because params.sourceOn == 0u.
-  it.fails('B1b (fails today, FIX-5F target): GPU probe 0 reads |V| < 1e-6 when contacts exist and source is off', async () => {
+  // reads dPhi = 0 via paramHasElectrodes().
+  it('B1b (fails today, FIX-5F target): GPU probe 0 reads |V| < 1e-6 when contacts exist and source is off', async () => {
     const { gpuV0, gpuV1 } = await runB1bCase();
     // Closed-branch GPU budget for companion probe 1 asserted before probe 0 so companion stays in block after flip.
     const closedTol1 = 8 * EPS_F32 * 1.8 + 2 * EPS_F32 * 23 * 0.2;
@@ -873,8 +873,8 @@ describe('ThermostatStage and finishStep', () => {
     expect(Math.abs(gpuV - reference)).toBeLessThan(1e-3);
   });
 
-  // Target-oracle pin for FIX-5F: CPU open-switch evaluateProbe uses ceil(2*L) = 8 samples on L = 3.1.
-  it.fails('B2 (fails today, FIX-5F target): CPU open-switch sawtooth evaluateProbe matches N=200000 reference within 1e-3', async () => {
+  // Target-oracle pin for FIX-5F: CPU open-switch evaluateProbe uses voltmeterSampleCount(L) = 200 samples on L = 3.1.
+  it('B2 (fails today, FIX-5F target): CPU open-switch sawtooth evaluateProbe matches N=200000 reference within 1e-3', async () => {
     const { cpuV, reference } = await runB2Case();
     expect(Math.abs(reference)).toBeGreaterThan(0.01);
     // Quadrature parity tolerance 1e-3 against N = 200000 midpoint reference.

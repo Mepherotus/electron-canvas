@@ -6,7 +6,7 @@ import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { siteMaterial, MaterialCode, createScene } from '../../src/sim/scene.js';
 import { voltageBetween } from '../../src/sim/diagnostics.js';
 import { gaussError, solvePoissonInit } from '../../src/sim/poisson.js';
-import { packElectrons, packStepState } from '../../src/webgpu/layout.js';
+import { packElectrons, packStepState, unpackSimParams } from '../../src/webgpu/layout.js';
 
 let device: GPUDevice;
 
@@ -236,6 +236,44 @@ describe('PumpStage', () => {
 
       expect(gpu.state.params.minusCentroid).toEqual(origMinusCentroid);
       expect(gpu.state.params.plusCentroid).toEqual(origPlusCentroid);
+    } finally {
+      gpu.destroy();
+    }
+  });
+
+  it('updatePumpContacts clears hasElectrodes flag when the last electrode is removed', async () => {
+    const cpu = new Engine(loopWithSwitchScene(4));
+    const gpu = await WebGPUEngine.create(device, cpu);
+
+    try {
+      expect(gpu.state.params.hasElectrodes).toBe(true);
+      const initialParams = unpackSimParams(
+        await gpu.state.readBuffer(gpu.state.buffers.params),
+      );
+      expect(initialParams.hasElectrodes).toBe(true);
+
+      // Remove all electrodes and sync pump contacts
+      const emptyScene = createScene(24, 20, 1);
+      cpu.pump.rebuild(emptyScene);
+      expect(cpu.pump.electrodes.length).toBe(0);
+      gpu.updatePumpContacts(cpu.pump);
+
+      expect(gpu.state.params.hasElectrodes).toBe(false);
+      const clearedParams = unpackSimParams(
+        await gpu.state.readBuffer(gpu.state.buffers.params),
+      );
+      expect(clearedParams.hasElectrodes).toBeUndefined();
+
+      // Restore electrodes and verify the flag is set again
+      cpu.pump.rebuild(loopWithSwitchScene(4));
+      expect(cpu.pump.electrodes.length).toBeGreaterThan(0);
+      gpu.updatePumpContacts(cpu.pump);
+
+      expect(gpu.state.params.hasElectrodes).toBe(true);
+      const restoredParams = unpackSimParams(
+        await gpu.state.readBuffer(gpu.state.buffers.params),
+      );
+      expect(restoredParams.hasElectrodes).toBe(true);
     } finally {
       gpu.destroy();
     }

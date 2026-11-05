@@ -8,7 +8,7 @@
  * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
  * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
- * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices.
+ * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
@@ -245,6 +245,7 @@ export class GpuState {
       ribbonTransfer: !!engine.world.ribbonTransfer,
       dirichletRelaxation: !!engine.world.dirichletRelaxation,
       junctionBarriers: !!engine.world.junctionBarriers,
+      hasElectrodes: engine.pump.electrodes.length > 0,
     };
 
     const uniformUsage =
@@ -785,6 +786,7 @@ export class GpuState {
     this.params.plusCentroid = [highCentroid.x, highCentroid.y];
     this.params.minusSiteCount = lowSites.length;
     this.params.plusSiteCount = highSites.length;
+    this.params.hasElectrodes = pump.electrodes.length > 0;
     this.counts.minusSites = lowSites.length;
     const totalContactSites = lowSites.length + highSites.length;
     if (totalContactSites > 0 && totalContactSites * 8 <= this.buffers.minusSites.size) {

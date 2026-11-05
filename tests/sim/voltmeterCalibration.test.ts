@@ -379,9 +379,9 @@ describe('Phase 5F: Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibrat
     expect(Number.isFinite(evaluateProbe(probe, cpu))).toBe(true);
   });
 
-  // Target-oracle pin for FIX-5F: CPU evaluateProbe uses ceil(2 * L) = 8 samples on L = 3.1,
-  // undersampling the grid-scale sawtooth relative to the N = 200000 reference.
-  it.fails('B2 (CPU target): open-switch evaluateProbe matches N=200000 sawtooth reference within 1e-3', () => {
+  // Target-oracle pin for FIX-5F: CPU evaluateProbe uses voltmeterSampleCount(L) = 200 samples on L = 3.1,
+  // matching the N = 200000 reference.
+  it('B2 (CPU target): open-switch evaluateProbe matches N=200000 sawtooth reference within 1e-3', () => {
     const { cpu, probe, reference } = setupB2Cpu();
     const cpuV = evaluateProbe(probe, cpu);
     // Quadrature parity tolerance 1e-3 against N = 200000 midpoint reference.

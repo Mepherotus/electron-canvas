@@ -301,7 +301,7 @@ describe('evaluateProbe', () => {
     spy.mockRestore();
   });
 
-  test('scales probe integration sample counts to Math.max(8, Math.ceil(2 * segmentLength)) and preserves accuracy across varied probe lengths', () => {
+  test('scales probe integration sample counts to voltmeterSampleCount (voltmeter) and Math.max(8, Math.ceil(2 * segmentLength)) (ammeter) and preserves accuracy across varied probe lengths', () => {
     const scene = createScene(60, 60, 1234);
     const engine = new Engine(scene);
     engine.grid.ex.fill(0.6);
@@ -309,7 +309,7 @@ describe('evaluateProbe', () => {
 
     const vSpy = vi.spyOn(diagnostics, 'voltageBetween');
 
-    // Short voltmeter probe: length = 2.5, ceil(2 * 2.5) = 5 < 8 -> samples = 8
+    // Short voltmeter probe: length = 2.5, ceil(8 * 2.5) = 20 < 200 -> samples = 200
     const vShort: VoltmeterProbe = {
       id: 'vShort',
       type: 'voltmeter',
@@ -323,10 +323,10 @@ describe('evaluateProbe', () => {
     // V = -(0.6 * 2.5 + -0.4 * 0) = -1.5
     expect(valShort).toBeCloseTo(-1.5, 6);
     if (vSpy.mock.calls.length > 0) {
-      expect(vSpy).toHaveBeenLastCalledWith(engine.grid, 10, 10, 12.5, 10, 8);
+      expect(vSpy).toHaveBeenLastCalledWith(engine.grid, 10, 10, 12.5, 10, 200);
     }
 
-    // Medium diagonal probe: dx = 12, dy = 16 -> length = 20 -> samples = Math.max(8, ceil(2 * 20)) = 40
+    // Medium diagonal probe: dx = 12, dy = 16 -> length = 20 -> samples = Math.max(200, ceil(8 * 20)) = 200
     const vDiag: VoltmeterProbe = {
       id: 'vDiag',
       type: 'voltmeter',
@@ -340,7 +340,7 @@ describe('evaluateProbe', () => {
     // V = -(0.6 * 12 + (-0.4) * 16) = -(7.2 - 6.4) = -0.8
     expect(valDiag).toBeCloseTo(-0.8, 6);
     if (vSpy.mock.calls.length > 0) {
-      expect(vSpy).toHaveBeenLastCalledWith(engine.grid, 10, 10, 22, 26, 40);
+      expect(vSpy).toHaveBeenLastCalledWith(engine.grid, 10, 10, 22, 26, 200);
     }
 
     // Ammeter scaling with segment length

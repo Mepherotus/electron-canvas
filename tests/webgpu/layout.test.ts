@@ -5,6 +5,7 @@ import {
   SPOT_STRIDE,
   SIM_PARAMS_SIZE,
   SIM_PARAMS_USE_PINNED_PHI_OFFSET,
+  SIM_FLAG_HAS_ELECTRODES,
   COUNTER_LINES_SIZE,
   MATERIAL_TABLE_SIZE,
   STEP_STATE_SIZE,
@@ -297,6 +298,21 @@ describe('SimParams packing', () => {
     };
     expect(new Uint32Array(packSimParams(legacyDefault))[34]).toBe(0);
     expect(new Uint32Array(packSimParams(sampleParams))[34]).toBe(0);
+  });
+
+  it('round-trips hasElectrodes (bit 24) through packSimParams -> unpackSimParams', () => {
+    const withElectrodes = { ...sampleParams, hasElectrodes: true };
+    const buf = packSimParams(withElectrodes);
+    const u32 = new Uint32Array(buf);
+    expect(u32[34]).toBe(SIM_FLAG_HAS_ELECTRODES);
+
+    const unpacked = unpackSimParams(buf);
+    expect(unpacked.hasElectrodes).toBe(true);
+
+    const withoutElectrodes = { ...sampleParams, hasElectrodes: false };
+    const bufWithout = packSimParams(withoutElectrodes);
+    expect(new Uint32Array(bufWithout)[34]).toBe(0);
+    expect(unpackSimParams(bufWithout).hasElectrodes).toBeUndefined();
   });
 });
 
