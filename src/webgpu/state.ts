@@ -11,6 +11,7 @@
  * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
  * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
+ * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 import type { Engine } from '../sim/engine.js';

@@ -9,6 +9,7 @@
  * - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
+ * @see ../../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 export const WGSL_STRUCTS = `

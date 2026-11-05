@@ -130,5 +130,5 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** unknown
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` → Keep the `Mutation Regression` field and explicit symbol/line-range handoff notes on verification-paired fix phases.
-- **Status:** open
+- **Status:** adopted → no action needed; `Mutation Regression` stays in `docs/IMPLEMENTATION-LADDER.md` and `AGENTS.md` §13
 

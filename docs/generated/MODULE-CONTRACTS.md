@@ -67,6 +67,7 @@ Evaluates physical observables including lattice temperature, midpoint line-inte
 - WHEN `voltageBetween` is evaluated between points `(ax, ay)` and `(bx, by)`, THE diagnostics module SHALL integrate `-int E . dl` using midpoint sampling across `samples` segments (default `200`), and WHEN `voltmeterSampleCount(segmentLength)` is called, THE diagnostics module SHALL return `max(200, ceil(8 * segmentLength))`.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
 - **See:** [docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md](../adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)
+- **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
 ## Module `src/sim/engine.ts`
 
@@ -693,9 +694,10 @@ Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 Web
 - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
 - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
 - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
-- THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`), so params whose regime equals the default pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
+- THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`), so params whose regime equals the default and whose absolute bits 0, 7 and 24 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
 - **See:** [docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md](../adr/0007-fixed-point-atomic-accumulation-in-wgsl.md)
+- **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
 ## Module `src/webgpu/renderContracts.ts`
 
@@ -855,6 +857,7 @@ Manages WebGPU uniform and storage buffer allocations, host-to-device state uplo
 - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
 - **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
 - **See:** [docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md](../adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md)
+- **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
 ## Module `src/webgpu/wgsl/common.ts`
 
@@ -870,6 +873,7 @@ Provides shared WGSL struct definitions, fixed-point atomic scaling constants, a
 - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md](../adr/0007-fixed-point-atomic-accumulation-in-wgsl.md)
+- **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
 ## Module `src/webgpu/wgsl/renderShaders.ts`
 

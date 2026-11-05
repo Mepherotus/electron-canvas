@@ -378,4 +378,24 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Corrected `AGENTS.md` and Worker Contract items 3 and 8, and changed `FIX-5F` to flip four cases.
 - **Suspected cause:** An experiment in a disposable clone does not show the sandbox's mounts on the real repository. Counting test cases from a spec table, not from the code, after the worker finished.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 5 → when a downstream phase names test cases, recount them against the code in the audit of the phase that wrote them.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 5 item 6
+
+### 2026-11-05 | FIX-5F | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Drift audit of the `FIX-5F` worker.
+- **Friction:** The phase matches its spec, and the report is current for `src/` and `tests/`. The audit still had to change both: three flipped tests kept "fails today" in their titles, and `src/webgpu/layout.ts` said default-regime params pack as `0`, which `hasElectrodes` makes false. Those edits change no behaviour, but they move `src/` and `tests/` past the report's `gitHead`, so the report needs another run.
+- **Impact:** One extra `mutation:hardened` run and one extra commit after the audit.
+- **Workaround:** Left the edits uncommitted for the owner's approval, with the rerun as the step after the commit.
+- **Suspected cause:** The `VER-5F` spec gave pins a title that goes stale on the flip, and the `FIX-5F` spec told the worker to flip them without renaming them.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 5 → check titles after a flip, and state that an audit edit to `src/` or `tests/` needs a new report.
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 5 items 6 and 7
+
+### 2026-11-05 | FIX-5F | minor | stale-doc
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Check the numbers in the `FIX-5F` completion note.
+- **Friction:** The note gives the `B2` CPU change as `-0.03125 -> -0.10725`. No command output in the worker's transcript has those values. On the same case I measured `-0.0310 -> -0.1070`, which matches the phase spec.
+- **Impact:** A wrong number in a binding note, small enough that it changes no conclusion.
+- **Workaround:** Recorded the measured values with `ladder note FIX-5F`.
+- **Suspected cause:** Worker Contract item 4 asks for changed numbers but does not say where they must come from.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 4 → numbers come from output the session produced.
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 4

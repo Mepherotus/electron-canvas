@@ -1,7 +1,9 @@
 # Graph Report - Electron Canvas  (2026-11-05)
 
 ## Corpus Check
-- cluster-only mode — file stats not available
+- 230 files · ~365,956 words
+- Verdict: corpus is large enough that graph structure adds value.
+- Unclassified: 4 file(s) not represented in the graph (top: (none) 3, .bat 1)
 
 ## Summary
 - 2467 nodes · 7242 edges · 127 communities (106 shown, 21 thin omitted)
@@ -9,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `dd6a291e`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `f2d06578`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -144,20 +146,20 @@
 6. `Module Contracts Index (generated)` - 82 edges
 7. `initApp()` - 79 edges
 8. `paintRect()` - 74 edges
-9. `WebGPUEngine` - 62 edges
-10. `siteMaterial()` - 62 edges
+9. `siteMaterial()` - 62 edges
+10. `WebGPUEngine` - 62 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Module `src/ui/materialEditor.ts`` --references--> `SimulationSession`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → src/ui/sessionController.ts
-- `Closed-Switch Voltmeter Branch Predicate and Shared Quadrature` --references--> `VoltmeterProbe`  [INFERRED]
-  docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md → src/ui/probes.ts
+- `Module `bench/node.ts`` --references--> `runBenchmark()`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → bench/run.ts
 - `Module `feasibility/progress.ts`` --references--> `makeProgress()`  [INFERRED]
   docs/generated/MODULE-CONTRACTS.md → feasibility/progress.ts
 - `Module `feasibility/cases/f1-ohmic-width.ts`` --references--> `createF1Scene()`  [INFERRED]
   docs/generated/MODULE-CONTRACTS.md → feasibility/scenes.ts
-- `Module `scripts/export-lessons.ts`` --references--> `exportAllLessonsToDirectory()`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → src/ui/lessonExport.ts
+- `Module `feasibility/cases/f2-field-before-flow.ts`` --references--> `createF2Scene()`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → feasibility/scenes.ts
+- `Functions of `WGSL_BONDS`` --references--> `latticeSinkPairs()`  [INFERRED]
+  docs/generated/WGSL-INDEX.md → src/sim/bondDynamics.ts
 
 ## Import Cycles
 - 2-file cycle: `src/sim/bonds.ts -> src/sim/morph.ts -> src/sim/bonds.ts`
@@ -377,7 +379,7 @@ Nodes (15): Module `src/sim/particles.ts`, Module `src/sim/rng.ts`, Module `src/
 
 ### Community 52 - "Bond Shader Bindings"
 Cohesion: 0.13
-Nodes (14): Bindings of `WGSL_GROUP0`, Constants of `WGSL_RNG`, Functions of `WGSL_FIELD_SAMPLE`, Functions of `WGSL_FIXED`, Functions of `WGSL_GROUP0`, Functions of `WGSL_SITES`, `WGSL_BOND_HELPERS` — `src/webgpu/stages/bonds.ts:25`, `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:210` (+6 more)
+Nodes (14): Bindings of `WGSL_GROUP0`, Constants of `WGSL_RNG`, Functions of `WGSL_FIELD_SAMPLE`, Functions of `WGSL_FIXED`, Functions of `WGSL_GROUP0`, Functions of `WGSL_SITES`, `WGSL_BOND_HELPERS` — `src/webgpu/stages/bonds.ts:25`, `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:211` (+6 more)
 
 ### Community 53 - "Simulation Goals and Principles"
 Cohesion: 0.18
@@ -597,10 +599,10 @@ Nodes (7): ADR-0015: 1-Second Stationary Hover Tooltips, ADR-0015: Provide 1-Sec
 
 ### Community 125 - "WGSL Slot Anchor Structures"
 Cohesion: 0.67
-Nodes (3): Functions of `WGSL_SLOT_ANCHOR`, Struct `Anchor` (in `WGSL_SLOT_ANCHOR`), `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:333`
+Nodes (3): Functions of `WGSL_SLOT_ANCHOR`, Struct `Anchor` (in `WGSL_SLOT_ANCHOR`), `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:334`
 
 ## Knowledge Gaps
-- **58 isolated node(s):** `/bin/bash`, `WEBGPU_ERROR_PATTERNS`, `ADR-0012`, `ADR-0020`, `ADR-0014` (+53 more)
+- **58 isolated node(s):** `/bin/bash`, `PATH`, `ADR-0012`, `Vacuum`, `Metal` (+53 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 798 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **21 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -608,15 +610,15 @@ Nodes (3): Functions of `WGSL_SLOT_ANCHOR`, Struct `Anchor` (in `WGSL_SLOT_ANCHO
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Module Contracts Index (generated)` connect `ADR-0010: Inelastic Wall Restitution & Phonon Drag` to `Overlay Electrode Cache`, `Implementation Ladder Scripts`, `Lesson Experiments and Scenes`, `WebGPU Shader Compilation Constants`, `WebGPU Benchmark Suite`, `DOM Event Management`, `0001-slowed-light-speed-yee-maxwell-fdtd.md`, `Simulation Engine Preset Controller`, `Preset Measurement Tooling`, `Teacher Callouts and Scrubbing UI`, `Camera Viewport Navigation`, `Feasibility Case Runner`, `Canvas Brush Painting Tools`, `Covalent Bond Dynamics Simulation`, `Diagnostic Ring Buffer History`, `Architecture Decisions and Docs`, `First-Principles Refactoring Roadmap (4-Phase Plan)`, `Graph Documentation Export Scripts`, `WebGPU State and Buffer Layout`, `Workspace Pointer Interaction Events`, `Random Distributions and Math Helpers`, `Ammeter Ring Buffer Sampling`, `Canvas History and Electrodes`, `Material Painting Tools`, `WGSL Index Export Scripts`, `Electrode Contact Management`, `Electromagnetic Field Yee Grid`, `Graph Docs Export`, `PSU Electrode Discovery`, `Workspace State Serialization`, `Simulation Scene Material Definitions`, `Module Header Contract Auditor`, `GPU Resource Buffer Management`, `Simulation Material Overrides Table`, `Physical Feasibility Cases`, `WebGPU Simulation Engine Stages`?**
-  _High betweenness centrality (0.164) - this node is a cross-community bridge._
+  _High betweenness centrality (0.175) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Engine` (e.g. with `Module `feasibility/gpu-parity.ts`` and `Module `scripts/measure.ts``) actually correct?**
   _`Engine` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `/bin/bash`, `WEBGPU_ERROR_PATTERNS`, `ADR-0012` to the rest of the system?**
+- **What connects `/bin/bash`, `PATH`, `ADR-0012` to the rest of the system?**
   _58 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Implementation Ladder Scripts` be split into smaller, more focused modules?**
   _Cohesion score 0.09774011299435029 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `WebGPU Parity Benchmarks` to `Overlay Electrode Cache`, `Implementation Ladder Scripts`, `Lesson Diagnostics Manifest`, `GPU Diagnostics Staging`, `Lesson Experiments and Scenes`, `WebGPU Shader Compilation Constants`, `WebGPU Benchmark Suite`, `DOM Event Management`, `0001-slowed-light-speed-yee-maxwell-fdtd.md`, `Preset Measurement Tooling`, `Camera Viewport Navigation`, `Feasibility Case Runner`, `Application Session Engine Lifecycle`, `Canvas Brush Painting Tools`, `Covalent Bond Dynamics Simulation`, `Diagnostic Ring Buffer History`, `Server Process Info`, `Open Physics, Test & Lesson Issues (Nov 2026)`, `First-Principles Refactoring Roadmap (4-Phase Plan)`, `Graph Documentation Export Scripts`, `Workspace Pointer Interaction Events`, `GPU Stage Pipeline Execution`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `Random Distributions and Math Helpers`, `Ammeter Ring Buffer Sampling`, `Material Painting Tools`, `Electrode Contact Management`, `Electromagnetic Field Yee Grid`, `Graph Docs Export`, `ADR-0010: Inelastic Wall Restitution & Phonon Drag`, `Workspace State Serialization`, `Simulation Scene Material Definitions`, `Module Header Contract Auditor`, `Experiment Presets and State`, `Simulation Material Overrides Table`, `World Settings Dialog Controls`?**
-  _High betweenness centrality (0.127) - this node is a cross-community bridge._
+- **Why does `SimulationSession` connect `Lesson Authoring State` to `Lesson Diagnostics Manifest`, `Lesson Experiments and Scenes`, `DOM Event Management`, `ladder.ts`, `Simulation Engine Preset Controller`, `Teacher Callouts and Scrubbing UI`, `ADR-0012: Dawn Headless Lifetime Pinning and Sequential Readbacks`, `Camera Viewport Navigation`, `Feasibility Case Runner`, `Canvas Brush Painting Tools`, `Architecture Decisions and Docs`, `Workspace Pointer Interaction Events`, `Ammeter Ring Buffer Sampling`, `Canvas History and Electrodes`, `Material Painting Tools`, `Electrode Contact Management`, `ADR-0010: Inelastic Wall Restitution & Phonon Drag`, `PSU Electrode Discovery`, `Workspace State Serialization`, `Canvas Viewport Coordinate Transforms`, `Simulation Scene Material Definitions`, `GPU Resource Buffer Management`, `Experiment Presets and State`, `World Settings Dialog Controls`, `Physical Feasibility Cases`, `Project Quickstart Guide`?**
+  _High betweenness centrality (0.120) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `SimulationSession` (e.g. with `Module `bench/cpu-step.ts`` and `Module `src/ui/app.ts``) actually correct?**
   _`SimulationSession` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Lesson Diagnostics Manifest` be split into smaller, more focused modules?**

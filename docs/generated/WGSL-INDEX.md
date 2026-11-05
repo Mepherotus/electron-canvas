@@ -14,12 +14,12 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_PUMP` | `src/webgpu/stages/pump.ts:25` | 1 | 6 |
 | `WGSL_PUSH` | `src/webgpu/stages/push.ts:28` | 2 | 8 |
 | `WGSL_THERMOSTAT` | `src/webgpu/stages/thermostat.ts:19` | 4 | 7 |
-| `WGSL_STRUCTS` | `src/webgpu/wgsl/common.ts:14` | 0 | 0 |
-| `WGSL_GROUP0` | `src/webgpu/wgsl/common.ts:121` | 0 | 0 |
-| `WGSL_SITES` | `src/webgpu/wgsl/common.ts:184` | 0 | 0 |
-| `WGSL_FIELD_SAMPLE` | `src/webgpu/wgsl/common.ts:210` | 0 | 0 |
-| `WGSL_SLOT_ANCHOR` | `src/webgpu/wgsl/common.ts:333` | 0 | 0 |
-| `WGSL_FIXED` | `src/webgpu/wgsl/common.ts:384` | 0 | 0 |
+| `WGSL_STRUCTS` | `src/webgpu/wgsl/common.ts:15` | 0 | 0 |
+| `WGSL_GROUP0` | `src/webgpu/wgsl/common.ts:122` | 0 | 0 |
+| `WGSL_SITES` | `src/webgpu/wgsl/common.ts:185` | 0 | 0 |
+| `WGSL_FIELD_SAMPLE` | `src/webgpu/wgsl/common.ts:211` | 0 | 0 |
+| `WGSL_SLOT_ANCHOR` | `src/webgpu/wgsl/common.ts:334` | 0 | 0 |
+| `WGSL_FIXED` | `src/webgpu/wgsl/common.ts:385` | 0 | 0 |
 | `WGSL_RENDER_GRID` | `src/webgpu/wgsl/renderShaders.ts:13` | 2 | 4 |
 | `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:447` | 2 | 3 |
 | `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:814` | 4 | 4 |
@@ -266,7 +266,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `samplePhi`, `sampleJx`, `sampleJy`
 
-## `WGSL_STRUCTS` — `src/webgpu/wgsl/common.ts:14`
+## `WGSL_STRUCTS` — `src/webgpu/wgsl/common.ts:15`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_STRUCTS` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_DEPOSIT`, `WGSL_FIELDS`, `WGSL_PUMP`, `WGSL_PUSH`, `WGSL_THERMOSTAT`
@@ -378,7 +378,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `EDGE_EPS: f32 = 1e-4`
 - `NO_CLAIM: u32 = 0xFFFFFFFFu`
 
-## `WGSL_GROUP0` — `src/webgpu/wgsl/common.ts:121`
+## `WGSL_GROUP0` — `src/webgpu/wgsl/common.ts:122`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_GROUP0` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_DEPOSIT`, `WGSL_FIELDS`, `WGSL_PUMP`, `WGSL_PUSH`, `WGSL_THERMOSTAT`
@@ -395,7 +395,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `paramDefaultRegime`, `paramRegimeFlag`, `paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramRibbonTransfer`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`, `matEnergyOffset`, `matBondStiffness`, `matBindingEnergy`, `matPackedFlags`, `matHasNucleus`, `matBondSlots`, `matValenceElectrons`
 
-## `WGSL_SITES` — `src/webgpu/wgsl/common.ts:184`
+## `WGSL_SITES` — `src/webgpu/wgsl/common.ts:185`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_SITES` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUMP`, `WGSL_PUSH`
@@ -404,7 +404,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `siteAt`, `siteOffset`, `isBondedAt`
 
-## `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:210`
+## `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:211`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_FIELD_SAMPLE` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUMP`, `WGSL_PUSH`, `WGSL_THERMOSTAT`
@@ -413,7 +413,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleE`, `sampleB`
 
-## `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:333`
+## `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:334`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_SLOT_ANCHOR` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUSH`
@@ -427,7 +427,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `slotAnchor`
 
-## `WGSL_FIXED` — `src/webgpu/wgsl/common.ts:384`
+## `WGSL_FIXED` — `src/webgpu/wgsl/common.ts:385`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_FIXED` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_PUSH`

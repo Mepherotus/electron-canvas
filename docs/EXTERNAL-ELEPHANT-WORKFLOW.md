@@ -114,6 +114,8 @@ The drift audit also covers **references** — every place that describes the co
 3. **Docs and indexes.** Update `docs/architecture.md`, `README.md`, `docs/llms.txt` and the skills where they describe the changed behaviour; move fixed items in `docs/KNOWN-INCONSISTENCIES.md` to the resolved list and add new rule-vs-code contradictions with their owning phase. Cite symbols and files rather than copying tuned constants.
 4. **Friction logs.** Triage every `open` entry in the three logs (§7), not only the phase's own, tell the owner how many stay open, and log the audit's own friction in `docs/logs/ELEPHANT-LOG.md`.
 5. **Regenerate and verify.** Run `npm run graph:docs` (or let the pre-commit hook do it) so `docs/generated/MODULE-CONTRACTS.md` matches, and `npm test`, which includes the header check.
+6. **Test cases and pins.** When a downstream phase names test cases, recount them against the code in the audit of the phase that wrote them. When a phase flips an `it.fails` pin, check that the test's title and comments no longer describe the old failure.
+7. **Mutation reports.** An audit edit to `src/` or `tests/`, even to a comment, moves them past the report's `gitHead`. Commit the edit, run `npm run mutation:hardened` on the phase's spec again, and commit the new report.
 
 With a chat elephant, generate a pack first:
 ```bash
