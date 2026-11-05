@@ -448,4 +448,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Deleted the workflow; `.claude/skills/ladder` already links to the skill.
 - **Suspected cause:** The skill began as a mirror of the workflow, and the workflow was never retired.
 - **Proposed fix:** `.agent/skills/external-elephant-ladder/SKILL.md` is an identical copy of the plugin skill and may show the same duplicate; remove it if Antigravity lists it twice.
-- **Status:** open
+- **Status:** adopted → copy removed, see the next entry
+
+### 2026-11-05 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Remove the remaining agent configuration duplicates and bring ignored configuration under git.
+- **Friction:** `.agents/rules/graphify.md`, the `.claude/skills` links and `.claude/settings.json` were ignored, so nothing could review them and a fresh clone did not get them. The rule contradicted `AGENTS.md` §9 on when to read `GRAPH_REPORT.md`. `.git/info/exclude` also listed `.agents/skills/`, which `.gitignore` alone did not show.
+- **Impact:** An always-on Antigravity rule drifted from the project rules with no diff to show it.
+- **Workaround:** Updated `.gitignore`, removed the `.git/info/exclude` line, removed the duplicate skill, and replaced the rule body with a pointer to §9. The old text is in `a3df946`.
+- **Suspected cause:** A blanket ignore of agent folders written when they held only scratch state.
+- **Proposed fix:** `graphify antigravity install` rewrites the rule, so review the diff after any reinstall.
+- **Status:** adopted → `AGENTS.md` §2 states what is tracked

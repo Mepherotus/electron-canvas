@@ -38,6 +38,7 @@
 - `docs/`: Architectural specifications (`architecture.md`), Architecture Decision Records (`docs/adr/`), and LLM context manifests.
 - `feasibility/`: Automated physical validity test suite validating macroscopic semiconductor and circuit benchmarks.
 - `bench/`: WebGPU throughput benchmarking suite for Node (Dawn) and browser environments.
+- `.agents/`, `.agent/skills/`, `.claude/skills/`, `.claude/settings.json`: agent configuration, tracked in git. Only scratch state is ignored (`.agent/tmp/`, `.agents/scratch/`, `.agents/teamwork/`, `.claude/worktrees/`, `.claude/settings.local.json`). Define each skill or command in one place: `.claude/skills/` links to the plugin's skills and never copies them.
 
 ## 3. Global Invariants, Memory Layout & Code Style
 - Every source file header defines `@scope`, `@anti-scope`, and EARS `@invariants`. Read a file's header before editing it. Header format (parsed by `scripts/export-graph-docs.ts` into `docs/generated/MODULE-CONTRACTS.md`): first block comment in the file; `@module <repo-relative path> — <description>`; `@scope`, `@anti-scope`, then `@invariants` with each invariant on ONE line starting with `- ` (`WHEN … THE <module> SHALL …`); one `@see <relative path>` per line. A wrapped invariant line becomes a separate broken bullet in the index.
@@ -206,7 +207,7 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
   - `npm run ladder done <ID>`: Mark phase `<ID>` as `DONE` in `docs/IMPLEMENTATION-LADDER.md`, promote newly unblocked downstream phases to `READY`, and name each one that still needs its code-fit pass. In Antigravity, the worker then runs `npm run graph:semantic` with `BypassSandbox: true` and checks for `finalized`.
   - `npm run ladder status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE>`: Explicitly set phase `<ID>` status.
   - `npm run ladder note <ID> "<text>"`: Append `* **[Handoff Note]:** <text>` under `Missing Information / TODOs` of phase `<ID>` in `docs/IMPLEMENTATION-LADDER.md`.
-- **Harness-Agnostic `/ladder` Command & Skills (`.agents/plugins/electron-canvas/skills/ladder/SKILL.md`, `.agent/skills/external-elephant-ladder/SKILL.md`)**:
+- **Harness-Agnostic `/ladder` Command & Skills (`.agents/plugins/electron-canvas/skills/ladder/SKILL.md`, `.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md`)**:
   Whenever the user invokes `/ladder <arguments>` in any agent harness:
   1. **Read-Only Queries** (`get dag`, `get implementable nodes`, `get prompt for phase <ID>`, `get brief for phase <ID>`, `status`, `ready`, `next`, `validate`, `export-slice <ID>`): Run `npx tsx scripts/ladder.ts <arguments> --no-clip`, output the CLI result **verbatim**, and **STOP** without modifying any repository files.
   2. **Execution Command** (`execute [phase] <ID>` or `implement [phase] <ID>`): Run `npx tsx scripts/ladder.ts start <ID> && cat .agent/tmp/phase-<ID>-handoff.md`, execute the phase implementation prompt, run its verification gate, and upon passing run `npx tsx scripts/ladder.ts done <ID>`.
