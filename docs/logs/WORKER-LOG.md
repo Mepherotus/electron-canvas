@@ -120,7 +120,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Re-ran `git add` and `git commit` with `BypassSandbox: true` (staging `graphify-out/GRAPH_REPORT.md` alongside the test files so the `pre-commit` hook restamped the daemon-updated report).
 - **Suspected cause:** Antigravity's Linux sandbox mounts `.git/` read-only to prevent sandboxed commands from mutating repository metadata without user approval.
 - **Proposed fix:** `AGENTS.md` §1 & Worker Contract item 8 → Note that `.git/` is mounted read-only inside the Antigravity sandbox, so `git add` / `git commit` / `git stash` require `BypassSandbox: true` while read-only `git --no-optional-locks` commands work sandboxed.
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` § 1 Antigravity Sandbox and Worker Contract items 3 and 8
 
 
 

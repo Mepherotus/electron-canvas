@@ -57,7 +57,7 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
    * Do not weaken a threshold, swap in an easier metric, tune a physics constant until a target passes, skip or delete a test, or loosen a conservation assertion (`totalCharge()`, energy, momentum, Gauss's law).
    * If a target cannot be met within the phase's rules: record the measured values, set the phase `BLOCKED`, and stop for Elephant review.
    * Never revert work when you block (`git checkout`, `git restore`, `git reset --hard`). A blocked phase has not reached a phase boundary, so a red test does not have to be cleaned up. Leave the changes in the working tree, and list the changed files and what is finished in the note.
-   * If another phase or a `mutation:*` run needs a clean tree, stash instead: `git stash push -u -m "WIP <ID>: <what is finished>" -- <changed code and test paths>`. Keep the ladder and logs out of the stash, and name the stash in the note.
+   * If another phase or a `mutation:*` run needs a clean tree, stash instead, with `BypassSandbox: true`: `git stash push -u -m "WIP <ID>: <what is finished>" -- <changed code and test paths>`. Keep the ladder and logs out of the stash, and name the stash in the note.
 4. **Record every changed number** (old → new, and why) and every surprise with `npm run ladder note <ID> "<text>"`.
 5. **Visual review protocol (any UI-visible change):**
    * Open the app on a clean origin, `http://127.0.0.1:8124/`. Clear that origin's `localStorage`, IndexedDB and Cache Storage, hard-reload, and confirm the default preset loads.
@@ -77,7 +77,7 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
    * If the phase ends `DONE`, finish by running `npm run graph:semantic` in Antigravity with `BypassSandbox: true`, because it uses tools outside the workspace and starts a nested `agy` session. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. It succeeded only if its output ends with `finalized`; exit 0 alone is not enough, because it can fall back to an AST-only sync. Otherwise paste the end of `graphify-out/.graphify_semantic.log` into `npm run ladder note`; the phase stays `DONE`. Skip it if the phase ends `BLOCKED`.
 8. **Git:** run read-only git commands with `--no-optional-locks`.
-   * Commit as a normal sandboxed command. Never push unless the phase prompt says to; the elephant pushes after its drift audit.
+   * In Antigravity, `.git/` is read-only in the sandbox, so run `git add`, `git commit` and `git stash` with `BypassSandbox: true`. Never push unless the phase prompt says to; the elephant pushes after its drift audit.
    * **Standard phase:** make one commit as your last step, after `ladder done`, `graph:semantic` and your friction entry. Stage everything the phase changed, by name, including `docs/`, `lessons/` and `graphify-out/GRAPH_REPORT.md`. The drift audit reads it as one diff.
    * **Mutation phase** (it has `docs/audits/<ID>-mutants.json` or a `Mutation Regression` line): commit all code, tests and docs before `npm run mutation:hardened`, so the report's `gitHead` holds your work. After `ladder done`, `graph:semantic` and your friction entry, make a second commit with the report, ladder, logs and graph report.
 9. **Log your friction** in `docs/logs/WORKER-LOG.md`, which the elephant uses to improve the skills and directives.
@@ -969,7 +969,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
     * A flat 200 under-resolves the largest grid (`L ≈ 161` sites gives `h ≈ 0.8`, above `dx = 0.5`); the `8L` term keeps `h ≤ dx / 4`.
     * It lives in `src/sim/` so both layers can import it inward.
   * **Tests:**
-    * Flip exactly three `VER-5F` cases from `it.fails` to `it`: `B1a` GPU, `B1b` GPU, `B2` CPU. These are the proof of this phase, and they already assert the target values.
+    * Flip exactly four `VER-5F` `it.fails` cases to `it`: `B1a` GPU and `B1b` GPU in `tests/gpu/thermostat.test.ts`, and `B2` CPU in both `tests/gpu/thermostat.test.ts` and `tests/sim/voltmeterCalibration.test.ts`. `VER-5F` pinned `B2` CPU in both files, so `npm test` guards it where CI has no GPU. These are the proof of this phase, and they already assert the target values.
     * Do not change `C1`–`C3` or `G1`–`G4`. `C1` runs with the source on, so it is outside the regime `B1` changes. `G3` is on the open branch, outside the `B1` predicate.
     * `tests/ui/probes.test.ts:304-344` spies pin the old voltmeter counts (`8`, `40`). Update those to the new rule (`200`, `200`), along with the voltmeter comments and the test title, and keep every numeric assertion. The ammeter counts stay. This is the only permitted change to an existing expected value.
     * Add a bit 24 round-trip test through `unpackSimParams(packSimParams(...))` to `tests/webgpu/layout.test.ts`. Add a test that `updatePumpContacts` clears the flag when the last electrode is removed to `tests/gpu/pump.test.ts`, beside `updatePumpContacts updates centroids and contact site buffers`, because `tests/webgpu/layout.test.ts` has no GPU device.
@@ -984,13 +984,13 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   0. Follow the Worker Contract. Every `[Handoff Note]` in this phase is binding. Both contracts are already decided: the CPU predicate wins for `B1` and the shared `voltmeterSampleCount` rule wins for `B2`. Do not reopen them. If they cannot be met, record the measured values with `npm run ladder note FIX-5F "<text>"`, set the phase `BLOCKED` and stop, leaving your work in place; never revert it.
   1. Implement `B1` on the GPU only, using the flag bit, helper and hook points in the phase.
   2. Implement `B2` through `voltmeterSampleCount`, used by `evaluateProbe` and `packProbeDefs`.
-  3. Flip the three named cases to `it`, update the `probes.test.ts` spy counts, and add the flag tests. Change no other expected value.
+  3. Flip the four named cases to `it`, update the `probes.test.ts` spy counts, and add the flag tests. Change no other expected value.
   4. Update the `@invariants` headers and amend ADR-0017. Run `npm run headers:audit` (0 errors).
   5. Run `npm run ladder:validate && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`. Commit, then run `npm run mutation:hardened -- docs/audits/VER-5F-mutants.json`, which needs a clean `src/` and must still report 8/8 `KILLED`.
   6. Run `npm run ladder done FIX-5F`, then `npm run graph:semantic`. Log friction in `docs/logs/WORKER-LOG.md`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `FIX-5F-1`:** All three flipped cases pass as `it`, and `mutation:hardened` on the `VER-5F` spec stays at 8/8 `KILLED`. No `M1`–`M8` snippet is edited by this phase, so the spec stays valid as a regression gate.
+  * **Checkpoint `FIX-5F-1`:** All four flipped cases pass as `it`, and `mutation:hardened` on the `VER-5F` spec stays at 8/8 `KILLED`. No `M1`–`M8` snippet is edited by this phase, so the spec stays valid as a regression gate.
   * **Mutation Regression:** `VER-5F`
   * **[Handoff Note]:** Elephant audit (November 2026): both contracts were decided after reading the relaxation paths. The dry run of the `B` cases confirms the CPU side is correct for `B1` and the GPU side for `B2` today, which is why each fix touches one side only.
   * **[Handoff Note]:** Elephant review (2026-11-04) of snapshot finding F-2: prompt step 5 already orders the commit before `mutation:hardened`, so that order stands. Three additions. (1) The step 5 commit holds every `src/` and `tests/` change of this phase, and the run follows the "Run alone" rule in the `VER-5F` note. (2) `npm run ladder done FIX-5F` does not enforce the regression gate: `checkMutationGate` looks for `docs/audits/FIX-5F-mutants.json`, which does not exist, so it passes whatever the `VER-5F` report says. Before `ladder done`, read `docs/audits/VER-5F-mutation-report.json` and confirm `stages.hardened.counts` is KILLED 8, SURVIVED 0, INVALID 0, `srcTreeClean` is true, and `gitHead` equals `git rev-parse HEAD`. Otherwise record the values with `ladder note`, set the phase `BLOCKED` and stop. (3) The run rewrites that report after the commit, so commit the report with the ladder status change.
@@ -999,6 +999,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Combined Goldfish review 2026-11-04 resolved (spec above already edited to match), 0 blockers. FIX: G3-1 decode bit 24 in `unpackSimParams`; G3-2 flag-clearing test goes in `tests/gpu/pump.test.ts`, not the `tests/gpu/state.test.ts` the review suggested, because the existing `updatePumpContacts` test is there; G3-3 line range, test title and `diagnostics.ts` header. G6-2: `G3` moves from 200 to 206 samples here, which its budget already covers, so no `G3` edit is needed.
   * **[Handoff Note]:** Code-fit pass 2026-11-04: bit 24 is free, and packSimFlags, paramUsePinnedPhi, updatePumpContacts, the thermostat.ts source-on condition, the packProbeDefs default of 200, the probes.test.ts spy counts of 8 and 40, and the diagnostics.ts stale count all match the spec. Mode changed to Normal. Rerun if VER-5F changes anything this phase cites.
   * **[Handoff Note]:** VER-5F DONE: 8/8 mutants KILLED in docs/audits/VER-5F-mutation-report.json. Target-oracle it.fails pins are in tests/sim/voltmeterCalibration.test.ts (B2 CPU target) and tests/gpu/thermostat.test.ts (B1a GPU target, B1b GPU target with probe 1 companion asserted before probe 0, B2 CPU target).
+  * **[Handoff Note]:** Elephant audit of VER-5F (2026-11-05): the spec above now flips four cases, because B2 CPU is pinned in both test files. C1-C3, G1-G4, B cases and static fixes all match the spec, and the report's gitHead is dde1377. The earlier code-fit pass stands for src/ hook points: VER-5F changed no src/ file.
 
 ---
 

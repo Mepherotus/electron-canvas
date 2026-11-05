@@ -369,3 +369,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** None further.
 - **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md`
+
+### 2026-11-05 | VER-5F | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Drift audit of the `VER-5F` worker.
+- **Friction:** The phase matches its spec: 8 of 8 mutants survived at baseline and were killed after hardening. Two things needed correcting. The adversarial review tested `git commit` in a clone under `/tmp`, so its verdict and my contract text were wrong for the real repository, where `.git/` is read-only in the sandbox. The worker also pinned `B2` CPU in two files, which is useful but would have made `FIX-5F`'s "flip exactly three" fail.
+- **Impact:** One retried commit. `FIX-5F` would otherwise have stopped on a stale `it.fails`.
+- **Workaround:** Corrected `AGENTS.md` and Worker Contract items 3 and 8, and changed `FIX-5F` to flip four cases.
+- **Suspected cause:** An experiment in a disposable clone does not show the sandbox's mounts on the real repository. Counting test cases from a spec table, not from the code, after the worker finished.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 5 → when a downstream phase names test cases, recount them against the code in the audit of the phase that wrote them.
+- **Status:** open
