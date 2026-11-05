@@ -408,4 +408,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Corrected the `TOOLS-1` spec, and the drift audit will read the header by hand.
 - **Suspected cause:** The spec named the gate without checking what it scans.
 - **Proposed fix:** `scripts/export-graph-docs.ts` `listContractFiles` → include `.mjs`, excluding `.d.mts`, and bring the three existing headers up to format; otherwise narrow the `AGENTS.md` §1 claim to TypeScript.
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` §1 claim narrowed to `.ts`; `tests/scripts/cdp-visual-check.test.ts` runs `auditHeaderSource` on the new script
+
+### 2026-11-05 | TOOLS-1 | minor | tests
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Drift audit of the `TOOLS-1` worker.
+- **Friction:** The helper matches its spec, but its `PASS` claims less than it seems to. The worker's phone screenshot shows an empty canvas, which is the 0 px canvas `UX-3` owns, and the note reports `PASS` without saying so. A run also ends about 1 s after start, on a paused app, so a later error is never collected. `Page.reload` can also return before the old document goes, so the `reload` option can read old readiness; the command line does not use it.
+- **Impact:** Three scratch CDP scripts to rule out a helper fault. Nothing shipped wrong.
+- **Workaround:** Compared captures at 0, 300 and 2300 ms, loaded directly at 390×844, and traced the 0 px width to the `#workspace-shell` grid.
+- **Suspected cause:** The `TOOLS-1` spec asked for screenshots and error collection, but no settle time and no requirement to look at the images.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 5 → require reading each screenshot; `scripts/cdp-visual-check.mjs` → add a settle window after readiness and after each viewport change.
+- **Status:** scheduled → `UX-2` (settle window, `ladder note`); adopted → Worker Contract item 5 (reading screenshots)

@@ -140,6 +140,6 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** unknown
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (Worker Contract item 5) → Point visual review gates at `node scripts/cdp-visual-check.mjs --label <name>` (with `BypassSandbox: true`).
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 5
 
 
