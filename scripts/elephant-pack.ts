@@ -219,7 +219,7 @@ function parseCliArgs(argv: readonly string[]): ElephantPackOptions {
     }
     if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--no-spec] [--include-tests] [--include-scripts] [--clip] [--clip-delta]',
+        'Usage: npx tsx scripts/elephant-pack.ts [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--include-spec] [--no-spec] [--include-tests] [--include-scripts] [--clip] [--clip-delta]',
       );
       process.exit(0);
     }

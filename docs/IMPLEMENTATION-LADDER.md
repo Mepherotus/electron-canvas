@@ -1564,6 +1564,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `UX-1-1`:** Items 4 and 9 were seen once and need confirming before any fix.
   * **[Handoff Note]:** From UI-1: #top-bar now mounts #canvas-diff-badge next to #experiment-select with #canvas-diff-popover and <dialog id="canvas-diff-dialog"> outside #top-bar; persistSession(session) in src/ui/sessionController.ts replaces direct saveStorageState calls.
   * **[Handoff Note]:** HOTFIX-2 DONE: SerializedExperimentState (v: 2) now round-trips surroundingsTemperature, activeDockTab, scopeMode, and spotlightRect; initApp persists on pagehide/visibilitychange(hidden) and runs syncGpuProbes/syncGpuParams/refreshProbeValues when startup applyLessonStep is skipped; #e= sessions set session.snapshotDetached = true so persistSession never overwrites localStorage; resolveLoadedSession validates JSON uploads before mutating MATERIALS.
+  * **[Handoff Note]:** Add to the visual review gate: at a 390 px viewport, for each #canvas-diff-badge state (Edited, Outdated copy, May be outdated), read getBoundingClientRect of every visible #top-bar control and assert no two overlap and none is clipped by #top-bar. In UI-1 a screenshot passed the gate while the badge was covered.
 
 ---
 
@@ -1654,6 +1655,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `UX-3-1`:** Check on a real phone over LAN (`npm run serve:lan`, using the HTTPS URL so WebGPU's secure-context requirement is met) after the emulated tests pass.
   * **[Handoff Note]:** From UI-1 Goldfish G2-7: `#top-bar` is 44 px tall with `overflow: hidden` and buttons are 28 px high. `#canvas-diff-badge` fills the bar height for now; bring it to 48 px with the rest of the top bar.
+  * **[Handoff Note]:** Add to the visual review gate: at a 390 px viewport, for each #canvas-diff-badge state (Edited, Outdated copy, May be outdated), read getBoundingClientRect of every visible #top-bar control and assert no two overlap and none is clipped by #top-bar. In UI-1 a screenshot passed the gate while the badge was covered.
 
 ---
 

@@ -743,7 +743,7 @@ Implements the CPU TypeScript reference for the counter-based `pcg4d` hash, `uni
 ## Module `src/webgpu/stages/bonds.ts`
 
 Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping.
-- **Scope:** Owns `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
+- **Scope:** Owns `WGSL_BOND_HELPERS`, `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
 - **Anti-scope:** Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers.
 
 **Invariants:**

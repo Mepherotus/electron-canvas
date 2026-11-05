@@ -15,7 +15,7 @@ import type { GpuState } from '../state.js';
 import { WGSL_STRUCTS, WGSL_GROUP0 } from '../wgsl/common.js';
 import { createComputePipelines } from '../compile.js';
 
-const WGSL_DEPOSIT = `
+export const WGSL_DEPOSIT = `
 ${WGSL_STRUCTS}
 ${WGSL_GROUP0}
 

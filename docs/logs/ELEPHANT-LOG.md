@@ -28,7 +28,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Confirmed every missing node came from a re-extracted file and the new graph was larger (1,263 → 1,286 nodes), then wrote with `force=True`.
 - **Suspected cause:** The shrink guard treats replace-on-re-extract renames as data loss.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md § Step 5` → note that after a docs-heavy update the guard can refuse, and the check to run (all lost nodes from re-extracted files, node count not shrinking) before forcing.
-- **Status:** open
+- **Status:** adopted → `scripts/graph_update_steps.py` retires replaced nodes, so `force=True` is no longer used
 
 ### 2026-11-02 | — | minor | tests
 - **Agent:** elephant · Claude Code (Opus 5.5)
@@ -38,7 +38,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Relaxed the regex to the still-true prefix and added an assertion for the corrected clause.
 - **Suspected cause:** Tests that assert verbatim documentation text instead of behaviour.
 - **Proposed fix:** `AGENTS.md § 6` → prefer testing behaviour; when a test must check a header, assert key phrases rather than whole sentences.
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` § 6 Test Behaviour, Not Prose
 
 ### 2026-11-02 | HOTFIX-1 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -48,7 +48,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Rewrote the spec with absolute step semantics, cited `DEFAULT_MATERIALS` instead of a number, dropped the measurement requirement for this no-physics phase, and recorded dispositions in a `HOTFIX-1` handoff note.
 - **Suspected cause:** The spec quoted a value from memory instead of the symbol that holds it, and the Worker Contract step-0 short form is pasted into every phase prompt, including ones that run before `PARITY-1` (`HOTFIX-1`) and `PARITY-1` itself.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → make step 0 say "measure with the `PARITY-1` harness once it is DONE; before that, CPU-only and labelled" and drop measurement from phases that change no physics; also fix the `PARITY-1` prompt's own step 0, which tells it to use the harness it builds.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 2
 
 ### 2026-11-03 | — | major | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -58,7 +58,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Stripped the LLM layer from `docs/generated/*.md` (`node scripts/graphify-daemon.mjs prune-generated-semantic`, also run by `npm run graph:semantic` after each extract) so the zero-token rebuild keeps re-scanning them; added control runs, config routing and a Dawn WGSL check to the runner.
 - **Suspected cause:** Task briefs written without the repo's graph history, and an undocumented graphify rule (#1915) that semantic-backed docs are frozen on the AST tier.
 - **Proposed fix:** `AGENTS.md` § 9 → keep generated indexes off the semantic tier (done); export the two private `WGSL_*` constants or add an exported host symbol so their `Host` spans resolve.
-- **Status:** open
+- **Status:** adopted → `src/webgpu/stages/deposit.ts` and `src/webgpu/stages/bonds.ts` export them
 
 ### 2026-11-03 | — | major | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -138,7 +138,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added edges `FIX-5F → PARITY-1`, `HOTFIX-1 → DOCS-1`, `PHYS-0C → PHYS-0` and `PHYS-0C → 6A-R`, rewrote the order and matrix, and replaced the two Goldfish prompts with one combined review. `VER-5F` and `FIX-5F` stay separate phases so the fix session cannot edit its own oracles.
 - **Suspected cause:** No check compares parallel groups by shared files or shared physics.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → add a file and physics overlap check to any parallel step, and describe combined Goldfish reviews for coupled phases.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Steps 1 and 2
 
 ### 2026-11-04 | VER-5F + FIX-5F | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -148,7 +148,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Measured all `G1`–`G4` budgets on Dawn with a temporary test, then deleted it. Measured both floors over 3 seeds, and rewrote the `:428` fix against `cpu.grid.electrodeVoltages`.
 - **Suspected cause:** Static-fix bullets were written from reading the test, not from running its expected value, and the review traces values by hand.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` → require any expected value in a spec, including a static fix, to be measured on clean `src/` before Goldfish review; and accept Goldfish suggestions only after the same check.
-- **Status:** open
+- **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 item 2
 
 ### 2026-11-04 | HOTFIX-1 | minor | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -218,7 +218,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** `scripts/graph-semantic.mjs` now adds `/snap/bin`, records every run in `graphify-out/.graphify_semantic.log`, prints `SEMANTIC REFRESH SKIPPED`, and writes `ast-only`. The handoff rule requires a final `finalized` line and `BypassSandbox: true`. `prepare` now carries a label across re-clustering when at least 60 % of a community's nodes held it and no other community holds it.
 - **Suspected cause:** A fallback designed for machines without `agy` reported success on a machine that had it.
 - **Proposed fix:** Reassess after the next worker run. Carryover recovers only part of the churn, so reducing daemon re-clustering would help more; that belongs in Graphify's rebuild path, not this repo.
-- **Status:** open
+- **Status:** adopted → `scripts/graph-semantic.mjs`; the `HOTFIX-2` worker run reached `finalized` with 0 unlabeled communities
 
 ### 2026-11-04 | — | major | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -258,7 +258,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Compared cells against the baseline with contacts swapped, added tests, and shortened the painted `#btn-why-world` label under 899 px.
 - **Suspected cause:** The spec listed runtime controls from memory instead of walking every control that a student can reach. The visual gate asks for screenshots but no overlap check.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` → in `UX-1` and `UX-3`, require a rect-overlap check of top-bar controls for each badge label at 390 px.
-- **Status:** open
+- **Status:** adopted → handoff notes on `UX-1` and `UX-3`
 
 ### 2026-11-04 | UI-1 | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -328,4 +328,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Committed separately on request.
 - **Suspected cause:** The Worker Contract does not say who commits, which an earlier open entry already raised.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` § Worker Contract → state who commits at phase end.
+- **Status:** duplicate of 2026-11-04 | HOTFIX-1 | spec
+
+### 2026-11-05 | — | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Review all open friction entries and prepare an Antigravity adversarial review.
+- **Friction:** Fourteen entries stayed `open`, some since 2026-11-02, because audits triaged only their own phase. Several were already fixed and never closed, and the unanswered "who commits" entry recurred on `HOTFIX-2`. Many documented Antigravity behaviours come from a single report or from my own inference, because Claude Code cannot observe them.
+- **Impact:** Stale entries hid the live ones, and a recurring gap cost a manual commit on two phases.
+- **Workaround:** Checked every open entry against the repo and wrote `.agent/tmp/antigravity-friction-review-prompt.md`.
+- **Suspected cause:** The README asks for all `open` entries to be triaged in each audit, and my audits did not.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` § Step 5 → count `open` entries in each audit and report the number to the owner.
 - **Status:** open

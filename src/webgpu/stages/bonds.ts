@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping.
- * @scope Owns `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
+ * @scope Owns `WGSL_BOND_HELPERS`, `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
  * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers.
  * @invariants
  * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) via `resetClaims` prior to `captureChoose` and `hopChoose`.
@@ -22,7 +22,7 @@ import {
 } from '../wgsl/common.js';
 import { createComputePipelines } from '../compile.js';
 
-const WGSL_BOND_HELPERS = `
+export const WGSL_BOND_HELPERS = `
 fn isConductorCode(code: i32) -> bool {
   if (code <= 0 || (code == 8 && params.switchOpen != 0u)) {
     return false;

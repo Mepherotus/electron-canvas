@@ -75,12 +75,16 @@ Before the spec goes to the Goldfish, the elephant runs a **code-fit pass** on i
 
 The pass covers a phase's whole spec, not only what changed. Run it on every phase before its Goldfish review, and again when a phase written earlier becomes `READY`, because the code has moved since. Blocked phases wait: their upstream phases will change the code they cite. Record it with `npm run ladder note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. The CLI enforces this: `npm run ladder handoff <ID>` refuses a phase without that note, `export-slice` warns, and `npm run ladder done` names each newly `READY` phase that still needs the pass. A phase that skips its Goldfish review still needs the pass. A later spec edit does not clear the note, so rerun the items the edit touches.
 
+Before marking phases **In parallel** in the Recommended Execution Order, compare them by more than DAG edges: list the source files each one edits and the presets or physics each one measures. If they share either, add a dependency edge or run them in sequence. The DAG alone does not show this.
+
 ### Step 2 — Goldfish Review in a Fresh Session
 Export the slice and hand it to a fresh Antigravity session (or subagents spawned from one), following the protocol in [§5](#5-goldfish-review-protocol):
 ```text
 /ladder goldfish <ID>
 ```
 The goldfish writes its findings to `.agent/tmp/phase-<ID>-goldfish.md` and stops. Small, mechanical phases may skip this step at the human's discretion; physics, shader and cross-layer phases should not.
+
+Two phases that depend on each other's oracles or contracts, such as a verification phase and the fix it pins, may share one combined review: export both slices, name both in the prompt, and resolve the findings on each phase. Each phase still runs in its own worker session.
 
 ### Step 3 — Elephant Resolves the Findings
 The elephant reads `.agent/tmp/phase-<ID>-goldfish.md`, verifies each finding against the code, and records a disposition for every one ([§6](#6-resolving-findings)). It then edits the phase spec and prompt. If a 🔴 Blocker changed the spec materially, one re-review with a new fresh goldfish is allowed; remaining findings after that are recorded as accepted trade-offs. The human approves the resolved spec.

@@ -38,7 +38,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** `scripts/elephant-pack.ts:222` → Include `[--include-spec]` in the `--help` usage string so CLI `--help` matches `parseCliArgs` and `AGENTS.md` §1/§12.
-- **Status:** open
+- **Status:** adopted → `scripts/elephant-pack.ts` usage string
 
 ### 2026-11-04 | CI-1 | none | workflow
 - **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
