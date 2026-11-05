@@ -358,4 +358,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Pinned `npx` commands for two servers, a linked global `wgsl-tools`, and no `graphify` MCP server. Each started from a foreign directory, and `compile_wgsl_dawn` compiled a shader through the link.
 - **Suspected cause:** The plugin config was written for a server that starts in the workspace.
 - **Proposed fix:** None further if the check in Antigravity passes. `/usr/local/bin/wgsl-tools` needs `sudo`, so it stays a documented owner step.
-- **Status:** open
+- **Status:** adopted → the Antigravity check on 2026-11-05 passed all six steps; `.agents/plugins/electron-canvas/mcp_config.json`
