@@ -419,3 +419,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The `TOOLS-1` spec asked for screenshots and error collection, but no settle time and no requirement to look at the images.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 5 → require reading each screenshot; `scripts/cdp-visual-check.mjs` → add a settle window after readiness and after each viewport change.
 - **Status:** scheduled → `UX-2` (settle window, `ladder note`); adopted → Worker Contract item 5 (reading screenshots)
+
+### 2026-11-05 | PARITY-1 | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Wait for a background feasibility run during the `PARITY-1` code-fit pass.
+- **Friction:** The waiter looped on `pgrep -f "feasibility/run.ts --seeds 1 --tag lessonworld"`. That pattern also matches the waiter's own command line, so the loop could never end. The run finished in 18 minutes, and the session sat idle for another hour until the owner asked why it was slow.
+- **Impact:** About one hour of owner time lost. The results were unaffected.
+- **Workaround:** Read the log and the result timestamps, and stopped the waiter.
+- **Suspected cause:** A check on a process name, written in the same shell that contains the name, and no look at the log before reporting the run as still going.
+- **Proposed fix:** Run the long command itself in the background so the harness reports its exit, instead of a separate waiter.
+- **Status:** open
