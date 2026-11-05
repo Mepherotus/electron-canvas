@@ -15,6 +15,11 @@
 # is rewriting src/), and `graphify update` blocks on graphify's own graphify-out/.rebuild.lock,
 # so the pre-commit rebuild and a daemon rebuild never write graph.json at the same time.
 #
+# When graphify-out/GRAPH_REPORT.md is staged and nothing staged that the graph indexes is newer
+# than graph.json, the report already covers this commit: pre-commit only restamps it, because
+# `graphify update` would re-cluster and drop semantic labels. That path needs no graphify, so it
+# also works where the graphify binary is not visible, such as a sandboxed agent shell.
+#
 # Set GRAPH_HOOKS_SKIP=1 to bypass. Failures never block a commit; they print a warning.
 
 [ "${GRAPH_HOOKS_SKIP:-0}" = "1" ] && exit 0
@@ -32,6 +37,8 @@ fi
 REPORT="graphify-out/GRAPH_REPORT.md"
 GENERATED_DIR="docs/generated"
 MUTATION_LOCK=".mutation-lock.json"
+# Staged paths the graph does not index (.graphifyignore), plus the files this hook itself writes.
+OUTSIDE_GRAPH='^(graphify-out/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
 
 daemon_running() {
   pid="$(cat .graphify-watch.pid 2>/dev/null)" || return 1
@@ -40,6 +47,17 @@ daemon_running() {
 
 mutation_running() {
   [ -f "$MUTATION_LOCK" ]
+}
+
+report_covers_staged_files() {
+  git diff --cached --name-only | grep -qx "$REPORT" || return 1
+  [ -f graphify-out/graph.json ] || return 1
+  git diff --cached --name-only --diff-filter=d | grep -v -E "$OUTSIDE_GRAPH" | {
+    while IFS= read -r file; do
+      [ "$file" -nt graphify-out/graph.json ] && exit 1
+    done
+    exit 0
+  }
 }
 
 refresh_report_freshness() {
@@ -71,6 +89,9 @@ case "$mode" in
     fi
     if mutation_running; then
       echo "graph hook: $MUTATION_LOCK present (mutation run active); $REPORT not refreshed" >&2
+    elif report_covers_staged_files; then
+      refresh_report_freshness
+      git add "$REPORT"
     elif command -v graphify >/dev/null 2>&1 && [ -d graphify-out ]; then
       if graphify update . >/dev/null 2>&1; then
         refresh_report_freshness

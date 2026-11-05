@@ -10,6 +10,7 @@
  * - WHEN no key or Ollama model is set and `agy` is available, THE gate SHALL drive every deterministic step itself and spawn `agy -p` on `AGY_MODEL` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists.
  * - WHEN the gate spawns `agy`, THE gate SHALL grant `write_file` on the exact expected output files through a session-only `--settings` value, and SHALL never pass `--dangerously-skip-permissions`.
  * - WHEN `agy` exits 0 without writing its expected files, THE gate SHALL exit 1 instead of continuing.
+ * - WHEN every step of a semantic refresh succeeds, on either the key or the `agy` route, THE gate SHALL write `finalized` to the status file and print a final `finalized` line, and SHALL do neither otherwise.
  * - WHEN `--step <name>` is passed, THE gate SHALL run that deterministic step after the same guards, and SHALL continue to the next step when no LLM work remains.
  * - WHEN the gate passes its guards, THE gate SHALL append resolved binary paths, `PATH`, exit codes and child stderr to `graphify-out/.graphify_semantic.log`, keeping the file bounded.
  * - WHEN the keyless path falls back to the AST sync, THE gate SHALL write `ast-only` to the status file and name the reason, so exit 0 is never read as a semantic refresh.
@@ -260,7 +261,8 @@ function main() {
     const status = run();
     if (status !== 0) return status;
   }
-  console.log(`${TAG} done. Commit graphify-out/GRAPH_REPORT.md (the pre-commit hook restamps it).`);
+  fs.writeFileSync(STATUS_FILE, JSON.stringify({ state: 'finalized', uncached: 0, unlabeled: 0 }));
+  console.log(`${TAG} finalized. Commit graphify-out/GRAPH_REPORT.md (the pre-commit hook restamps it).`);
   return 0;
 }
 

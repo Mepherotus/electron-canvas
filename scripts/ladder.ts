@@ -10,7 +10,7 @@
  * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
  * - WHEN `handoff <ID>` is invoked on a phase without a `Code-fit pass` handoff note, THE ladder CLI SHALL refuse without writing the file; `export-slice <ID>` SHALL warn on stderr, and `done <ID>` SHALL name the newly promoted phases that still need the pass.
  * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
- * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE` and then `WORKER_FRICTION_RULE`, so every worker brief carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
+ * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE` and then `WORKER_COMMIT_RULE`, so every worker brief carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
  * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
@@ -18,6 +18,7 @@
  * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
  * - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
  * - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
+ * - WHEN a phase with its own `docs/audits/<ID>-mutants.json` is marked DONE, THE ladder CLI SHALL also refuse if `src/` or `tests/` differ from that report's `gitHead`.
  * - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/` differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
  * @see ./mutation-runner.mjs
  */
@@ -408,6 +409,10 @@ export const WORKER_FRICTION_RULE =
   '(`### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` then the Agent, Task, Friction, Impact, Workaround, Suspected cause, Proposed fix and `Status: open` bullets), ' +
   'at least one entry per phase (severity `none` if nothing went wrong).';
 
+/** Appended to every worker prompt and brief (Worker Contract item 8). */
+export const WORKER_COMMIT_RULE =
+  '5. If the phase ends DONE, commit by Worker Contract item 8 as your last step. Never push unless the prompt says to. If it ends BLOCKED, do not commit and do not revert your work.';
+
 /** Repo-relative path of a phase's worker handoff file. */
 export function handoffRelPath(phaseId: string): string {
   return `.agent/tmp/phase-${phaseId.replace(/[^0-9A-Za-z._-]/g, '_')}-handoff.md`;
@@ -500,7 +505,7 @@ export function formatBriefEnvelope(
       ? `\n## Open Checkpoints / Notes\n\n${target.todos}`
       : '',
     `\n## Agent Prompt\n\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`,
+    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}\n${WORKER_COMMIT_RULE}`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -754,7 +759,22 @@ export function checkMutationGate(
   const hasOwnSpec = existsSync(resolve(root, 'docs/audits', `${phaseId}-mutants.json`));
   if (!hasOwnSpec && regressionPhases.length === 0) return { required: false, failures: [] };
 
-  const failures = hasOwnSpec ? checkMutationReport(phaseId, root).failures : [];
+  const failures: string[] = [];
+  const addStaleness = (id: string, gitHead: unknown): void => {
+    const reportRel = `docs/audits/${id}-mutation-report.json`;
+    if (typeof gitHead !== 'string') {
+      failures.push(`${reportRel}: no gitHead recorded`);
+      return;
+    }
+    const changed = changedSince(root, gitHead);
+    if (changed === null) failures.push(`${reportRel}: cannot diff against gitHead ${gitHead}`);
+    else if (changed) failures.push(`${reportRel}: stale; src/ or tests/ changed since ${gitHead}:\n${changed}`);
+  };
+  if (hasOwnSpec) {
+    const own = checkMutationReport(phaseId, root);
+    failures.push(...own.failures);
+    if (own.failures.length === 0) addStaleness(phaseId, own.gitHead);
+  }
   for (const id of regressionPhases) {
     if (!existsSync(resolve(root, 'docs/audits', `${id}-mutants.json`))) {
       failures.push(`docs/audits/${id}-mutants.json is missing (named by Mutation Regression)`);
@@ -762,14 +782,7 @@ export function checkMutationGate(
     }
     const regression = checkMutationReport(id, root);
     failures.push(...regression.failures);
-    const reportRel = `docs/audits/${id}-mutation-report.json`;
-    if (typeof regression.gitHead !== 'string') {
-      if (regression.failures.length === 0) failures.push(`${reportRel}: no gitHead recorded`);
-      continue;
-    }
-    const changed = changedSince(root, regression.gitHead);
-    if (changed === null) failures.push(`${reportRel}: cannot diff against gitHead ${regression.gitHead}`);
-    else if (changed) failures.push(`${reportRel}: stale; src/ or tests/ changed since ${regression.gitHead}:\n${changed}`);
+    if (regression.failures.length === 0) addStaleness(id, regression.gitHead);
   }
   const dirty = srcStatus(root);
   if (dirty === null) failures.push('git status --porcelain -- src/ failed');

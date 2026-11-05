@@ -7,10 +7,12 @@
 - WHEN `prepare` runs, THE steps module SHALL list only changed, uncached, non-generated documents in `graphify-out/.graphify_uncached.txt`.
 - WHEN `merge` reads a chunk, THE steps module SHALL drop nodes and edges of `docs/generated/` files, so those indexes stay on the AST tier.
 - WHEN a chunk reports fewer lines read than a file has, THE steps module SHALL cache it as partial and leave it unstamped, so the next run retries it.
-- WHEN more than half of the expected chunks are missing or invalid, THE steps module SHALL exit 1 without changing `graph.json`.
+- WHEN more than half of the expected chunks are missing or invalid, or the chunks hold no nodes at all for a non-empty uncached list, THE steps module SHALL exit 1 without changing `graph.json`.
+- WHEN some uncached files got no nodes, THE steps module SHALL print a warning and continue, because a file can legitimately yield nothing.
 - WHEN `to_json` refuses to shrink the graph, THE steps module SHALL restore `graph.json` and exit 1.
 - WHEN a changed document is re-extracted or a document is deleted, THE steps module SHALL retire only that document's saved semantic nodes before `to_json`, so its guard still protects every unchanged file.
 - WHEN `finalize` runs, THE steps module SHALL keep existing labels, add only non-empty new labels, and record node-to-label assignments for curated names, never for hub fallback names.
+- WHEN `finalize` leaves any community unlabeled, THE steps module SHALL keep the labels it applied, record the remaining count in the status file and exit 1, so `finalized` is never reported.
 - WHEN `prepare` finds an unlabeled community with at least `CARRY_SHARE` of its nodes under one recorded label, THE steps module SHALL reuse that label unless another community already holds it, so each name stays on one community.
 @see ./graph-semantic.mjs
 @see ./graphify-daemon.mjs
@@ -241,6 +243,13 @@ def merge():
 
     uncached = lines_of(UNCACHED)
     fresh = load_chunks(len(uncached))
+    if uncached and not fresh['nodes']:
+        print(f'[graph:update] ERROR: extraction produced no nodes for {len(uncached)} file(s)')
+        sys.exit(1)
+    extracted_files = {relative(n.get('source_file')) for n in fresh['nodes']}
+    missed = [f for f in uncached if relative(f) not in extracted_files]
+    if missed:
+        print(f'[graph:update] WARNING: no nodes for {len(missed)} of {len(uncached)} file(s): {", ".join(missed[:5])}')
     partial = partly_read(fresh['coverage'])
     PARTIAL.write_text('\n'.join(partial), encoding='utf-8')
     saved = save_semantic_cache(
@@ -310,8 +319,13 @@ def finalize():
     write_json(LABELS.with_name(LABELS.name + '.sig'), {str(k): v for k, v in signatures.items()})
     for temp in [*chunk_paths(), INCREMENTAL, CACHED, UNCACHED, PARTIAL, UNLABELED, LABELS_NEW]:
         temp.unlink(missing_ok=True)
-    set_status('labelled', unlabeled=0)
+    remaining = unlabeled_communities()
     print(f'[graph:update] applied {added} new label(s)')
+    if remaining:
+        set_status('labels', unlabeled=len(remaining))
+        print(f'[graph:update] ERROR: {len(remaining)} communit(ies) still have no label')
+        sys.exit(1)
+    set_status('labelled', unlabeled=0)
 
 
 STEPS = {'prepare': prepare, 'merge': merge, 'finalize': finalize}

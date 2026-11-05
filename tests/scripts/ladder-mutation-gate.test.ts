@@ -44,7 +44,18 @@ describe('checkMutationGate', () => {
   });
 
   it('passes a clean hardened report bound to the current spec', () => {
-    expect(checkMutationGate('P1', fixture(passing), clean)).toEqual({ required: true, failures: [] });
+    const report = { ...passing, gitHead: 'abc123' };
+    expect(checkMutationGate('P1', fixture(report), clean, [], clean)).toEqual({ required: true, failures: [] });
+  });
+
+  it('fails when src/ or tests/ changed after the phase\'s own run', () => {
+    const report = { ...passing, gitHead: 'abc123' };
+    const result = checkMutationGate('P1', fixture(report), clean, [], () => 'tests/a.test.ts');
+    expect(result.failures.join('\n')).toMatch(/stale; src\/ or tests\/ changed since abc123/);
+  });
+
+  it('fails when the phase\'s own report has no gitHead', () => {
+    expect(checkMutationGate('P1', fixture(passing), clean, [], clean).failures.join('\n')).toMatch(/no gitHead recorded/);
   });
 
   it.each([
@@ -146,7 +157,8 @@ describe('ladder CLI in a disposable repo', () => {
   it('done accepts the phase once the hardened report passes', () => {
     const r = setup();
     r.write(`docs/audits/${PHASE}-mutants.json`, SPEC);
-    r.write(`docs/audits/${PHASE}-mutation-report.json`, JSON.stringify(passing));
+    const gitHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write(`docs/audits/${PHASE}-mutation-report.json`, JSON.stringify({ ...passing, gitHead }));
     const res = ladder(r, 'done', PHASE);
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toMatch(/Mutation hardening gate passed/);

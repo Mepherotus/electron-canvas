@@ -2,14 +2,13 @@
  * @module scripts/server-info.js — CLI utility for querying the active LAN server's PID liveness, port, local URL, and LAN network URLs from `.server-info.json`.
  * @scope
  * - Reading `.server-info.json` and verifying process liveness via `isServerProcessAlive`.
- * - Stale metadata cleanup (`removeServerInfo`) when the recorded PID is no longer running.
  * - Human-readable terminal output and `--json` structured output reporting active local and LAN URLs.
  * @anti-scope
- * - Must never start, restart, or kill the server process itself (strictly an inspection and stale-file cleanup utility).
+ * - Must never start, restart, or kill the server process itself, and must never delete `.server-info.json`: a caller in another PID namespace, such as a sandboxed agent shell, cannot see a live host server (strictly an inspection utility).
  * - Must never report a server as running without verifying its recorded PID is alive via `isServerProcessAlive`.
  * @invariants
  * - WHEN `.server-info.json` exists THE server-info script SHALL verify the recorded `pid` is alive via `isServerProcessAlive` before reporting the server as running.
- * - IF `.server-info.json` references a dead process PID THEN THE server-info script SHALL delete the stale `.server-info.json` file and report the server status as `stopped`.
+ * - IF `.server-info.json` references a PID that is not visible THEN THE server-info script SHALL report the server status as `stopped` and leave the file for `scripts/serve.js` to overwrite on its next start.
  * - WHEN invoked with `--json` THE server-info script SHALL emit valid machine-readable JSON containing `running`, `status`, `pid`, `port`, `localUrl`, and `networkUrls`.
  * @see ../docs/adr/0016-lan-serving-protocol-and-runtime-state-cli.md
  */
@@ -18,18 +17,12 @@ import {
   readServerInfo,
   isServerProcessAlive,
   getNetworkAddresses,
-  removeServerInfo,
 } from './server-utils.js';
 
 const isJson = process.argv.includes('--json');
 const info = readServerInfo();
 
 if (!info || info.status !== 'running' || !isServerProcessAlive(info.pid)) {
-  if (info && !isServerProcessAlive(info.pid)) {
-    // Process is no longer alive, clean up stale file
-    removeServerInfo();
-  }
-
   if (isJson) {
     console.log(
       JSON.stringify(

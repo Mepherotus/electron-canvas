@@ -1,4 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { spawnSync } from 'child_process';
+import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import {
@@ -16,6 +18,19 @@ describe('Server Utilities & LAN Discovery', () => {
     if (fs.existsSync(testInfoPath)) {
       fs.unlinkSync(testInfoPath);
     }
+  });
+
+  it('server-info reports stopped for a PID it cannot see and keeps the file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-server-info-'));
+    const file = path.join(dir, '.server-info.json');
+    fs.writeFileSync(file, JSON.stringify({ pid: 2147483646, status: 'running', port: 8124 }));
+    const script = path.resolve(process.cwd(), 'scripts/server-info.js');
+    const res = spawnSync(process.execPath, [script, '--json'], { cwd: dir, encoding: 'utf8' });
+    const kept = fs.existsSync(file);
+    fs.rmSync(dir, { recursive: true, force: true });
+    expect(res.status).toBe(1);
+    expect(JSON.parse(res.stdout)).toMatchObject({ running: false });
+    expect(kept).toBe(true);
   });
 
   it('discovers network addresses as an array of IPv4 interfaces', () => {

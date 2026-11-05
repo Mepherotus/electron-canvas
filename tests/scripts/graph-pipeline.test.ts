@@ -3,6 +3,8 @@
  * @scope Runs both scripts in disposable repositories against a recording `graphify` stub (`GRAPHIFY_BIN`). Covers the gate's Claude Code firewall, mutation-lock pause, Gemini / Ollama / keyless paths, exit-code propagation and the pruning of `docs/generated/*.md` semantic nodes; the daemon's `.graphifyignore` matcher (`compileIgnore`), the `isRelevant` filter against the repository's real ignore file (workflow state and agent instructions excluded), `pruneGeneratedSemantic`, `pruneIgnoredSources`, idempotent start / status / stop including a lost pid file, and that it rebuilds on change, holds rebuilds while `.mutation-lock.json` exists and rebuilds once after the lock goes.
  * @anti-scope Must never call the real `graphify` or any LLM backend, and never start a daemon in this repository.
  * @invariants
+ * - THE tests SHALL fail if `finalized` is reported after an empty extraction or with communities left unlabeled.
+ * - THE tests SHALL fail if the pre-commit hook re-clusters a report that already covers the staged files.
  * - THE tests SHALL fail if an AST-only fallback looks like a semantic refresh, or if label carryover names a new cluster or reuses a name.
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
@@ -15,13 +17,13 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync, utimesSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compileIgnore, isRelevant, pruneGeneratedSemantic, pruneIgnoredSources } from '../../scripts/graphify-daemon.mjs';
 import { childEnv, makeTmpRepo, waitFor, type TmpRepo } from './helpers/tmpRepo.js';
 
-const SCRIPTS = ['scripts/graph-semantic.mjs', 'scripts/graphify-daemon.mjs', 'scripts/graph_update_steps.py'];
+const SCRIPTS = ['scripts/graph-semantic.mjs', 'scripts/graphify-daemon.mjs', 'scripts/graph_update_steps.py', 'scripts/graph-refresh.sh'];
 
 // Records each call as one line of arguments; STUB_FAIL=<subcommand> makes that subcommand exit 7.
 const STUB = `#!/bin/sh
@@ -184,6 +186,13 @@ describe('graph:semantic gate', () => {
     const res = run(r, env({ GEMINI_API_KEY: 'x', STUB_FAIL: 'extract' }));
     expect(res.status).toBe(7);
     expect(calls(log)).toEqual(['extract . --backend gemini']);
+  });
+
+  it('reports finalized on the key route, and only when every step passed', () => {
+    const { r, env } = setup();
+    expect(run(r, env({ GEMINI_API_KEY: 'x' })).stdout).toMatch(/finalized\./);
+    const failing = setup();
+    expect(run(failing.r, failing.env({ GEMINI_API_KEY: 'x', STUB_FAIL: 'extract' })).stdout).not.toMatch(/finalized\./);
   });
 
   it('never passes --no-viz or --force to graphify', () => {
@@ -364,6 +373,7 @@ def build_merge(chunks, graph_path, prune_sources, root, directed):
   'graphify/cluster.py': `
 def cluster(graph): return {0: graph.ids}
 def remap_communities_to_previous(communities, previous): return communities
+def community_member_sigs(communities): return {}
 `,
   'graphify/detect.py': 'def save_manifest(*a, **k): pass\n',
   'graphify/export.py': `
@@ -427,13 +437,86 @@ describe('merge with replaced documents', () => {
     expect(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).toBe(before);
   });
 
-  it('does not retire the saved nodes of a document whose chunk failed', () => {
+  it('exits 1 and keeps the saved nodes when extraction produced nothing', () => {
     const r = prepared();
     r.write('graphify-out/.graphify_chunk_01.json', JSON.stringify({ nodes: [], edges: [] }));
     r.write('graphify-out/.graphify_chunk_02.json', JSON.stringify({ nodes: [], edges: [] }));
     const res = merge(r);
-    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(res.status).toBe(1);
+    expect(res.stdout).toMatch(/extraction produced no nodes/);
     expect(ids(r)).toEqual(SAVED.map((n) => n.id));
+  });
+
+  it('warns and continues when only some uncached files got nodes', () => {
+    const r = prepared();
+    r.write('graphify-out/.graphify_uncached.txt', 'README.md\ndocs/empty.md');
+    const res = merge(r);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(res.stdout).toMatch(/no nodes for 1 of 2 file\(s\): docs\/empty\.md/);
+  });
+});
+
+describe('pre-commit hook and the graph report', () => {
+  const STAMPED = '- Built from commit: abc\n';
+  const hook = (r: TmpRepo, log: string, withGraphify: boolean) =>
+    spawnSync('sh', ['scripts/graph-refresh.sh', 'pre-commit'], {
+      cwd: r.root,
+      encoding: 'utf8',
+      env: childEnv({
+        HOME: r.root,
+        STUB_LOG: log,
+        PATH: `${withGraphify ? `${join(r.root, 'bin')}:` : ''}${dirname(process.execPath)}:/usr/bin:/bin`,
+      }),
+    });
+  const repo = (): { r: TmpRepo; log: string; stage: (...files: string[]) => void; report: () => string; age: (file: string, seconds: number) => void } => {
+    const { r, log } = setup();
+    r.write('.gitignore', 'node_modules\n');
+    r.write('graphify-out/GRAPH_REPORT.md', STAMPED);
+    r.write('src/a.ts', 'export const a = 1;\n');
+    r.write('docs/logs/WORKER-LOG.md', 'log\n');
+    r.commit('base');
+    writeFileSync(log, '');
+    return {
+      r,
+      log,
+      stage: (...files) => void spawnSync('git', ['add', ...files], { cwd: r.root }),
+      report: () => readFileSync(join(r.root, 'graphify-out/GRAPH_REPORT.md'), 'utf8'),
+      age: (file, seconds) => {
+        const at = new Date(Date.now() - seconds * 1000);
+        utimesSync(join(r.root, file), at, at);
+      },
+    };
+  };
+
+  it('restamps a staged report without graphify and never re-clusters it', () => {
+    const { r, log, stage, report, age } = repo();
+    r.write('graphify-out/GRAPH_REPORT.md', `${STAMPED}labelled\n`);
+    r.write('src/a.ts', 'export const a = 2;\n');
+    r.write('docs/logs/WORKER-LOG.md', 'written after the graph refresh\n');
+    age('src/a.ts', 60);
+    stage('graphify-out/GRAPH_REPORT.md', 'src/a.ts', 'docs/logs/WORKER-LOG.md');
+    expect(hook(r, log, true).status).toBe(0);
+    expect(calls(log)).toEqual([]);
+    expect(report()).toMatch(/Built by the pre-commit hook/);
+    expect(report()).toContain('labelled');
+  });
+
+  it('rebuilds when a staged indexed file is newer than the graph', () => {
+    const { r, log, stage, age } = repo();
+    r.write('graphify-out/GRAPH_REPORT.md', `${STAMPED}labelled\n`);
+    r.write('src/a.ts', 'export const a = 2;\n');
+    age('graphify-out/graph.json', 60);
+    stage('graphify-out/GRAPH_REPORT.md', 'src/a.ts');
+    expect(hook(r, log, true).status).toBe(0);
+    expect(calls(log)).toEqual(['update .']);
+  });
+
+  it('leaves an unstaged report alone where graphify is not visible', () => {
+    const { r, log, stage, report } = repo();
+    r.write('src/a.ts', 'export const a = 2;\n');
+    stage('src/a.ts');
+    expect(hook(r, log, false).status).toBe(0);
+    expect(report()).toBe(STAMPED);
   });
 });
 
@@ -497,6 +580,19 @@ describe('label carryover', () => {
     expect(python(r, 's.record_node_labels()').status).toBe(0);
     const recorded = JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_node_labels.json'), 'utf8'));
     expect(recorded).toEqual(named('a', 3, 'Curated'));
+  });
+
+  it.each([
+    ['writes nothing useful', {}, 1, 'labels', 2],
+    ['labels only some communities', { 1: 'First' }, 1, 'labels', 1],
+    ['labels every community', { 1: 'First', 2: 'Second' }, 0, 'labelled', 0],
+  ])('finalize when the Label session %s', (_name, fresh, code, state, unlabeled) => {
+    const r = prepared([...nodes('a', 3, 1), ...nodes('b', 3, 2)], {}, {});
+    for (const [file, text] of Object.entries(FAKE_GRAPHIFY)) r.write(file, text);
+    r.write('graphify-out/.graphify_labels_new.json', JSON.stringify(fresh));
+    expect(python(r, 's.finalize()').status).toBe(code);
+    const saved = JSON.parse(readFileSync(join(r.root, 'graphify-out/.graphify_update_status.json'), 'utf8'));
+    expect(saved).toMatchObject({ state, unlabeled });
   });
 
   it('treats a name taken from a member file as a hub fallback', () => {

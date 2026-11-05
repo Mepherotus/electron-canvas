@@ -15,6 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  WORKER_COMMIT_RULE,
   WORKER_FRICTION_RULE,
   WORKER_GRAPH_RULE,
   checkHandoff,
@@ -119,7 +120,7 @@ describe('worker handoff rules', () => {
     const md = fixture();
     const phases = parseLadder(md);
     for (const text of [formatBriefEnvelope(phases[0]!, phases), formatHandoff(md, phases[0]!, phases)]) {
-      expect(text).toContain(`${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}`);
+      expect(text).toContain(`${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}\n${WORKER_COMMIT_RULE}`);
     }
   });
 
