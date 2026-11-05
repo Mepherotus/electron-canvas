@@ -399,3 +399,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Worker Contract item 4 asks for changed numbers but does not say where they must come from.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 4 → numbers come from output the session produced.
 - **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Worker Contract item 4
+
+### 2026-11-05 | TOOLS-1 | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Code-fit pass on `TOOLS-1`.
+- **Friction:** The spec told the worker to pass `npm run headers:audit` with a `.mjs` script, but `listContractFiles` in `scripts/export-graph-docs.ts` reads `.ts` files only, while `AGENTS.md` §1 says the audit checks every `@module` header in `scripts/`. The three existing `.mjs` scripts are unchecked too. The spec also missed the `.d.mts` file that typecheck needs, and it would have failed every run on a clean load's Windows warning if read as all console output.
+- **Impact:** A gate that could not fail, plus two spec corrections before the handoff.
+- **Workaround:** Corrected the `TOOLS-1` spec, and the drift audit will read the header by hand.
+- **Suspected cause:** The spec named the gate without checking what it scans.
+- **Proposed fix:** `scripts/export-graph-docs.ts` `listContractFiles` → include `.mjs`, excluding `.d.mts`, and bring the three existing headers up to format; otherwise narrow the `AGENTS.md` §1 claim to TypeScript.
+- **Status:** open

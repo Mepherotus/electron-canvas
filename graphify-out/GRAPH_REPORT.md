@@ -9,8 +9,8 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `79298a49`
-- Run `git rev-parse HEAD` and compare to check if the graph is stale.
+- Built by the pre-commit hook on top of `9335d403`; this report already includes the changes of the commit that contains it.
+- It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
