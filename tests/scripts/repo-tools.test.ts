@@ -288,7 +288,7 @@ describe('repo tools', () => {
       const e = setup();
       await finishGoldfish(e);
       await expect(resolve(e, 'FIX')).resolves.toMatchObject({ requiresOperatorApproval: false });
-      expect(e.calls).toContainEqual(['note', ID, 'Goldfish G1-1 Major FIX: done']);
+      expect(e.calls).toContainEqual(['note', ID, 'Goldfish resolved: FIX G1-1']);
       await expect(worker(e)).resolves.toMatchObject({ dispatched: true, mode: 'desktop', model: 'gemini-4-argon-high' });
       expect(e.calls.map((c) => c[0])).toContain('handoff');
     });
@@ -301,6 +301,24 @@ describe('repo tools', () => {
       expect(held.blockers.join(' ')).toMatch(/needs operator approval/);
       await resolve(e, 'REJECT', { operatorApproved: true });
       await expect(worker(e)).resolves.toMatchObject({ dispatched: true });
+    });
+
+    it('writes one consolidated note, keeps every REJECT reason and gives a DEFER its own note', async () => {
+      const e = setup();
+      await finishGoldfish(e, `### G1-1 🟡 Major — a\n### G1-2 🟢 Nit — b\n### G2-1 🟢 Nit — c\n### G3-1 🟢 Nit — d\n\n0 🔴 Blocker | 1 🟡 Major | 3 🟢 Nit\n`);
+      const before = e.calls.length;
+      const res = await e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, operatorApproved: true, resolutions: [
+        { finding: 'G1-1', decision: 'FIX', note: 'one' },
+        { finding: 'G1-2', decision: 'FIX', note: 'two' },
+        { finding: 'G2-1', decision: 'REJECT', note: 'a duplicate' },
+        { finding: 'G3-1', decision: 'DEFER', note: 'for PX-2' },
+      ] });
+      expect(e.calls.slice(before)).toEqual([
+        ['note', ID, 'Goldfish G3-1 Nit DEFER: for PX-2'],
+        ['note', ID, 'Goldfish resolved: FIX G1-1, G1-2; REJECT G2-1: a duplicate'],
+      ]);
+      expect(res.resolutions[0]).toMatchObject({ finding: 'G1-1', severity: 'Major', note: 'one' });
+      expect(JSON.parse(readFileSync(e.tmp(`phase-${ID}-goldfish-resolution.json`), 'utf8')).resolutions).toHaveLength(4);
     });
 
     it('rejects an unknown finding or decision', async () => {
@@ -366,6 +384,38 @@ describe('repo tools', () => {
     ok.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
     ok.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
     await expect(ok.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: true });
+  });
+
+  describe('complete_worker cleanup', () => {
+    const LADDER = (status: string): string => `## Phase \`${ID}\`: Title\n\n* **Status:** ${status}\n\n---\n\n## Phase \`PX-10\`: Other\n\n* **Status:** DONE\n\n---\n`;
+    const passing = (ladder: string): Env => {
+      const e = setup();
+      e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
+      e.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', ladder);
+      for (const f of [`phase-${ID}-slice.md`, `phase-${ID}-goldfish.md`, 'px-1-external-review.md', 'phase-PX-10-slice.md', 'agy-usage-ledger.json']) e.r.write(`.agent/tmp/${f}`, 'x');
+      return e;
+    };
+
+    it('deletes only the finished phase files', async () => {
+      const e = passing(LADDER('DONE'));
+      const res = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(res.cleaned).toEqual(expect.arrayContaining([`phase-${ID}-slice.md`, `phase-${ID}-goldfish.md`, 'px-1-external-review.md']));
+      expect(res.cleaned).toHaveLength(3);
+      expect(existsSync(e.tmp(`phase-${ID}-slice.md`))).toBe(false);
+      expect(existsSync(e.tmp('phase-PX-10-slice.md'))).toBe(true);
+      expect(existsSync(e.tmp('agy-usage-ledger.json'))).toBe(true);
+    });
+
+    it('keeps the files while the phase is not DONE or a gate fails', async () => {
+      const open = passing(LADDER('IN_PROGRESS'));
+      await expect(open.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: true, cleaned: [] });
+      expect(existsSync(open.tmp(`phase-${ID}-slice.md`))).toBe(true);
+      const failed = passing(LADDER('DONE'));
+      failed.r.write('graphify-out/.graphify_update_status.json', '{"state":"running"}');
+      await expect(failed.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: false, cleaned: [] });
+      expect(existsSync(failed.tmp(`phase-${ID}-slice.md`))).toBe(true);
+    });
   });
 
   it('restore_locks is idempotent', async () => {

@@ -1,9 +1,9 @@
 /**
  * @module tests/scripts/export-audit-artifacts.test.ts — Regression tests for `npm run audit:export`.
- * @scope Tests the four bundles, the review and phase selection, the log tail, tracked-only snapshots, missing inputs and symlinked output directories, in disposable repositories.
+ * @scope Tests the digest's size, order and truncation, review selection, the `--full` bundles and their removal, the log tail, tracked-only snapshots, missing inputs and symlinked output directories, in disposable repositories.
  * @anti-scope Must never write to this repository's `artifacts/audit/`: every run sets `EC_AUDIT_EXPORT_DIR`.
  * @invariants
- * - THE tests SHALL fail if any of the four bundles is absent, if an untracked file reaches the snapshot, or if a missing optional input stops the export.
+ * - THE tests SHALL fail if the digest passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if a heavy bundle survives a default run, if an untracked file reaches the snapshot, or if a missing optional input stops the export.
  * @see ../../scripts/export-audit-artifacts.mjs
  */
 
@@ -15,7 +15,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
 const SCRIPT = 'scripts/export-audit-artifacts.mjs';
-const BUNDLES = ['AUDIT-REVIEW-LATEST.md', 'AUDIT-GOVERNANCE-AND-LADDER.md', 'AUDIT-CODEBASE-SNAPSHOT.md', 'AUDIT-GRAPH-AND-CONTRACTS.md'];
+const REVIEW = 'AUDIT-REVIEW-LATEST.md';
+const GOVERNANCE = 'AUDIT-GOVERNANCE-AND-LADDER.md';
+const SNAPSHOT = 'AUDIT-CODEBASE-SNAPSHOT.md';
+const GRAPH = 'AUDIT-GRAPH-AND-CONTRACTS.md';
+const LIMIT = 14_000;
 
 describe('audit:export', () => {
   let repo: TmpRepo | null = null;
@@ -36,7 +40,14 @@ describe('audit:export', () => {
     spawnSync(process.execPath, [join(r.root, SCRIPT), ...args], { cwd: r.root, env: childEnv({ EC_AUDIT_EXPORT_DIR: dir }), encoding: 'utf8' });
   const read = (dir: string, name: string): string => readFileSync(join(dir, name), 'utf8');
 
-  it('writes all four bundles with the configured contents', () => {
+  const PHASE_FILES: Record<string, string> = {
+    '.agent/tmp/phase-PX-1-slice.md': '# Phase PX-1\nslice body\n',
+    '.agent/tmp/phase-PX-1-goldfish.md': '# Stage G1\nnarrative to drop\n### G1-1 🟡 Major — a gap\n- **Evidence:** `a.ts:1`\n\n0 🔴 Blocker | 1 🟡 Major | 0 🟢 Nit\n',
+    '.agent/tmp/phase-PX-1-goldfish-gate.json': JSON.stringify({ passed: true, auditEntries: 7, violations: [], breaches: [], counts: { Major: 1 } }),
+    'docs/audits/PX-1-mutants.json': JSON.stringify({ mutants: [{ id: 'M1', targetFile: 'src/a.ts', targetTest: 'tests/a.test.ts', archetype: 'sign', originalSnippet: 'SECRET_SNIPPET' }] }),
+  };
+
+  it('writes the digest and governance by default, and the heavy bundles only with --full', () => {
     const log = Array.from({ length: 60 }, (_, i) => `log line ${i}`).join('\n');
     const { r, dir } = setup({
       'AGENTS.md': '# rules\n',
@@ -48,67 +59,110 @@ describe('audit:export', () => {
       'graphify-out/GRAPH_REPORT.md': '# graph\n',
       'docs/generated/MODULE-CONTRACTS.md': '# contracts\n',
     });
-    const res = run(r, dir);
+    const res = run(r, dir, '--full');
     expect(res.status, res.stderr).toBe(0);
-    for (const name of BUNDLES) expect(existsSync(join(dir, name)), name).toBe(true);
+    for (const name of [REVIEW, GOVERNANCE, SNAPSHOT, GRAPH]) expect(existsSync(join(dir, name)), name).toBe(true);
 
-    const snapshot = read(dir, BUNDLES[2]);
+    const snapshot = read(dir, SNAPSHOT);
     for (const heading of ['# FILE: src/a.ts', '# FILE: tests/a.test.ts', '# FILE: docs/adr/0001-x.md', `# FILE: ${SCRIPT}`]) expect(snapshot).toContain(heading);
     expect(snapshot).toContain('export const a = 1;');
 
-    const governance = read(dir, BUNDLES[1]);
+    const governance = read(dir, GOVERNANCE);
     expect(governance).toContain('# rules');
     expect(governance).toContain('# ladder');
     expect(governance).toContain('(last 50 of 60 lines)');
     expect(governance).toContain('log line 59');
     expect(governance).not.toContain('log line 9\n');
 
-    const graph = read(dir, BUNDLES[3]);
+    const graph = read(dir, GRAPH);
     expect(graph).toContain('# graph');
     expect(graph).toContain('# contracts');
+
+    expect(run(r, dir).status).toBe(0);
+    expect(existsSync(join(dir, SNAPSHOT))).toBe(false);
+    expect(existsSync(join(dir, GRAPH))).toBe(false);
+    expect(existsSync(join(dir, REVIEW))).toBe(true);
+    expect(existsSync(join(dir, GOVERNANCE))).toBe(true);
   });
 
   it('leaves untracked and binary files out of the snapshot', () => {
     const { r, dir } = setup({ 'src/tracked.ts': 'export const t = 1;\n', 'src/binary.bin': 'a\0b' });
     r.commit('fixture');
     r.write('src/untracked.ts', 'export const u = 1;\n');
-    expect(run(r, dir).status).toBe(0);
-    const snapshot = read(dir, BUNDLES[2]);
+    expect(run(r, dir, '--full').status).toBe(0);
+    const snapshot = read(dir, SNAPSHOT);
     expect(snapshot).toContain('# FILE: src/tracked.ts');
     expect(snapshot).not.toContain('src/untracked.ts');
     expect(snapshot).not.toContain('src/binary.bin');
   });
 
-  it('picks the newest review and the phase of the newest slice, and honours --review and --phase', () => {
-    const { r, dir } = setup({ 'docs/audits/PX-1-mutants.json': '{"mutants":[]}' });
-    r.write('.agent/tmp/old-review.md', 'older review\n');
-    r.write('.agent/tmp/new-review.md', 'newer review\n');
+  it('orders the digest by signal and keeps findings, not the stage narrative', () => {
+    const { r, dir } = setup(PHASE_FILES);
+    r.write('.agent/tmp/px-1-external-review.md', 'delta brief\n');
+    expect(run(r, dir).status).toBe(0);
+    const digest = read(dir, REVIEW);
+    const order = ['Phase: PX-1', '"passed":true', 'delta brief', '### G1-1 🟡 Major — a gap', '| M1 | src/a.ts | tests/a.test.ts | sign |', 'slice body'].map((t) => digest.indexOf(t));
+    expect(order.every((at) => at >= 0), JSON.stringify(order)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(digest).toContain('`a.ts:1`');
+    expect(digest).not.toContain('narrative to drop');
+    expect(digest).not.toContain('SECRET_SNIPPET');
+  });
+
+  it('never picks up a stale review, and takes one only by name or by --review', () => {
+    const { r, dir } = setup(PHASE_FILES);
+    r.write('.agent/tmp/gpu-only-scaffold-review.md', 'stale scaffold review\n');
     r.write('.agent/tmp/phase-PX-0-slice.md', 'slice zero\n');
-    r.write('.agent/tmp/phase-PX-1-slice.md', 'slice one\n');
-    r.write('.agent/tmp/phase-PX-1-goldfish.md', 'goldfish one\n');
-    r.write('.agent/tmp/phase-PX-1-goldfish-gate.json', '{"passed":true}');
+    r.write('.agent/tmp/px-0-external-review.md', 'review of the older phase\n');
     const old = new Date(Date.now() - 3_600_000);
-    utimesSync(join(r.root, '.agent/tmp/old-review.md'), old, old);
     utimesSync(join(r.root, '.agent/tmp/phase-PX-0-slice.md'), old, old);
 
     expect(run(r, dir).status).toBe(0);
-    const latest = read(dir, BUNDLES[0]);
-    for (const text of ['newer review', 'slice one', 'goldfish one', '{"passed":true}', '{"mutants":[]}']) expect(latest).toContain(text);
-    expect(latest).not.toContain('older review');
+    const latest = read(dir, REVIEW);
+    expect(latest).toContain('Phase: PX-1');
+    expect(latest).toContain('(no review file for this phase)');
+    expect(latest).not.toContain('stale scaffold review');
+    expect(latest).not.toContain('review of the older phase');
 
-    expect(run(r, dir, '--review', '.agent/tmp/old-review.md', '--phase', 'PX-0').status).toBe(0);
-    const chosen = read(dir, BUNDLES[0]);
-    expect(chosen).toContain('older review');
+    r.write('.agent/tmp/phase-PX-1-review.md', 'phase named review\n');
+    expect(run(r, dir).status).toBe(0);
+    expect(read(dir, REVIEW)).toContain('phase named review');
+
+    expect(run(r, dir, '--review', '.agent/tmp/gpu-only-scaffold-review.md', '--phase', 'PX-0').status).toBe(0);
+    const chosen = read(dir, REVIEW);
+    expect(chosen).toContain('stale scaffold review');
     expect(chosen).toContain('slice zero');
-    expect(chosen).not.toContain('slice one');
   });
 
-  it('still writes every bundle when optional inputs are missing, and names them', () => {
+  it('stays within the limit on UTF-8 boundaries, keeps the top and says what it cut', () => {
+    const block = (i: number) => `### G1-${i} 🟢 Nit — finding ${i}\n${'- **Evidence:** 🔴 detail line\n'.repeat(80)}\n`;
+    const { r, dir } = setup({
+      ...PHASE_FILES,
+      '.agent/tmp/phase-PX-1-goldfish.md': `${Array.from({ length: 12 }, (_, i) => block(i + 1)).join('')}0 🔴 Blocker | 0 🟡 Major | 12 🟢 Nit\n`,
+    });
+    r.write('.agent/tmp/phase-PX-1-slice.md', `${'slice line\n'.repeat(4000)}`);
+    expect(run(r, dir).status).toBe(0);
+    const digest = readFileSync(join(dir, REVIEW));
+    expect(digest.length).toBeLessThanOrEqual(LIMIT);
+    const text = digest.toString('utf8');
+    expect(text).not.toContain('�');
+    expect(text).toContain('Phase: PX-1');
+    expect(text).toContain('### G1-1 🟢 Nit');
+    expect(text).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-goldfish\.md\)/);
+
+    r.write('.agent/tmp/phase-PX-1-goldfish.md', '### G1-1 🟢 Nit — short\n');
+    expect(run(r, dir).status).toBe(0);
+    const sliced = read(dir, REVIEW);
+    expect(Buffer.byteLength(sliced)).toBeLessThanOrEqual(LIMIT);
+    expect(sliced).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-slice\.md\)/);
+  });
+
+  it('still writes the bundles when optional inputs are missing, and names them', () => {
     const { r, dir } = setup();
     expect(run(r, dir).status).toBe(0);
-    for (const name of BUNDLES) expect(existsSync(join(dir, name)), name).toBe(true);
-    expect(read(dir, BUNDLES[0])).toContain('(no review file found)');
-    expect(read(dir, BUNDLES[1])).toContain('# FILE: AGENTS.md\n\n(missing when this bundle was exported)');
+    expect(read(dir, REVIEW)).toContain('(no phase slice found)');
+    expect(read(dir, REVIEW)).toContain('(no review file for this phase)');
+    expect(read(dir, GOVERNANCE)).toContain('# FILE: AGENTS.md\n\n(missing when this bundle was exported)');
   });
 
   it('refuses a --review path that does not exist, and writes nothing', () => {
@@ -125,6 +179,6 @@ describe('audit:export', () => {
     const link = join(r.root, 'linked-audit');
     symlinkSync(dir, link, 'dir');
     expect(run(r, 'linked-audit').status).toBe(0);
-    for (const name of BUNDLES) expect(existsSync(join(dir, name)), name).toBe(true);
+    for (const name of [REVIEW, GOVERNANCE]) expect(existsSync(join(dir, name)), name).toBe(true);
   });
 });

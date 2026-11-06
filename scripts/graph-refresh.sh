@@ -38,7 +38,7 @@ REPORT="graphify-out/GRAPH_REPORT.md"
 GENERATED_DIR="docs/generated"
 MUTATION_LOCK=".mutation-lock.json"
 # Staged paths the graph does not index (.graphifyignore), plus the files this hook itself writes.
-OUTSIDE_GRAPH='^(graphify-out/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
+OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
 
 daemon_running() {
   pid="$(cat .graphify-watch.pid 2>/dev/null)" || return 1

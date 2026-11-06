@@ -22,7 +22,8 @@
 # Raw data covered by the generated indexes in docs/generated/, or with no graph value
 lessons/*.json
 *.html
-feasibility/results/
+# The CPU feasibility suite retires in GPU-ONLY-6. Its modules crowded the report's hubs.
+feasibility/
 package-lock.json
 **/package-lock.json
 

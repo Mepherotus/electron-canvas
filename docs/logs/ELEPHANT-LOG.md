@@ -590,3 +590,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `.agents/tools/repo-tools/src/index.mjs` → reload `core.mjs` when its mtime changes.
 - **Status:** adopted → `.agents/tools/repo-tools/src/index.mjs`
 
+### 2026-11-06 | GPU-ONLY-2 | minor | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Enumerate every `Engine` read in the GPU layer for the `GPU-ONLY-2` code-fit pass.
+- **Friction:** My note claimed every read was enumerated, but I searched for `engine\.` and missed `(engine as unknown as { externalEx?: number }).externalEx` in `GpuState.create`. Three Goldfish stages found it. The prototype passed only because it left those lines alone, and the spec told the Worker to remove the neighbouring cast, so a tidy Worker could have broken `tests/gpu/push.test.ts`.
+- **Impact:** One false claim in a ladder note and a spec gap, both corrected before the Worker started.
+- **Workaround:** Corrected the note and told the Worker to keep the casts.
+- **Suspected cause:** A text search cannot see through a cast, and the compiler cannot either.
+- **Proposed fix:** `references/elephant-contract.md` §1 Enumerate → also search for `as unknown as` on the type being replaced.
+- **Status:** adopted → `references/elephant-contract.md` §1 Enumerate
+

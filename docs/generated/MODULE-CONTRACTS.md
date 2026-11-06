@@ -1009,6 +1009,7 @@ Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, pha
 - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
 - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
 - WHEN a phase with its own `docs/audits/<ID>-mutants.json` is marked DONE, THE ladder CLI SHALL also refuse if `src/` or `tests/` differ from that report's `gitHead`.
+- WHEN a phase is marked DONE and `tsconfig.json` exists, THE ladder CLI SHALL refuse unless `tsc --noEmit` passes, so type errors surface in the Worker's session.
 - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/` differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
 - **See:** `scripts/mutation-runner.mjs`
 

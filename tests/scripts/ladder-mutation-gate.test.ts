@@ -165,6 +165,35 @@ describe('ladder CLI in a disposable repo', () => {
     expect(phaseStatus(r)).toBe('DONE');
   }, 60_000);
 
+  it('done refuses a phase while the project fails to compile, and accepts it once it does', () => {
+    repo = makeTmpRepo({
+      nodeModules: true,
+      files: {
+        'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8'),
+        'tsconfig.json': '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"skipLibCheck":true},"include":["src/**/*"]}',
+        'src/a.ts': 'export const a: number = "not a number";\n',
+      },
+    });
+    const r = repo;
+    r.commit('broken types');
+    r.write(`docs/audits/${PHASE}-mutants.json`, SPEC);
+    const gitHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write(`docs/audits/${PHASE}-mutation-report.json`, JSON.stringify({ ...passing, gitHead }));
+    const refused = ladder(r, 'done', PHASE);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/tsc --noEmit failed/);
+    expect(refused.stderr).toMatch(/TS2322/);
+    expect(phaseStatus(r)).not.toBe('DONE');
+
+    r.write('src/a.ts', 'export const a: number = 1;\n');
+    r.commit('fixed');
+    const newHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write(`docs/audits/${PHASE}-mutation-report.json`, JSON.stringify({ ...passing, gitHead: newHead }));
+    const accepted = ladder(r, 'done', PHASE);
+    expect(accepted.status, accepted.stderr).toBe(0);
+    expect(phaseStatus(r)).toBe('DONE');
+  }, 120_000);
+
   it('done enforces a Mutation Regression field against the real git history', () => {
     const r = setup();
     const withField = ladderText(r);

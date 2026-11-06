@@ -24,6 +24,7 @@
  * - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
  * - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
  * - WHEN a phase with its own `docs/audits/<ID>-mutants.json` is marked DONE, THE ladder CLI SHALL also refuse if `src/` or `tests/` differ from that report's `gitHead`.
+ * - WHEN a phase is marked DONE and `tsconfig.json` exists, THE ladder CLI SHALL refuse unless `tsc --noEmit` passes, so type errors surface in the Worker's session.
  * - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/` differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
  * @see ./mutation-runner.mjs
  */
@@ -983,6 +984,14 @@ function healMutationLock(root: string = process.cwd()): string | null {
   return null;
 }
 
+/** Compiles the project. Returns the compiler output on failure, or null when clean or when the repository has no TypeScript project. */
+function typecheckFailure(root: string = process.cwd()): string | null {
+  const tsc = resolve(root, 'node_modules/typescript/bin/tsc');
+  if (!existsSync(resolve(root, 'tsconfig.json')) || !existsSync(tsc)) return null;
+  const res = spawnSync(process.execPath, [tsc, '--noEmit'], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  return res.status === 0 ? null : `${res.stdout ?? ''}${res.stderr ?? ''}`.trim();
+}
+
 function applyDoneStatus(md: string, target: PhaseNode): void {
   const gate = checkMutationGate(target.id, process.cwd(), gitSrcStatus, target.mutationRegression);
   if (gate.failures.length > 0) {
@@ -991,6 +1000,11 @@ function applyDoneStatus(md: string, target: PhaseNode): void {
     process.exit(1);
   }
   if (gate.required) console.log(`✓ Mutation hardening gate passed for Phase ${target.id}.`);
+  const typeErrors = typecheckFailure();
+  if (typeErrors !== null) {
+    console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: tsc --noEmit failed.\n${typeErrors.split('\n').slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
   let nextMd = setPhaseStatusInMarkdown(md, target, 'DONE');
   const refreshedPhases = parseLadder(nextMd);
   const promoted: string[] = [];

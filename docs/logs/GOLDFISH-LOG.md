@@ -139,3 +139,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The hook matched the whole argument payload rather than path-bearing parameters, and treated the step-output directory as conversation logs.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → scope the match to path arguments and exempt a session's own step output.
 - **Status:** adopted → `scripts/goldfish-guard.mjs` (free text ignored, own spill allowed); the entry was reformatted to the standard shape during triage
+
+
+### 2026-11-06 | GPU-ONLY-2 | none | workflow
+- **Agent:** Goldfish coordinator · Antigravity
+- **Task:** Coordinated Stages G1–G5 of the Goldfish review for phase `GPU-ONLY-2` in separate fresh subagents.
+- **Friction:** None; all five stage subagents wrote their stage files (`.agent/tmp/phase-GPU-ONLY-2-goldfish-G1.md` through `G5.md`) and returned their paths without errors.
+- **Impact:** 0 retries.
+- **Workaround:** none
+- **Suspected cause:** unknown
+- **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-2-goldfish-prompt.md § Output` → keep the current stage-file delegation contract unchanged.
+- **Status:** adopted → no action needed; the stage-file contract stays as it is
