@@ -1,0 +1,439 @@
+/**
+ * @module tests/webgpu/evaluators.test.ts — Pure closed-form unit tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`) and silent-zero test guards.
+ * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, and guard helpers without requiring a Dawn device.
+ * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
+ * @invariants
+ * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
+ * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
+ */
+
+import { describe, it, expect } from 'vitest';
+import {
+  snapshotEnergy,
+  snapshotTotalCharge,
+  snapshotMomentum,
+  poissonResidual,
+  continuityResidual,
+  type EvaluatorContext,
+} from '../../src/webgpu/evaluators.js';
+import type { GpuSnapshot } from '../../src/webgpu/state.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
+import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
+import { expectPositiveNorm, withValidationScope } from '../gpu/helpers/guard.js';
+
+function makeEmptyFixture(
+  overrides: {
+    world?: Partial<WorldSettings>;
+    width?: number;
+    height?: number;
+    eCount?: number;
+    nCount?: number;
+    spotCount?: number;
+    nx?: number;
+    ny?: number;
+  } = {},
+): { snap: GpuSnapshot; ctx: EvaluatorContext } {
+  const width = overrides.width ?? 4;
+  const height = overrides.height ?? 4;
+  const world: WorldSettings = {
+    ...DEFAULT_WORLD,
+    coreRepulsion: 0,
+    nucleusSpring: 0,
+    ...overrides.world,
+  };
+  const nx = overrides.nx ?? Math.round(width / world.dx);
+  const ny = overrides.ny ?? Math.round(height / world.dx);
+  const eCount = overrides.eCount ?? 0;
+  const nCount = overrides.nCount ?? 0;
+  const spotCount = overrides.spotCount ?? 0;
+
+  const snap: GpuSnapshot = {
+    electrons: {
+      x: new Float32Array(eCount),
+      y: new Float32Array(eCount),
+      vx: new Float32Array(eCount),
+      vy: new Float32Array(eCount),
+      oldX: new Float32Array(eCount),
+      oldY: new Float32Array(eCount),
+      bound: new Uint32Array(eCount),
+      slot: new Int32Array(eCount).fill(-1),
+    },
+    nuclei: {
+      x: new Float32Array(nCount),
+      y: new Float32Array(nCount),
+      vx: new Float32Array(nCount),
+      vy: new Float32Array(nCount),
+      siteX: new Float32Array(nCount),
+      siteY: new Float32Array(nCount),
+      oldX: new Float32Array(nCount),
+      oldY: new Float32Array(nCount),
+      charge: new Float32Array(nCount),
+      mass: new Float32Array(nCount),
+      siteIndex: new Uint32Array(nCount),
+      contactShielded: new Uint32Array(nCount),
+      spots: new Int32Array(nCount * 4).fill(-1),
+    },
+    slotOccupant: new Int32Array(2 * spotCount).fill(-1),
+    ex: new Float32Array(nx * (ny + 1)),
+    ey: new Float32Array((nx + 1) * ny),
+    bz: new Float32Array(nx * ny),
+    jx: new Float32Array(nx * (ny + 1)),
+    jy: new Float32Array((nx + 1) * ny),
+    rho: new Float32Array((nx + 1) * (ny + 1)),
+    stepState: {
+      step: 0,
+      transfers: 0,
+      lastTransferStep: -1,
+      hasSmoothed: 0,
+      smoothedVoltage: 0,
+      lastVMeas: 0,
+    },
+    counters: new Int32Array(4),
+  };
+
+  const ctx: EvaluatorContext = {
+    world,
+    width,
+    height,
+    bonds: {
+      spotCount,
+      spotA: new Int32Array(spotCount),
+      spotB: new Int32Array(spotCount).fill(-1),
+      spotDir: new Uint8Array(spotCount),
+      spotStiffness: new Float64Array(spotCount),
+      spotFreeingEnergy: new Float64Array(spotCount),
+    },
+    siteToNucleus: new Int32Array(width * height).fill(-1),
+  };
+
+  return { snap, ctx };
+}
+
+describe('snapshotEnergy closed-form oracles', () => {
+  it('M1: computes electron and nuclear kinetic energy with 0.5 factor and excludes Inactive electrons', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      world: { electronMass: 1 },
+      eCount: 2,
+      nCount: 1,
+    });
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.vx[0] = 3;
+    snap.electrons.vy[0] = 4;
+    // Inactive electron with non-zero velocity must be ignored
+    snap.electrons.bound[1] = ElectronBoundState.Inactive;
+    snap.electrons.vx[1] = 10;
+    snap.electrons.vy[1] = 10;
+
+    snap.nuclei.mass[0] = 200;
+    snap.nuclei.vx[0] = 0.5;
+    snap.nuclei.vy[0] = 0;
+
+    expectPositiveNorm('electron speed', Math.hypot(snap.electrons.vx[0], snap.electrons.vy[0]));
+    const e = snapshotEnergy(snap, ctx);
+    expect(e.kineticElectrons).toBeCloseTo(12.5, 12);
+    expect(e.kineticNuclei).toBeCloseTo(25, 12);
+    expect(e.total).toBeCloseTo(37.5, 12);
+  });
+
+  it('M2: measures nucleus spring energy from (siteX, siteY) rather than (oldX, oldY)', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      world: { nucleusSpring: 20 },
+      nCount: 1,
+    });
+    snap.nuclei.siteX[0] = 1.5;
+    snap.nuclei.siteY[0] = 1.5;
+    snap.nuclei.x[0] = 1.8; // siteX + 0.3
+    snap.nuclei.y[0] = 1.5;
+    // Set oldX = x so a buggy oldX anchor would give 0
+    snap.nuclei.oldX[0] = 1.8;
+    snap.nuclei.oldY[0] = 1.5;
+
+    expectPositiveNorm('site displacement', snap.nuclei.x[0] - snap.nuclei.siteX[0]);
+    const e = snapshotEnergy(snap, ctx);
+    expect(e.nucleusSprings).toBeCloseTo(0.9, 6);
+  });
+
+  it('M3 & M4: caps bondPotential at Ef, ignores Free electrons with stale slot >= 0, and throws on out-of-range slot', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      eCount: 3,
+      nCount: 1,
+      spotCount: 2,
+    });
+    snap.nuclei.x[0] = 1.5;
+    snap.nuclei.y[0] = 1.5;
+    // Dangling spot 0 at dir = 4 (anchor exactly at nucleus (1.5, 1.5))
+    ctx.bonds.spotA[0] = 0;
+    ctx.bonds.spotB[0] = -1;
+    ctx.bonds.spotDir[0] = 4;
+    ctx.bonds.spotStiffness[0] = 24;
+    ctx.bonds.spotFreeingEnergy[0] = 1.0;
+
+    // Spot 1 at dir = 4
+    ctx.bonds.spotA[1] = 0;
+    ctx.bonds.spotB[1] = -1;
+    ctx.bonds.spotDir[1] = 4;
+    ctx.bonds.spotStiffness[1] = 20;
+    ctx.bonds.spotFreeingEnergy[1] = 5.0;
+
+    // Electron 0: Bound in slot 0 (spot 0), d = 0.5 -> 0.5 * 24 * 0.25 = 3.0 = 3 * Ef -> capped to Ef = 1.0
+    snap.electrons.bound[0] = ElectronBoundState.Bound;
+    snap.electrons.slot[0] = 0;
+    snap.electrons.x[0] = 2.0;
+    snap.electrons.y[0] = 1.5;
+
+    // Electron 1: Bound in slot 2 (spot 1), d = 0.2 -> 0.5 * 20 * 0.04 = 0.4 < Ef
+    snap.electrons.bound[1] = ElectronBoundState.Bound;
+    snap.electrons.slot[1] = 2;
+    snap.electrons.x[1] = 1.7;
+    snap.electrons.y[1] = 1.5;
+
+    // Electron 2: Free with stale slot 0 at d = 0.5 -> must contribute 0
+    snap.electrons.bound[2] = ElectronBoundState.Free;
+    snap.electrons.slot[2] = 0;
+    snap.electrons.x[2] = 2.0;
+    snap.electrons.y[2] = 1.5;
+
+    const e = snapshotEnergy(snap, ctx);
+    expectPositiveNorm('bondPotential', e.bondPotential);
+    expect(e.bondPotential).toBeCloseTo(1.4, 6);
+
+    // Zero-target check for Free electron with stale slot when Bound electrons are at anchor
+    snap.electrons.x[0] = 1.5;
+    snap.electrons.x[1] = 1.5;
+    expect(snapshotEnergy(snap, ctx).bondPotential).toBe(0);
+
+    // Out-of-range slot throws RangeError
+    snap.electrons.slot[0] = 4; // == 2 * spotCount
+    expect(() => snapshotEnergy(snap, ctx)).toThrow(RangeError);
+  });
+
+  it('M5: enforces distSq <= 1e-24 coincidence guard in displacementOnly mode with displaced nucleus', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      world: {
+        coreRepulsion: 2.0,
+        coreRadius: 0.5,
+        latticeScattering: 'displacementOnly',
+        mirrorBoundaryCore: false,
+      },
+      eCount: 1,
+      nCount: 1,
+    });
+    // Nucleus at site (1, 1), rest position (1.5, 1.5), displaced by +0.2 in x to (1.7, 1.5)
+    snap.nuclei.siteX[0] = 1.5;
+    snap.nuclei.siteY[0] = 1.5;
+    snap.nuclei.x[0] = 1.7;
+    snap.nuclei.y[0] = 1.5;
+    ctx.siteToNucleus[1 * ctx.width + 1] = 0;
+
+    // Companion non-coincident position: electron at rest site (1.5, 1.5) -> UR - US != 0
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.x[0] = 1.5;
+    snap.electrons.y[0] = 1.5;
+    const nonCoincident = snapshotEnergy(snap, ctx).corePotential;
+    expectPositiveNorm('non-coincident displacementOnly corePotential', nonCoincident);
+
+    // Coincident position: electron exactly on displaced nucleus (1.7, 1.5) -> guarded term = 0 (unguarded is ~0.2957)
+    snap.electrons.x[0] = 1.7;
+    snap.electrons.y[0] = 1.5;
+    const coincident = snapshotEnergy(snap, ctx).corePotential;
+    expect(coincident).toBe(0);
+  });
+
+  it('M6: zeroes shielded contact nucleus core potential when mirrorBoundaryCore is false and keeps Gaussian when true in full mode', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      world: {
+        coreRepulsion: 2.0,
+        coreRadius: 0.5,
+        latticeScattering: 'full',
+        mirrorBoundaryCore: false,
+      },
+      eCount: 1,
+      nCount: 1,
+    });
+    snap.nuclei.siteX[0] = 1.5;
+    snap.nuclei.siteY[0] = 1.5;
+    snap.nuclei.x[0] = 1.5;
+    snap.nuclei.y[0] = 1.5;
+    snap.nuclei.contactShielded![0] = 1;
+    ctx.siteToNucleus[1 * ctx.width + 1] = 0;
+
+    // Free electron at r = 0.2 from shielded nucleus
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.x[0] = 1.7;
+    snap.electrons.y[0] = 1.5;
+
+    // mirrorBoundaryCore = false -> 0
+    expect(snapshotEnergy(snap, ctx).corePotential).toBe(0);
+
+    // Companion: mirrorBoundaryCore = true -> U0 * exp(-r^2 / sigma^2)
+    ctx.world = { ...ctx.world, mirrorBoundaryCore: true };
+    const expected = 2.0 * Math.exp(-(0.2 * 0.2) / (0.5 * 0.5));
+    const mirrored = snapshotEnergy(snap, ctx).corePotential;
+    expectPositiveNorm('mirrored shielded corePotential', mirrored);
+    expect(mirrored).toBeCloseTo(expected, 5);
+  });
+
+  it('M7 & M8: scales magnetic energy by c^2 and electric/magnetic field energy by cellArea = dx^2', () => {
+    // M7: uniform Bz = 2, E = 0, c = 5, eps0 = 1, dx = 1
+    const { snap: snapB, ctx: ctxB } = makeEmptyFixture({
+      world: { c: 5, epsilon0: 1, dx: 1 },
+      width: 2,
+      height: 2,
+      nx: 2,
+      ny: 2,
+    });
+    snapB.bz.fill(2);
+    expectPositiveNorm('bz', snapB.bz);
+    const eB = snapshotEnergy(snapB, ctxB);
+    // 4 cells, each 0.5 * eps0 * c^2 * Bz^2 * dx^2 = 0.5 * 1 * 25 * 4 * 1 = 50 per cell -> 200 total
+    expect(eB.field).toBeCloseTo(200, 10);
+
+    // M8: uniform Ex = 1 on N faces at dx = 0.5, eps0 = 1
+    const { snap: snapE, ctx: ctxE } = makeEmptyFixture({
+      world: { c: 10, epsilon0: 1, dx: 0.5 },
+      width: 2,
+      height: 2,
+    });
+    snapE.ex.fill(1);
+    expectPositiveNorm('ex', snapE.ex);
+    const eE = snapshotEnergy(snapE, ctxE);
+    const N = snapE.ex.length;
+    expect(eE.field).toBeCloseTo(0.5 * 1 * N * 0.25, 10);
+  });
+});
+
+describe('snapshotTotalCharge and snapshotMomentum closed-form oracles', () => {
+  it('M9: counts nuclear charge minus non-Inactive electrons', () => {
+    const { snap } = makeEmptyFixture({ eCount: 3, nCount: 3 });
+    snap.nuclei.charge.fill(1);
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.bound[1] = ElectronBoundState.Bound;
+    snap.electrons.bound[2] = ElectronBoundState.Inactive;
+
+    const q = snapshotTotalCharge(snap);
+    expectPositiveNorm('totalCharge', q);
+    expect(q).toBe(1);
+  });
+
+  it('M10 & M11: weights nuclear momentum by mass and excludes Inactive electrons from electron momentum', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      world: { electronMass: 2 },
+      eCount: 2,
+      nCount: 2,
+    });
+    // Electron 0 active, Electron 1 Inactive with stale velocity
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.vx[0] = 1.5;
+    snap.electrons.vy[0] = -0.5;
+    snap.electrons.bound[1] = ElectronBoundState.Inactive;
+    snap.electrons.vx[1] = 2.0;
+    snap.electrons.vy[1] = 3.0;
+
+    // Two nuclei of masses 100 and 400 with vx 0.5 and 0.25 -> pxNuclei = 150
+    snap.nuclei.mass[0] = 100;
+    snap.nuclei.vx[0] = 0.5;
+    snap.nuclei.vy[0] = -0.2;
+    snap.nuclei.mass[1] = 400;
+    snap.nuclei.vx[1] = 0.25;
+    snap.nuclei.vy[1] = 0.1;
+
+    const p = snapshotMomentum(snap, ctx);
+    expectPositiveNorm('pxElectrons', p.pxElectrons);
+    expectPositiveNorm('pxNuclei', p.pxNuclei);
+    expect(p.pxElectrons).toBeCloseTo(3.0, 6);
+    expect(p.pyElectrons).toBeCloseTo(-1.0, 6);
+    expect(p.pxNuclei).toBeCloseTo(150, 6);
+    expect(p.pyNuclei).toBeCloseTo(20, 6);
+  });
+});
+
+describe('poissonResidual and continuityResidual closed-form oracles', () => {
+  it('M13: evaluates 9-point Mehrstellen residual to 0 on manufactured quadratic phi = -rho * x^2 / (2 * eps0)', () => {
+    const nx = 6;
+    const ny = 6;
+    const dx = 0.5;
+    const eps0 = 2.0;
+    const rho0 = 1.6;
+    const stride = nx + 1;
+    const phi = new Float32Array(stride * (ny + 1));
+    const rho = new Float32Array(stride * (ny + 1)).fill(rho0);
+
+    for (let j = 0; j <= ny; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const x = i * dx;
+        phi[j * stride + i] = (-rho0 * x * x) / (2 * eps0);
+      }
+    }
+
+    expectPositiveNorm('manufactured phi', phi);
+    const res = poissonResidual(phi, rho, nx, ny, dx, eps0);
+    expect(res).toBeLessThan(1e-5);
+
+    // Perturb one interior node and verify pinned skips it when marked > 0
+    const centerIdx = 3 * stride + 3;
+    phi[centerIdx] += 5.0;
+    expect(poissonResidual(phi, rho, nx, ny, dx, eps0)).toBeGreaterThan(10);
+    const pinned = new Uint8Array(stride * (ny + 1));
+    for (let j = 1; j < ny; j++) {
+      for (let i = 1; i < nx; i++) {
+        pinned[j * stride + i] = 1;
+      }
+    }
+    expect(poissonResidual(phi, rho, nx, ny, dx, eps0, pinned)).toBe(0);
+  });
+
+  it('M15: evaluates discrete continuity residual to 0 for integer charge crossing x and y faces', () => {
+    const nx = 4;
+    const ny = 4;
+    const stride = nx + 1;
+    const rho0 = new Int32Array(stride * (ny + 1));
+    const rho1 = new Int32Array(stride * (ny + 1));
+    const jx = new Int32Array(nx * (ny + 1));
+    const jy = new Int32Array(stride * ny);
+
+    const Q = 131072;
+    // Charge Q moves across x-face (i=1, j=2) from node (1, 2) to node (2, 2)
+    rho0[2 * stride + 1] = Q;
+    rho1[2 * stride + 2] = Q;
+    jx[2 * nx + 1] = Q;
+
+    expectPositiveNorm('jx', jx);
+    expect(continuityResidual(rho0, rho1, jx, jy, nx, ny)).toBe(0);
+
+    // Also cross y-face (i=2, j=2) from node (2, 2) to node (2, 3)
+    rho1[2 * stride + 2] = 0;
+    rho1[3 * stride + 2] = Q;
+    jy[2 * stride + 2] = Q;
+    expectPositiveNorm('jy', jy);
+    expect(continuityResidual(rho0, rho1, jx, jy, nx, ny)).toBe(0);
+  });
+});
+
+describe('guard helpers unit checks', () => {
+  it('expectPositiveNorm rejects 0, NaN, and Infinity, and returns max |v| for positive norms', () => {
+    expect(expectPositiveNorm('scalar', -2.5)).toBe(2.5);
+    expect(expectPositiveNorm('array', new Float32Array([-1, 0, -4.5, 3]))).toBe(4.5);
+    expect(() => expectPositiveNorm('zero scalar', 0)).toThrow();
+    expect(() => expectPositiveNorm('zero array', new Float32Array([0, 0]))).toThrow();
+    expect(() => expectPositiveNorm('nan array', new Float32Array([1, Number.NaN]))).toThrow();
+    expect(() => expectPositiveNorm('inf scalar', Number.POSITIVE_INFINITY)).toThrow();
+  });
+
+  it('withValidationScope pops validation scope and fails when popErrorScope returns a GPUError', async () => {
+    const scopes: string[] = [];
+    const okDevice = {
+      pushErrorScope: (f: string) => scopes.push(f),
+      popErrorScope: async () => null,
+    } as unknown as GPUDevice;
+    const val = await withValidationScope(okDevice, async () => 42);
+    expect(val).toBe(42);
+    expect(scopes).toEqual(['validation']);
+
+    const badDevice = {
+      pushErrorScope: () => {},
+      popErrorScope: async () => ({ message: 'invalid bind group' }),
+    } as unknown as GPUDevice;
+    await expect(withValidationScope(badDevice, () => 'nope')).rejects.toThrow(/GPUValidationError/);
+  });
+});
