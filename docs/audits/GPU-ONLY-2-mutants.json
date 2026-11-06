@@ -110,7 +110,7 @@
       "originalSnippet": "state.bonds = newBonds;",
       "mutatedSnippet": "void newBonds;",
       "failureMode": "A morph keeps the old spot tables.",
-      "analyticalOracle": "After a Metal to Silicon morph, state.bonds.spotCount grows and every slotOccupant index is in range."
+      "analyticalOracle": "After a morph that changes the spots, every bound electron's slot in state.bonds.slotOccupant names that electron, the existing check in tests/sim/morph.test.ts."
     },
     {
       "id": "S12",
@@ -130,7 +130,7 @@
       "originalSnippet": "get bonds() { return state.bonds; },",
       "mutatedSnippet": "bonds: state.bonds,",
       "failureMode": "A context built before a morph reads the old spot tables, so evaluators report the wrong energy or throw.",
-      "analyticalOracle": "Build evaluatorContext(state), morph Metal to Silicon, snapshot: snapshotEnergy equals the value from a fresh context, with companion bondPotential > 0. Assert with expect(() => snapshotEnergy(snap, ctx)).not.toThrow(): a stale context throws RangeError, which the runner reports as INVALID, not KILLED, unless an assertion catches it."
+      "analyticalOracle": "Build evaluatorContext(state), morph Metal to Silicon, displace the bound electrons off their anchors, snapshot: snapshotEnergy equals the value from a fresh context, with companion bondPotential > 0. Assert with expect(() => snapshotEnergy(snap, ctx)).not.toThrow(): a stale context throws RangeError, which the runner reports as INVALID, not KILLED, unless an assertion catches it."
     }
   ]
 }
