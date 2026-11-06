@@ -183,4 +183,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Explicitly set `electrons.bound[0] = 0; electrons.slot[0] = -1; dampedWall: false` in the `Metal`/`Insulator` interface test.
 - **Suspected cause:** `populate` orders bonded-site electrons before non-bonded conduction electrons in `SimState.electrons`.
 - **Proposed fix:** `src/sim/bonds.ts` (`@invariants`) → Note that `populate` appends bonded-site electrons before non-bonded conduction electrons in `electrons`.
-- **Status:** open
+- **Status:** scheduled → `GPU-ONLY-4A`

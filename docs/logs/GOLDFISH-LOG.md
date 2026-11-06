@@ -150,3 +150,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** unknown
 - **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-2-goldfish-prompt.md § Output` → keep the current stage-file delegation contract unchanged.
 - **Status:** adopted → no action needed; the stage-file contract stays as it is
+
+
+### 2026-11-06 | GPU-ONLY-3 | none | workflow
+- **Agent:** Goldfish coordinator · Antigravity
+- **Task:** Coordinated Stages G1–G5 of the Goldfish review for phase `GPU-ONLY-3` in separate fresh subagents.
+- **Friction:** None; all five stage subagents wrote their stage files (`.agent/tmp/phase-GPU-ONLY-3-goldfish-G1.md` through `G5.md`) and returned their paths without errors.
+- **Impact:** 0 retries.
+- **Workaround:** none
+- **Suspected cause:** unknown
+- **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-3-goldfish-prompt.md § Output` → keep the current stage-file delegation contract unchanged.
+- **Status:** adopted → no action needed; the stage-file contract stays as it is

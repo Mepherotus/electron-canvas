@@ -610,3 +610,12 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `references/elephant-contract.md` §4 → while a Worker runs, leave `src/` and `tests/` alone and hold changes as a patch for the drift audit.
 - **Status:** adopted → `references/elephant-contract.md` §4
 
+### 2026-11-06 | GPU-ONLY-3 | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Run the `GPU-ONLY-3` drift audit and prepare the review export for an external reviewer.
+- **Friction:** `audit:export` reads the cached `.agent/tmp/phase-<ID>-slice.md`, so after the spec edits `AUDIT-PHASE-SLICE.md` still showed the version Goldfish reviewed, and the 14 KB limit cut the slice. `resolve_goldfish` also had no way to send a DEFER to a downstream phase, and a multi-line snippet quoted in JSON form counted as missing.
+- **Impact:** One manual `export-slice`, one re-export, and three gate flags the operator overrode by hand. The audit itself found no drift.
+- **Workaround:** Backed up the reviewed slice, regenerated it and exported again.
+- **Suspected cause:** The export ran by hand, separately from the state changes it depends on.
+- **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs` → run the export from `complete_goldfish` and `resolve_goldfish`, with a fresh slice on resolve; page the slice in `scripts/export-audit-artifacts.mjs`.
+- **Status:** adopted → `.agents/tools/repo-tools/src/core.mjs`, `scripts/export-audit-artifacts.mjs`
