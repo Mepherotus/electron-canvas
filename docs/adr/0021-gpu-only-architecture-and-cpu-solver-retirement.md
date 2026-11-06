@@ -83,3 +83,6 @@ This ADR takes effect now for reviews and new work, while the code changes land 
 - `src/ui/` → `src/webgpu/` → `src/sim/` remains the import direction, with `src/sim/` as the shared schema and setup layer.
 - New measurements pass `--engine gpu` to `npm run measure`, because the default measures the frozen CPU `Engine`.
 - Headless Dawn on the development machine is `llvmpipe`. Same-code agreement with an integrated GPU supports its use for physics, not for timing.
+
+## Amendment (November 2026) — New retained setup files
+`GPU-ONLY-2` added `src/sim/simState.ts` (`SimState`, `buildSimState`, `refreshElectrodes`, `advanceClock`) and `src/sim/setupGrid.ts` (`SetupGrid`). Both join the keep-whole group of Decision 3, which this amendment extends. `SetupGrid` takes the array storage and electrode maps out of `FieldGrid`, so `src/sim/field.ts` can still be deleted whole. `Engine` composes this layer until `GPU-ONLY-6`.

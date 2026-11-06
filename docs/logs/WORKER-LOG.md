@@ -173,4 +173,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** unknown
 - **Proposed fix:** `tests/gpu/helpers/guard.ts` → Keep `(label, values)` parameter order documented in `@invariants` as it already is.
-- **Status:** open
+- **Status:** adopted → no action needed; the entry reports no friction

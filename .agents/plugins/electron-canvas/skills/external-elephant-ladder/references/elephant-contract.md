@@ -38,6 +38,8 @@ Run `npm run ladder export-slice <ID>`, or `ladder_action: dispatch_goldfish` fr
 6. Rewrite any prompt step a resolution supersedes. Run `validate`, get owner approval, then run `npm run ladder handoff <ID>`.
 
 ## 4. Drift Audit
+While a Worker runs, it shares your working tree: leave `src/` and `tests/` alone, because `ladder done` sees uncommitted edits there. Hold a change as a patch, and apply it during this audit.
+
 Inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a two-commit mutation phase). Check every deliverable against `src/`, `tests/` and `docs/UI-UX-SPEC.md`, and run the simulation to verify physical claims. Remediate, or note the drift on a downstream phase. Update references in the same audit:
 1. **Headers:** `npm run headers:audit` reports 0 errors, and every header in the diff matches the code.
 2. **ADRs:** append a dated amendment that says what it supersedes.

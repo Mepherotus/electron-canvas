@@ -600,3 +600,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `references/elephant-contract.md` §1 Enumerate → also search for `as unknown as` on the type being replaced.
 - **Status:** adopted → `references/elephant-contract.md` §1 Enumerate
 
+### 2026-11-06 | GPU-ONLY-2 | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Change `audit:export` while the `GPU-ONLY-2` Worker ran in the same working tree.
+- **Friction:** Elephant and Worker share one tree. `ladder done` runs `git diff <gitHead> -- src/ tests/`, which sees uncommitted edits, so touching `tests/scripts/` during a Worker run could refuse a clean phase. The exporter could not change alone, because its old test would then fail the Worker's `npm test`.
+- **Impact:** The change waited as a patch until the drift audit, and cost one more `mutation:hardened` run.
+- **Workaround:** Built and tested it in a disposable copy, then saved `.agent/tmp/audit-export-layout.patch`.
+- **Suspected cause:** One working tree, and a staleness gate that cannot tell tooling tests from phase tests.
+- **Proposed fix:** `references/elephant-contract.md` §4 → while a Worker runs, leave `src/` and `tests/` alone and hold changes as a patch for the drift audit.
+- **Status:** adopted → `references/elephant-contract.md` §4
+

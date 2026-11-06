@@ -1,24 +1,26 @@
 /**
  * @module tests/scripts/export-audit-artifacts.test.ts — Regression tests for `npm run audit:export`.
- * @scope Tests the digest's size, order and truncation, review selection, the `--full` bundles and their removal, the log tail, tracked-only snapshots, missing inputs and symlinked output directories, in disposable repositories.
+ * @scope Tests the `review/` size limit, order and truncation, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, missing inputs and symlinked output directories, in disposable repositories.
  * @anti-scope Must never write to this repository's `artifacts/audit/`: every run sets `EC_AUDIT_EXPORT_DIR`.
  * @invariants
- * - THE tests SHALL fail if the digest passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if a heavy bundle survives a default run, if an untracked file reaches the snapshot, or if a missing optional input stops the export.
+ * - THE tests SHALL fail if a `review/` file passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if any snapshot is absent after a run, if a flat `AUDIT-*.md` survives a run, if an untracked file reaches the snapshot, or if a missing optional input stops the export.
  * @see ../../scripts/export-audit-artifacts.mjs
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
 const SCRIPT = 'scripts/export-audit-artifacts.mjs';
-const REVIEW = 'AUDIT-REVIEW-LATEST.md';
-const GOVERNANCE = 'AUDIT-GOVERNANCE-AND-LADDER.md';
-const SNAPSHOT = 'AUDIT-CODEBASE-SNAPSHOT.md';
-const GRAPH = 'AUDIT-GRAPH-AND-CONTRACTS.md';
+const REVIEW = 'review/AUDIT-REVIEW-LATEST.md';
+const SLICE = 'review/AUDIT-PHASE-SLICE.md';
+const GOVERNANCE = 'snapshots/SNAPSHOT-GOVERNANCE-AND-LADDER.md';
+const CODEBASE = 'snapshots/SNAPSHOT-CODEBASE.md';
+const GRAPH = 'snapshots/SNAPSHOT-GRAPH-AND-CONTRACTS.md';
+const ALL = [REVIEW, SLICE, GOVERNANCE, CODEBASE, GRAPH];
 const LIMIT = 14_000;
 
 describe('audit:export', () => {
@@ -47,7 +49,7 @@ describe('audit:export', () => {
     'docs/audits/PX-1-mutants.json': JSON.stringify({ mutants: [{ id: 'M1', targetFile: 'src/a.ts', targetTest: 'tests/a.test.ts', archetype: 'sign', originalSnippet: 'SECRET_SNIPPET' }] }),
   };
 
-  it('writes the digest and governance by default, and the heavy bundles only with --full', () => {
+  it('writes all five files on every run, with no option', () => {
     const log = Array.from({ length: 60 }, (_, i) => `log line ${i}`).join('\n');
     const { r, dir } = setup({
       'AGENTS.md': '# rules\n',
@@ -59,11 +61,11 @@ describe('audit:export', () => {
       'graphify-out/GRAPH_REPORT.md': '# graph\n',
       'docs/generated/MODULE-CONTRACTS.md': '# contracts\n',
     });
-    const res = run(r, dir, '--full');
+    const res = run(r, dir);
     expect(res.status, res.stderr).toBe(0);
-    for (const name of [REVIEW, GOVERNANCE, SNAPSHOT, GRAPH]) expect(existsSync(join(dir, name)), name).toBe(true);
+    for (const name of ALL) expect(existsSync(join(dir, name)), name).toBe(true);
 
-    const snapshot = read(dir, SNAPSHOT);
+    const snapshot = read(dir, CODEBASE);
     for (const heading of ['# FILE: src/a.ts', '# FILE: tests/a.test.ts', '# FILE: docs/adr/0001-x.md', `# FILE: ${SCRIPT}`]) expect(snapshot).toContain(heading);
     expect(snapshot).toContain('export const a = 1;');
 
@@ -78,19 +80,24 @@ describe('audit:export', () => {
     expect(graph).toContain('# graph');
     expect(graph).toContain('# contracts');
 
+  });
+
+  it('removes flat AUDIT files from the root and leaves everything else there', () => {
+    const { r, dir } = setup();
+    mkdirSync(dir, { recursive: true });
+    for (const name of ['AUDIT-REVIEW-LATEST.md', 'AUDIT-CODEBASE-SNAPSHOT.md', 'AUDIT-GRAPH-AND-CONTRACTS.md']) writeFileSync(join(dir, name), 'old');
+    writeFileSync(join(dir, 'keep.md'), 'not ours');
     expect(run(r, dir).status).toBe(0);
-    expect(existsSync(join(dir, SNAPSHOT))).toBe(false);
-    expect(existsSync(join(dir, GRAPH))).toBe(false);
-    expect(existsSync(join(dir, REVIEW))).toBe(true);
-    expect(existsSync(join(dir, GOVERNANCE))).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual(['keep.md', 'review', 'snapshots']);
+    for (const name of ALL) expect(existsSync(join(dir, name)), name).toBe(true);
   });
 
   it('leaves untracked and binary files out of the snapshot', () => {
     const { r, dir } = setup({ 'src/tracked.ts': 'export const t = 1;\n', 'src/binary.bin': 'a\0b' });
     r.commit('fixture');
     r.write('src/untracked.ts', 'export const u = 1;\n');
-    expect(run(r, dir, '--full').status).toBe(0);
-    const snapshot = read(dir, SNAPSHOT);
+    expect(run(r, dir).status).toBe(0);
+    const snapshot = read(dir, CODEBASE);
     expect(snapshot).toContain('# FILE: src/tracked.ts');
     expect(snapshot).not.toContain('src/untracked.ts');
     expect(snapshot).not.toContain('src/binary.bin');
@@ -101,12 +108,14 @@ describe('audit:export', () => {
     r.write('.agent/tmp/px-1-external-review.md', 'delta brief\n');
     expect(run(r, dir).status).toBe(0);
     const digest = read(dir, REVIEW);
-    const order = ['Phase: PX-1', '"passed":true', 'delta brief', '### G1-1 🟡 Major — a gap', '| M1 | src/a.ts | tests/a.test.ts | sign |', 'slice body'].map((t) => digest.indexOf(t));
+    const order = ['Phase: PX-1', '"passed":true', 'delta brief', '### G1-1 🟡 Major — a gap', '| M1 | src/a.ts | tests/a.test.ts | sign |'].map((t) => digest.indexOf(t));
     expect(order.every((at) => at >= 0), JSON.stringify(order)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(digest).toContain('`a.ts:1`');
     expect(digest).not.toContain('narrative to drop');
     expect(digest).not.toContain('SECRET_SNIPPET');
+    expect(digest).not.toContain('slice body');
+    expect(read(dir, SLICE)).toContain('slice body');
   });
 
   it('never picks up a stale review, and takes one only by name or by --review', () => {
@@ -124,14 +133,19 @@ describe('audit:export', () => {
     expect(latest).not.toContain('stale scaffold review');
     expect(latest).not.toContain('review of the older phase');
 
-    r.write('.agent/tmp/phase-PX-1-review.md', 'phase named review\n');
+    r.write('.agent/tmp/phase-PX-1-review.md', 'another phase named file\n');
+    expect(run(r, dir).status).toBe(0);
+    expect(read(dir, REVIEW)).toContain('(no review file for this phase)');
+
+    r.write('.agent/tmp/px-1-external-review.md', 'phase named review\n');
     expect(run(r, dir).status).toBe(0);
     expect(read(dir, REVIEW)).toContain('phase named review');
 
     expect(run(r, dir, '--review', '.agent/tmp/gpu-only-scaffold-review.md', '--phase', 'PX-0').status).toBe(0);
     const chosen = read(dir, REVIEW);
     expect(chosen).toContain('stale scaffold review');
-    expect(chosen).toContain('slice zero');
+    expect(chosen).toContain('Phase: PX-0');
+    expect(read(dir, SLICE)).toContain('slice zero');
   });
 
   it('stays within the limit on UTF-8 boundaries, keeps the top and says what it cut', () => {
@@ -150,18 +164,18 @@ describe('audit:export', () => {
     expect(text).toContain('### G1-1 🟢 Nit');
     expect(text).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-goldfish\.md\)/);
 
-    r.write('.agent/tmp/phase-PX-1-goldfish.md', '### G1-1 🟢 Nit — short\n');
-    expect(run(r, dir).status).toBe(0);
-    const sliced = read(dir, REVIEW);
-    expect(Buffer.byteLength(sliced)).toBeLessThanOrEqual(LIMIT);
-    expect(sliced).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-slice\.md\)/);
+    const slice = readFileSync(join(dir, SLICE));
+    expect(slice.length).toBeLessThanOrEqual(LIMIT);
+    expect(slice.toString('utf8')).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-slice\.md\)/);
   });
 
-  it('still writes the bundles when optional inputs are missing, and names them', () => {
+  it('still writes all five files when optional inputs are missing, and names them', () => {
     const { r, dir } = setup();
     expect(run(r, dir).status).toBe(0);
     expect(read(dir, REVIEW)).toContain('(no phase slice found)');
     expect(read(dir, REVIEW)).toContain('(no review file for this phase)');
+    expect(read(dir, SLICE)).toContain('(no phase slice found)');
+    for (const name of ALL) expect(existsSync(join(dir, name)), name).toBe(true);
     expect(read(dir, GOVERNANCE)).toContain('# FILE: AGENTS.md\n\n(missing when this bundle was exported)');
   });
 
@@ -179,6 +193,6 @@ describe('audit:export', () => {
     const link = join(r.root, 'linked-audit');
     symlinkSync(dir, link, 'dir');
     expect(run(r, 'linked-audit').status).toBe(0);
-    for (const name of [REVIEW, GOVERNANCE]) expect(existsSync(join(dir, name)), name).toBe(true);
+    for (const name of ALL) expect(existsSync(join(dir, name)), name).toBe(true);
   });
 });

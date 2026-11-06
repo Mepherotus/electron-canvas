@@ -1,6 +1,6 @@
 # AGENTS.md — Shared Schema, Setup & Frozen CPU Solver (`src/sim/`)
 
-**ADR-0021:** this directory is the shared schema and setup layer (`materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`, and the setup parts of `deposit`, `poisson`, `pump` and `diagnostics`). The CPU time-stepping solver here is frozen until the `GPU-ONLY` phases delete it, so physics work belongs in `src/webgpu/stages/`. Moving retained setup code out of solver files is allowed. The rules below describe the code as it stands.
+**ADR-0021:** this directory is the shared schema and setup layer (`materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`, `simState`, `setupGrid`, and the setup parts of `deposit`, `poisson`, `pump` and `diagnostics`). The CPU time-stepping solver here is frozen until the `GPU-ONLY` phases delete it, so physics work belongs in `src/webgpu/stages/`. Moving retained setup code out of solver files is allowed. The rules below describe the code as it stands.
 
 - **Regime flags:** never use continuous parameters like `world.coreRadius > 0.3001` as covert switches. Use `WorldSettings` regime properties (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`).
 - **Slowed light:** `DEFAULT_WORLD.c = 10`; lessons use `c = 5` through `CANONICAL_LESSON_WORLD`.
