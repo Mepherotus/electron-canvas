@@ -6,8 +6,9 @@
  * @invariants
  * - WHEN no lock file exists, THE guard SHALL allow the call and write nothing.
  * - IF the lock file exists but cannot be read as JSON naming a phase, THEN THE guard SHALL deny the call.
- * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool's arguments, git history inspection, recursive reads of `docs/`, and any attempt to alter the lock, the audit log, the guard or `.agents/hooks.json`.
- * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt and report, and SHALL append every decision to that phase's audit log.
+ * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except the free text of `Prompt`, `Content` and `Message`, git history inspection, recursive reads of `docs/`, and any attempt to alter the lock, the audit log, the guard or `.agents/hooks.json`.
+ * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
+ * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
  */
@@ -19,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AUDIT_ARGS_CHARS = 500;
+const FREE_TEXT_ARGS = ['Prompt', 'Content', 'Message'];
+const SPILLED_OUTPUT = /(?:^|\/)\.gemini\/antigravity(?:-cli)?\/brain\/([0-9a-f-]+)\/\.system_generated\/steps\/\d+\/output\.txt$/;
 
 const FORBIDDEN_STEMS = [
   [/IMPLEMENTATION-?LADDER/i, 'the ladder'],
@@ -36,11 +39,16 @@ const RECURSIVE_DOCS = /\b(?:grep|rg|ag|ack|find|tar|cp|rsync|zip)\b[^|;&]*(?:^|
 const SEARCH_TOOL = /grep|search|find_by/i;
 const SEARCHABLE_ROOT = /^(?:src|tests|scripts|docs\/adr|docs\/generated)(?:\/|$)/;
 
+const isOwnSpill = (name, value, conversationId) =>
+  name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
+
 /** Decides one tool call. `lock` is the parsed lock file. Returns `{ decision, reason?, rule? }`. */
-export function goldfishDecision(toolCall, lock, root = REPO_ROOT) {
-  const args = toolCall?.args ?? {};
-  const text = JSON.stringify(args);
+export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationId = null) {
   const name = String(toolCall?.name ?? '');
+  const args = { ...(toolCall?.args ?? {}) };
+  for (const key of FREE_TEXT_ARGS) delete args[key];
+  if (isOwnSpill(name, args.Path, conversationId)) delete args.Path;
+  const text = JSON.stringify(args);
   const deny = (rule, reason) => ({ decision: 'deny', rule, reason: `Goldfish lock on ${lock.phaseId}: ${reason}` });
 
   for (const [pattern, label] of FORBIDDEN_STEMS) {
@@ -49,7 +57,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT) {
   if (TAMPER.test(text)) return deny('tamper', 'the review lock and its audit are off limits.');
 
   const id = lock.phaseId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const own = new RegExp(`^phase-${id}-(?:slice\\.md|goldfish-prompt\\.md|goldfish(?:-\\d+)?\\.md)$`);
+  const own = new RegExp(`^phase-${id}-(?:slice\\.md|goldfish-prompt\\.md|goldfish(?:-G[1-5]|-\\d+)?\\.md)$`);
   for (const [file] of text.matchAll(/phase-[\w.*?-]+?\.(?:md|json)/g)) {
     if (!own.test(file)) return deny('other-phase', `only ${lock.phaseId}'s own review files are in scope.`);
   }
@@ -114,7 +122,7 @@ async function main() {
     process.stdout.write(JSON.stringify({ decision: 'deny', reason: 'Goldfish guard could not parse the tool call.' }));
     return;
   }
-  const verdict = goldfishDecision(input.toolCall, lock);
+  const verdict = goldfishDecision(input.toolCall, lock, REPO_ROOT, input.conversationId);
   appendAudit(REPO_ROOT, lock, input, verdict);
   process.stdout.write(JSON.stringify(verdict.decision === 'deny' ? { decision: 'deny', reason: verdict.reason } : { decision: 'allow' }));
 }

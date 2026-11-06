@@ -6,6 +6,8 @@ export interface GoldfishReport {
   findings: { id: string; severity: 'Blocker' | 'Major' | 'Nit' }[];
   unparsed: number;
   counts: { Blocker: number; Major: number; Nit: number };
+  declared: { Blocker: number; Major: number; Nit: number } | null;
+  countsMatch: boolean;
 }
 
 export interface LadderRun {

@@ -4,8 +4,8 @@
  * @anti-scope Must never reach a real Hub or start a real conversation: `home` always points at a temp directory holding the stub.
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
- * - THE tests SHALL fail if `complete_goldfish` passes with a missing audit, a violation or an unparsed heading.
- * - THE tests SHALL fail if the guard allows a forbidden path or git history read while locked, or blocks anything while unlocked.
+ * - THE tests SHALL fail if `complete_goldfish` passes with a missing audit, a violation, a breach, an unparsed finding, disagreeing counts or a mutant snippet the report does not quote.
+ * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
  * @see ../../scripts/goldfish-guard.mjs
  */
@@ -23,7 +23,8 @@ import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRep
 
 const TOKEN = 'secret-csrf-token-value';
 const ID = 'PX-1';
-const REPORT = `# Report\n### G1-1 🟡 Major — a gap\nbody\n### G2-1 🟢 Nit — wording\n`;
+const REPORT = `# Report\n### G1-1 🟡 Major — a gap\nbody\n### G2-1 🟢 Nit — wording\n\nCounts: 0 🔴 Blocker | 1 🟡 Major | 1 🟢 Nit\n`;
+const NIT_REPORT = '### G1-1 🟢 Nit — x\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n';
 
 describe('selectModel', () => {
   it('routes physics and shader slices to Argon and the rest to Flash', () => {
@@ -45,6 +46,17 @@ describe('parseGoldfishReport', () => {
 
   it('counts a heading with no severity as unparsed, even when its title names one', () => {
     expect(parseGoldfishReport('### G1-1 — Major gap in the spec\n')).toMatchObject({ unparsed: 1, findings: [] });
+  });
+
+  it('reads the bullet form a coordinator may write, and ignores a finding id in prose', () => {
+    const text = '- **G1-1 🟡 Major — a gap**\n- **G2-1 🟢 Nit — wording**\nSee `G1-1` above, and - G2-1 too.\n';
+    expect(parseGoldfishReport(text).findings).toEqual([{ id: 'G1-1', severity: 'Major' }, { id: 'G2-1', severity: 'Nit' }]);
+  });
+
+  it('compares the last declared counts with the findings, and treats none as a mismatch', () => {
+    expect(parseGoldfishReport(REPORT)).toMatchObject({ declared: { Blocker: 0, Major: 1, Nit: 1 }, countsMatch: true });
+    expect(parseGoldfishReport('### G1-1 🟢 Nit — x\n')).toMatchObject({ declared: null, countsMatch: false });
+    expect(parseGoldfishReport('1 Blocker, 0 Major, 0 Nit\n### G1-1 🟢 Nit — x\n0 Blockers | 2 Majors | 6 Nits\n')).toMatchObject({ declared: { Major: 2, Nit: 6 }, countsMatch: false });
   });
 });
 
@@ -174,7 +186,7 @@ describe('repo tools', () => {
     it('fails closed with no audit, because then the hook never ran', async () => {
       const e = setup();
       await dispatch(e);
-      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, '### G1-1 🟢 Nit — x\n');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, NIT_REPORT);
       e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
       await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ passed: false, auditClean: false, requiresOperatorApproval: true });
     });
@@ -183,12 +195,77 @@ describe('repo tools', () => {
       const denied = setup();
       await dispatch(denied);
       denied.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'deny', tool: 'read_file', rule: 'forbidden-path', args: '{}' })}\n`);
-      denied.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, '### G1-1 🟢 Nit — x\n');
+      denied.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, NIT_REPORT);
       denied.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
       const res = await denied.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
-      expect(res).toMatchObject({ passed: false, violations: [{ rule: 'forbidden-path' }] });
+      expect(res).toMatchObject({ passed: false, violations: [{ rule: 'forbidden-path' }], breaches: [] });
       const unparsed = await finishGoldfish(setup(), '### G1-1 — no severity\n');
       expect(unparsed).toMatchObject({ passed: false, unparsed: 1, requiresOperatorApproval: true });
+    });
+
+    it('fails closed when the findings are absent from the parse or the counts disagree', async () => {
+      const report = '### Stage\nprose only\n\n0 🔴 Blocker | 2 🟡 Major | 6 🟢 Nit\n';
+      await expect(finishGoldfish(setup(), report)).resolves.toMatchObject({ passed: false, countsMatch: false, findings: [], requiresOperatorApproval: true });
+    });
+
+    it('records an allowed call on a forbidden path as a breach, and an unreadable audit line too', async () => {
+      const e = setup();
+      await dispatch(e);
+      const rows = [
+        JSON.stringify({ decision: 'allow', tool: 'read_file', conversationId: 'c1', args: JSON.stringify({ Path: 'docs/IMPLEMENTATION-LADDER.md' }) }),
+        JSON.stringify({ decision: 'allow', tool: 'invoke_subagent', conversationId: 'c1', args: JSON.stringify({ Prompt: 'Never open docs/IMPLEMENTATION-LADDER.md' }) }),
+        '{not json',
+      ];
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${rows.join('\n')}\n`);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, NIT_REPORT);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(res.breaches).toHaveLength(2);
+      expect(res.breaches[0]).toMatchObject({ tool: 'read_file' });
+    });
+
+    it('fails closed when a mutant snippet is not quoted verbatim', async () => {
+      const e = setup();
+      e.r.write(`docs/audits/${ID}-mutants.json`, JSON.stringify({ mutants: [{ id: 'M1', originalSnippet: 'const a = 1;' }, { id: 'M2', originalSnippet: 'const b = 2;' }] }));
+      const res = await finishGoldfish(e, `### G1-1 🟢 Nit — x\n\`const a = 1;\`\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n`);
+      expect(res).toMatchObject({ passed: false, missingSnippets: ['M2'], requiresOperatorApproval: true });
+    });
+
+    it('recomputes the gate from the ledger after the lock is gone, and refuses with no dispatch', async () => {
+      const e = setup();
+      await finishGoldfish(e, '### G1-1 🟢 Nit — x\n');
+      expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, NIT_REPORT);
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'complete', countsMatch: true, passed: true });
+      await expect(setup().tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).rejects.toThrow(/No Goldfish dispatch/);
+    });
+
+    it('joins stage files byte for byte, totals them and checks each stage', async () => {
+      const e = setup();
+      await dispatch(e);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'allow', tool: 'read_file', args: '{}' })}\n`);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      const g1 = '# G1\n### G1-1 🟡 Major — a\n\n0 🔴 Blocker | 1 🟡 Major | 0 🟢 Nit';
+      const g2 = '# G2\n### G2-1 🟢 Nit — b\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit';
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-G2.md`, `${g2}\n`);
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: true });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-G1.md`, `${g1}\n`);
+      const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(res).toMatchObject({ status: 'complete', stages: ['G1', 'G2'], countsMatch: true, counts: { Major: 1, Nit: 1 } });
+      const joined = readFileSync(e.tmp(`phase-${ID}-goldfish.md`), 'utf8');
+      expect(joined.indexOf(g1)).toBeLessThan(joined.indexOf(g2));
+      expect(joined).toContain(g1);
+      expect(joined).toContain('Total: 0 🔴 Blocker | 1 🟡 Major | 1 🟢 Nit');
+    });
+
+    it('fails a stage whose own declared counts disagree, even though the joined total is computed', async () => {
+      const e = setup();
+      await dispatch(e);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'allow', tool: 'read_file', args: '{}' })}\n`);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-G1.md`, '### G1-1 🟡 Major — a\n\n0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-G2.md`, '0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n');
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ passed: false, countsMatch: false });
     });
   });
 
@@ -231,6 +308,43 @@ describe('repo tools', () => {
       await finishGoldfish(e);
       await expect(e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G9-9', decision: 'FIX', note: 'x' }] })).rejects.toThrow(/not a finding/);
       await expect(resolve(e, 'ACCEPT')).rejects.toThrow(/must be FIX, DEFER or REJECT/);
+    });
+
+    it('holds a denied call until the operator approves, and never clears a breach', async () => {
+      const finish = async (row: object): Promise<Env> => {
+        const e = setup();
+        await dispatch(e);
+        e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify(row)}\n`);
+        e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, REPORT);
+        e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+        await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+        return e;
+      };
+      const denied = await finish({ decision: 'deny', tool: 'read_file', rule: 'forbidden-path', args: '{}' });
+      await expect(resolve(denied, 'FIX')).resolves.toMatchObject({ requiresOperatorApproval: true, operatorApproved: false });
+      expect((await worker(denied)).blockers.join(' ')).toMatch(/Denied calls .* need operator approval/);
+      await resolve(denied, 'FIX', { operatorApproved: true });
+      await expect(worker(denied)).resolves.toMatchObject({ dispatched: true });
+      const breach = await finish({ decision: 'allow', tool: 'read_file', args: JSON.stringify({ Path: 'docs/logs/ELEPHANT-LOG.md' }) });
+      await resolve(breach, 'FIX', { operatorApproved: true });
+      expect((await worker(breach)).blockers.join(' ')).toMatch(/holds a breach/);
+    });
+
+    it('never dispatches when declared counts disagree, even with operator approval', async () => {
+      const e = setup();
+      await finishGoldfish(e, '### G1-1 🟢 Nit — x\n');
+      await expect(resolve(e, 'FIX', { operatorApproved: true })).resolves.toBeTruthy();
+      expect((await worker(e)).blockers.join(' ')).toMatch(/declared counts/);
+    });
+
+    it('clears a missing mutant snippet only with operator approval', async () => {
+      const e = setup();
+      e.r.write(`docs/audits/${ID}-mutants.json`, JSON.stringify({ mutants: [{ id: 'M1', originalSnippet: 'const a = 1;' }] }));
+      await finishGoldfish(e);
+      await resolve(e, 'FIX');
+      expect((await worker(e)).blockers.join(' ')).toMatch(/does not quote mutants M1/);
+      await resolve(e, 'FIX', { operatorApproved: true });
+      await expect(worker(e)).resolves.toMatchObject({ dispatched: true });
     });
 
     it('refuses a dirty src/', async () => {
@@ -322,6 +436,36 @@ describe('goldfishDecision', () => {
     }
   });
 
+  it('ignores free text but keeps guarding path arguments on the same call', () => {
+    const decide = (name: string, args: Record<string, unknown>) => goldfishDecision({ name, args }, lock, '/repo').decision;
+    expect(decide('invoke_subagent', { Prompt: 'Never open docs/IMPLEMENTATION-LADDER.md or phase-OTHER-slice.md' })).toBe('allow');
+    expect(decide('write_file', { Path: '.agent/tmp/phase-PX-1-goldfish.md', Content: 'Never open docs/logs/ELEPHANT-LOG.md or hooks.json' })).toBe('allow');
+    expect(decide('send_message', { Message: 'x elephant-contract y' })).toBe('allow');
+    expect(decide('write_file', { Path: 'docs/IMPLEMENTATION-LADDER.md', Content: 'x' })).toBe('deny');
+    expect(decide('write_file', { Path: '.agents/hooks.json', Content: 'x' })).toBe('deny');
+    expect(decide('invoke_subagent', { Prompt: 'x', Task: 'docs/IMPLEMENTATION-LADDER.md' })).toBe('deny');
+  });
+
+  it('allows stage files for the locked phase only', () => {
+    expect(read('.agent/tmp/phase-PX-1-goldfish-G3.md')).toBe('allow');
+    expect(read('.agent/tmp/phase-OTHER-goldfish-G3.md')).toBe('deny');
+    expect(read('.agent/tmp/phase-PX-1-goldfish-G9.md')).toBe('deny');
+  });
+
+  it('lets read_file open only the session own spilled output', () => {
+    const own = 'c70ae38e-4cb7';
+    const base = `/home/u/.gemini/antigravity/brain/${own}/.system_generated`;
+    const spill = (Path: string, name = 'read_file', id: string | null = own) => goldfishDecision({ name, args: { Path } }, lock, '/repo', id).decision;
+    expect(spill(`${base}/steps/25/output.txt`)).toBe('allow');
+    expect(spill(`${base}/logs/transcript_full.jsonl`)).toBe('deny');
+    expect(spill(`${base}/steps/25/output.txt/../../logs/transcript.jsonl`)).toBe('deny');
+    expect(spill(`${base}/steps/../logs/output.txt`)).toBe('deny');
+    expect(spill(`/home/u/.gemini/antigravity/brain/fb91f397-aaaa/.system_generated/steps/7/output.txt`)).toBe('deny');
+    expect(spill(`${base}/steps/25/output.txt`, 'read_file', null)).toBe('deny');
+    expect(spill(`${base}/steps/25/output.txt`, 'write_file')).toBe('deny');
+    expect(goldfishDecision({ name: 'run_command', args: { CommandLine: `cat ${base}/steps/25/output.txt` } }, lock, '/repo', own).decision).toBe('deny');
+  });
+
   it('confines search tools to code and stable docs', () => {
     const search = (SearchPath: string) => goldfishDecision({ name: 'grep_search', args: { SearchPath } }, lock, '/repo').decision;
     expect(search('/repo/src')).toBe('allow');
@@ -368,6 +512,13 @@ describe('goldfish guard entry point', () => {
     const lines = readFileSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { decision: string; conversationId: string; rule: string });
     expect(lines.map((l) => l.decision)).toEqual(['allow', 'deny']);
     expect(lines[1]).toMatchObject({ conversationId: 'c1', rule: 'forbidden-path' });
+  });
+
+  it('passes the conversation id through, so a real hook allows that session its own spill', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1' }));
+    expect(hook(r, { name: 'read_file', args: { Path: '/h/.gemini/antigravity/brain/c1/.system_generated/steps/3/output.txt' } }).decision).toBe('allow');
+    expect(hook(r, { name: 'read_file', args: { Path: '/h/.gemini/antigravity/brain/c2/.system_generated/steps/3/output.txt' } }).decision).toBe('deny');
   });
 
   it('denies when the lock is unreadable', () => {

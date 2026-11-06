@@ -10,5 +10,5 @@ export interface GoldfishVerdict {
   rule?: string;
 }
 
-export function goldfishDecision(toolCall: { name?: string; args?: Record<string, unknown> } | undefined, lock: GoldfishLock, root?: string): GoldfishVerdict;
+export function goldfishDecision(toolCall: { name?: string; args?: Record<string, unknown> } | undefined, lock: GoldfishLock, root?: string, conversationId?: string | null): GoldfishVerdict;
 export function readLock(root?: string): GoldfishLock | { invalid: true } | null;

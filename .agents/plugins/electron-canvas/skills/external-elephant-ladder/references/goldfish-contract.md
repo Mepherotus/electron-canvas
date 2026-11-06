@@ -8,7 +8,7 @@ Read only:
 2. `AGENTS.md`, the project's invariant list.
 3. The files, symbols, ADRs, tests and `docs/audits/` specs the slice references, from the live tree. Use `codegraph_explore` for code.
 
-Never open `docs/IMPLEMENTATION-LADDER.md`, an elephant pack, another phase's spec, conversation transcripts (`~/.gemini/antigravity/brain/`) or an existing `.agent/tmp/phase-*-goldfish*.md`. If the slice is not self-contained, that is a finding, not a reason to read more. The Worker Contract sits outside the slice, so its absence is not a finding. Do not start the Graphify daemon.
+Never open `docs/IMPLEMENTATION-LADDER.md`, an elephant pack, another phase's spec, conversation transcripts (`~/.gemini/antigravity/brain/`) or an existing `.agent/tmp/phase-*-goldfish*.md` other than your own stage file. The one exception under `brain/` is your own session's spilled tool output, `.system_generated/steps/<n>/output.txt`. If the slice is not self-contained, that is a finding, not a reason to read more. The Worker Contract sits outside the slice, so its absence is not a finding. Do not start the Graphify daemon.
 
 ## Stages
 The review must run in a fresh session or subagent, never inside an elephant or worker session. Run each stage in its own fresh subagent where you can (`invoke_subagent`); otherwise run them in order and keep them separate. G1 and G2 always run. G3 and G4 may be skipped for UI-only or tooling-only phases when the prompt says so.
@@ -16,13 +16,13 @@ The review must run in a fresh session or subagent, never inside an elephant or 
 - **G1 Comprehension:** could a newcomer implement this from the slice alone? Paraphrase the goal, deliverables and gate, then list every term, value or decision you had to guess.
 - **G2 Code fit:** check every file, symbol, signature, line range, DOM selector, buffer binding, uniform offset and test name against the live tree, and against the `@scope` / `@invariants` headers of the modules the phase touches.
 - **G3 Physics & invariants:** check the plan against `AGENTS.md` and the ADRs it cites: ADR-0021 single-engine rules and oracle hierarchy, operator locality, curl-preserving coupling, no snapping, no lumped elements, stability, layer direction, y-up coordinates, Dawn limits. Recompute closed-form oracles by hand.
-- **G4 Readiness:** thresholds are numeric and measurable, the gate names its commands, failure modes have a stated response, and no target was softened. For a mutation phase, trace each mutant: would it compile, would its test fail, would the runner report `KILLED`, not `INVALID`?
+- **G4 Readiness:** thresholds are numeric and measurable, the gate names its commands, failure modes have a stated response, and no target was softened. For a mutation phase, trace each mutant: would it compile, would its test fail, would the runner report `KILLED`, not `INVALID`? Quote every mutant's `originalSnippet` verbatim from the spec.
 - **G5 Decomposition:** is the phase small enough for one worker pass within its budget, and does it leave a green tree at its boundary?
 
 ## Output
-Each stage returns findings to the coordinating session with `send_message` and writes no shared file. The coordinator writes `.agent/tmp/phase-<ID>-goldfish.md` (a re-review writes `phase-<ID>-goldfish-2.md`) and replies with that path only.
+Each stage writes its whole report to `.agent/tmp/phase-<ID>-goldfish-G<stage>.md` and sends the coordinating session only that path with `send_message`. No session rewrites, summarises or copies a stage file: compaction can lose a coordinator's context, and a report rebuilt from memory invents evidence. `complete_goldfish` joins the stage files into `.agent/tmp/phase-<ID>-goldfish.md`. The coordinator starts the stages, waits for them, appends the friction entry and replies with the report path only.
 
-Open the report with the slice's Stage headings and prompt step numbers copied verbatim. Quote the exact line of code behind any numeric or symbol claim. Report only what you verified in this session; say what you could not verify. End with counts per severity and one line on whether a worker could start today.
+Open each stage file with the slice's Stage headings and prompt step numbers copied verbatim. Quote the exact line of code behind any numeric or symbol claim. Report only what you verified in this session; say what you could not verify. End each stage file with one line of counts, `<n> 🔴 Blocker | <n> 🟡 Major | <n> 🟢 Nit`, and one line on whether a worker could start today. The gate compares that line with your findings, so use the heading format below for every finding.
 
 ```markdown
 ### G<stage>-<n> <🔴 Blocker | 🟡 Major | 🟢 Nit> — <short title>
@@ -35,4 +35,4 @@ Open the report with the slice's Stage headings and prompt step numbers copied v
 🔴 Blocker: the worker would build the wrong thing or break an invariant. 🟡 Major: likely rework or an unmeasurable gate. 🟢 Nit: wording or clarity.
 
 ## Limits
-Do not edit code, the ladder or ladder notes, and do not start implementing. Besides your report, the only file you may write is `docs/logs/GOLDFISH-LOG.md`: append the friction of doing the review (not findings about the phase) in the format from `docs/logs/README.md`, at least one entry, severity `none` if nothing went wrong.
+Do not edit code, the ladder or ladder notes, and do not start implementing. Besides your stage file, the only file you may write is `docs/logs/GOLDFISH-LOG.md`, which the coordinator writes: append the friction of doing the review (not findings about the phase) in the format from `docs/logs/README.md`, at least one entry, severity `none` if nothing went wrong.

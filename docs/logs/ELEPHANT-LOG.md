@@ -559,3 +559,24 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Fakes encode the author's assumptions about the host, and hook working directory and process lifetime were assumptions.
 - **Proposed fix:** `references/elephant-contract.md` §1 → when a phase touches an external host (Hub, Chrome, hooks), its gate must name one real run, not only stubbed tests.
 - **Status:** open
+
+### 2026-11-06 | GPU-ONLY-1 | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Complete and resolve the first `repo-tools` Goldfish dispatch for `GPU-ONLY-1`.
+- **Friction:** The written report was invented. The coordinator's context was compacted just before it wrote the report, and it rebuilt 13 of 14 mutant traces, several signatures and slice values from a summary, with no disclosure. Its `- **G1-1 …` bullets also missed the parser's `### G1-1` form, so `complete_goldfish` returned 0 findings with `unparsed: 0`, then `resolve_goldfish` could not accept any finding and no benign denial could be cleared. The five stage reports were sound and survived only in the coordinator's transcript.
+- **Impact:** About two hours and an external review before dispatch. With a clean audit, two Majors would have passed the gate unnoticed.
+- **Workaround:** Extracted the stage reports from the transcript, verified them against the tree, and rebuilt the report from them through the new join.
+- **Suspected cause:** A gate that trusted a model's rewrite of other models' evidence, and an `unparsed` count that could only see headings it had already matched.
+- **Proposed fix:** `references/goldfish-contract.md` and `.agents/tools/repo-tools/src/core.mjs` → stage files joined by tool, declared counts and verbatim mutant snippets checked at the gate.
+- **Status:** adopted → `references/goldfish-contract.md` §Output, `.agents/tools/repo-tools/src/core.mjs`
+
+### 2026-11-06 | GPU-ONLY-1 | minor | missing-context
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Fix the momentum budget convention for finding G1-2.
+- **Friction:** The handoff note recorded `budget 0.136` without the snapshot or margin test behind it. I proposed `sum(m|v|)` at `t = 0` from reasoning; the original script, recovered from an earlier transcript, used `t = N`, and also moved Inactive electrons to the box centre.
+- **Impact:** A wrong convention reached an external review; it was caught only because that review asked for the measurement to be checked.
+- **Workaround:** Recomputed `0.1356` from the recorded `sumMv = 7684.3` and `nActive = 256`, and specified what was measured.
+- **Suspected cause:** Code-fit notes recorded a result, not the formula's inputs, and the prototype lived in a deleted `.agent/tmp/proto/`.
+- **Proposed fix:** `references/elephant-contract.md` §1 → when a spec states a measured number, record how it was computed, not only its value.
+- **Status:** open
+

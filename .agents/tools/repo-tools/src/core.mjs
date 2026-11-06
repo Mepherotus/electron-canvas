@@ -6,8 +6,9 @@
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
  * - WHEN a model is requested, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so every `claude-*` id is refused.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
- * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded a clean audit, every Blocker and Major is resolved, any REJECT or DEFER carries operator approval, and `git status --porcelain -- src/` is empty.
- * - IF the audit log is missing or holds a denial, or a report heading has no recognised severity, THEN `complete_goldfish` SHALL fail closed.
+ * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
+ * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
+ * - WHEN stage files `phase-<ID>-goldfish-G<n>.md` exist, THE repo tools SHALL join them byte for byte into the report, so no model rewrites a stage's evidence.
  * @see ../../../../scripts/ladder.ts
  * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../../../scripts/mutation-precheck.mjs
@@ -19,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { goldfishDecision } from '../../../../scripts/goldfish-guard.mjs';
 
 export const MODEL_ALLOWLIST = ['gemini-4-argon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium'];
 const ARGON = 'gemini-4-argon-high';
@@ -33,6 +35,10 @@ const AGENTAPI_TIMEOUT_MS = 60_000;
 const LADDER_TIMEOUT_MS = 180_000;
 const PRECHECK_TIMEOUT_MS = 900_000;
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+const STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
+const FINDING_LINE = /^(?:#{2,4} |[-*] \*\*)(G[1-5]-\d+)\b(.*)$/gm;
+const DECLARED_COUNTS = /(\d+)\s*(?:🔴\s*)?Blockers?\b[^\n]*?(\d+)\s*(?:🟡\s*)?Majors?\b[^\n]*?(\d+)\s*(?:🟢\s*)?Nits?\b/g;
+const AUDITED_PATH_ARG = /"(Path|TargetFile|SearchPath|SearchDirectory|DirectoryPath|CommandLine)":"((?:[^"\\]|\\.)*)/g;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,18 +72,25 @@ export function selectModel(sliceText, override) {
   return PHYSICS_SLICE.test(sliceText) ? ARGON : FLASH;
 }
 
-/** Parses `### G<stage>-<n> <severity> — <title>` headings. A heading with no recognised severity counts as unparsed. */
+/**
+ * Parses `### G<stage>-<n> <severity> — <title>` headings and the `- **G<stage>-<n> …` bullet form. A finding with no recognised severity counts as unparsed.
+ * `declared` holds the last counts line in the text, and `countsMatch` is false when that line is absent or disagrees with the findings.
+ */
 export function parseGoldfishReport(text) {
   const findings = [];
   let unparsed = 0;
-  for (const [, id, rest] of text.matchAll(/^### (G[1-5]-\d+)\b(.*)$/gm)) {
+  for (const [, id, rest] of text.matchAll(FINDING_LINE)) {
     const head = rest.split('—')[0];
     const severity = /🔴|\bBlocker\b/.test(head) ? 'Blocker' : /🟡|\bMajor\b/.test(head) ? 'Major' : /🟢|\bNit\b/.test(head) ? 'Nit' : null;
     if (severity) findings.push({ id, severity });
     else unparsed++;
   }
   const count = (severity) => findings.filter((f) => f.severity === severity).length;
-  return { findings, unparsed, counts: { Blocker: count('Blocker'), Major: count('Major'), Nit: count('Nit') } };
+  const counts = { Blocker: count('Blocker'), Major: count('Major'), Nit: count('Nit') };
+  const last = [...text.matchAll(DECLARED_COUNTS)].at(-1);
+  const declared = last ? { Blocker: Number(last[1]), Major: Number(last[2]), Nit: Number(last[3]) } : null;
+  const countsMatch = declared !== null && declared.Blocker === counts.Blocker && declared.Major === counts.Major && declared.Nit === counts.Nit;
+  return { findings, unparsed, counts, declared, countsMatch };
 }
 
 /** Reads per-model quota from a `GetUserStatus` response, keeping only models the router may use. */
@@ -244,6 +257,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const chosen = selectModel(fs.readFileSync(tmp(`phase-${id}-slice.md`), 'utf8'), model);
     writeJson(LOCK, { phaseId: id, createdAt: new Date().toISOString(), model: chosen });
     fs.rmSync(tmp(`phase-${id}-goldfish-audit.jsonl`), { force: true });
+    for (const stage of STAGES) fs.rmSync(tmp(`phase-${id}-goldfish-${stage}.md`), { force: true });
     const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says.`;
     return { lockActive: true, ...(await handoff({ role: 'goldfish', phaseId: id, model: chosen, prompt, title: `Goldfish ${id}`, mode })) };
   };
@@ -255,33 +269,96 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return reports.filter((r) => r.mtimeMs >= sinceMs).sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? null;
   };
 
+  /** The dispatch time of the latest Goldfish for a phase, so a gate can be recomputed after its lock is gone. */
+  const lastDispatchMs = (id) => {
+    const entries = (readJson(LEDGER)?.entries ?? []).filter((e) => e.phaseId === id && e.role === 'goldfish');
+    return entries.length > 0 ? Date.parse(entries.at(-1).ts) : null;
+  };
+
+  /** Joins stage files byte for byte, so compaction in any session cannot rewrite a stage's evidence. */
+  const assembleStages = (id, sinceMs) => {
+    const stages = STAGES.map((stage) => ({ stage, file: tmp(`phase-${id}-goldfish-${stage}.md`) }))
+      .filter((s) => fs.existsSync(s.file) && fs.statSync(s.file).mtimeMs >= sinceMs)
+      .map((s) => ({ ...s, text: fs.readFileSync(s.file, 'utf8').trim() }));
+    if (stages.length === 0) return null;
+    if (!stages.some((s) => s.stage === 'G1') || !stages.some((s) => s.stage === 'G2')) return { incomplete: true };
+    const parsed = stages.map((s) => parseGoldfishReport(s.text));
+    const total = (severity) => parsed.reduce((sum, p) => sum + p.counts[severity], 0);
+    const body = `${stages.map((s) => s.text).join('\n\n---\n\n')}\n\n---\n\nStage reports joined by \`complete_goldfish\`. Total: ${total('Blocker')} 🔴 Blocker | ${total('Major')} 🟡 Major | ${total('Nit')} 🟢 Nit\n`;
+    const first = tmp(`phase-${id}-goldfish.md`);
+    const file = fs.existsSync(first) && fs.statSync(first).mtimeMs < sinceMs ? tmp(`phase-${id}-goldfish-2.md`) : first;
+    fs.writeFileSync(file, body);
+    return { file, text: body, stages: stages.map((s) => s.stage), countsMatch: parsed.every((p) => p.countsMatch) };
+  };
+
+  /** Mutants whose `originalSnippet` the report does not quote verbatim: a rebuilt-from-memory report misses them. */
+  const missingSnippets = (id, text) => {
+    const spec = readJson(path.join(root, 'docs', 'audits', `${id}-mutants.json`));
+    const mutants = Array.isArray(spec) ? spec : (spec?.mutants ?? []);
+    return mutants.filter((m) => !text.includes(m.originalSnippet)).map((m) => m.id);
+  };
+
+  /** A breach is an audit line that cannot be read, has no known decision, or was allowed although its path is forbidden. A denial is the guard working. */
+  const isBreach = (entry, id) => {
+    if (entry === null) return true;
+    if (entry.decision === 'deny') return false;
+    if (entry.decision !== 'allow') return true;
+    return [...String(entry.args ?? '').matchAll(AUDITED_PATH_ARG)].some(([, key, value]) =>
+      goldfishDecision({ name: entry.tool, args: { [key]: value } }, { phaseId: id }, root, entry.conversationId).decision === 'deny');
+  };
+
+  const readAudit = (file) => {
+    if (!fs.existsSync(file)) return [];
+    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    });
+  };
+
   const completeGoldfish = ({ phaseId }) => {
     const id = requirePhase(phaseId);
     const lock = readJson(LOCK);
-    if (!lock || lock.phaseId !== id) throw new Error(`No Goldfish lock is active for ${id}.`);
-    const since = Date.parse(lock.createdAt);
-    const report = newestReport(id, since);
-    if (!report) return { status: 'not_ready', phaseId: id, lockActive: true, detail: 'No report newer than the dispatch exists yet.' };
+    if (lock && lock.phaseId !== id) throw new Error(`The active Goldfish lock is for ${lock.phaseId}, not ${id}.`);
+    const since = lock ? Date.parse(lock.createdAt) : lastDispatchMs(id);
+    if (since === null) throw new Error(`No Goldfish dispatch is recorded for ${id}.`);
+    const notReady = (detail) => ({ status: 'not_ready', phaseId: id, lockActive: Boolean(lock), detail });
+    const assembled = assembleStages(id, since);
+    if (assembled?.incomplete) return notReady('G1 and G2 stage reports are required.');
+    const single = assembled ? null : newestReport(id, since);
+    if (!assembled && !single) return notReady('No report newer than the dispatch exists yet.');
+    const reportFile = assembled?.file ?? single.file;
+    const reportText = assembled?.text ?? fs.readFileSync(single.file, 'utf8');
 
-    const auditFile = tmp(`phase-${id}-goldfish-audit.jsonl`);
-    const auditLines = fs.existsSync(auditFile) ? fs.readFileSync(auditFile, 'utf8').split('\n').filter(Boolean) : [];
-    const violations = auditLines.map((l) => JSON.parse(l)).filter((e) => e.decision !== 'allow');
+    const audit = readAudit(tmp(`phase-${id}-goldfish-audit.jsonl`));
+    const violations = audit.filter((e) => e?.decision !== 'allow');
+    const breaches = audit.filter((e) => isBreach(e, id));
     const logFile = path.join(root, 'docs', 'logs', 'GOLDFISH-LOG.md');
     const logUpdated = fs.existsSync(logFile) && fs.statSync(logFile).mtimeMs >= since && fs.readFileSync(logFile, 'utf8').includes(id);
-    const parsed = parseGoldfishReport(fs.readFileSync(report.file, 'utf8'));
-    const auditClean = auditLines.length > 0 && violations.length === 0;
+    const parsed = parseGoldfishReport(reportText);
+    const countsMatch = assembled?.countsMatch ?? parsed.countsMatch;
+    const snippets = missingSnippets(id, reportText);
+    const auditClean = audit.length > 0 && violations.length === 0;
+    const summarize = (e) => ({ tool: e?.tool ?? null, rule: e?.rule ?? null, args: e?.args ?? null });
     const gate = {
       phaseId: id,
-      report: path.relative(root, report.file),
+      report: path.relative(root, reportFile),
+      stages: assembled?.stages ?? [],
       auditClean,
-      auditEntries: auditLines.length,
-      violations: violations.map((v) => ({ tool: v.tool, rule: v.rule, args: v.args })),
+      auditEntries: audit.length,
+      violations: violations.map(summarize),
+      breaches: breaches.map(summarize),
       logUpdated,
       findings: parsed.findings,
       unparsed: parsed.unparsed,
       counts: parsed.counts,
-      passed: auditClean && logUpdated && parsed.unparsed === 0,
-      requiresOperatorApproval: !auditClean || parsed.unparsed > 0 || parsed.counts.Blocker + parsed.counts.Major > 0,
+      declared: parsed.declared,
+      countsMatch,
+      missingSnippets: snippets,
+      passed: auditClean && logUpdated && parsed.unparsed === 0 && countsMatch && snippets.length === 0,
+      requiresOperatorApproval: !auditClean || parsed.unparsed > 0 || !countsMatch || snippets.length > 0 || parsed.counts.Blocker + parsed.counts.Major > 0,
     };
     writeJson(tmp(`phase-${id}-goldfish-gate.json`), gate);
     fs.rmSync(LOCK, { force: true });
@@ -293,7 +370,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const id = requirePhase(phaseId);
     const gate = readJson(tmp(`phase-${id}-goldfish-gate.json`));
     if (!gate) throw new Error(`Run complete_goldfish for ${id} first.`);
-    if (!Array.isArray(resolutions) || resolutions.length === 0) throw new Error('resolutions must list at least one finding.');
+    if (!Array.isArray(resolutions) || (resolutions.length === 0 && gate.findings.length > 0)) throw new Error('resolutions must list at least one finding.');
     const known = new Set(gate.findings.map((f) => f.id));
     for (const r of resolutions) {
       if (!known.has(r?.finding)) throw new Error(`${r?.finding} is not a finding in the report.`);
@@ -304,7 +381,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       const severity = gate.findings.find((f) => f.id === r.finding).severity;
       ladder('note', id, `Goldfish ${r.finding} ${severity} ${r.decision}: ${r.note}`);
     }
-    const requiresOperatorApproval = resolutions.some((r) => r.decision !== 'FIX');
+    const requiresOperatorApproval = resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0;
     const record = { phaseId: id, resolutions, requiresOperatorApproval, operatorApproved: Boolean(operatorApproved) };
     writeJson(tmp(`phase-${id}-goldfish-resolution.json`), record);
     return record;
@@ -315,14 +392,18 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const gate = readJson(tmp(`phase-${id}-goldfish-gate.json`));
     if (fs.existsSync(LOCK)) reasons.push('A Goldfish lock is active.');
     if (!gate) return [...reasons, `complete_goldfish has not run for ${id}.`];
-    if (!gate.auditClean) reasons.push('The Goldfish audit is missing or holds a violation.');
+    const resolution = readJson(tmp(`phase-${id}-goldfish-resolution.json`));
+    const approved = resolution?.operatorApproved === true;
+    if (!gate.auditEntries || gate.breaches?.length !== 0) reasons.push('The Goldfish audit is missing or holds a breach.');
+    else if (!gate.auditClean && !approved) reasons.push('Denied calls in the Goldfish audit need operator approval.');
     if (!gate.logUpdated) reasons.push('GOLDFISH-LOG.md has no entry from this review.');
     if (gate.unparsed > 0) reasons.push(`${gate.unparsed} report heading(s) have no recognised severity.`);
-    const resolution = readJson(tmp(`phase-${id}-goldfish-resolution.json`));
+    if (gate.countsMatch !== true) reasons.push('The report\'s declared counts are absent or disagree with its findings.');
+    if (gate.missingSnippets?.length > 0 && !approved) reasons.push(`The report does not quote mutants ${gate.missingSnippets.join(', ')} verbatim; this needs operator approval.`);
     const resolved = new Set((resolution?.resolutions ?? []).map((r) => r.finding));
     const open = gate.findings.filter((f) => f.severity !== 'Nit' && !resolved.has(f.id)).map((f) => f.id);
     if (open.length > 0) reasons.push(`Unresolved Blocker or Major findings: ${open.join(', ')}.`);
-    if (resolution?.requiresOperatorApproval && !resolution.operatorApproved) reasons.push('A REJECT or DEFER needs operator approval.');
+    if (resolution?.requiresOperatorApproval && !approved) reasons.push('A REJECT or DEFER needs operator approval.');
     const dirty = srcStatus();
     if (dirty) reasons.push(`src/ is not clean:\n${dirty}`);
     return reasons;

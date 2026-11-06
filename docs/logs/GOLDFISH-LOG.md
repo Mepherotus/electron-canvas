@@ -129,3 +129,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/ladder/SKILL.md` → keep the verbatim Stage/Prompt Validity Check requirement in all Goldfish prompts and require subagents to include the verbatim slice quote in each finding.
 - **Status:** adopted → `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` §5.3
+
+### 2026-11-06 | GPU-ONLY-1 | minor | tooling
+- **Agent:** goldfish · Antigravity / Gemini 4 Argon (High)
+- **Task:** Review `.agent/tmp/phase-GPU-ONLY-1-slice.md` through stages G1–G5 in fresh subagents.
+- **Friction:** The Goldfish lock hook matched forbidden filenames across all serialised tool arguments, so `invoke_subagent` prompts and a `write_file` report that merely named forbidden files were denied. `read_file` on a session's own spilled `codegraph_explore` output under `.system_generated/steps/` was denied too.
+- **Impact:** All five stage subagents were re-invoked, broad code queries were retried narrower, the report was rewritten once, and 10 audit denials made the audit unclean.
+- **Workaround:** Pointed the subagents at `.agent/tmp/phase-GPU-ONLY-1-goldfish-prompt.md` instead of naming forbidden files, and used narrower `codegraph_explore` queries plus direct `read_file`.
+- **Suspected cause:** The hook matched the whole argument payload rather than path-bearing parameters, and treated the step-output directory as conversation logs.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → scope the match to path arguments and exempt a session's own step output.
+- **Status:** adopted → `scripts/goldfish-guard.mjs` (free text ignored, own spill allowed); the entry was reformatted to the standard shape during triage
