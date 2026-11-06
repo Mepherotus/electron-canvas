@@ -43,7 +43,6 @@ import { FieldGrid } from './field.js';
 import { type Electrons, type Nuclei, ElectronBoundState } from './particles.js';
 import {
   type BondTopology,
-  populate,
   slotAnchor,
 } from './bonds.js';
 import {
@@ -66,13 +65,19 @@ import {
   depositSegment,
   depositRibbonTransfer,
 } from './deposit.js';
-import { solvePoissonInit, relaxDirichletPhi } from './poisson.js';
+import { relaxDirichletPhi } from './poisson.js';
 import { Rng } from './rng.js';
 import { applyLangevinThermostat } from './thermostat.js';
 import {
   syncElectrodesFromSourceVoltage,
   type DiscoveredElectrode,
 } from './psu.js';
+import {
+  type SimState,
+  initSimState,
+  refreshElectrodes,
+  advanceClock,
+} from './simState.js';
 
 export interface EnergyBreakdown {
   kineticElectrons: number;
@@ -89,7 +94,7 @@ import { ElectronPump, type PumpState } from './pump.js';
 
 export { CrossingCounter, ElectronPump, type PumpState };
 
-export class Engine {
+export class Engine implements SimState<FieldGrid> {
   readonly grid: FieldGrid;
   readonly electrons: Electrons;
   readonly nuclei: Nuclei;
@@ -103,9 +108,9 @@ export class Engine {
   stepCount: number = 0;
 
   readonly pump: ElectronPump;
-  readonly crossingCounters: CrossingCounter[] = [];
+  readonly crossingCounters: CrossingCounter[];
 
-  private lastGateVoltage: number = 0;
+  lastGateVoltage: number = 0;
   get electrodeConfigs(): ElectrodeConfig[] {
     return this.scene.electrodes ?? [];
   }
@@ -130,49 +135,26 @@ export class Engine {
   private readonly tempFn = { x: 0, y: 0 };
 
   constructor(scene: Scene, world?: Partial<WorldSettings>) {
-    this.world = resolveWorldSettings(world);
-    this.scene = scene;
-    this.rng = new Rng(scene.seed);
-    this.freeThermoRng = new Rng((scene.seed ^ 0x85ebca6b) >>> 0);
-
-    // Max free-capable electrons per site across the scene
-    let maxDensity = 0;
-    const totalSites = scene.width * scene.height;
-    for (let idx = 0; idx < totalSites; idx++) {
-      const m = scene.materials[idx] as MaterialCode;
-      const mat = MATERIALS[m];
-      if (mat) {
-        const freeCapable = isBonded(m)
-          ? (this.world.junctionBarriers ? (m === MaterialCode.Donor ? 1 : 0) : Math.max(0, mat.valence - 4))
-          : mat.valence;
-        if (freeCapable > maxDensity) {
-          maxDensity = freeCapable;
-        }
-      }
-    }
-
-    const stability = checkStability(this.world, maxDensity);
-    this.stability = stability;
-    if (!stability.ok) {
-      throw new StabilityError(stability);
-    }
-
-    this.grid = new FieldGrid(
-      scene.width,
-      scene.height,
-      this.world,
-      scene.fieldBoundary,
+    const state = initSimState(
+      scene,
+      world,
+      (w) => new FieldGrid(scene.width, scene.height, w, scene.fieldBoundary),
     );
-
-    const pop = populate(scene, this.world, this.rng);
-    this.nuclei = pop.nuclei;
-    this.electrons = pop.electrons;
-    this.bonds = pop.bonds;
-
-    this.siteToNucleus = new Int32Array(totalSites).fill(-1);
-    for (let k = 0; k < this.nuclei.count; k++) {
-      this.siteToNucleus[this.nuclei.site[k]] = k;
-    }
+    this.world = state.world;
+    this.scene = state.scene;
+    this.rng = state.rng;
+    this.freeThermoRng = new Rng((scene.seed ^ 0x85ebca6b) >>> 0);
+    this.stability = state.stability;
+    this.grid = state.grid;
+    this.nuclei = state.nuclei;
+    this.electrons = state.electrons;
+    this.bonds = state.bonds;
+    this.siteToNucleus = state.siteToNucleus;
+    this.pump = state.pump;
+    this.crossingCounters = state.crossingCounters;
+    this.time = state.time;
+    this.stepCount = state.stepCount;
+    this.lastGateVoltage = state.lastGateVoltage;
 
     const eCap = Math.max(16, this.electrons.x.length);
     const nCap = Math.max(16, this.nuclei.x.length);
@@ -182,25 +164,6 @@ export class Engine {
     this.oldYe = new Float64Array(eCap);
     this.oldXn = new Float64Array(nCap);
     this.oldYn = new Float64Array(nCap);
-
-    // Initial charge deposition and Poisson solve
-    this.grid.rho.fill(0);
-    for (let k = 0; k < this.nuclei.count; k++) {
-      depositCharge(
-        this.grid,
-        this.nuclei.x[k],
-        this.nuclei.y[k],
-        this.nuclei.charge[k],
-      );
-    }
-    for (let i = 0; i < this.electrons.count; i++) {
-      if (this.electrons.bound[i] === ElectronBoundState.Inactive) continue;
-      depositCharge(this.grid, this.electrons.x[i], this.electrons.y[i], -1);
-    }
-    solvePoissonInit(this.grid);
-
-    this.pump = new ElectronPump(scene);
-    this.syncElectrodes();
   }
 
   syncWorldParams(w: WorldSettings): void {
@@ -761,8 +724,7 @@ export class Engine {
 
   /** Stage hook; called in this order by step(). Public for GPU parity tests. */
   finishStep(): void {
-    this.time += this.world.dt;
-    this.stepCount++;
+    advanceClock(this, 1);
   }
 
   /**
@@ -871,61 +833,7 @@ export class Engine {
    *   GPU pin targets without a full-grid CPU solve against a stale `rho`.
    */
   refreshElectrodes(relaxInterior = true): void {
-    this.pump.syncFromScene(this.scene);
-    if (!this.scene.electrodes) {
-      this.scene.electrodes = this.pump.electrodes.map((e) => e.config);
-    }
-
-    const hasConductionElectrodes = this.pump.electrodes.some((e) => !e.isInsulatedGate);
-    if (hasConductionElectrodes) {
-      for (const e of this.pump.electrodes) {
-        if (e.isInsulatedGate) {
-          e.config.dcVoltage = this.lastGateVoltage;
-          e.config.mode = 'dc';
-          const cfg = this.scene.electrodes.find((c) => c.id === e.config.id);
-          if (cfg) {
-            cfg.dcVoltage = this.lastGateVoltage;
-            cfg.mode = 'dc';
-          }
-        }
-      }
-    }
-
-    // Compute maxAbsV across all electrodes (including insulated gate!)
-    let maxAbsV = Math.abs(this.scene.source.voltage);
-    for (const e of this.pump.electrodes) {
-      const v = Math.abs(e.config.dcVoltage);
-      if (v > maxAbsV) maxAbsV = v;
-      if (e.config.mode === 'ac' && e.config.acAmplitude > maxAbsV) {
-        maxAbsV = e.config.acAmplitude;
-      }
-    }
-
-    this.grid.sourceOn = this.scene.source.on && maxAbsV > 0;
-
-    const voltages = this.pump.computeVoltages(this.time, this.grid.sourceOn);
-    this.grid.setElectrodes(this.pump.electrodeIdOfSite, voltages);
-    this.grid.setConductingSites(this.scene.materials, this.scene.switchOpen);
-    // Populate contact shielding before any packNuclei / WebGPUEngine.create.
-    this.pump.syncContactShielded(this);
-
-    if (!relaxInterior) {
-      const g = this.grid;
-      const ids = g.nodeElectrodeId;
-      const ev = g.electrodeVoltages;
-      const phi = g.phi;
-      for (let idx = 0; idx < ids.length; idx++) {
-        const eId = ids[idx];
-        if (eId > 0) phi[idx] = ev[eId];
-      }
-      return;
-    }
-
-    if (this.world.dirichletRelaxation) {
-      const sweeps = Math.max(40, Math.round((40 * Math.max(this.scene.width, this.scene.height)) / 70));
-      relaxDirichletPhi(this.grid, sweeps, true, this.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
-      this.grid.phiPrev.set(this.grid.phi);
-    }
+    refreshElectrodes(this, relaxInterior);
   }
 
   setSwitchOpen(open: boolean): void {

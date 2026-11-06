@@ -12,6 +12,7 @@
  */
 
 import type { FieldGrid } from './field.js';
+import type { SetupGrid } from './setupGrid.js';
 
 /**
  * 1D Cloud-in-Cell (linear) shape function for a particle at normalized position u
@@ -23,13 +24,13 @@ function shape1D(u: number, i: number): number {
 }
 
 /**
- * Cloud-in-Cell (bilinear) charge deposition onto FieldGrid rho nodes.
+ * Cloud-in-Cell (bilinear) charge deposition onto SetupGrid rho nodes.
  * Charge density rho = q / dx^2.
  *
  * Staggering: rho[i, j] is at (i * dx, j * dx).
  */
 export function depositCharge(
-  g: FieldGrid,
+  g: Pick<SetupGrid, 'dx' | 'nx' | 'ny' | 'rho' | 'indexRho'>,
   x: number,
   y: number,
   q: number,

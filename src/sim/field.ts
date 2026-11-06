@@ -1,6 +1,6 @@
 /**
- * @module src/sim/field.ts — Implements the 2D staggered Yee lattice finite-difference time-domain (FDTD) electromagnetic field solver.
- * @scope Owns `FieldGrid` state (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `nodeElectrodeId`, `electrodeVoltages`), leapfrog field evolution (`advanceB`, `advanceE`), electrode and conductor masks (`setElectrodes`, `setConductingSites`), bilinear field interpolation (`sampleE`, `sampleB`, `samplePhi`, `sampleRho`), field `energy`, and Mur/sponge boundary conditions.
+ * @module src/sim/field.ts — Implements the 2D staggered Yee lattice finite-difference time-domain (FDTD) electromagnetic field solver extending `SetupGrid`.
+ * @scope Owns `FieldGrid` (extending `SetupGrid` over `ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`), leapfrog field evolution (`advanceB`, `advanceE`), bilinear field interpolation (`sampleE`, `sampleB`, `samplePhi`, `sampleRho`), `clearSources`, `clear`, field `energy`, and Mur/sponge boundary conditions.
  * @anti-scope Must never import particle, bond, UI, or WebGPU modules; must never allocate auxiliary Perfectly Matched Layer (PML) buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
  * @invariants
  * - THE field module SHALL store staggered components at `Ex[i, j] = ((i + 0.5) * dx, j * dx)`, `Ey[i, j] = (i * dx, (j + 0.5) * dx)`, `Bz[i, j] = ((i + 0.5) * dx, (j + 0.5) * dx)`, and `rho[i, j] / phi[i, j] = (i * dx, j * dx)`.
@@ -11,32 +11,10 @@
  * @see ../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
  */
 
+import { SetupGrid } from './setupGrid.js';
 import type { WorldSettings } from './world.js';
 
-export class FieldGrid {
-  readonly nx: number;
-  readonly ny: number;
-  readonly dx: number;
-  c: number;
-  readonly eps0: number;
-  readonly widthSites: number;
-  readonly heightSites: number;
-  readonly boundary: 'absorbing' | 'conducting';
-
-  readonly ex: Float64Array;
-  readonly ey: Float64Array;
-  readonly bz: Float64Array;
-  readonly jx: Float64Array;
-  readonly jy: Float64Array;
-  readonly rho: Float64Array;
-  readonly phi: Float64Array;
-  readonly phiPrev: Float64Array;
-  readonly electrodeId: Int32Array;
-  readonly conductingSite: Uint8Array;
-  readonly nodeElectrodeId: Int32Array;
-  readonly electrodeVoltages: Float64Array;
-  sourceOn: boolean = true;
-
+export class FieldGrid extends SetupGrid {
   // Preallocated buffers for first-order Mur ABC
   private readonly prevEyLeft: Float64Array;
   private readonly prevEyLeftInner: Float64Array;
@@ -53,28 +31,7 @@ export class FieldGrid {
     w: WorldSettings,
     boundary: 'absorbing' | 'conducting',
   ) {
-    this.widthSites = widthSites;
-    this.heightSites = heightSites;
-    this.dx = w.dx;
-    this.c = w.c;
-    this.eps0 = w.epsilon0;
-    this.boundary = boundary;
-
-    this.nx = Math.round(widthSites / this.dx);
-    this.ny = Math.round(heightSites / this.dx);
-
-    this.ex = new Float64Array(this.nx * (this.ny + 1));
-    this.ey = new Float64Array((this.nx + 1) * this.ny);
-    this.bz = new Float64Array(this.nx * this.ny);
-    this.jx = new Float64Array(this.nx * (this.ny + 1));
-    this.jy = new Float64Array((this.nx + 1) * this.ny);
-    this.rho = new Float64Array((this.nx + 1) * (this.ny + 1));
-    this.phi = new Float64Array((this.nx + 1) * (this.ny + 1));
-    this.phiPrev = new Float64Array((this.nx + 1) * (this.ny + 1));
-    this.electrodeId = new Int32Array(widthSites * heightSites);
-    this.conductingSite = new Uint8Array(widthSites * heightSites).fill(1);
-    this.nodeElectrodeId = new Int32Array((this.nx + 1) * (this.ny + 1));
-    this.electrodeVoltages = new Float64Array(16);
+    super(widthSites, heightSites, w, boundary);
 
     this.prevEyLeft = new Float64Array(this.ny);
     this.prevEyLeftInner = new Float64Array(this.ny);
@@ -84,74 +41,6 @@ export class FieldGrid {
     this.prevExBottomInner = new Float64Array(this.nx);
     this.prevExTop = new Float64Array(this.nx);
     this.prevExTopInner = new Float64Array(this.nx);
-  }
-
-  indexEx(i: number, j: number): number {
-    return j * this.nx + i;
-  }
-
-  indexEy(i: number, j: number): number {
-    return j * (this.nx + 1) + i;
-  }
-
-  indexBz(i: number, j: number): number {
-    return j * this.nx + i;
-  }
-
-  indexJx(i: number, j: number): number {
-    return j * this.nx + i;
-  }
-
-  indexJy(i: number, j: number): number {
-    return j * (this.nx + 1) + i;
-  }
-
-  indexRho(i: number, j: number): number {
-    return j * (this.nx + 1) + i;
-  }
-
-  setElectrodes(electrodeIdOfSite: Int32Array, voltages?: Float64Array): void {
-    this.electrodeId.set(electrodeIdOfSite);
-    this.nodeElectrodeId.fill(0);
-    const stride = this.nx + 1;
-    for (let j = 0; j <= this.ny; j++) {
-      for (let i = 0; i <= this.nx; i++) {
-        let foundEId = 0;
-        for (let cj = j - 1; cj <= j; cj++) {
-          if (cj < 0 || cj >= this.ny) continue;
-          const siteJ = Math.min(
-            this.heightSites - 1,
-            Math.max(0, Math.floor((cj + 0.5) * this.dx)),
-          );
-          for (let ci = i - 1; ci <= i; ci++) {
-            if (ci < 0 || ci >= this.nx) continue;
-            const siteI = Math.min(
-              this.widthSites - 1,
-              Math.max(0, Math.floor((ci + 0.5) * this.dx)),
-            );
-            const eId = this.electrodeId[siteJ * this.widthSites + siteI];
-            if (eId > 0) {
-              foundEId = eId;
-              break;
-            }
-          }
-          if (foundEId > 0) break;
-        }
-        this.nodeElectrodeId[j * stride + i] = foundEId;
-      }
-    }
-    if (voltages) {
-      this.electrodeVoltages.set(voltages);
-    }
-  }
-
-  setConductingSites(materials: ArrayLike<number>, switchOpen: boolean): void {
-    const n = Math.min(this.conductingSite.length, materials.length);
-    for (let idx = 0; idx < n; idx++) {
-      const m = materials[idx];
-      this.conductingSite[idx] =
-        m === 3 || m === 4 || m === 5 || switchOpen ? 0 : 1;
-    }
   }
 
   sampleRho(x: number, y: number): number {

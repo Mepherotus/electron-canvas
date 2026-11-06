@@ -15,6 +15,7 @@
 import type { Scene } from './scene.js';
 import { siteMaterial, MaterialCode } from './scene.js';
 import type { Engine } from './engine.js';
+import type { SimState } from './simState.js';
 import type { Rng } from './rng.js';
 import { resolveWorldSettings } from './world.js';
 import { voltageBetween } from './diagnostics.js';
@@ -366,30 +367,30 @@ export class ElectronPump {
    * `apply()` as a fallback. Classification uses the nucleus' rest site
    * (`siteX`, `siteY`), not its instantaneous thermal position.
    */
-  syncContactShielded(engine: Engine): void {
-    if (!engine.nuclei) return;
-    const dampedRegime = !!(engine.world.dampedWall ?? resolveWorldSettings(engine.world).dampedWall);
+  syncContactShielded(state: Pick<SimState, 'nuclei' | 'world' | 'scene'>): void {
+    if (!state.nuclei) return;
+    const dampedRegime = !!(state.world.dampedWall ?? resolveWorldSettings(state.world).dampedWall);
     if (!dampedRegime) {
-      if (engine.nuclei.contactShielded.length >= engine.nuclei.count) {
-        engine.nuclei.contactShielded.fill(0, 0, engine.nuclei.count);
+      if (state.nuclei.contactShielded.length >= state.nuclei.count) {
+        state.nuclei.contactShielded.fill(0, 0, state.nuclei.count);
       }
       return;
     }
     {
-      if (!this.contactShieldedSynced || engine.nuclei.contactShielded.length !== engine.nuclei.count) {
-        if (engine.nuclei.contactShielded.length !== engine.nuclei.count) {
-          engine.nuclei.contactShielded = new Uint8Array(engine.nuclei.count);
+      if (!this.contactShieldedSynced || state.nuclei.contactShielded.length !== state.nuclei.count) {
+        if (state.nuclei.contactShielded.length !== state.nuclei.count) {
+          state.nuclei.contactShielded = new Uint8Array(state.nuclei.count);
         } else {
-          engine.nuclei.contactShielded.fill(0);
+          state.nuclei.contactShielded.fill(0);
         }
-        const shielded = engine.nuclei.contactShielded;
-        const width = engine.scene.width;
-        const height = engine.scene.height;
-        for (let k = 0; k < engine.nuclei.count; k++) {
-          const si = Math.floor(engine.nuclei.siteX[k]);
-          const sj = Math.floor(engine.nuclei.siteY[k]);
+        const shielded = state.nuclei.contactShielded;
+        const width = state.scene.width;
+        const height = state.scene.height;
+        for (let k = 0; k < state.nuclei.count; k++) {
+          const si = Math.floor(state.nuclei.siteX[k]);
+          const sj = Math.floor(state.nuclei.siteY[k]);
           if (si < 0 || si >= width || sj < 0 || sj >= height) continue;
-          const mat = siteMaterial(engine.scene, si, sj);
+          const mat = siteMaterial(state.scene, si, sj);
           if (
             mat === MaterialCode.Silicon ||
             mat === MaterialCode.Donor ||

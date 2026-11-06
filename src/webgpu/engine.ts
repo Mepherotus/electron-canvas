@@ -14,6 +14,7 @@
  */
 
 import type { Engine } from '../sim/engine.js';
+import type { SimState } from '../sim/simState.js';
 import type { ElectronPump } from '../sim/pump.js';
 import type { WorldSettings } from '../sim/world.js';
 import { GpuState, applySnapshot, type GpuSnapshot, type DiagnosticStagingSlot } from './state.js';
@@ -64,7 +65,7 @@ export interface GpuStage {
 export class WebGPUEngine {
   static async create(
     device: GPUDevice,
-    source: Engine,
+    source: SimState,
   ): Promise<WebGPUEngine> {
     const state = GpuState.create(device, source);
     const engine = new WebGPUEngine(state);
@@ -368,7 +369,7 @@ export class WebGPUEngine {
     this.state.updatePumpContacts(pump);
   }
 
-  syncMorphedState(engine: Engine): void {
+  syncMorphedState(engine: SimState): void {
     this.state.syncMorphedState(engine);
   }
 

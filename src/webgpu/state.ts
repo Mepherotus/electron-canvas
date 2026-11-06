@@ -15,6 +15,7 @@
  */
 
 import type { Engine } from '../sim/engine.js';
+import type { SimState } from '../sim/simState.js';
 import type { ElectronPump, ContactSite } from '../sim/pump.js';
 import type { Scene } from '../sim/scene.js';
 import { contactBoundaryEdges } from '../sim/psu.js';
@@ -157,9 +158,9 @@ export function buildPumpAux(
 }
 
 export class GpuState {
-  static create(device: GPUDevice, engine: Engine): GpuState {
+  static create(device: GPUDevice, engine: SimState): GpuState {
     const totalSites = engine.scene.width * engine.scene.height;
-    const usePinned = (engine as unknown as { usePinnedPhi?: number }).usePinnedPhi === 1;
+    const usePinned = false;
     const lowSites =
       usePinned && engine.pump.activeLowSites.length > 0
         ? engine.pump.activeLowSites
@@ -686,8 +687,8 @@ export class GpuState {
   readonly phiStaging: Float32Array;
   readonly diagnosticRing: DiagnosticsStagingRing;
   counterLines: Array<readonly [number, number, number, number]>;
-  /** CPU engine this state was created from (scene + electrode voltages). */
-  readonly sourceEngine: Engine | undefined;
+  /** Host setup state this state was created from (scene + electrode voltages). */
+  readonly sourceEngine: SimState | undefined;
   readonly pumpAuxEdgeCapacity: number;
 
   constructor(
@@ -707,7 +708,7 @@ export class GpuState {
     siteToNucleus: Int32Array,
     diagnosticRing: DiagnosticsStagingRing,
     counterLines: Array<readonly [number, number, number, number]> = [],
-    sourceEngine?: Engine,
+    sourceEngine?: SimState,
     pumpAuxEdgeCapacity = 0,
   ) {
     this.device = device;
@@ -829,7 +830,7 @@ export class GpuState {
   }
 
   uploadParticles(
-    engine: Engine,
+    engine: SimState,
     old?: {
       electronX: ArrayLike<number>;
       electronY: ArrayLike<number>;
@@ -862,7 +863,7 @@ export class GpuState {
   /**
    * Synchronizes morphed scene cells, particles, bonds, and site mappings to GPU buffers.
    */
-  syncMorphedState(engine: Engine): boolean {
+  syncMorphedState(engine: SimState): boolean {
     const storageUsage =
       GPUBufferUsage.STORAGE |
       GPUBufferUsage.COPY_SRC |

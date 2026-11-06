@@ -1,16 +1,17 @@
 /**
  * @module src/sim/morph.ts — Surgical charge-neutral cell morphing (`morphSceneCells`) and patch painting (`applyPatchMaterials`) for live multi-step storyboards.
- * @scope Owns `MorphPatch`, `MorphSceneResult`, `applyPatchMaterials(scene, patches)`, and `morphSceneCells(engine, patches)`.
+ * @scope Owns `MorphPatch`, `MorphSceneResult`, `applyPatchMaterials(scene, patches)`, and `morphSceneCells(state, patches)`.
  * @anti-scope Must never import DOM, UI, or WebGPU APIs; must never disturb exterior particles outside `patchSites = changedSites U haloSites`.
  * @invariants
  * - WHEN `applyPatchMaterials` paints `patches` onto `scene.materials`, THE morph module SHALL clamp patch coordinates to `[0, width - 1] × [0, height - 1]` and apply the same stride and material resolution rules used by `morphSceneCells`.
- * - WHEN `morphSceneCells` applies `patches` to `engine.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
+ * - WHEN `morphSceneCells` applies `patches` to `state.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
  * - WHEN `material` is `'donor'`/`MaterialCode.Donor` or `'acceptor'`/`MaterialCode.Acceptor` with `stride > 1`, THE morph module SHALL place the dopant on `(i % stride === 0 && j % stride === 0)` and fill non-dopant parity sites with `MaterialCode.Silicon`.
  * - THE morph module SHALL preserve all exterior nuclei and free electrons outside `patchSites` with their exact continuous positions `(x, y)` and velocities `(vx, vy)`.
- * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the local charge-neutral `dampedWall` rules from `populate()`, rebuild `engine.bonds = buildBondTopology(engine.scene, engine.nuclei, engine.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `engine.grid.rho`, and call `engine.refreshElectrodes(false)`.
+ * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the local charge-neutral `dampedWall` rules from `populate()`, rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, and call `refreshElectrodes(state, false)`.
  * @see ../../docs/UI-UX-SPEC.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 import {
@@ -32,7 +33,7 @@ import {
 } from './bonds.js';
 import { depositCharge } from './deposit.js';
 import { resolveWorldSettings } from './world.js';
-import type { Engine } from './engine.js';
+import { refreshElectrodes, type SimState } from './simState.js';
 
 export interface MorphPatch {
   x0: number;
@@ -165,12 +166,12 @@ export function applyPatchMaterials(
  * and maintaining local charge neutrality (`rho = 0`) inside the patched region.
  */
 export function morphSceneCells(
-  engine: Engine,
+  state: SimState,
   patches: ReadonlyArray<MorphPatch>,
 ): MorphSceneResult {
-  const scene = engine.scene;
-  const w = engine.world;
-  const rng = engine.rng;
+  const scene = state.scene;
+  const w = state.world;
+  const rng = state.rng;
   const width = scene.width;
   const height = scene.height;
   const totalSites = width * height;
@@ -243,9 +244,9 @@ export function morphSceneCells(
   }
 
   // 1. Preserve exterior nuclei
-  const oldNuclei = engine.nuclei;
-  const oldBonds = engine.bonds;
-  const oldElectrons = engine.electrons;
+  const oldNuclei = state.nuclei;
+  const oldBonds = state.bonds;
+  const oldElectrons = state.electrons;
 
   const exteriorNucleusBySite = new Map<number, PreservedNucleus>();
   for (let k = 0; k < oldNuclei.count; k++) {
@@ -394,14 +395,14 @@ export function morphSceneCells(
   }
 
   // 4. Rebuild siteToNucleus & BondTopology
-  engine.siteToNucleus.fill(-1);
+  state.siteToNucleus.fill(-1);
   for (let k = 0; k < oldNuclei.count; k++) {
-    engine.siteToNucleus[oldNuclei.site[k]] = k;
+    state.siteToNucleus[oldNuclei.site[k]] = k;
   }
 
   const newBonds = buildBondTopology(scene, oldNuclei, w);
-  newBonds.nucleusOfSite = engine.siteToNucleus;
-  engine.bonds = newBonds;
+  newBonds.nucleusOfSite = state.siteToNucleus;
+  state.bonds = newBonds;
 
   // Build spot lookup map for remapping exterior bound electrons
   const spotLookup = new Map<string, number>();
@@ -446,7 +447,7 @@ export function morphSceneCells(
       const j = Math.floor(site / width);
       const m = siteMaterial(scene, i, j);
       const mat = MATERIALS[m];
-      const k = engine.siteToNucleus[site];
+      const k = state.siteToNucleus[site];
       if (
         k >= 0 &&
         mat &&
@@ -584,7 +585,7 @@ export function morphSceneCells(
       const m = siteMaterial(scene, i, j);
       if (!isBonded(m)) continue;
       const mat = MATERIALS[m];
-      const k = engine.siteToNucleus[site];
+      const k = state.siteToNucleus[site];
       if (k < 0) continue;
 
       const existingSpots: number[] = [];
@@ -644,10 +645,10 @@ export function morphSceneCells(
   }
 
   // Re-deposit rho so grid charge density reflects the morphed state immediately
-  engine.grid.rho.fill(0);
+  state.grid.rho.fill(0);
   for (let k = 0; k < oldNuclei.count; k++) {
     depositCharge(
-      engine.grid,
+      state.grid,
       oldNuclei.x[k],
       oldNuclei.y[k],
       oldNuclei.charge[k],
@@ -655,10 +656,10 @@ export function morphSceneCells(
   }
   for (let e = 0; e < oldElectrons.count; e++) {
     if (oldElectrons.bound[e] === ElectronBoundState.Inactive) continue;
-    depositCharge(engine.grid, oldElectrons.x[e], oldElectrons.y[e], -1);
+    depositCharge(state.grid, oldElectrons.x[e], oldElectrons.y[e], -1);
   }
 
-  engine.refreshElectrodes(false);
+  refreshElectrodes(state, false);
 
   return { changedSites, patchSites };
 }

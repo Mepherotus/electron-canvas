@@ -1,8 +1,9 @@
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
- * @scope Owns `EvaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
+ * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames; must never apply `poissonResidual` to a stepped field where incremental `phi` coupling and `jAlpha` apply.
  * @invariants
+ * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world` and `bonds` via live getters on `state` so a context created before `morphSceneCells` reflects the morphed bond topology.
  * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate `kineticElectrons`, `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
  * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons.
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return separate electron and nuclear momentum components excluding `Inactive` electrons.
@@ -15,6 +16,7 @@
 
 import { slotAnchor, type BondTopology } from '../sim/bonds.js';
 import { ElectronBoundState } from '../sim/particles.js';
+import type { SimState } from '../sim/simState.js';
 import type { WorldSettings } from '../sim/world.js';
 import type { GpuSnapshot } from './state.js';
 
@@ -24,6 +26,16 @@ export interface EvaluatorContext {
   height: number;
   bonds: Pick<BondTopology, 'spotCount' | 'spotA' | 'spotB' | 'spotDir' | 'spotStiffness' | 'spotFreeingEnergy'>;
   siteToNucleus: Int32Array;
+}
+
+export function evaluatorContext(state: SimState): EvaluatorContext {
+  return {
+    get world() { return state.world; },
+    width: state.scene.width,
+    height: state.scene.height,
+    get bonds() { return state.bonds; },
+    siteToNucleus: state.siteToNucleus,
+  };
 }
 
 export interface SnapshotEnergy {

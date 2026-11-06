@@ -1,6 +1,6 @@
 /**
  * @module src/sim/poisson.ts — Solves the 2D electrostatic Poisson equation for Gauss-consistent field initialization and full-domain Dirichlet potential relaxation.
- * @scope Owns `PoissonResult`, `solvePoissonInit`, `relaxDirichletPhi`, and `gaussError` over `FieldGrid`.
+ * @scope Owns `PoissonResult`, `solvePoissonInit`, `relaxDirichletPhi`, and `gaussError` over `SetupGrid`.
  * @anti-scope Must never replace Maxwell FDTD magnetic evolution (`Bz` leapfrog); must never import particle, bond, UI, or WebGPU modules; must never overwrite transverse radiation fields with hard electrostatic resets during active stepping.
  * @invariants
  * - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
@@ -10,10 +10,11 @@
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
 
-import type { FieldGrid } from './field.js';
+import type { SetupGrid } from './setupGrid.js';
 import { DEFAULT_RELAX_COUPLING } from './world.js';
 
 export interface PoissonResult {
@@ -31,7 +32,7 @@ export interface PoissonResult {
  * - Ey[i, j] at (i * dx, (j + 1/2) * dx)
  */
 export function solvePoissonInit(
-  g: FieldGrid,
+  g: SetupGrid,
   tol = 1e-10,
   maxIterations = 20000,
 ): PoissonResult {
@@ -180,7 +181,7 @@ export function solvePoissonInit(
  * and 4-color 9-point isotropic Mehrstellen SOR on interior nodes, coupling boundary electric fields toward -grad phi.
  */
 export function relaxDirichletPhi(
-  g: FieldGrid,
+  g: SetupGrid,
   sweeps = 6,
   coupleE: boolean | number = true,
   relaxCoupling = DEFAULT_RELAX_COUPLING,
@@ -365,7 +366,7 @@ export function relaxDirichletPhi(
 /**
  * Computes maximum Gauss's law error max |∇·E - ρ / ε₀| over interior nodes.
  */
-export function gaussError(g: FieldGrid): number {
+export function gaussError(g: SetupGrid): number {
   const nx = g.nx;
   const ny = g.ny;
   const dx = g.dx;
