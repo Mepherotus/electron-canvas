@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * @module scripts/mutation-precheck.mjs — Short-lived, in-memory pre-flight for mutant specs: snippet matching, TypeScript diagnostics and WGSL compilation without writing to `src/`.
- * @scope Owns `validateSpec`, `isUnder`, `buildMutatedFileContent`, `maskWgslLiterals`, `precheckSpec` and the `npm run mutation:verify` entry point. `scripts/mutation-runner.mjs` runs this file as a child process and reads its `--json` output and `--overlay-dir` files.
+ * @scope Owns `CONFIG`, `validateSpec`, `phaseIdFromSpec`, `isUnder`, `buildMutatedFileContent`, `maskWgslLiterals`, `precheckSpec` and the `npm run mutation:verify` entry point. `scripts/mutation-runner.mjs` runs this file as a child process and reads its `--json` output and `--overlay-dir` files.
  * @anti-scope Must never write under `src/`, never run Vitest, and never stay resident: the TypeScript program lives only for the process, so `repo-tools` calls it as a child and its memory is freed on exit.
  * @invariants
  * - THE precheck SHALL build one baseline program per process, check each mutant's target file on a program that reuses it, and escalate to every file only when the target's masked `.d.ts` output changes.
  * - WHEN masking declarations, THE precheck SHALL replace only string initialisers of `WGSL`-named constants, so any other exported type change still escalates.
  * - WHEN a mutant's `targetTest` reads its `targetFile` from disk, THE precheck SHALL report it INVALID, because a Vite overlay cannot reach that read.
  * - WHEN `--reference` is set, THE precheck SHALL report a missing target file or a zero-match snippet as SKIPPED instead of INVALID, and SHALL still reject identical or ambiguous snippets.
+ * - WHEN a mutant's `originalSnippet` or `mutatedSnippet` matches a `CONFIG.quarantinedSnippets` pattern, `validateSpec` SHALL reject it unless `CONFIG.quarantineAllowlist` names it for the phase or it sets `allowQuarantined: true`, so a mutant cannot lock in a heuristic a later phase removes.
  * @see ./mutation-runner.mjs
  * @see ./wgsl-check.ts
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
@@ -35,6 +36,17 @@ const ALL_CHECKS = ['snippet', 'typescript', 'wgsl'];
 const BASELINE_ID = '__baseline__';
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const WGSL_DECL = /\bWGSL_[A-Z0-9_]+\s*=\s*`/;
+
+/** Project rules: heuristics that later phases delete, so no new mutant may pin them. */
+export const CONFIG = {
+  quarantinedSnippets: [
+    { id: 'junction-barrier-hack', pattern: /\b(?:paramJunctionBarriers|isPDopedSite)\b/, owner: 'PHYS-3', reason: 'conductor-to-P-doped +6.0 eV barrier heuristic' },
+    { id: 'semi-bond-heuristics', pattern: /\b(?:thermoScale|efScale|isSemiSpot|vTarget)\b/, owner: 'PHYS-3', reason: 'piecewise semiconductor bond/hopping heuristic' },
+    { id: 'jalpha-replenishment', pattern: /\bjAlpha\b/, owner: 'PHYS-2', reason: 'one-way longitudinal replenishment heuristic' },
+  ],
+  /** Phase id -> mutant ids that may pin a quarantined heuristic. */
+  quarantineAllowlist: {},
+};
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const oneLine = (s, max = 280) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -71,7 +83,20 @@ export function isUnder(file, dir) {
   return norm.startsWith(`${dir}/`) && !norm.includes('..') && !path.isAbsolute(norm);
 }
 
-export function validateSpec(mutants) {
+/** The phase a spec belongs to, from `<ID>-mutants.json`, or null for any other file name. */
+export function phaseIdFromSpec(specPath) {
+  return /^([A-Za-z0-9._-]+)-mutants\.json$/i.exec(path.basename(String(specPath)))?.[1] ?? null;
+}
+
+function quarantineErrors(mutant, at, phaseId, config) {
+  if (mutant.allowQuarantined === true || config.quarantineAllowlist[phaseId]?.includes(mutant.id)) return [];
+  const text = `${mutant.originalSnippet ?? ''}\n${mutant.mutatedSnippet ?? ''}`;
+  return config.quarantinedSnippets
+    .filter((rule) => rule.pattern.test(text))
+    .map((rule) => `${at} (${mutant.id}): snippet matches quarantined rule ${rule.id}, owned by ${rule.owner}: ${rule.reason}`);
+}
+
+export function validateSpec(mutants, { phaseId = null, config = CONFIG } = {}) {
   const errors = [];
   const seen = new Set();
   for (const [i, m] of mutants.entries()) {
@@ -86,6 +111,7 @@ export function validateSpec(mutants) {
     if (!isUnder(m.targetFile, 'src')) errors.push(`${at} (${m.id}): targetFile must be a repo-relative path under src/`);
     if (!isUnder(m.targetTest, 'tests')) errors.push(`${at} (${m.id}): targetTest must be a repo-relative path under tests/`);
     if (typeof m.originalSnippet !== 'string' || typeof m.mutatedSnippet !== 'string') errors.push(`${at} (${m.id}): originalSnippet and mutatedSnippet must be strings`);
+    errors.push(...quarantineErrors(m, at, phaseId, config));
   }
   return errors;
 }
@@ -301,7 +327,7 @@ function main(argv) {
   }
   const raw = JSON.parse(fs.readFileSync(specAbs, 'utf8'));
   const mutants = Array.isArray(raw) ? raw : raw.mutants;
-  const specErrors = Array.isArray(mutants) && mutants.length > 0 ? validateSpec(mutants) : ['spec must contain a non-empty array of mutants'];
+  const specErrors = Array.isArray(mutants) && mutants.length > 0 ? validateSpec(mutants, { phaseId: phaseIdFromSpec(specPath) }) : ['spec must contain a non-empty array of mutants'];
   if (specErrors.length > 0) {
     console.error(`[mutation:verify] Invalid spec:\n  - ${specErrors.join('\n  - ')}`);
     process.exit(1);

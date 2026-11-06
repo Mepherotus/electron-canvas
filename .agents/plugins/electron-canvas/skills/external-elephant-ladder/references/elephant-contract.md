@@ -38,7 +38,7 @@ Run `npm run ladder export-slice <ID>`, or `ladder_action: dispatch_goldfish` fr
 6. Rewrite any prompt step a resolution supersedes. Run `validate`, get owner approval, then run `npm run ladder handoff <ID>`.
 
 ## 4. Drift Audit
-While a Worker runs, it shares your working tree: leave `src/` and `tests/` alone, because `ladder done` sees uncommitted edits there. Hold a change as a patch, and apply it during this audit.
+While a Worker runs, it shares your working tree: leave `src/` and `tests/` alone, because `ladder done` sees uncommitted edits there. Hold a change as a patch, and apply it during this audit. `tests/scripts/` is exempt from report staleness (`CONFIG.stalenessExcludeGlobs` in `scripts/ladder.ts`), but its tests still run in the Worker's `npm test`, so leave it alone too.
 
 Inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a two-commit mutation phase). Check every deliverable against `src/`, `tests/` and `docs/UI-UX-SPEC.md`, and run the simulation to verify physical claims. Remediate, or note the drift on a downstream phase. Update references in the same audit:
 1. **Headers:** `npm run headers:audit` reports 0 errors, and every header in the diff matches the code.
@@ -47,6 +47,6 @@ Inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a
 4. **Friction:** triage every `open` entry in the three logs (`adopted → <commit or file §>`, `scheduled → <phase ID>`, `rejected: <reason>`, `duplicate of …`), fix recurring friction first, tell the owner how many stay open, and log your own in `docs/logs/ELEPHANT-LOG.md`.
 5. **Regenerate:** run `npm run graph:docs` and `npm test`.
 6. **Test pins:** recount test cases a downstream phase names. After an `it.fails` flip, check the title and comments no longer describe the old failure.
-7. **Mutation reports:** an audit edit to `src/` or `tests/` moves past the report's `gitHead`. Commit, rerun `mutation:hardened`, and commit the new report.
+7. **Mutation reports:** an audit edit to `src/` or `tests/`, outside `tests/scripts/`, moves past the report's `gitHead`. Commit, rerun `mutation:hardened`, and commit the new report.
 
 Semantic Graphify refresh is not yours to run. List stale labels as an Antigravity pre-flight step and continue with the AST layer.

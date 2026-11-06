@@ -10,7 +10,10 @@
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
  * - WHEN stage files `phase-<ID>-goldfish-G<n>.md` exist, THE repo tools SHALL join them byte for byte into the report, so no model rewrites a stage's evidence.
  * - WHEN `resolve_goldfish` records findings, THE repo tools SHALL append one consolidated ladder note carrying every REJECT reason, plus one note per DEFER, and keep the per-finding table in `phase-<ID>-goldfish-resolution.json`.
+ * - WHEN `resolve_goldfish` records a DEFER that names `targetPhase` or `deferTo`, THE repo tools SHALL append its note to that phase, and SHALL refuse a phase the ladder does not hold before writing any note.
  * - WHEN `complete_worker` passes and the ladder marks the phase `DONE`, THE repo tools SHALL delete that phase's `.agent/tmp/` files, so finished phases cannot reach a later review.
+ * - WHEN `dispatch_goldfish` starts a review, or `complete_worker` deletes a finished phase's files, THE repo tools SHALL also delete every other phase's `phase-<ID>-*` files, except a phase with a live Goldfish lock, a phase `IN_PROGRESS`, or an unfinished phase holding a gate file.
+ * - WHEN `complete_goldfish` or `resolve_goldfish` finishes and `scripts/export-audit-artifacts.mjs` exists, THE repo tools SHALL run it for that phase, and `resolve_goldfish` SHALL regenerate the slice first, so the reviewer's files carry the resolved spec; an export failure SHALL be reported and SHALL NOT change the gate.
  * @see ../../../../scripts/ladder.ts
  * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../../../scripts/mutation-precheck.mjs
@@ -36,6 +39,7 @@ const POLL_STEP_MS = 200;
 const AGENTAPI_TIMEOUT_MS = 60_000;
 const LADDER_TIMEOUT_MS = 180_000;
 const PRECHECK_TIMEOUT_MS = 900_000;
+const EXPORT_TIMEOUT_MS = 180_000;
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const MTIME_SLACK_MS = 100;
 const STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
@@ -253,16 +257,59 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     throw new Error(`Unknown query ${query}.`);
   };
 
+  /** Every phase block of the ladder, as `{ id, status }`. */
+  const ladderPhases = () => {
+    const file = path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md');
+    if (!fs.existsSync(file)) return [];
+    const blocks = fs.readFileSync(file, 'utf8').split(/^(?=## Phase `)/m).filter((block) => block.startsWith('## Phase `'));
+    return blocks.map((block) => ({ id: /^## Phase `([^`]+)`/.exec(block)[1], status: /^\* \*\*Status:\*\* (\S+)/m.exec(block)?.[1] ?? null }));
+  };
+  const phaseIsDone = (id) => ladderPhases().find((p) => p.id === id)?.status === 'DONE';
+  /** Without a ladder file there is nothing to check against, so `ladder note` reports the error. */
+  const phaseExists = (id) => !fs.existsSync(path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md')) || ladderPhases().some((p) => p.id === id);
+  const deferTarget = (resolution, id) => resolution.targetPhase ?? resolution.deferTo ?? id;
+
+  /** Deletes other phases' files so they cannot leak into this one. Parallel work keeps its files: a Goldfish reading them, a Worker running from them, or a review waiting on its gate. */
+  const purgeOtherPhases = (activeId) => {
+    const dir = path.dirname(LOCK);
+    if (!fs.existsSync(dir)) return [];
+    const keep = new Set([activeId]);
+    const locked = readJson(LOCK)?.phaseId;
+    if (locked) keep.add(locked);
+    for (const { id, status } of ladderPhases()) {
+      if (status === 'IN_PROGRESS' || (status !== 'DONE' && fs.existsSync(tmp(`phase-${id}-goldfish-gate.json`)))) keep.add(id);
+    }
+    const names = fs.readdirSync(dir).filter((f) => f.startsWith('phase-') && ![...keep].some((id) => f.startsWith(`phase-${id}-`)));
+    for (const name of names) fs.rmSync(tmp(name), { force: true });
+    return names;
+  };
+
+  /** Runs `audit:export` for a phase, as `{ auditExport }`, or nothing where the exporter is absent. Never throws: the gate result stands either way. */
+  const autoExport = (id, { refreshSlice = false } = {}) => {
+    const script = path.join(root, 'scripts', 'export-audit-artifacts.mjs');
+    if (!fs.existsSync(script)) return {};
+    try {
+      if (refreshSlice) ladder('export-slice', id);
+    } catch (err) {
+      return { auditExport: { ok: false, output: err.message.slice(-500) } };
+    }
+    const review = `.agent/tmp/${id.toLowerCase()}-external-review.md`;
+    const args = [script, '--phase', id, ...(fs.existsSync(path.join(root, review)) ? ['--review', review] : [])];
+    const res = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', timeout: EXPORT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+    return { auditExport: { ok: res.status === 0, output: `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').at(-1) } };
+  };
+
   const dispatchGoldfish = async ({ phaseId, model, mode }) => {
     const id = requirePhase(phaseId);
     if (fs.existsSync(LOCK)) throw new Error('A Goldfish lock is already active; finish it with complete_goldfish or clear it with restore_locks.');
     ladder('export-slice', id);
     const chosen = selectModel(fs.readFileSync(tmp(`phase-${id}-slice.md`), 'utf8'), model);
     writeJson(LOCK, { phaseId: id, createdAt: new Date().toISOString(), model: chosen });
+    const purged = purgeOtherPhases(id);
     fs.rmSync(tmp(`phase-${id}-goldfish-audit.jsonl`), { force: true });
     for (const stage of STAGES) fs.rmSync(tmp(`phase-${id}-goldfish-${stage}.md`), { force: true });
     const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says.`;
-    return { lockActive: true, ...(await handoff({ role: 'goldfish', phaseId: id, model: chosen, prompt, title: `Goldfish ${id}`, mode })) };
+    return { lockActive: true, purged, ...(await handoff({ role: 'goldfish', phaseId: id, model: chosen, prompt, title: `Goldfish ${id}`, mode })) };
   };
 
   const newestReport = (id, sinceMs) => {
@@ -294,11 +341,12 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return { file, text: body, stages: stages.map((s) => s.stage), countsMatch: parsed.every((p) => p.countsMatch) };
   };
 
-  /** Mutants whose `originalSnippet` the report does not quote verbatim: a rebuilt-from-memory report misses them. */
+  /** Mutants whose `originalSnippet` the report does not quote verbatim, raw or JSON-escaped: a rebuilt-from-memory report misses them. */
   const missingSnippets = (id, text) => {
     const spec = readJson(path.join(root, 'docs', 'audits', `${id}-mutants.json`));
     const mutants = Array.isArray(spec) ? spec : (spec?.mutants ?? []);
-    return mutants.filter((m) => !text.includes(m.originalSnippet)).map((m) => m.id);
+    const quoted = (s) => text.includes(s) || (typeof s === 'string' && text.includes(s.replace(/\r?\n/g, '\\n')));
+    return mutants.filter((m) => !quoted(m.originalSnippet)).map((m) => m.id);
   };
 
   /** A breach is an audit line that cannot be read, has no known decision, or was allowed although its path is forbidden. A denial is the guard working. */
@@ -368,7 +416,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     writeJson(tmp(`phase-${id}-goldfish-gate.json`), gate);
     fs.rmSync(LOCK, { force: true });
     fs.rmSync(tmp(`phase-${id}-goldfish-resolution.json`), { force: true });
-    return { status: 'complete', lockActive: false, ...gate };
+    return { status: 'complete', lockActive: false, ...gate, ...autoExport(id) };
   };
 
   const resolveGoldfish = ({ phaseId, resolutions, operatorApproved = false }) => {
@@ -381,10 +429,14 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       if (!known.has(r?.finding)) throw new Error(`${r?.finding} is not a finding in the report.`);
       if (!['FIX', 'DEFER', 'REJECT'].includes(r.decision)) throw new Error(`${r.finding}: decision must be FIX, DEFER or REJECT.`);
       if (typeof r.note !== 'string' || !r.note.trim()) throw new Error(`${r.finding}: a note is required.`);
+      if (r.decision === 'DEFER' && !phaseExists(requirePhase(deferTarget(r, id)))) throw new Error(`${r.finding}: DEFER target ${deferTarget(r, id)} is not in the ladder.`);
     }
     const table = resolutions.map((r) => ({ ...r, severity: gate.findings.find((f) => f.id === r.finding).severity }));
     const ids = (decision) => table.filter((r) => r.decision === decision);
-    for (const r of ids('DEFER')) ladder('note', id, `Goldfish ${r.finding} ${r.severity} DEFER: ${r.note}`);
+    for (const r of ids('DEFER')) {
+      const target = deferTarget(r, id);
+      ladder('note', target, `Goldfish ${r.finding} ${r.severity} DEFER${target === id ? '' : ` from ${id}`}: ${r.note}`);
+    }
     const summary = [
       ids('FIX').length > 0 ? `FIX ${ids('FIX').map((r) => r.finding).join(', ')}` : null,
       ...ids('REJECT').map((r) => `REJECT ${r.finding}: ${r.note}`),
@@ -393,7 +445,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const requiresOperatorApproval = resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0;
     const record = { phaseId: id, resolutions: table, requiresOperatorApproval, operatorApproved: Boolean(operatorApproved) };
     writeJson(tmp(`phase-${id}-goldfish-resolution.json`), record);
-    return record;
+    return { ...record, ...autoExport(id, { refreshSlice: true }) };
   };
 
   const workerBlockers = (id) => {
@@ -428,13 +480,6 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return { dispatched: true, ...(await handoff({ role: 'worker', phaseId: id, model: chosen, prompt, title: `Worker ${id}`, mode })) };
   };
 
-  const phaseIsDone = (id) => {
-    const file = path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md');
-    if (!fs.existsSync(file)) return false;
-    const md = fs.readFileSync(file, 'utf8');
-    const at = md.indexOf(`## Phase \`${id}\``);
-    return at >= 0 && /\* \*\*Status:\*\* DONE\b/.test(md.slice(at, md.indexOf('\n---', at)));
-  };
 
   /** Finished phases must not reach a later review: `audit:export` reads this directory. */
   const purgePhaseFiles = (id) => {
@@ -464,7 +509,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const state = readJson(STATUS_FILE)?.state ?? null;
     add('graph-finalized', state === 'finalized', `state: ${state}`);
     const passed = gates.every((g) => g.ok);
-    return { passed, phaseId: id, gates, cleaned: passed && phaseIsDone(id) ? purgePhaseFiles(id) : [] };
+    return { passed, phaseId: id, gates, cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [] };
   };
 
   const restoreLocks = () => {

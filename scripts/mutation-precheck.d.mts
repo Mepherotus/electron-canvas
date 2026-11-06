@@ -29,7 +29,21 @@ export interface PrecheckOptions {
 }
 
 export function buildMutatedFileContent(rawFileContent: string, originalSnippet: string, mutatedSnippet: string): MutationPatch;
-export function validateSpec(mutants: readonly unknown[]): string[];
+export interface QuarantineRule {
+  id: string;
+  pattern: RegExp;
+  owner: string;
+  reason: string;
+}
+
+export interface MutationPrecheckConfig {
+  quarantinedSnippets: readonly QuarantineRule[];
+  quarantineAllowlist: Readonly<Record<string, readonly string[]>>;
+}
+
+export const CONFIG: MutationPrecheckConfig;
+export function validateSpec(mutants: readonly unknown[], options?: { phaseId?: string | null; config?: MutationPrecheckConfig }): string[];
+export function phaseIdFromSpec(specPath: string): string | null;
 export function isUnder(file: unknown, dir: string): boolean;
 export function maskWgslLiterals(dts: string): string;
 export function testReadsTarget(testSource: string, targetFile: string): boolean;

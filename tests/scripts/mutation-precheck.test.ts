@@ -1,19 +1,20 @@
 /**
  * @module tests/scripts/mutation-precheck.test.ts — Regression tests for the in-memory mutant pre-check (`scripts/mutation-precheck.mjs`).
- * @scope Unit-tests `maskWgslLiterals` and `testReadsTarget`, and runs `precheckSpec` over a disposable repository to check the single-file fast path, `.d.ts` escalation, `WGSL_*` masking, `--reference` handling and the overlay output.
+ * @scope Unit-tests `maskWgslLiterals`, `testReadsTarget`, `phaseIdFromSpec` and the `validateSpec` quarantine, and runs `precheckSpec` over a disposable repository to check the single-file fast path, `.d.ts` escalation, `WGSL_*` masking, `--reference` handling and the overlay output.
  * @anti-scope Must never run against this repository's `src/` and never compile WGSL; the Dawn batch is covered by `tests/gpu/wgsl-check.test.ts`.
  * @invariants
  * - THE tests SHALL fail if an exported signature change is not escalated, or if its dependent-file error is missed.
  * - THE tests SHALL fail if a change to `WGSL_*` shader text escalates, or if masking hides a type change on any other exported constant.
  * - THE tests SHALL fail if `reference` mode accepts an identical or ambiguous snippet, or if a pre-check changes a file under `src/`.
+ * - THE tests SHALL fail if `validateSpec` accepts a quarantined snippet without an allowlist entry or `allowQuarantined`, or if a real spec trips a rule.
  * @see ../../scripts/mutation-precheck.mjs
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { maskWgslLiterals, precheckSpec, testReadsTarget } from '../../scripts/mutation-precheck.mjs';
-import { makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
+import { CONFIG, maskWgslLiterals, phaseIdFromSpec, precheckSpec, testReadsTarget, validateSpec } from '../../scripts/mutation-precheck.mjs';
+import { makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
 const FIXTURE = {
   'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, noEmit: true, skipLibCheck: true, types: [] }, include: ['src/**/*', 'tests/**/*'] }),
@@ -35,6 +36,60 @@ describe('testReadsTarget', () => {
   it('flags a direct disk read of the target, not an import or a comment', () => {
     expect(testReadsTarget("const s = readFileSync('src/sim/scene.ts', 'utf8');", 'src/sim/scene.ts')).toBe(true);
     expect(testReadsTarget("import { a } from '../../src/sim/scene.js';\n// see src/sim/scene.ts\nreadFileSync('other.json');", 'src/sim/scene.ts')).toBe(false);
+  });
+});
+
+describe('validateSpec quarantine', () => {
+  const quarantined = (id: string, extra: object = {}) => ({
+    id,
+    targetFile: 'src/webgpu/stages/push.ts',
+    targetTest: 'tests/gpu/push.test.ts',
+    originalSnippet: 'let a = 1;',
+    mutatedSnippet: 'let a = thermoScale;',
+    ...extra,
+  });
+
+  it.each([
+    ['junction-barrier-hack', 'PHYS-3', 'if (isPDopedSite(i)) {'],
+    ['junction-barrier-hack', 'PHYS-3', 'params.paramJunctionBarriers'],
+    ['semi-bond-heuristics', 'PHYS-3', 'vTarget = 1.0;'],
+    ['jalpha-replenishment', 'PHYS-2', 'const jAlpha = 0.05;'],
+  ])('rejects a snippet of %s and names its owner', (rule, owner, snippet) => {
+    const errors = validateSpec([quarantined('Q1', { originalSnippet: snippet, mutatedSnippet: 'x' })]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Q1');
+    expect(errors[0]).toContain(rule);
+    expect(errors[0]).toContain(owner);
+  });
+
+  it('checks the mutated snippet as well as the original, and matches whole words only', () => {
+    expect(validateSpec([quarantined('Q1')]).join('\n')).toContain('semi-bond-heuristics');
+    expect(validateSpec([quarantined('Q2', { mutatedSnippet: 'let a = myThermoScale2;' })])).toEqual([]);
+  });
+
+  it('lets an allowlisted mutant or allowQuarantined through, for that phase only', () => {
+    const config = { ...CONFIG, quarantineAllowlist: { 'PX-1': ['Q1'] } };
+    expect(validateSpec([quarantined('Q1')], { phaseId: 'PX-1', config })).toEqual([]);
+    expect(validateSpec([quarantined('Q1')], { phaseId: 'PX-2', config })).toHaveLength(1);
+    expect(validateSpec([quarantined('Q2')], { phaseId: 'PX-1', config })).toHaveLength(1);
+    expect(validateSpec([quarantined('Q1')], { config })).toHaveLength(1);
+    expect(validateSpec([quarantined('Q3', { allowQuarantined: true })])).toEqual([]);
+  });
+
+  it('infers the phase from the spec file name', () => {
+    expect(phaseIdFromSpec('docs/audits/GPU-ONLY-3-mutants.json')).toBe('GPU-ONLY-3');
+    expect(phaseIdFromSpec('docs/audits/other.json')).toBeNull();
+  });
+
+  it('passes every spec in docs/audits', () => {
+    const dir = join(REPO_ROOT, 'docs/audits');
+    const specs = readdirSync(dir).filter((f) => f.endsWith('-mutants.json'));
+    expect(specs.length).toBeGreaterThan(0);
+    for (const file of specs) {
+      const raw = JSON.parse(readFileSync(join(dir, file), 'utf8')) as object[] | { mutants: object[] };
+      const mutants = Array.isArray(raw) ? raw : raw.mutants;
+      expect(validateSpec(mutants, { phaseId: phaseIdFromSpec(file) }), file).toEqual([]);
+    }
   });
 });
 

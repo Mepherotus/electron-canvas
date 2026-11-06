@@ -6,6 +6,7 @@
  * - THE tests SHALL fail if a test assertion failure is not classified KILLED, a passing suite not SURVIVED, or a tsc error / snippet mismatch / new WebGPU error not INVALID.
  * - THE tests SHALL fail if a run leaves `.mutation-lock.json`, `.mutation-backup/` or a modified `src/` behind.
  * - THE tests SHALL fail if `--recover` touches files while the lock names a live process.
+ * - THE tests SHALL fail if a hardened report does not record whether the TypeScript pre-check ran.
  * - THE tests SHALL fail if a run changes any byte or mtime under `src/`, if a mutated module with runtime relative imports is not KILLED, or if a mutant whose bytes were never served reports a verdict.
  * - THE tests SHALL fail if pool size changes a verdict or the report order, or if SIGTERM leaves a child process alive.
  * @see ../../scripts/mutation-runner.mjs
@@ -201,6 +202,10 @@ describe('mutation runner end to end', () => {
     r.write('docs/audits/S-mutants.json', JSON.stringify([MUTANTS[0], MUTANTS[1]]));
     r.commit('spec');
     expect(runRunner(r, 'docs/audits/H-mutants.json', '--stage', 'hardened').status).toBe(0);
+    const stage = (): Record<string, unknown> => (JSON.parse(readFileSync(join(r.root, 'docs/audits/H-mutation-report.json'), 'utf8')) as Report).stages.hardened;
+    expect(stage().typecheckRan).toBe(true);
+    expect(runRunner(r, 'docs/audits/H-mutants.json', '--stage', 'hardened', '--skip-typecheck').status).toBe(0);
+    expect(stage().typecheckRan).toBe(false);
     const failed = runRunner(r, 'docs/audits/S-mutants.json', '--stage', 'hardened');
     expect(failed.status).toBe(1);
     expect(failed.stderr).toMatch(/SURVIVED the hardened test suite/);

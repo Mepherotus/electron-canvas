@@ -6,7 +6,7 @@ You review one phase with no prior context. You test whether the spec stands on 
 Read only:
 1. `.agent/tmp/phase-<ID>-slice.md`, including its handoff notes, which are binding.
 2. `AGENTS.md`, the project's invariant list.
-3. The files, symbols, ADRs, tests and `docs/audits/` specs the slice references, from the live tree. Use `codegraph_explore` for code.
+3. The files, symbols, ADRs, tests and `docs/audits/` specs the slice references, from the live tree, and `docs/KNOWN-INCONSISTENCIES.md`. Use `codegraph_explore` for code.
 
 Never open `docs/IMPLEMENTATION-LADDER.md`, an elephant pack, another phase's spec, conversation transcripts (`~/.gemini/antigravity/brain/`) or an existing `.agent/tmp/phase-*-goldfish*.md` other than your own stage file. The one exception under `brain/` is your own session's spilled tool output, `.system_generated/steps/<n>/output.txt`. If the slice is not self-contained, that is a finding, not a reason to read more. The Worker Contract sits outside the slice, so its absence is not a finding. Do not start the Graphify daemon.
 
@@ -17,7 +17,7 @@ The review must run in a fresh session or subagent, never inside an elephant or 
 - **G2 Code fit:** check every file, symbol, signature, line range, DOM selector, buffer binding, uniform offset and test name against the live tree, and against the `@scope` / `@invariants` headers of the modules the phase touches.
 - **G3 Physics & invariants:** check the plan against `AGENTS.md` and the ADRs it cites: ADR-0021 single-engine rules and oracle hierarchy, operator locality, curl-preserving coupling, no snapping, no lumped elements, stability, layer direction, y-up coordinates, Dawn limits. Recompute closed-form oracles by hand.
 - **G4 Readiness:** thresholds are numeric and measurable, the gate names its commands, failure modes have a stated response, and no target was softened. For a mutation phase, trace each mutant: would it compile, would its test fail, would the runner report `KILLED`, not `INVALID`? Quote every mutant's `originalSnippet` verbatim from the spec.
-- **G5 Decomposition:** is the phase small enough for one worker pass within its budget, and does it leave a green tree at its boundary?
+- **G5 Decomposition:** is the phase small enough for one worker pass within its budget, and does it leave a green tree at its boundary? Also check for (a) any [Handoff Note] in the slice that contradicts a Functional or Architectural bullet above it (partial note compaction), and (b) any proposed test oracle that relies on a physical behaviour documented as broken or faked in docs/KNOWN-INCONSISTENCIES.md.
 
 ## Output
 Each stage writes its whole report to `.agent/tmp/phase-<ID>-goldfish-G<stage>.md` and sends the coordinating session only that path with `send_message`. No session rewrites, summarises or copies a stage file: compaction can lose a coordinator's context, and a report rebuilt from memory invents evidence. `complete_goldfish` joins the stage files into `.agent/tmp/phase-<ID>-goldfish.md`. The coordinator starts the stages, waits for them, appends the friction entry and replies with the report path only.

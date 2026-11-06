@@ -1,8 +1,9 @@
 /**
  * @module tests/scripts/export-audit-artifacts.test.ts — Regression tests for `npm run audit:export`.
- * @scope Tests the `review/` size limit, order and truncation, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, the file marker inside each fence, missing inputs and symlinked output directories, in disposable repositories.
+ * @scope Tests the `review/` size limit, order and truncation, slice pagination and stale part cleanup, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, the file marker inside each fence, missing inputs and symlinked output directories, in disposable repositories.
  * @anti-scope Must never write to this repository's `artifacts/audit/`: every run sets `EC_AUDIT_EXPORT_DIR`.
  * @invariants
+ * - THE tests SHALL fail if a slice part passes the size limit, loses any text or splits inside a section that fits, if a stale part survives a run, or if `.agents/tools/` leaves the snapshot.
  * - THE tests SHALL fail if a `review/` file passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if any snapshot is absent after a run, if a flat `AUDIT-*.md` survives a run, if an untracked file reaches the snapshot, if a fenced file does not name itself on its first line, or if a missing optional input stops the export.
  * @see ../../scripts/export-audit-artifacts.mjs
  */
@@ -183,9 +184,71 @@ describe('audit:export', () => {
     expect(text).toContain('### G1-1 🟢 Nit');
     expect(text).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-goldfish\.md\)/);
 
-    const slice = readFileSync(join(dir, SLICE));
-    expect(slice.length).toBeLessThanOrEqual(LIMIT);
-    expect(slice.toString('utf8')).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-slice\.md\)/);
+    expect(readFileSync(join(dir, SLICE)).length).toBeLessThanOrEqual(LIMIT);
+    expect(read(dir, SLICE)).not.toContain('(truncated');
+  });
+
+  const SLICE_PATH = '.agent/tmp/phase-PX-1-slice.md';
+  const partNames = (dir: string): string[] =>
+    readdirSync(join(dir, 'review'))
+      .filter((f) => f.startsWith('AUDIT-PHASE-SLICE'))
+      .sort((a, b) => a.length - b.length || a.localeCompare(b));
+  const partBody = (dir: string, name: string): string => read(dir, `review/${name}`).replace(/^<!-- .* -->\n\n/, '');
+
+  it('pages an over-limit slice on section boundaries, loses nothing and lists every part', () => {
+    const section = (i: number) => `### Section ${i}\n${`body ${i} 🔴\n`.repeat(200)}`;
+    const body = `# Phase PX-1\n${Array.from({ length: 12 }, (_, i) => section(i)).join('')}`;
+    const { r, dir } = setup(PHASE_FILES);
+    r.write(SLICE_PATH, body);
+    expect(run(r, dir).status).toBe(0);
+
+    const names = partNames(dir);
+    expect(names.length).toBeGreaterThan(2);
+    expect(names[1]).toBe('AUDIT-PHASE-SLICE-2.md');
+    names.forEach((name, i) => {
+      const raw = readFileSync(join(dir, 'review', name));
+      expect(raw.length, name).toBeLessThanOrEqual(LIMIT);
+      expect(raw.toString('utf8')).toMatch(new RegExp(`^<!-- ${name.replace(/\./g, '\\.')} at \\S+: phase PX-1 \\(part ${i + 1} of ${names.length}\\) -->\\n\\n`));
+      if (i > 0) expect(partBody(dir, name).startsWith('### Section ')).toBe(true);
+    });
+    expect(names.map((name) => partBody(dir, name)).join('')).toBe(body);
+    expect(read(dir, REVIEW)).toContain(`Slice: ${names.join(', ')}\n`);
+  });
+
+  it('falls back to line boundaries, then to whole characters, when one block cannot fit', () => {
+    const lines = 'a line in one long block\n'.repeat(2000);
+    const longLine = `${'🔴'.repeat(9000)}\n`;
+    const { r, dir } = setup(PHASE_FILES);
+    r.write(SLICE_PATH, `${lines}${longLine}`);
+    expect(run(r, dir).status).toBe(0);
+    const names = partNames(dir);
+    expect(names.length).toBeGreaterThan(2);
+    const bodies = names.map((name) => partBody(dir, name));
+    for (const name of names) expect(readFileSync(join(dir, 'review', name)).length, name).toBeLessThanOrEqual(LIMIT);
+    expect(bodies.join('')).toBe(`${lines}${longLine}`);
+    expect(bodies.join('')).not.toContain('�');
+    expect(bodies[0].endsWith('\n')).toBe(true);
+  });
+
+  it('removes stale parts when the slice shrinks, and leaves one plain file', () => {
+    const { r, dir } = setup(PHASE_FILES);
+    r.write(SLICE_PATH, `${'### Section\nbody\n'.repeat(3000)}`);
+    expect(run(r, dir).status).toBe(0);
+    expect(partNames(dir).length).toBeGreaterThan(1);
+
+    r.write(SLICE_PATH, '# Phase PX-1\nsmall\n');
+    expect(run(r, dir).status).toBe(0);
+    expect(partNames(dir)).toEqual(['AUDIT-PHASE-SLICE.md']);
+    expect(read(dir, SLICE)).toMatch(/^<!-- AUDIT-PHASE-SLICE\.md at \S+: phase PX-1 -->\n\n# Phase PX-1/);
+    expect(read(dir, REVIEW)).toContain('Slice: AUDIT-PHASE-SLICE.md\n');
+  });
+
+  it('includes tracked .agents/tools/ files in the codebase snapshot', () => {
+    const { r, dir } = setup({ '.agents/tools/repo-tools/src/core.mjs': 'export const c = 1;\n', '.agents/plugins/skip.md': 'not a tool\n' });
+    expect(run(r, dir).status).toBe(0);
+    const snapshot = read(dir, CODEBASE);
+    expect(snapshot).toContain('# FILE: .agents/tools/repo-tools/src/core.mjs');
+    expect(snapshot).not.toContain('.agents/plugins/skip.md');
   });
 
   it('still writes all five files when optional inputs are missing, and names them', () => {

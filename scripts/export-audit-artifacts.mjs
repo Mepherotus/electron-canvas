@@ -5,7 +5,8 @@
  * @anti-scope Must never write outside the output directory, read untracked files for the codebase snapshot, change repository state, or pick up a review that does not belong to the active phase.
  * @invariants
  * - THE exporter SHALL write `process.env.EC_AUDIT_EXPORT_DIR`, resolved against the repository root, or `CONFIG.defaultOutDir`, and SHALL accept an existing mounted directory or symlink there.
- * - THE exporter SHALL keep every file in `review/` within `CONFIG.reviewLimitBytes`, marking anything it truncates or omits, and SHALL put the phase, gate, review brief, findings and mutant table in that order, with the slice in its own file.
+ * - THE exporter SHALL keep every file in `review/` within `CONFIG.reviewLimitBytes`, marking anything it truncates or omits, and SHALL put the phase, gate, review brief, findings and mutant table in that order, with the slice in its own files.
+ * - WHEN a slice exceeds `CONFIG.reviewLimitBytes`, THE exporter SHALL page it on section or top-level bullet boundaries, then line boundaries, into `AUDIT-PHASE-SLICE.md`, `AUDIT-PHASE-SLICE-2.md` and so on, losing no text, SHALL delete stale parts, and SHALL list every part on the digest's `Slice:` line.
  * - THE exporter SHALL include a review only from `--review` or `.agent/tmp/<id-lower>-external-review.md`, never the newest review on disk.
  * - THE exporter SHALL write every `review/` and `snapshots/` file on every run, even when an optional input is missing, naming each missing input, and SHALL delete flat `AUDIT-*.md` files left at the output root.
  * - WHEN `--review` names a missing file, THE exporter SHALL exit non-zero and write nothing.
@@ -44,7 +45,7 @@ const CONFIG = {
   ],
   logFiles: ['docs/logs/ELEPHANT-LOG.md', 'docs/logs/GOLDFISH-LOG.md', 'docs/logs/WORKER-LOG.md'],
   logTailLines: 50,
-  snapshotRoots: ['src/', 'scripts/', 'docs/adr/', 'tests/'],
+  snapshotRoots: ['src/', 'scripts/', '.agents/tools/', 'docs/adr/', 'tests/'],
   graphFiles: [
     'graphify-out/GRAPH_REPORT.md',
     'docs/generated/MODULE-CONTRACTS.md',
@@ -55,6 +56,9 @@ const CONFIG = {
   reviewDir: 'review',
   snapshotDir: 'snapshots',
   reviewFiles: { digest: 'AUDIT-REVIEW-LATEST.md', slice: 'AUDIT-PHASE-SLICE.md' },
+  slicePart: /^AUDIT-PHASE-SLICE-\d+\.md$/,
+  slicePartName: (k) => (k === 1 ? 'AUDIT-PHASE-SLICE.md' : `AUDIT-PHASE-SLICE-${k}.md`),
+  sliceBoundary: /(?<=\n)(?=## |### |\* \*\*)/,
   snapshotFiles: { governance: 'SNAPSHOT-GOVERNANCE-AND-LADDER.md', codebase: 'SNAPSHOT-CODEBASE.md', graph: 'SNAPSHOT-GRAPH-AND-CONTRACTS.md' },
   flatRootFile: /^AUDIT-.*\.md$/,
   hashCommentFile: /\.(sh|py|ya?ml|toml)$/,
@@ -159,7 +163,7 @@ function fit(text, limit, source) {
 }
 
 /** Highest signal first, so a retrieval window that keeps only the top of the file still holds the decision. */
-function reviewDigest(reviewPath, phaseId, head) {
+function reviewDigest(reviewPath, phaseId, head, sliceNames) {
   const phaseReview = phaseId ? CONFIG.phaseReview(phaseId) : null;
   const review = reviewPath ?? (phaseReview && fs.existsSync(absolute(phaseReview)) ? phaseReview : undefined);
   const reportPath = phaseId ? CONFIG.phaseReports(phaseId).find((rel) => fs.existsSync(absolute(rel))) : undefined;
@@ -168,7 +172,7 @@ function reviewDigest(reviewPath, phaseId, head) {
   const findings = reportPath ? findingBlocks(readIfPresent(reportPath)) : [];
 
   const sections = [
-    { text: `# Review digest\n\nPhase: ${phaseId ?? '(no phase slice found)'}\nHEAD: ${head}\nGate: ${gateText ? gateSummary(gateText) : '(no gate yet)'}\nSlice: ${CONFIG.reviewFiles.slice}\n`, source: 'the gate file' },
+    { text: `# Review digest\n\nPhase: ${phaseId ?? '(no phase slice found)'}\nHEAD: ${head}\nGate: ${gateText ? gateSummary(gateText) : '(no gate yet)'}\nSlice: ${sliceNames.join(', ')}\n`, source: 'the gate file' },
     { text: review ? `# Review brief: ${review}\n\n${readIfPresent(review)}\n` : '# Review brief\n\n(no review file for this phase)\n', source: review ?? 'none' },
     { text: `# Findings: ${reportPath ?? 'no report'}\n\n${findings.length > 0 ? findings.join('\n\n') : '(no findings parsed)'}\n`, source: reportPath ?? 'none' },
     { text: `# Mutants\n\n${specText ? mutantTable(specText) : '(no mutant spec)'}\n`, source: phaseId ? CONFIG.phaseMutants(phaseId) : 'none' },
@@ -185,12 +189,56 @@ function reviewDigest(reviewPath, phaseId, head) {
   return parts.join('\n\n');
 }
 
-/** The slice in its own file, so a long findings section never pushes it out of the retrieval window. */
-function sliceFile(phaseId, head) {
-  const sliceText = phaseId ? readIfPresent(CONFIG.phaseSlice(phaseId)) : null;
-  const header = `<!-- ${CONFIG.reviewFiles.slice} at ${head}: phase ${phaseId ?? 'none'} -->\n\n`;
-  const body = sliceText ?? '(no phase slice found)\n';
-  return `${header}${fit(body, CONFIG.reviewLimitBytes - Buffer.byteLength(header), phaseId ? CONFIG.phaseSlice(phaseId) : 'none')}`;
+/** Cuts one over-long line into pieces of at most `limit` UTF-8 bytes, never inside a character. */
+function cutLine(line, limit) {
+  const bytes = Buffer.from(line);
+  const pieces = [];
+  let start = 0;
+  while (start < bytes.length) {
+    let end = Math.min(start + limit, bytes.length);
+    while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
+    pieces.push(bytes.subarray(start, end).toString('utf8'));
+    start = end;
+  }
+  return pieces;
+}
+
+/** Packs text into pages of at most `limit` UTF-8 bytes, on the widest boundary that fits. The pages joined give the text back. */
+function paginate(text, limit) {
+  const pages = [];
+  let page = '';
+  const add = (piece) => {
+    if (page && Buffer.byteLength(page) + Buffer.byteLength(piece) > limit) {
+      pages.push(page);
+      page = '';
+    }
+    page += piece;
+  };
+  for (const block of text.split(CONFIG.sliceBoundary)) {
+    if (Buffer.byteLength(block) <= limit) {
+      add(block);
+      continue;
+    }
+    for (const line of block.split(/(?<=\n)/)) {
+      if (Buffer.byteLength(line) <= limit) add(line);
+      else cutLine(line, limit).forEach(add);
+    }
+  }
+  return page ? [...pages, page] : pages;
+}
+
+/** The slice in its own files, so a long findings section never pushes it out of the retrieval window. */
+function sliceFiles(phaseId, head) {
+  const body = (phaseId ? readIfPresent(CONFIG.phaseSlice(phaseId)) : null) ?? '(no phase slice found)\n';
+  const header = (name, part = '') => `<!-- ${name} at ${head}: phase ${phaseId ?? 'none'}${part} -->\n\n`;
+  const whole = `${header(CONFIG.reviewFiles.slice)}${body}`;
+  if (Buffer.byteLength(whole) <= CONFIG.reviewLimitBytes) return [{ name: CONFIG.reviewFiles.slice, text: whole }];
+  const widest = header(CONFIG.slicePartName(999), ' (part 999 of 999)');
+  const pages = paginate(body, CONFIG.reviewLimitBytes - Buffer.byteLength(widest));
+  return pages.map((page, i) => {
+    const name = CONFIG.slicePartName(i + 1);
+    return { name, text: `${header(name, ` (part ${i + 1} of ${pages.length})`)}${page}` };
+  });
 }
 
 function snapshotBundle() {
@@ -228,11 +276,15 @@ function main() {
 
   const head = git('rev-parse', '--short', 'HEAD').trim() || 'unknown';
   const stamp = (name, title, parts) => `<!-- ${name} at ${head}: ${title} -->\n\n${parts.join('\n')}`;
-  const { digest, slice } = CONFIG.reviewFiles;
+  const { digest } = CONFIG.reviewFiles;
+  const slices = sliceFiles(phaseId, head);
+  for (const name of fs.readdirSync(reviewDir)) {
+    if (CONFIG.slicePart.test(name)) fs.rmSync(path.join(reviewDir, name), { force: true });
+  }
   const { governance, codebase, graph } = CONFIG.snapshotFiles;
   const files = [
-    [path.join(reviewDir, digest), reviewDigest(reviewPath, phaseId, head)],
-    [path.join(reviewDir, slice), sliceFile(phaseId, head)],
+    [path.join(reviewDir, digest), reviewDigest(reviewPath, phaseId, head, slices.map((s) => s.name))],
+    ...slices.map((s) => [path.join(reviewDir, s.name), s.text]),
     [path.join(snapshotDir, governance), stamp(governance, 'governance and ladder', [...CONFIG.governanceFiles.map(fileSection), ...CONFIG.logFiles.map((rel) => tailSection(rel, CONFIG.logTailLines))])],
     [path.join(snapshotDir, codebase), stamp(codebase, `tracked files in ${CONFIG.snapshotRoots.join(', ')}`, snapshotBundle())],
     [path.join(snapshotDir, graph), stamp(graph, 'graph report and generated indexes', CONFIG.graphFiles.map(fileSection))],

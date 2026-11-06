@@ -14,6 +14,8 @@
  * - THE runner SHALL abort a stage before running any mutant if a target test fails, or is not collected by either Vitest config, on the unmutated tree.
  * - THE runner SHALL classify a mutant INVALID when the pre-check rejects it, the run times out, a WebGPU validation or compilation error appears that the control run did not show, or the failure is not an assertion; KILLED only when a test assertion fails; SURVIVED when every test passes.
  * - THE runner SHALL write `srcTreeClean` from a post-flight `git status --porcelain -- src/` and bind the report to the spec with `mutantsSha256`.
+ * - THE runner SHALL record in each stage's `typecheckRan` whether the TypeScript pre-check ran, so `scripts/ladder.ts` never treats a `--skip-typecheck` report as proof that the tree compiles.
+ * - THE runner SHALL infer the phase from the spec's file name and pass it to `validateSpec`, so a phase's quarantine allowlist applies here as it does in the pre-check.
  * @see ./mutation-precheck.mjs
  * @see ./wgsl-check.ts
  * @see ./ladder.ts
@@ -34,7 +36,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { buildMutatedFileContent, isUnder, validateSpec } from './mutation-precheck.mjs';
+import { buildMutatedFileContent, isUnder, phaseIdFromSpec, validateSpec } from './mutation-precheck.mjs';
 
 const RUNNER_VERSION = 3;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -489,7 +491,7 @@ async function main() {
     console.error(`[FATAL] ${opts.mutantsPath} must contain a non-empty array of mutants.`);
     process.exit(1);
   }
-  const specErrors = validateSpec(mutants);
+  const specErrors = validateSpec(mutants, { phaseId: phaseIdFromSpec(opts.mutantsPath) });
   if (specErrors.length > 0) {
     console.error(`[FATAL] Invalid mutants specification:\n  - ${specErrors.join('\n  - ')}`);
     process.exit(1);
@@ -650,7 +652,7 @@ async function main() {
     gitHead: gitHead(),
     updatedAt: now,
     srcTreeClean,
-    stages: { ...(existingReport.stages ?? {}), [opts.stage]: { timestamp: now, counts, results: stageResults } },
+    stages: { ...(existingReport.stages ?? {}), [opts.stage]: { timestamp: now, typecheckRan: !opts.skipTypecheck, counts, results: stageResults } },
   };
   fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
   fs.writeFileSync(reportAbs, `${JSON.stringify(updatedReport, null, 2)}\n`, 'utf8');

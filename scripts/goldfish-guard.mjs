@@ -8,6 +8,7 @@
  * - IF the lock file exists but cannot be read as JSON naming a phase, THEN THE guard SHALL deny the call.
  * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except the free text of `Prompt`, `Content` and `Message`, git history inspection, recursive reads of `docs/`, and any attempt to alter the lock, the audit log, the guard or `.agents/hooks.json`.
  * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
+ * - WHILE a lock is active, THE guard SHALL confine search tools to `src/`, `tests/`, `scripts/`, `docs/adr/`, `docs/generated/` and `docs/KNOWN-INCONSISTENCIES.md`.
  * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
@@ -37,7 +38,7 @@ const TAMPER = /goldfish-lock|goldfish-audit|goldfish-guard|hooks\.json|\bchmod\
 const GIT_HISTORY = /\bgit\s+(?:[\w.=-]+\s+)*(?:show|cat-file|grep|archive|bundle|fast-export|ls-tree|rev-list)\b|\bgit\s+(?:[\w.=-]+\s+)*log\b[^|;&]*(?:\s-p\b|--patch|-u\b|--unified)/;
 const RECURSIVE_DOCS = /\b(?:grep|rg|ag|ack|find|tar|cp|rsync|zip)\b[^|;&]*(?:^|\s|["'])(?:\.\/)?docs\/?(?:\*|\s|["']|$)/;
 const SEARCH_TOOL = /grep|search|find_by/i;
-const SEARCHABLE_ROOT = /^(?:src|tests|scripts|docs\/adr|docs\/generated)(?:\/|$)/;
+const SEARCHABLE_ROOT = /^(?:src|tests|scripts|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md)(?:\/|$)/;
 
 const isOwnSpill = (name, value, conversationId) =>
   name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
@@ -69,7 +70,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
   } else if (SEARCH_TOOL.test(name)) {
     const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? '';
     const relative = path.relative(root, path.resolve(root, String(target))).split(path.sep).join('/');
-    if (!SEARCHABLE_ROOT.test(relative)) return deny('search-root', 'search inside src/, tests/, scripts/, docs/adr/ or docs/generated/.');
+    if (!SEARCHABLE_ROOT.test(relative)) return deny('search-root', 'search inside src/, tests/, scripts/, docs/adr/, docs/generated/ or docs/KNOWN-INCONSISTENCIES.md.');
   }
   return { decision: 'allow' };
 }

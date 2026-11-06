@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
@@ -23,17 +23,42 @@
  * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
  * - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
  * - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
- * - WHEN a phase with its own `docs/audits/<ID>-mutants.json` is marked DONE, THE ladder CLI SHALL also refuse if `src/` or `tests/` differ from that report's `gitHead`.
- * - WHEN a phase is marked DONE and `tsconfig.json` exists, THE ladder CLI SHALL refuse unless `tsc --noEmit` passes, so type errors surface in the Worker's session.
- * - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/` differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
+ * - WHEN a phase with its own `docs/audits/<ID>-mutants.json` is marked DONE, THE ladder CLI SHALL also refuse if `src/` or `tests/`, outside `CONFIG.stalenessExcludeGlobs`, differ from that report's `gitHead`.
+ * - WHEN a phase is marked DONE and `tsconfig.json` exists, THE ladder CLI SHALL refuse unless `tsc --noEmit` passes, and SHALL skip that compile only when `typecheckCoveredByReport` shows the phase's own hardened report ran the TypeScript pre-check and no `.ts` input changed since its `gitHead`.
+ * - WHEN a phase is marked DONE, THE ladder CLI SHALL refuse if `checkForbiddenImports` finds an import or re-export that `CONFIG.forbiddenImportRules` forbids, in any tracked or untracked file a rule covers.
+ * - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/`, outside `CONFIG.stalenessExcludeGlobs`, differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
  * @see ./mutation-runner.mjs
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+export interface ForbiddenImportRule {
+  in: readonly string[];
+  forbid: readonly string[];
+  except?: readonly string[];
+  /** Files that may name a forbidden module in a type-only import, until the owning phase removes it. */
+  typeOnlyExcept?: readonly string[];
+}
+
+/** Project rules. Everything below this object is generic ladder machinery. */
+export const CONFIG = {
+  /** Harness tests never touch a mutant's target, so editing them cannot stale a report. */
+  stalenessExcludeGlobs: ['tests/scripts/**'] as readonly string[],
+  forbiddenImportRules: [
+    {
+      in: ['src/webgpu/**', 'tests/gpu/**'],
+      forbid: ['src/sim/engine.ts', 'src/sim/field.ts', 'src/sim/forces.ts', 'src/sim/bondDynamics.ts', 'src/sim/thermostat.ts'],
+      except: ['tests/gpu/snapshot-engine.test.ts'],
+      typeOnlyExcept: ['src/webgpu/engine.ts', 'src/webgpu/state.ts'],
+    },
+  ] as readonly ForbiddenImportRule[],
+  /** Pathspecs that can change what `tsc --noEmit` reports. */
+  typecheckInputs: ['*.ts', '*.tsx', '*.mts', '*.cts', 'tsconfig.json', 'package-lock.json'] as readonly string[],
+} as const;
 
 export const LADDER_PATH = resolve(process.cwd(), 'docs/IMPLEMENTATION-LADDER.md');
 
@@ -883,15 +908,23 @@ function gitSrcStatus(root: string): string | null {
 
 /** Lists `src/` and `tests/` paths that differ from `ref`, committed or not; `null` when git fails. */
 function gitChangedSince(root: string, ref: string): string | null {
-  const res = spawnSync('git', ['--no-optional-locks', 'diff', '--name-only', ref, '--', 'src/', 'tests/'], {
+  const res = spawnSync('git', ['--no-optional-locks', 'diff', '--name-only', ref, '--', 'src/', 'tests/', ...CONFIG.stalenessExcludeGlobs.map((g) => `:!${g}`)], {
     cwd: root,
     encoding: 'utf8',
   });
   return res.status === 0 ? res.stdout.trim() : null;
 }
 
+/** Lists `CONFIG.typecheckInputs` paths that differ from `ref`, committed, uncommitted or untracked; `null` when git fails. */
+function gitTypecheckInputsChangedSince(root: string, ref: string): string | null {
+  const run = (...args: string[]) => spawnSync('git', ['--no-optional-locks', ...args, '--', ...CONFIG.typecheckInputs], { cwd: root, encoding: 'utf8' });
+  const diff = run('diff', '--name-only', ref);
+  const untracked = run('ls-files', '--others', '--exclude-standard');
+  return diff.status === 0 && untracked.status === 0 ? `${diff.stdout}${untracked.stdout}`.trim() : null;
+}
+
 /** Checks one phase's hardened report against its spec; `gitHead` is the commit the report ran at. */
-function checkMutationReport(phaseId: string, root: string): { failures: string[]; gitHead?: unknown } {
+function checkMutationReport(phaseId: string, root: string): { failures: string[]; gitHead?: unknown; typecheckRan?: unknown } {
   const specPath = resolve(root, 'docs/audits', `${phaseId}-mutants.json`);
   const reportRel = `docs/audits/${phaseId}-mutation-report.json`;
   const reportPath = resolve(root, reportRel);
@@ -903,7 +936,7 @@ function checkMutationReport(phaseId: string, root: string): { failures: string[
     srcTreeClean?: unknown;
     mutantsSha256?: unknown;
     gitHead?: unknown;
-    stages?: { hardened?: { counts?: { INVALID?: unknown; SURVIVED?: unknown } } };
+    stages?: { hardened?: { counts?: { INVALID?: unknown; SURVIVED?: unknown }; typecheckRan?: unknown } };
   };
   try {
     report = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -921,7 +954,7 @@ function checkMutationReport(phaseId: string, root: string): { failures: string[
   if (report.mutantsSha256 !== specSha) {
     failures.push(`${reportRel}: mutantsSha256 does not match docs/audits/${phaseId}-mutants.json (spec changed since the run)`);
   }
-  return { failures, gitHead: report.gitHead };
+  return { failures, gitHead: report.gitHead, typecheckRan: report.stages?.hardened?.typecheckRan };
 }
 
 /**
@@ -992,6 +1025,75 @@ function typecheckFailure(root: string = process.cwd()): string | null {
   return res.status === 0 ? null : `${res.stdout ?? ''}${res.stderr ?? ''}`.trim();
 }
 
+/** True when the phase's own hardened report ran the TypeScript pre-check on a tree that every `tsc` input still matches. */
+export function typecheckCoveredByReport(
+  phaseId: string,
+  gate: { required: boolean; failures: readonly string[] },
+  root: string = process.cwd(),
+  changedSince: (root: string, ref: string) => string | null = gitTypecheckInputsChangedSince,
+): boolean {
+  if (!gate.required || gate.failures.length > 0) return false;
+  if (!existsSync(resolve(root, 'docs/audits', `${phaseId}-mutants.json`))) return false;
+  const { failures, gitHead, typecheckRan } = checkMutationReport(phaseId, root);
+  if (failures.length > 0 || typecheckRan !== true || typeof gitHead !== 'string') return false;
+  return changedSince(root, gitHead) === '';
+}
+
+const STATIC_IMPORT = /^[ \t]*(?:import|export)\s+(type\s+)?(?:[^'";]*?\bfrom\s*)?['"]([^'"]+)['"]/gm;
+const DYNAMIC_IMPORT = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+const SCANNED_SOURCE = /\.(?:ts|tsx|mts|cts|js|mjs)$/;
+
+function globToRegExp(glob: string): RegExp {
+  const body = glob
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\0')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\0/g, '.*');
+  return new RegExp(`^${body}$`);
+}
+
+const matchesAny = (file: string, globs: readonly string[] = []): boolean => globs.some((g) => globToRegExp(g).test(file));
+
+/** Each module a source file imports or re-exports, relative specifiers only, as a repo-relative `.ts` path. */
+function importedModules(file: string, text: string): { module: string; typeOnly: boolean }[] {
+  const specifiers = [
+    ...[...text.matchAll(STATIC_IMPORT)].map((m) => ({ specifier: m[2], typeOnly: m[1] !== undefined })),
+    ...[...text.matchAll(DYNAMIC_IMPORT)].map((m) => ({ specifier: m[1], typeOnly: false })),
+  ];
+  return specifiers
+    .filter(({ specifier }) => specifier.startsWith('.'))
+    .map(({ specifier, typeOnly }) => {
+      const joined = posix.normalize(posix.join(posix.dirname(file), specifier));
+      return { module: /\.[cm]?[jt]sx?$/.test(joined) ? joined.replace(/\.[cm]?jsx?$/, '.ts') : `${joined}.ts`, typeOnly };
+    });
+}
+
+/** Scans every tracked or untracked file that a rule covers. Returns one line per forbidden import; a git failure is a violation. */
+export function checkForbiddenImports(
+  root: string = process.cwd(),
+  rules: readonly ForbiddenImportRule[] = CONFIG.forbiddenImportRules,
+): string[] {
+  const res = spawnSync('git', ['--no-optional-locks', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (res.status !== 0) return ['git ls-files failed, so forbidden imports could not be checked'];
+  const files = [...new Set(res.stdout.split('\0').filter((f) => SCANNED_SOURCE.test(f)))];
+  const violations: string[] = [];
+  for (const rule of rules) {
+    for (const file of files.filter((f) => matchesAny(f, rule.in) && !matchesAny(f, rule.except))) {
+      const abs = resolve(root, file);
+      if (!existsSync(abs)) continue;
+      const typeOnlyAllowed = matchesAny(file, rule.typeOnlyExcept);
+      for (const { module, typeOnly } of importedModules(file, readFileSync(abs, 'utf8'))) {
+        if (rule.forbid.includes(module) && !(typeOnly && typeOnlyAllowed)) violations.push(`${file} imports ${module}`);
+      }
+    }
+  }
+  return violations;
+}
+
 function applyDoneStatus(md: string, target: PhaseNode): void {
   const gate = checkMutationGate(target.id, process.cwd(), gitSrcStatus, target.mutationRegression);
   if (gate.failures.length > 0) {
@@ -1000,7 +1102,13 @@ function applyDoneStatus(md: string, target: PhaseNode): void {
     process.exit(1);
   }
   if (gate.required) console.log(`✓ Mutation hardening gate passed for Phase ${target.id}.`);
-  const typeErrors = typecheckFailure();
+  const forbidden = checkForbiddenImports();
+  if (forbidden.length > 0) {
+    console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: forbidden imports.`);
+    for (const f of forbidden) console.error(`  - ${f}`);
+    process.exit(1);
+  }
+  const typeErrors = typecheckCoveredByReport(target.id, gate) ? null : typecheckFailure();
   if (typeErrors !== null) {
     console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: tsc --noEmit failed.\n${typeErrors.split('\n').slice(0, 20).join('\n')}`);
     process.exit(1);

@@ -53,7 +53,7 @@ const TOOLS = [
           description: 'For resolve_goldfish.',
           items: {
             type: 'object',
-            properties: { finding: { type: 'string' }, decision: { enum: ['FIX', 'DEFER', 'REJECT'] }, note: { type: 'string' } },
+            properties: { finding: { type: 'string' }, decision: { enum: ['FIX', 'DEFER', 'REJECT'] }, note: { type: 'string' }, targetPhase: { type: 'string', description: 'For a DEFER: the downstream phase that takes the note.' }, deferTo: { type: 'string', description: 'Alias of targetPhase.' } },
             required: ['finding', 'decision', 'note'],
             additionalProperties: false,
           },

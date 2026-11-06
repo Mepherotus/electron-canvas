@@ -5,6 +5,7 @@
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
  * - THE tests SHALL fail if `complete_goldfish` passes with a missing audit, a violation, a breach, an unparsed finding, disagreeing counts or a mutant snippet the report does not quote.
+ * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
  * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
  * @see ../../scripts/goldfish-guard.mjs
@@ -93,8 +94,8 @@ describe('repo tools', () => {
     home = null;
   });
 
-  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string } = {}): Env => {
-    const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs'], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
+  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean } = {}): Env => {
+    const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs', ...(opts.exporter ? ['scripts/export-audit-artifacts.mjs'] : [])], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
     repo = r;
     const h = mkdtempSync(join(tmpdir(), 'ec-repo-tools-home-'));
     home = h;
@@ -231,6 +232,38 @@ describe('repo tools', () => {
       expect(res).toMatchObject({ passed: false, missingSnippets: ['M2'], requiresOperatorApproval: true });
     });
 
+    it('accepts a multi-line snippet quoted raw or JSON-escaped, and still names one quoted in neither form', async () => {
+      const e = setup();
+      e.r.write(`docs/audits/${ID}-mutants.json`, JSON.stringify({ mutants: [{ id: 'M1', originalSnippet: 'a();\nb();' }, { id: 'M2', originalSnippet: 'c();\r\nd();' }, { id: 'M3', originalSnippet: 'e();\nf();' }, { id: 'M4', originalSnippet: 'g();\nh();' }] }));
+      const res = await finishGoldfish(e, `### G1-1 🟢 Nit — x\n"originalSnippet": "a();\\nb();"\n"originalSnippet": "c();\\nd();"\n\`\`\`\ne();\nf();\n\`\`\`\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n`);
+      expect(res).toMatchObject({ missingSnippets: ['M4'] });
+    });
+
+    it('refreshes the review export after the gate and after the resolution, and regenerates the slice for the second', async () => {
+      const e = setup({ exporter: true });
+      e.r.write('.agent/tmp/px-1-external-review.md', 'delta brief\n');
+      const gate = await finishGoldfish(e);
+      expect(gate.auditExport).toMatchObject({ ok: true });
+      const digest = (): string => readFileSync(join(e.r.root, 'artifacts/audit/review/AUDIT-REVIEW-LATEST.md'), 'utf8');
+      expect(digest()).toContain('Phase: PX-1');
+      expect(digest()).toContain('delta brief');
+      expect(digest()).toContain('### G1-1 🟡 Major — a gap');
+
+      const before = e.calls.length;
+      const resolved = await e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'FIX', note: 'done' }] });
+      expect(resolved.auditExport).toMatchObject({ ok: true });
+      expect(e.calls.slice(before).map((c) => c[0])).toEqual(['note', 'export-slice']);
+      expect(JSON.parse(readFileSync(e.tmp(`phase-${ID}-goldfish-resolution.json`), 'utf8'))).not.toHaveProperty('auditExport');
+    });
+
+    it('reports a failed export without changing the gate, and skips it where no exporter exists', async () => {
+      const failing = setup({ exporter: true });
+      failing.r.write('scripts/export-audit-artifacts.mjs', 'process.exit(3);\n');
+      await expect(finishGoldfish(failing, NIT_REPORT)).resolves.toMatchObject({ status: 'complete', auditExport: { ok: false } });
+      expect(existsSync(failing.tmp(`phase-${ID}-goldfish-gate.json`))).toBe(true);
+      expect(await finishGoldfish(setup(), NIT_REPORT)).not.toHaveProperty('auditExport');
+    });
+
     it('recomputes the gate from the ledger after the lock is gone, and refuses with no dispatch', async () => {
       const e = setup();
       await finishGoldfish(e, '### G1-1 🟢 Nit — x\n');
@@ -321,6 +354,33 @@ describe('repo tools', () => {
       expect(JSON.parse(readFileSync(e.tmp(`phase-${ID}-goldfish-resolution.json`), 'utf8')).resolutions).toHaveLength(4);
     });
 
+    it('sends a DEFER note to its named phase, by either field, and keeps the reviewed phase as the default', async () => {
+      const e = setup();
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: A\n\n* **Status:** READY\n\n---\n\n## Phase \`PX-2\`: B\n\n* **Status:** BLOCKED\n\n---\n`);
+      await finishGoldfish(e, `### G1-1 🟢 Nit — a\n### G1-2 🟢 Nit — b\n### G2-1 🟢 Nit — c\n\n0 🔴 Blocker | 0 🟡 Major | 3 🟢 Nit\n`);
+      const before = e.calls.length;
+      const res = await e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, operatorApproved: true, resolutions: [
+        { finding: 'G1-1', decision: 'DEFER', note: 'by target', targetPhase: 'PX-2' },
+        { finding: 'G1-2', decision: 'DEFER', note: 'by alias', deferTo: 'PX-2' },
+        { finding: 'G2-1', decision: 'DEFER', note: 'stays here' },
+      ] });
+      expect(e.calls.slice(before)).toEqual([
+        ['note', 'PX-2', `Goldfish G1-1 Nit DEFER from ${ID}: by target`],
+        ['note', 'PX-2', `Goldfish G1-2 Nit DEFER from ${ID}: by alias`],
+        ['note', ID, 'Goldfish G2-1 Nit DEFER: stays here'],
+      ]);
+      expect(res.resolutions[0]).toMatchObject({ targetPhase: 'PX-2' });
+    });
+
+    it('refuses a DEFER to a phase the ladder does not hold, before writing any note', async () => {
+      const e = setup();
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: A\n\n* **Status:** READY\n\n---\n`);
+      await finishGoldfish(e, NIT_REPORT);
+      const before = e.calls.length;
+      await expect(e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, operatorApproved: true, resolutions: [{ finding: 'G1-1', decision: 'DEFER', note: 'x', targetPhase: 'PX-9' }] })).rejects.toThrow(/PX-9 is not in the ladder/);
+      expect(e.calls.slice(before)).toEqual([]);
+    });
+
     it('rejects an unknown finding or decision', async () => {
       const e = setup();
       await finishGoldfish(e);
@@ -397,14 +457,22 @@ describe('repo tools', () => {
       return e;
     };
 
-    it('deletes only the finished phase files', async () => {
+    it('deletes the finished phase files and stale files of other phases, and nothing else', async () => {
       const e = passing(LADDER('DONE'));
       const res = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
-      expect(res.cleaned).toEqual(expect.arrayContaining([`phase-${ID}-slice.md`, `phase-${ID}-goldfish.md`, 'px-1-external-review.md']));
-      expect(res.cleaned).toHaveLength(3);
+      expect(res.cleaned).toEqual(expect.arrayContaining([`phase-${ID}-slice.md`, `phase-${ID}-goldfish.md`, 'px-1-external-review.md', 'phase-PX-10-slice.md']));
+      expect(res.cleaned).toHaveLength(4);
       expect(existsSync(e.tmp(`phase-${ID}-slice.md`))).toBe(false);
-      expect(existsSync(e.tmp('phase-PX-10-slice.md'))).toBe(true);
+      expect(existsSync(e.tmp('phase-PX-10-slice.md'))).toBe(false);
       expect(existsSync(e.tmp('agy-usage-ledger.json'))).toBe(true);
+    });
+
+    it('keeps a phase whose Goldfish holds the lock', async () => {
+      const e = passing(LADDER('DONE'));
+      e.r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-10' }));
+      const res = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(res.cleaned).not.toContain('phase-PX-10-slice.md');
+      expect(existsSync(e.tmp('phase-PX-10-slice.md'))).toBe(true);
     });
 
     it('keeps the files while the phase is not DONE or a gate fails', async () => {
@@ -415,6 +483,30 @@ describe('repo tools', () => {
       failed.r.write('graphify-out/.graphify_update_status.json', '{"state":"running"}');
       await expect(failed.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: false, cleaned: [] });
       expect(existsSync(failed.tmp(`phase-${ID}-slice.md`))).toBe(true);
+    });
+  });
+
+  describe('dispatch_goldfish purge', () => {
+    const block = (id: string, status: string): string => `## Phase \`${id}\`: Title\n\n* **Status:** ${status}\n\n---\n\n`;
+    const seeded = (): Env => {
+      const e = setup({ hub: false });
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', [block(ID, 'READY'), block('PX-2', 'IN_PROGRESS'), block('PX-3', 'READY'), block('PX-4', 'READY'), block('PX-5', 'DONE')].join(''));
+      for (const f of ['phase-PX-2-handoff.md', 'phase-PX-3-goldfish-gate.json', 'phase-PX-3-slice.md', 'phase-PX-4-slice.md', 'phase-PX-5-goldfish-gate.json', 'phase-PX-10-slice.md', 'phase-VER-5F-FIX-5F-goldfish.md', 'px-5-external-review.md']) e.r.write(`.agent/tmp/${f}`, '{}');
+      return e;
+    };
+
+    it('deletes other phases files and keeps a running Worker, an open gate and non-phase files', async () => {
+      const e = seeded();
+      const res = await dispatch(e, { mode: 'prompt_only' });
+      expect([...res.purged].sort()).toEqual(['phase-PX-10-slice.md', 'phase-PX-4-slice.md', 'phase-PX-5-goldfish-gate.json', 'phase-VER-5F-FIX-5F-goldfish.md']);
+      for (const f of ['phase-PX-2-handoff.md', 'phase-PX-3-goldfish-gate.json', 'phase-PX-3-slice.md', 'px-5-external-review.md', `phase-${ID}-slice.md`]) expect(existsSync(e.tmp(f)), f).toBe(true);
+      for (const f of res.purged) expect(existsSync(e.tmp(f)), f).toBe(false);
+    });
+
+    it('deletes nothing when the dispatch is refused', async () => {
+      const e = seeded();
+      await expect(dispatch(e, { model: 'claude-opus-5-5' })).rejects.toThrow();
+      expect(existsSync(e.tmp('phase-PX-4-slice.md'))).toBe(true);
     });
   });
 
@@ -520,6 +612,8 @@ describe('goldfishDecision', () => {
     const search = (SearchPath: string) => goldfishDecision({ name: 'grep_search', args: { SearchPath } }, lock, '/repo').decision;
     expect(search('/repo/src')).toBe('allow');
     expect(search('/repo/docs/adr')).toBe('allow');
+    expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md')).toBe('allow');
+    expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md.bak')).toBe('deny');
     expect(search('/repo')).toBe('deny');
     expect(search('/repo/docs')).toBe('deny');
   });

@@ -1,11 +1,13 @@
 /**
  * @module tests/scripts/ladder-mutation-gate.test.ts — Regression tests for the mutation hardening gate and the mutation-lock auto-heal in `scripts/ladder.ts`.
- * @scope Unit-tests `checkMutationGate` against fixture audit directories (no spec, missing report, unreadable report, no hardened stage, INVALID / SURVIVED counts, `srcTreeClean`, spec hash drift, dirty `src/`); runs the real CLI in disposable repositories to check that `done` / `status-set ... DONE` refuse a gated phase without editing the ladder, accept it once the report passes, and that `validate` heals a stale `.mutation-lock.json` and fails while a live run holds it.
+ * @scope Unit-tests `typecheckCoveredByReport`, `checkForbiddenImports` on fixtures and on this repository, and `checkMutationGate` against fixture audit directories (no spec, missing report, unreadable report, no hardened stage, INVALID / SURVIVED counts, `srcTreeClean`, spec hash drift, dirty `src/`); runs the real CLI in disposable repositories to check that `done` / `status-set ... DONE` refuse a gated phase without editing the ladder, accept it once the report passes, and that `validate` heals a stale `.mutation-lock.json` and fails while a live run holds it.
  * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a copy in a temp repo.
  * @invariants
  * - THE tests SHALL fail if a phase with `docs/audits/<ID>-mutants.json` can be marked DONE while any gate condition fails.
  * - THE tests SHALL fail if a phase with a `Mutation Regression` field can be marked DONE on a stale or failing upstream report.
  * - THE tests SHALL fail if `validate` deletes a lock held by a live process.
+ * - THE tests SHALL fail if an edit under `tests/scripts/` stales a report, or an edit elsewhere under `tests/` does not.
+ * - THE tests SHALL fail if `done` accepts a forbidden import, or skips `tsc` without a report that ran it on an unchanged tree.
  * @see ../../scripts/ladder.ts
  * @see ../../scripts/mutation-runner.mjs
  */
@@ -16,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkMutationGate } from '../../scripts/ladder.js';
+import { checkForbiddenImports, checkMutationGate, typecheckCoveredByReport, type ForbiddenImportRule } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
 const SPEC = '[{"id":"M1"}]\n';
@@ -115,6 +117,137 @@ describe('checkMutationGate', () => {
   });
 });
 
+describe('report staleness exemption', () => {
+  let repo: TmpRepo | null = null;
+  afterEach(() => {
+    repo?.cleanup();
+    repo = null;
+  });
+
+  it('ignores edits under tests/scripts/ and still catches any other test edit', () => {
+    repo = makeTmpRepo({ files: { 'tests/scripts/a.test.ts': 'one\n', 'tests/gpu/a.test.ts': 'one\n', 'docs/audits/P1-mutants.json': SPEC } });
+    const r = repo;
+    r.commit('fixture');
+    const gitHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write('docs/audits/P1-mutation-report.json', JSON.stringify({ ...passing, gitHead }));
+
+    r.write('tests/scripts/a.test.ts', 'two\n');
+    expect(checkMutationGate('P1', r.root).failures).toEqual([]);
+    r.write('tests/scripts/helpers/new.ts', 'new\n');
+    r.commit('harness change');
+    expect(checkMutationGate('P1', r.root).failures).toEqual([]);
+
+    r.write('tests/gpu/a.test.ts', 'two\n');
+    const failures = checkMutationGate('P1', r.root).failures.join('\n');
+    expect(failures).toMatch(/stale; src\/ or tests\/ changed since/);
+    expect(failures).toContain('tests/gpu/a.test.ts');
+    expect(failures).not.toContain('tests/scripts');
+  });
+});
+
+describe('typecheckCoveredByReport', () => {
+  let dir = '';
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = '';
+  });
+  const gate = { required: true, failures: [] };
+  const report = (extra: object = {}) => ({ ...passing, gitHead: 'abc123', stages: { hardened: { typecheckRan: true, counts: { INVALID: 0, SURVIVED: 0 } } }, ...extra });
+  const fixture = (body: object): string => {
+    dir = mkdtempSync(join(tmpdir(), 'ec-tsc-'));
+    mkdirSync(join(dir, 'docs/audits'), { recursive: true });
+    writeFileSync(join(dir, 'docs/audits/P1-mutants.json'), SPEC);
+    writeFileSync(join(dir, 'docs/audits/P1-mutation-report.json'), JSON.stringify(body));
+    return dir;
+  };
+  const unchanged = (): string => '';
+
+  it('skips the compile only for a report that ran it on an unchanged tree', () => {
+    expect(typecheckCoveredByReport('P1', gate, fixture(report()), unchanged)).toBe(true);
+  });
+
+  it.each([
+    ['a changed .ts input', report(), () => 'scripts/a.ts'],
+    ['a failing diff', report(), () => null],
+    ['a --skip-typecheck report', report({ stages: { hardened: { typecheckRan: false, counts: { INVALID: 0, SURVIVED: 0 } } } }), unchanged],
+    ['a report that predates the field', { ...passing, gitHead: 'abc123' }, unchanged],
+    ['no gitHead', report({ gitHead: undefined }), unchanged],
+  ])('runs the compile on %s', (_label, body, changedSince) => {
+    expect(typecheckCoveredByReport('P1', gate, fixture(body), changedSince)).toBe(false);
+  });
+
+  it('runs the compile when the gate is not required or failed, or the phase has only regression reports', () => {
+    const root = fixture(report());
+    expect(typecheckCoveredByReport('P1', { required: false, failures: [] }, root, unchanged)).toBe(false);
+    expect(typecheckCoveredByReport('P1', { required: true, failures: ['x'] }, root, unchanged)).toBe(false);
+    expect(typecheckCoveredByReport('P2', gate, root, unchanged)).toBe(false);
+  });
+});
+
+describe('checkForbiddenImports', () => {
+  let repo: TmpRepo | null = null;
+  afterEach(() => {
+    repo?.cleanup();
+    repo = null;
+  });
+  const RULES: ForbiddenImportRule[] = [{ in: ['src/webgpu/**', 'tests/gpu/**'], forbid: ['src/sim/engine.ts'], except: ['tests/gpu/allowed.test.ts'], typeOnlyExcept: ['src/webgpu/typed.ts'] }];
+  const check = (files: Record<string, string>): string[] => {
+    repo = makeTmpRepo({ files });
+    return checkForbiddenImports(repo.root, RULES);
+  };
+
+  it.each([
+    ['a value import', "import { Engine } from '../sim/engine.js';\n"],
+    ['a multi-line import', "import {\n  Engine,\n  other,\n} from '../sim/engine.js';\n"],
+    ['a type import', "import type { Engine } from '../sim/engine.js';\n"],
+    ['a re-export', "export { Engine } from '../sim/engine.js';\n"],
+    ['a star re-export', "export * from '../sim/engine.js';\n"],
+    ['a side-effect import', "import '../sim/engine.js';\n"],
+    ['a dynamic import', "const m = await import('../sim/engine.js');\n"],
+    ['an import with no extension', "import { Engine } from '../sim/engine';\n"],
+    ['an import of the .ts path', "import { Engine } from '../sim/engine.ts';\n"],
+  ])('flags %s', (_label, source) => {
+    expect(check({ 'src/webgpu/a.ts': source })).toEqual(['src/webgpu/a.ts imports src/sim/engine.ts']);
+  });
+
+  it('resolves specifiers from the importing file, and reaches nested directories', () => {
+    expect(check({ 'tests/gpu/helpers/a.ts': "import { Engine } from '../../../src/sim/engine.js';\n" })).toEqual(['tests/gpu/helpers/a.ts imports src/sim/engine.ts']);
+  });
+
+  it('flags an untracked file, which the Worker may not have committed yet', () => {
+    repo = makeTmpRepo({});
+    repo.write('src/webgpu/new.ts', "import { Engine } from '../sim/engine.js';\n");
+    expect(checkForbiddenImports(repo.root, RULES)).toEqual(['src/webgpu/new.ts imports src/sim/engine.ts']);
+  });
+
+  it('ignores comments, other modules, other directories and excepted files', () => {
+    expect(check({
+      'src/webgpu/a.ts': "/**\n * @anti-scope Must never import `Engine` from '../sim/engine.js'.\n */\n// import { Engine } from '../sim/engine.js';\nimport { x } from '../sim/engine2.js';\nimport { y } from 'engine.js';\nexport const z = 'from ../sim/engine.js';\n",
+      'src/ui/a.ts': "import { Engine } from '../sim/engine.js';\n",
+      'tests/gpu/allowed.test.ts': "import { Engine } from '../../src/sim/engine.js';\n",
+    })).toEqual([]);
+  });
+
+  it('lets a typeOnlyExcept file name the module in a type import only', () => {
+    expect(check({ 'src/webgpu/typed.ts': "import type { Engine } from '../sim/engine.js';\n" })).toEqual([]);
+    repo?.cleanup();
+    expect(check({ 'src/webgpu/typed.ts': "import { Engine } from '../sim/engine.js';\n" })).toEqual(['src/webgpu/typed.ts imports src/sim/engine.ts']);
+  });
+
+  it('fails closed outside a git repository', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ec-nogit-'));
+    try {
+      expect(checkForbiddenImports(dir, RULES).join('\n')).toMatch(/git ls-files failed/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('passes on this repository, which holds the real exceptions', () => {
+    expect(checkForbiddenImports(REPO_ROOT)).toEqual([]);
+  });
+});
+
 describe('ladder CLI in a disposable repo', () => {
   let repo: TmpRepo | null = null;
   afterEach(() => {
@@ -193,6 +326,43 @@ describe('ladder CLI in a disposable repo', () => {
     expect(accepted.status, accepted.stderr).toBe(0);
     expect(phaseStatus(r)).toBe('DONE');
   }, 120_000);
+
+  it('done skips tsc only while a report that ran it still matches every .ts input', () => {
+    repo = makeTmpRepo({
+      nodeModules: true,
+      files: {
+        'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8'),
+        'tsconfig.json': '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"skipLibCheck":true},"include":["src/**/*","scripts/**/*"]}',
+        'src/a.ts': 'export const a: number = "not a number";\n',
+      },
+    });
+    const r = repo;
+    r.write(`docs/audits/${PHASE}-mutants.json`, SPEC);
+    r.commit('broken types the report will vouch for');
+    const gitHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    r.write(`docs/audits/${PHASE}-mutation-report.json`, JSON.stringify({ ...passing, gitHead, stages: { hardened: { typecheckRan: true, counts: { total: 1, KILLED: 1, SURVIVED: 0, INVALID: 0 } } } }));
+
+    r.write('scripts/tool.ts', 'export const t = 1;\n');
+    const refused = ladder(r, 'done', PHASE);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/tsc --noEmit failed/);
+
+    rmSync(join(r.root, 'scripts/tool.ts'));
+    const accepted = ladder(r, 'done', PHASE);
+    expect(accepted.status, accepted.stderr).toBe(0);
+    expect(phaseStatus(r)).toBe('DONE');
+  }, 120_000);
+
+  it('done refuses a forbidden import and leaves the ladder untouched', () => {
+    const r = setup();
+    r.write('src/webgpu/a.ts', "import { Engine } from '../sim/engine.js';\nexport const e = Engine;\n");
+    const before = ladderText(r);
+    const res = ladder(r, 'done', PHASE);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/forbidden imports/);
+    expect(res.stderr).toContain('src/webgpu/a.ts imports src/sim/engine.ts');
+    expect(ladderText(r)).toBe(before);
+  }, 60_000);
 
   it('done enforces a Mutation Regression field against the real git history', () => {
     const r = setup();
