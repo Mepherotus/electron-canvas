@@ -619,3 +619,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The export ran by hand, separately from the state changes it depends on.
 - **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs` → run the export from `complete_goldfish` and `resolve_goldfish`, with a fresh slice on resolve; page the slice in `scripts/export-audit-artifacts.mjs`.
 - **Status:** adopted → `.agents/tools/repo-tools/src/core.mjs`, `scripts/export-audit-artifacts.mjs`
+
+### 2026-11-07 | GPU-ONLY-4A | major | review
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Verify the 21 `GPU-ONLY-4A` Goldfish findings against the live tree.
+- **Friction:** The gaps were mostly real, but much of the evidence was not. G2-5 quoted header lines that do not exist, and I copied that claim into the spec before the citation audit. G5-4 cited `getActiveElectrodeIds`, which does not exist. G1-3, G1-4, G2-2, G2-4, G3-1, G4-1, G4-2 and G5-3 had wrong lines or rebuilt quotes. G4's `Mutation Regression` trace was invented: it quoted snippets absent from the specs and cited nonexistent `src/webgpu/stages/clear.ts`. The gate passed all of it.
+- **Impact:** One unplanned citation audit, one wrong spec sentence, and no assurance from G4's "all killed" table.
+- **Workaround:** Checked each finding directly and scripted a search for every quote.
+- **Suspected cause:** The contract said to use `codegraph_explore` for code but required `<file>:<line>` evidence, which pushed stages to estimate lines and rebuild code from memory (operator diagnosis). `missingSnippets` reads only the phase's own spec.
+- **Proposed fix:** `references/goldfish-contract.md` §Inputs, §Stages G4, §Output → verify lines with `grep_search` or `read_file`, and trace only touched regression mutants. `.agents/tools/repo-tools/src/core.mjs` → `unverifiedCitations` in the gate.
+- **Status:** adopted → `references/goldfish-contract.md`, `.agents/tools/repo-tools/src/core.mjs`

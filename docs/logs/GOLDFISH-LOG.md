@@ -161,3 +161,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** unknown
 - **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-3-goldfish-prompt.md § Output` → keep the current stage-file delegation contract unchanged.
 - **Status:** adopted → no action needed; the stage-file contract stays as it is
+
+### 2026-11-06 | GPU-ONLY-4A | none | workflow
+- **Agent:** goldfish · Antigravity
+- **Task:** Coordinated five fresh-context subagent stages (G1–G5) to review the phase GPU-ONLY-4A slice.
+- **Friction:** None; all five stage subagents completed cleanly and wrote `.agent/tmp/phase-GPU-ONLY-4A-goldfish-G1.md` through `.agent/tmp/phase-GPU-ONLY-4A-goldfish-G5.md`.
+- **Impact:** 0 retries, no blocked steps.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-4A-goldfish-prompt.md § Output` → keep the current five-subagent stage handoff contract unchanged.
+- **Status:** rejected: the stage-file contract held, but the review invented citations and a mutant trace; `references/goldfish-contract.md` §Inputs, §Stages G4 and §Output changed, and `ELEPHANT-LOG.md` has the detail
