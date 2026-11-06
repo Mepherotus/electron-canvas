@@ -1,9 +1,9 @@
 /**
  * @module tests/scripts/export-audit-artifacts.test.ts — Regression tests for `npm run audit:export`.
- * @scope Tests the `review/` size limit, order and truncation, slice pagination and stale part cleanup, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, the file marker inside each fence, missing inputs and symlinked output directories, in disposable repositories.
+ * @scope Tests the `review/` size limit and order, slice and digest pagination, stale part cleanup, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, the file marker inside each fence, missing inputs and symlinked output directories, in disposable repositories.
  * @anti-scope Must never write to this repository's `artifacts/audit/`: every run sets `EC_AUDIT_EXPORT_DIR`.
  * @invariants
- * - THE tests SHALL fail if a slice part passes the size limit, loses any text or splits inside a section that fits, if a stale part survives a run, or if `.agents/tools/` leaves the snapshot.
+ * - THE tests SHALL fail if a slice or digest part passes the size limit, loses any text or splits inside a section that fits, if a stale part survives a run, or if `.agents/tools/` leaves the snapshot.
  * - THE tests SHALL fail if a `review/` file passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if any snapshot is absent after a run, if a flat `AUDIT-*.md` survives a run, if an untracked file reaches the snapshot, if a fenced file does not name itself on its first line, or if a missing optional input stops the export.
  * @see ../../scripts/export-audit-artifacts.mjs
  */
@@ -168,7 +168,7 @@ describe('audit:export', () => {
     expect(read(dir, SLICE)).toContain('slice zero');
   });
 
-  it('stays within the limit on UTF-8 boundaries, keeps the top and says what it cut', () => {
+  it('pages the digest on finding boundaries within the limit, keeps the top, cuts nothing and drops stale parts', () => {
     const block = (i: number) => `### G1-${i} 🟢 Nit — finding ${i}\n${'- **Evidence:** 🔴 detail line\n'.repeat(80)}\n`;
     const { r, dir } = setup({
       ...PHASE_FILES,
@@ -176,16 +176,29 @@ describe('audit:export', () => {
     });
     r.write('.agent/tmp/phase-PX-1-slice.md', `${'slice line\n'.repeat(4000)}`);
     expect(run(r, dir).status).toBe(0);
-    const digest = readFileSync(join(dir, REVIEW));
-    expect(digest.length).toBeLessThanOrEqual(LIMIT);
-    const text = digest.toString('utf8');
-    expect(text).not.toContain('�');
-    expect(text).toContain('Phase: PX-1');
-    expect(text).toContain('### G1-1 🟢 Nit');
-    expect(text).toMatch(/\(truncated: \d+ bytes in full; see \.agent\/tmp\/phase-PX-1-goldfish\.md\)/);
+    const digests = readdirSync(join(dir, 'review')).filter((f) => f.startsWith('AUDIT-REVIEW-LATEST')).sort((a, b) => a.length - b.length || a.localeCompare(b));
+    expect(digests.length).toBeGreaterThan(1);
+    expect(digests[1]).toBe('AUDIT-REVIEW-LATEST-2.md');
+    digests.forEach((name, i) => {
+      expect(readFileSync(join(dir, 'review', name)).length, name).toBeLessThanOrEqual(LIMIT);
+      expect(read(dir, `review/${name}`).startsWith(`<!-- ${name} at `)).toBe(true);
+      expect(read(dir, `review/${name}`)).toContain(`(part ${i + 1} of ${digests.length})`);
+    });
+    const joined = digests.map((name) => read(dir, `review/${name}`)).join('');
+    expect(joined).not.toContain('�');
+    expect(joined).not.toContain('(truncated');
+    for (let i = 1; i <= 12; i++) expect(joined.match(new RegExp(`### G1-${i} `, 'g')), `finding ${i}`).toHaveLength(1);
+    expect(joined.indexOf('| M1 | src/a.ts')).toBeGreaterThan(joined.indexOf('### G1-12 '));
+    expect(read(dir, REVIEW)).toContain('Phase: PX-1');
+    for (const name of digests.slice(1)) expect(read(dir, `review/${name}`).replace(/^<!-- .* -->\n\n/, '')).toMatch(/^#/);
 
     expect(readFileSync(join(dir, SLICE)).length).toBeLessThanOrEqual(LIMIT);
     expect(read(dir, SLICE)).not.toContain('(truncated');
+
+    r.write('.agent/tmp/phase-PX-1-goldfish.md', '### G1-1 🟢 Nit — small\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n');
+    expect(run(r, dir).status).toBe(0);
+    expect(existsSync(join(dir, 'review/AUDIT-REVIEW-LATEST-2.md'))).toBe(false);
+    expect(read(dir, REVIEW).startsWith('# Review digest')).toBe(true);
   });
 
   const SLICE_PATH = '.agent/tmp/phase-PX-1-slice.md';

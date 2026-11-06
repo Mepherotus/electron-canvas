@@ -8,6 +8,7 @@
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
+ * - WHEN `complete_goldfish` finds an Evidence citation whose file is missing, whose line is past the file's end, or whose quoted code is not at that line, THE repo tools SHALL list it in `unverifiedCitations`, and the Worker SHALL need operator approval, as for a missing mutant snippet.
  * - WHEN stage files `phase-<ID>-goldfish-G<n>.md` exist, THE repo tools SHALL join them byte for byte into the report, so no model rewrites a stage's evidence.
  * - WHEN `resolve_goldfish` records findings, THE repo tools SHALL append one consolidated ladder note carrying every REJECT reason, plus one note per DEFER, and keep the per-finding table in `phase-<ID>-goldfish-resolution.json`.
  * - WHEN `resolve_goldfish` records a DEFER that names `targetPhase` or `deferTo`, THE repo tools SHALL append its note to that phase, and SHALL refuse a phase the ladder does not hold before writing any note.
@@ -45,6 +46,9 @@ const MTIME_SLACK_MS = 100;
 const STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
 const FINDING_LINE = /^(?:#{2,4} |[-*] \*\*)(G[1-5]-\d+)\b(.*)$/gm;
 const DECLARED_COUNTS = /(\d+)\s*(?:🔴\s*)?Blockers?\b[^\n]*?(\d+)\s*(?:🟡\s*)?Majors?\b[^\n]*?(\d+)\s*(?:🟢\s*)?Nits?\b/g;
+const EVIDENCE_CITATION = /([\w./-]+\.[A-Za-z]+):(\d+)(?:-(\d+))?((?:, ?\d+)*)`?(?:\s+—\s+`([^`]+)`)?/g;
+const CITATION_SLACK_LINES = 2;
+const CITATION_QUOTE_CHARS = 80;
 const AUDITED_PATH_ARG = /"(Path|TargetFile|SearchPath|SearchDirectory|DirectoryPath|CommandLine)":"((?:[^"\\]|\\.)*)/g;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -349,6 +353,40 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return mutants.filter((m) => !quoted(m.originalSnippet)).map((m) => m.id);
   };
 
+  /** Evidence citations the live tree contradicts. Line counts and quotes only: a right line with a wrong claim still needs reading. `.agent/` files are regenerated, so their lines move. */
+  const unverifiedCitations = (text) => {
+    const squeeze = (s) => s.replace(/[`\s]/g, '');
+    const flagged = [];
+    let finding = null;
+    let inEvidence = false;
+    for (const line of text.split('\n')) {
+      const heading = /^#{2,4} (G[1-5]-\d+)\b/.exec(line);
+      if (heading) finding = heading[1];
+      if (/^- \*\*Evidence\b/.test(line)) inEvidence = true;
+      else if (heading || /^(?:- \*\*|#|---$)/.test(line)) inEvidence = false;
+      if (!inEvidence) continue;
+      for (const [, rel, first, last, more, quote] of line.matchAll(EVIDENCE_CITATION)) {
+        if (rel.startsWith('.agent/')) continue;
+        const file = path.join(root, rel);
+        const flag = (reason) => flagged.push({ finding, citation: `${rel}:${first}`, reason });
+        if (!fs.existsSync(file)) {
+          flag('missing-file');
+          continue;
+        }
+        const lines = fs.readFileSync(file, 'utf8').split('\n');
+        const cited = [first, last, ...more.split(/\D+/)].filter(Boolean).map(Number);
+        if (cited.some((n) => n > lines.length)) {
+          flag('line-out-of-range');
+          continue;
+        }
+        const key = quote ? squeeze(quote.split('...')[0]).slice(0, CITATION_QUOTE_CHARS) : '';
+        const near = lines.slice(Math.max(0, Number(first) - 1 - CITATION_SLACK_LINES), Number(last ?? first) + CITATION_SLACK_LINES);
+        if (key && !squeeze(near.join('')).includes(key)) flag('quote-not-at-line');
+      }
+    }
+    return flagged;
+  };
+
   /** A breach is an audit line that cannot be read, has no known decision, or was allowed although its path is forbidden. A denial is the guard working. */
   const isBreach = (entry, id) => {
     if (entry === null) return true;
@@ -393,6 +431,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const parsed = parseGoldfishReport(reportText);
     const countsMatch = assembled?.countsMatch ?? parsed.countsMatch;
     const snippets = missingSnippets(id, reportText);
+    const citations = unverifiedCitations(reportText);
     const auditClean = audit.length > 0 && violations.length === 0;
     const summarize = (e) => ({ tool: e?.tool ?? null, rule: e?.rule ?? null, args: e?.args ?? null });
     const gate = {
@@ -410,8 +449,9 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       declared: parsed.declared,
       countsMatch,
       missingSnippets: snippets,
-      passed: auditClean && logUpdated && parsed.unparsed === 0 && countsMatch && snippets.length === 0,
-      requiresOperatorApproval: !auditClean || parsed.unparsed > 0 || !countsMatch || snippets.length > 0 || parsed.counts.Blocker + parsed.counts.Major > 0,
+      unverifiedCitations: citations,
+      passed: auditClean && logUpdated && parsed.unparsed === 0 && countsMatch && snippets.length === 0 && citations.length === 0,
+      requiresOperatorApproval: !auditClean || parsed.unparsed > 0 || !countsMatch || snippets.length > 0 || citations.length > 0 || parsed.counts.Blocker + parsed.counts.Major > 0,
     };
     writeJson(tmp(`phase-${id}-goldfish-gate.json`), gate);
     fs.rmSync(LOCK, { force: true });
@@ -442,7 +482,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       ...ids('REJECT').map((r) => `REJECT ${r.finding}: ${r.note}`),
     ].filter(Boolean);
     if (summary.length > 0) ladder('note', id, `Goldfish resolved: ${summary.join('; ')}`);
-    const requiresOperatorApproval = resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0;
+    const requiresOperatorApproval = resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0 || gate.unverifiedCitations?.length > 0;
     const record = { phaseId: id, resolutions: table, requiresOperatorApproval, operatorApproved: Boolean(operatorApproved) };
     writeJson(tmp(`phase-${id}-goldfish-resolution.json`), record);
     return { ...record, ...autoExport(id, { refreshSlice: true }) };
@@ -461,6 +501,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     if (gate.unparsed > 0) reasons.push(`${gate.unparsed} report heading(s) have no recognised severity.`);
     if (gate.countsMatch !== true) reasons.push('The report\'s declared counts are absent or disagree with its findings.');
     if (gate.missingSnippets?.length > 0 && !approved) reasons.push(`The report does not quote mutants ${gate.missingSnippets.join(', ')} verbatim; this needs operator approval.`);
+    if (gate.unverifiedCitations?.length > 0 && !approved) reasons.push(`The report has ${gate.unverifiedCitations.length} Evidence citation(s) the tree contradicts; this needs operator approval.`);
     const resolved = new Set((resolution?.resolutions ?? []).map((r) => r.finding));
     const open = gate.findings.filter((f) => f.severity !== 'Nit' && !resolved.has(f.id)).map((f) => f.id);
     if (open.length > 0) reasons.push(`Unresolved Blocker or Major findings: ${open.join(', ')}.`);

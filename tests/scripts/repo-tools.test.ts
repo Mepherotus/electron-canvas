@@ -5,6 +5,7 @@
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
  * - THE tests SHALL fail if `complete_goldfish` passes with a missing audit, a violation, a breach, an unparsed finding, disagreeing counts or a mutant snippet the report does not quote.
+ * - THE tests SHALL fail if `unverifiedCitations` misses a missing file, a line past the end or a misplaced quote, or flags a correct citation.
  * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
  * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
@@ -237,6 +238,55 @@ describe('repo tools', () => {
       e.r.write(`docs/audits/${ID}-mutants.json`, JSON.stringify({ mutants: [{ id: 'M1', originalSnippet: 'a();\nb();' }, { id: 'M2', originalSnippet: 'c();\r\nd();' }, { id: 'M3', originalSnippet: 'e();\nf();' }, { id: 'M4', originalSnippet: 'g();\nh();' }] }));
       const res = await finishGoldfish(e, `### G1-1 🟢 Nit — x\n"originalSnippet": "a();\\nb();"\n"originalSnippet": "c();\\nd();"\n\`\`\`\ne();\nf();\n\`\`\`\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n`);
       expect(res).toMatchObject({ missingSnippets: ['M4'] });
+    });
+
+    describe('unverifiedCitations', () => {
+      const report = (evidence: string): string => `### G1-1 🟢 Nit — x\n- **Slice location:** \`src/a.ts:999\`\n- **Evidence:** ${evidence}\n- **Why it matters:** see \`src/a.ts:999\`\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n`;
+
+      it('accepts a right line and quote, nearby lines, and citations of regenerated .agent files', async () => {
+        const e = setup();
+        e.r.write('src/b.ts', 'line one\nconst target = 1;\nline three\n');
+        const res = await finishGoldfish(e, report('`src/b.ts:2` — `const target = 1;`, `src/b.ts:3-4` and `.agent/tmp/phase-PX-1-slice.md:999`'));
+        expect(res).toMatchObject({ unverifiedCitations: [], passed: true });
+        const near = await finishGoldfish(setup(), report('`src/a.ts:1`'));
+        expect(near).toMatchObject({ unverifiedCitations: [] });
+      });
+
+      it('flags a missing file, a line past the end and a quote that is not there, in Evidence only', async () => {
+        const e = setup();
+        e.r.write('src/b.ts', `${'filler\n'.repeat(20)}const target = 1;\n`);
+        const res = await finishGoldfish(e, report('`src/gone.ts:1`\n  - `src/b.ts:999`\n  - `src/b.ts:5` — `const target = 1;`\n  - `src/b.ts:21` — `invented(code)`'));
+        expect(res.unverifiedCitations).toEqual([
+          { finding: 'G1-1', citation: 'src/gone.ts:1', reason: 'missing-file' },
+          { finding: 'G1-1', citation: 'src/b.ts:999', reason: 'line-out-of-range' },
+          { finding: 'G1-1', citation: 'src/b.ts:5', reason: 'quote-not-at-line' },
+          { finding: 'G1-1', citation: 'src/b.ts:21', reason: 'quote-not-at-line' },
+        ]);
+        expect(res).toMatchObject({ passed: false, requiresOperatorApproval: true });
+      });
+
+      it('checks a citation with no quote and no backticks, and every line of a list or range', async () => {
+        const e = setup();
+        e.r.write('src/b.ts', 'one\ntwo\nthree\n');
+        const res = await finishGoldfish(e, report('src/gone.ts:1, src/b.ts:2 fine, src/b.ts:999 bare, `src/b.ts:1, 2, 998`, `src/b.ts:2-997`'));
+        expect(res.unverifiedCitations).toEqual([
+          { finding: 'G1-1', citation: 'src/gone.ts:1', reason: 'missing-file' },
+          { finding: 'G1-1', citation: 'src/b.ts:999', reason: 'line-out-of-range' },
+          { finding: 'G1-1', citation: 'src/b.ts:1', reason: 'line-out-of-range' },
+          { finding: 'G1-1', citation: 'src/b.ts:2', reason: 'line-out-of-range' },
+        ]);
+      });
+
+      it('holds the Worker until the operator approves', async () => {
+        const e = setup();
+        await finishGoldfish(e, report('`src/gone.ts:1`'));
+        const resolve = (operatorApproved: boolean) => e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, operatorApproved, resolutions: [{ finding: 'G1-1', decision: 'FIX', note: 'x' }] });
+        await expect(resolve(false)).resolves.toMatchObject({ requiresOperatorApproval: true });
+        const held = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID });
+        expect(held.blockers.join(' ')).toMatch(/Evidence citation/);
+        await resolve(true);
+        await expect(e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID })).resolves.toMatchObject({ dispatched: true });
+      });
     });
 
     it('refreshes the review export after the gate and after the resolution, and regenerates the slice for the second', async () => {
