@@ -35,6 +35,7 @@ const AGENTAPI_TIMEOUT_MS = 60_000;
 const LADDER_TIMEOUT_MS = 180_000;
 const PRECHECK_TIMEOUT_MS = 900_000;
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+const MTIME_SLACK_MS = 100;
 const STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
 const FINDING_LINE = /^(?:#{2,4} |[-*] \*\*)(G[1-5]-\d+)\b(.*)$/gm;
 const DECLARED_COUNTS = /(\d+)\s*(?:🔴\s*)?Blockers?\b[^\n]*?(\d+)\s*(?:🟡\s*)?Majors?\b[^\n]*?(\d+)\s*(?:🟢\s*)?Nits?\b/g;
@@ -322,8 +323,10 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const id = requirePhase(phaseId);
     const lock = readJson(LOCK);
     if (lock && lock.phaseId !== id) throw new Error(`The active Goldfish lock is for ${lock.phaseId}, not ${id}.`);
-    const since = lock ? Date.parse(lock.createdAt) : lastDispatchMs(id);
-    if (since === null) throw new Error(`No Goldfish dispatch is recorded for ${id}.`);
+    const dispatchedAt = lock ? Date.parse(lock.createdAt) : lastDispatchMs(id);
+    if (dispatchedAt === null) throw new Error(`No Goldfish dispatch is recorded for ${id}.`);
+    // File times come from a coarse kernel clock that can read a few ms behind `Date.now()`.
+    const since = dispatchedAt - MTIME_SLACK_MS;
     const notReady = (detail) => ({ status: 'not_ready', phaseId: id, lockActive: Boolean(lock), detail });
     const assembled = assembleStages(id, since);
     if (assembled?.incomplete) return notReady('G1 and G2 stage reports are required.');

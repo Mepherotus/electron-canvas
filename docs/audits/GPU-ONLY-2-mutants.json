@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "GPU-ONLY-2",
+  "mutants": [
+    {
+      "id": "S1",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/engineStages.test.ts",
+      "archetype": "rng-seed",
+      "originalSnippet": "const rng = new Rng(scene.seed);",
+      "mutatedSnippet": "const rng = new Rng(scene.seed + 1);",
+      "failureMode": "The setup draws a different lattice, so every lesson silently changes.",
+      "analyticalOracle": "Unchanged Engine state hashes in tests/sim/engineStages.test.ts."
+    },
+    {
+      "id": "S2",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/engineStages.test.ts",
+      "archetype": "poisson-init",
+      "originalSnippet": "solvePoissonInit(grid);",
+      "mutatedSnippet": "void solvePoissonInit;",
+      "failureMode": "The cold start uploads no initial field.",
+      "analyticalOracle": "Unchanged Engine state hashes in tests/sim/engineStages.test.ts."
+    },
+    {
+      "id": "S3",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "init-charge-sign",
+      "originalSnippet": "depositCharge(grid, pop.electrons.x[i], pop.electrons.y[i], -1);",
+      "mutatedSnippet": "depositCharge(grid, pop.electrons.x[i], pop.electrons.y[i], 1);",
+      "failureMode": "Initial charge density is not neutral.",
+      "analyticalOracle": "Neutral metal scene: buildSimState gives net sum(rho) * dx^2 = totalCharge = 0, with companion max |rho| from a nucleus-only deposit > 0."
+    },
+    {
+      "id": "S4",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "site-map",
+      "originalSnippet": "siteToNucleus[pop.nuclei.site[k]] = k;",
+      "mutatedSnippet": "siteToNucleus[pop.nuclei.site[k]] = 0;",
+      "failureMode": "Every site resolves to nucleus 0, so core sampling reads the wrong nuclei.",
+      "analyticalOracle": "For every nucleus k, siteToNucleus[nuclei.site[k]] === k, with nuclei.count > 1."
+    },
+    {
+      "id": "S5",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "contact-shield",
+      "originalSnippet": "pump.syncContactShielded(state);",
+      "mutatedSnippet": "void pump;",
+      "failureMode": "Nuclei upload unshielded, because shielding must be set before packNuclei.",
+      "analyticalOracle": "dampedWall scene with a contact: at least one contact nucleus has contactShielded = 1, and a wire nucleus has 0."
+    },
+    {
+      "id": "S6",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "phi-prev",
+      "originalSnippet": "grid.phiPrev.set(grid.phi);",
+      "mutatedSnippet": "void grid.phiPrev;",
+      "failureMode": "The first couple step reads phi - phiPrev as the whole potential.",
+      "analyticalOracle": "dirichletRelaxation scene with a driven electrode: phiPrev equals phi node by node, with companion max |phi| > 0."
+    },
+    {
+      "id": "S7",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "gate-guard",
+      "originalSnippet": "const hasConductionElectrodes = pump.electrodes.some((e) => !e.isInsulatedGate);",
+      "mutatedSnippet": "const hasConductionElectrodes = false;",
+      "failureMode": "A refresh resets a held gate voltage to zero.",
+      "analyticalOracle": "Scene with conduction electrodes and an insulated gate: lastGateVoltage = 3, refreshElectrodes(state) leaves the gate config at 3."
+    },
+    {
+      "id": "S8",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "clock-time",
+      "originalSnippet": "state.time += steps * state.world.dt;",
+      "mutatedSnippet": "state.time += state.world.dt;",
+      "failureMode": "AC electrode phase lags the GPU after any multi-step frame.",
+      "analyticalOracle": "advanceClock(state, 4) with dt: time = 4 * dt."
+    },
+    {
+      "id": "S9",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "clock-steps",
+      "originalSnippet": "state.stepCount += steps;",
+      "mutatedSnippet": "state.stepCount += 1;",
+      "failureMode": "The uploaded step counter lags the GPU.",
+      "analyticalOracle": "advanceClock(state, 4): stepCount = 4."
+    },
+    {
+      "id": "S10",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "grid-boundary",
+      "originalSnippet": "return initSimState(scene, world, (w) => new SetupGrid(scene.width, scene.height, w, scene.fieldBoundary));",
+      "mutatedSnippet": "return initSimState(scene, world, (w) => new SetupGrid(scene.width, scene.height, w, 'absorbing'));",
+      "failureMode": "A conducting scene gets an absorbing grid.",
+      "analyticalOracle": "Scene with fieldBoundary = conducting: buildSimState(scene).grid.boundary = conducting."
+    },
+    {
+      "id": "S11",
+      "targetFile": "src/sim/morph.ts",
+      "targetTest": "tests/sim/morph.test.ts",
+      "archetype": "morph-bonds",
+      "originalSnippet": "state.bonds = newBonds;",
+      "mutatedSnippet": "void newBonds;",
+      "failureMode": "A morph keeps the old spot tables.",
+      "analyticalOracle": "After a Metal to Silicon morph, state.bonds.spotCount grows and every slotOccupant index is in range."
+    },
+    {
+      "id": "S12",
+      "targetFile": "src/sim/morph.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "morph-electrodes",
+      "originalSnippet": "refreshElectrodes(state, false);",
+      "mutatedSnippet": "void refreshElectrodes;",
+      "failureMode": "A morph that repaints a contact leaves stale electrode pins.",
+      "analyticalOracle": "Morph a contact cell on a SimState with no Engine: nodeElectrodeId changes to match the new geometry."
+    },
+    {
+      "id": "M14",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators-morph.test.ts",
+      "archetype": "stale-context",
+      "originalSnippet": "get bonds() { return state.bonds; },",
+      "mutatedSnippet": "bonds: state.bonds,",
+      "failureMode": "A context built before a morph reads the old spot tables, so evaluators report the wrong energy or throw.",
+      "analyticalOracle": "Build evaluatorContext(state), morph Metal to Silicon, snapshot: snapshotEnergy equals the value from a fresh context, with companion bondPotential > 0. Assert with expect(() => snapshotEnergy(snap, ctx)).not.toThrow(): a stale context throws RangeError, which the runner reports as INVALID, not KILLED, unless an assertion catches it."
+    }
+  ]
+}
