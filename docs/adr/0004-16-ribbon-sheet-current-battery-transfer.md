@@ -1,5 +1,5 @@
 # ADR-0004: Distribute Battery Pumping via 16-Ribbon Sheet Currents
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/deposit.ts`, `src/webgpu/stages/deposit.ts`, `src/sim/pump.ts`
 
 ## Context
@@ -19,3 +19,5 @@ Decompose non-local electron transfer current into a 16-ribbon sheet current dis
 ## Amendment (October 2026)
 16-ribbon sheet current deposition (`depositRibbonTransfer`) is now governed by the explicit solver regime property `ribbonTransfer?: boolean` on `WorldSettings` (resolved by `resolveWorldSettings`), replacing the legacy implicit threshold check `coreRadius > 0.3001`. When `ribbonTransfer` is enabled (defaulting to true when `dampedWall` or `coreRadius > 0.3001`), non-local electron moves with $\Delta x^2 + \Delta y^2 > 2.25$ route through `depositRibbonTransfer`; when disabled, non-local moves route through standard segment deposition.
 
+## Amendment (November 2026) — CPU solver retirement
+The requirement that both engines implement identical ribbon paths and weights lapses under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). The 16-ribbon transfer remains binding on `src/webgpu/stages/pump.ts` and `src/webgpu/stages/deposit.ts`; `src/sim/pump.ts` and `src/sim/deposit.ts` are frozen.

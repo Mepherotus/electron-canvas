@@ -1,4 +1,6 @@
-# AGENTS.md — Simulation Core (`src/sim/`)
+# AGENTS.md — Shared Schema, Setup & Frozen CPU Solver (`src/sim/`)
+
+> **ADR-0021:** this directory is the shared TypeScript schema and setup layer (`materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`, and the setup parts of `deposit`, `poisson`, `pump` and `diagnostics`). The CPU time-stepping solver here is frozen until the `GPU-ONLY` phases delete it: never change its behaviour, add features to it, or fix physics in it. Physics work belongs in `src/webgpu/stages/`. The rules below describe the code as it stands.
 
 ## Local Physics Invariants
 - **Stability Gate**: Every time step must obey CFL ($\Delta t < \Delta x / v_{\max}$) and plasma frequency ($\omega_p \Delta t \le 0.2$).
@@ -17,4 +19,4 @@
 - **Isotropic Stencils**:
   - Compute `fermiDegeneracyForce` (`src/sim/forces.ts`) using an inline 3x3 smoothed gradient over `rho` rather than a 1-cell 2x2 finite difference.
   - Use the 4-color 9-point isotropic Mehrstellen stencil (`(4 * (N + S + E + W) + (NE + NW + SE + SW) - 20 * C) / (6 * dx * dx)`) in `relaxDirichletPhi` (`src/sim/poisson.ts`).
-- **CPU-GPU Parity**: Any physics change in `src/sim/` MUST be mirrored in `src/webgpu/stages/` in the same step.
+- **No Parity Obligation**: CPU/GPU parity is retired under ADR-0021. Moving retained setup code out of solver files is allowed; physics changes here are not.

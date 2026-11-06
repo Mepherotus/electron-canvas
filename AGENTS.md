@@ -7,13 +7,13 @@
 - **Run Full Test Suite:** `npm test`
 - **Run Single Test:** `npx vitest run tests/sim/engine.test.ts`
 - **Run Headless GPU Tests (Parallel-Safe + NVM Auto-Resolved):** `bash scripts/test-gpu.sh` (or `npm run test:gpu`; local-only — not run in GitHub Actions CI because hosted runners lack a WebGPU adapter)
-- **Run Long-Horizon Multi-Seed Suite (created by `PARITY-1`):** `npm run test:long` (local-only — not run in GitHub Actions CI because multi-seed sweeps take hours on CPU; mandatory with `test:gpu` in each phase's local verification gate)
+- **Run Long-Horizon Multi-Seed Suite (created by `PARITY-1`):** `npm run test:long` (local-only — not run in GitHub Actions CI because multi-seed sweeps take hours; stays with `test:gpu` in each phase's local verification gate while the suite exists. Its tests still compare engines until the `GPU-ONLY` phases rewrite them as first-principles targets; new multi-seed targets are GPU-only, ADR-0021)
 - **Continuous Integration (`.github/workflows/ci.yml`):** Runs on push to `main` and pull requests (Node `24.x`, `npm ci`): `npm run typecheck`, `npm test`, `npm run ladder:validate`, `npm run graph:docs -- --check`, `npm run export:lessons && git diff --exit-code lessons/`, `npm run build`
 - **Launch Headless Windows Chrome for Live WebGPU CDP (Port 9222):** `bash scripts/headless_chrome_debug.sh` (requires `BypassSandbox: true` if launched by an agent)
 - **Reusable CDP Visual Check Helper:** `node scripts/cdp-visual-check.mjs [--url http://127.0.0.1:8124/] [--cdp http://127.0.0.1:9222] [--out artifacts/visual] [--label <name>] [--timeout-ms 20000]` (clears `127.0.0.1` origin storage while on `about:blank`, navigates, polls until `#experiment-select` has options or fails if `#webgpu-fallback` is visible, captures `1920×1080` and `390×844` screenshots to `<out>/<label>-<width>x<height>.png`, fails on runtime/console/log errors, and closes the tab; also importable as `runVisualCheck(options, transport)`; requires `BypassSandbox: true` in Antigravity)
 - **Antigravity Sandbox:** each sandboxed `run_command` has its own network and PID namespace, and neither `~/.local` nor `/snap` is mounted. Anything that reaches a host server or process, or needs `graphify` or `agy`, takes `BypassSandbox: true`. That covers `npm run serve:lan`, `npm run server:info`, `npm run graph:daemon:start`, `npm run graph:semantic` (including `--step`), `node scripts/cdp-visual-check.mjs`, and `curl` or CDP scripts on ports 8124 and 9222. `.git/` is read-only in the sandbox, so `git add`, `git commit` and `git stash` need it too. `npm test`, file edits and read-only `git --no-optional-locks` commands work sandboxed.
 - **Export Lesson JSON Corpus:** `npm run export:lessons`
-- **Headless Multi-Seed Preset Measurement:** `npm run measure -- --preset <id> [--engine cpu|gpu] [--step <n>] [--dwell <steps>] [--V 6,8] [--T 0.25,0.65] [--seeds 1-3] [--warm 400] [--window 600] [--probes <labels>] [--voltmeter L:ax,ay,bx,by] [--ammeter L:x0,y0,x1,y1] [--counter L:x0,y0,x1,y1] [--bz x,y] [--world k=v] [--material M.key=v] [--paint M:x0,y0,x1,y1] [--open-switch --post <n> --trace <steps>] [--json]` (read-only; reports seed-mean probe statistics and open-switch transients; without `--engine` it measures the direct CPU `Engine`, not the app path, and with `--engine` it steps `SimulationController` in whole frames and adds the HUD estimator as a column; `--help` for details)
+- **Headless Multi-Seed Preset Measurement:** `npm run measure -- --preset <id> [--engine cpu|gpu] [--step <n>] [--dwell <steps>] [--V 6,8] [--T 0.25,0.65] [--seeds 1-3] [--warm 400] [--window 600] [--probes <labels>] [--voltmeter L:ax,ay,bx,by] [--ammeter L:x0,y0,x1,y1] [--counter L:x0,y0,x1,y1] [--bz x,y] [--world k=v] [--material M.key=v] [--paint M:x0,y0,x1,y1] [--open-switch --post <n> --trace <steps>] [--json]` (read-only; reports seed-mean probe statistics and open-switch transients; pass `--engine gpu` for every new measurement: without `--engine` it measures the frozen direct CPU `Engine`, not the app path, and with `--engine` it steps `SimulationController` in whole frames and adds the HUD estimator as a column; `--help` for details)
 - **Implementation Ladder DAG CLI (Phase-Agnostic):** `npm run ladder` (`status | ready | next | validate | brief <ID> | prompt <ID> | copy <ID> | export-slice <ID> | handoff <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | start <ID> | done <ID> | status-set <ID> <STATUS> | note <ID> "<text>"`) or `/ladder` slash command (`/ladder get dag`, `/ladder get implementable nodes`, `/ladder get prompt for phase <ID>`, `/ladder execute phase <ID>`, `/ladder pack for elephant [phase <ID>]`, `/ladder goldfish <ID>`, `/ladder drift <ID>`, `/ladder add phase <ID> ...`)
 - **External Elephant Context Pack Generator:** `npm run elephant:pack -- [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--include-spec] [--no-spec] [--include-tests] [--include-scripts] [--clip] [--clip-delta]` (writes `artifacts/elephant-pack-latest.md`)
 - **WSL2 Git Sandbox Guardrail:** Always use `git --no-optional-locks` (or `GIT_OPTIONAL_LOCKS=0`) for read-only git commands (`status`, `log`, `diff`) so `.git/index.lock` never fails on sandboxed or read-only mounts.
@@ -29,22 +29,22 @@
 - **Audit Module Contract Headers:** `npm run headers:audit` (checks the `@module` header of every `.ts` file in `src/`, `scripts/`, `feasibility/`, `bench/`; `.mjs` scripts are outside it: format, required tags, `@see` targets, EARS invariants, stale `@scope` symbols; also enforced by `tests/scripts/audit-headers.test.ts`)
 
 ## 2. Architecture & Directory Routing
-- `src/sim/`: 2D PIC plasma & semiconductor physics simulation core (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson solver).
-- `src/webgpu/`: WebGPU compute pipelines and zero-readback particle/field rendering passes.
+- `src/sim/`: Shared TypeScript schema and setup layer (`materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`, plus the setup parts of `deposit`, `poisson`, `pump` and `diagnostics`), and the frozen CPU time-stepping solver until the `GPU-ONLY` phases delete it (ADR-0021).
+- `src/webgpu/`: The only time-stepping engine: 2D PIC plasma and semiconductor physics in WebGPU compute pipelines (Yee-grid Maxwell FDTD, particles, covalent bonds, Poisson relaxation), plus zero-readback particle/field rendering passes.
 - `src/ui/`: Didactic browser interface, session controller, workspace events, camera controls, HUD overlay, ammeter/voltmeter probes, and RLE URL sharing.
 - `lessons/`: JSON curriculum presets (`lessons/*.json`) and manifest (`lessons/index.json`), **generated** from `STAGE1_EXPERIMENTS` in `src/ui/experiments.ts` by `npm run export:lessons` and checked byte-for-byte by `tests/ui/lessons.test.ts`. Edit the TypeScript, never the JSON.
 - `scripts/`: Local and LAN HTTP server (`serve.js`), process liveness checker (`server-info.js`), and network utilities.
 - `tests/`: Unit and integration test suites using Vitest (`tests/sim/`, `tests/ui/`, `tests/webgpu/`, `tests/feasibility/`, `tests/gpu/`, `tests/e2e/`).
 - `docs/`: Architectural specifications (`architecture.md`), Architecture Decision Records (`docs/adr/`), and LLM context manifests.
-- `feasibility/`: Automated physical validity test suite validating macroscopic semiconductor and circuit benchmarks.
+- `feasibility/`: Legacy CPU validity suite (F1–F8) on drifted scene topologies. It is not ported: analytic content moves into Tier 1 micro-scenarios, and the suite is deleted in a `GPU-ONLY` phase (ADR-0021).
 - `bench/`: WebGPU throughput benchmarking suite for Node (Dawn) and browser environments.
 - `.agents/`, `.agent/skills/`, `.claude/skills/`, `.claude/settings.json`: agent configuration, tracked in git. Only scratch state is ignored (`.agent/tmp/`, `.agents/scratch/`, `.agents/teamwork/`, `.claude/worktrees/`, `.claude/settings.local.json`). Define each skill or command in one place: `.claude/skills/` links to the plugin's skills and never copies them.
 
 ## 3. Global Invariants, Memory Layout & Code Style
 - Every source file header defines `@scope`, `@anti-scope`, and EARS `@invariants`. Read a file's header before editing it. Header format (parsed by `scripts/export-graph-docs.ts` into `docs/generated/MODULE-CONTRACTS.md`): first block comment in the file; `@module <repo-relative path> — <description>`; `@scope`, `@anti-scope`, then `@invariants` with each invariant on ONE line starting with `- ` (`WHEN … THE <module> SHALL …`); one `@see <relative path>` per line. A wrapped invariant line becomes a separate broken bullet in the index.
 - **Strict TypeScript & Hygiene**: Zero `any` in production code.
-- **Dual-Engine Parity**: CPU (`src/sim/`) and WebGPU (`src/webgpu/`) must maintain macroscopic statistical parity across all physics stages.
-- **Strict Operator Locality**: Microscopic physics stages (`stagePush`, `stageBondEvents`, `stagePump`, `stageDeposit`, `stageAdvanceE`, `stageThermostat`) must depend strictly on local fields, local particle state, and local site materials. Global topology sniffing (`hasDiode`, `isReverseBias`, P/N centroid scanning) and wire-snatching lead replenishment (`markLeadReachable`) are forbidden.
+- **WebGPU First-Principles & Numerical Stability Invariants (ADR-0021)**: `src/webgpu/` is the only time-stepping engine, and no phase, review or test carries a CPU/GPU parity requirement. A physics claim is verified by discrete conservation, then closed-form or manufactured solutions, then GPU self-convergence. Never store numerical outputs of a coupled multi-step simulation as a reference, even as a change detector. Tier 1 tests are geometry-minimal first-principles micro-scenarios with no lesson presets; Tier 2 physics contracts apply only to lessons on the new architecture in trusted regimes, and other lessons get smoke checks or a deferred contract. The CPU time-stepping solver in `src/sim/` is frozen: never change its behaviour or fix physics there. No open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`.
+- **Strict Operator Locality**: Microscopic physics stages (`push`, `bondEvents`, `pump`, `deposit`, `advanceE`, `thermostat` in `FULL_STEP`, `src/webgpu/engine.ts`) must depend strictly on local fields, local particle state, and local site materials. Global topology sniffing (`hasDiode`, `isReverseBias`, P/N centroid scanning) and wire-snatching lead replenishment (`markLeadReachable`) are forbidden.
 - **Zero-Readback Rendering & GPU-Native Diagnostics**: WebGPU compute advances VRAM state and feeds direct render passes without GPU-to-CPU staging readbacks during active playback. Oscilloscope observables are reduced in VRAM via workgroup-shared memory and sampled asynchronously via double-buffered staging (ADR-0017).
 - **Offline-First Portability**: All assets use relative paths (`./`); state persistence operates offline via URL hashes and browser-standard `localStorage` / `IndexedDB`.
 - **16-Byte Vector Alignment & Explicit Struct Offsets**: In uniform and storage buffers, `vec3` and `vec4` (both float and integer) require 16-byte alignment. Every struct in WGSL must include explicit comment annotations for field offsets, sizes, and stride:
@@ -74,7 +74,7 @@
   - Electromagnetic fields (`Ex`, `Ey`, `Bz`) evolve dynamically via 2D Maxwell FDTD at a slowed speed of light $c$, subject to the Courant condition $c \cdot \Delta t \cdot \sqrt{2} / \Delta x \le 1$.
   - Canonical electrostatic potential relaxation uses the 4-color 9-point isotropic Mehrstellen stencil with Dirichlet-pinned electrodes (`nodeElectrodeId > 0`) and Dirichlet outer boundaries (`phi = 0`).
   - Preserve the rotational Faraday component $\mathbf{E}_{\text{rot}}$ ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$) by coupling only the incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior). Never damp total $\mathbf{E}$ directly toward $-\nabla \phi$ with large $\alpha$.
-  - Known exception, scheduled for removal: the one-way `jAlpha` replenishment on current-carrying conductor edges (`src/sim/poisson.ts` 0.15, `src/webgpu/stages/fields.ts` 0.05) partially damps $\mathbf{E}$ toward $-\nabla\phi$ and is gated globally on `switchOpen`. Ladder phases `PHYS-1` (unify) and `PHYS-2` (retire via Helmholtz projection) own it. Do not copy the pattern elsewhere or tune it as a knob.
+  - Known exception, scheduled for removal: the one-way `jAlpha` replenishment in `couplePhiToE` on current-carrying conductor edges (`src/webgpu/stages/fields.ts`, 0.05) partially damps $\mathbf{E}$ toward $-\nabla\phi$ and is gated globally on `switchOpen`. Ladder phases `PHYS-1` and `PHYS-2` (retire via Helmholtz projection) own it. Do not copy the pattern elsewhere or tune it as a knob.
   - Never clamp `phi` to supply rail bounds (`[V_min, V_max]`) or `rho` to artificial ranges; inductive back-EMF spikes naturally exceed the DC source voltage.
   - Keep inner grid-relaxation loops (`relaxDirichletPhi`) and per-particle hot paths free of per-step heap allocations (`new Float64Array`, `.splice()`, object literals) and material-table branching.
 - **Continuous Potential Kernels & Conservation Laws**:
@@ -115,10 +115,13 @@
 ## 8. The "Never" List (Hard Constraints)
 - NEVER bypass failing tests, linters, or typechecks by weakening config rules or deleting physical conservation assertions (`totalCharge()`, energy/momentum conservation, Gauss's law).
 - NEVER violate a module's `@anti-scope` or rewrite a pattern tagged with `@see docs/adr/...` without reading the linked ADR first.
-- NEVER model holes as moving particles; holes are empty valence bond slots (`src/sim/bonds.ts`, ADR-0005).
+- NEVER model holes as moving particles; holes are empty valence bond slots (`src/webgpu/stages/bonds.ts`, ADR-0005).
 - NEVER allow a headless Dawn `GPU` instance to be garbage-collected while `GPUDevice` is active (ADR-0012).
 - NEVER issue parallel `staging.mapAsync(GPUMapMode.READ)` calls on Dawn; readbacks must be sequential (ADR-0012).
 - NEVER exceed 256 invocations per workgroup, 16 KB workgroup memory, or 8 storage buffers per shader stage in WGSL (ADR-0020).
+- NEVER add a CPU/GPU parity requirement, change the frozen CPU solver's behaviour, or close a physics gap because its CPU comparison was retired (ADR-0021).
+- NEVER delete `src/sim/engine.ts` before GPU evaluators for `energy()`, `totalCharge()` and momentum exist (ADR-0021).
+- NEVER commit Empirical / Golden-Value Output Snapshots of Coupled Simulations, in a file, a test constant or a gate; checking deterministic initial-buffer upload bytes during a setup refactor is allowed (ADR-0021).
 - NEVER damp total electric field $\mathbf{E}$ directly toward $-\nabla\phi$; always couple the curl-preserving incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$ (`alpha = 0.55` at electrode faces, `alpha = 0.0` in interior).
 - NEVER truncate continuous potential kernels with hard step cutoffs.
 - NEVER snap or teleport particle coordinates (`e.x`, `e.y`) across grid cells during bond freeing, hopping, or interface release.
@@ -168,7 +171,7 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
 ## Architectural Refactoring & ADR Guardrails (October 2026)
 
 ### 1. Strict Layer Dependency Hierarchy
-- Module imports MUST strictly point inward: `src/ui/` -> `src/webgpu/` -> `src/sim/`.
+- Module imports MUST strictly point inward: `src/ui/` -> `src/webgpu/` -> `src/sim/`, where `src/sim/` is the shared schema and setup layer (ADR-0021).
 - `src/sim/` must never import from `src/webgpu/`, `src/ui/`, DOM APIs, or the Node `webgpu` package.
 - `src/webgpu/` must never import from `src/ui/`. Shared camera/layer types and `packRenderUniforms` belong in `src/webgpu/renderContracts.ts`.
 
@@ -176,11 +179,11 @@ Some ADRs, file headers, comments and rules may have historical context drift. B
 - Whenever a code change modifies behavior governed by `@invariants` / `@anti-scope` at the top of a `.ts` file or a document in `docs/adr/`, update BOTH in the same step:
   1. Update the `@invariants` comment block at the top of the modified `.ts` file so code and comments never contradict each other.
   2. Never delete historical context in `docs/adr/*.md`; append an `## Amendment (<Month YYYY>) — <topic>` section at the bottom of the ADR explaining the new contract. If the amendment contradicts an earlier one, say which earlier text it supersedes.
-  3. In ADRs and docs, cite the symbol and file that holds a tuned constant (`ElectronPump` window in `src/sim/pump.ts`) rather than copying the number; copied constants are the main source of drift recorded in `docs/KNOWN-INCONSISTENCIES.md`.
+  3. In ADRs and docs, cite the symbol and file that holds a tuned constant (`WGSL_PUMP` window in `src/webgpu/stages/pump.ts`) rather than copying the number; copied constants are the main source of drift recorded in `docs/KNOWN-INCONSISTENCIES.md`.
 
 ### 3. Mandatory Verification & Entry-Point Stability
 - Run `npm run typecheck` and `npm test` after every step.
-- Run `npm run test:gpu` whenever modifying `src/sim/` physics stages or `src/webgpu/` shaders.
+- Run `npm run test:gpu` whenever modifying the `src/sim/` schema and setup layer or `src/webgpu/` shaders.
 - Preserve exports (`SimulationSession`, `flipBatteryPolarity`, `mountApp`) on `src/ui/app.ts` so `npm run build` (`esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js`) succeeds.
 
 ## 12. Living Implementation Ladder & External Elephant Workflow (Phase-Agnostic DAG Orchestrator)

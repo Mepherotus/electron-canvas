@@ -23,12 +23,14 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 ## Global Architectural Guardrails (Apply to All Phases)
 
-1. **Strict Inward Dependency Hierarchy:** `src/ui/` $\to$ `src/webgpu/` $\to$ `src/sim/`. Lower layers must never import from higher layers.
+1. **Strict Inward Dependency Hierarchy:** `src/ui/` $\to$ `src/webgpu/` $\to$ `src/sim/`, where `src/sim/` is the shared schema and setup layer (`materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`, and the setup parts of `deposit`, `poisson`, `pump` and `diagnostics`). Lower layers must never import from higher layers.
 2. **WebGPU Hardware Limits:**
    * `maxStorageBuffersPerShaderStage` $\le 8$ (strictly enforced; `push.ts`, `fields.ts`, and `bonds.ts` capture are already at $8/8$).
    * `@workgroup_size` product $\le 256$.
-3. **Physics Solver Preservation:** UI/CAD/Storyboard phases (`5A`–`5E`) must not alter core electrodynamics, Boris push, or covalent bond solver laws in `src/sim/` or `src/webgpu/stages/`. All CPU and WebGPU test files (`0` skipped) must remain 100% green at every phase boundary.
+3. **Physics Solver Preservation:** UI/CAD/Storyboard phases (`5A`–`5E`) must not alter core electrodynamics, Boris push, or covalent bond solver laws in `src/sim/` or `src/webgpu/stages/`. All test files (`0` skipped) must remain 100% green at every phase boundary.
 4. **Coordinate Convention:** Grid/world space is continuous and $y$**-up** (`j = 0` is the bottom row on screen). Cell `(i, j)` spans $[i, i+1) \times [j, j+1)$.
+5. **Single WebGPU Engine (ADR-0021):** `src/webgpu/` is the only time-stepping engine, and physics claims are verified by the ADR-0021 oracle hierarchy, not by CPU comparison. The CPU solver in `src/sim/` is frozen. No open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`.
+6. **Two-Tier Tests (ADR-0021):** Tier 1 is fast, geometry-minimal, first-principles micro-scenarios with no lesson presets. Tier 2 physics contracts apply only to lessons on the new architecture in trusted regimes; other lessons get smoke checks or a contract deferred to the owning `PHYS-*` phase.
 
 ## Completed Historical Baseline (`1` – `4B`)
 
@@ -44,16 +46,17 @@ It is parsed and validated directly by `scripts/ladder.ts` and the harness-agnos
 
 ## Worker Contract (applies to every phase; added by the Elephant review, November 2026)
 
-Every implementation agent follows these rules for every phase. They are repeated in short form as step 0 of each open phase's prompt.
+Every implementation agent follows these rules for every phase. They are repeated in short form as step 0 of each open phase's prompt. ADR-0021 overrides any open phase text that still asks for CPU measurement or CPU/GPU parity, until that phase is rescoped.
 
 A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant generates with `npm run ladder handoff <ID>` after resolving the Goldfish findings. It holds this contract, the phase spec and every binding note. Workers do not open this ladder, and change it only through `npm run ladder`. `npm run ladder start <ID>` refuses a missing or stale handoff file.
 
 1. **Read the whole handoff file.** That includes every `[Handoff Note]` under *Missing Information / TODOs*. Notes are binding and override the Functional Description, the Architectural Description and the prompt wherever they conflict; when two notes conflict, the later one wins. If the instructions are still ambiguous, record the question with `npm run ladder note <ID> "QUESTION: <text>"`, set `npm run ladder status-set <ID> BLOCKED`, and stop.
-2. **Measure before changing anything, on both engines.**
-   * Use the `PARITY-1` harness: `npm run measure -- --engine cpu|gpu [--step <n>]`, 3 seeds, at least 400 warmup steps and a window of at least 600 steps unless the phase says otherwise.
+2. **Measure before changing anything, on the GPU.**
+   * Use the `PARITY-1` harness: `npm run measure -- --engine gpu [--step <n>]`, 3 seeds, at least 400 warmup steps and a window of at least 600 steps unless the phase says otherwise.
    * Lesson claims are measured by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.
-   * Until `PARITY-1` is `DONE`, label every CPU-only number "CPU only".
+   * Always pass `--engine gpu`: without the flag the harness measures the frozen CPU `Engine`.
 3. **Never game the gate.**
+   * Never commit Empirical / Golden-Value Output Snapshots of Coupled Simulations: no numerical output of a coupled multi-step run may be stored as a reference, in a file, a test constant or a gate, even as a change detector. Checking deterministic initial-buffer upload bytes during a setup refactor is allowed.
    * Do not weaken a threshold, swap in an easier metric, tune a physics constant until a target passes, skip or delete a test, or loosen a conservation assertion (`totalCharge()`, energy, momentum, Gauss's law).
    * If a target cannot be met within the phase's rules: record the measured values, set the phase `BLOCKED`, and stop for Elephant review.
    * Never revert work when you block (`git checkout`, `git restore`, `git reset --hard`). A blocked phase has not reached a phase boundary, so a red test does not have to be cleaned up. Leave the changes in the working tree, and list the changed files and what is finished in the note.
@@ -88,6 +91,8 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
    * Close every phase with at least one entry (severity `none` if nothing went wrong), including phases that end `BLOCKED`. Append only; never edit other entries.
 
 ## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
+
+**ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. The order below applies once that gate clears.
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 

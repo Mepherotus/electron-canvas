@@ -1,5 +1,5 @@
 # ADR-0009: Match Core Pseudopotential to Grid Coulomb Wells for Delocalization
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/world.ts`, `src/sim/forces.ts`, `src/ui/experiments.ts`
 
 ## Context
@@ -22,3 +22,6 @@ Interactive lesson presets (`STAGE1_EXPERIMENTS` in `src/ui/experiments.ts`) sta
 
 ## Amendment (November 2026) — Documentation audit
 - The Decision's `latticeScattering: 'full'` for circuit presets and the Consequences list (`f1`–`f5`, `sandbox` with $U_0 = 0.45$) are superseded by the October amendment: lessons inherit `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRadius: 0.50`, `coreRepulsion: 0.45`) from `src/ui/experiments.ts`, and individual presets override only what they teach (for example `f5-inductor` uses `coreRepulsion: 0.20`). The delocalization re-verification requirement still applies whenever core radius, core repulsion or $\Delta x$ change.
+
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/forces.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). This decision now applies to the WebGPU push stage (`src/webgpu/stages/push.ts`); world defaults stay in `src/sim/world.ts`.

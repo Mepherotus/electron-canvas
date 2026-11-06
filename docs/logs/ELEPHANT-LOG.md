@@ -519,3 +519,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The phase spec set the HUD window to 512 steps without revisiting the 400-step default of `--warm`.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → when a spec compares a windowed estimator, require warmup of at least the window length.
 - **Status:** open
+
+### 2026-11-06 | — | major | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Calibrate and land the ADR-0021 governance change and the Graphify deleted-file fix.
+- **Friction:** Several brief and recon premises did not survive checking. The recon's "2-phase migration plus one-time `--force`" was wrong: real `graphify update .` drops deleted files without `--force`. "Entries #53, #55, #64" were line numbers in `docs/KNOWN-INCONSISTENCIES.md`. `localRho` was not in `AGENTS.md`. The recon's worktree was 3 commits behind `main`. The rule Goldfish G3 applies lived in files the brief did not list. My own review §6.2 then repeated the error by listing a parity rule in `src/webgpu/AGENTS.md`: its one "parity" hit is Red/Black colouring, not engine parity. The stub `to_json` in `tests/scripts/graph-pipeline.test.ts` had no node-count rule, so the existing deleted-file test could not see the bug, and my first new test stayed green on unpatched code because the re-extracted README's new node offset a single lost node.
+- **Impact:** One extra review round before approval, a corrected migration recipe, and one test redesign. A one-time `--force` would have disarmed the shrink guard for no reason.
+- **Workaround:** Reproduced the guard on real Graphify 0.9.97 in a disposable repository, read each premise against the code, and confirmed the new test failed before patching.
+- **Suspected cause:** The recon read `to_json` but not the `_check_shrink` path used by `graphify update`, and grep hits for "parity" were counted without reading them.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → when a recon claims a tool fails, require a run of that tool in a disposable repository, and cite entries by section and title, never by line number.
+- **Status:** open

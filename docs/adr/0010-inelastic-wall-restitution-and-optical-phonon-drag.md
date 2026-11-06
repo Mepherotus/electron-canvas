@@ -1,5 +1,5 @@
 # ADR-0010: Apply Inelastic Wall Restitution and Optical Phonon Drag for Boundary Damping
-- **Status:** Partially superseded (phonon drag removed; outer-wall restitution kept as an explicit regime parameter, see the November 2026 amendment and ADR-0018)
+- **Status:** Partially superseded (phonon drag removed; outer-wall restitution kept as an explicit regime parameter, see the November 2026 amendment and ADR-0018; CPU counterparts retired under ADR-0021)
 - **Source Modules:** `src/sim/forces.ts`, `src/sim/engine.ts`, `src/sim/thermostat.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/thermostat.ts`
 
 ## Context (Historical)
@@ -36,3 +36,6 @@ To prevent macroscopic Langmuir plasma oscillations ($\omega_p = \sqrt{n e^2 / (
 ## Amendment (November 2026) — Documentation audit
 - **Scope of "superseded":** optical phonon drag, tangential transfer and boundary core scaling were removed. Inelastic outer-wall restitution was not removed outright: it survives as the explicit regime parameter `wallRestitution` (0.35 when `dampedWall` is on, 1.0 otherwise; ADR-0018), and every interactive lesson runs with `dampedWall` on.
 - **Consequences, restated precisely:** internal material-interface reflections are elastic in every regime. Outer-box reflections are elastic only when `dampedWall` is off (the closed-box conservation regime used by the symplectic tests). Free-electron Langevin damping is also a `dampedWall`-regime feature. Energy-conservation assertions therefore belong to the `dampedWall: false, heatExchangeRate: 0` configuration.
+
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/forces.ts`, `src/sim/engine.ts` and `src/sim/thermostat.ts` are frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). Elastic boundary reflections and the Ornstein-Uhlenbeck thermostat stay binding on `src/webgpu/stages/push.ts` and `src/webgpu/stages/thermostat.ts`.

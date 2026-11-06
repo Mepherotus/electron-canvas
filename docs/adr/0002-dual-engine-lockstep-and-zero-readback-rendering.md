@@ -1,5 +1,5 @@
 # ADR-0002: Run Dual-Engine Lockstep for Probes and Zero-Readback Rendering
-- **Status:** Superseded by [ADR-0017](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md) (October 2026)
+- **Status:** Superseded by [ADR-0017](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md) (October 2026) and [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md) (November 2026)
 - **Source Modules:** `src/sim/engine.ts`, `src/webgpu/engine.ts`, `src/webgpu/renderer.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts`
 
 > **Note (October 2026):** Superseded by [ADR-0017: GPU-Native Diagnostic Reductions and Retirement of Browser CPU Lockstep](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md). Per-frame CPU lockstep stepping was retired in favor of GPU-native diagnostic reductions and double-buffered asynchronous staging readbacks. The CPU engine is retained as an offline/test reference and fallback. Historical context is preserved below.
@@ -31,3 +31,6 @@ To support autonomous GPU-native diagnostic reductions (AP-3) without stalling t
 - While `gpuEngine` is active the CPU `Engine` does not step, so `cpuEngine.grid.rho` is frozen. The UI (`SimulationController` / `src/ui/app.ts`) therefore only evaluates the electrode drive on the CPU (`Engine.refreshElectrodes(false)`: electrode nodes of `grid.phi` pinned to `electrodeVoltages`, no interior relaxation, `phiPrev` untouched) and uploads it with `WebGPUEngine.uploadPhi(phi, true)`, which writes the new `pinPhi` storage buffer only.
 - The GPU's live interior `phi` / `phiPrev` are never overwritten per frame. `snapshotPhi` copies `phiPrev = phi` first and only then pins electrode nodes to `pinPhi` (when `usePinnedPhi`), so `couplePhiToE` couples exactly the electrode voltage increment and a telescoping interior `-grad(phi_t - phi_{t-dt})`. The previous per-frame full `uploadPhi` integrated `-grad(phi_GPU - phi_CPU(rho_t0))` into `fieldEB` every frame without bound.
 - `uploadPhi(phi)` without the flag remains a cold-start/test operation that overwrites `phi`, `phiPrev` and `pinPhi`.
+
+## Amendment (November 2026) — CPU solver retirement
+[ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md) supersedes what remained of this ADR: the requirement that the CPU and GPU engines stay statistically identical no longer applies, and the CPU engine is not kept as a fallback. The zero-readback rule stays in force through ADR-0017. The rejected alternative of a GPU-only simulation with per-frame `mapAsync` also stays rejected: ADR-0021 is GPU-only with the non-blocking staging ring, which is a different design.

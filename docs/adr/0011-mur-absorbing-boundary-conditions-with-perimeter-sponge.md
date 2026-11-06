@@ -1,5 +1,5 @@
 # ADR-0011: Combine First-Order Mur ABC with 4-Cell Outer Magnetic Sponge
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/field.ts`, `src/webgpu/stages/fields.ts`
 
 ## Context
@@ -15,3 +15,6 @@ Terminate open domain edges using first-order Mur Absorbing Boundary Conditions 
 ## Consequences & Invariants
 - First-order Mur ABC and the 4-cell $B_z$ sponge require zero auxiliary buffer allocations.
 - Outer perimeter cells ($4$ grid cells from domain edges) are reserved for wave absorption and must not contain active circuit elements.
+
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/field.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). This decision now applies to `src/webgpu/stages/fields.ts` alone.

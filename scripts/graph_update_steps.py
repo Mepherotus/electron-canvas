@@ -10,7 +10,8 @@
 - WHEN more than half of the expected chunks are missing or invalid, or the chunks hold no nodes at all for a non-empty uncached list, THE steps module SHALL exit 1 without changing `graph.json`.
 - WHEN some uncached files got no nodes, THE steps module SHALL print a warning and continue, because a file can legitimately yield nothing.
 - WHEN `to_json` refuses to shrink the graph, THE steps module SHALL restore `graph.json` and exit 1.
-- WHEN a changed document is re-extracted or a document is deleted, THE steps module SHALL retire only that document's saved semantic nodes before `to_json`, so its guard still protects every unchanged file.
+- WHEN a changed document is re-extracted, THE steps module SHALL retire only that document's saved semantic nodes before `to_json`, so its guard still protects every unchanged file.
+- WHEN a file listed in `deleted_files` is absent from disk under `ROOT`, THE steps module SHALL retire all its saved nodes of any origin before `to_json`, so a real deletion passes the armed guard.
 - WHEN `finalize` runs, THE steps module SHALL keep existing labels, add only non-empty new labels, and record node-to-label assignments for curated names, never for hub fallback names.
 - WHEN `finalize` leaves any community unlabeled, THE steps module SHALL keep the labels it applied, record the remaining count in the status file and exit 1, so `finalized` is never reported.
 - WHEN `prepare` finds an unlabeled community with at least `CARRY_SHARE` of its nodes under one recorded label, THE steps module SHALL reuse that label unless another community already holds it, so each name stays on one community.
@@ -23,6 +24,7 @@ import re
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 OUT = Path('graphify-out')
 GRAPH = OUT / 'graph.json'
 STATUS = OUT / '.graphify_update_status.json'
@@ -210,18 +212,24 @@ def partly_read(coverage):
 def relative(source):
     path = Path(str(source or ''))
     try:
-        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+        return (ROOT / path).resolve().relative_to(ROOT).as_posix()
     except ValueError:
         return path.as_posix()
 
 
-def write_graph(graph, communities, labels, replaced):
-    """Writes through `to_json` with its guard armed, after retiring the saved semantic nodes of `replaced` files."""
+def write_graph(graph, communities, labels, replaced, deleted):
+    """Writes through `to_json` with its guard armed, after retiring saved semantic nodes of `replaced` files and all saved nodes of files gone from disk."""
     from graphify.export import to_json
 
     original = GRAPH.read_bytes()
     saved = json.loads(original)
-    kept = [n for n in saved['nodes'] if n.get('_origin') == 'ast' or relative(n.get('source_file')) not in replaced]
+    gone = {relative(f) for f in deleted if not (ROOT / relative(f)).exists()}
+
+    def survives(node):
+        source = relative(node.get('source_file'))
+        return source not in gone and (node.get('_origin') == 'ast' or source not in replaced)
+
+    kept = [n for n in saved['nodes'] if survives(n)]
     if len(kept) < len(saved['nodes']):
         print(f'[graph:update] retired {len(saved["nodes"]) - len(kept)} saved node(s) of {len(replaced)} replaced file(s)')
         write_json(GRAPH, {**saved, 'nodes': kept})
@@ -287,7 +295,7 @@ def merge():
         dispatched = {f for kind in SEMANTIC_TYPES for f in incremental.get('new_files', {}).get(kind, []) if not is_generated(f)}
         extracted = {relative(n.get('source_file')) for n in nodes}
         replaced = {relative(f) for f in deleted} | ({relative(f) for f in dispatched} & extracted)
-        if not write_graph(graph, communities, labels, replaced):
+        if not write_graph(graph, communities, labels, replaced, deleted):
             print('[graph:update] ERROR: refused to shrink graph.json.')
             sys.exit(1)
         print(f'[graph:update] merged: {graph.number_of_nodes()} nodes, {graph.number_of_edges()} edges')

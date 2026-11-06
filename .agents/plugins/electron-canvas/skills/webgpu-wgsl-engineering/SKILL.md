@@ -98,14 +98,14 @@ fn deposit_charge(node_idx: u32, charge_norm: f32) {
 ```
 5. In the subsequent field/solver compute pass, convert back to `f32` and divide by $S$.
 
-## 4. Dual-Engine Parity & Storage Buffer Ceilings
+## 4. WebGPU First-Principles Invariants & Storage Buffer Ceilings
 
 ### Storage Buffer Binding Ceiling (`maxStorageBuffersPerShaderStage <= 8`)
 - Baseline WebGPU mobile profiles restrict each shader stage to at most **8 storage buffers** (`maxStorageBuffersPerShaderStage = 8`).
 - In `FieldStage` (`src/webgpu/stages/fields.ts`), Group 1 binds exactly **8 storage buffers** (`fieldEB`, `fieldJ`, `murPrev`, `sites`, `rho`, `phi`, `phiPrev`, `pinPhi`) alongside Group 0's uniform `SimParams`. Never add a 9th storage buffer to a single compute or render stage; pack fields into interleaved structs (`FieldCell`) or bit-packed `u32` words (`SiteCell`) when adding state.
 
-### Dual-Engine Shader Parity (`src/sim/` <-> `src/webgpu/stages/`)
-Every WGSL compute stage must maintain mathematical parity with the CPU reference engine:
+### WGSL Stage Invariants (ADR-0021)
+WebGPU is the only time-stepping engine. Verify every WGSL compute stage with the ADR-0021 oracle hierarchy in geometry-minimal Tier 1 micro-scenarios, never by comparing against `src/sim/`. Never store numerical outputs of a coupled multi-step run as a reference (ADR-0021 bans Empirical / Golden-Value Output Snapshots of Coupled Simulations):
 - **`WGSL_FIELDS` (`src/webgpu/stages/fields.ts`)**:
   - `copyPhiToPrev` snapshots `phiPrev[idx] = phi[idx]` before running **6 4-color 9-point isotropic Mehrstellen sweeps** (`relaxPhiColor0`..`relaxPhiColor3`, ADR-0019), preserving pinned electrode voltages when `params._pad0 == 1u` (`usePinnedPhi`).
   - `couplePhiToE` couples the curl-preserving incremental gradient `E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)` (`alpha = 0.55` at electrode boundaries, `alpha = 0.0` in interior) and zeros internal $\mathbf{E}$ inside multi-cell PSU electrodes (`isElectrodeCell`), while `halfB` zeros internal $B_z$ inside electrode cells.

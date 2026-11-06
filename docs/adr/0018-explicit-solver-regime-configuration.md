@@ -1,5 +1,5 @@
 # ADR-0018: Explicit Solver Regime Configuration and Decoupling from Physical Core Radius
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/world.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`, `src/webgpu/layout.ts`, `src/webgpu/state.ts`
 
 ## Context
@@ -53,3 +53,6 @@ Keying macroscopic solver algorithms to a continuous physical parameter (`coreRa
 - **Relaxation scheme:** `dirichletRelaxation` runs the 4-color 9-point Mehrstellen relaxation of ADR-0019, not Red-Black SOR.
 - **Flag bit 7:** `SIM_FLAG_PUMP_REVERSE_REGULATION` is still packed and unpacked for layout stability but is read by neither pump since the contact recirculator (ADR-0006) removed reverse-bias sniffing. Treat bit 7 as reserved.
 - **Legacy default:** `DEFAULT_WORLD.coreRadius` is `0.3`, below the `0.3001` threshold, so raw `DEFAULT_WORLD` resolves to the undamped closed-box regime while lessons (`coreRadius: 0.50`) resolve to the damped regime.
+
+## Amendment (November 2026) — CPU solver retirement
+The CPU `Engine` stops being a consumer of the regime flags under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). `resolveWorldSettings` (`src/sim/world.ts`) and explicit regime flags stay in the TypeScript setup layer and keep driving `src/webgpu/layout.ts` and `src/webgpu/state.ts`. "Bit-exact regression parity" in the Consequences refers to CPU history and sets no requirement on new work.

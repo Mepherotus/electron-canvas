@@ -1,5 +1,5 @@
 # ADR-0001: Adopt 2D Maxwell Yee-Grid FDTD with Slowed Light Speed
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/field.ts`, `src/webgpu/stages/fields.ts`, `src/sim/world.ts`
 
 ## Context
@@ -15,3 +15,6 @@ Evolve the full 2D electromagnetic fields ($E_x, E_y, B_z$) on a staggered Yee l
 ## Consequences & Invariants
 - All world configurations must satisfy the light Courant condition: $c \cdot \Delta t \cdot \sqrt{2} / \Delta x \le 1.0$.
 - Electron velocities must remain non-relativistic with respect to the slowed speed of light ($v_{\max} \le 0.1c$) to maintain causal separation between field propagation and charge drift.
+
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/field.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). This decision now applies to `src/webgpu/stages/fields.ts` alone.

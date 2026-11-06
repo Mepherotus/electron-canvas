@@ -1,5 +1,5 @@
 # ADR-0006: Eliminate Space-Charge Stall via Relaxed Potential and Contact Injection
-- **Status:** Accepted, heavily amended (read the November 2026 amendment first)
+- **Status:** Accepted, heavily amended (read the November 2026 amendments first; CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/psu.ts`, `src/sim/pump.ts`, `src/sim/poisson.ts`, `src/webgpu/stages/fields.ts`, `src/webgpu/stages/pump.ts`
 
 ## Context
@@ -43,3 +43,6 @@ This ADR has accumulated amendments that contradict each other. Read this one fi
 - **Superseded by later amendments:** the original Decision (`V_meas = q_accum / C_eff`, 12 Red-Black SOR sweeps, interior `alpha = 0.20`) and the "GPU pump parity" amendment (`minHighReserve`, `< 32`-site lead replenishment, `_pad0` bit 7 `isReverseBiasedDiode`).
 - **Recirculation window:** neither earlier formula is in the code. The 0.45 upper bound in the "Neutral Ohmic Contact Recirculator" amendment and the `clamp(0.05 + 0.0035 * deltaV, 0.08, 0.12)` window in the "Steady-State" amendment both differ from the implementation. At the time of this audit both engines use `clamp(0.06 + 0.06 * deltaV, 0.10, 0.30)` (`src/sim/pump.ts`, `src/webgpu/stages/pump.ts`). Treat the code as authoritative; amendments should cite the symbol rather than copy constants that will drift again.
 - **J-gated longitudinal cleaning:** the "Steady-State" amendment states `alpha = 0.15`. The CPU uses `jAlpha = 0.15` (`src/sim/poisson.ts`) but the GPU uses `0.05` (`src/webgpu/stages/fields.ts`), a known CPU/GPU split. The mechanism partially damps $\mathbf{E}$ toward $-\nabla\phi$ on current-carrying edges and depends on a global `switchOpen` gate, so it conflicts with the `AGENTS.md` coupling rule and with strict operator locality. It is scheduled for unification in ladder phase `PHYS-1` and retirement by Helmholtz longitudinal/transverse projection in `PHYS-2`; do not extend it.
+
+## Amendment (November 2026) — CPU solver retirement
+The CPU `relaxDirichletPhi` stepping path (`src/sim/poisson.ts`) and the CPU `ElectronPump` stepping path (`src/sim/pump.ts`) are frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). Text describing both engines now binds `src/webgpu/stages/fields.ts` and `src/webgpu/stages/pump.ts` alone. Electrode discovery (`src/sim/psu.ts`) stays in the TypeScript setup layer. Any contact data `GpuState` reads from the CPU pump today must move to that layer before the solver is deleted.

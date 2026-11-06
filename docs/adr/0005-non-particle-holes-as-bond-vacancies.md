@@ -1,5 +1,5 @@
 # ADR-0005: Model Holes as Valence Bond Vacancies Rather Than Autonomous Particles
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/bonds.ts`, `src/sim/bondDynamics.ts`, `src/webgpu/stages/bonds.ts`
 
 ## Context
@@ -22,3 +22,6 @@ Model holes strictly as empty valence orbital slots (`slotOccupant[slot] == -1`)
 
 ## Amendment (November 2026) — Documentation audit
 - The capture amendment above names a single `capturePartner`. The code now deposits the released binding energy through `latticeSinkPairs` (`src/sim/bondDynamics.ts`, `src/webgpu/stages/bonds.ts`): it prefers the breathing mode of up to two opposite-neighbour pairs (left/right and down/up, claiming up to 4 nuclei) and falls back to the `(host, capturePartner)` pair only at interfaces. The conservation argument is unchanged: every kick is an equal-and-opposite pair, so no net momentum is injected.
+
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/bondDynamics.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). The rule that holes are empty bond slots, never particles, is unchanged and binds `src/webgpu/stages/bonds.ts`. Initial bond layout stays in the TypeScript setup layer.

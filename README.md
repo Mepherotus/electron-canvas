@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml)
 
-> An interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamics laboratory that runs on WebGPU, with a CPU reference engine for testing and parity checks.
+> An interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamics laboratory that runs on WebGPU.
 
 Electron Canvas lets students, educators, and engineers explore circuit theory and solid-state device physics from first principles. Unlike lumped SPICE circuit simulators that assume equations like $V = IR$ or $I = C \frac{dV}{dt}$, Electron Canvas simulates electrons moving through continuous electromagnetic fields and crystalline semiconductor lattices. Resistance, inductance, capacitance, PN junction depletion zones, and transistor action are meant to emerge from discrete physical laws rather than be scripted.
 
@@ -18,8 +18,8 @@ Electron Canvas lets students, educators, and engineers explore circuit theory a
   - Compute shaders handle Boris particle pushing, Esirkepov current deposition, Yee Maxwell field integration, 4-color Mehrstellen potential relaxation, and covalent bonding ([ADR-0019](docs/adr/0019-isotropic-grid-operators-and-neutral-init.md)).
   - Particle and field storage buffers bind directly into the render passes; there are no GPU-to-CPU readbacks for drawing.
   - Voltmeter, ammeter, and thermometer readings are reduced in VRAM and read back asynchronously through a double-buffered staging ring ([ADR-0017](docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)).
-- **CPU Reference Engine**:
-  - The CPU engine (`src/sim/`) is the ground truth for headless unit, integration, and feasibility tests and for CPU/GPU statistical parity checks. It is not a browser fallback: without WebGPU the app shows a "WebGPU required" notice.
+- **Single WebGPU Engine**:
+  - WebGPU is the only time-stepping engine ([ADR-0021](docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)). `src/sim/` holds the shared TypeScript schema and setup code, plus a frozen CPU solver that is being retired. There is no browser fallback: without WebGPU the app shows a "WebGPU required" notice.
 - **Interactive Didactic Instruments**:
   - Voltmeter, ammeter with Gaussian spatial band averaging ([ADR-0013](docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)), thermometer, dual-axis oscilloscope, and a live 1D band/potential profile.
   - Grid-paint brushes (conductors, insulators, intrinsic silicon, N/P dopants, contacts, switches) with stroke interpolation, box and stamp modes.

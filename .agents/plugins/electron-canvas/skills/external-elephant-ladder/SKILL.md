@@ -61,7 +61,7 @@ Before exporting the slice, the elephant runs the code-fit pass in `docs/EXTERNA
 3. **Review in Stages, Each in Its Own Fresh Subagent Where Available:** using only the slice, `AGENTS.md`, and the files it references (never the full ladder or an elephant pack):
    - **G1 Comprehension:** paraphrase goal, deliverables and gate; list everything that had to be guessed.
    - **G2 Code fit:** verify every referenced file, function signature, DOM ID, buffer binding and test name against `src/`, `index.html`, and `docs/UI-UX-SPEC.md`.
-   - **G3 Physics & invariants:** check `maxStorageBuffersPerShaderStage <= 8`, `@workgroup_size <= 256`, `y-up` grid coordinates (`j = 0` at bottom), `src/ui/ -> src/webgpu/ -> src/sim/` inward dependencies, operator locality, CPU/WebGPU parity, and the ADRs the slice cites.
+   - **G3 Physics & invariants:** check `maxStorageBuffersPerShaderStage <= 8`, `@workgroup_size <= 256`, `y-up` grid coordinates (`j = 0` at bottom), `src/ui/ -> src/webgpu/ -> src/sim/` inward dependencies, operator locality, the ADR-0021 single-engine rules and oracle hierarchy (no CPU/GPU parity requirement, no change to the frozen CPU solver, no physics gap closed by retiring its comparison, no Empirical / Golden-Value Output Snapshots of Coupled Simulations, Tier 1 scenarios free of lesson presets), and the ADRs the slice cites.
    - **G4 Readiness:** acceptance thresholds are numeric and measurable, and the gate would catch a wrong implementation.
 4. **Report, Don't Fix:** Each stage returns its findings to the coordinating session with `send_message` and writes no shared file; never read conversation transcripts or an existing goldfish file. The coordinator writes the findings (`G<stage>-<n>`, severity 🔴 Blocker / 🟡 Major / 🟢 Nit, slice location, `file:line` evidence, suggestion) to `.agent/tmp/phase-<ID>-goldfish.md`. The Goldfish edits neither code nor the ladder; the only file it may append to is `docs/logs/GOLDFISH-LOG.md`, where it logs the friction of doing the review (not findings about the phase) in the standard format, ending with at least one entry.
 5. **Elephant Resolves:** The elephant verifies each finding, assigns FIX / DEFER / REJECT, edits the phase spec, and records one line per finding:
@@ -82,7 +82,7 @@ Run execution in a new session that did not perform the Goldfish review, after t
    ```
 2. **Implement Strictly Within Scope:**
    - Follow the phase's `Architectural / Design Description`, `Open Checkpoints / Notes`, and `Agent Prompt`.
-   - Respect all `AGENTS.md` invariants and preserve 100% CPU/WebGPU physics parity.
+   - Respect all `AGENTS.md` invariants, including the ADR-0021 single-engine rules.
 3. **Run Verification Gate:**
    ```bash
    npm run typecheck && npm test

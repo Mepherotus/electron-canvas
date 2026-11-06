@@ -1,5 +1,5 @@
 # ADR-0017: GPU-Native Diagnostic Reductions and Retirement of Browser CPU Lockstep
-- **Status:** Accepted (Supersedes [ADR-0002](./0002-dual-engine-lockstep-and-zero-readback-rendering.md))
+- **Status:** Accepted (Supersedes [ADR-0002](./0002-dual-engine-lockstep-and-zero-readback-rendering.md)); Decisions 3–6 amended by [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **Source Modules:** `src/webgpu/engine.ts`, `src/webgpu/stages/thermostat.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts`, `src/ui/probes.ts`, `src/sim/engine.ts`
 
 ## Context
@@ -72,3 +72,10 @@ However, per-frame dual-engine stepping created significant architectural fricti
 - **One estimator:** the CPU path now samples once per frame through `ProbeManager.sample`, and `SimulationController` shares `ProbeManager.rings`, so both engines and the browser use one window, measured in simulation steps, and one elapsed-time-normalised ammeter EMA. `ProbeManager.refresh` displays that state and no longer advances the EMA.
 - **Headless reads:** `SimulationController.stepFrameSettled` awaits `flushDiagnostics` for measurement harnesses. The browser keeps the non-blocking `pollDiagnostics`, so the zero-readback rule of this ADR is unchanged for playback.
 - **GPU warmup:** `SimulationSession.applyLessonStep` with `gpuWarmupFrame` hooks (`buildGpuWarmupHooks` in `src/ui/sessionController.ts`) steps warmup in frame chunks, refreshing electrode pins and advancing the clocks. This supersedes any reading of a lesson warmup as one uninterrupted `gpuEngine.step` call.
+
+## Amendment (November 2026) — CPU solver retirement
+[ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md) amends this ADR as follows:
+- **Decisions 3 and 4 (no per-frame CPU stepping, clock sync):** Decision 3 stands. Clock and AC phase move off `cpuEngine` into TypeScript helpers that do not step physics, once a `GPU-ONLY` phase provides them.
+- **Decision 5 (electrode drive):** electrode waveform evaluation stays in TypeScript, and the `uploadPhi(phi, true)` rule of never overwriting the live interior stands. Only the dependence on `Engine.refreshElectrodes` is retired.
+- **Decision 6 (retained roles):** superseded. The CPU solver no longer serves as test reference, parity counterpart or headless fallback. Initial state and `checkStability` stay as TypeScript setup without time-stepping. `syncTo(cpuEngine)` for inspection and `#e=` / JSON export must be replaced before the solver is deleted. ADR-0021 records how CI replaces the headless CI role.
+- **Superseded text:** the Consequence requiring a graceful `cpuEngine.step()` fallback, already corrected by the November 2026 audit amendment, is superseded.

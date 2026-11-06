@@ -8,7 +8,7 @@
  * - THE tests SHALL fail if an AST-only fallback looks like a semantic refresh, or if label carryover names a new cluster or reuses a name.
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
- * - THE tests SHALL fail if a re-extracted or deleted document blocks `merge`, or if a lost node of an unchanged file gets past the guard.
+ * - THE tests SHALL fail if a re-extracted document or a file deleted from disk blocks `merge`, or if a lost node of an unchanged file gets past the guard.
  * - THE tests SHALL fail if `agy` is spawned with no LLM work, on a model other than `gemini-3.8-flash-medium`, with more than its exact output files writable, or if a run that wrote nothing exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
@@ -352,7 +352,7 @@ describe('keyless semantic pipeline', () => {
   });
 });
 
-// A stand-in for the Graphify package that keeps the guard rule that matters: to_json refuses when a saved semantic node is missing.
+// A stand-in for the Graphify package that keeps both guard rules that matter: to_json refuses when a saved semantic node is missing or the node count falls.
 const FAKE_GRAPHIFY: Record<string, string> = {
   'graphify/__init__.py': '',
   'graphify/build.py': `
@@ -366,6 +366,7 @@ def build_merge(chunks, graph_path, prune_sources, root, directed):
     fresh = [n['id'] for n in chunks[0]['nodes']]
     gone = {n['source_file'] for n in chunks[0]['nodes']} | set(prune_sources or [])
     if 'DROP_UNCHANGED' in __import__('os').environ: gone.add('docs/keep.md')
+    if 'DROP_LIVE_AST' in __import__('os').environ: gone.add('scripts/a.ts')
     return G([n['id'] for n in saved if n.get('source_file') not in gone] + fresh)
 `,
   'graphify/cache.py': 'def save_semantic_cache(*a, **k): return 1\n',
@@ -383,6 +384,9 @@ def to_json(graph, communities, path, community_labels=None):
     missing = [n['id'] for n in saved if n.get('_origin') != 'ast' and n['id'] not in graph.ids]
     if missing:
         print('Refusing to overwrite', missing, file=sys.stderr)
+        return False
+    if graph.number_of_nodes() < len(saved):
+        print('Refusing to overwrite', graph.number_of_nodes(), len(saved), file=sys.stderr)
         return False
     json.dump({'nodes': [{'id': i, 'community': 0} for i in graph.ids], 'links': []}, open(path, 'w'))
     return True
@@ -426,6 +430,43 @@ describe('merge with replaced documents', () => {
     const res = merge(r);
     expect(res.status, res.stdout + res.stderr).toBe(0);
     expect(ids(r).sort()).toEqual(['code_ast', 'keep_doc', 'readme_new']);
+  });
+
+  describe('with an AST file listed in deleted_files', () => {
+    // Two nodes, so the one new node from the re-extracted README cannot hide the loss from the count rule.
+    const GONE_AST = ['gone_ast', 'gone_ast_2'].map((id) => ({ id, source_file: 'scripts/gone.ts', _origin: 'ast', community: 0 }));
+    const LIVE_AST = { id: 'code_ast_2', source_file: 'scripts/a.ts', _origin: 'ast', community: 0 };
+    const withAstFile = (): TmpRepo => {
+      const r = prepared(['scripts/gone.ts']);
+      r.write('graphify-out/graph.json', JSON.stringify({ nodes: [...SAVED, LIVE_AST, ...GONE_AST], links: [] }));
+      return r;
+    };
+
+    it('retires its AST nodes when the file is gone from disk', () => {
+      const r = withAstFile();
+      const res = merge(r);
+      expect(res.status, res.stdout + res.stderr).toBe(0);
+      expect(ids(r).sort()).toEqual(['code_ast', 'code_ast_2', 'gone_doc', 'keep_doc', 'readme_new']);
+    });
+
+    it('refuses and restores graph.json when the file is still on disk', () => {
+      const r = withAstFile();
+      r.write('scripts/gone.ts', 'export const alive = 1;\n');
+      const before = readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8');
+      const res = merge(r);
+      expect(res.status).toBe(1);
+      expect(res.stdout).toMatch(/refused to shrink/);
+      expect(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).toBe(before);
+    });
+
+    it('refuses and restores graph.json when a live AST file loses nodes alongside the deletion', () => {
+      const r = withAstFile();
+      const before = readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8');
+      const res = merge(r, { DROP_LIVE_AST: '1' });
+      expect(res.status).toBe(1);
+      expect(res.stdout).toMatch(/refused to shrink/);
+      expect(readFileSync(join(r.root, 'graphify-out/graph.json'), 'utf8')).toBe(before);
+    });
   });
 
   it('still refuses to lose a node of an unchanged file, and restores graph.json', () => {

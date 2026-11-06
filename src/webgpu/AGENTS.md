@@ -5,6 +5,7 @@
 - **Uniform Buffer Constraints**: Dynamic offsets must align to 256 bytes; struct strides must be multiples of 16.
 - **Mobile Floor Limits**: Workgroup size must not exceed 256 invocations; shared memory must not exceed 16 KB.
 - **Fixed-Point Atomics**: Particle charge and current deposition into grid cells must use `atomic<i32>`.
+- **Sole Time-Stepping Engine**: Under ADR-0021 this directory is the only engine that advances physics. Verify physics with the ADR-0021 oracle hierarchy, never by comparing against `src/sim/`.
 - **Dawn Headless Stability**: The `GPU` instance from `create([])` must remain pinned until `device.destroy()`.
 - **Sequential Readbacks**: Staging buffer readbacks (`mapAsync`) must be executed sequentially, never via `Promise.all`.
 

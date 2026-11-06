@@ -1,6 +1,6 @@
 # Known Inconsistencies & Post-Reset Backlog
 
-> Audited and updated 2026-11-02 against commit `a1d8b16` (previous audit: 2026-10-29, `618470b`).
+> Audited and updated 2026-11-02 against commit `a1d8b16` (previous audit: 2026-10-29, `618470b`). Open items reframed on 2026-11-06 for the CPU solver retirement (ADR-0021).
 > **Code and passing tests win over prose.** Use this document to distinguish resolved legacy behavior from intentional backward-compatibility branches and minor documentation drift.
 
 ## 1. Resolved Inconsistencies (October 2026)
@@ -50,9 +50,9 @@ The following drift items were fixed in the docs themselves (dated ADR amendment
 
 ### 2.3 Open Contradictions Between Rules and Code
 These are not documentation typos: the code currently violates a stated rule, and a ladder phase owns the fix. Do not "resolve" them by editing the rule.
-1. **`jAlpha` one-way longitudinal replenishment.** `AGENTS.md` §4 and §8 forbid damping total $\mathbf{E}$ toward $-\nabla\phi$ and require `alpha = 0.0` in the interior. `relaxDirichletPhi` (`src/sim/poisson.ts`, `jAlpha = 0.15`) and `couplePhiToE` (`src/webgpu/stages/fields.ts`, `0.05`) partially do exactly that on current-carrying conductor edges, with different factors on CPU and GPU. The gates differ too: the CPU requires `eDotG >= 0`, the GPU does not. Owner: ladder `PHYS-1` (unify onto `relaxCoupling`) and `PHYS-2` (Helmholtz projection, retire `jAlpha`).
-2. **Global `switchOpen` gate.** `FieldGrid.setConductingSites` and `couplePhiToE` change field coupling everywhere when any switch opens, violating Strict Operator Locality. Owner: ladder `PHYS-0` (hypothesis H4).
-3. **CPU/GPU contact-edge threshold split.** `localRho` is `0.35` on CPU (`src/sim/engine.ts`) and `0.45` on GPU (`src/webgpu/stages/push.ts`), breaking dual-engine parity. Owner: `PHYS-1`.
+1. **`jAlpha` one-way longitudinal replenishment.** `AGENTS.md` §4 and §8 forbid damping total $\mathbf{E}$ toward $-\nabla\phi$ and require `alpha = 0.0` in the interior. `couplePhiToE` (`src/webgpu/stages/fields.ts`, `0.05`) partially does exactly that on current-carrying conductor edges. The frozen CPU path no longer counts (ADR-0021), so the fix is GPU-only. Owner: ladder `PHYS-1` (`relaxCoupling`) and `PHYS-2` (Helmholtz projection, retire `jAlpha`).
+2. **Global `switchOpen` gate.** `couplePhiToE` changes field coupling everywhere when any switch opens, violating Strict Operator Locality. Owner: ladder `PHYS-0` (hypothesis H4).
+3. **Retired 2026-11-06: CPU/GPU contact-edge threshold split.** ADR-0021 ends the parity requirement this entry reported. `localRho = 0.45` (`src/webgpu/stages/push.ts`) remains a tuned constant owned by `PHYS-1`.
 
 ### 2.4 Open Physics, Test and Lesson Issues (November 2026 Elephant Review)
 Measured problems where the app or tests do not yet do what the specs and lessons claim. Each has an owning ladder phase; until it lands, describe the measured behaviour, not the target.
@@ -61,12 +61,12 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 |---|---|---|
 | Inductor flyback | `f5-inductor` / `L05` open-switch peak is about 0.21–0.24 × V_source with no flux collapse; the spec and skills promised > 1.5 × V_source. | `PHYS-0` |
 | Dielectric leakage | About 2 A DC through the `L04` capacitor at 10 V after ~2,500 steps; 4 V holds. | `PHYS-0B` |
-| Test/app parity | Lesson tests never replay storyboard steps (voltage, temperature, overrides, warm-up), and CPU and GPU heating/generation diverge beyond seed noise (`f7` lattice ~25% hotter on GPU). | `PARITY-1` |
+| Lesson heating and generation | Storyboard replay was resolved by `PARITY-1`. The GPU `f7` lattice ran about 25% hotter than the CPU, and no first-principles target has settled which value is right. Measure GPU heating against a physical target. | Needs a `GPU-ONLY` target; was `PARITY-1` |
 | Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. Steps and `#slider-temp` lower a running engine past that check, and `SimulationSession.buildEngine` builds at the lesson temperature and then applies the lower value, so a rebuild does not throw. | `6A-R` |
 | Older `v: 1` snapshots | A `v: 1` state has no step index. A snapshot of an untouched lesson saved after step 0 can show a false `May be outdated` badge (Reset clears it), and an edited `spotlightRect` in its `steps` is ignored on load. A saved electrode `dcVoltage` is also rewritten from the source voltage on restore, in any version. | None; accepted |
-| Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded (`void relaxCoupling;` in `src/sim/poisson.ts`); `jAlpha` is hard-coded instead (§2.3). `PARITY-1` hid its World Settings card and removed its warning; the session field and saved values remain. | `PHYS-1` |
-| CPU/GPU parity on lesson replays | `tests/long/lesson-parity.test.ts` `KNOWN_GAPS` holds 25 `it.fails` rows of 82 checks: 21 unattributed, 3 `HOTFIX-3`, 1 `5F-1 ruling`. Largest: `f1-wide-vs-narrow` steps 1-3 `I_wide` about -1.2 to -1.4 on CPU against -4.6 on GPU. | `PHYS-1` attributes; `PHYS-0`, `PHYS-0B`, `PHYS-3`, `HOTFIX-3` own subsets (ladder notes) |
-| Feasibility in the lesson regime | `tests/long/feasibility-lesson.test.ts` passes F2 and F7 only; F1, F3, F4, F5, F6 and F8 are `it.fails` under `LESSON_WORLD_OVERRIDES`. | F1, F6 `PHYS-1`; F3 `PHYS-2`; F4 `PHYS-0B`; F5 `PHYS-0`; F8 `PHYS-3` |
+| Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded: the frozen CPU path has `void relaxCoupling;` (`src/sim/poisson.ts`), and `couplePhiToE` hard-codes `0.05` instead (§2.3). `PARITY-1` hid its World Settings card and removed its warning; the session field and saved values remain. | `PHYS-1` |
+| Lesson replays: GPU-vs-First-Principles Physics Targets | `tests/long/lesson-parity.test.ts` `KNOWN_GAPS` holds 25 `it.fails` rows of 82 checks: 21 unattributed, 3 `HOTFIX-3`, 1 `5F-1 ruling`. Retiring the CPU settles none of them: no CPU attribution will run (ADR-0021), and each row becomes a physics target, settled by a Tier 1 scenario, a Tier 2 contract or the owning phase. Largest: `f1-wide-vs-narrow` steps 1-3 `I_wide` about -4.6 on GPU against about -1.2 to -1.4 on CPU, so Ohmic width scaling needs a GPU check. The row-by-row numbers stay in `KNOWN_GAPS` until that test retires, and in git history afterwards. | `PHYS-0`, `PHYS-0B`, `PHYS-3`, `HOTFIX-3` own subsets (ladder notes); `GPU-ONLY` phases restate the rest |
+| Feasibility: GPU-vs-First-Principles Physics Targets | CPU-measured: `tests/long/feasibility-lesson.test.ts` passes F2 and F7 only; F1, F3, F4, F5, F6 and F8 are `it.fails` under `LESSON_WORLD_OVERRIDES`. All eight `feasibility/cases/f*.ts` build the CPU `Engine` on drifted scene topologies, so F1–F8 have no GPU result. They are not ported (ADR-0021): each criterion is settled by a Tier 1 scenario or the owning `PHYS-*` phase. | F1, F6 `PHYS-1`; F3 `PHYS-2`; F4 `PHYS-0B`; F5 `PHYS-0`; F8 `PHYS-3` |
 | Live hover telemetry | In GPU mode the status bar prints `φ = — V · |E| = — V/cell`, because a live value needs a diagnostics slot that does not exist yet. | Unowned; decide with `UX-1` |
 
 ---

@@ -1,5 +1,5 @@
 # ADR-0019: Isotropic Grid Operators, 4-Color Mehrstellen Poisson Relaxation, and Neutral Initialization
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterparts retired under ADR-0021)
 - **Source Modules:** `src/sim/bonds.ts`, `src/sim/engine.ts`, `src/sim/forces.ts`, `src/sim/poisson.ts`, `src/webgpu/rngRef.ts`, `src/webgpu/wgsl/rng.ts`, `src/webgpu/stages/push.ts`, `src/webgpu/stages/fields.ts`
 
 ## Context
@@ -46,3 +46,5 @@ Three subtle numerical anisotropy and initialization artifacts affected grid-to-
 - In `src/sim/bonds.ts` (`populate`), `Donor` free electrons initialize at the exact site center `(i + 0.5, j + 0.5)` matching their host nucleus while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (`[i, i + 1) x [j, j + 1)` when `dampedWall` is false, 1 electron per host cell) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir plasma wave, and the 64 dormant reservoir electrons (`bound = 2`) are spawned only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
 - In `src/sim/forces.ts` (`coreInteraction`) and `src/webgpu/stages/push.ts` (`pushElectrons`), the nuclear reaction force in `displacementOnly` mode (`latticeMode == 1u`) enforces the exact canonical Hamiltonian force `Fn = -dU/dR_k = -fR` (`Fe = -dU/dr_e = fR - fS`, with `+fS` absorbed by the fixed crystal frame `s_k`).
 
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/forces.ts` and the stepping path of `src/sim/poisson.ts` are frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). Neutral initialization in `src/sim/bonds.ts` (`populate`) stays in the TypeScript setup layer. The `distSq <= 1e-24` coincidence guard shared by `Engine.energy()` and `pushElectrons` must carry over to the GPU energy evaluator that ADR-0021 requires.

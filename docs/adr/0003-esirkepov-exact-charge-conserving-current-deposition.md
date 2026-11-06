@@ -1,5 +1,5 @@
 # ADR-0003: Preserve Exact Discrete Charge Continuity via Esirkepov Deposition
-- **Status:** Accepted
+- **Status:** Accepted (CPU counterpart retired under ADR-0021)
 - **Source Modules:** `src/sim/deposit.ts`, `src/webgpu/stages/deposit.ts`
 
 ## Context
@@ -15,3 +15,6 @@ Implement the rigorous Esirkepov (2001) current deposition algorithm on both CPU
 ## Consequences & Invariants
 - The discrete continuity equation holds to machine floating-point precision on CPU and exact integer precision on GPU.
 - Long particle displacements exceeding $0.49\Delta x$ must be subdivided into sub-segments (`depositSegment`) to prevent particles from jumping over grid cell faces without depositing intermediate flux.
+
+## Amendment (November 2026) — CPU solver retirement
+`src/sim/deposit.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). "On both CPU and GPU" in the Decision and the machine-precision clause in the Consequences now apply to `src/webgpu/stages/deposit.ts` alone. Integer charge continuity on the GPU is a Rank 1 oracle in ADR-0021.

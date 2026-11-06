@@ -1,5 +1,5 @@
 # ADR-0008: Arbitrate Concurrent GPU Bond Claims via Deterministic AtomicMin
-- **Status:** Accepted
+- **Status:** Accepted (parity rationale retired under ADR-0021)
 - **Source Modules:** `src/webgpu/stages/bonds.ts`
 
 ## Context
@@ -21,3 +21,6 @@ Arbitrate vacant slot claims deterministically using `atomicMin(&claims[slot], e
 
 ## Amendment (November 2026) — Documentation audit
 - Damped-regime capture no longer claims only `claims[2 * spotCount + partner]`. `latticeSinkPairs` claims every nucleus of the breathing-mode pairs it kicks (up to 4 via `claimNucleus`) and falls back to the `(host, capturePartner)` pair at interfaces (see the ADR-0005 amendment). The rule is unchanged: a thread commits only if it wins every claim it made.
+
+## Amendment (November 2026) — CPU solver retirement
+The rejected alternative of random winner arbitration cited parity verification against the CPU reference engine. That reason lapses under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md), but `atomicMin` arbitration stays: deterministic claims keep same-seed GPU runs reproducible, which same-seed oracles and determinism checks rely on.
