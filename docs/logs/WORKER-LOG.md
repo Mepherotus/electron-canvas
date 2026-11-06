@@ -152,5 +152,16 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `AGENTS.md` §6 (Headless WebGPU Rules) → Note that standalone Node CLI scripts importing `'webgpu'` directly must call `Object.assign(globalThis, globals)` alongside pinning the `GPU` instance.
 - **Status:** adopted → `AGENTS.md` §6
 
+### 2026-11-06 | GPU-ONLY-1 | minor | environment
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Running `npm test` (`tests/scripts/mutation-runner.test.ts`) inside the Antigravity PID-namespaced sandbox (`BypassSandbox: false`).
+- **Friction:** `tests/scripts/mutation-runner.test.ts:316` (`kills every pooled child on SIGTERM and leaves no lock`) failed inside the sandbox (`AssertionError: expected false to be true` at `expect(await waitFor(() => !pids.some(alive), 5_000)).toBe(true)`) even though all 67 other test files passed. In the Antigravity sandbox (`bwrap --unshare-pid`), PID 1 is `bash -c "..."`, which does not reap reparented grandchildren while waiting on a foreground process; after `killGroup(child, 'SIGKILL')` kills the Vitest pool grandchildren, they remain in zombie state (`State: Z` in `/proc/<pid>/stat`) where `process.kill(pid, 0)` still returns `0` (`alive(pid) === true`). Outside the sandbox (`BypassSandbox: true`), host `init` reaps reparented zombies immediately and the test passes.
+- **Impact:** 1 retry of `npx vitest run tests/scripts/mutation-runner.test.ts` (~40 s) with `BypassSandbox: true`.
+- **Workaround:** Ran `npx vitest run tests/scripts/mutation-runner.test.ts` with `BypassSandbox: true`.
+- **Suspected cause:** `alive(pid)` in `tests/scripts/mutation-runner.test.ts:308-315` uses `process.kill(pid, 0)` alone without treating Linux `/proc/<pid>/stat` state `Z` (zombie) as dead when PID 1 of a sandbox PID namespace does not reap reparented grandchildren.
+- **Proposed fix:** `tests/scripts/mutation-runner.test.ts:308-315` → In `alive(pid)`, after `process.kill(pid, 0)`, return `false` on Linux when `readFileSync(\`/proc/\${pid}/stat\`, 'utf8').split(' ')[2] === 'Z'` so the test passes inside `bwrap --unshare-pid` sandboxes as well as on the host.
+- **Status:** open
+
+
 
 

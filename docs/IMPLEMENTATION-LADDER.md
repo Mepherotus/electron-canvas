@@ -57,8 +57,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
-| **18** | **`GPU-ONLY-1`** | `READY` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
-| **19** | **`GPU-ONLY-2`** | `BLOCKED` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
+| **18** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
+| **19** | **`GPU-ONLY-2`** | `READY` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
 | **20** | **`GPU-ONLY-3`** | `BLOCKED` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
 | **21** | **`GPU-ONLY-4A`** | `BLOCKED` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
 | **22** | **`GPU-ONLY-4B`** | `BLOCKED` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
@@ -1087,7 +1087,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `GPU-ONLY-1`: Standalone GPU Evaluators & Silent-Zero Test Guard
 
 * **Phase ID:** `GPU-ONLY-1`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `PARITY-1`
 * **Depended On By (Downstream):** `GPU-ONLY-2`
 * **Functional Description:**
@@ -1151,13 +1151,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Goldfish G4-2 Nit REJECT: duplicate of G1-2.
   * **[Handoff Note]:** Goldfish G5-1 Nit REJECT: the pre-commit hook regenerates and stages `docs/generated/`.
   * **[Handoff Note]:** Code-fit pass 2026-11-06, after Goldfish: compiled the exported surface and widened `slotAnchor` in a disposable tree, whole project `tsc` clean, and `mutation-precheck` without `--reference` reported all 14 mutants `OK`. Budget inputs recovered from the original script: `nActive = 256`, `sum(m|v|) = 7684.3` at `t = N`, giving 0.1356.
+  * **[Handoff Note]:** Worker 2026-11-06: Delivered src/webgpu/evaluators.ts (snapshotEnergy, snapshotTotalCharge, snapshotMomentum, poissonResidual, continuityResidual), widened slotAnchor structural types in src/sim/bonds.ts, added tests/gpu/helpers/guard.ts (withValidationScope, expectPositiveNorm), and added tests/webgpu/evaluators.test.ts, tests/webgpu/evaluators-port.test.ts, and tests/gpu/evaluators.test.ts. Measured Rank 1 momentum on 24x24 Metal box (N=100 push-only steps, nActive=256): |dP_total| = 0.000028695208752493883 <= budget = 0.13554906204637424 (sumMV = 7684.279462747114, |dP_e| = 5.434911808367993, budget < 0.1 * |dP_e| = 0.5434911808367993). Measured Rank 1 closed-box energy over 500 steps on metalBlockScene: e0 = 171.69745485878002, e1 = 171.21512626711495, |e1/e0 - 1| = 0.0028091772942224758 < 0.02, q0 = q1 = 0. Mutation audit (baseline & hardened): 14/14 KILLED, 0 SURVIVED, 0 INVALID.
 
 ---
 
 ## Phase `GPU-ONLY-2`: TypeScript Setup Layer Extraction
 
 * **Phase ID:** `GPU-ONLY-2`
-* **Status:** BLOCKED (GPU-ONLY-1)
+* **Status:** READY
 * **Depends On (Upstream):** `GPU-ONLY-1`
 * **Depended On By (Downstream):** `GPU-ONLY-3`
 * **Functional Description:**
@@ -1191,6 +1192,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `GPU-ONLY-2-1`:** Populate concrete hook points at the code-fit pass, once `GPU-ONLY-1` is `DONE`.
   * **[Handoff Note]:** Elephant writes `docs/audits/GPU-ONLY-2-mutants.json` at this phase's code-fit pass. It must include `M14`: `EvaluatorContext` built before a cell morph is rejected or refreshed after it, so evaluators never read stale spot tables.
   * **[Handoff Note]:** Step-0 upload byte identity is allowed by ADR-0021 Decision 6. Multi-step outputs are not.
+  * **[Handoff Note]:** Upstream GPU-ONLY-1 interface: src/webgpu/evaluators.ts exports EvaluatorContext, SnapshotEnergy, SnapshotMomentum, snapshotEnergy, snapshotTotalCharge, snapshotMomentum, poissonResidual, and continuityResidual; slotAnchor in src/sim/bonds.ts accepts structural Pick<BondTopology, 'spotA' | 'spotB' | 'spotDir'> and { x, y, vx, vy } arrays; snapshotEnergy throws RangeError when a bound electron slot >= 2 * bonds.spotCount (ready for M14 stale-context morph test in GPU-ONLY-2).
 
 ---
 
