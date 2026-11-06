@@ -48,7 +48,11 @@ exit 0
 
 // Records the call; STUB_AGY_WRITE=1 writes the file the requested section owes.
 const AGY_STUB = `#!/bin/sh
-[ "$1" = "--help" ] && exit 0
+if [ "$1" = "models" ]; then
+  [ -n "$STUB_AGY_SIGNED_OUT" ] && { echo 'Error: Please sign in to view available models.' >&2; exit 1; }
+  echo 'gemini-3.8-flash-medium	Gemini 3.8 Flash (Medium)'
+  exit 0
+fi
 echo "agy $*" >> "$STUB_LOG"
 if [ -n "$STUB_AGY_WRITE" ]; then
   case "$2" in
@@ -264,6 +268,13 @@ describe('keyless semantic pipeline', () => {
     expect(res.status).toBe(1);
     expect(res.stderr).toMatch(new RegExp(`${section} wrote none of its files`));
     expect(calls(log).filter((c) => !c.startsWith('agy'))).toEqual(before);
+  });
+
+  it('skips the agy route and spawns no agy task while signed out', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_AGY_SIGNED_OUT: '1' }));
+    expect(res.stdout).toMatch(/SEMANTIC REFRESH SKIPPED: agy is unavailable \(agy is signed out\)/);
+    expect(calls(log).filter((c) => c.startsWith('agy'))).toEqual([]);
   });
 
   it('propagates a failing agy', () => {

@@ -5,7 +5,7 @@
  * @invariants
  * - THE scene module SHALL allocate a flat `Uint8Array` of length `width * height` initialized to `MaterialCode.Vacuum`.
  * - IF out-of-bounds site coordinates `(i, j)` are passed to `siteMaterial` or `paintRect`, THEN THE scene module SHALL treat out-of-bounds sites as `MaterialCode.Vacuum` and clip painted rectangles to `[0, width) x [0, height)`.
- * - WHILE `scene.switchOpen === true`, THE scene module SHALL return `MATERIALS[MaterialCode.Vacuum].energyOffset` (`2.0`) from `effectiveOffset(scene, MaterialCode.Switch)` so an open switch acts as an insulating barrier.
+ * - WHILE `scene.switchOpen === true`, THE scene module SHALL return `6.0` from `effectiveOffset(scene, MaterialCode.Switch)` so an open switch acts as an insulating barrier.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
 

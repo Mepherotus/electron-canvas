@@ -7,7 +7,7 @@
  * - WHEN `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set, THE gate SHALL print the BLOCKED message and exit 1 before running anything.
  * - WHEN `.mutation-lock.json` exists, THE gate SHALL print the PAUSED message and exit 0 without touching `graphify-out/`.
  * - WHEN `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set, THE gate SHALL extract with `--backend gemini`; otherwise WHEN `GRAPHIFY_OLLAMA_MODEL` is set, with `--backend ollama --model <it>`; and SHALL exit with the first non-zero step status.
- * - WHEN no key or Ollama model is set and `agy` is available, THE gate SHALL drive every deterministic step itself and spawn `agy -p` on `AGY_MODEL` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists.
+ * - WHEN no key or Ollama model is set and `agy` is signed in and offers `AGY_MODEL`, THE gate SHALL drive every deterministic step itself and spawn `agy -p` on `AGY_MODEL` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists.
  * - WHEN the gate spawns `agy`, THE gate SHALL grant `write_file` on the exact expected output files through a session-only `--settings` value, and SHALL never pass `--dangerously-skip-permissions`.
  * - WHEN `agy` exits 0 without writing its expected files, THE gate SHALL exit 1 instead of continuing.
  * - WHEN every step of a semantic refresh succeeds, on either the key or the `agy` route, THE gate SHALL write `finalized` to the status file and print a final `finalized` line, and SHALL do neither otherwise.
@@ -39,6 +39,7 @@ const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
 // AGY_BIN and GRAPHIFY_PYTHON do the same for `agy` and Graphify's interpreter.
 const AGY = process.env.AGY_BIN || 'agy';
 const AGY_MODEL = 'gemini-3.8-flash-medium';
+const AGY_MODELS_TIMEOUT_MS = 45_000;
 const AGY_PROMPT = (section) => `Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands.`;
 const LABELS_NEW = path.join('graphify-out', '.graphify_labels_new.json');
 const STATUS_FILE = path.join(ROOT, 'graphify-out', '.graphify_update_status.json');
@@ -150,11 +151,18 @@ function runStep(name) {
   return 0;
 }
 
-/** Returns null when `agy` runs, or why it does not. */
+/** Returns null when `agy` is signed in and offers AGY_MODEL, or why it does not. `--help` alone passes while signed out. */
 function agyProblem() {
-  const res = spawnSync(AGY, ['--help'], { env: ENV, encoding: 'utf8' });
-  if (res.status === 0) return null;
-  const problem = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr).trim().slice(0, 300)}`;
+  const res = spawnSync(AGY, ['models'], { env: ENV, encoding: 'utf8', timeout: AGY_MODELS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+  const output = `${res.stdout ?? ''}${res.stderr ?? ''}`;
+  if (res.status === 0 && output.includes(AGY_MODEL)) return null;
+  const problem = res.error
+    ? res.error.message
+    : /sign in/i.test(output)
+      ? 'agy is signed out'
+      : res.status === 0
+        ? `agy does not offer ${AGY_MODEL}`
+        : `exit ${res.status}: ${output.trim().slice(0, 300)}`;
   log(`agy unavailable: ${problem}`);
   return problem;
 }

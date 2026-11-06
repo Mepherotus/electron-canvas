@@ -240,7 +240,7 @@ Defines the 2D lattice scene grid, material painting primitives, switch barrier 
 
 - THE scene module SHALL allocate a flat `Uint8Array` of length `width * height` initialized to `MaterialCode.Vacuum`.
 - IF out-of-bounds site coordinates `(i, j)` are passed to `siteMaterial` or `paintRect`, THEN THE scene module SHALL treat out-of-bounds sites as `MaterialCode.Vacuum` and clip painted rectangles to `[0, width) x [0, height)`.
-- WHILE `scene.switchOpen === true`, THE scene module SHALL return `MATERIALS[MaterialCode.Vacuum].energyOffset` (`2.0`) from `effectiveOffset(scene, MaterialCode.Switch)` so an open switch acts as an insulating barrier.
+- WHILE `scene.switchOpen === true`, THE scene module SHALL return `6.0` from `effectiveOffset(scene, MaterialCode.Switch)` so an open switch acts as an insulating barrier.
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
 
 ## Module `src/sim/thermostat.ts`
@@ -953,7 +953,7 @@ CLI entry point (`npm run export:lessons`) that regenerates the lesson corpus `l
 ## Module `scripts/export-wgsl-index.ts`
 
 Generates `docs/generated/WGSL-INDEX.md`, a Markdown index of every WGSL module embedded in TypeScript template literals.
-- **Scope:** Owns `collectWgslModules`, `parseWgsl`, `renderWgslIndex`, and a standalone entry point; normally invoked through `scripts/export-graph-docs.ts` (`npm run graph:docs`). Finds top-level `WGSL_*` template-literal constants under `src/webgpu/` with the TypeScript compiler API, records their `${WGSL_*}` composition, and extracts entry points, bindings, structs (with offset comments), module constants, workgroup memory and functions. It exists so the Graphify knowledge graph can index the shader layer, which neither Graphify nor CodeGraph parse inside template literals.
+- **Scope:** Owns `collectWgslModules` (with an optional `readSource` override, so a caller can scan text that is not on disk), `parseWgsl`, `renderWgslIndex`, and a standalone entry point; normally invoked through `scripts/export-graph-docs.ts` (`npm run graph:docs`). Finds top-level `WGSL_*` template-literal constants under `src/webgpu/` with the TypeScript compiler API, records their `${WGSL_*}` composition, and extracts entry points, bindings, structs (with offset comments), module constants, workgroup memory and functions. It exists so the Graphify knowledge graph can index the shader layer, which neither Graphify nor CodeGraph parse inside template literals.
 - **Anti-scope:** Must never modify files under `src/`, never execute or compile WGSL, and never emit non-deterministic content (no timestamps, no commit hashes), so the output only changes when shader source changes.
 
 **Invariants:**
@@ -1011,13 +1011,14 @@ Headless multi-seed measurement CLI for lesson presets across direct CPU `Engine
 ## Module `scripts/wgsl-check.ts`
 
 Compiles the embedded WGSL modules of `src/webgpu/` with headless Dawn (Tint) so the mutation runner can tell a shader-breaking mutant (INVALID) from one a test kills.
-- **Scope:** Owns `composeWgsl`, `affectedModules`, `checkWgsl` and the command-line entry point. Reads `WGSL_*` template literals from disk through `collectWgslModules` (so a mutated file is checked as it stands), inlines every `${WGSL_*}` include in place, and compiles each composed module that declares an entry point: `createShaderModule` + `getCompilationInfo`, plus `createComputePipelineAsync` with `layout: 'auto'` for every `@compute` entry point (workgroup-size, workgroup-memory and storage-buffer limits).
+- **Scope:** Owns `composeWgsl`, `affectedModules`, `checkWgsl`, `checkWgslBatch` and the command-line entry point. Reads `WGSL_*` template literals through `collectWgslModules`, from disk or from a batch item's in-memory source, inlines every `${WGSL_*}` include in place, and compiles each composed module that declares an entry point: `createShaderModule` + `getCompilationInfo`, plus `createComputePipelineAsync` with `layout: 'auto'` for every `@compute` entry point (workgroup-size, workgroup-memory and storage-buffer limits).
 - **Anti-scope:** Must never modify files, never import modules from `src/` (the source is read statically), and never hold more than one Dawn device. Callers that share the GPU must serialise it through the `/tmp/electron-canvas-gpu.lock` flock, as `scripts/test-gpu.sh` does.
 
 **Invariants:**
 
 - WHEN `--file <path>` arguments are given, THE checker SHALL compile only the modules declared in those files plus every module that includes them, directly or transitively; without `--file` it SHALL compile every module.
 - THE checker SHALL exit 0 when every compiled module has no compilation error and every compute pipeline is created, 1 when any error exists, and 3 when no WebGPU adapter is available (the result is then unknown, never a pass).
+- WHEN `--batch <file>` is given, THE checker SHALL check each item's in-memory source against one device and print `{ unavailable, results }`, exiting 0 unless no adapter exists.
 - THE checker SHALL pin the Dawn `GPU` instance in a module-scoped variable until after `device.destroy()` (ADR-0012).
 - WHEN invoked with `--json`, THE checker SHALL print exactly one JSON object `{ ok, unavailable, checked, errors }` on stdout.
 - **See:** [docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md](../adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md)
