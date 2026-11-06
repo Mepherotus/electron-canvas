@@ -8,8 +8,8 @@ The loop: spec → code-fit pass → Goldfish (fresh session) → resolve → ha
 Scaffold with `npm run ladder -- scaffold`, fill the phase with **phase-specific content only** (`AGENTS.md` and the Worker Contract are not restated), then run `npm run ladder validate`.
 
 **Code-fit pass.** Run it on every phase before review, and again when a phase written earlier becomes `READY`; blocked phases wait. It covers the whole spec. Apply each item that fits:
-1. **Verify:** open every file, symbol, field and DOM id named in the live tree. A claim about a function needs its body read. Check `docs/KNOWN-INCONSISTENCIES.md`.
-2. **Measure:** run anything stated as fact, and say how.
+1. **Verify:** open every file, symbol, field and DOM id named in the live tree. A claim about a function needs its body read. A claim that a tool fails needs a run in a disposable repository. Cite entries by section and title, never by line number. Check `docs/KNOWN-INCONSISTENCIES.md`.
+2. **Measure:** run anything stated as fact, and say how. Record a number's inputs and formula, not only its value, because prototypes are deleted. Before stating a conservation budget, list every external exchange in the scenario and prototype the residual. A windowed estimator warms up for at least its window. A size target comes from a measured breakdown.
 3. **Enumerate:** list a set (controls, call sites, presets, code paths) from the code, not memory.
 4. **Removed behaviour:** when a call is removed, skipped or moved, list everything it and its callers also did, and say what happens to each.
 5. **Stale input:** for each value read from storage, a URL or a file, say what happens when it is old, missing or invalid.
@@ -18,7 +18,7 @@ Scaffold with `npm run ladder -- scaffold`, fill the phase with **phase-specific
 
 Record it: `npm run ladder note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. `handoff` refuses without it, `export-slice` warns and `done` names phases needing it. A later spec edit does not clear the note, so rerun the items the edit touches.
 
-Mark any claim about Antigravity or another harness `unverified` until someone has observed it from inside that harness.
+Mark any claim about Antigravity or another harness `unverified` until someone has observed it from inside that harness. A phase that touches an external host (Hub, Chrome, hooks) names one real run in its gate, not only stubbed tests.
 
 Before marking phases **In parallel**, compare the source files they edit and the presets or physics they measure. If they share either, add an edge or run them in sequence.
 

@@ -160,7 +160,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran `npx vitest run tests/scripts/mutation-runner.test.ts` with `BypassSandbox: true`.
 - **Suspected cause:** `alive(pid)` in `tests/scripts/mutation-runner.test.ts:308-315` uses `process.kill(pid, 0)` alone without treating Linux `/proc/<pid>/stat` state `Z` (zombie) as dead when PID 1 of a sandbox PID namespace does not reap reparented grandchildren.
 - **Proposed fix:** `tests/scripts/mutation-runner.test.ts:308-315` → In `alive(pid)`, after `process.kill(pid, 0)`, return `false` on Linux when `readFileSync(\`/proc/\${pid}/stat\`, 'utf8').split(' ')[2] === 'Z'` so the test passes inside `bwrap --unshare-pid` sandboxes as well as on the host.
-- **Status:** open
+- **Status:** adopted → `tests/scripts/mutation-runner.test.ts` (`alive` treats a zombie as exited)
 
 
 

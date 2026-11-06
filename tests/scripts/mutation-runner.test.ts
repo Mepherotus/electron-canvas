@@ -305,12 +305,18 @@ describe('mutation runner end to end', () => {
       const pids = workers();
       child.kill('SIGTERM');
       expect(await exited).toBe(143);
+      // A zombie has exited: PID 1 of a sandbox PID namespace may not reap it, so signal 0 alone reports it alive.
       const alive = (pid: number): boolean => {
         try {
           process.kill(pid, 0);
-          return true;
         } catch {
           return false;
+        }
+        try {
+          const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+          return stat[stat.lastIndexOf(')') + 2] !== 'Z';
+        } catch {
+          return true;
         }
       };
       expect(await waitFor(() => !pids.some(alive), 5_000)).toBe(true);

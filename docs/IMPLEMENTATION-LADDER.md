@@ -1152,6 +1152,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Goldfish G5-1 Nit REJECT: the pre-commit hook regenerates and stages `docs/generated/`.
   * **[Handoff Note]:** Code-fit pass 2026-11-06, after Goldfish: compiled the exported surface and widened `slotAnchor` in a disposable tree, whole project `tsc` clean, and `mutation-precheck` without `--reference` reported all 14 mutants `OK`. Budget inputs recovered from the original script: `nActive = 256`, `sum(m|v|) = 7684.3` at `t = N`, giving 0.1356.
   * **[Handoff Note]:** Worker 2026-11-06: Delivered src/webgpu/evaluators.ts (snapshotEnergy, snapshotTotalCharge, snapshotMomentum, poissonResidual, continuityResidual), widened slotAnchor structural types in src/sim/bonds.ts, added tests/gpu/helpers/guard.ts (withValidationScope, expectPositiveNorm), and added tests/webgpu/evaluators.test.ts, tests/webgpu/evaluators-port.test.ts, and tests/gpu/evaluators.test.ts. Measured Rank 1 momentum on 24x24 Metal box (N=100 push-only steps, nActive=256): |dP_total| = 0.000028695208752493883 <= budget = 0.13554906204637424 (sumMV = 7684.279462747114, |dP_e| = 5.434911808367993, budget < 0.1 * |dP_e| = 0.5434911808367993). Measured Rank 1 closed-box energy over 500 steps on metalBlockScene: e0 = 171.69745485878002, e1 = 171.21512626711495, |e1/e0 - 1| = 0.0028091772942224758 < 0.02, q0 = q1 = 0. Mutation audit (baseline & hardened): 14/14 KILLED, 0 SURVIVED, 0 INVALID.
+  * **[Handoff Note]:** Elephant drift audit (2026-11-06): PASS. `complete_worker` passed all 4 gates. Every deliverable and threshold matches the spec, and `corePairEnergy` matches `Engine.energy()` branch by branch. Rerun here: typecheck, `headers:audit` (0 errors), `npm test` (1198 passed, 2 skipped), `bash scripts/test-gpu.sh` (173 passed), reproducing momentum 2.87e-5 <= 0.1355 and energy drift 0.0028 exactly. Remarks: a dead `depStage` in `tests/gpu/evaluators.test.ts` and a `4` material literal in the port test, both left because later phases rewrite or delete those files. `tests/` changed in the audit, so `mutation:hardened` was rerun.
 
 ---
 
@@ -1236,6 +1237,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `GPU-ONLY-3-1`:** Populate concrete hook points at the code-fit pass.
   * **[Handoff Note]:** Elephant writes `docs/audits/GPU-ONLY-3-mutants.json` on WGSL stages at this phase's code-fit pass, so weaker rewritten assertions cannot pass unnoticed.
+  * **[Handoff Note]:** Drift audit of GPU-ONLY-1, 2026-11-06: the 12 and 3 solver-importing file counts hold, and now include `tests/gpu/evaluators.test.ts` and `tests/webgpu/evaluators-port.test.ts`. Move the first onto `buildSimState`; the second is the one `Engine` import that stays, until `GPU-ONLY-6` deletes it. The guard is used in 3 of 20 `tests/gpu` files, counting the two that still call `pushErrorScope` directly.
 
 ---
 

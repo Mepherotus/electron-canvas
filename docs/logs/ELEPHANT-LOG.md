@@ -518,7 +518,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded the limit in a `PARITY-1` audit note.
 - **Suspected cause:** The phase spec set the HUD window to 512 steps without revisiting the 400-step default of `--warm`.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → when a spec compares a windowed estimator, require warmup of at least the window length.
-- **Status:** open
+- **Status:** adopted → `references/elephant-contract.md` §1 Measure
 
 ### 2026-11-06 | — | major | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -528,7 +528,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Reproduced the guard on real Graphify 0.9.97 in a disposable repository, read each premise against the code, and confirmed the new test failed before patching.
 - **Suspected cause:** The recon read `to_json` but not the `_check_shrink` path used by `graphify update`, and grep hits for "parity" were counted without reading them.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → when a recon claims a tool fails, require a run of that tool in a disposable repository, and cite entries by section and title, never by line number.
-- **Status:** open
+- **Status:** adopted → `references/elephant-contract.md` §1 Verify
 
 ### 2026-11-06 | GPU-ONLY-1 | minor | spec
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -538,7 +538,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Prototyped evaluators in a disposable file, matched six energy terms against `Engine` to 4.8e-7, and derived the momentum budget from `FORCE_SCALE` and `f32` rounding.
 - **Suspected cause:** I wrote a conservation target from the equation, without listing what exchanges momentum with the particles: walls, material barriers, springs and fields.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → for each conservation target, list every external exchange in the scenario and prototype the residual before stating a budget.
-- **Status:** open
+- **Status:** adopted → `references/elephant-contract.md` §1 Measure
 
 ### 2026-11-06 | — | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -548,7 +548,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Measured the slice after export (7,367 B). Added per-line rulings to the accounting log. Worded the closeout as "final line reports `finalized`" and named the status field.
 - **Suspected cause:** Estimates were summed by hand, and token matching cannot see a rule whose command was reworded.
 - **Proposed fix:** `references/elephant-contract.md` §1 → state any size target from a measured breakdown. A later pass can match rules by normalized command stems before asking for hand rulings.
-- **Status:** open
+- **Status:** adopted → `references/elephant-contract.md` §1 Measure; rule matching by command stems rejected: no further `AGENTS.md` migration is planned
 
 ### 2026-11-06 | — | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -558,7 +558,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Reran the guard in a real Hub session with a throwaway lock, added a test that the hook path resolves from `.agents/`, added an explicit `process.exit`, retried the vendor query, and made the test assert real worker PIDs are gone.
 - **Suspected cause:** Fakes encode the author's assumptions about the host, and hook working directory and process lifetime were assumptions.
 - **Proposed fix:** `references/elephant-contract.md` §1 → when a phase touches an external host (Hub, Chrome, hooks), its gate must name one real run, not only stubbed tests.
-- **Status:** open
+- **Status:** adopted → `references/elephant-contract.md` §1, after the Antigravity paragraph
 
 ### 2026-11-06 | GPU-ONLY-1 | major | tooling
 - **Agent:** elephant · Claude Code / Claude Opus 5.5
@@ -578,5 +578,15 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recomputed `0.1356` from the recorded `sumMv = 7684.3` and `nActive = 256`, and specified what was measured.
 - **Suspected cause:** Code-fit notes recorded a result, not the formula's inputs, and the prototype lived in a deleted `.agent/tmp/proto/`.
 - **Proposed fix:** `references/elephant-contract.md` §1 → when a spec states a measured number, record how it was computed, not only its value.
-- **Status:** open
+- **Status:** adopted → `references/elephant-contract.md` §1 Measure
+
+### 2026-11-06 | GPU-ONLY-1 | minor | workflow
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Run the `GPU-ONLY-1` drift audit, add `npm run audit:export`, and prepare `GPU-ONLY-2`.
+- **Friction:** The running `repo-tools` server held the `core.mjs` it started with, so the gate had to be driven through a side script. The task also assumed `docs/audits/GPU-ONLY-2-mutants.json` existed, while a ladder note says the elephant writes it at the code-fit pass.
+- **Impact:** One side script and one unplanned spec to write. The audit itself found no drift.
+- **Workaround:** Called `core.mjs` directly with `node`, and wrote the mutant spec during the code-fit pass.
+- **Suspected cause:** A static import in `index.mjs`.
+- **Proposed fix:** `.agents/tools/repo-tools/src/index.mjs` → reload `core.mjs` when its mtime changes.
+- **Status:** adopted → `.agents/tools/repo-tools/src/index.mjs`
 

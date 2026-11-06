@@ -1,22 +1,25 @@
 #!/usr/bin/env node
 /**
  * @module .agents/tools/repo-tools/src/index.mjs — MCP stdio server (`repo-tools`) exposing `ladder_query`, `ladder_action` and `verify_mutant_spec`.
- * @scope Owns the three tool schemas and their dispatch to `createRepoTools`.
+ * @scope Owns the three tool schemas, their dispatch to `createRepoTools`, and reloading `./core.mjs` when it changes on disk.
  * @anti-scope Must never hold logic that belongs in `./core.mjs`, and never add a tool without an owner ruling: this server and `wgsl-tools` share a budget of six tools.
  * @invariants
  * - WHEN a tool throws, THE repo-tools server SHALL return its message as an `isError` result instead of exiting.
+ * - WHEN `./core.mjs` changes on disk, THE repo-tools server SHALL serve the next call from the new version without a restart; a version that fails to load SHALL return an `isError` result.
  * @see ./core.mjs
  * @see ../../wgsl-tools/src/index.ts
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { createRepoTools, MODEL_ALLOWLIST } from './core.mjs';
+import { MODEL_ALLOWLIST } from './core.mjs';
 
 const WORKSPACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const CORE_FILE = fileURLToPath(new URL('./core.mjs', import.meta.url));
 
 const TOOLS = [
   {
@@ -78,8 +81,19 @@ const TOOLS = [
   },
 ];
 
-const tools = createRepoTools({ root: WORKSPACE_ROOT });
-const HANDLERS = { ladder_query: tools.ladderQuery, ladder_action: tools.ladderAction, verify_mutant_spec: tools.verifyMutantSpec };
+let loaded = { mtimeMs: null, tools: null };
+
+/** Reloads `core.mjs` when its mtime moves. All tool state lives in files, so nothing is lost. The tool schemas stay as started. */
+async function currentTools() {
+  const { mtimeMs } = fs.statSync(CORE_FILE);
+  if (mtimeMs !== loaded.mtimeMs) {
+    const core = await import(`./core.mjs?mtime=${mtimeMs}`);
+    loaded = { mtimeMs, tools: core.createRepoTools({ root: WORKSPACE_ROOT }) };
+  }
+  return loaded.tools;
+}
+
+const HANDLERS = { ladder_query: 'ladderQuery', ladder_action: 'ladderAction', verify_mutant_spec: 'verifyMutantSpec' };
 
 const server = new Server({ name: 'repo-tools', version: '1.0.0' }, { capabilities: { tools: {} } });
 
@@ -89,7 +103,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const handler = HANDLERS[request.params.name];
   try {
     if (!handler) throw new Error(`Unknown tool ${request.params.name}.`);
-    const result = await handler(request.params.arguments ?? {});
+    const tools = await currentTools();
+    const result = await tools[handler](request.params.arguments ?? {});
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
   } catch (err) {
     return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true };
