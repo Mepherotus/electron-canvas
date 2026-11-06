@@ -124,7 +124,7 @@ describe('ladder CLI in a disposable repo', () => {
   const PHASE = '7A';
   const setup = (): TmpRepo => {
     repo = makeTmpRepo({
-      scripts: ['scripts/mutation-runner.mjs'],
+      scripts: ['scripts/mutation-runner.mjs', 'scripts/mutation-precheck.mjs'],
       files: { 'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8') },
     });
     return repo;

@@ -3,7 +3,7 @@
 Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/{elephant,goldfish,worker}-contract.md`. Other commands: `docs/AGENT-COMMANDS.md`. Doc index: `docs/llms.txt`. Where a doc conflicts with the code, check `docs/KNOWN-INCONSISTENCIES.md`; code and passing tests win. Keep chat and handoffs telegraphic (`file:line -> change -> verification`), never code comments, `@invariants`, ADRs or lesson text.
 
 ## 1. Commands
-- **Verify:** `npm run typecheck && npm test` after every step. Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run headers:audit` when `@module` headers change, `npm run export:lessons` when lessons change, `npm run build` when entry points change. One test: `npx vitest run <file>`.
+- **Verify:** `npm run typecheck && npm test` after every step. Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run headers:audit` when `@module` headers change, `npm run export:lessons` when lessons change, `npm run build` when entry points change. One test: `npx vitest run <file>`. Log test runs to a file, never through `tail`, so a failure keeps its name.
 - **Local-only suites:** `npm run test:gpu` and `npm run test:long`; hosted CI has no WebGPU adapter. CI (`.github/workflows/ci.yml`) runs typecheck, `npm test`, `ladder:validate`, `graph:docs -- --check`, the `lessons/` diff and `build`.
 - **Measure:** `npm run measure -- --preset <id> --engine gpu [--step <n>]`; `--help` lists options. Always pass `--engine gpu`: without it the harness measures the frozen CPU `Engine`.
 - **Ladder:** `npm run ladder status|ready|validate`, `npx tsx scripts/ladder.ts --help`; add `--no-clip` to any command that copies. Change phase state only through the CLI.
@@ -44,7 +44,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 
 ## 6. Headless Dawn & Tests
 - Pin the `GPU` from `create([])` in module scope until after `device.destroy()` (ADR-0012). Standalone Node entry points call `Object.assign(globalThis, globals)` first.
-- Run Dawn through `scripts/test-gpu.sh` (holds an exclusive `flock`). `vitest.gpu.config.ts` keeps `reporters: ['basic']`.
+- Run Dawn through `scripts/test-gpu.sh` (holds an exclusive `flock`); `scripts/mutation-runner.mjs` holds the same lock once around its Dawn pool. `vitest.gpu.config.ts` keeps `reporters: ['basic']`.
 - Headless Dawn here is `llvmpipe`, a CPU renderer; never quote its timings as GPU performance.
 - Tests assert behaviour, not prose; when a test must read a comment, it matches key phrases only.
 

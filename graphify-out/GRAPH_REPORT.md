@@ -1,17 +1,17 @@
 # Graph Report - Electron Canvas  (2026-11-06)
 
 ## Corpus Check
-- 242 files · ~386,099 words
+- 242 files · ~386,067 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 4 file(s) not represented in the graph (top: (none) 3, .bat 1)
 
 ## Summary
-- 2602 nodes · 7587 edges · 123 communities (104 shown, 19 thin omitted)
+- 2602 nodes · 7591 edges · 122 communities (102 shown, 20 thin omitted)
 - Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 855 edges (avg confidence: 0.91)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `d66a8b32`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `9af6c408`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -21,8 +21,8 @@
 - forces.ts
 - GPU Diagnostics Staging
 - export-graph-docs.ts
-- mutation-precheck.mjs
-- sessionController.ts
+- elephant-pack.ts
+- SimulationSession
 - WebGPU Shader Compilation Constants
 - painter.ts
 - MockElement
@@ -38,7 +38,7 @@
 - feasibility/scenes.ts
 - 4. Subsystem Invariants & Core Constraints
 - WorkspaceEventsController
-- world.ts
+- WorldSettings
 - app.ts
 - export-wgsl-index.ts
 - workspaceEvents.ts
@@ -50,7 +50,7 @@
 - ADR-0005: Model Holes as Valence Bond Vacancies Rather Than Autonomous Particles
 - WorkspaceEventsController
 - appBoxPaint.test.ts
-- graph-semantic.mjs
+- ladder-cli.test.ts
 - sim/engine.ts
 - probes.ts
 - `WGSL_FREEING` — `src/webgpu/stages/bonds.ts:122`
@@ -102,17 +102,16 @@
 - runSeed
 - Workspace State Serialization
 - ADR-0017: GPU-Native Diagnostics & CPU Lockstep Retirement
-- `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:334`
+- main
 - Channel
-- report-tables.test.ts
-- SimulationSession
+- ref_node_url
+- Module `scripts/ladder.ts`
 - sim/engine.ts
 - `WGSL_PUMP` — `src/webgpu/stages/pump.ts:25`
 - Project Documentation Overview
 - Graph Refresh Daemon Script
 - GpuState
 - `WGSL_RENDER_GRID` — `src/webgpu/wgsl/renderShaders.ts:13`
-- Mutation Test Runner
 - WGSL Tools MCP Config
 - graphify-daemon.d.mts
 - headless_chrome_debug.sh
@@ -131,7 +130,7 @@
 - `WGSL_BONDS` — `src/webgpu/stages/bonds.ts:337`
 - Electron Canvas Architecture Document
 - DEFAULT_VIEWPORTS
-- ref_node_path
+- MockElement
 
 ## God Nodes (most connected - your core abstractions)
 1. `Engine` - 142 edges
@@ -170,18 +169,18 @@
 - **Emergent Discrete Physical Mechanisms** — readme_no_autonomous_holes, readme_emergent_electrical_resistance, readme_emergent_self_field_inductance [EXTRACTED 1.00]
 - **Exact Discrete Charge Conservation Mechanisms** — docs_adr_0003_esirkepov_exact_charge_conserving_current_deposition_esirkepov_deposition, docs_adr_0004_16_ribbon_sheet_current_battery_transfer_ribbon_transfer, docs_adr_0007_fixed_point_atomic_accumulation_in_wgsl_fixed_point_atomic_accumulation, docs_adr_0003_esirkepov_exact_charge_conserving_current_deposition_gpu_position_snapping_1_256, docs_adr_0003_esirkepov_exact_charge_conserving_current_deposition_discrete_continuity_equation [INFERRED 0.85]
 
-## Communities (123 total, 19 thin omitted)
+## Communities (122 total, 20 thin omitted)
 
 ### Community 0 - "sessionController.ts"
-Cohesion: 0.07
-Nodes (31): Module `src/sim/materials.ts`, Module `src/ui/lessonExport.ts`, Module `src/ui/sessionController.ts`, DEFAULT_MATERIALS, Material, resetMaterialsToDefault(), updateMaterialSpec(), ExperimentPreset (+23 more)
+Cohesion: 0.09
+Nodes (21): Module `src/sim/materials.ts`, Material, MaterialPatch, updateMaterialSpec(), GridRect, LessonStep, CanvasSnapshot, Probe (+13 more)
 
 ### Community 1 - "ladder.ts"
-Cohesion: 0.06
-Nodes (100): Module `scripts/elephant-pack.ts`, Module `scripts/ladder.ts`, buildBootstrapPromptSection(), buildDagAndBriefSection(), buildGitActivitySection(), chooseSafeFence(), CODE_EXTENSIONS, collectModifiedGitFiles() (+92 more)
+Cohesion: 0.10
+Nodes (30): ALLOWED_STATUSES, appendDependencyToken(), appendDependencyTokenToLine(), appendDependencyTokenToMatrixRow(), appendHandoffNote(), applyCustomStatus(), checkMutationGate(), checkMutationReport() (+22 more)
 
 ### Community 2 - "forces.ts"
-Cohesion: 0.20
+Cohesion: 0.19
 Nodes (19): Module `src/sim/forces.ts`, Functions of `WGSL_PUSH`, baseMaterialOffset(), borisPush(), clampElectronSpeed(), computeDelta(), coreInteraction(), crossMaterialBoundary() (+11 more)
 
 ### Community 3 - "GPU Diagnostics Staging"
@@ -189,16 +188,16 @@ Cohesion: 0.08
 Nodes (58): Module `src/webgpu/layout.ts`, FULL_STEP, COUNTER_ACC_SIZE, COUNTER_LINES_SIZE, defaultRegimeOf(), DIAGNOSTIC_STAGING_SIZE, ELECTRON_STRIDE, ElectronArrays (+50 more)
 
 ### Community 4 - "export-graph-docs.ts"
-Cohesion: 0.13
-Nodes (23): ADR-0020, Module `scripts/export-graph-docs.ts`, attr(), CONTRACT_SOURCE_DIRS, corpusDrift(), DomNode, fmt(), GRAPH_DOCS (+15 more)
+Cohesion: 0.14
+Nodes (21): ADR-0020, Module `scripts/export-graph-docs.ts`, attr(), CONTRACT_SOURCE_DIRS, corpusDrift(), DomNode, fmt(), GRAPH_DOCS (+13 more)
 
-### Community 5 - "mutation-precheck.mjs"
-Cohesion: 0.13
-Nodes (22): ALL_CHECKS, buildMutatedFileContent(), countOccurrences(), createTypeChecker(), escapeRegExp(), firstWgslError(), GPU_LOCK_TIMEOUT_S, isUnder() (+14 more)
+### Community 5 - "elephant-pack.ts"
+Cohesion: 0.17
+Nodes (21): buildBootstrapPromptSection(), buildGitActivitySection(), chooseSafeFence(), CODE_EXTENSIONS, collectModifiedGitFiles(), ElephantPackOptions, ElephantPackResult, extractBacktickedFilePaths() (+13 more)
 
-### Community 6 - "sessionController.ts"
-Cohesion: 0.09
-Nodes (4): Module `src/ui/history.ts`, SceneHistoryStack, flipBatteryPolarity(), resizeSceneNonDestructive()
+### Community 6 - "SimulationSession"
+Cohesion: 0.05
+Nodes (12): Module `src/ui/history.ts`, Module `src/ui/sessionController.ts`, resetMaterialsToDefault(), ExperimentPreset, SceneHistoryStack, BrushTool, buildGpuWarmupHooks(), flipBatteryPolarity() (+4 more)
 
 ### Community 7 - "WebGPU Shader Compilation Constants"
 Cohesion: 0.18
@@ -221,16 +220,16 @@ Cohesion: 0.09
 Nodes (3): BrowserApp, syncCanvasDiffBadge(), persistSession()
 
 ### Community 12 - "ADR-0006: Relaxed Potential & Non-Stalling PSU"
-Cohesion: 0.09
-Nodes (45): acquireGpuLock(), activeChildren, ASSERTION_PATTERNS, BACKUP_DIR, classify(), cleanupLockAndBackup(), excerptAround(), finishAndExit() (+37 more)
+Cohesion: 0.05
+Nodes (70): ALL_CHECKS, buildMutatedFileContent(), countOccurrences(), createTypeChecker(), escapeRegExp(), firstWgslError(), GPU_LOCK_TIMEOUT_S, isUnder() (+62 more)
 
 ### Community 13 - "app.ts"
 Cohesion: 0.17
 Nodes (15): Module `src/ui/storyboard.ts`, ScreenRect, LayoutProbeBadgesOptions, buildCalloutKeepOutRects(), CalloutPlacementInput, CalloutPlacementResult, clipGridRectToScene(), computeDefaultProtectRects() (+7 more)
 
 ### Community 14 - "MaterialCode"
-Cohesion: 0.11
-Nodes (28): Module `src/sim/psu.ts`, Module `src/sim/scene.ts`, MaterialCode, Acceptor, Contact, ContactMinus, ContactPlus, Donor (+20 more)
+Cohesion: 0.13
+Nodes (26): Module `src/sim/psu.ts`, MaterialCode, Acceptor, Contact, ContactMinus, ContactPlus, Donor, Insulator (+18 more)
 
 ### Community 15 - "measure.ts"
 Cohesion: 0.14
@@ -249,8 +248,8 @@ Cohesion: 0.13
 Nodes (14): Module `src/ui/camera.ts`, CameraAnimation, CameraState, CanvasRect, clampVal(), computeSafeRect(), fitZoomForRect(), GridPointResult (+6 more)
 
 ### Community 19 - "feasibility/scenes.ts"
-Cohesion: 0.06
-Nodes (44): copyBtn, jsonCard, jsonOutput, resultsBody, resultsCard, run(), runBtn, setStatus() (+36 more)
+Cohesion: 0.05
+Nodes (54): copyBtn, jsonCard, jsonOutput, resultsBody, resultsCard, run(), runBtn, setStatus() (+46 more)
 
 ### Community 20 - "4. Subsystem Invariants & Core Constraints"
 Cohesion: 0.05
@@ -260,17 +259,13 @@ Nodes (37): scripts, bench:cpu, bench:node, bench:serve, build, build:app, debug
 Cohesion: 0.18
 Nodes (11): Bindings of `WGSL_RENDER_PARTICLES`, Entry points of `WGSL_RENDER_PARTICLES`, Functions of `WGSL_RENDER_PARTICLES`, Struct `Anchor` (in `WGSL_RENDER_PARTICLES`), Struct `Electron` (in `WGSL_RENDER_PARTICLES`), Struct `Nucleus` (in `WGSL_RENDER_PARTICLES`), Struct `RenderUniforms` (in `WGSL_RENDER_PARTICLES`), Struct `SimParams` (in `WGSL_RENDER_PARTICLES`) (+3 more)
 
-### Community 22 - "world.ts"
-Cohesion: 0.17
-Nodes (9): Module `src/sim/poisson.ts`, Module `src/sim/world.ts`, PoissonResult, solvePoissonInit(), checkStability(), DEFAULT_FERMI_PRESSURE, DEFAULT_WORLD, StabilityError (+1 more)
-
 ### Community 23 - "app.ts"
 Cohesion: 0.09
 Nodes (30): ADR-0017, Module `src/ui/experiments.ts`, Module `src/ui/modals.ts`, DEFAULT_RELAX_COUPLING, StabilityReport, CanvasDiffState, mountApp, CellPatch (+22 more)
 
 ### Community 24 - "export-wgsl-index.ts"
 Cohesion: 0.19
-Nodes (16): Module `scripts/wgsl-check.ts`, collectWgslModules(), WgslModule, affectedModules(), checkWgsl(), checkWgslBatch(), compileTargets(), composeWgsl() (+8 more)
+Nodes (15): Module `scripts/wgsl-check.ts`, WgslModule, affectedModules(), checkWgsl(), checkWgslBatch(), compileTargets(), composeWgsl(), computeTargets() (+7 more)
 
 ### Community 25 - "workspaceEvents.ts"
 Cohesion: 0.20
@@ -281,12 +276,12 @@ Cohesion: 0.16
 Nodes (21): carry_labels(), chunk_paths(), community_nodes(), finalize(), is_generated(), is_hub_name(), is_placeholder(), lines_of() (+13 more)
 
 ### Community 27 - "Scene"
-Cohesion: 0.19
-Nodes (4): Module `src/sim/pump.ts`, ElectronPump, PumpState, Scene
+Cohesion: 0.21
+Nodes (3): Module `src/sim/pump.ts`, ElectronPump, Scene
 
 ### Community 28 - "graphify-daemon.mjs"
-Cohesion: 0.12
-Nodes (28): cmdlineOf(), compileIgnore(), ENV, findDaemons(), globToRegex(), GRAPH_JSON, IGNORE_FILE, IGNORED_SEGMENTS (+20 more)
+Cohesion: 0.07
+Nodes (55): AGY_PROMPT(), agyProblem(), agyTask(), chunkFiles(), code, ENV, graphifyPython(), LABELS_NEW (+47 more)
 
 ### Community 29 - "Server Process Info"
 Cohesion: 0.13
@@ -304,13 +299,13 @@ Nodes (6): ADR-0005: Model Holes as Valence Bond Vacancies Rather Than Autonomou
 Cohesion: 0.22
 Nodes (3): createPaintModeMockDoc(), getOrCreate(), MockButton
 
-### Community 34 - "graph-semantic.mjs"
-Cohesion: 0.15
-Nodes (27): AGY_PROMPT(), agyProblem(), agyTask(), chunkFiles(), code, ENV, graphifyPython(), LABELS_NEW (+19 more)
+### Community 34 - "ladder-cli.test.ts"
+Cohesion: 0.19
+Nodes (20): checkHandoff(), exportPhaseSlice(), formatGoldfishPrompt(), formatPromptEnvelope(), formatSliceEnvelope(), goldfishPromptRelPath(), handoffRelPath(), loadGoldfishContract() (+12 more)
 
 ### Community 35 - "sim/engine.ts"
-Cohesion: 0.15
-Nodes (11): Module `src/sim/particles.ts`, Module `src/sim/rng.ts`, MAX_FREE_ELECTRON_SPEED, ElectronBoundState, Bound, Free, Inactive, Electrons (+3 more)
+Cohesion: 0.12
+Nodes (14): Module `src/sim/particles.ts`, Module `src/sim/rng.ts`, Module `src/sim/world.ts`, MAX_FREE_ELECTRON_SPEED, ElectronBoundState, Bound, Free, Inactive (+6 more)
 
 ### Community 36 - "probes.ts"
 Cohesion: 0.07
@@ -338,7 +333,7 @@ Nodes (19): Lesson `f1-materials-first-principles` — 0. Conductors, Insulators
 
 ### Community 42 - "export-wgsl-index.ts"
 Cohesion: 0.20
-Nodes (13): Module `scripts/export-wgsl-index.ts`, composedText(), listTsFiles(), main(), OUTPUT_PATH, parseWgsl(), renderWgslIndex(), ROOT (+5 more)
+Nodes (14): Module `scripts/export-wgsl-index.ts`, collectWgslModules(), composedText(), listTsFiles(), main(), OUTPUT_PATH, parseWgsl(), renderWgslIndex() (+6 more)
 
 ### Community 43 - "LAN Serving Protocol ADR"
 Cohesion: 0.29
@@ -374,7 +369,7 @@ Nodes (5): replayLessonSteps(), runAppSeed(), SimulationController, makeControll
 
 ### Community 52 - "WGSL Shader Index (generated)"
 Cohesion: 0.11
-Nodes (18): Bindings of `WGSL_DEPOSIT`, Bindings of `WGSL_GROUP0`, Constants of `WGSL_RNG`, Entry points of `WGSL_DEPOSIT`, Functions of `WGSL_FIELD_SAMPLE`, Functions of `WGSL_FIXED`, Functions of `WGSL_GROUP0`, Functions of `WGSL_SITES` (+10 more)
+Nodes (17): Bindings of `WGSL_GROUP0`, Constants of `WGSL_RNG`, Functions of `WGSL_FIELD_SAMPLE`, Functions of `WGSL_FIXED`, Functions of `WGSL_GROUP0`, Functions of `WGSL_SITES`, Functions of `WGSL_SLOT_ANCHOR`, Struct `Anchor` (in `WGSL_SLOT_ANCHOR`) (+9 more)
 
 ### Community 53 - "Electron Canvas — Design"
 Cohesion: 0.08
@@ -401,8 +396,8 @@ Cohesion: 0.25
 Nodes (5): CLOSED_CIRCUIT_PRESETS, FrameMetrics, measure(), runFrames(), ADR-0012
 
 ### Community 60 - "initApp"
-Cohesion: 0.09
-Nodes (17): relaxDirichletPhi(), initApp(), applyElectrodeConfigPatch(), applyGridResize(), fitCameraToSafeRect(), pushGpuElectrodeState(), rebuildEngines(), refreshGpuElectrodes() (+9 more)
+Cohesion: 0.07
+Nodes (20): relaxDirichletPhi(), initApp(), applyElectrodeConfigPatch(), applyGridResize(), fitCameraToSafeRect(), pushGpuElectrodeState(), rebuildEngines(), refreshGpuElectrodes() (+12 more)
 
 ### Community 61 - "ADR-0002: Run Dual-Engine Lockstep for Probes and Zero-Readback Rendering"
 Cohesion: 0.18
@@ -477,16 +472,16 @@ Cohesion: 0.18
 Nodes (7): CASES, LESSON_WORLD_OVERRIDES, KEYS, allResults, FeasibilityLessonGap, KNOWN_GAPS, resultsById
 
 ### Community 79 - "siteMaterial"
-Cohesion: 0.12
-Nodes (45): Module `src/sim/bondDynamics.ts`, Module `src/sim/bonds.ts`, Module `src/sim/morph.ts`, Module `src/webgpu/stages/bonds.ts`, Functions of `WGSL_BOND_HELPERS`, computeVacancyCentroidX(), applyCapture(), applyFreeing() (+37 more)
+Cohesion: 0.11
+Nodes (50): Module `src/sim/bondDynamics.ts`, Module `src/sim/bonds.ts`, Module `src/sim/morph.ts`, Module `src/sim/scene.ts`, Module `src/webgpu/stages/bonds.ts`, Functions of `WGSL_BOND_HELPERS`, computeVacancyCentroidX(), applyCapture() (+42 more)
 
 ### Community 80 - "vitest"
 Cohesion: 0.10
 Nodes (13): vitest, unpackSimParams(), WGSL_RENDER_GRID, anchorOf(), farBound(), sharedVacancy(), getTestDevice(), releaseTestDevice() (+5 more)
 
 ### Community 81 - "cdp-visual-check.test.ts"
-Cohesion: 0.11
-Nodes (16): Module `scripts/audit-headers.ts`, auditHeaders(), auditHeaderSource(), HeaderFinding, KNOWN_TAGS, REQUIRED_TAGS, ROOT, assertLoopback127() (+8 more)
+Cohesion: 0.18
+Nodes (8): assertLoopback127(), DEFAULT_VIEWPORTS, formatConsoleArgs(), parseArgs(), runCli(), runVisualCheck(), waitForAppReady(), FakeHarnessOptions
 
 ### Community 82 - "bandProfile.ts"
 Cohesion: 0.19
@@ -497,28 +492,28 @@ Cohesion: 0.50
 Nodes (4): attachCounters(), buildChannels(), buildExtraCpuChannels(), runSeed()
 
 ### Community 84 - "Workspace State Serialization"
-Cohesion: 0.12
-Nodes (29): Module `src/ui/app.ts`, Module `src/ui/share.ts`, resolveLoadedSession(), resolveStartupSession(), getExperimentById(), exportLessonPresetToJson(), base64UrlToUint8Array(), clearStorageState() (+21 more)
+Cohesion: 0.09
+Nodes (40): Module `src/ui/app.ts`, Module `src/ui/lessonExport.ts`, Module `src/ui/share.ts`, result, DEFAULT_MATERIALS, resolveLoadedSession(), resolveStartupSession(), getExperimentById() (+32 more)
 
 ### Community 85 - "ADR-0017: GPU-Native Diagnostics & CPU Lockstep Retirement"
 Cohesion: 0.10
 Nodes (18): ADR-0012: Dawn Headless Lifetime Pinning and Sequential Readbacks, ADR-0012: Pin Headless Dawn Instance Lifetime and Sequence Staging Readbacks, Consequences & Invariants, Context, Decision, Rejected Alternatives (Do Not Repeat), vitest.gpu.config singleFork + basic reporter, ADR-0017: GPU-Native Diagnostics & CPU Lockstep Retirement (+10 more)
 
-### Community 86 - "`WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:334`"
-Cohesion: 0.67
-Nodes (3): Functions of `WGSL_SLOT_ANCHOR`, Struct `Anchor` (in `WGSL_SLOT_ANCHOR`), `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:334`
+### Community 86 - "main"
+Cohesion: 0.29
+Nodes (16): buildDagAndBriefSection(), resolveTargetPhase(), applyDoneStatus(), formatCodeFitInstruction(), formatDagStatusTable(), formatImplementableNodesReport(), getUnresolvedUpstreamIds(), gitSrcStatus() (+8 more)
 
-### Community 89 - "report-tables.test.ts"
-Cohesion: 0.35
-Nodes (10): Module `feasibility/report-tables.ts`, emergedStatus, EmergedStatusResult, loadResults(), renderBudgetTable(), renderSummaryTable(), runReportTablesCli(), TaggedResult (+2 more)
+### Community 89 - "ref_node_url"
+Cohesion: 0.24
+Nodes (10): Module `scripts/audit-headers.ts`, auditHeaders(), auditHeaderSource(), HeaderFinding, KNOWN_TAGS, REQUIRED_TAGS, ROOT, listContractFiles() (+2 more)
 
-### Community 92 - "SimulationSession"
-Cohesion: 0.09
-Nodes (5): MaterialPatch, GridRect, LessonStep, BrushTool, SimulationSession
+### Community 90 - "Module `scripts/ladder.ts`"
+Cohesion: 0.31
+Nodes (13): Module `scripts/elephant-pack.ts`, Module `scripts/ladder.ts`, checkMatrixDrift(), extractHistoricalBaselineIds(), extractReferencedPhaseIds(), findUnresolvedTokens(), formatBriefEnvelope(), formatHandoff() (+5 more)
 
 ### Community 93 - "sim/engine.ts"
-Cohesion: 0.09
-Nodes (22): Module `src/sim/deposit.ts`, Module `src/sim/field.ts`, Functions of `WGSL_DEPOSIT`, depositCharge(), depositCurrent(), depositRibbonTransfer(), depositSegment(), ensureDepositScratchCapacity() (+14 more)
+Cohesion: 0.07
+Nodes (29): Module `src/sim/deposit.ts`, Module `src/sim/field.ts`, Module `src/sim/poisson.ts`, Bindings of `WGSL_DEPOSIT`, Entry points of `WGSL_DEPOSIT`, Functions of `WGSL_DEPOSIT`, `WGSL_DEPOSIT` — `src/webgpu/stages/deposit.ts:18`, depositCharge() (+21 more)
 
 ### Community 94 - "`WGSL_PUMP` — `src/webgpu/stages/pump.ts:25`"
 Cohesion: 0.33
@@ -539,10 +534,6 @@ Nodes (16): GPU-Native Autonomous Diagnostic Reductions, Exact Discrete Charge C
 ### Community 100 - "`WGSL_RENDER_GRID` — `src/webgpu/wgsl/renderShaders.ts:13`"
 Cohesion: 0.29
 Nodes (7): Bindings of `WGSL_RENDER_GRID`, Entry points of `WGSL_RENDER_GRID`, Functions of `WGSL_RENDER_GRID`, Struct `RenderUniforms` (in `WGSL_RENDER_GRID`), Struct `SimParams` (in `WGSL_RENDER_GRID`), Struct `VsOutGrid` (in `WGSL_RENDER_GRID`), `WGSL_RENDER_GRID` — `src/webgpu/wgsl/renderShaders.ts:13`
-
-### Community 101 - "Mutation Test Runner"
-Cohesion: 0.40
-Nodes (4): Classification, MutantStatus, MutationPatch, VitestRunResult
 
 ### Community 116 - "ADR-0008: Arbitrate Concurrent GPU Bond Claims via Deterministic AtomicMin"
 Cohesion: 0.33
@@ -584,29 +575,29 @@ Nodes (5): Bindings of `WGSL_BONDS`, Entry points of `WGSL_BONDS`, Functions of 
 Cohesion: 0.08
 Nodes (30): Capacitive Insulated Gate Detection & Exclusion, CPU Deterministic Reference Engine, Curated 12-Lesson Curriculum Presets, Data Flow & Execution Pipeline, Electron Canvas Architecture Document, Dual-Axis DSO Oscilloscope & Directed Probes, Emergent Field-Effect Gating & MOSFET Channel Inversion, Extrinsic Doping & Valence Electron Hopping (+22 more)
 
-### Community 143 - "ref_node_path"
-Cohesion: 0.14
-Nodes (10): result, STAGE1_EXPERIMENTS, ExportAllLessonsResult, exportAllLessonsToDirectory(), LessonManifest, LessonManifestEntry, createWorldSettingsMockDoc(), getOrCreate() (+2 more)
+### Community 143 - "MockElement"
+Cohesion: 0.25
+Nodes (3): createWorldSettingsMockDoc(), getOrCreate(), MockElement
 
 ## Knowledge Gaps
 - **62 isolated node(s):** `/bin/bash`, `PATH`, `ADR-0012`, `ADR-0012`, `Vacuum` (+57 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 863 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **19 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **20 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Module Contracts Index (generated)` connect `feasibility/scenes.ts` to `sessionController.ts`, `ladder.ts`, `forces.ts`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `sessionController.ts`, `WebGPU Shader Compilation Constants`, `painter.ts`, `MockElement`, `app.ts`, `MaterialCode`, `measure.ts`, `overlay.ts`, `diagnostics.ts`, `ViewportCamera`, `world.ts`, `app.ts`, `export-wgsl-index.ts`, `workspaceEvents.ts`, `Scene`, `sim/engine.ts`, `probes.ts`, `export-wgsl-index.ts`, `harness.ts`, `LayerVisibility`, `gpu-parity.ts`, `Engine`, `createScene`, `siteMaterial`, `cdp-visual-check.test.ts`, `bandProfile.ts`, `Workspace State Serialization`, `report-tables.test.ts`, `sim/engine.ts`, `GpuState`, `MODULE-CONTRACTS.md`, `WebGPUEngine`?**
-  _High betweenness centrality (0.184) - this node is a cross-community bridge._
+- **Why does `Module Contracts Index (generated)` connect `feasibility/scenes.ts` to `sessionController.ts`, `forces.ts`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `SimulationSession`, `WebGPU Shader Compilation Constants`, `painter.ts`, `MockElement`, `app.ts`, `MaterialCode`, `measure.ts`, `overlay.ts`, `diagnostics.ts`, `ViewportCamera`, `app.ts`, `export-wgsl-index.ts`, `workspaceEvents.ts`, `Scene`, `sim/engine.ts`, `probes.ts`, `export-wgsl-index.ts`, `harness.ts`, `LayerVisibility`, `gpu-parity.ts`, `Engine`, `createScene`, `siteMaterial`, `bandProfile.ts`, `Workspace State Serialization`, `ref_node_url`, `Module `scripts/ladder.ts``, `sim/engine.ts`, `GpuState`, `MODULE-CONTRACTS.md`, `WebGPUEngine`?**
+  _High betweenness centrality (0.207) - this node is a cross-community bridge._
 - **Are the 9 inferred relationships involving `Engine` (e.g. with `Consequences & Invariants` and `Decision`) actually correct?**
   _`Engine` has 9 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `/bin/bash`, `PATH`, `ADR-0012` to the rest of the system?**
   _62 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `sessionController.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07446808510638298 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `vitest` to `sessionController.ts`, `ladder.ts`, `forces.ts`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `mutation-precheck.mjs`, `WebGPU Shader Compilation Constants`, `painter.ts`, `MockElement`, `MaterialCode`, `ref_node_path`, `overlay.ts`, `diagnostics.ts`, `ViewportCamera`, `feasibility/scenes.ts`, `world.ts`, `export-wgsl-index.ts`, `workspaceEvents.ts`, `Server Process Info`, `Open Physics, Test & Lesson Issues (Nov 2026)`, `appBoxPaint.test.ts`, `sim/engine.ts`, `probes.ts`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `harness.ts`, `lesson-parity.test.ts`, `measure.test.ts`, `LayerVisibility`, `sessionController.test.ts`, `gpu-parity.ts`, `createScene`, `feasibility-lesson.test.ts`, `siteMaterial`, `cdp-visual-check.test.ts`, `bandProfile.ts`, `Workspace State Serialization`, `report-tables.test.ts`, `sim/engine.ts`?**
-  _High betweenness centrality (0.130) - this node is a cross-community bridge._
+  _Cohesion score 0.09009009009009009 - nodes in this community are weakly interconnected._
+- **Why does `vitest` connect `vitest` to `forces.ts`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `WebGPU Shader Compilation Constants`, `painter.ts`, `MockElement`, `UI Modals and Authoring`, `ADR-0006: Relaxed Potential & Non-Stalling PSU`, `MaterialCode`, `overlay.ts`, `diagnostics.ts`, `ViewportCamera`, `feasibility/scenes.ts`, `export-wgsl-index.ts`, `workspaceEvents.ts`, `Server Process Info`, `Open Physics, Test & Lesson Issues (Nov 2026)`, `ladder-cli.test.ts`, `sim/engine.ts`, `probes.ts`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `harness.ts`, `lesson-parity.test.ts`, `measure.test.ts`, `LayerVisibility`, `sessionController.test.ts`, `initApp`, `gpu-parity.ts`, `createScene`, `feasibility-lesson.test.ts`, `siteMaterial`, `cdp-visual-check.test.ts`, `bandProfile.ts`, `Workspace State Serialization`, `ref_node_url`, `sim/engine.ts`?**
+  _High betweenness centrality (0.131) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `SimulationSession` (e.g. with `Module `bench/cpu-step.ts`` and `Module `src/ui/app.ts``) actually correct?**
   _`SimulationSession` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ladder.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.057326007326007324 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.10483870967741936 - nodes in this community are weakly interconnected._

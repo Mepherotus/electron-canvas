@@ -2,10 +2,6 @@
 
 export type MutantStatus = 'INVALID' | 'SURVIVED' | 'KILLED';
 
-export type MutationPatch =
-  | { ok: true; finalContent: string; diffHash: string }
-  | { ok: false; reason: string };
-
 export interface VitestRunResult {
   code: number | null;
   timedOut: boolean;
@@ -24,8 +20,6 @@ export interface Classification {
   failingAssertion?: string;
 }
 
-export function buildMutatedFileContent(rawFileContent: string, originalSnippet: string, mutatedSnippet: string): MutationPatch;
 export function classify(res: VitestRunResult, control: Pick<VitestRunResult, 'gpuSignals'>): Classification;
-export function validateSpec(mutants: readonly unknown[]): string[];
-export function isUnder(file: unknown, dir: string): boolean;
 export const WEBGPU_ERROR_PATTERNS: readonly RegExp[];
+export { buildMutatedFileContent, isUnder, validateSpec, type MutationPatch } from './mutation-precheck.mjs';

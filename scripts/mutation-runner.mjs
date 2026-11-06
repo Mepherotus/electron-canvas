@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 /**
  * @module scripts/mutation-runner.mjs — Zero-dependency 3-state semantic mutation runner (INVALID | SURVIVED | KILLED) for the Elephant-Ladder verification workflow.
- * @scope Owns the run-level `.mutation-lock.json` and `.mutation-backup/` lifecycle, crash and signal recovery (`--recover`), spec validation, Vitest config routing (`vitest.config.ts` vs `vitest.gpu.config.ts` behind the shared GPU flock), the unmutated control run, typechecking, WGSL validation through `scripts/wgsl-check.ts`, mutant classification, and the `docs/audits/<PHASE_ID>-mutation-report.json` receipt that the ladder `done` gate reads.
- * @anti-scope Must never mutate files outside `src/`, never run while `src/` is dirty, never delete or overwrite a lock held by a live runner, never run `git checkout` on more than the single recorded target file, and never leave a TypeScript build-info file inside the repository.
+ * @scope Owns the run-level `.mutation-lock.json` lifecycle, crash and signal recovery (`--recover`, including version 2 `.mutation-backup/` state), Vitest config routing (`vitest.config.ts` vs `vitest.gpu.config.ts`), the unmutated control run, the generated Vitest wrapper config whose Vite `load` hook serves mutant bytes, bounded Node and Dawn pools, mutant classification, and the `docs/audits/<PHASE_ID>-mutation-report.json` receipt that the ladder `done` gate reads. Snippet, TypeScript and WGSL checks run in `scripts/mutation-precheck.mjs`.
+ * @anti-scope Must never write under `src/` during a run, never edit `vitest.config.ts` or `vitest.gpu.config.ts`, never run while `src/` is dirty, never delete or overwrite a lock held by a live runner, never run `git checkout` on more than the single recorded target file, and never run the Node and Dawn pools at the same time.
  * @invariants
- * - WHILE a mutation run is active, THE runner SHALL keep `.mutation-lock.json` on disk continuously from before the first mutant until after the last restore, rewriting it atomically with the active `mutantId`, `targetFile` and `backupFile` before each mutant.
- * - WHEN a mutant finishes, THE runner SHALL restore the target file's original bytes and verify them by sha256 before the next mutant starts.
- * - WHEN started, or invoked with `--recover`, while `.mutation-lock.json` exists, THE runner SHALL restore every backed-up file and remove the lock and backups, unless the lock names a live process, in which case it SHALL refuse with exit code 2.
- * - WHEN a child process times out or the runner receives SIGINT/SIGTERM, THE runner SHALL kill the child's entire process group before restoring files.
- * - THE runner SHALL abort a stage before mutating anything if a target test fails, or is not collected by either Vitest config, on the unmutated tree.
- * - THE runner SHALL classify a mutant INVALID when the snippet does not match exactly once, tsc fails, the WGSL check fails, the run times out, a WebGPU validation or compilation error appears that the control run did not show, or the failure is not an assertion; KILLED only when a test assertion fails; SURVIVED when every test passes.
+ * - WHILE a mutation run is active, THE runner SHALL keep `.mutation-lock.json` on disk continuously from before the pre-check until after the last mutant.
+ * - WHEN a mutant runs, THE runner SHALL serve its bytes through a Vite `load` hook on the unchanged module id, so relative imports and module identity stay correct and `src/` is never written.
+ * - IF a mutant's Vitest run reaches a verdict and the `load` hook never served its bytes, THEN THE runner SHALL classify it INVALID with reason `overlay_not_loaded`.
+ * - WHILE the Dawn pool or a Dawn control runs, THE runner SHALL hold one exclusive `/tmp/electron-canvas-gpu.lock` flock around all of them; the lock SHALL release if the runner dies.
+ * - THE runner SHALL write results in spec order regardless of finish order.
+ * - WHEN started, or invoked with `--recover`, while `.mutation-lock.json` exists, THE runner SHALL restore every file a version 2 run backed up and remove the lock and backups, unless the lock names a live process, in which case it SHALL refuse with exit code 2.
+ * - WHEN a child process times out or the runner receives SIGINT/SIGTERM, THE runner SHALL kill every child's entire process group.
+ * - THE runner SHALL abort a stage before running any mutant if a target test fails, or is not collected by either Vitest config, on the unmutated tree.
+ * - THE runner SHALL classify a mutant INVALID when the pre-check rejects it, the run times out, a WebGPU validation or compilation error appears that the control run did not show, or the failure is not an assertion; KILLED only when a test assertion fails; SURVIVED when every test passes.
  * - THE runner SHALL write `srcTreeClean` from a post-flight `git status --porcelain -- src/` and bind the report to the spec with `mutantsSha256`.
+ * @see ./mutation-precheck.mjs
  * @see ./wgsl-check.ts
  * @see ./ladder.ts
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
  *
  * Usage:
- *   node scripts/mutation-runner.mjs docs/audits/<PHASE_ID>-mutants.json --stage baseline|hardened [--timeout 30000] [--skip-typecheck]
+ *   node scripts/mutation-runner.mjs docs/audits/<PHASE_ID>-mutants.json --stage baseline|hardened [--timeout 30000] [--skip-typecheck] [--node-pool 4] [--dawn-pool 2]
  *   node scripts/mutation-runner.mjs --recover
  *
  * Spec: an array (or `{ "mutants": [...] }`) of
@@ -29,9 +33,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildMutatedFileContent, isUnder, validateSpec } from './mutation-precheck.mjs';
 
-const RUNNER_VERSION = 2;
+const RUNNER_VERSION = 3;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOCK_FILE = path.join(REPO_ROOT, '.mutation-lock.json');
 const BACKUP_DIR = path.join(REPO_ROOT, '.mutation-backup');
@@ -41,9 +46,10 @@ const GPU_LOCK_TIMEOUT_S = Number(process.env.GPU_LOCK_TIMEOUT ?? 600);
 const NODE_CONFIG = 'vitest.config.ts';
 const GPU_CONFIG = 'vitest.gpu.config.ts';
 const VITEST_BIN = path.join(REPO_ROOT, 'node_modules', 'vitest', 'vitest.mjs');
-const TSC_BIN = path.join(REPO_ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
-const TSX_BIN = path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-const WGSL_CHECK = path.join(REPO_ROOT, 'scripts', 'wgsl-check.ts');
+const VITE_ENTRY = path.join(REPO_ROOT, 'node_modules', 'vite', 'dist', 'node', 'index.js');
+const PRECHECK = path.join(REPO_ROOT, 'scripts', 'mutation-precheck.mjs');
+const DEFAULT_NODE_POOL = 4;
+const DEFAULT_DAWN_POOL = 2;
 let hasFlock = null;
 let runTmpDir = null;
 
@@ -57,9 +63,6 @@ function removeRunTmp() {
   if (runTmpDir) fs.rmSync(runTmpDir, { recursive: true, force: true });
   runTmpDir = null;
 }
-const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
-const WGSL_DECL = /\bWGSL_[A-Z0-9_]+\s*=\s*`/;
-
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const rel = (p) => path.relative(REPO_ROOT, p).split(path.sep).join('/');
 const oneLine = (s, max = 280) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -101,19 +104,6 @@ function updateLock(fields) {
 
 function readManifest() {
   return readJson(MANIFEST_FILE) ?? { files: {} };
-}
-
-/** Saves a target file's original bytes once per run; returns the backup path. */
-function ensureBackup(targetFile, originalBytes) {
-  fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const manifest = readManifest();
-  const existing = manifest.files[targetFile];
-  if (existing) return existing.backup;
-  const backup = path.join(BACKUP_DIR, `${crypto.createHash('sha1').update(targetFile).digest('hex').slice(0, 16)}.orig`);
-  fs.writeFileSync(backup, originalBytes);
-  manifest.files[targetFile] = { backup, sha256: sha256(originalBytes) };
-  writeJsonAtomic(MANIFEST_FILE, manifest);
-  return backup;
 }
 
 function cleanupLockAndBackup() {
@@ -171,7 +161,7 @@ function reportRecovery(res, label) {
 // 2. Child processes in their own process group
 // ---------------------------------------------------------------------------
 
-let activeChild = null;
+const activeChildren = new Set();
 
 function killGroup(child, signal) {
   if (!child?.pid) return;
@@ -193,7 +183,7 @@ function run(cmd, args, { timeoutMs = 0, env = {} } = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1', ...env },
     });
-    activeChild = child;
+    activeChildren.add(child);
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -213,7 +203,7 @@ function run(cmd, args, { timeoutMs = 0, env = {} } = {}) {
       if (killTimer) clearTimeout(killTimer);
       // Reap anything the child left behind in its group (vitest forks, Dawn, browsers).
       killGroup(child, 'SIGKILL');
-      if (activeChild === child) activeChild = null;
+      activeChildren.delete(child);
       resolve({ code, signal, timedOut, error, stdout, stderr, durationMs: Date.now() - startMs });
     };
     child.on('error', (err) => finish(null, null, err));
@@ -221,16 +211,41 @@ function run(cmd, args, { timeoutMs = 0, env = {} } = {}) {
   });
 }
 
-function withGpuLock(cmd, args) {
+/**
+ * Holds the GPU flock until `release()`. The holder reads stdin until EOF, so the lock also frees if this process dies.
+ * Resolves `{ ok: false }` when the lock times out.
+ */
+function acquireGpuLock() {
   hasFlock ??= spawnSync('sh', ['-c', 'command -v flock'], { encoding: 'utf8' }).status === 0;
-  return hasFlock ? ['flock', ['--timeout', String(GPU_LOCK_TIMEOUT_S), '--conflict-exit-code', '75', GPU_LOCK, cmd, ...args]] : [cmd, args];
+  if (!hasFlock) return Promise.resolve({ ok: true, release: async () => {} });
+  return new Promise((resolve) => {
+    const child = spawn('flock', ['--timeout', String(GPU_LOCK_TIMEOUT_S), '--conflict-exit-code', '75', GPU_LOCK, 'sh', '-c', 'echo locked; cat >/dev/null'], {
+      detached: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    activeChildren.add(child);
+    const closed = new Promise((done) => child.on('close', done));
+    closed.then(() => {
+      activeChildren.delete(child);
+      resolve({ ok: false, release: async () => {} });
+    });
+    child.stdout.once('data', () => {
+      resolve({
+        ok: true,
+        release: async () => {
+          child.stdin.end();
+          await closed;
+        },
+      });
+    });
+  });
 }
 
 function registerSignalHandlers() {
   const fatal = (label, code, err) => {
     if (err) console.error(`\n[MUTATION-RUNNER] ${label}:`, err);
     else console.error(`\n[MUTATION-RUNNER] Caught ${label}. Killing child process group and restoring the working tree...`);
-    killGroup(activeChild, 'SIGKILL');
+    for (const child of activeChildren) killGroup(child, 'SIGKILL');
     reportRecovery(recover({ ownPid: process.pid }), 'RECOVER');
     removeRunTmp();
     process.exit(code);
@@ -258,38 +273,7 @@ function gitHead() {
 }
 
 // ---------------------------------------------------------------------------
-// 4. CRLF-safe exact snippet matching
-// ---------------------------------------------------------------------------
-
-function countOccurrences(haystack, needle) {
-  if (!needle) return 0;
-  let count = 0;
-  let pos = 0;
-  while ((pos = haystack.indexOf(needle, pos)) !== -1) {
-    count++;
-    pos += needle.length;
-  }
-  return count;
-}
-
-/** Index-slicing replacement (no String.replace `$` patterns) that keeps the file's CRLF or LF endings. */
-function buildMutatedFileContent(rawFileContent, originalSnippet, mutatedSnippet) {
-  const usesCRLF = rawFileContent.includes('\r\n');
-  const normFile = rawFileContent.replace(/\r\n/g, '\n');
-  const normOrig = (originalSnippet || '').replace(/\r\n/g, '\n');
-  const normMut = (mutatedSnippet || '').replace(/\r\n/g, '\n');
-  if (!normOrig || normOrig === normMut) return { ok: false, reason: 'identical_or_empty_snippet' };
-  const occurrences = countOccurrences(normFile, normOrig);
-  if (occurrences !== 1) return { ok: false, reason: `snippet_match_count_${occurrences}_expected_1` };
-  const idx = normFile.indexOf(normOrig);
-  const mutatedNorm = normFile.slice(0, idx) + normMut + normFile.slice(idx + normOrig.length);
-  const finalContent = usesCRLF ? mutatedNorm.replace(/\n/g, '\r\n') : mutatedNorm;
-  const diffHash = sha256(`${normOrig}\n--->\n${normMut}`).slice(0, 12);
-  return { ok: true, finalContent, diffHash };
-}
-
-// ---------------------------------------------------------------------------
-// 5. Typecheck, WGSL check, Vitest routing and classification
+// 4. Pre-check, Vitest routing, overlay config and classification
 // ---------------------------------------------------------------------------
 
 // WebGPU validation / compilation failures: the mutant broke the shader or its bindings (INVALID).
@@ -312,25 +296,54 @@ const ASSERTION_PATTERNS = [/AssertionError/, /expected .+ to (?:be|equal|match|
 
 const TEST_TIMEOUT_PATTERN = /Test timed out in \d+ms|Hook timed out in \d+ms/i;
 
-async function runTypecheck() {
-  const res = await run(process.execPath, [TSC_BIN, '--noEmit', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', path.join(runTmp(), 'tsc.tsbuildinfo'), '-p', 'tsconfig.json'], {
-    timeoutMs: 180_000,
-  });
-  return { ok: res.code === 0, timedOut: res.timedOut, output: `${res.stdout}\n${res.stderr}`.trim() };
+/** Runs the pre-check in its own process, so its TypeScript program is gone before any Vitest pool starts. */
+async function runPrecheck(specPath, overlayDir, skipTypecheck) {
+  const checks = skipTypecheck ? 'snippet,wgsl' : 'snippet,typescript,wgsl';
+  const res = await run(process.execPath, [PRECHECK, specPath, '--json', '--overlay-dir', overlayDir, '--checks', checks], { timeoutMs: 300_000 + GPU_LOCK_TIMEOUT_S * 1000 });
+  const line = res.stdout.split('\n').reverse().find((l) => l.trim().startsWith('{'));
+  if (!line) throw new Error(`pre-check produced no report (exit ${res.code}${res.timedOut ? ', timed out' : ''}): ${oneLine(res.stderr)}`);
+  return JSON.parse(line);
 }
 
-async function runWgslCheck(targetFile) {
-  const [cmd, args] = withGpuLock(process.execPath, [TSX_BIN, WGSL_CHECK, '--json', ...(targetFile ? ['--file', targetFile] : [])]);
-  const res = await run(cmd, args, { timeoutMs: 120_000 + GPU_LOCK_TIMEOUT_S * 1000 });
-  const lastJson = res.stdout.split('\n').reverse().find((l) => l.trim().startsWith('{'));
-  const parsed = lastJson ? JSON.parse(lastJson) : null;
-  if (res.code === 3 || parsed?.unavailable) return { state: 'unavailable' };
-  if (res.code === 0 && parsed?.ok) return { state: 'ok', checked: parsed.checked };
-  const first = parsed?.errors?.[0];
-  return {
-    state: 'invalid',
-    detail: first ? `${first.module} [${first.stage}] ${first.message}` : oneLine(res.stderr || res.stdout || `exit ${res.code}`),
+/** Generates the wrapper Vitest config. It imports the real config unchanged and adds only the overlay `load` hook. */
+function writeVitestWrapper(config) {
+  const file = path.join(runTmp(), `overlay-${config.replace(/[^a-z0-9]+/gi, '-')}.config.mjs`);
+  fs.writeFileSync(
+    file,
+    `import base from ${JSON.stringify(path.join(REPO_ROOT, config))};
+import fs from 'node:fs';
+const { mergeConfig } = await import(${JSON.stringify(pathToFileURL(VITE_ENTRY).href)});
+const overlay = {
+  name: 'electron-canvas-mutant-overlay',
+  enforce: 'pre',
+  load(id) {
+    const target = process.env.EC_MUTANT_TARGET;
+    if (!target || id.split('?')[0] !== target) return null;
+    fs.writeFileSync(process.env.EC_MUTANT_MARKER, '1');
+    return fs.readFileSync(process.env.EC_MUTANT_OVERLAY, 'utf8');
+  },
+};
+export default mergeConfig(base, { root: ${JSON.stringify(REPO_ROOT)}, plugins: [overlay] });
+`,
+    'utf8',
+  );
+  return file;
+}
+
+const vitestWrappers = new Map();
+
+function vitestWrapper(config) {
+  if (!vitestWrappers.has(config)) vitestWrappers.set(config, writeVitestWrapper(config));
+  return vitestWrappers.get(config);
+}
+
+/** Runs `worker` over `items`, at most `size` at a time. */
+async function runPool(items, size, worker) {
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) await worker(items[next++]);
   };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, lane));
 }
 
 /** Which Vitest config collects `targetTest`, or null when neither does. */
@@ -342,13 +355,11 @@ async function resolveVitestConfig(targetTest) {
   return null;
 }
 
-async function runVitest(targetTest, config, timeoutMs) {
+async function runVitest(targetTest, config, timeoutMs, overlay = null) {
   const outFile = path.join(runTmp(), `vitest-${crypto.randomBytes(4).toString('hex')}.json`);
-  const vitestArgs = [VITEST_BIN, 'run', targetTest, '--config', config, '--reporter=json', `--outputFile=${outFile}`];
-  const [cmd, args] = config === GPU_CONFIG ? withGpuLock(process.execPath, vitestArgs) : [process.execPath, vitestArgs];
-  // The GPU lock wait is not test time.
-  const budget = config === GPU_CONFIG ? timeoutMs + GPU_LOCK_TIMEOUT_S * 1000 : timeoutMs;
-  const res = await run(cmd, args, { timeoutMs: budget });
+  const args = [VITEST_BIN, 'run', targetTest, '--config', vitestWrapper(config), '--root', REPO_ROOT, '--cache=false', '--reporter=json', `--outputFile=${outFile}`];
+  const env = overlay ? { EC_MUTANT_TARGET: overlay.target, EC_MUTANT_OVERLAY: overlay.file, EC_MUTANT_MARKER: overlay.marker } : {};
+  const res = await run(process.execPath, args, { timeoutMs, env });
   const json = readJson(outFile);
   fs.rmSync(outFile, { force: true });
   const failureMessages = [];
@@ -413,7 +424,7 @@ function classify(res, control) {
 // ---------------------------------------------------------------------------
 
 function usage(code) {
-  console.error('Usage: node scripts/mutation-runner.mjs <docs/audits/PHASE_ID-mutants.json> --stage baseline|hardened [--timeout 30000] [--skip-typecheck]');
+  console.error('Usage: node scripts/mutation-runner.mjs <docs/audits/PHASE_ID-mutants.json> --stage baseline|hardened [--timeout 30000] [--skip-typecheck] [--node-pool 4] [--dawn-pool 2]');
   console.error('       node scripts/mutation-runner.mjs --recover');
   process.exit(code);
 }
@@ -426,6 +437,8 @@ function parseArgs(argv) {
   let stage = null;
   let timeoutMs = 30_000;
   let skipTypecheck = false;
+  let nodePool = DEFAULT_NODE_POOL;
+  let dawnPool = DEFAULT_DAWN_POOL;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--stage' && args[i + 1]) stage = args[++i].toLowerCase();
@@ -433,35 +446,13 @@ function parseArgs(argv) {
     else if (arg === '--timeout' && args[i + 1]) timeoutMs = Number(args[++i]);
     else if (arg.startsWith('--timeout=')) timeoutMs = Number(arg.split('=')[1]);
     else if (arg === '--skip-typecheck') skipTypecheck = true;
+    else if (arg === '--node-pool' && args[i + 1]) nodePool = Number(args[++i]);
+    else if (arg === '--dawn-pool' && args[i + 1]) dawnPool = Number(args[++i]);
     else if (!arg.startsWith('--') && !mutantsPath) mutantsPath = arg;
     else usage(1);
   }
-  if (!mutantsPath || !['baseline', 'hardened'].includes(stage) || !(timeoutMs > 0)) usage(1);
-  return { recoverOnly: false, mutantsPath, stage, timeoutMs, skipTypecheck };
-}
-
-function isUnder(file, dir) {
-  const norm = path.posix.normalize(String(file ?? '').split('\\').join('/'));
-  return norm.startsWith(`${dir}/`) && !norm.includes('..') && !path.isAbsolute(norm);
-}
-
-function validateSpec(mutants) {
-  const errors = [];
-  const seen = new Set();
-  for (const [i, m] of mutants.entries()) {
-    const at = `mutants[${i}]`;
-    if (!m || typeof m !== 'object') {
-      errors.push(`${at}: not an object`);
-      continue;
-    }
-    if (typeof m.id !== 'string' || !ID_PATTERN.test(m.id)) errors.push(`${at}: id must match ${ID_PATTERN}`);
-    else if (seen.has(m.id)) errors.push(`${at}: duplicate id ${m.id}`);
-    else seen.add(m.id);
-    if (!isUnder(m.targetFile, 'src')) errors.push(`${at} (${m.id}): targetFile must be a repo-relative path under src/`);
-    if (!isUnder(m.targetTest, 'tests')) errors.push(`${at} (${m.id}): targetTest must be a repo-relative path under tests/`);
-    if (typeof m.originalSnippet !== 'string' || typeof m.mutatedSnippet !== 'string') errors.push(`${at} (${m.id}): originalSnippet and mutatedSnippet must be strings`);
-  }
-  return errors;
+  if (!mutantsPath || !['baseline', 'hardened'].includes(stage) || !(timeoutMs > 0) || !(nodePool >= 1) || !(dawnPool >= 1)) usage(1);
+  return { recoverOnly: false, mutantsPath, stage, timeoutMs, skipTypecheck, nodePool, dawnPool };
 }
 
 async function main() {
@@ -512,7 +503,7 @@ async function main() {
     existingReport = {};
   }
 
-  // The lock stays on disk from here until every mutant is restored, so watchers pause for the whole run.
+  // The lock stays on disk until the last mutant, so a second run refuses and watchers pause.
   updateLock({
     runner: RUNNER_VERSION,
     pid: process.pid,
@@ -522,38 +513,27 @@ async function main() {
     phase: 'preflight',
     mutantId: null,
     targetFile: null,
-    backupFile: null,
-    targetSha256: null,
   });
 
   console.log(`\n=== SEMANTIC MUTATION AUDIT [stage=${opts.stage.toUpperCase()}] (${mutants.length} mutants) ===\n`);
 
-  // Pre-flight: typecheck, WGSL and each target test on the unmutated tree.
-  if (!opts.skipTypecheck) {
-    const tc = await runTypecheck();
-    if (!tc.ok) {
-      console.error(`[FATAL] tsc fails on the unmutated tree${tc.timedOut ? ' (timed out)' : ''}:\n${tc.output.slice(0, 2000)}`);
-      finishAndExit(1);
-    }
+  // Pre-flight: every in-memory check, then each target test on the unmutated tree.
+  const overlayDir = path.join(runTmp(), 'mutants');
+  const precheck = await runPrecheck(rel(mutantsAbs), overlayDir, opts.skipTypecheck);
+  if (precheck.baseline.typescriptErrors.length > 0) {
+    console.error(`[FATAL] tsc fails on the unmutated tree:\n${precheck.baseline.typescriptErrors.slice(0, 20).join('\n')}`);
+    finishAndExit(1);
   }
-  const wgslTargets = [...new Set(mutants.map((m) => m.targetFile))].filter((f) => {
-    const abs = path.resolve(REPO_ROOT, f);
-    return fs.existsSync(abs) && WGSL_DECL.test(fs.readFileSync(abs, 'utf8'));
-  });
-  let wgslAvailable = wgslTargets.length > 0;
-  if (wgslTargets.length > 0) {
-    const pre = await runWgslCheck(null);
-    if (pre.state === 'invalid') {
-      console.error(`[FATAL] WGSL check fails on the unmutated tree: ${pre.detail}`);
-      finishAndExit(1);
-    }
-    if (pre.state === 'unavailable') {
-      wgslAvailable = false;
-      console.warn('[WGSL] No WebGPU adapter: static shader validation is skipped; WebGPU errors are still classified from test output.');
-    }
+  if (['invalid', 'error'].includes(precheck.baseline.wgsl)) {
+    console.error(`[FATAL] WGSL check fails on the unmutated tree: ${precheck.baseline.wgslDetail}`);
+    finishAndExit(1);
   }
+  if (precheck.baseline.wgsl === 'unavailable') console.warn('[WGSL] No WebGPU adapter: static shader validation is skipped; WebGPU errors are still classified from test output.');
+  console.log(`[PRECHECK] ${precheck.timing.totalMs} ms (typescript ${precheck.timing.typescriptMs} ms, wgsl ${precheck.timing.wgslMs} ms).`);
+  updateLock({ phase: 'control' });
 
   const testInfo = new Map();
+  const collected = [];
   for (const targetTest of [...new Set(mutants.map((m) => m.targetTest))]) {
     if (!fs.existsSync(path.resolve(REPO_ROOT, targetTest))) {
       testInfo.set(targetTest, { error: 'missing_target_test_file' });
@@ -564,72 +544,77 @@ async function main() {
       testInfo.set(targetTest, { error: 'test_not_collected' });
       continue;
     }
-    const control = await runVitest(targetTest, config, Math.max(opts.timeoutMs, 300_000));
-    if (control.code !== 0 || control.json?.success === false) {
-      const why = control.failureMessages[0] ?? control.fileMessages[0] ?? control.stderr.slice(-800);
-      console.error(`[FATAL] Control run of ${targetTest} (${config}) fails on the unmutated tree; every mutant would look KILLED.\n${oneLine(why, 800)}`);
-      finishAndExit(1);
-    }
-    const timeoutMs = Math.max(opts.timeoutMs, 3 * control.durationMs);
-    testInfo.set(targetTest, { config, control, timeoutMs });
-    console.log(`[CONTROL] ${targetTest} passes under ${config} in ${control.durationMs} ms; mutant timeout ${timeoutMs} ms.`);
+    collected.push({ targetTest, config });
   }
 
-  const stageResults = [];
-  for (const mutant of mutants) {
-    const { id, targetFile, targetTest, archetype = 'unspecified', originalSnippet, mutatedSnippet } = mutant;
-    const base = { id, archetype, targetFile, targetTest };
-    const targetAbs = path.resolve(REPO_ROOT, targetFile);
-    const info = testInfo.get(targetTest);
-    if (!fs.existsSync(targetAbs)) {
-      stageResults.push({ ...base, status: 'INVALID', reason: 'missing_target_file' });
-      continue;
+  const runControls = async (config, pool) => {
+    for (const { targetTest } of collected.filter((c) => c.config === config)) {
+      const control = await runVitest(targetTest, config, Math.max(opts.timeoutMs, 300_000));
+      if (control.code !== 0 || control.json?.success === false) {
+        const why = control.failureMessages[0] ?? control.fileMessages[0] ?? control.stderr.slice(-800);
+        console.error(`[FATAL] Control run of ${targetTest} (${config}) fails on the unmutated tree; every mutant would look KILLED.\n${oneLine(why, 800)}`);
+        finishAndExit(1);
+      }
+      // A pool shares the CPU, so its runs get twice the serial 3x headroom.
+      const timeoutMs = Math.max(opts.timeoutMs, 3 * control.durationMs) * (pool > 1 ? 2 : 1);
+      testInfo.set(targetTest, { config, control, timeoutMs });
+      console.log(`[CONTROL] ${targetTest} passes under ${config} in ${control.durationMs} ms; mutant timeout ${timeoutMs} ms.`);
     }
-    if (info.error) {
-      stageResults.push({ ...base, status: 'INVALID', reason: info.error });
-      continue;
-    }
-    const originalBytes = fs.readFileSync(targetAbs);
-    const patch = buildMutatedFileContent(originalBytes.toString('utf8'), originalSnippet, mutatedSnippet);
-    if (!patch.ok) {
-      stageResults.push({ ...base, status: 'INVALID', reason: patch.reason });
-      continue;
-    }
+  };
 
-    const backupFile = ensureBackup(targetFile, originalBytes);
-    const originalSha = sha256(originalBytes);
-    updateLock({ phase: 'mutant', mutantId: id, targetFile, backupFile, targetSha256: originalSha });
-
-    let outcome = null;
+  const withGpuLock = async (fn) => {
+    const lock = await acquireGpuLock();
+    if (!lock.ok) return false;
     try {
-      fs.writeFileSync(targetAbs, patch.finalContent, 'utf8');
-      if (/\.tsx?$/.test(targetFile) && !opts.skipTypecheck) {
-        const tc = await runTypecheck();
-        if (!tc.ok) outcome = { status: 'INVALID', reason: tc.timedOut ? 'tsc_timeout' : 'tsc_compile_error', excerpt: oneLine(tc.output, 300) };
-      }
-      if (!outcome && wgslAvailable && wgslTargets.includes(targetFile)) {
-        const wc = await runWgslCheck(targetFile);
-        if (wc.state === 'invalid') outcome = { status: 'INVALID', reason: 'wgsl_invalid', excerpt: oneLine(wc.detail, 300) };
-      }
-      if (!outcome) {
-        const res = await runVitest(targetTest, info.config, info.timeoutMs);
-        outcome = { ...classify(res, info.control), durationMs: res.durationMs };
-      }
+      await fn();
     } finally {
-      fs.writeFileSync(targetAbs, originalBytes);
+      await lock.release();
     }
-    if (sha256(fs.readFileSync(targetAbs)) !== originalSha) {
-      console.error(`[FATAL] ${targetFile} did not restore to its original bytes after ${id}.`);
-      reportRecovery(recover({ ownPid: process.pid }), 'RECOVER');
-      process.exit(1);
-    }
-    updateLock({ phase: 'idle', mutantId: null });
+    return true;
+  };
 
-    stageResults.push({ ...base, diffHash: patch.diffHash, ...outcome });
-    console.log(`[${outcome.status}] ${id} (${outcome.reason})`);
+  await runControls(NODE_CONFIG, opts.nodePool);
+  if (collected.some((c) => c.config === GPU_CONFIG) && !(await withGpuLock(() => runControls(GPU_CONFIG, opts.dawnPool)))) {
+    console.error(`[FATAL] Timed out after ${GPU_LOCK_TIMEOUT_S}s waiting for ${GPU_LOCK}.`);
+    finishAndExit(1);
   }
 
-  // Post-flight: every target restored, then the lock and backups go.
+  const results = new Map();
+  const preById = new Map(precheck.mutants.map((m) => [m.id, m]));
+  const baseOf = (m) => ({ id: m.id, archetype: m.archetype ?? 'unspecified', targetFile: m.targetFile, targetTest: m.targetTest });
+  const runnable = [];
+  for (const mutant of mutants) {
+    const pre = preById.get(mutant.id);
+    const info = testInfo.get(mutant.targetTest);
+    if (pre.status !== 'OK') {
+      results.set(mutant.id, { ...baseOf(mutant), status: 'INVALID', reason: pre.reason, ...(pre.excerpt ? { excerpt: pre.excerpt } : {}) });
+    } else if (info.error) {
+      results.set(mutant.id, { ...baseOf(mutant), status: 'INVALID', reason: info.error });
+    } else {
+      runnable.push({ mutant, pre, info });
+    }
+  }
+
+  const runMutant = async ({ mutant, pre, info }) => {
+    const marker = path.join(overlayDir, mutant.id, '.overlay-loaded');
+    const overlay = { target: path.resolve(REPO_ROOT, mutant.targetFile), file: pre.overlayFile, marker };
+    const res = await runVitest(mutant.targetTest, info.config, info.timeoutMs, overlay);
+    let outcome = { ...classify(res, info.control), durationMs: res.durationMs };
+    if (['KILLED', 'SURVIVED'].includes(outcome.status) && !fs.existsSync(marker)) outcome = { status: 'INVALID', reason: 'overlay_not_loaded', durationMs: res.durationMs };
+    results.set(mutant.id, { ...baseOf(mutant), diffHash: pre.diffHash, ...outcome });
+    console.log(`[${outcome.status}] ${mutant.id} (${outcome.reason})`);
+  };
+
+  updateLock({ phase: 'pool' });
+  const forConfig = (config) => runnable.filter((r) => r.info.config === config);
+  await runPool(forConfig(NODE_CONFIG), opts.nodePool, runMutant);
+  const dawn = forConfig(GPU_CONFIG);
+  if (dawn.length > 0 && !(await withGpuLock(() => runPool(dawn, opts.dawnPool, runMutant)))) {
+    for (const { mutant } of dawn) results.set(mutant.id, { ...baseOf(mutant), status: 'INVALID', reason: 'gpu_lock_timeout' });
+  }
+  const stageResults = mutants.map((m) => results.get(m.id));
+
+  // Post-flight: src/ was never written, so anything dirty here came from outside the run.
   const postDirty = srcStatus();
   const srcTreeClean = postDirty.length === 0;
   if (!srcTreeClean) {
@@ -684,7 +669,6 @@ async function main() {
 }
 
 function finishAndExit(code) {
-  // Pre-flight aborts happen before any mutation, so the only thing to undo is the lock itself.
   if (fs.existsSync(LOCK_FILE) && readJson(LOCK_FILE)?.pid === process.pid) reportRecovery(recover({ ownPid: process.pid }), 'RECOVER');
   removeRunTmp();
   process.exit(code);

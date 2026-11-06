@@ -1,23 +1,26 @@
 /**
  * @module tests/scripts/mutation-runner.test.ts — Regression tests for the 3-state mutation runner (`scripts/mutation-runner.mjs`).
- * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder` and `classify`; runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, and `--recover` for stale, live, unreadable and manifest-less locks.
+ * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder` and `classify`; runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, the Vite overlay (no `src/` writes, runtime relative imports, `overlay_not_loaded`), pool determinism, signal teardown, and `--recover` for stale, live, unreadable and manifest-less locks.
  * @anti-scope Must never run the runner against this repository's `src/`; every end-to-end case uses a temp repo from `tests/scripts/helpers/tmpRepo.ts`.
  * @invariants
  * - THE tests SHALL fail if a test assertion failure is not classified KILLED, a passing suite not SURVIVED, or a tsc error / snippet mismatch / new WebGPU error not INVALID.
  * - THE tests SHALL fail if a run leaves `.mutation-lock.json`, `.mutation-backup/` or a modified `src/` behind.
  * - THE tests SHALL fail if `--recover` touches files while the lock names a live process.
+ * - THE tests SHALL fail if a run changes any byte or mtime under `src/`, if a mutated module with runtime relative imports is not KILLED, or if a mutant whose bytes were never served reports a verdict.
+ * - THE tests SHALL fail if pool size changes a verdict or the report order, or if SIGTERM leaves a child process alive.
  * @see ../../scripts/mutation-runner.mjs
  */
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildMutatedFileContent, classify, isUnder, validateSpec, type VitestRunResult } from '../../scripts/mutation-runner.mjs';
-import { childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
+import { childEnv, makeTmpRepo, waitFor, type TmpRepo } from './helpers/tmpRepo.js';
 
 const RUNNER = 'scripts/mutation-runner.mjs';
+const SCRIPTS = [RUNNER, 'scripts/mutation-precheck.mjs'];
 
 describe('buildMutatedFileContent', () => {
   it('replaces exactly one occurrence and keeps LF endings', () => {
@@ -164,7 +167,7 @@ describe('mutation runner end to end', () => {
   });
 
   const setup = (extra: Record<string, string> = {}): TmpRepo => {
-    repo = makeTmpRepo({ scripts: [RUNNER], files: { ...FIXTURE, ...extra }, nodeModules: true });
+    repo = makeTmpRepo({ scripts: SCRIPTS, files: { ...FIXTURE, ...extra }, nodeModules: true });
     return repo;
   };
   const runRunner = (r: TmpRepo, ...args: string[]) =>
@@ -228,6 +231,93 @@ describe('mutation runner end to end', () => {
     expect(dirty.stderr).toMatch(/Dirty working tree in src\//);
     expect(existsSync(join(r.root, 'docs/audits/D-mutation-report.json'))).toBe(false);
   }, 60_000);
+
+  describe('overlay', () => {
+    const IMPORT_FIXTURE = {
+      'src/dep.ts': 'export const BASE = 2;\n',
+      'src/user.ts': "import { BASE } from './dep.js';\nexport const scaled = (x: number): number => x * BASE;\n",
+      'tests/user.test.ts': "import { expect, it } from 'vitest';\nimport { scaled } from '../src/user.js';\nit('scales', () => { expect(scaled(3)).toBe(6); });\n",
+    };
+    const IMPORT_MUTANT = { id: 'I1', archetype: 'runtime-import', targetFile: 'src/user.ts', targetTest: 'tests/user.test.ts', originalSnippet: 'x * BASE', mutatedSnippet: 'x + BASE' };
+    const results = (r: TmpRepo, spec: string): Record<string, { status: string; reason: string }> => {
+      const report = JSON.parse(readFileSync(join(r.root, `docs/audits/${spec}-mutation-report.json`), 'utf8')) as Report;
+      return Object.fromEntries(report.stages.baseline.results.map((x) => [x.id, x]));
+    };
+    const runSpec = (r: TmpRepo, name: string, mutants: object[], ...flags: string[]) => {
+      r.write(`docs/audits/${name}-mutants.json`, JSON.stringify(mutants));
+      r.commit('spec');
+      return runRunner(r, `docs/audits/${name}-mutants.json`, '--stage', 'baseline', ...flags);
+    };
+
+    it('never touches src/: bytes and mtimes are identical after a run', () => {
+      const r = setup();
+      const file = join(r.root, 'src/m.ts');
+      const before = [readFileSync(file, 'utf8'), statSync(file).mtimeMs];
+      runSpec(r, 'B', [MUTANTS[0], MUTANTS[1]]);
+      expect([readFileSync(file, 'utf8'), statSync(file).mtimeMs]).toEqual(before);
+      expect(existsSync(join(r.root, '.mutation-backup'))).toBe(false);
+    }, 240_000);
+
+    it('kills a mutant of a module with runtime relative imports', () => {
+      const r = setup(IMPORT_FIXTURE);
+      runSpec(r, 'I', [IMPORT_MUTANT]);
+      expect(results(r, 'I').I1).toMatchObject({ status: 'KILLED', reason: 'assertion_error' });
+    }, 240_000);
+
+    it('reports INVALID when a signature break only fails in a dependent file', () => {
+      const r = setup(IMPORT_FIXTURE);
+      const res = runSpec(r, 'D', [{ ...IMPORT_MUTANT, id: 'D1', targetFile: 'src/dep.ts', originalSnippet: 'BASE = 2', mutatedSnippet: "BASE = 'two'" }]);
+      expect(res.status).toBe(1);
+      expect(results(r, 'D').D1).toMatchObject({ status: 'INVALID', reason: 'tsc_compile_error' });
+    }, 240_000);
+
+    it('reports overlay_not_loaded when the target test never imports the target', () => {
+      const r = setup({ ...IMPORT_FIXTURE, 'tests/other.test.ts': "import { expect, it } from 'vitest';\nit('ignores the target', () => { expect(1).toBe(1); });\n" });
+      const res = runSpec(r, 'O', [{ ...IMPORT_MUTANT, id: 'O1', targetTest: 'tests/other.test.ts' }]);
+      expect(res.status).toBe(1);
+      expect(results(r, 'O').O1).toMatchObject({ status: 'INVALID', reason: 'overlay_not_loaded' });
+    }, 240_000);
+
+    it('gives the same verdicts in spec order at pool sizes 1 and 4', () => {
+      const r = setup();
+      const spec = [MUTANTS[1], MUTANTS[0], MUTANTS[3], MUTANTS[2]];
+      runSpec(r, 'P', spec, '--node-pool', '1');
+      const serial = results(r, 'P');
+      runSpec(r, 'P', spec, '--node-pool', '4');
+      const pooled = results(r, 'P');
+      expect(Object.keys(pooled)).toEqual(['S1', 'K1', 'N1', 'T1']);
+      expect(Object.fromEntries(Object.entries(pooled).map(([k, v]) => [k, v.status]))).toEqual(Object.fromEntries(Object.entries(serial).map(([k, v]) => [k, v.status])));
+    }, 240_000);
+
+    it('kills every pooled child on SIGTERM and leaves no lock', async () => {
+      const r = setup({
+        'tests/slow.test.ts':
+          "import { writeFileSync } from 'node:fs';\nimport { it } from 'vitest';\nimport { clamp } from '../src/m.js';\nit('waits', async () => {\n  clamp(1);\n  if (!process.env.EC_MUTANT_TARGET) return;\n  writeFileSync(`pid-${process.pid}`, '');\n  await new Promise((done) => setTimeout(done, 60_000));\n}, 90_000);\n",
+      });
+      const slow = { targetFile: 'src/m.ts', targetTest: 'tests/slow.test.ts', archetype: 'slow' };
+      const spec = [{ ...slow, id: 'W1', originalSnippet: 'if (x > 10)', mutatedSnippet: 'if (x > 11)' }, { ...slow, id: 'W2', originalSnippet: 'if (x > 10)', mutatedSnippet: 'if (x > 12)' }];
+      r.write('docs/audits/W-mutants.json', JSON.stringify(spec));
+      r.commit('spec');
+      const child = spawn(process.execPath, [join(r.root, RUNNER), 'docs/audits/W-mutants.json', '--stage', 'baseline'], { cwd: r.root, env: childEnv(), stdio: 'ignore' });
+      const exited = new Promise<number | null>((done) => child.on('close', done));
+      const workers = (): number[] => readdirSync(r.root).filter((f) => f.startsWith('pid-')).map((f) => Number(f.slice(4)));
+      expect(await waitFor(() => workers().length === 2, 90_000)).toBe(true);
+      const pids = workers();
+      child.kill('SIGTERM');
+      expect(await exited).toBe(143);
+      const alive = (pid: number): boolean => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      expect(await waitFor(() => !pids.some(alive), 5_000)).toBe(true);
+      expect(leftovers(r)).toBe(false);
+      expect(gitStatusSrc(r)).toBe('');
+    }, 180_000);
+  });
 
   describe('--recover', () => {
     const original = FIXTURE['src/m.ts'];

@@ -38,7 +38,8 @@
     "hooks:install": "git config core.hooksPath scripts/git-hooks",
     "mutation:baseline": "node scripts/mutation-runner.mjs --stage baseline",
     "mutation:hardened": "node scripts/mutation-runner.mjs --stage hardened",
-    "mutation:recover": "node scripts/mutation-runner.mjs --recover"
+    "mutation:recover": "node scripts/mutation-runner.mjs --recover",
+    "mutation:verify": "node scripts/mutation-precheck.mjs"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "^1.6.2",

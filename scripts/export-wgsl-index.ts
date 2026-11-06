@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/export-wgsl-index.ts — Generates `docs/generated/WGSL-INDEX.md`, a Markdown index of every WGSL module embedded in TypeScript template literals.
- * @scope Owns `collectWgslModules`, `parseWgsl`, `renderWgslIndex`, and a standalone entry point; normally invoked through `scripts/export-graph-docs.ts` (`npm run graph:docs`). Finds top-level `WGSL_*` template-literal constants under `src/webgpu/` with the TypeScript compiler API, records their `${WGSL_*}` composition, and extracts entry points, bindings, structs (with offset comments), module constants, workgroup memory and functions. It exists so the Graphify knowledge graph can index the shader layer, which neither Graphify nor CodeGraph parse inside template literals.
+ * @scope Owns `collectWgslModules` (with an optional `readSource` override, so a caller can scan text that is not on disk), `parseWgsl`, `renderWgslIndex`, and a standalone entry point; normally invoked through `scripts/export-graph-docs.ts` (`npm run graph:docs`). Finds top-level `WGSL_*` template-literal constants under `src/webgpu/` with the TypeScript compiler API, records their `${WGSL_*}` composition, and extracts entry points, bindings, structs (with offset comments), module constants, workgroup memory and functions. It exists so the Graphify knowledge graph can index the shader layer, which neither Graphify nor CodeGraph parse inside template literals.
  * @anti-scope Must never modify files under `src/`, never execute or compile WGSL, and never emit non-deterministic content (no timestamps, no commit hashes), so the output only changes when shader source changes.
  * @invariants
  * - THE exporter SHALL write `docs/generated/WGSL-INDEX.md` with modules sorted by file path and then by declaration order.
@@ -61,10 +61,13 @@ function listTsFiles(dir: string): string[] {
 }
 
 /** Finds top-level `WGSL_*` constants initialised with a template literal. */
-export function collectWgslModules(files: readonly string[] = listTsFiles(SRC_DIR)): WgslModule[] {
+export function collectWgslModules(
+  files: readonly string[] = listTsFiles(SRC_DIR),
+  readSource: (file: string) => string = (file) => readFileSync(file, 'utf8'),
+): WgslModule[] {
   const modules: WgslModule[] = [];
   for (const file of files) {
-    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
+    const source = ts.createSourceFile(file, readSource(file), ts.ScriptTarget.ES2022, true);
     for (const stmt of source.statements) {
       if (!ts.isVariableStatement(stmt)) continue;
       for (const decl of stmt.declarationList.declarations) {
