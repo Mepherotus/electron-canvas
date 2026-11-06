@@ -27,7 +27,7 @@ Before marking phases **In parallel**, compare the source files they edit and th
 **Mutation spec.** `docs/audits/<ID>-mutants.json`: an array, or `{ "mutants": [...] }`, of `{ "id", "targetFile": "src/...", "targetTest": "tests/...", "archetype", "originalSnippet", "mutatedSnippet" }`. `originalSnippet` matches the target exactly once; ids are unique `[A-Za-z0-9._-]+`. Runner rules: `docs/AGENT-COMMANDS.md`.
 
 ## 2. Goldfish
-Run `npm run ladder export-slice <ID>`. It writes the slice and `.agent/tmp/phase-<ID>-goldfish-prompt.md`, with the Goldfish Contract inlined. Put phase-specific review direction in a `* **Goldfish Focus:**` line in the phase's TODO section. The owner runs the review by hand. Small mechanical phases may skip it at the owner's discretion; physics, shader and cross-layer phases should not. Two phases that depend on each other's oracles may share one review, then run in separate worker sessions.
+Run `npm run ladder export-slice <ID>`, or `ladder_action: dispatch_goldfish` from `repo-tools` (`docs/AGENT-COMMANDS.md`). It writes the slice and `.agent/tmp/phase-<ID>-goldfish-prompt.md`, with the Goldfish Contract inlined. Put phase-specific review direction in a `* **Goldfish Focus:**` line in the phase's TODO section. The owner runs the review by hand, or the dispatch starts it in the Antigravity Desktop app. Small mechanical phases may skip it at the owner's discretion; physics, shader and cross-layer phases should not. Two phases that depend on each other's oracles may share one review, then run in separate worker sessions.
 
 ## 3. Resolve
 1. Compare the report's copied headings with the slice, then verify each finding against the code.

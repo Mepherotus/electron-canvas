@@ -549,3 +549,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Estimates were summed by hand, and token matching cannot see a rule whose command was reworded.
 - **Proposed fix:** `references/elephant-contract.md` §1 → state any size target from a measured breakdown. A later pass can match rules by normalized command stems before asking for hand rulings.
 - **Status:** open
+
+### 2026-11-06 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Execute Pass 2 Stage 1B: Hub spikes, the parallel overlay mutation runner, the `repo-tools` MCP server with the Goldfish guard, and `scripts/gpu-session.mjs`.
+- **Friction:** Stubs hid three faults that only real runs found. `.agents/hooks.json` ran `node scripts/goldfish-guard.mjs`, but Antigravity runs hooks from `.agents/`, so every call failed with `Cannot find module`; a hook error blocks the tool, so that config would have stopped every Antigravity session here. `gpu-session` lingered 8.4 s after `runSession` returned because open sockets held Node. Its vendor query returned `null` when the tab had not finished loading, because the page is not a secure context until then. Separately, `agentapi new-conversation` prints `{}`, so the conversation id has to come from the store, and my first SIGTERM test asserted the exit code, not that children died.
+- **Impact:** Two extra Hub spike conversations, about 25 minutes, and one rewritten test.
+- **Workaround:** Reran the guard in a real Hub session with a throwaway lock, added a test that the hook path resolves from `.agents/`, added an explicit `process.exit`, retried the vendor query, and made the test assert real worker PIDs are gone.
+- **Suspected cause:** Fakes encode the author's assumptions about the host, and hook working directory and process lifetime were assumptions.
+- **Proposed fix:** `references/elephant-contract.md` §1 → when a phase touches an external host (Hub, Chrome, hooks), its gate must name one real run, not only stubbed tests.
+- **Status:** open

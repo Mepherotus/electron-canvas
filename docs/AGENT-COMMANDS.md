@@ -65,6 +65,12 @@ Three tools; with `wgsl-tools` that is six across the repo's servers. `codegraph
 - **`graph_semantic`:** starts a Hub conversation on `gemini-3.8-flash-medium` that runs `npm run graph:semantic`, so the `CLAUDECODE` firewall stays intact; without a Hub it returns the command. `waitSeconds` polls for `"state":"finalized"`.
 - **Install:** `.mcp.json` runs `run.sh`. Antigravity resolves bare `repo-tools`, so run `npm link` once in `.agents/tools/repo-tools/`.
 
+## GPU Session (`scripts/gpu-session.mjs`)
+
+`npm run gpu:session -- --adapter llvmpipe|intel|nvidia [--port 9333] -- <command>` runs a command against an on-demand GPU. `intel` and `nvidia` start a headless Windows Chrome with profile `C:\temp\ec-session-<adapter>`, assert the reported vendor, pass `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`, and always tear down. Chrome binds one adapter per process: only `--force_high_performance_gpu` reaches the RTX, and it ignores `powerPreference`. Port 9222 is the owner's and is refused. Overhead is about 4.7 s.
+
+`npm test`, `test:gpu` and the mutation Dawn pool stay on llvmpipe. `tests/gpu/thermostat.test.ts` takes 2.3 to 2.9 s on llvmpipe, 5.0 s on Intel with a warm shader cache (13.5 s cold), and 1.9 s on the RTX (7.8 s cold). `dzn` is not packaged for this Ubuntu. Routing `measure` and `test:long` through a session needs a browser entry point, deferred to `GPU-ONLY-4B` / `GPU-ONLY-5`.
+
 ## WebGPU Debugging
 1. Static and Dawn/Tint compilation: `wgsl-tools` (`validate_and_reflect_wgsl`, `describe_buffer_layout`, `compile_wgsl_dawn`), or `npx tsx scripts/wgsl-check.ts`.
 2. Headless Dawn: `bash scripts/test-gpu.sh`.
