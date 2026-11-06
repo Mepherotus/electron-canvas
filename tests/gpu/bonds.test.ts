@@ -1,12 +1,25 @@
+/**
+ * @module tests/gpu/bonds.test.ts — Stage-level GPU verification for `BondStage` slot/bound/slotOccupant transitions, bit-exact coordinate preservation, whole-system momentum conservation, and lowest-index `atomicMin` arbitration.
+ * @scope Verifies capture, conflict arbitration, hopping, freeing, 200-step invariant preservation, P-contact hole injection momentum conservation, and parameterized material specs (`valenceElectrons`, `bondSlots`, live `bindingEnergy` update) on `buildSimState` scenes via `snapshotMomentum`.
+ * @anti-scope Must never import `Engine`, call `stageBondEvents`, or pin internal heuristic constants removed by `PHYS-0B` and `PHYS-3` (`thermoScale`, `0.25`/`0.65 * Ef` gates, `vOut` floor, `hostStiffness`, `1 + 12 * distSq^2` wall, `efScale`, `0.54` capture radius, `dotDv > -0.10`, P-contact `0.01`/`0.05`/`0.08` thresholds, or `vTarget` saddle kick).
+ * @invariants
+ * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
+ * - EVERY bond event test SHALL verify bit-identical `electrons.x` and `electrons.y` across `bondEvents` and pair momentum/transition checks with `expectPositiveNorm`.
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
+ * @see ../../docs/adr/0005-valence-bond-slot-grid-and-emergent-holes.md
+ */
+
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
+import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { siliconStripScene } from './helpers/scenes.js';
-import { Engine } from '../../src/sim/engine.js';
+import { buildSimState, type SimState } from '../../src/sim/simState.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { slotAnchor, vacancySlots } from '../../src/sim/bonds.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
+import { evaluatorContext, snapshotMomentum } from '../../src/webgpu/evaluators.js';
 
 let device: GPUDevice;
 
@@ -18,506 +31,478 @@ afterAll(() => {
   releaseTestDevice();
 });
 
-const anchorOf = (e: Engine, slot: number) => {
+const anchorOf = (s: SimState, slot: number) => {
   const a = { x: 0, y: 0, vx: 0, vy: 0 };
-  slotAnchor(e.bonds, e.nuclei, slot, a);
+  slotAnchor(s.bonds, s.nuclei, slot, a);
   return a;
 };
 
-const detach = (e: Engine, i: number) => {
-  e.bonds.slotOccupant[e.electrons.slot[i]] = -1;
-  e.electrons.bound[i] = 0;
-  e.electrons.slot[i] = -1;
+const detach = (s: SimState, i: number) => {
+  s.bonds.slotOccupant[s.electrons.slot[i]] = -1;
+  s.electrons.bound[i] = 0;
+  s.electrons.slot[i] = -1;
 };
 
-const sharedVacancy = (e: Engine) =>
-  vacancySlots(e.bonds).find((s) => e.bonds.spotCapacity[s >> 1] === 2)!;
+const sharedVacancy = (s: SimState) =>
+  vacancySlots(s.bonds).find((slot) => s.bonds.spotCapacity[slot >> 1] === 2)!;
 
 const farBound = (
-  e: Engine,
+  s: SimState,
   from: { x: number; y: number },
   minDist: number,
   skip: number[] = [],
 ) => {
-  for (let i = 0; i < e.electrons.count; i++) {
-    if (e.electrons.bound[i] !== 1 || skip.includes(i)) continue;
-    const a = anchorOf(e, e.electrons.slot[i]);
+  for (let i = 0; i < s.electrons.count; i++) {
+    if (s.electrons.bound[i] !== 1 || skip.includes(i)) continue;
+    const a = anchorOf(s, s.electrons.slot[i]);
     if (Math.hypot(a.x - from.x, a.y - from.y) > minDist) return i;
   }
   throw new Error('none');
 };
 
 describe('BondStage', () => {
-  it('capture binds electron and conserves momentum on nuclei', async () => {
-    const cpu = new Engine(siliconStripScene(5), { surroundingsTemperature: 0.05 });
-    const v = sharedVacancy(cpu);
-    const anc = anchorOf(cpu, v);
-    const f = farBound(cpu, anc, 3);
-    detach(cpu, f);
+  it('capture binds electron, preserves coordinates to the bit, and conserves whole-system momentum', async () => {
+    await withValidationScope(device, async () => {
+      const state = buildSimState(siliconStripScene(5), { surroundingsTemperature: 0.05 });
+      const ctx = evaluatorContext(state);
+      const v = sharedVacancy(state);
+      const anc = anchorOf(state, v);
+      const f = farBound(state, anc, 3);
+      detach(state, f);
 
-    cpu.electrons.x[f] = anc.x + 0.05;
-    cpu.electrons.y[f] = anc.y;
-    cpu.electrons.vx[f] = 0;
-    cpu.electrons.vy[f] = 0;
+      state.electrons.x[f] = anc.x + 0.05;
+      state.electrons.y[f] = anc.y;
+      state.electrons.vx[f] = 0;
+      state.electrons.vy[f] = 0;
 
-    const gpu = await WebGPUEngine.create(device, cpu);
-    try {
-      await gpu.syncTo(cpu);
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const snapBefore = await gpu.readSnapshot();
+        const pBefore = snapshotMomentum(snapBefore, ctx);
 
-      const spot = v >> 1;
-      const nA = cpu.bonds.spotA[spot];
-      const nB = cpu.bonds.spotB[spot];
-      const pInitialX =
-        cpu.world.electronMass * cpu.electrons.vx[f] +
-        cpu.nuclei.mass[nA] * cpu.nuclei.vx[nA] +
-        (nB >= 0 ? cpu.nuclei.mass[nB] * cpu.nuclei.vx[nB] : 0);
-      const pInitialY =
-        cpu.world.electronMass * cpu.electrons.vy[f] +
-        cpu.nuclei.mass[nA] * cpu.nuclei.vy[nA] +
-        (nB >= 0 ? cpu.nuclei.mass[nB] * cpu.nuclei.vy[nB] : 0);
+        gpu.runStages(['bondEvents']);
+        const snapAfter = await gpu.readSnapshot();
+        const pAfter = snapshotMomentum(snapAfter, ctx);
 
-      cpu.stageBondEvents();
-      gpu.runStages(['bondEvents']);
+        expect(snapAfter.electrons.bound[f]).toBe(1);
+        expect(snapAfter.electrons.slot[f]).toBe(v);
+        expect(snapAfter.slotOccupant[v]).toBe(f);
 
-      const snap = await gpu.readSnapshot();
+        expect(snapAfter.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snapAfter.electrons.y).toEqual(snapBefore.electrons.y);
 
-      expect(cpu.electrons.bound[f]).toBe(1);
-      expect(snap.electrons.bound[f]).toBe(1);
-      expect(cpu.electrons.slot[f]).toBe(v);
-      expect(snap.electrons.slot[f]).toBe(v);
-
-      expect(Array.from(snap.electrons.bound)).toEqual(
-        Array.from(cpu.electrons.bound),
-      );
-      expect(Array.from(snap.electrons.slot)).toEqual(
-        Array.from(cpu.electrons.slot),
-      );
-      expect(Array.from(snap.slotOccupant)).toEqual(
-        Array.from(cpu.bonds.slotOccupant),
-      );
-
-      const pFinalX =
-        cpu.world.electronMass * snap.electrons.vx[f] +
-        snap.nuclei.mass[nA] * snap.nuclei.vx[nA] +
-        (nB >= 0 ? snap.nuclei.mass[nB] * snap.nuclei.vx[nB] : 0);
-      const pFinalY =
-        cpu.world.electronMass * snap.electrons.vy[f] +
-        snap.nuclei.mass[nA] * snap.nuclei.vy[nA] +
-        (nB >= 0 ? snap.nuclei.mass[nB] * snap.nuclei.vy[nB] : 0);
-
-      expect(Math.abs(pFinalX - pInitialX)).toBeLessThan(1e-4);
-      expect(Math.abs(pFinalY - pInitialY)).toBeLessThan(1e-4);
-    } finally {
-      gpu.destroy();
-    }
+        const dPe = Math.hypot(
+          pAfter.pxElectrons - pBefore.pxElectrons,
+          pAfter.pyElectrons - pBefore.pyElectrons,
+        );
+        const dPtot = Math.hypot(
+          pAfter.pxElectrons + pAfter.pxNuclei - (pBefore.pxElectrons + pBefore.pxNuclei),
+          pAfter.pyElectrons + pAfter.pyNuclei - (pBefore.pyElectrons + pBefore.pyNuclei),
+        );
+        expectPositiveNorm('capture |dP_e|', dPe);
+        expect(dPtot).toBeLessThan(1e-4);
+      } finally {
+        gpu.destroy();
+      }
+    });
   });
 
   it('conflict: deterministic arbitration picks lower index and is bit-identical', async () => {
-    const cpu = new Engine(siliconStripScene(5), { surroundingsTemperature: 0.05 });
-    const v = sharedVacancy(cpu);
-    const anc = anchorOf(cpu, v);
+    await withValidationScope(device, async () => {
+      const state = buildSimState(siliconStripScene(5), { surroundingsTemperature: 0.05 });
+      const v = sharedVacancy(state);
+      const anc = anchorOf(state, v);
 
-    let f1 = farBound(cpu, anc, 3);
-    detach(cpu, f1);
-    let f2 = farBound(cpu, anc, 3, [f1]);
-    detach(cpu, f2);
+      let f1 = farBound(state, anc, 3);
+      detach(state, f1);
+      let f2 = farBound(state, anc, 3, [f1]);
+      detach(state, f2);
 
-    if (f1 > f2) {
-      const tmp = f1;
-      f1 = f2;
-      f2 = tmp;
-    }
-
-    cpu.electrons.x[f1] = anc.x + 0.05;
-    cpu.electrons.y[f1] = anc.y;
-    cpu.electrons.vx[f1] = 0;
-    cpu.electrons.vy[f1] = 0;
-
-    cpu.electrons.x[f2] = anc.x - 0.05;
-    cpu.electrons.y[f2] = anc.y;
-    cpu.electrons.vx[f2] = 0;
-    cpu.electrons.vy[f2] = 0;
-
-    const gpu = await WebGPUEngine.create(device, cpu);
-    let snap1: GpuSnapshot;
-    try {
-      await gpu.syncTo(cpu);
-
-      cpu.stageBondEvents();
-      gpu.runStages(['bondEvents']);
-
-      snap1 = await gpu.readSnapshot();
-
-      expect(cpu.electrons.bound[f1]).toBe(1);
-      expect(snap1.electrons.bound[f1]).toBe(1);
-      expect(cpu.electrons.slot[f1]).toBe(v);
-      expect(snap1.electrons.slot[f1]).toBe(v);
-
-      expect(cpu.electrons.bound[f2]).toBe(0);
-      expect(snap1.electrons.bound[f2]).toBe(0);
-      expect(cpu.electrons.slot[f2]).toBe(-1);
-      expect(snap1.electrons.slot[f2]).toBe(-1);
-
-      expect(Array.from(snap1.electrons.bound)).toEqual(
-        Array.from(cpu.electrons.bound),
-      );
-      expect(Array.from(snap1.electrons.slot)).toEqual(
-        Array.from(cpu.electrons.slot),
-      );
-      expect(Array.from(snap1.slotOccupant)).toEqual(
-        Array.from(cpu.bonds.slotOccupant),
-      );
-    } finally {
-      gpu.destroy();
-    }
-
-    // Replay on a fresh GPU engine from identical state to verify bit-identical output
-    const cpuCopy = new Engine(siliconStripScene(5), { surroundingsTemperature: 0.05 });
-    detach(cpuCopy, f1);
-    detach(cpuCopy, f2);
-    cpuCopy.electrons.x[f1] = anc.x + 0.05;
-    cpuCopy.electrons.y[f1] = anc.y;
-    cpuCopy.electrons.vx[f1] = 0;
-    cpuCopy.electrons.vy[f1] = 0;
-    cpuCopy.electrons.x[f2] = anc.x - 0.05;
-    cpuCopy.electrons.y[f2] = anc.y;
-    cpuCopy.electrons.vx[f2] = 0;
-    cpuCopy.electrons.vy[f2] = 0;
-
-    const gpu2 = await WebGPUEngine.create(device, cpuCopy);
-    try {
-      gpu2.runStages(['bondEvents']);
-      const snap2 = await gpu2.readSnapshot();
-
-      expect(Array.from(new Uint8Array(snap1.slotOccupant.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.slotOccupant.buffer)),
-      );
-      expect(Array.from(new Uint8Array(snap1.electrons.bound.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.electrons.bound.buffer)),
-      );
-      expect(Array.from(new Uint8Array(snap1.electrons.slot.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.electrons.slot.buffer)),
-      );
-      expect(Array.from(new Uint8Array(snap1.electrons.vx.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.electrons.vx.buffer)),
-      );
-      expect(Array.from(new Uint8Array(snap1.electrons.vy.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.electrons.vy.buffer)),
-      );
-      expect(Array.from(new Uint8Array(snap1.nuclei.vx.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.nuclei.vx.buffer)),
-      );
-      expect(Array.from(new Uint8Array(snap1.nuclei.vy.buffer))).toEqual(
-        Array.from(new Uint8Array(snap2.nuclei.vy.buffer)),
-      );
-    } finally {
-      gpu2.destroy();
-    }
-  });
-
-  it('hop reassigns bound electron to closer vacant adjacent slot', async () => {
-    const cpu = new Engine(siliconStripScene(5), { surroundingsTemperature: 0.05 });
-    const v = sharedVacancy(cpu);
-    const vacSpot = v >> 1;
-    const nA = cpu.bonds.spotA[vacSpot];
-    const nB = cpu.bonds.spotB[vacSpot];
-
-    const nucleiToCheck = nB >= 0 ? [nA, nB] : [nA];
-    let h = -1;
-    for (const n of nucleiToCheck) {
-      for (let dir = 0; dir < 4; dir++) {
-        const adjSpot = cpu.bonds.spotsOfNucleus[n * 4 + dir];
-        if (adjSpot < 0 || adjSpot === vacSpot) continue;
-        if (
-          cpu.bonds.spotStiffness[adjSpot] !==
-          cpu.bonds.spotStiffness[vacSpot]
-        ) {
-          continue;
-        }
-        const occ0 = cpu.bonds.slotOccupant[2 * adjSpot];
-        if (occ0 >= 0) {
-          h = occ0;
-          break;
-        }
-        if (cpu.bonds.spotCapacity[adjSpot] === 2) {
-          const occ1 = cpu.bonds.slotOccupant[2 * adjSpot + 1];
-          if (occ1 >= 0) {
-            h = occ1;
-            break;
-          }
-        }
+      if (f1 > f2) {
+        const tmp = f1;
+        f1 = f2;
+        f2 = tmp;
       }
-      if (h >= 0) break;
-    }
-    expect(h).toBeGreaterThanOrEqual(0);
 
-    const slotH = cpu.electrons.slot[h];
-    const ancV = anchorOf(cpu, v);
-    const ancH = anchorOf(cpu, slotH);
+      state.electrons.x[f1] = anc.x + 0.05;
+      state.electrons.y[f1] = anc.y;
+      state.electrons.vx[f1] = 0;
+      state.electrons.vy[f1] = 0;
 
-    cpu.electrons.x[h] = ancV.x + 0.25 * (ancH.x - ancV.x);
-    cpu.electrons.y[h] = ancV.y + 0.25 * (ancH.y - ancV.y);
+      state.electrons.x[f2] = anc.x - 0.05;
+      state.electrons.y[f2] = anc.y;
+      state.electrons.vx[f2] = 0;
+      state.electrons.vy[f2] = 0;
 
-    const gpu = await WebGPUEngine.create(device, cpu);
-    try {
-      await gpu.syncTo(cpu);
-
-      cpu.stageBondEvents();
-      gpu.runStages(['bondEvents']);
-
-      const snap = await gpu.readSnapshot();
-
-      expect(cpu.electrons.slot[h]).toBe(v);
-      expect(snap.electrons.slot[h]).toBe(v);
-
-      expect(Array.from(snap.electrons.bound)).toEqual(
-        Array.from(cpu.electrons.bound),
-      );
-      expect(Array.from(snap.electrons.slot)).toEqual(
-        Array.from(cpu.electrons.slot),
-      );
-      expect(Array.from(snap.slotOccupant)).toEqual(
-        Array.from(cpu.bonds.slotOccupant),
-      );
-    } finally {
-      gpu.destroy();
-    }
-  });
-
-  it('freeing frees bound electron pulled beyond threshold', async () => {
-    const cpu = new Engine(siliconStripScene(5), { surroundingsTemperature: 0.05 });
-    let b = -1;
-    for (let i = 0; i < cpu.electrons.count; i++) {
-      if (cpu.electrons.bound[i] === 1) {
-        b = i;
-        break;
-      }
-    }
-    expect(b).toBeGreaterThanOrEqual(0);
-
-    const slotB = cpu.electrons.slot[b];
-    const ancB = anchorOf(cpu, slotB);
-    cpu.electrons.x[b] = ancB.x + 1.5;
-    cpu.electrons.y[b] = ancB.y;
-
-    const gpu = await WebGPUEngine.create(device, cpu);
-    try {
-      await gpu.syncTo(cpu);
-
-      cpu.stageBondEvents();
-      gpu.runStages(['bondEvents']);
-
-      const snap = await gpu.readSnapshot();
-
-      expect(cpu.electrons.bound[b]).toBe(0);
-      expect(snap.electrons.bound[b]).toBe(0);
-      expect(cpu.electrons.slot[b]).toBe(-1);
-      expect(snap.electrons.slot[b]).toBe(-1);
-      expect(cpu.bonds.slotOccupant[slotB]).toBe(-1);
-      expect(snap.slotOccupant[slotB]).toBe(-1);
-
-      expect(Array.from(snap.electrons.bound)).toEqual(
-        Array.from(cpu.electrons.bound),
-      );
-      expect(Array.from(snap.electrons.slot)).toEqual(
-        Array.from(cpu.electrons.slot),
-      );
-      expect(Array.from(snap.slotOccupant)).toEqual(
-        Array.from(cpu.bonds.slotOccupant),
-      );
-    } finally {
-      gpu.destroy();
-    }
-  });
-
-  it('invariants under load over 200 push+bondEvents steps', async () => {
-    const cpu = new Engine(siliconStripScene(7), { surroundingsTemperature: 1.0 });
-    const gpu = await WebGPUEngine.create(device, cpu);
-    try {
-      for (let step = 1; step <= 200; step++) {
-        gpu.runStages(['push', 'bondEvents']);
-        if (step % 50 === 0) {
-          const snap = await gpu.readSnapshot();
-
-          // Every bound electron i: slotOccupant[slot[i]] === i
-          for (let i = 0; i < snap.electrons.x.length; i++) {
-            if (snap.electrons.bound[i] === 1) {
-              const s = snap.electrons.slot[i];
-              expect(s).toBeGreaterThanOrEqual(0);
-              expect(snap.slotOccupant[s]).toBe(i);
-            } else {
-              expect(snap.electrons.slot[i]).toBe(-1);
-            }
-          }
-
-          // Every occupied slot points to a bound electron with that slot
-          for (let s = 0; s < snap.slotOccupant.length; s++) {
-            const occ = snap.slotOccupant[s];
-            if (occ >= 0) {
-              expect(snap.electrons.bound[occ]).toBe(1);
-              expect(snap.electrons.slot[occ]).toBe(s);
-            }
-          }
-
-          // No capacity-1 spot has slot 1 occupied
-          for (let sp = 0; sp < cpu.bonds.spotCount; sp++) {
-            if (cpu.bonds.spotCapacity[sp] === 1) {
-              expect(snap.slotOccupant[2 * sp + 1]).toBe(-1);
-            }
-          }
-        }
-      }
-    } finally {
-      gpu.destroy();
-    }
-  });
-
-  it('P-contact hole injection in host-silicon mode matches CPU velocity and nuclear recoil momentum conservation', async () => {
-    const scene = createScene(10, 6, 42);
-    paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
-    paintRect(scene, 5, 2, 8, 4, MaterialCode.Metal);
-    const cpu = new Engine(scene, {
-      dx: 0.1,
-      dt: 0.005,
-      coreRadius: 0.4,
-      coreRepulsion: 0.45,
-      surroundingsTemperature: 0.01,
-      heatExchangeRate: 0,
-    });
-
-    // Find a bound electron on the Acceptor site (x=4, y=2 or 3) adjacent to Metal (x=5)
-    let targetElec = -1;
-    let targetNuc = -1;
-    for (let i = 0; i < cpu.electrons.count; i++) {
-      if (cpu.electrons.bound[i] !== 1) continue;
-      const slot = cpu.electrons.slot[i];
-      const anc = anchorOf(cpu, slot);
-      if (Math.floor(anc.x) === 4 && Math.floor(anc.y) === 2) {
-        targetElec = i;
-        targetNuc = cpu.bonds.spotA[slot >> 1];
-        // Pull bound electron slightly toward Metal (+x direction, dx = 0.15 > 0.08)
-        cpu.electrons.x[i] = anc.x + 0.15;
-        cpu.electrons.y[i] = anc.y;
-        cpu.electrons.vx[i] = 0.1;
-        cpu.electrons.vy[i] = 0;
-        cpu.nuclei.vx[targetNuc] = 0.02;
-        cpu.nuclei.vy[targetNuc] = -0.01;
-        break;
-      }
-    }
-    expect(targetElec).toBeGreaterThanOrEqual(0);
-    expect(targetNuc).toBeGreaterThanOrEqual(0);
-
-    // Keep other free electrons away from the interface so this unit test isolates the single-carrier recoil
-    for (let j = 0; j < cpu.electrons.count; j++) {
-      if (j !== targetElec && cpu.electrons.bound[j] === 0) {
-        cpu.electrons.x[j] = 7.5;
-      }
-    }
-
-    const pBeforeX =
-      cpu.world.electronMass * cpu.electrons.vx[targetElec] +
-      cpu.nuclei.mass[targetNuc] * cpu.nuclei.vx[targetNuc];
-
-    const gpu = await WebGPUEngine.create(device, cpu);
-    try {
-      await gpu.syncTo(cpu);
-      cpu.stageBondEvents();
-      gpu.runStages(['bondEvents']);
-
-      const snap = await gpu.readSnapshot();
-
-      expect(cpu.electrons.bound[targetElec]).toBe(0);
-      expect(snap.electrons.bound[targetElec]).toBe(0);
-      expect(snap.electrons.vx[targetElec]).toBeCloseTo(
-        cpu.electrons.vx[targetElec],
-        5,
-      );
-      expect(snap.nuclei.vx[targetNuc]).toBeCloseTo(
-        cpu.nuclei.vx[targetNuc],
-        5,
-      );
-
-      const pAfterGpuX =
-        cpu.world.electronMass * snap.electrons.vx[targetElec] +
-        snap.nuclei.mass[targetNuc] * snap.nuclei.vx[targetNuc];
-      expect(pAfterGpuX).toBeCloseTo(pBeforeX, 4);
-    } finally {
-      gpu.destroy();
-    }
-  });
-
-  it('Phase 3 parameterized materials: CPU and WebGPU match across metal, intrinsic, N-type, and P-type configurations and live bindingEnergy = 0 update', async () => {
-    const s = createScene(6, 6, 7);
-    paintRect(s, 1, 1, 5, 5, MaterialCode.Silicon);
-    const w = {
-      dx: 0.5,
-      dt: 0.005,
-      coreRadius: 0.5,
-      dampedWall: true,
-      surroundingsTemperature: 0.02,
-      heatExchangeRate: 0,
-    };
-
-    try {
-      // 1. Intrinsic semiconductor initially (valenceElectrons = 1, bondSlots = 1, bindingEnergy = 0.8),
-      // then live-update bindingEnergy to 0.0 via updateMaterialSpec + gpu.updateMaterialTable()
-      resetMaterialsToDefault();
-      const cpu = new Engine(s, w);
-      // Displace bound electrons slightly so springU > 0 when Ef is lowered to 0
-      for (let i = 0; i < cpu.electrons.count; i++) {
-        if (cpu.electrons.bound[i] === 1) {
-          cpu.electrons.x[i] += 0.05;
-        }
-      }
-      const gpu = await WebGPUEngine.create(device, cpu);
+      const gpu = await WebGPUEngine.create(device, state);
+      let snap1: GpuSnapshot;
       try {
-        await gpu.syncTo(cpu);
-
-        updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 0.0 });
-        for (let sp = 0; sp < cpu.bonds.spotCount; sp++) {
-          cpu.bonds.spotFreeingEnergy[sp] = 0.0;
-        }
-        gpu.updateMaterialTable();
-
-        cpu.stageBondEvents();
+        const snapBefore = await gpu.readSnapshot();
         gpu.runStages(['bondEvents']);
+        snap1 = await gpu.readSnapshot();
 
-        const snap = await gpu.readSnapshot();
-        const cpuFree = Array.from(cpu.electrons.bound.subarray(0, cpu.electrons.count)).filter((b) => b === 0).length;
-        const gpuFree = Array.from(snap.electrons.bound).filter((b) => b === 0).length;
-        expect(cpuFree).toBe(16);
-        expect(gpuFree).toBe(16);
+        expect(snap1.electrons.bound[f1]).toBe(1);
+        expect(snap1.electrons.slot[f1]).toBe(v);
+        expect(snap1.slotOccupant[v]).toBe(f1);
+
+        expect(snap1.electrons.bound[f2]).toBe(0);
+        expect(snap1.electrons.slot[f2]).toBe(-1);
+
+        expect(snap1.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snap1.electrons.y).toEqual(snapBefore.electrons.y);
       } finally {
         gpu.destroy();
       }
 
-      // 2. N-type (valenceElectrons = 2, bondSlots = 1) and P-type (valenceElectrons = 0, bondSlots = 1) CPU/GPU parity
-      for (const valenceElectrons of [2, 0, 1]) {
-        resetMaterialsToDefault();
-        updateMaterialSpec(MaterialCode.Silicon, {
-          valenceElectrons,
-          bondSlots: 1,
-          bindingEnergy: 0.8,
-        });
-        const cpuMode = new Engine(s, w);
-        const gpuMode = await WebGPUEngine.create(device, cpuMode);
-        try {
-          cpuMode.stageBondEvents();
-          gpuMode.runStages(['bondEvents']);
-          const snapMode = await gpuMode.readSnapshot();
-          expect(Array.from(snapMode.electrons.bound)).toEqual(
-            Array.from(cpuMode.electrons.bound.subarray(0, cpuMode.electrons.count)),
-          );
-          expect(Array.from(snapMode.slotOccupant)).toEqual(
-            Array.from(cpuMode.bonds.slotOccupant),
-          );
-        } finally {
-          gpuMode.destroy();
+      // Replay on a fresh GPU engine from identical state to verify bit-identical output
+      const stateCopy = buildSimState(siliconStripScene(5), { surroundingsTemperature: 0.05 });
+      detach(stateCopy, f1);
+      detach(stateCopy, f2);
+      stateCopy.electrons.x[f1] = anc.x + 0.05;
+      stateCopy.electrons.y[f1] = anc.y;
+      stateCopy.electrons.vx[f1] = 0;
+      stateCopy.electrons.vy[f1] = 0;
+      stateCopy.electrons.x[f2] = anc.x - 0.05;
+      stateCopy.electrons.y[f2] = anc.y;
+      stateCopy.electrons.vx[f2] = 0;
+      stateCopy.electrons.vy[f2] = 0;
+
+      const gpu2 = await WebGPUEngine.create(device, stateCopy);
+      try {
+        gpu2.runStages(['bondEvents']);
+        const snap2 = await gpu2.readSnapshot();
+
+        expectPositiveNorm('snap1.electrons.vx', snap1.electrons.vx);
+        expect(Array.from(new Uint8Array(snap1.slotOccupant.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.slotOccupant.buffer)),
+        );
+        expect(Array.from(new Uint8Array(snap1.electrons.bound.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.electrons.bound.buffer)),
+        );
+        expect(Array.from(new Uint8Array(snap1.electrons.slot.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.electrons.slot.buffer)),
+        );
+        expect(Array.from(new Uint8Array(snap1.electrons.vx.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.electrons.vx.buffer)),
+        );
+        expect(Array.from(new Uint8Array(snap1.electrons.vy.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.electrons.vy.buffer)),
+        );
+        expect(Array.from(new Uint8Array(snap1.nuclei.vx.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.nuclei.vx.buffer)),
+        );
+        expect(Array.from(new Uint8Array(snap1.nuclei.vy.buffer))).toEqual(
+          Array.from(new Uint8Array(snap2.nuclei.vy.buffer)),
+        );
+      } finally {
+        gpu2.destroy();
+      }
+    });
+  });
+
+  it('hop reassigns bound electron to closer vacant adjacent slot while preserving coordinates and momentum', async () => {
+    await withValidationScope(device, async () => {
+      const state = buildSimState(siliconStripScene(5), { surroundingsTemperature: 0.05 });
+      const ctx = evaluatorContext(state);
+      const v = sharedVacancy(state);
+      const vacSpot = v >> 1;
+      const nA = state.bonds.spotA[vacSpot];
+      const nB = state.bonds.spotB[vacSpot];
+
+      const nucleiToCheck = nB >= 0 ? [nA, nB] : [nA];
+      let h = -1;
+      for (const n of nucleiToCheck) {
+        for (let dir = 0; dir < 4; dir++) {
+          const adjSpot = state.bonds.spotsOfNucleus[n * 4 + dir];
+          if (adjSpot < 0 || adjSpot === vacSpot) continue;
+          if (state.bonds.spotStiffness[adjSpot] !== state.bonds.spotStiffness[vacSpot]) {
+            continue;
+          }
+          const occ0 = state.bonds.slotOccupant[2 * adjSpot];
+          if (occ0 >= 0) {
+            h = occ0;
+            break;
+          }
+          if (state.bonds.spotCapacity[adjSpot] === 2) {
+            const occ1 = state.bonds.slotOccupant[2 * adjSpot + 1];
+            if (occ1 >= 0) {
+              h = occ1;
+              break;
+            }
+          }
+        }
+        if (h >= 0) break;
+      }
+      expect(h).toBeGreaterThanOrEqual(0);
+
+      const slotH = state.electrons.slot[h];
+      const ancV = anchorOf(state, v);
+      const ancH = anchorOf(state, slotH);
+
+      state.electrons.x[h] = ancV.x + 0.25 * (ancH.x - ancV.x);
+      state.electrons.y[h] = ancV.y + 0.25 * (ancH.y - ancV.y);
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const snapBefore = await gpu.readSnapshot();
+        const pBefore = snapshotMomentum(snapBefore, ctx);
+
+        gpu.runStages(['bondEvents']);
+        const snapAfter = await gpu.readSnapshot();
+        const pAfter = snapshotMomentum(snapAfter, ctx);
+
+        expect(snapAfter.electrons.bound[h]).toBe(1);
+        expect(snapAfter.electrons.slot[h]).toBe(v);
+        expect(snapAfter.slotOccupant[v]).toBe(h);
+        expect(snapAfter.slotOccupant[slotH]).toBe(-1);
+
+        expect(snapAfter.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snapAfter.electrons.y).toEqual(snapBefore.electrons.y);
+
+        const pElecNorm = Math.hypot(pAfter.pxElectrons, pAfter.pyElectrons);
+        const dPtot = Math.hypot(
+          pAfter.pxElectrons + pAfter.pxNuclei - (pBefore.pxElectrons + pBefore.pxNuclei),
+          pAfter.pyElectrons + pAfter.pyNuclei - (pBefore.pyElectrons + pBefore.pyNuclei),
+        );
+        expectPositiveNorm('hop |P_e|', pElecNorm);
+        expect(dPtot).toBeLessThan(1e-4);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('freeing frees bound electron pulled beyond threshold while preserving coordinates', async () => {
+    await withValidationScope(device, async () => {
+      const state = buildSimState(siliconStripScene(5), { surroundingsTemperature: 0.05 });
+      let b = -1;
+      for (let i = 0; i < state.electrons.count; i++) {
+        if (state.electrons.bound[i] === 1) {
+          b = i;
+          break;
         }
       }
-    } finally {
-      resetMaterialsToDefault();
-    }
+      expect(b).toBeGreaterThanOrEqual(0);
+
+      const slotB = state.electrons.slot[b];
+      const ancB = anchorOf(state, slotB);
+      state.electrons.x[b] = ancB.x + 1.5;
+      state.electrons.y[b] = ancB.y;
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const snapBefore = await gpu.readSnapshot();
+        gpu.runStages(['bondEvents']);
+        const snap = await gpu.readSnapshot();
+
+        expectPositiveNorm('snap.electrons.x[b]', snap.electrons.x[b]);
+        expect(snap.electrons.bound[b]).toBe(0);
+        expect(snap.electrons.slot[b]).toBe(-1);
+        expect(snap.slotOccupant[slotB]).toBe(-1);
+
+        expect(snap.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snap.electrons.y).toEqual(snapBefore.electrons.y);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('invariants under load over 200 push+bondEvents steps', async () => {
+    await withValidationScope(device, async () => {
+      const state = buildSimState(siliconStripScene(7), { surroundingsTemperature: 1.0 });
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        for (let step = 1; step <= 200; step++) {
+          gpu.runStages(['push', 'bondEvents']);
+          if (step % 50 === 0) {
+            const snap = await gpu.readSnapshot();
+            expectPositiveNorm(`snap.electrons.vx at step=${step}`, snap.electrons.vx);
+
+            for (let i = 0; i < snap.electrons.x.length; i++) {
+              if (snap.electrons.bound[i] === 1) {
+                const s = snap.electrons.slot[i];
+                expect(s).toBeGreaterThanOrEqual(0);
+                expect(snap.slotOccupant[s]).toBe(i);
+              } else {
+                expect(snap.electrons.slot[i]).toBe(-1);
+              }
+            }
+
+            for (let s = 0; s < snap.slotOccupant.length; s++) {
+              const occ = snap.slotOccupant[s];
+              if (occ >= 0) {
+                expect(snap.electrons.bound[occ]).toBe(1);
+                expect(snap.electrons.slot[occ]).toBe(s);
+              }
+            }
+
+            for (let sp = 0; sp < state.bonds.spotCount; sp++) {
+              if (state.bonds.spotCapacity[sp] === 1) {
+                expect(snap.slotOccupant[2 * sp + 1]).toBe(-1);
+              }
+            }
+          }
+        }
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('P-contact hole injection in host-silicon mode frees carrier, preserves coordinates, and conserves whole-system momentum', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(10, 6, 42);
+      paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
+      paintRect(scene, 5, 2, 8, 4, MaterialCode.Metal);
+      const state = buildSimState(scene, {
+        dx: 0.1,
+        dt: 0.005,
+        coreRadius: 0.4,
+        coreRepulsion: 0.45,
+        surroundingsTemperature: 0.01,
+        heatExchangeRate: 0,
+      });
+      const ctx = evaluatorContext(state);
+
+      let targetElec = -1;
+      let targetSlot = -1;
+      let targetNuc = -1;
+      for (let i = 0; i < state.electrons.count; i++) {
+        if (state.electrons.bound[i] !== 1) continue;
+        const slot = state.electrons.slot[i];
+        const anc = anchorOf(state, slot);
+        if (Math.floor(anc.x) === 4 && Math.floor(anc.y) === 2) {
+          targetElec = i;
+          targetSlot = slot;
+          targetNuc = state.bonds.spotA[slot >> 1];
+          state.electrons.x[i] = anc.x + 0.15;
+          state.electrons.y[i] = anc.y;
+          state.electrons.vx[i] = 0.1;
+          state.electrons.vy[i] = 0;
+          state.nuclei.vx[targetNuc] = 0.02;
+          state.nuclei.vy[targetNuc] = -0.01;
+          break;
+        }
+      }
+      expect(targetElec).toBeGreaterThanOrEqual(0);
+      expect(targetNuc).toBeGreaterThanOrEqual(0);
+
+      for (let j = 0; j < state.electrons.count; j++) {
+        if (j !== targetElec && state.electrons.bound[j] === 0) {
+          state.electrons.x[j] = 7.5;
+        }
+      }
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const snapBefore = await gpu.readSnapshot();
+        const pBefore = snapshotMomentum(snapBefore, ctx);
+
+        gpu.runStages(['bondEvents']);
+        const snapAfter = await gpu.readSnapshot();
+        const pAfter = snapshotMomentum(snapAfter, ctx);
+
+        expect(snapAfter.electrons.bound[targetElec]).toBe(0);
+        expect(snapAfter.electrons.slot[targetElec]).toBe(-1);
+        expect(snapAfter.slotOccupant[targetSlot]).toBe(-1);
+
+        expect(snapAfter.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snapAfter.electrons.y).toEqual(snapBefore.electrons.y);
+
+        const dPe = Math.hypot(
+          pAfter.pxElectrons - pBefore.pxElectrons,
+          pAfter.pyElectrons - pBefore.pyElectrons,
+        );
+        const dPtot = Math.hypot(
+          pAfter.pxElectrons + pAfter.pxNuclei - (pBefore.pxElectrons + pBefore.pxNuclei),
+          pAfter.pyElectrons + pAfter.pyNuclei - (pBefore.pyElectrons + pBefore.pyNuclei),
+        );
+        expectPositiveNorm('contact release |dP_e|', dPe);
+        expect(dPtot).toBeLessThan(1e-4);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('Phase 3 parameterized materials: WebGPU respects intrinsic, N-type, and P-type configurations and live bindingEnergy = 0 update', async () => {
+    await withValidationScope(device, async () => {
+      const s = createScene(6, 6, 7);
+      paintRect(s, 1, 1, 5, 5, MaterialCode.Silicon);
+      const w = {
+        dx: 0.5,
+        dt: 0.005,
+        coreRadius: 0.5,
+        dampedWall: true,
+        surroundingsTemperature: 0.02,
+        heatExchangeRate: 0,
+      };
+
+      try {
+        resetMaterialsToDefault();
+        const state = buildSimState(s, w);
+        for (let i = 0; i < state.electrons.count; i++) {
+          if (state.electrons.bound[i] === 1) {
+            state.electrons.x[i] += 0.05;
+          }
+        }
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          const snapBefore = await gpu.readSnapshot();
+          updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 0.0 });
+          gpu.updateMaterialTable();
+
+          gpu.runStages(['bondEvents']);
+          const snap = await gpu.readSnapshot();
+
+          expect(snap.electrons.x).toEqual(snapBefore.electrons.x);
+          expect(snap.electrons.y).toEqual(snapBefore.electrons.y);
+
+          const gpuFree = Array.from(snap.electrons.bound).filter((b) => b === 0).length;
+          expectPositiveNorm('freed electron count', gpuFree);
+          expect(gpuFree).toBe(16);
+        } finally {
+          gpu.destroy();
+        }
+
+        // N-type (valenceElectrons = 2, bondSlots = 1: 4 sparse-sublattice donors yield 4 free + 16 bound),
+        // P-type (valenceElectrons = 0, bondSlots = 1: 4 sparse-sublattice acceptors yield 0 free + 12 bound + 4 holes),
+        // and intrinsic (1, 1: 0 free + 16 bound)
+        for (const [valenceElectrons, expectedFree, expectedBound] of [
+          [2, 4, 16],
+          [0, 0, 12],
+          [1, 0, 16],
+        ] as const) {
+          resetMaterialsToDefault();
+          updateMaterialSpec(MaterialCode.Silicon, {
+            valenceElectrons,
+            bondSlots: 1,
+            bindingEnergy: 0.8,
+          });
+          const modeState = buildSimState(s, w);
+          const gpuMode = await WebGPUEngine.create(device, modeState);
+          try {
+            const snapBefore = await gpuMode.readSnapshot();
+            gpuMode.runStages(['bondEvents']);
+            const snapMode = await gpuMode.readSnapshot();
+
+            expect(snapMode.electrons.x).toEqual(snapBefore.electrons.x);
+            expect(snapMode.electrons.y).toEqual(snapBefore.electrons.y);
+
+            const freeCount = Array.from(snapMode.electrons.bound).filter((b) => b === 0).length;
+            const boundCount = Array.from(snapMode.electrons.bound).filter((b) => b === 1).length;
+            expect(freeCount).toBe(expectedFree);
+            expect(boundCount).toBe(expectedBound);
+            const occupiedSlots = Array.from(snapMode.slotOccupant).filter((occ) => occ >= 0).length;
+            expect(occupiedSlots).toBe(expectedBound);
+          } finally {
+            gpuMode.destroy();
+          }
+        }
+      } finally {
+        resetMaterialsToDefault();
+      }
+    });
   });
 });

@@ -1,7 +1,7 @@
 /**
  * @module tests/gpu/evaluators.test.ts — Dawn WebGPU tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`), `layout.ts` nuclear velocity decoding (M12), and `withValidationScope` / `expectPositiveNorm` guards.
- * @scope Verifies GPU round-trip decoding, Rank 1 action-reaction momentum conservation over 100 `push`-only steps, Rank 1 closed-box energy and charge conservation over 500 full steps, isolated GPU 4-color Mehrstellen `poissonResidual`, GPU `DepositStage` integer `continuityResidual`, and `withValidationScope` error detection.
- * @anti-scope Never evaluates `poissonResidual` on a stepped field where incremental `phi` coupling and `jAlpha` apply.
+ * @scope Verifies GPU round-trip decoding on `buildSimState`, Rank 1 action-reaction momentum conservation over 100 `push`-only steps, Rank 1 closed-box energy and charge conservation over 500 full steps, isolated GPU 4-color Mehrstellen `poissonResidual`, and GPU `DepositStage` integer `continuityResidual`.
+ * @anti-scope Must never import `Engine`; must never evaluate `poissonResidual` on a stepped field where incremental `phi` coupling and `jAlpha` apply.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY zero or bounded-residual target SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
@@ -14,18 +14,18 @@ import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { mixedScene } from './helpers/scenes.js';
 import { metalBlockScene } from '../sim/helpers.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
-import { Engine } from '../../src/sim/engine.js';
+import { buildSimState } from '../../src/sim/simState.js';
 import { ElectronBoundState } from '../../src/sim/particles.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { DepositStage } from '../../src/webgpu/stages/deposit.js';
 import { FieldStage } from '../../src/webgpu/stages/fields.js';
 import {
+  evaluatorContext,
   snapshotEnergy,
   snapshotTotalCharge,
   snapshotMomentum,
   poissonResidual,
   continuityResidual,
-  type EvaluatorContext,
 } from '../../src/webgpu/evaluators.js';
 
 let device: GPUDevice;
@@ -38,45 +38,28 @@ afterAll(() => {
   releaseTestDevice();
 });
 
-function makeContext(cpu: Engine): EvaluatorContext {
-  return {
-    world: cpu.world,
-    width: cpu.scene.width,
-    height: cpu.scene.height,
-    bonds: {
-      spotCount: cpu.bonds.spotCount,
-      spotA: cpu.bonds.spotA,
-      spotB: cpu.bonds.spotB,
-      spotDir: cpu.bonds.spotDir,
-      spotStiffness: cpu.bonds.spotStiffness,
-      spotFreeingEnergy: cpu.bonds.spotFreeingEnergy,
-    },
-    siteToNucleus: cpu.siteToNucleus,
-  };
-}
-
 describe('Dawn GPU evaluators and validation guard', () => {
   it('M12: decodes nucleus vy distinct from vx through GPU readSnapshot round-trip', async () => {
     await withValidationScope(device, async () => {
       const scene = createScene(6, 6, 1);
       paintRect(scene, 1, 1, 5, 5, MaterialCode.Metal);
-      const cpu = new Engine(scene);
-      const diffs = new Float32Array(cpu.nuclei.count);
-      for (let k = 0; k < cpu.nuclei.count; k++) {
-        cpu.nuclei.vx[k] = 0.15 * (k + 1);
-        cpu.nuclei.vy[k] = -0.35 * (k + 1);
-        diffs[k] = Math.abs(cpu.nuclei.vy[k] - cpu.nuclei.vx[k]);
+      const state = buildSimState(scene);
+      const diffs = new Float32Array(state.nuclei.count);
+      for (let k = 0; k < state.nuclei.count; k++) {
+        state.nuclei.vx[k] = 0.15 * (k + 1);
+        state.nuclei.vy[k] = -0.35 * (k + 1);
+        diffs[k] = Math.abs(state.nuclei.vy[k] - state.nuclei.vx[k]);
       }
       expectPositiveNorm('nucleus |vy - vx|', diffs);
 
-      const gpu = await WebGPUEngine.create(device, cpu);
+      const gpu = await WebGPUEngine.create(device, state);
       try {
         const snap = await gpu.state.readSnapshot();
-        for (let k = 0; k < cpu.nuclei.count; k++) {
-          expect(snap.nuclei.vx[k]).toBeCloseTo(cpu.nuclei.vx[k], 5);
-          expect(snap.nuclei.vy[k]).toBeCloseTo(cpu.nuclei.vy[k], 5);
+        for (let k = 0; k < state.nuclei.count; k++) {
+          expect(snap.nuclei.vx[k]).toBeCloseTo(state.nuclei.vx[k], 5);
+          expect(snap.nuclei.vy[k]).toBeCloseTo(state.nuclei.vy[k], 5);
         }
-        const ctx = makeContext(cpu);
+        const ctx = evaluatorContext(state);
         const p = snapshotMomentum(snap, ctx);
         expectPositiveNorm('pyNuclei', p.pyNuclei);
         expect(p.pyNuclei).not.toBeCloseTo(p.pxNuclei, 1);
@@ -94,36 +77,36 @@ describe('Dawn GPU evaluators and validation guard', () => {
       paintRect(scene, 0, 0, width, height, MaterialCode.Metal);
       scene.fieldBoundary = 'conducting';
 
-      const cpu = new Engine(scene, {
+      const state = buildSimState(scene, {
         heatExchangeRate: 0,
         nucleusSpring: 0,
         fermiPressure: 0,
       });
 
       let nActive = 0;
-      for (let i = 0; i < cpu.electrons.count; i++) {
-        const x = cpu.electrons.x[i];
-        const y = cpu.electrons.y[i];
+      for (let i = 0; i < state.electrons.count; i++) {
+        const x = state.electrons.x[i];
+        const y = state.electrons.y[i];
         if (Math.min(x, y, width - x, height - y) < 4) {
-          cpu.electrons.bound[i] = ElectronBoundState.Inactive;
-          cpu.electrons.vx[i] = 0;
-          cpu.electrons.vy[i] = 0;
-          cpu.electrons.x[i] = width * 0.5;
-          cpu.electrons.y[i] = height * 0.5;
+          state.electrons.bound[i] = ElectronBoundState.Inactive;
+          state.electrons.vx[i] = 0;
+          state.electrons.vy[i] = 0;
+          state.electrons.x[i] = width * 0.5;
+          state.electrons.y[i] = height * 0.5;
         } else {
-          cpu.electrons.vx[i] *= 0.25;
-          cpu.electrons.vy[i] *= 0.25;
+          state.electrons.vx[i] *= 0.25;
+          state.electrons.vy[i] *= 0.25;
           nActive++;
         }
       }
       expect(nActive).toBe(256);
 
-      const gpu = await WebGPUEngine.create(device, cpu);
+      const gpu = await WebGPUEngine.create(device, state);
       try {
         const zeroEB = new Float32Array(gpu.state.buffers.fieldEB.size / 4);
         device.queue.writeBuffer(gpu.state.buffers.fieldEB, 0, zeroEB);
 
-        const ctx = makeContext(cpu);
+        const ctx = evaluatorContext(state);
         const snap0 = await gpu.state.readSnapshot();
         const p0 = snapshotMomentum(snap0, ctx);
 
@@ -145,7 +128,7 @@ describe('Dawn GPU evaluators and validation guard', () => {
         expectPositiveNorm('electron momentum change |dP_e|', dPeNorm);
 
         let sumMV = 0;
-        const me = cpu.world.electronMass;
+        const me = state.world.electronMass;
         for (let i = 0; i < snap1.electrons.bound.length; i++) {
           if (snap1.electrons.bound[i] !== ElectronBoundState.Inactive) {
             sumMV += me * Math.hypot(snap1.electrons.vx[i], snap1.electrons.vy[i]);
@@ -155,11 +138,8 @@ describe('Dawn GPU evaluators and validation guard', () => {
           sumMV += snap1.nuclei.mass[k] * Math.hypot(snap1.nuclei.vx[k], snap1.nuclei.vy[k]);
         }
 
-        const dt = cpu.world.dt;
+        const dt = state.world.dt;
         const budget = N * dt * nActive * 9 * Math.pow(2, -17) + N * sumMV * Math.pow(2, -23);
-        console.log(
-          `[GPU-ONLY-1 momentum] nActive=${nActive} |dP_e|=${dPeNorm} |dP_total|=${dPTotalNorm} sumMV=${sumMV} budget=${budget}`,
-        );
         expect(budget).toBeLessThan(0.1 * dPeNorm);
         expect(dPTotalNorm).toBeLessThanOrEqual(budget);
       } finally {
@@ -172,10 +152,10 @@ describe('Dawn GPU evaluators and validation guard', () => {
     await withValidationScope(device, async () => {
       const scene = metalBlockScene();
       scene.fieldBoundary = 'conducting';
-      const cpu = new Engine(scene, { heatExchangeRate: 0 });
-      const ctx = makeContext(cpu);
+      const state = buildSimState(scene, { heatExchangeRate: 0 });
+      const ctx = evaluatorContext(state);
 
-      const gpu = await WebGPUEngine.create(device, cpu);
+      const gpu = await WebGPUEngine.create(device, state);
       try {
         const snap0 = await gpu.state.readSnapshot();
         const e0 = snapshotEnergy(snap0, ctx).total;
@@ -188,9 +168,6 @@ describe('Dawn GPU evaluators and validation guard', () => {
         const e1 = snapshotEnergy(snap1, ctx).total;
         const q1 = snapshotTotalCharge(snap1);
         const relDrift = Math.abs(e1 / e0 - 1);
-        console.log(
-          `[GPU-ONLY-1 energy] e0=${e0} e1=${e1} relDrift=${relDrift} q0=${q0} q1=${q1}`,
-        );
 
         expect(relDrift).toBeLessThan(0.02);
         expect(q1).toBe(q0);
@@ -204,8 +181,8 @@ describe('Dawn GPU evaluators and validation guard', () => {
     await withValidationScope(device, async () => {
       // 1. Isolated 4-color Mehrstellen relaxation on GPU
       const scene = createScene(8, 8, 7);
-      const cpu = new Engine(scene);
-      const gpu = await WebGPUEngine.create(device, cpu);
+      const state = buildSimState(scene);
+      const gpu = await WebGPUEngine.create(device, state);
       const fieldStage = await FieldStage.create(gpu.state);
       const depStage = await DepositStage.create(gpu.state);
 
@@ -236,12 +213,12 @@ describe('Dawn GPU evaluators and validation guard', () => {
 
         const phi = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
         expectPositiveNorm('relaxed phi', phi);
-        const pRes = poissonResidual(phi, rho, nx, ny, cpu.world.dx, cpu.world.epsilon0);
+        const pRes = poissonResidual(phi, rho, nx, ny, state.world.dx, state.world.epsilon0);
         expect(pRes).toBeLessThan(1e-4);
 
         // 2. Integer Esirkepov continuity residual on DepositStage
-        const cpuMix = new Engine(mixedScene(11));
-        const gpuMix = await WebGPUEngine.create(device, cpuMix);
+        const stateMix = buildSimState(mixedScene(11));
+        const gpuMix = await WebGPUEngine.create(device, stateMix);
         const depMix = await DepositStage.create(gpuMix.state);
         try {
           const mNx = gpuMix.state.layout.nx;
@@ -251,13 +228,13 @@ describe('Dawn GPU evaluators and validation guard', () => {
           const nRho = gpuMix.state.layout.nRho;
           const rhoBase = nEx + nEy;
 
-          const p0ex = cpuMix.electrons.x.slice();
-          const p0ey = cpuMix.electrons.y.slice();
-          const p0nx = cpuMix.nuclei.x.slice();
-          const p0ny = cpuMix.nuclei.y.slice();
+          const p0ex = stateMix.electrons.x.slice();
+          const p0ey = stateMix.electrons.y.slice();
+          const p0nx = stateMix.nuclei.x.slice();
+          const p0ny = stateMix.nuclei.y.slice();
 
           gpuMix.state.clearBuffer(gpuMix.state.buffers.accum);
-          gpuMix.state.uploadParticles(cpuMix, {
+          gpuMix.state.uploadParticles(stateMix, {
             electronX: p0ex,
             electronY: p0ey,
             nucleusX: p0nx,
@@ -267,18 +244,18 @@ describe('Dawn GPU evaluators and validation guard', () => {
           const a0 = new Int32Array(await gpuMix.state.readBuffer(gpuMix.state.buffers.accum));
           const rho0 = a0.subarray(rhoBase, rhoBase + nRho);
 
-          for (let i = 0; i < cpuMix.electrons.count; i++) {
-            cpuMix.electrons.x[i] = Math.min(
-              cpuMix.scene.width - 0.05,
+          for (let i = 0; i < stateMix.electrons.count; i++) {
+            stateMix.electrons.x[i] = Math.min(
+              stateMix.scene.width - 0.05,
               Math.max(0.05, p0ex[i] + 0.12 * Math.cos(i + 1)),
             );
-            cpuMix.electrons.y[i] = Math.min(
-              cpuMix.scene.height - 0.05,
+            stateMix.electrons.y[i] = Math.min(
+              stateMix.scene.height - 0.05,
               Math.max(0.05, p0ey[i] + 0.12 * Math.sin(i + 1)),
             );
           }
           gpuMix.state.clearBuffer(gpuMix.state.buffers.accum);
-          gpuMix.state.uploadParticles(cpuMix, {
+          gpuMix.state.uploadParticles(stateMix, {
             electronX: p0ex,
             electronY: p0ey,
             nucleusX: p0nx,
