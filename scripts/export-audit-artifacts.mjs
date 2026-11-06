@@ -10,6 +10,7 @@
  * - THE exporter SHALL write every `review/` and `snapshots/` file on every run, even when an optional input is missing, naming each missing input, and SHALL delete flat `AUDIT-*.md` files left at the output root.
  * - WHEN `--review` names a missing file, THE exporter SHALL exit non-zero and write nothing.
  * - THE codebase snapshot SHALL hold tracked text files only, each under a `# FILE: <path>` heading, with its lines unchanged so citations stay checkable.
+ * - WHEN a file is fenced, THE exporter SHALL make `// FILE: <path>`, or `# FILE: <path>` for a `CONFIG.hashCommentFile` path, the first line inside the fence, so a retrieved code chunk names its file; the file's own lines follow it, one line lower.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
  */
 
@@ -56,6 +57,7 @@ const CONFIG = {
   reviewFiles: { digest: 'AUDIT-REVIEW-LATEST.md', slice: 'AUDIT-PHASE-SLICE.md' },
   snapshotFiles: { governance: 'SNAPSHOT-GOVERNANCE-AND-LADDER.md', codebase: 'SNAPSHOT-CODEBASE.md', graph: 'SNAPSHOT-GRAPH-AND-CONTRACTS.md' },
   flatRootFile: /^AUDIT-.*\.md$/,
+  hashCommentFile: /\.(sh|py|ya?ml|toml)$/,
 };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,10 +84,11 @@ function newestInTmp(pattern) {
   return candidates[0]?.name ?? null;
 }
 
-/** One file under a `# FILE:` heading. Code goes in a tilde fence, so backtick fences inside it stay literal. */
+/** One file under a `# FILE:` heading. Code goes in a tilde fence, so backtick fences inside it stay literal, and the fence repeats the path because a chunker can split the heading off. */
 function section(rel, text) {
   if (rel.endsWith('.md')) return `# FILE: ${rel}\n\n${text}\n`;
-  return `# FILE: ${rel}\n\n~~~~~~\n${text}\n~~~~~~\n`;
+  const marker = CONFIG.hashCommentFile.test(rel) ? '#' : '//';
+  return `# FILE: ${rel}\n\n~~~~~~\n${marker} FILE: ${rel}\n${text}\n~~~~~~\n`;
 }
 
 function fileSection(rel) {

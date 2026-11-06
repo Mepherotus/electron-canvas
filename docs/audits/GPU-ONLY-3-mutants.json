@@ -1,0 +1,376 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "GPU-ONLY-3",
+  "mutants": [
+    {
+      "id": "F1",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "faraday-sign",
+      "originalSnippet": "var bzVal = fieldEB[bzOffset + idx] - dtOverDx * (dEy - dEx);",
+      "mutatedSnippet": "var bzVal = fieldEB[bzOffset + idx] + dtOverDx * (dEy - dEx);",
+      "failureMode": "Faraday curl flips, so a pulse runs the wrong way.",
+      "analyticalOracle": "y-uniform Gaussian with Ey = +c Bz: Bz(x, t) = g(x - x0 - ct) within the dispersion budget; the mutant leaves the peak behind."
+    },
+    {
+      "id": "F2",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "half-step",
+      "originalSnippet": "let dtOverDx = (0.5 * params.dt) / params.dx;",
+      "mutatedSnippet": "let dtOverDx = params.dt / params.dx;",
+      "failureMode": "Each half-B step advances a full step, so the wave speed rises by sqrt(2).",
+      "analyticalOracle": "Same D'Alembert pulse at ct = 25: the mutant peak sits about 10 sites ahead, far past the budget."
+    },
+    {
+      "id": "F3",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "ampere-sign",
+      "originalSnippet": "fieldEB[nEx + eyIdx] += -c2DtOverDx * dBz - dtOverEps0 * fieldJ[nEx + eyIdx];",
+      "mutatedSnippet": "fieldEB[nEx + eyIdx] += c2DtOverDx * dBz - dtOverEps0 * fieldJ[nEx + eyIdx];",
+      "failureMode": "Ampere curl flips on Ey, which makes the Yee update unstable.",
+      "analyticalOracle": "Same D'Alembert pulse; Ey / c = sign * g(x - x0 - sign * ct)."
+    },
+    {
+      "id": "F4",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "current-sign",
+      "originalSnippet": "fieldEB[exIdx] += c2DtOverDx * dBz - dtOverEps0 * fieldJ[exIdx];",
+      "mutatedSnippet": "fieldEB[exIdx] += c2DtOverDx * dBz + dtOverEps0 * fieldJ[exIdx];",
+      "failureMode": "Current charges the field the wrong way, so energy exchange changes sign.",
+      "analyticalOracle": "One advanceE on a vacuum box with Jx = 0.5 at one edge: dEx = -0.5 dt / eps0, exact to f32."
+    },
+    {
+      "id": "F5",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "conducting-wall",
+      "originalSnippet": "      fieldEB[nEx + eyRow + nx] = 0.0;\n    } else {\n      let prevLeft",
+      "mutatedSnippet": "    } else {\n      let prevLeft",
+      "failureMode": "The right wall stops being a conductor.",
+      "analyticalOracle": "Ey seeded to 1 on both x walls: one advanceE leaves it 0 exactly, because updateE never writes wall edges. The image pulse at ct = 75 stays as a separate oracle; it cannot kill this mutant, since a zero wall stays zero."
+    },
+    {
+      "id": "F6",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "mur-coefficient",
+      "originalSnippet": "let coef = (params.c * params.dt - params.dx) / (params.c * params.dt + params.dx);\n      fieldEB[nEx + eyRow] =",
+      "mutatedSnippet": "let coef = (params.c * params.dt + params.dx) / (params.c * params.dt + params.dx);\n      fieldEB[nEx + eyRow] =",
+      "failureMode": "The left and right Mur edges reflect instead of absorb.",
+      "analyticalOracle": "Open box: after the pulse leaves (ct = 40), max |Bz| < 0.01 with a positive residual norm."
+    },
+    {
+      "id": "F7",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "mehrstellen-source",
+      "originalSnippet": "+ 6.0 * dx2OverEps0 * rho[idx]) / 20.0;",
+      "mutatedSnippet": "+ 4.0 * dx2OverEps0 * rho[idx]) / 20.0;",
+      "failureMode": "The 9-point relaxation solves a rescaled Poisson equation.",
+      "analyticalOracle": "Discrete eigenmode sin(a i) sin(b j) with rho = Lambda eps0 phi / (6 dx^2): relaxed phi equals the mode to 1e-5."
+    },
+    {
+      "id": "F8",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "mehrstellen-weights",
+      "originalSnippet": "phi[idx] = (4.0 * (pN + pS + pE + pW) + (pNE + pNW + pSE + pSW) + 6.0 * dx2OverEps0 * rho[idx]) / 20.0;",
+      "mutatedSnippet": "phi[idx] = (5.0 * (pN + pS + pE + pW) + 0.0 * (pNE + pNW + pSE + pSW) + 6.0 * dx2OverEps0 * rho[idx]) / 20.0;",
+      "failureMode": "The stencil degrades to 5-point, with the wrong source weight.",
+      "analyticalOracle": "The same eigenmode, whose Lambda holds only for the 4-1-20 stencil."
+    },
+    {
+      "id": "F9",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "full-gradient-coupling",
+      "originalSnippet": "var exVal = fieldEB[idx] + (gradNew - gradOld);",
+      "mutatedSnippet": "var exVal = fieldEB[idx] + gradNew;",
+      "failureMode": "Interior E gains the whole potential gradient every step, not the increment.",
+      "analyticalOracle": "Two-electrode box at steady phi: one more advanceE leaves vacuum Ex unchanged to 1e-5, with Ex = -dphi/dx."
+    },
+    {
+      "id": "F10",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "electrode-pin",
+      "originalSnippet": "    phi[idx] = 0.5 * params.sourceVoltage;",
+      "mutatedSnippet": "    phi[idx] = params.sourceVoltage;",
+      "failureMode": "The plus electrode pins to the full voltage.",
+      "analyticalOracle": "Two-electrode box at V = 4: pinned nodes read +2 and -2, and the solution is antisymmetric."
+    },
+    {
+      "id": "C1",
+      "targetFile": "src/webgpu/wgsl/common.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "ex-stagger",
+      "originalSnippet": "  let ux = p.x / dx - 0.5;\n  let vx = p.y / dx;",
+      "mutatedSnippet": "  let ux = p.x / dx;\n  let vx = p.y / dx;",
+      "failureMode": "sampleE reads Ex half a cell off.",
+      "analyticalOracle": "Ex = a x on its edges: one push from rest gives dv / dt = -a x, exact to 1e-5 at an off-node point."
+    },
+    {
+      "id": "C2",
+      "targetFile": "src/webgpu/wgsl/common.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "bz-stagger",
+      "originalSnippet": "  let u = p.x / dx - 0.5;\n  let v = p.y / dx - 0.5;",
+      "mutatedSnippet": "  let u = p.x / dx;\n  let v = p.y / dx - 0.5;",
+      "failureMode": "sampleB reads Bz half a cell off.",
+      "analyticalOracle": "Bz = b x on its cell centres: one push rotates v by 2 atan(0.5 dt b x), exact to 1e-6."
+    },
+    {
+      "id": "P1",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "boris-rotation",
+      "originalSnippet": "  let tz = qmHalf * bz;\n  let tz2 = tz * tz;\n  let sz = (2.0 * tz) / (1.0 + tz2);",
+      "mutatedSnippet": "  let tz = qmHalf * bz;\n  let tz2 = tz * tz;\n  let sz = 2.0 * tz;",
+      "failureMode": "The Boris rotation stops preserving speed.",
+      "analyticalOracle": "Pure B at dt = 0.02, B = 2.5: |v| = v0 to 2e-6, and v(n) = v0 (cos n th, sin n th) with th = 2 atan(0.5 dt |q| B / m)."
+    },
+    {
+      "id": "P2",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "charge-sign",
+      "originalSnippet": "let qm = -1.0 / params.electronMass;",
+      "mutatedSnippet": "let qm = 1.0 / params.electronMass;",
+      "failureMode": "Electrons push and gyrate as positive charges.",
+      "analyticalOracle": "Pure E: dv = -(1 / m) E dt, and an electron in +Bz gyrates counter-clockwise."
+    },
+    {
+      "id": "P3",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "half-kick",
+      "originalSnippet": "  return vPlus + qmHalf * E;",
+      "mutatedSnippet": "  return vPlus;",
+      "failureMode": "The second half kick is lost, so E accelerates at half rate.",
+      "analyticalOracle": "Pure E: dv = q E dt / m, exact to 1e-6."
+    },
+    {
+      "id": "P4",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "external-field-electrons",
+      "originalSnippet": "let Eeff = eSample + vec2<f32>(params.externalEx, params.externalEy) - fe;",
+      "mutatedSnippet": "let Eeff = eSample - fe;",
+      "failureMode": "setExternalField no longer reaches electrons.",
+      "analyticalOracle": "ExB: electron at rest with Ex = 0.1 and Bz = 1, through setExternalField after create: drift = -0.1 to 1e-3 over 5 periods."
+    },
+    {
+      "id": "P5",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "specular-normal",
+      "originalSnippet": "    res.vel.x = -vn;\n    let reflX = 2.0 * xEdge - res.pos.x;",
+      "mutatedSnippet": "    res.vel.x = vn;\n    let reflX = 2.0 * xEdge - res.pos.x;",
+      "failureMode": "The normal velocity is not reversed at a barrier.",
+      "analyticalOracle": "F1.1: electron crossing a Metal/Vacuum edge: vx -> -vx exact, x -> 2 xEdge - x."
+    },
+    {
+      "id": "P6",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "specular-tangent",
+      "originalSnippet": "    res.vel.x = -vn;\n    let reflX = 2.0 * xEdge - res.pos.x;",
+      "mutatedSnippet": "    res.vel.x = -vn;\n    res.vel.y = 0.9 * res.vel.y;\n    let reflX = 2.0 * xEdge - res.pos.x;",
+      "failureMode": "Reflection loses tangential velocity.",
+      "analyticalOracle": "F1.2: vy is unchanged on the same bounce."
+    },
+    {
+      "id": "P7",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "specular-position",
+      "originalSnippet": "let reflX = 2.0 * xEdge - res.pos.x;",
+      "mutatedSnippet": "let reflX = res.pos.x;",
+      "failureMode": "A reflected electron keeps its overshoot, so the wall clamp replaces the mirror.",
+      "analyticalOracle": "F1.1 position: x -> 2 xEdge - x to 2e-6 on the same bounce."
+    },
+    {
+      "id": "R1",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-sign",
+      "originalSnippet": "          fe = fe + fDeg;",
+      "mutatedSnippet": "          fe = fe - fDeg;",
+      "failureMode": "Degeneracy pressure pulls electrons up the density gradient.",
+      "analyticalOracle": "Affine n(x, y): F = -K n grad n to 1e-6, read from dv / dt on 32 off-node electrons."
+    },
+    {
+      "id": "R2",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-sobel-scale",
+      "originalSnippet": "let inv8Dx = 1.0 / (8.0 * params.dx);",
+      "mutatedSnippet": "let inv8Dx = 1.0 / (4.0 * params.dx);",
+      "failureMode": "The Sobel gradient doubles.",
+      "analyticalOracle": "The same affine oracle: Sobel is exact on an affine field."
+    },
+    {
+      "id": "R3",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-density-factor",
+      "originalSnippet": "            params.fermiPressure * (-localRho) * drhoDx,",
+      "mutatedSnippet": "            params.fermiPressure * drhoDx,",
+      "failureMode": "The force loses its n factor along x.",
+      "analyticalOracle": "The same affine oracle, with n > 1 at every electron."
+    },
+    {
+      "id": "R4",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-stencil",
+      "originalSnippet": "let gy10 = (r01 - r0m) + 2.0 * (r11 - r1m) + (r21 - r2m);",
+      "mutatedSnippet": "let gy10 = (r01 - r0m) + 2.0 * (r11 - r1m) + (r21 - r1m);",
+      "failureMode": "One corner of the interpolated Sobel gradient is wrong.",
+      "analyticalOracle": "The same affine oracle: a wrong corner gives an O(1) force error at points weighted toward it."
+    },
+    {
+      "id": "D1",
+      "targetFile": "src/webgpu/stages/deposit.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "electron-charge",
+      "originalSnippet": "    q = -1.0;\n    p0 = e.oldPos;",
+      "mutatedSnippet": "    q = 1.0;\n    p0 = e.oldPos;",
+      "failureMode": "Electrons deposit positive charge, and continuity still holds.",
+      "analyticalOracle": "One electron deposits: sum(rho) dx^2 = -1 to 1e-5, with bilinear node weights."
+    },
+    {
+      "id": "D2",
+      "targetFile": "src/webgpu/stages/deposit.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "bilinear-weight",
+      "originalSnippet": "let w10 = i32(round(q * fx * (1.0 - fy) * CHARGE_SCALE));",
+      "mutatedSnippet": "let w10 = i32(round(q * (1.0 - fx) * (1.0 - fy) * CHARGE_SCALE));",
+      "failureMode": "Deposited charge no longer sums to q.",
+      "analyticalOracle": "The same deposit test: w10 = q fx (1 - fy)."
+    },
+    {
+      "id": "D3",
+      "targetFile": "src/webgpu/stages/deposit.ts",
+      "targetTest": "tests/gpu/deposit.test.ts",
+      "archetype": "esirkepov-split",
+      "originalSnippet": "let wy = d - wx;",
+      "mutatedSnippet": "let wy = -wx;",
+      "failureMode": "Discrete continuity breaks.",
+      "analyticalOracle": "continuityResidual = 0 exactly under random and long moves, with a positive |J| norm."
+    },
+    {
+      "id": "T1",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "nucleus-noise-mass",
+      "originalSnippet": "let noiseSigma = select(0.0, sqrt(factor / mass), factor > 0.0 && mass > 0.0);",
+      "mutatedSnippet": "let noiseSigma = select(0.0, sqrt(factor), factor > 0.0 && mass > 0.0);",
+      "failureMode": "Nuclei thermalise to T instead of T / M.",
+      "analyticalOracle": "Langevin variance: var(v) = T / M within 10% over the ensemble."
+    },
+    {
+      "id": "T2",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "step-counter",
+      "originalSnippet": "stepState.step = stepState.step + 1u;",
+      "mutatedSnippet": "stepState.step = stepState.step + 2u;",
+      "failureMode": "The RNG key and the pump cooldown advance twice as fast.",
+      "analyticalOracle": "finishStep increments step by exactly 1."
+    },
+    {
+      "id": "U1",
+      "targetFile": "src/webgpu/stages/pump.ts",
+      "targetTest": "tests/gpu/pump.test.ts",
+      "archetype": "pump-cooldown",
+      "originalSnippet": "let minCooldown = 5;",
+      "mutatedSnippet": "let minCooldown = 4;",
+      "failureMode": "The pump transfers faster than its cooldown.",
+      "analyticalOracle": "Boundary pair: after 4 finishStep passes the pump does not transfer; after the 5th it does. The current test checks only steps 0 and 5, and passes this mutant."
+    },
+    {
+      "id": "U2",
+      "targetFile": "src/webgpu/stages/pump.ts",
+      "targetTest": "tests/gpu/pump.test.ts",
+      "archetype": "measured-voltage-sign",
+      "originalSnippet": "let vMeas = -wgSum[0];",
+      "mutatedSnippet": "let vMeas = wgSum[0];",
+      "failureMode": "Measured voltage flips.",
+      "analyticalOracle": "V_meas = -int E.dl: uniform E between centroids reads its closed form."
+    },
+    {
+      "id": "B1",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/bonds.test.ts",
+      "archetype": "capture-momentum",
+      "originalSnippet": "        nucA.vel.x -= (0.5 * dPex) / MA;",
+      "mutatedSnippet": "        nucA.vel.x += (0.5 * dPex) / MA;",
+      "failureMode": "Capture recoil adds momentum instead of absorbing it.",
+      "analyticalOracle": "Capture: total electron and nucleus momentum unchanged to 1e-4."
+    },
+    {
+      "id": "N1",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/evaluators.test.ts",
+      "archetype": "newton-third-law",
+      "originalSnippet": "let fnAdd = -fR;",
+      "mutatedSnippet": "let fnAdd = fR;",
+      "failureMode": "Core repulsion stops being equal and opposite.",
+      "analyticalOracle": "Rank 1: |dP_e + dP_n| within the rounding budget over 100 push-only steps."
+    },
+    {
+      "id": "N2",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/evaluators.test.ts",
+      "archetype": "nucleus-spring",
+      "originalSnippet": "let fSpring = -params.nucleusSpring * (nuc.pos - nuc.site);",
+      "mutatedSnippet": "let fSpring = params.nucleusSpring * (nuc.pos - nuc.site);",
+      "failureMode": "The lattice spring becomes anti-restoring.",
+      "analyticalOracle": "Rank 1 closed-box energy drift < 0.02 over 500 steps, or the momentum budget."
+    },
+    {
+      "id": "S1",
+      "targetFile": "src/webgpu/state.ts",
+      "targetTest": "tests/gpu/state.test.ts",
+      "archetype": "upload-ey-offset",
+      "originalSnippet": "eb.set(engine.grid.ey, layout.nEx);",
+      "mutatedSnippet": "eb.set(engine.grid.ey, 0);",
+      "failureMode": "Initial Ey lands on Ex.",
+      "analyticalOracle": "Field upload and readback are f32-exact against SimState arrays."
+    },
+    {
+      "id": "S2",
+      "targetFile": "src/webgpu/state.ts",
+      "targetTest": "tests/gpu/state.test.ts",
+      "archetype": "snapshot-ey-slice",
+      "originalSnippet": "const ey = eb.slice(this.layout.nEx, this.layout.nEx + this.layout.nEy);",
+      "mutatedSnippet": "const ey = eb.slice(0, this.layout.nEy);",
+      "failureMode": "readSnapshot returns the wrong field to every Tier 1 oracle.",
+      "analyticalOracle": "The same round trip with distinct Ex and Ey."
+    },
+    {
+      "id": "S3",
+      "targetFile": "src/webgpu/state.ts",
+      "targetTest": "tests/gpu/state.test.ts",
+      "archetype": "upload-bz-offset",
+      "originalSnippet": "eb.set(engine.grid.bz, layout.nEx + layout.nEy);",
+      "mutatedSnippet": "eb.set(engine.grid.bz, layout.nEx);",
+      "failureMode": "Initial Bz lands on Ey.",
+      "analyticalOracle": "The same round trip with distinct Bz."
+    },
+    {
+      "id": "S4",
+      "targetFile": "src/webgpu/engine.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "external-field-upload",
+      "originalSnippet": "    this.state.params.externalEy = ey;\n    this.state.writeParams();",
+      "mutatedSnippet": "    this.state.params.externalEy = ey;",
+      "failureMode": "setExternalField never reaches the GPU, which is the only path once the casts go.",
+      "analyticalOracle": "ExB and pure-E through setExternalField after create."
+    }
+  ]
+}

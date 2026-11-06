@@ -1,9 +1,9 @@
 /**
  * @module tests/scripts/export-audit-artifacts.test.ts — Regression tests for `npm run audit:export`.
- * @scope Tests the `review/` size limit, order and truncation, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, missing inputs and symlinked output directories, in disposable repositories.
+ * @scope Tests the `review/` size limit, order and truncation, review selection, the `snapshots/` bundles on every run, flat-file cleanup, the log tail, tracked-only snapshots, the file marker inside each fence, missing inputs and symlinked output directories, in disposable repositories.
  * @anti-scope Must never write to this repository's `artifacts/audit/`: every run sets `EC_AUDIT_EXPORT_DIR`.
  * @invariants
- * - THE tests SHALL fail if a `review/` file passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if any snapshot is absent after a run, if a flat `AUDIT-*.md` survives a run, if an untracked file reaches the snapshot, or if a missing optional input stops the export.
+ * - THE tests SHALL fail if a `review/` file passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if any snapshot is absent after a run, if a flat `AUDIT-*.md` survives a run, if an untracked file reaches the snapshot, if a fenced file does not name itself on its first line, or if a missing optional input stops the export.
  * @see ../../scripts/export-audit-artifacts.mjs
  */
 
@@ -67,7 +67,8 @@ describe('audit:export', () => {
 
     const snapshot = read(dir, CODEBASE);
     for (const heading of ['# FILE: src/a.ts', '# FILE: tests/a.test.ts', '# FILE: docs/adr/0001-x.md', `# FILE: ${SCRIPT}`]) expect(snapshot).toContain(heading);
-    expect(snapshot).toContain('export const a = 1;');
+    expect(snapshot).toContain('~~~~~~\n// FILE: src/a.ts\nexport const a = 1;\n~~~~~~');
+    expect(snapshot).toContain('# FILE: tests/a.test.ts\n\n~~~~~~\n// FILE: tests/a.test.ts\nconst t = 1;');
 
     const governance = read(dir, GOVERNANCE);
     expect(governance).toContain('# rules');
@@ -80,6 +81,24 @@ describe('audit:export', () => {
     expect(graph).toContain('# graph');
     expect(graph).toContain('# contracts');
 
+  });
+
+  it('names the file inside every fence with the comment marker of its language, and leaves Markdown unfenced', () => {
+    const { r, dir } = setup({
+      'scripts/run.sh': 'echo run\n',
+      'scripts/tool.py': 'print(1)\n',
+      'scripts/ci.yml': 'on: push\n',
+      'scripts/tool.ts': 'export const t = 1;\n',
+      'docs/adr/0001-x.md': '# adr one\n',
+    });
+    expect(run(r, dir).status).toBe(0);
+    const snapshot = read(dir, CODEBASE);
+    expect(snapshot).toContain('~~~~~~\n# FILE: scripts/run.sh\necho run\n~~~~~~');
+    expect(snapshot).toContain('~~~~~~\n# FILE: scripts/tool.py\nprint(1)\n~~~~~~');
+    expect(snapshot).toContain('~~~~~~\n# FILE: scripts/ci.yml\non: push\n~~~~~~');
+    expect(snapshot).toContain('~~~~~~\n// FILE: scripts/tool.ts\nexport const t = 1;\n~~~~~~');
+    expect(snapshot).toContain('# FILE: docs/adr/0001-x.md\n\n# adr one\n');
+    expect(snapshot).not.toContain('// FILE: docs/adr/0001-x.md');
   });
 
   it('removes flat AUDIT files from the root and leaves everything else there', () => {

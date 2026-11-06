@@ -1,7 +1,7 @@
 # Graph Report - Electron Canvas  (2026-11-06)
 
 ## Corpus Check
-- 236 files · ~388,167 words
+- 236 files · ~388,401 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 4 file(s) not represented in the graph (top: (none) 3, .bat 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `34c75433`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `989cf232`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -663,16 +663,16 @@ Nodes (14): ADR-0021, Snapshot Evaluators, Module `src/webgpu/evaluators.ts`, co
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `vitest` connect `Material Definitions and Codes` to `Chrome GPU Session Harness`, `Ladder Workflow CLI`, `Diagnostic Probes and Counters`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `Canvas Renderer and Layers`, `WebGPU Shader Compilation Constants`, `Probe Badges and Electrodes`, `tier1-features.test.ts`, `wgsl-check.ts`, `Brush Painting and Overlays`, `Camera Viewport Navigation`, `Mutation Testing and Verification`, `app.ts`, `WGSL Validation Tooling`, `Server Process Info`, `Open Physics, Test & Lesson Issues (Nov 2026)`, `Probe and Tool Interaction`, `Lesson Parity Verification`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `GPU Physical Evaluators`, `Feasibility Material Overrides`, `DOM Element Lifecycle Events`, `Ammeter Probe Ring Buffers`, `Diagnostic Ring Buffer History`, `Bond Topology and Boundaries`, `Simulation Scenes and Experiments`, `Elephant Pack Generator`, `audit-headers.ts`, `Workspace State Serialization`, `app.test.ts`, `WebGPU Compute Pass Pipeline`, `sessionController.test.ts`, `Maxwell Field FDTD Solver`, `WebGPU Device Initialization`, `WebGPU Parity Benchmarks`?**
-  _High betweenness centrality (0.140) - this node is a cross-community bridge._
+- **Why does `Module Contracts Index (generated)` connect `Feasibility Test Cases` to `Ladder Workflow CLI`, `Diagnostic Probes and Counters`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `Canvas Renderer and Layers`, `sessionController.ts`, `WebGPU Shader Compilation Constants`, `Probe Badges and Electrodes`, `tier1-features.test.ts`, `wgsl-check.ts`, `Preset Measurement Tooling`, `Brush Painting and Overlays`, `Camera Viewport Navigation`, `Grid Setup and Poisson`, `app.ts`, `WGSL Validation Tooling`, `Probe and Tool Interaction`, `Benchmark Runner and Scenes`, `export-wgsl-index.ts`, `GPU Physical Evaluators`, `Electromagnetic Field Advance`, `DOM Element Lifecycle Events`, `Ammeter Probe Ring Buffers`, `Electrode Pumping and Contacts`, `Diagnostic Ring Buffer History`, `Bond Topology and Boundaries`, `audit-headers.ts`, `Workspace State Serialization`, `WebGPU Compute Pass Pipeline`, `Maxwell Field FDTD Solver`, `GpuState`, `WebGPU Device Initialization`, `Architecture Decisions and Roadmap`, `WebGPU Parity Benchmarks`?**
+  _High betweenness centrality (0.138) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `SimulationSession` (e.g. with `Module `bench/cpu-step.ts`` and `Module `src/ui/app.ts``) actually correct?**
   _`SimulationSession` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `PATH`, `ADR-0012`, `ADR-0012` to the rest of the system?**
   _67 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Ladder Workflow CLI` be split into smaller, more focused modules?**
   _Cohesion score 0.057509157509157506 - nodes in this community are weakly interconnected._
-- **Why does `Module Contracts Index (generated)` connect `Feasibility Test Cases` to `Ladder Workflow CLI`, `Diagnostic Probes and Counters`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `Canvas Renderer and Layers`, `sessionController.ts`, `WebGPU Shader Compilation Constants`, `Probe Badges and Electrodes`, `tier1-features.test.ts`, `wgsl-check.ts`, `Preset Measurement Tooling`, `Brush Painting and Overlays`, `Camera Viewport Navigation`, `Grid Setup and Poisson`, `app.ts`, `WGSL Validation Tooling`, `Probe and Tool Interaction`, `Benchmark Runner and Scenes`, `export-wgsl-index.ts`, `GPU Physical Evaluators`, `Electromagnetic Field Advance`, `DOM Element Lifecycle Events`, `Ammeter Probe Ring Buffers`, `Electrode Pumping and Contacts`, `Diagnostic Ring Buffer History`, `Bond Topology and Boundaries`, `audit-headers.ts`, `Workspace State Serialization`, `WebGPU Compute Pass Pipeline`, `Maxwell Field FDTD Solver`, `GpuState`, `WebGPU Device Initialization`, `Architecture Decisions and Roadmap`, `WebGPU Parity Benchmarks`?**
-  _High betweenness centrality (0.138) - this node is a cross-community bridge._
+- **Why does `vitest` connect `Material Definitions and Codes` to `Chrome GPU Session Harness`, `Ladder Workflow CLI`, `Diagnostic Probes and Counters`, `GPU Diagnostics Staging`, `export-graph-docs.ts`, `Canvas Renderer and Layers`, `WebGPU Shader Compilation Constants`, `Probe Badges and Electrodes`, `tier1-features.test.ts`, `wgsl-check.ts`, `Brush Painting and Overlays`, `Camera Viewport Navigation`, `Mutation Testing and Verification`, `app.ts`, `WGSL Validation Tooling`, `Server Process Info`, `Open Physics, Test & Lesson Issues (Nov 2026)`, `Probe and Tool Interaction`, `Lesson Parity Verification`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `GPU Physical Evaluators`, `Feasibility Material Overrides`, `DOM Element Lifecycle Events`, `Ammeter Probe Ring Buffers`, `Diagnostic Ring Buffer History`, `Bond Topology and Boundaries`, `Simulation Scenes and Experiments`, `Elephant Pack Generator`, `audit-headers.ts`, `Workspace State Serialization`, `app.test.ts`, `WebGPU Compute Pass Pipeline`, `sessionController.test.ts`, `Maxwell Field FDTD Solver`, `WebGPU Device Initialization`, `WebGPU Parity Benchmarks`?**
+  _High betweenness centrality (0.137) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `Engine` (e.g. with `Consequences & Invariants` and `Decision`) actually correct?**
   _`Engine` has 11 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Diagnostic Probes and Counters` be split into smaller, more focused modules?**

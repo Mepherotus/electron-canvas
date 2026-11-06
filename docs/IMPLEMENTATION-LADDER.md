@@ -1222,42 +1222,100 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Depended On By (Downstream):** `GPU-ONLY-4A`
 * **Functional Description:**
   * **Problem:** 12 `tests/gpu` files and 3 `tests/webgpu` files import solver modules, and many compare against CPU results. Physics verification must move to the ADR-0021 Tier 1.
-  * **Tier 1 scenarios, with zero dependency on lesson presets:** vacuum box, 2-electrode Dirichlet box, uniform strip and closed box, in a shared `tests/gpu/helpers/microScenes.ts`.
-  * **Rank 1:** energy, charge and momentum through `src/webgpu/evaluators.ts`, and integer continuity through `continuityResidual`.
+  * **Tier 1 scenarios, with zero dependency on lesson presets:** `vacuumBox`, `dirichletBox`, `uniformStrip` and `closedBox` in a shared `tests/gpu/helpers/microScenes.ts`.
+  * **Rank 1:** energy, charge and momentum through `src/webgpu/evaluators.ts`, and integer continuity through `continuityResidual`. `F6.1` and `F6.2` port here; `F6.1` fails on the GPU (see Tests below).
   * **Rank 2:** D'Alembert wave propagation; harmonic Mehrstellen potentials through `poissonResidual`; cyclotron radius and frequency; uniform-field line integrals.
-  * **Port these analytic sources into Tier 1 on `WebGPUEngine`:**
-    * `tests/sim/voltmeterCalibration.test.ts`: cases `C1`, `C2`, `C3`, `B1a`, `B1b`, `B2`. Its 4 preset cases are not Tier 1: the `f1-wide-vs-narrow` and `f4-capacitor` bounds go to `GPU-ONLY-5`, and the `f8-pn-diode` and `f5-inductor` cases stay deferred.
-    * `tests/sim/forces.test.ts`: `Boris gyration preserves speed and period`, `E×B drift`, `Boris pure E acceleration with zero B field`, and `domain boundary always reflects regardless of velocity`. This is the source of the cyclotron oracle: `tests/e2e/tier1-features.test.ts` contains no cyclotron test.
-    * `tests/e2e/tier1-features.test.ts`: `F1.1` and `F1.2` (specular wall reflection), `F6.1` and `F6.2` (closed-box energy exchange).
-    * `tests/gpu/fields.test.ts`: the two Gaussian pulse cases compare with the CPU today, so restate them against the analytic D'Alembert solution.
-  * **Fermi oracle (ADR-0021 Decision 7):** a deterministic stage test on a smooth synthetic `n(x, y)` asserting `-grad P_F(n)` to `f32` tolerance, and an ensemble test that transverse variance is strictly larger with Fermi pressure on than off, on the same seed.
+  * **Analytic sources ported onto `WebGPUEngine`:**
+    * `tests/sim/voltmeterCalibration.test.ts`: `C1`, `C2`, `C3`, `B1a`, `B1b`, `B2`. Its 4 preset cases are not Tier 1: the `f1-wide-vs-narrow` and `f4-capacitor` bounds go to `GPU-ONLY-5`, and the `f8-pn-diode` and `f5-inductor` cases stay deferred.
+    * `tests/sim/forces.test.ts`: `Boris gyration preserves speed and period`, `E×B drift`, `Boris pure E acceleration with zero B field`, `domain boundary always reflects regardless of velocity`. This is the cyclotron source: `tests/e2e/tier1-features.test.ts` has no cyclotron test.
+    * `tests/e2e/tier1-features.test.ts`: `F1.1`, `F1.2`, `F6.1`, `F6.2`.
+    * `tests/gpu/fields.test.ts`: the two Gaussian cases seed a 2D point pulse, which has no D'Alembert closed form. Restate them as a `y`-uniform plane pulse, which does.
+  * **Fermi oracle (ADR-0021 Decision 7):** a deterministic stage test on a smooth synthetic `n(x, y)` and a same-seed ensemble test.
   * **Rank 3:** `2^p` self-convergence on smooth fields, stopping at the `f32` floor.
-  * **Salvage from `feasibility/`, as Tier 1 relations with no stored numbers:** `F1` current scaling with strip width on a uniform strip, and `F2` wave-front arrival before charge drift.
-  * Retire `tests/gpu/parity.test.ts`, `feasibility/gpu-parity.ts` once nothing imports it, and the CPU comparison parts of the remaining stage tests. Every rewritten test uses `withValidationScope` and companion norms.
+  * **Salvage from `feasibility/`, as Tier 1 relations with no stored numbers:** `F1` current scaling and `F2` arrival before charge drift, on `uniformStrip`.
+  * **Retire:** `tests/gpu/parity.test.ts`, `tests/gpu/fermi-parity.test.ts` and the CPU comparison parts of the remaining stage tests. Every rewritten test uses `withValidationScope` and companion norms. The guard is in 3 of 20 `tests/gpu` files today, counting the two that call `pushErrorScope` directly.
+  * **Hold `feasibility/gpu-parity.ts`.** It keeps 3 importers after `tests/gpu/parity.test.ts` goes: `scripts/measure.ts` and `tests/long/lesson-parity.test.ts` (`getAdapterString`), and `tests/long/feasibility-parity.test.ts` (`runGpuParity`). `GPU-ONLY-6` deletes it with `feasibility/**`.
 * **Architectural / Design Description:**
-  * No test in this phase imports `Engine` or calls `syncTo`. Starting state comes from `buildSimState`.
+  * **Engine imports:** no test in this phase imports `Engine` or calls `syncTo`, and starting state comes from `buildSimState`. Three named exceptions keep it:
+    * `tests/webgpu/evaluators-port.test.ts` and `tests/ui/setup-upload.test.ts`, until `GPU-ONLY-6`.
+    * New `tests/gpu/snapshot-engine.test.ts`, which takes the 2 `state.test.ts` cases `restores CPU engine with stateHash parity via applySnapshot round trip` and `applySnapshot throws if particle, slot, or field counts differ`. `applySnapshot` takes `Engine` until `GPU-ONLY-4B`, and `src/ui/app.ts` still calls it, so these two cases guard live code. `GPU-ONLY-4B` moves or deletes this file.
+  * **`Engine` calls in the moved tests, and what replaces each:**
+    * `setSource(v, on)` before `create`: set `state.scene.source`, then `syncElectrodes(state)`, which is all it does. After `create`: `gpu.setSource`. `setSwitchOpen` follows the same pattern with `scene.switchOpen`.
+    * `addCrossingCounter(...)`: `state.crossingCounters.push(new CrossingCounter(...))` before `create`.
+    * `setElectronOldPos`: a CPU-side buffer. Delete it, or pass old positions to `gpu.state.uploadParticles(state, old)` where the test needs a path.
+    * `run`, `step`, `stageHalfB`, `stagePush`, `stageBondEvents`, `stageAdvanceE`, `stageThermostat`: delete. A test that needs a warmed state steps the GPU.
+    * `energy`, `totalCharge`: `snapshotEnergy`, `snapshotTotalCharge` with `evaluatorContext(state)`.
+    * `voltageBetween`: takes `FieldGrid`, so a `SetupGrid` does not compile. Use the closed form; `B2`'s reference is the exact integral of the piecewise-linear sawtooth, computed in the test.
+    * `gaussError` keeps working: it takes `SetupGrid`. Copy snapshot `ex`, `ey` and `rho` into `state.grid`, then call it. `AGENTS.md` §8 protects these Gauss assertions.
+    * `GpuSnapshot.phi` is optional, so guard it before use; the prototype failed `tsc` on it.
+    * `tests/gpu/helpers/round.ts`: delete `roundEngineToF32`. `tests/gpu/thermostat.test.ts` takes `CANONICAL_LESSON_WORLD` from `src/sim/world.ts`, not `src/ui/experiments.ts`.
+  * **`setExternalField`:** delete `(engine as unknown as { externalEx?: number })` and its `externalEy` twin in `GpuState.create`, leaving `externalEx: 0` and `externalEy: 0`, and call `gpu.setExternalField` after `create`. Non-test callers are clear: `src/ui/`, `scripts/`, `bench/` and `feasibility/gpu-parity.ts` never set it; only `feasibility/cases/f8-vacancy-drift.ts` does, on CPU only. The 4 `adversarial-limits` calls and 5 `push` calls with `(0, 0)` are no-ops, so delete them. The 4 `push` calls with a non-zero field need the move. Measured by removing the casts: `matches CPU push stage` fails in 3 cases, but `keeps all free electrons strictly inside conductor sites under high field and corner collisions` stays green with zero drive, so it must get `gpu.setExternalField(2.5, 2.5)` by hand.
+  * **Per-file outcomes (case counts at the 2026-11-06 count):**
+
+    | File | Cases | Outcome |
+    | :--- | :--- | :--- |
+    | `tests/gpu/parity.test.ts` | 1 | Retired. |
+    | `tests/gpu/fermi-parity.test.ts` | 4 | The 2 static cases move to `tier1-fermi`; the 2 CPU parity cases become the Fermi oracle. File deleted. |
+    | `tests/gpu/fields.test.ts` | 8 | The 2 pulse and 4 CPU-matching cases go to `tier1-fields` as oracles. The electrode-zeroing and circulation cases stay, on `buildSimState`. |
+    | `tests/gpu/push.test.ts` | 10 | The 3 `matches CPU push stage` cases and the CPU sides of the rest go. `tier1-particles` carries the oracles; edge, conductor-confinement and switch-barrier cases keep their GPU assertions. |
+    | `tests/gpu/engine.test.ts` | 6 | `deterministic full-step parity with CPU` retires. Charge, Gauss, energy, determinism, controls and materials stay on evaluators and live same-seed runs. |
+    | `tests/gpu/deposit.test.ts` | 3 | CPU `depositCurrent` and `depositSegment` comparisons retire. Continuity stays. |
+    | `tests/gpu/bonds.test.ts` | 7 | `stageBondEvents` comparisons become direct slot, bound-state and recoil-momentum assertions. |
+    | `tests/gpu/pump.test.ts` | 15 | Setup moves. `transfers one electron` compares `lastVMeas` with the uniform-field closed form. Harden `respects 5-step cooldown`, see Tests below. |
+    | `tests/gpu/thermostat.test.ts` | 19 | The CPU sides of `B1a`, `B1b` and `B2` retire, and the GPU sides move to `tier1-probes`. `ammeter ... matches CPU 5-slice` and `bandProfile matching CPU FieldGrid` use prescribed `J` and linear `phi`. |
+    | `tests/gpu/adversarial-limits.test.ts` | 15 | Setup moves. The CPU barrier comparison becomes the +6.0 eV barrier closed form, and energy uses evaluators. |
+    | `tests/gpu/state.test.ts` | 9 | Upload compares `SimState` arrays. 2 cases go to `snapshot-engine`. |
+    | `tests/gpu/evaluators.test.ts` | 4 | Setup moves; assertions stay. |
+    | `tests/gpu/renderer.test.ts` | 11 | Setup only. |
+    | `tests/webgpu/diagnostics.test.ts` | 8 | `voltageBetween`, `regionTemperature` and `CrossingCounter` references become a prescribed field, prescribed velocities with `T = m<v^2>/2`, and a counted trajectory. |
+    | `tests/webgpu/stages.test.ts` | 2 | Setup moves. |
+
+    `tests/gpu/lesson-parity-smoke.test.ts` imports no solver module; it reaches `Engine` through `scripts/measure.ts --engine cpu`, and stays until that path goes.
+  * **New test files, with oracles prototyped in a disposable clone on `llvmpipe`:**
+    * `tests/gpu/tier1-fields.test.ts`, 4.2 s:
+      * **Plane pulse:** `vacuumBox(60, 8, 'conducting')`, `Bz = g(x)`, `Ey = sign * c * g(x)` on their own stagger, Gaussian `s = 2`, `x0 = 30`. `sign = +1` runs right. Budget: `1.2 * ct * dx^2 * 1.38 / (24 * s^3)`, the leading dispersion term, which gives 0.054 at `ct = 25` against 0.048 measured.
+      * **Conducting image:** at `ct = 75`, `Bz` even and `Ey` odd by method of images, same budget, measured 0.103. Also seed `Ey = 1` on both `x` walls and assert 0 after one `advanceE`: `updateE` never writes wall edges, so a pulse alone cannot prove the wall.
+      * **Mur:** the same pulse in an open box; `max |Bz| < 0.01` at `ct = 40`, measured 0.0029.
+      * **Current source:** `dEx = -dt * Jx / eps0` and the `Ey` twin, to `1e-7`.
+      * **Mehrstellen eigenmode:** `phi = sin(a i) sin(b j)`, `a = pi / nx`, `b = pi / ny`, `Lambda = 20 - 8 (cos a + cos b) - 4 cos a cos b`, `rho = Lambda eps0 phi / (6 dx^2)`. After 250 4-color sweeps on 8×8 sites, error below `1e-5`, measured `9.5e-7`.
+      * **Harmonic box:** `dirichletBox(24, 16, 4)` with `{ coreRadius: 0.5, c: 5, dt: 0.02, coreRepulsion: 0 }` and 400 `advanceE`. Pinned nodes read ±2, `poissonResidual` with `nodeElectrodeId` as `pinned` is below `1e-4`, `phi` is antisymmetric, vacuum `Ex = -dphi/dx`, and one more `advanceE` at steady `phi` leaves `Ex` unchanged.
+    * `tests/gpu/tier1-particles.test.ts`, 1.6 s:
+      * **Cyclotron:** `{ dt: 0.02, c: 5 }`, `B = 2.5`, one electron in vacuum. Rotation per step `th = 2 atan(0.5 dt B)`, counter-clockwise; `v(n) = v0 (cos n th, sin n th)`; positions are `x0 + dt * sum v(k)`; at the quarter period `y - y0 = v0 / B` within `2 dt`; `| |v| - v0 | < 2e-6`.
+      * **E×B:** `Ex = 0.1`, `Bz = 1`, electron at rest, 5 periods, through `gpu.setExternalField` after `create`: drift `-0.1` within `1e-3`.
+      * **Pure E, `F1.1`, `F1.2`, domain wall:** exact to `f32`. Zero `ex`, `ey` and `bz` first; `solvePoissonInit` leaves fields near a block.
+      * **Stagger and deposit:** a linear `Ex` and `Bz` read at an off-node point, and one electron depositing `sum(rho) dx^2 = -1` with bilinear node weights. Continuity alone misses a flipped charge sign.
+    * `tests/gpu/tier1-fermi.test.ts`, 7.6 s. The WGSL force is `F = K n grad n` toward lower `n`, with `n = -rho`, read as `dv / dt` on 32 off-node electrons at rest. Affine `n`: below `1e-6`, measured `5.8e-8` on norm 0.014. Gaussian `n`: error below `0.1 *` norm, and the `dx = 0.5` to `0.25` ratio above 3, measured 3.5. Ensemble: 400 electrons in `vacuumBox(48, 24)`, 400 steps, 3 seeds: `sigma_y^2` at `K = 0.6` above `K = 0`, measured 1.65 to 1.85 against 0.82 to 0.88. Do not pin `MAX_FERMI_FORCE`: `PHYS-0C` removes that clamp.
+    * `tests/gpu/tier1-probes.test.ts`: `C1` to `C3`, `B1a`, `B1b`, `B2`, starting from the GPU cases `G1`, `G2`, `B1a`, `B1b` and `B2` in `tests/gpu/thermostat.test.ts`. `C1` has no GPU case yet: on `createVer5fCpuFixture`'s geometry, `buildSimState` with `CANONICAL_LESSON_WORLD`, it reads `-6e-8`, with `-int E.dl = -1.42` as companion.
+    * `tests/gpu/tier1-conservation.test.ts`: `F6.1` and `F6.2`, on evaluators, seeds and thresholds unchanged. `F6.1` (20×20, seed 11, `heatExchangeRate: 0`, 2,000 steps, `< 0.02`) measures 0.0266, so it is `it.fails`, owner `PHYS-1` until the operator rules otherwise. Seeds 12 and 13 give 0.0192, and changing the seed to pass is forbidden. Drift is not monotonic: about -0.02 at step 250, about 0 at 1,000, then rising. `F6.2` (16×16, seed 12, 100 steps, `< 0.05`) measures 0.0088, with kinetic 34.5 to 41.9 and field 7.9 to 12.4 as exchange companions.
+    * `tests/gpu/tier1-convergence.test.ts`: space on the plane pulse at `c dt / dx = 0.2`, `dx = 0.5, 0.25, 0.125`, error 0.0443, 0.0108, 0.0027, ratios 4.09 and 4.02. Time on cyclotron phase at `dt = 0.04` to `0.005`, ratios 3.98, 3.92, 4.05; `dt = 0.0025` gives 5.5, past the `f32` floor, so stop at `0.005`. Assert each ratio in `[3.5, 4.5]`. The phase error is the closed form `|2 atan(dt / 2) n - n dt|`.
+    * `tests/gpu/tier1-relations.test.ts`, about 60 s, on a strip with `ContactMinus` and `ContactPlus` end caps and `CANONICAL_LESSON_WORLD`:
+      * **`F1`:** `L = 20`, 500 warm and 1,000 window steps, seed 1, through a crossing counter. `I(4 V) / I(2 V)` in `[1.6, 2.4]` passes, measured 1.84, and 2.02 on a 2,500-step run. `I(H = 6) / I(H = 3)` in `[1.6, 2.4]` fails at every voltage tried (1.14 here; 1.13, 1.27, 1.35 at 1, 2, 4 V and 1.18 to 1.23 at `L = 40`, `H = 4`, `8` over 3 seeds), so it is `it.fails`, owner `PHYS-2`. `L` scaling is close: `I(40) / I(20)` is 0.58 to 0.60. This is the GPU check `docs/KNOWN-INCONSISTENCIES.md` asks for under the lesson replay row.
+      * **`F2`:** `L = 40`, `H = 8`, 400 warm steps, seeds 1 to 3, 9 s each. Pre-switch noise is 20 samples of far-window free-electron `vx`. Assert `tFar` (first sample above mean + 5 SD) is at most `5 L / c`, with mean near-contact displacement at most 1 site at `tFar`: the `F2` criteria. Measured `tFar` at most 0.5, 1.5, 0.5, sampling every 0.125, with displacement under 0.14. Do not assert `tFar >= L / c`: `L / c = 8`, and the full-domain potential solve in `advanceE` reaches the far end sooner.
   * Do not port the F1–F8 cases or `tests/e2e/tier*.test.ts` wholesale (ADR-0021 Decision 11). Port only analytic content.
   * A scenario that fails on real physics stays `it.fails` with an owning `PHYS-*` phase. Never adjust the oracle to match the GPU.
   * Run this phase before host decoupling: it shares no source files with `GPU-ONLY-4A`, but both edit tests widely, so they run in sequence.
+  * **Mutation spec:** `docs/audits/GPU-ONLY-3-mutants.json` has 37 mutants across the 6 WGSL stages, `src/webgpu/wgsl/common.ts`, `src/webgpu/state.ts` and `src/webgpu/engine.ts`. `originalSnippet` lines are binding reference lines. In the disposable clone, the real runner against the prototype tests reported 37/37 `KILLED`, after 3 corrections: `F5` needs the seeded wall, `P7` became `specular-position` because `handleXCrossing` already reflects at the domain edge, and `U1` needs the boundary pair below.
+  * The whole GPU suite with the prototypes and casts removed ran 191 tests in 196 s.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Implement **Phase GPU-ONLY-3: Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite** according to this handoff file.
 
-  1. List each existing assertion in the files being rewritten, and map it to a kept, replaced or retired outcome for the Goldfish and drift audit.
-  2. Build `tests/gpu/helpers/microScenes.ts`, then the Rank 1, Rank 2 and Rank 3 tests and the two-part Fermi oracle.
-  3. Rewrite stage tests onto `buildSimState` and evaluators, and retire pure parity tests.
-  4. Run the mutation stages for `docs/audits/GPU-ONLY-3-mutants.json`.
-  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done GPU-ONLY-3`, then `npm run graph:semantic`.
+  1. List each existing assertion in the files named in the per-file outcomes, and map it to a kept, replaced or retired outcome for the Goldfish and drift audit.
+  2. Build `tests/gpu/helpers/microScenes.ts`, then the new `tests/gpu/tier1-*.test.ts` files and `tests/gpu/snapshot-engine.test.ts`.
+  3. Rewrite the stage tests onto `buildSimState` and evaluators, retire `tests/gpu/parity.test.ts` and `tests/gpu/fermi-parity.test.ts`, and remove the `externalEx` and `externalEy` casts from `GpuState.create`.
+  4. Add the `F1` width and `F6.1` failures to `docs/KNOWN-INCONSISTENCIES.md`, each with its owning phase.
+  5. Run `npm run typecheck && npm run headers:audit && npm test && bash scripts/test-gpu.sh && npm run build`, commit, then run `npm run mutation:baseline -- docs/audits/GPU-ONLY-3-mutants.json`, harden the tests, commit, then run `npm run mutation:hardened` on `docs/audits/GPU-ONLY-3-mutants.json`, `docs/audits/GPU-ONLY-1-mutants.json` and `docs/audits/GPU-ONLY-2-mutants.json`. No mutant may stay `SURVIVED` or `INVALID`.
+  6. Run `npm run ladder done GPU-ONLY-3`, then `npm run graph:semantic`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `GPU-ONLY-3-1`:** Populate concrete hook points at the code-fit pass.
-  * **[Handoff Note]:** Elephant writes `docs/audits/GPU-ONLY-3-mutants.json` on WGSL stages at this phase's code-fit pass, so weaker rewritten assertions cannot pass unnoticed.
-  * **[Handoff Note]:** Drift audit of GPU-ONLY-1, 2026-11-06: the 12 and 3 solver-importing file counts hold, and now include `tests/gpu/evaluators.test.ts` and `tests/webgpu/evaluators-port.test.ts`. Move the first onto `buildSimState`; the second is the one `Engine` import that stays, until `GPU-ONLY-6` deletes it. The guard is used in 3 of 20 `tests/gpu` files, counting the two that still call `pushErrorScope` directly.
-  * **[Handoff Note]:** Goldfish on GPU-ONLY-2 found that `GpuState.create` reads `externalEx` and `externalEy` through casts onto `Engine`, and `tests/gpu/push.test.ts` and `tests/gpu/adversarial-limits.test.ts` call `cpu.setExternalField` before `create`. `SimState` has no such fields, so when those tests move to `buildSimState`, call `gpu.setExternalField` after `create` and delete the casts.
-  * **[Handoff Note]:** Upstream GPU-ONLY-2 interface: src/sim/setupGrid.ts exports SetupGrid; src/sim/simState.ts exports SimState, initSimState, buildSimState, syncElectrodes, refreshElectrodes, and advanceClock; Engine implements SimState<FieldGrid>; WebGPUEngine.create, GpuState.create, uploadParticles, syncMorphedState, and morphSceneCells accept SimState; src/webgpu/evaluators.ts exports evaluatorContext(state: SimState) with live world and bonds getters.
-  * **[Handoff Note]:** Drift audit of GPU-ONLY-2, 2026-11-06: `tests/ui/setup-upload.test.ts` imports `Engine` by design and stays until `GPU-ONLY-6`, alongside `tests/webgpu/evaluators-port.test.ts`. `WebGPUEngine.create` already accepts `buildSimState` output, so moved tests need no adapter.
+  * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`
+  * **Checkpoint `GPU-ONLY-3-1`:** Every case in the per-file outcomes has its recorded outcome, no test outside the three named exceptions imports `Engine`, and the casts are gone from `GpuState.create`.
+  * **Goldfish Focus:** G2: check the `Engine` replacement list and per-file outcomes against the tests; `tests/gpu/tier1-*.test.ts`, `tests/gpu/helpers/microScenes.ts` and `tests/gpu/snapshot-engine.test.ts` do not exist yet, by design. G3: are the closed forms right, including the dispersion budget, the Mehrstellen `Lambda`, Boris `th` and the Fermi force sign? Does any `it.fails` hide a test defect, not physics? Is `PHYS-1` the right owner for `F6.1`? G4: trace each mutant in `docs/audits/GPU-ONLY-3-mutants.json` to its oracle; `T1`, `T2`, `U1`, `U2`, `B1`, `D3`, `N1`, `N2`, `S1`, `S2` and `S3` target existing files that this phase rewrites, so check that the rewrite keeps the killing assertion.
+  * **[Handoff Note]:** `respects 5-step cooldown` checks only steps 0 and 5, so a 4-step cooldown passes it. Assert no transfer after 4 `finishStep` passes and one after the 5th. `U1` needs this.
+  * **[Handoff Note]:** Upstream GPU-ONLY-2 interface: src/sim/setupGrid.ts exports SetupGrid; src/sim/simState.ts exports SimState, initSimState, buildSimState, syncElectrodes, refreshElectrodes, and advanceClock; Engine implements SimState<FieldGrid>; WebGPUEngine.create, GpuState.create, uploadParticles, syncMorphedState, and morphSceneCells accept SimState; src/webgpu/evaluators.ts exports evaluatorContext(state: SimState) with live world and bonds getters. `WebGPUEngine.create` already accepts `buildSimState` output, so moved tests need no adapter.
+  * **[Handoff Note]:** Code-fit pass 2026-11-06: enumerated solver imports (12 tests/gpu, 3 tests/webgpu, plus the helpers/round.ts type import), Engine method use, setExternalField callers and gpu-parity.ts importers from the tree. Read every analytic source named. Prototyped every new oracle on llvmpipe in a disposable clone, with numbers and inputs recorded in Architectural; ran the real mutation runner there, 37/37 KILLED, after fixing 3 survivors. Removed the casts there and ran the whole GPU suite: 3 push parity cases fail and one case silently loses its drive, both stated above. Three findings changed the spec: 2D point pulses have no D'Alembert form, F6.1 fails at seed 11, and F1 width scaling fails. New exception: applySnapshot still takes Engine, so 2 state.test.ts cases move to snapshot-engine.
 
 ---
 
@@ -1326,6 +1384,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `GPU-ONLY-4B-1`:** Populate concrete hook points at the code-fit pass.
+  * **[Handoff Note]:** From GPU-ONLY-3 code-fit, 2026-11-06: tests/gpu/snapshot-engine.test.ts holds the 2 applySnapshot cases that need Engine; move or delete it when applySnapshot leaves Engine. feasibility/gpu-parity.ts calls syncTo(shadow) 3 times and lives until GPU-ONLY-6, so removing Engine from syncTo here must keep that file compiling.
 
 ---
 
@@ -1533,6 +1592,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From PARITY-1 Goldfish resolution: PARITY-1 records its failing CPU/GPU observables as unattributed KNOWN_GAPS rows and runs no constant-equalization sweeps. Attribute those rows here by equalizing jAlpha and localRho in a disposable copy before changing either constant.
   * **[Handoff Note]:** PARITY-1 handoff: tests/long/lesson-parity.test.ts exports KNOWN_GAPS (21 unattributed CPU/GPU parity rows across f2-field-before-flow, f1-wide-vs-narrow, f3-energy-through-field, f4-capacitor, f5-inductor, f8-pn-diode, plus 1 5F-1 ruling row on f8-pn-diode step 3 V_diode bound-cpu=7.1604 V); tests/long/feasibility-lesson.test.ts exports KNOWN_GAPS (F1, F3, F4, F5, F6, F8 in LESSON_WORLD_OVERRIDES); scripts/measure.ts exports replayLessonSteps and runAppMeasurement (--engine cpu|gpu --step <n> --dwell <steps>).
   * **[Handoff Note]:** From PARITY-1 audit: this phase attributes the 21 unattributed lesson-parity rows in tests/long/lesson-parity.test.ts KNOWN_GAPS, starting with f1-wide-vs-narrow steps 1-3 (I_wide about -1.2 to -1.4 CPU against -4.6 GPU; V_wire 4.0-4.6 against 5.8-6.0). Remove each marker as its row closes. It also owns feasibility F1 (ratioWidth 1.02, target 1.6-2.4) and F6 (ratio_disp 0.90, target >= 1.3) under LESSON_WORLD_OVERRIDES in tests/long/feasibility-lesson.test.ts.
+  * **[Handoff Note]:** From GPU-ONLY-3 code-fit, 2026-11-06: provisional owner of F6.1 closed-box energy drift on the GPU: 20x20 strip, heatExchangeRate 0, fermiPressure 0, 2,000 steps gives 0.0266 at seed 11 against < 0.02, and 0.0192 at seeds 12 and 13. Drift dips to about -0.02 by step 250, returns to about 0 at 1,000, then rises. Attribute it, or hand it to the right phase. tests/gpu/tier1-conservation.test.ts keeps it as it.fails.
 
 
 ---
@@ -1579,6 +1639,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
   * **[Handoff Note]:** Checkpoint PHYS-2-1's 'f5-inductor retains its >= 5x flyback' refers to the metric PHYS-0 establishes (terminal-to-terminal, 3-seed, transit-aware window). Preserve whatever PHYS-0 verified, not the old closed-switch-ratio test. If PHYS-0 kept the global switchOpen gate (H4), the Helmholtz projection here must remove it.
   * **[Handoff Note]:** From PARITY-1 audit: owns feasibility F3 in the lesson regime (balanceError 2.00 against 0.32; poyntingFluxIn 3.10, joulePowerGrid 1.05, joulePowerParticles 2.93), an it.fails row in tests/long/feasibility-lesson.test.ts.
+  * **[Handoff Note]:** From GPU-ONLY-3 code-fit, 2026-11-06: F1 width scaling fails on the GPU on a uniform strip with end contacts (CANONICAL_LESSON_WORLD): I(H=6)/I(H=3) = 1.13 to 1.35 at 1, 2 and 4 V, target [1.6, 2.4], while voltage scaling (about 2.0) and length scaling (about 0.59) hold. tests/gpu/tier1-relations.test.ts keeps it as it.fails. Contact supply is the first suspect, not proven; attribute it here. Separately, far-end drift starts at t = 0.5 to 1.5 on L = 40, before L/c = 8, because the full-domain potential solve reaches the far end first.
 
 
 ---
