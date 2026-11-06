@@ -6,7 +6,7 @@
  * - THE materials module SHALL maintain a 9-entry `MATERIALS` table indexed 0..8 matching `MaterialCode` enum values (`Vacuum` through `Switch`), parameterized by active-shell `valenceElectrons`, `bondSlots`, and `bindingEnergy`.
  * - THE materials module SHALL ensure `coreCharge === valence` for all lattice materials with nuclei so initial lattice population is charge-neutral.
  * - WHEN `isBonded(code)` is queried, THE materials module SHALL return `true` if and only if `MATERIALS[code].bondSlots > 0 && MATERIALS[code].bondStiffness > 0`.
- * - WHEN `updateMaterialSpec(code, patch)` or `resetMaterialsToDefault(code)` is called, THE materials module SHALL deterministically update or restore `MATERIALS[code]` in-place so CPU and GPU tables stay synchronized.
+ * - WHEN `updateMaterialSpec(code, patch)` or `resetMaterialsToDefault(code)` is called, THE materials module SHALL deterministically update or restore `MATERIALS[code]` in-place, so `MATERIALS` stays the single material table.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  */
 

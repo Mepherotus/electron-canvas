@@ -7,6 +7,8 @@ description: Numerical Particle-in-Cell (PIC) simulation algorithms and semicond
 
 Use this skill when designing numerical algorithms, discretization stencils, physical stability criteria, and device models for passive components and semiconductor devices.
 
+`src/webgpu/` is the only time-stepping solver (ADR-0021). `src/sim/` paths below name shared setup or the frozen CPU solver, kept until the `GPU-ONLY` phases delete it; active behaviour lives in `src/webgpu/stages/`.
+
 ## 1. The Electromagnetic PIC Algorithm Cycle (Maxwell FDTD + Curl-Preserving Relaxation)
 
 Each simulation time step $\Delta t$ follows the cycle:
@@ -25,7 +27,7 @@ half-step $B$ → gather and push → bond events → pump → charge-conserving
 |    Interpolate Ex, Ey, Bz to particles                |
 |    Push particles with Lorentz force                  |
 |    Evaluate smooth 3x3 Gaussian nuclear core forces   |
-|    Enforce symmetric +6.0 eV open-switch barrier      |
+|    Enforce symmetric open-switch barrier              |
 +---------------------------+---------------------------+
                             |
                             v
@@ -100,7 +102,7 @@ $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\r
 3. **Inductor (Hollow Magnetic Core & Natural Open-Switch Barrier)**:
    - Inductive behavior emerges self-consistently from the coil's own out-of-plane magnetic field $B_z$ and Faraday's law ($\nabla \times \mathbf{E} = -\partial_t \mathbf{B}$). Lumped circuit ODE coupling ($V = L \frac{dI}{dt}$) is forbidden.
    - **Hollow Core Requirement**: Multi-cell PSU terminals (`ContactPlus`, `ContactMinus`) represent equipotential conductors and enforce $\mathbf{E} = 0, B_z = 0$ inside their footprint. Inductor coils must wrap around a **hollow `Vacuum` or dielectric core** so $B_z$ builds freely inside the loop, with PSU contacts attached exclusively to the outer lead terminals.
-   - **Symmetric Open-Switch Barrier**: An open switch (`MaterialCode.Switch` when `scene.switchOpen === true`) imposes a symmetric **$+6.0\text{ eV}$ interface barrier** across `mFrom !== mTo` and **$0.0\text{ eV}$** within the switch (`mFrom === mTo`). Electrons cannot enter an open switch, and any electrons inside are not accelerated across intra-switch cell boundaries, eliminating any need for non-physical BFS particle teleportation.
+   - **Symmetric Open-Switch Barrier**: An open switch (`MaterialCode.Switch` when `scene.switchOpen === true`) imposes a symmetric **interface barrier** (`materialTransitionDelta` in `src/sim/forces.ts`, `transitionDeltaMat` in `src/webgpu/stages/push.ts`) across `mFrom !== mTo` and **$0.0\text{ eV}$** within the switch (`mFrom === mTo`). Electrons cannot enter an open switch, and any electrons inside are not accelerated across intra-switch cell boundaries, eliminating any need for non-physical BFS particle teleportation.
 
 ### B. Semiconductor Devices
 1. **Bond Slots, Free Electrons, and Vacancies**:

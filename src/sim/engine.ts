@@ -13,7 +13,7 @@
  * - WHEN `refreshElectrodes(false)` executes, THE engine module SHALL only pin electrode nodes of `grid.phi` to `electrodeVoltages` and SHALL NOT relax interior `phi` or overwrite `phiPrev` (GPU-driven frames where CPU `rho` is stale).
  * - THE engine module SHALL early-skip core force evaluations when electron-nucleus distance-squared satisfies `distSq <= 1e-24` to avoid zero-force singularities while preserving symplectic energy conservation.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  * @see ../../docs/adr/0018-explicit-solver-regime-configuration.md

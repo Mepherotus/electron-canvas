@@ -19,7 +19,7 @@
  * - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
  * - WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */

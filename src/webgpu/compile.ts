@@ -5,7 +5,7 @@
  * @invariants
  * - WHEN `createComputePipelines` compiles a WGSL shader module, THE compile module SHALL inspect `module.getCompilationInfo()` and throw `ShaderCompileError` if any message has `type === 'error'`.
  * - IF `device.createComputePipelineAsync` rejects for any entry point, THEN THE compile module SHALL wrap and rethrow the failure as a `ShaderCompileError` prefixed with `label:entryPoint`.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 export class ShaderCompileError extends Error {

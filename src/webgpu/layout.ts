@@ -7,7 +7,7 @@
  * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
  * - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
  * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`), so params whose regime equals the default and whose absolute bits 0, 7 and 24 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */

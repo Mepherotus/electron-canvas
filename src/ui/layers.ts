@@ -5,7 +5,7 @@
  * @invariants
  * - THE ui/layers module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
  * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE ui/layers module SHALL round-trip all 10 boolean layer flags losslessly.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 export {

@@ -101,7 +101,7 @@ Imports point strictly inward: `src/ui/` → `src/webgpu/` → `src/sim/`.
 
 ```
 src/
-├── sim/                 # CPU reference physics engine (no DOM, no WebGPU imports)
+├── sim/                 # Shared schema and setup, plus the frozen CPU solver (no DOM, no WebGPU imports)
 │   ├── engine.ts        # Engine.step() stage sequence, energy and conservation accounting
 │   ├── field.ts         # Yee-grid Maxwell FDTD (Ex, Ey, Bz), Mur ABC and Bz sponge
 │   ├── poisson.ts       # 4-color 9-point Mehrstellen potential relaxation
@@ -141,7 +141,7 @@ For module boundaries and data-flow diagrams see [docs/architecture.md](docs/arc
 | [docs/adr/](docs/adr/) | Architecture Decision Records; [docs/llms.txt](docs/llms.txt) indexes them. |
 | [docs/KNOWN-INCONSISTENCIES.md](docs/KNOWN-INCONSISTENCIES.md) | Where prose and code are known to disagree. Code and passing tests win. |
 | [docs/IMPLEMENTATION-LADDER.md](docs/IMPLEMENTATION-LADDER.md) | The living phase DAG: what is done, ready, blocked, and the prompt for each phase. |
-| [docs/EXTERNAL-ELEPHANT-WORKFLOW.md](docs/EXTERNAL-ELEPHANT-WORKFLOW.md) | How phases are specified, goldfish-reviewed, executed and audited. |
+| [Ladder workflow skill](.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md) | How phases are specified, goldfish-reviewed, executed and audited. |
 | [docs/logs/](docs/logs/README.md) | Elephant, goldfish and worker friction logs used to improve the skills and directives. |
 | [docs/UI-UX-SPEC.md](docs/UI-UX-SPEC.md) | UI shell layout, pointer arbitration and coordinate contracts. |
 | [docs/generated/](docs/generated/) | Generated indexes (module contracts, WGSL, lessons, DOM). Do not edit; `npm run graph:docs` rewrites them. |
@@ -154,7 +154,7 @@ This repository is set up for work by human developers and AI agents (Claude Cod
 
 - **Locality of Context**: Every primary source file begins with a structured header documenting `@scope`, `@anti-scope`, EARS `@invariants`, and `@see` ADR links. Read a file's header before modifying it.
 - **Architecture Decision Records**: Non-obvious engineering decisions live in [docs/adr/](docs/adr/). ADRs are never rewritten; changes are appended as dated amendments.
-- **Phase Workflow**: Larger changes go through the ladder (`npm run ladder status`) and the elephant–goldfish review loop described in [docs/EXTERNAL-ELEPHANT-WORKFLOW.md](docs/EXTERNAL-ELEPHANT-WORKFLOW.md).
+- **Phase Workflow**: Larger changes go through the ladder (`npm run ladder status`) and the elephant–goldfish review loop described in the [ladder workflow skill](.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md).
 
 ---
 

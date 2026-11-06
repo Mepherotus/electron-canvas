@@ -7,7 +7,7 @@
  * - THE audit SHALL report an `error` for a missing header, a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.
  * - THE audit SHALL report a `warn` for an invariant without `SHALL` (not EARS) and for a backticked identifier in `@scope` that appears nowhere in the file body (a renamed or removed symbol).
  * - WHEN invoked from the command line, THE audit SHALL print one line per finding as `<file>: <level> <code> <detail>` and exit non-zero only if at least one `error` exists.
- * @see ../docs/EXTERNAL-ELEPHANT-WORKFLOW.md
+ * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
  */
 
 import { existsSync, readFileSync } from 'node:fs';

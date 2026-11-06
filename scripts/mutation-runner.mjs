@@ -13,7 +13,7 @@
  * - THE runner SHALL write `srcTreeClean` from a post-flight `git status --porcelain -- src/` and bind the report to the spec with `mutantsSha256`.
  * @see ./wgsl-check.ts
  * @see ./ladder.ts
- * @see ../docs/EXTERNAL-ELEPHANT-WORKFLOW.md
+ * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
  *
  * Usage:
  *   node scripts/mutation-runner.mjs docs/audits/<PHASE_ID>-mutants.json --stage baseline|hardened [--timeout 30000] [--skip-typecheck]

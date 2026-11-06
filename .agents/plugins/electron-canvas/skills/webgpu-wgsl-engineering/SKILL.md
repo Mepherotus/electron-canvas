@@ -98,27 +98,15 @@ fn deposit_charge(node_idx: u32, charge_norm: f32) {
 ```
 5. In the subsequent field/solver compute pass, convert back to `f32` and divide by $S$.
 
-## 4. WebGPU First-Principles Invariants & Storage Buffer Ceilings
+## 4. Binding Layout & WGSL Stage Notes
 
-### Storage Buffer Binding Ceiling (`maxStorageBuffersPerShaderStage <= 8`)
-- Baseline WebGPU mobile profiles restrict each shader stage to at most **8 storage buffers** (`maxStorageBuffersPerShaderStage = 8`).
-- In `FieldStage` (`src/webgpu/stages/fields.ts`), Group 1 binds exactly **8 storage buffers** (`fieldEB`, `fieldJ`, `murPrev`, `sites`, `rho`, `phi`, `phiPrev`, `pinPhi`) alongside Group 0's uniform `SimParams`. Never add a 9th storage buffer to a single compute or render stage; pack fields into interleaved structs (`FieldCell`) or bit-packed `u32` words (`SiteCell`) when adding state.
+Limits: `AGENTS.md` §3. Verification: `AGENTS.md` §4.
 
-### WGSL Stage Invariants (ADR-0021)
-WebGPU is the only time-stepping engine. Verify every WGSL compute stage with the ADR-0021 oracle hierarchy in geometry-minimal Tier 1 micro-scenarios, never by comparing against `src/sim/`. Never store numerical outputs of a coupled multi-step run as a reference (ADR-0021 bans Empirical / Golden-Value Output Snapshots of Coupled Simulations):
-- **`WGSL_FIELDS` (`src/webgpu/stages/fields.ts`)**:
-  - `copyPhiToPrev` snapshots `phiPrev[idx] = phi[idx]` before running **6 4-color 9-point isotropic Mehrstellen sweeps** (`relaxPhiColor0`..`relaxPhiColor3`, ADR-0019), preserving pinned electrode voltages when `params._pad0 == 1u` (`usePinnedPhi`).
-  - `couplePhiToE` couples the curl-preserving incremental gradient `E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)` (`alpha = 0.55` at electrode boundaries, `alpha = 0.0` in interior) and zeros internal $\mathbf{E}$ inside multi-cell PSU electrodes (`isElectrodeCell`), while `halfB` zeros internal $B_z$ inside electrode cells.
-- **`WGSL_PUSH` (`src/webgpu/stages/push.ts`)**:
-  - `transitionDeltaMat` enforces the symmetric **$+6.0\text{ eV}$ open-switch interface barrier** when `switchOpen != 0u && (mFrom == SWITCH || mTo == SWITCH)` and `0.0` when `mFrom == mTo`, and evaluates the smooth $3 \times 3$ Gaussian nuclear core potential without hard step cutoffs.
+- **`FieldStage` (`src/webgpu/stages/fields.ts`):** Group 1 binds exactly 8 storage buffers (`fieldEB`, `fieldJ`, `murPrev`, `sites`, `rho`, `phi`, `phiPrev`, `pinPhi`) alongside Group 0's uniform `SimParams`. `push.ts`, `fields.ts` and `bonds.ts` capture are at 8/8. Add state by packing into interleaved structs (`FieldCell`) or bit-packed `u32` words (`SiteCell`), never a 9th buffer.
+- **`WGSL_FIELDS`:** `copyPhiToPrev` snapshots `phiPrev[idx] = phi[idx]` before the 4-color 9-point Mehrstellen sweeps (`relaxPhiColor0`..`relaxPhiColor3`, ADR-0019), preserving pinned electrode voltages when `params._pad0 == 1u` (`usePinnedPhi`). `couplePhiToE` applies `E = (1 - alpha) * (E + grad(phiPrev)) - grad(phi)` and zeros internal `E` inside multi-cell PSU electrodes (`isElectrodeCell`); `halfB` zeros internal `Bz` there.
+- **`WGSL_PUSH`:** `transitionDeltaMat` in `src/webgpu/stages/push.ts` applies the symmetric open-switch interface barrier when `switchOpen != 0u && (mFrom == SWITCH || mTo == SWITCH)` and `0.0` when `mFrom == mTo`, and evaluates the smooth 3x3 Gaussian core potential without hard cutoffs.
 
-## 5. Headless WebGPU (Dawn) & Mobile GPU Checklist
-- [ ] **MCP Shader Verification (`electron-canvas_wgsl-tools`)**: Run `validate_and_reflect_wgsl`, `describe_buffer_layout`, and `compile_wgsl_dawn` to verify AST structure, 16-byte struct layout, and real Dawn/Tint shader + compute pipeline compilation before running full GPU test suites.
-- [ ] **Parallel-Safe GPU Test Execution**: Run `bash scripts/test-gpu.sh [test-file]` inside the standard sandbox (`BypassSandbox: false`), which auto-resolves NVM Node and serializes `/dev/dxg` Dawn access across parallel `/teamwork-preview` subagents via `flock`.
-- [ ] **Workgroup Invocations**: Total invocations per workgroup ($x \times y \times z$) never exceed **256** (`@workgroup_size(64)` or `@workgroup_size(8, 8)`).
-- [ ] **Shared Memory**: `var<workgroup>` never exceeds **16 KB**.
-- [ ] **Storage Buffers**: Storage buffer bindings per shader stage never exceed **8**.
-- [ ] **High-DPI Canvas Clamping**: Clamp canvas resolution to $\le 2.0 \times$ viewport scale (`Math.min(window.devicePixelRatio || 1, 2.0)`).
-- [ ] **Zero-Readback Frame Loop**: Render directly from GPU storage buffers in `CanvasRenderer` without calling `mapAsync` during animation frames.
-- [ ] **Dawn Instance Lifetime Pinning (`tests/gpu/`)**: In Node headless tests using Dawn (`webgpu` npm package), pin the `GPU` object returned by `create([])` in a module-scoped variable for the entire lifetime of any `GPUDevice` and clear it only after `device.destroy()`.
-- [ ] **Sequential `mapAsync` Readbacks**: Never issue parallel `staging.mapAsync(GPUMapMode.READ)` calls via `Promise.all` on Dawn; perform buffer readbacks sequentially (`for ... await`).
+## 5. Checks
+- Run `validate_and_reflect_wgsl`, `describe_buffer_layout` and `compile_wgsl_dawn` (`wgsl-tools`) for AST, struct layout and real Dawn/Tint pipeline compilation before the full GPU suite.
+- Run `bash scripts/test-gpu.sh [test-file]` in the standard sandbox. It resolves NVM Node and serializes Dawn access with `flock`.
+- Render directly from GPU storage buffers in `CanvasRenderer`, with no `mapAsync` during animation frames.

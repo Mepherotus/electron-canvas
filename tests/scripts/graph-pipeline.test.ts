@@ -18,6 +18,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync, utimesSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { compileIgnore, isRelevant, pruneGeneratedSemantic, pruneIgnoredSources } from '../../scripts/graphify-daemon.mjs';
@@ -304,7 +305,7 @@ describe('keyless semantic pipeline', () => {
     const { r, env } = setup();
     expect(stepRun(r, env({ AGY_BIN: agy(r), STUB_FAIL: 'update' })).status).toBe(7);
     const text = readFileSync(join(r.root, 'graphify-out/.graphify_semantic.log'), 'utf8');
-    expect(text).toMatch(/PATH=.*:\/snap\/bin/);
+    expect(text).toContain(`PATH=${join(homedir(), '.local', 'bin')}:`);
     expect(text).toContain(`graphify: ${join(r.root, 'bin/graphify')}`);
     expect(text).toContain('$ graphify update .');
     expect(text).toContain('exit 7');
@@ -650,7 +651,7 @@ describe('graphify daemon', () => {
     for (const p of watched) expect(isRelevant(p), p).toBe(true);
     const skipped = [
       'docs/IMPLEMENTATION-LADDER.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
-      'docs/EXTERNAL-ELEPHANT-WORKFLOW.md', 'docs/ELEPHANT-LADDER-DOGFOOD-LOG.md', 'artifacts/elephant-pack-6B.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
+      'docs/EXTERNAL-ELEPHANT-WORKFLOW.md', 'docs/AGENT-COMMANDS.md', 'docs/ELEPHANT-LADDER-DOGFOOD-LOG.md', 'artifacts/elephant-pack-6B.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
       '.agents/plugins/electron-canvas/rules/AGENTS.md', '.agent/skills/x/SKILL.md', '.claude/settings.json',
       '.mutation-lock.json', '.mutation-backup/x.orig', '.graphify-watch.log', '.graphify-watch.pid', 'node_modules/a/b.js', 'dist/app.js', 'graphify-out/graph.json',
       'src/a.ts.tmp.123', 'src/.hidden/a.ts', 'src/types.d.ts', 'LICENSE', 'feasibility/results/q.json', 'lessons/l01.json', '',

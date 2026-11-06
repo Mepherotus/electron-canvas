@@ -9,7 +9,7 @@
  * @invariants
  * - WHEN a benchmark run completes or throws an error THE browser benchmark module SHALL call `device.destroy()` inside a `finally` block.
  * - IF `navigator.gpu` is unavailable in the browser THEN THE browser benchmark module SHALL report the missing WebGPU error clearly in `#status` and re-enable the run button.
- * @see ../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 import { requestSimDevice } from '../src/webgpu/device.js';

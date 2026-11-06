@@ -6,7 +6,7 @@
  * - WHEN `reduceDiagnostics` evaluates a thermometer probe, THE diagnostics parity tests SHALL verify that GPU-reduced thermometer kinetic temperature matches CPU `regionTemperature`.
  * - WHEN `reduceDiagnostics` evaluates an ammeter probe, THE diagnostics parity tests SHALL verify that GPU ammeter probe reductions match CPU `evaluateProbe` (5-slice Gaussian `lineCurrent` band integral) and `counters` match `counterAcc` and CPU `CrossingCounter.electronCount`.
  * - WHEN `pollDiagnostics()` is invoked, THE diagnostics parity tests SHALL verify that `pollDiagnostics()` is strictly non-blocking and respects the 2-buffer staging ring state transitions.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

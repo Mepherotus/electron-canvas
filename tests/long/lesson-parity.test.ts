@@ -6,7 +6,7 @@
  * - THE lesson-parity module SHALL execute continuous per-preset, per-seed replays in `beforeAll` and register one `it` (or `it.fails` when listed in `KNOWN_GAPS`) per `(presetId, stepIndex, label, check)` observable.
  * - WHEN comparing CPU and GPU probe window means across 3 seeds, THE lesson-parity module SHALL assert `|gpuMean - cpuMean| <= max(3 * sqrt((cpuSd^2 + gpuSd^2) / 3), 0.1 * |cpuMean|, 0.02)`.
  * - WHEN a step has nonzero effective source voltage and includes `V_wire`, `V_cap`, or `V_diode`, THE lesson-parity module SHALL assert `|V| <= 1.15 * |V_source|` on both CPU and GPU.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 

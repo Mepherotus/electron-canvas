@@ -6,7 +6,7 @@
  * - THE renderer module SHALL split rendering across `gridPipeline`, `vectorPipeline`, `nucleiPipeline`, `vacanciesPipeline` and `electronsPipeline` within a single render pass so each pipeline binds at most 4 storage buffers (below the mobile limit of 8).
  * - WHEN rendering free electrons (`mode === 2u`), THE renderer module SHALL threshold velocity comet tails at `speed > 0.35` so thermal jitters at rest do not produce omnidirectional tail noise.
  * - WHEN rendering valence bond slots (`mode === 1u`), THE renderer module SHALL draw vacant slots (`slotOccupant[slot] < 0` on spots with `capacity >= 1`) as hollow orbital rings at `slotAnchor(slot).pos`.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */

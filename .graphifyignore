@@ -58,6 +58,7 @@ docs/audits/
 docs/logs/
 docs/ELEPHANT-LADDER-DOGFOOD-LOG.md
 docs/EXTERNAL-ELEPHANT-WORKFLOW.md
+docs/AGENT-COMMANDS.md
 **/elephant-pack-*.md
 **/CLAUDE.md
 **/AGENTS.md

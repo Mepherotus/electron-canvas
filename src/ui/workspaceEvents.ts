@@ -19,7 +19,7 @@
  * - WHEN `Escape` or `pointercancel` occurs during an active stroke or preview, THE PointerArbiter SHALL revert uncommitted scene modifications via `session.cancelStroke()`, clear ghost previews, and return to `IDLE` without pushing an undo snapshot.
  * - WHEN a probe drag or a scene-modifying stroke (`pen | box | wire | loop | stamp`) finishes on `pointerup`, THE workspaceEvents module SHALL persist the session via `persistSession(session)` (or `options.saveStorageState`).
  * - WHEN wheel events fire on the canvas, THE workspaceEvents module SHALL calculate `wheelZoomFactor` with `preventDefault()` and scale camera zoom around the cursor world position.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
 

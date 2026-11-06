@@ -10,7 +10,7 @@
  * - THE bench runner module SHALL execute `warmupSteps` (`500` by default) and await `device.queue.onSubmittedWorkDone()` before starting the benchmark timer.
  * - WHILE timing the benchmark loop THE bench runner module SHALL submit steps in batches (`batch = 10` by default) and await `device.queue.onSubmittedWorkDone()` before recording elapsed wall time.
  * - WHEN the benchmark finishes THE bench runner module SHALL call `gpuEngine.destroy()` in a `finally` block to release GPU buffers without destroying the shared `GPUDevice`.
- * @see ../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 import { createF7Scene, createF5SpiralScene } from '../feasibility/scenes.js';

@@ -783,7 +783,7 @@ describe('Paint Guard, Conditional Pause & Scope Reset', () => {
   });
 });
 
-describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0002)', () => {
+describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0017)', () => {
   const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
 
   it('documents GPU-native execution and retired CPU lockstep in src/ui/app.ts header invariants', () => {

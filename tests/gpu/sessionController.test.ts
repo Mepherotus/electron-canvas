@@ -11,7 +11,7 @@
  * - Must never let the Dawn `GPU` instance be collected while the device is alive (handled by `helpers/device.ts`).
  * @invariants
  * - THE suite SHALL fail if the controller's per-frame GPU sync integrates a runaway `fieldEB` (`max |E| >= 50`), ejects a nucleus from its host cell, lets any nucleus exceed `|d| < 0.55` (or more than the Rayleigh thermal tail exceed `0.45`), or stalls the PSU pump.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */

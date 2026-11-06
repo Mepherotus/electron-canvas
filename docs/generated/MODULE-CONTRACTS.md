@@ -65,7 +65,7 @@ Evaluates physical observables including lattice temperature, midpoint line-inte
 - THE diagnostics module SHALL operate as a pure read-only observer over `FieldGrid`, `Nuclei`, and `Engine` state (except when recording segments into a `CrossingCounter` instance).
 - WHEN `regionTemperature` is evaluated over a region containing `N > 1` nuclei, THE diagnostics module SHALL subtract the center-of-mass drift velocity `(meanVx, meanVy)` before computing kinetic temperature `T = (1 / (2 * (N - 1))) * sum(M_i * |v_i - v_mean|^2)`, returning 0 for `N <= 1`.
 - WHEN `voltageBetween` is evaluated between points `(ax, ay)` and `(bx, by)`, THE diagnostics module SHALL integrate `-int E . dl` using midpoint sampling across `samples` segments (default `200`), and WHEN `voltmeterSampleCount(segmentLength)` is called, THE diagnostics module SHALL return `max(200, ceil(8 * segmentLength))`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md](../adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
@@ -87,7 +87,7 @@ Orchestrates the deterministic 2D electromagnetic PIC and solid-state lattice si
 - WHEN `refreshElectrodes(false)` executes, THE engine module SHALL only pin electrode nodes of `grid.phi` to `electrodeVoltages` and SHALL NOT relax interior `phi` or overwrite `phiPrev` (GPU-driven frames where CPU `rho` is stale).
 - THE engine module SHALL early-skip core force evaluations when electron-nucleus distance-squared satisfies `distSq <= 1e-24` to avoid zero-force singularities while preserving symplectic energy conservation.
 - **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md](../adr/0004-16-ribbon-sheet-current-battery-transfer.md)
 - **See:** [docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md](../adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md)
 - **See:** [docs/adr/0018-explicit-solver-regime-configuration.md](../adr/0018-explicit-solver-regime-configuration.md)
@@ -138,7 +138,7 @@ Defines the material codes and parameterized microscopic physical property table
 - THE materials module SHALL maintain a 9-entry `MATERIALS` table indexed 0..8 matching `MaterialCode` enum values (`Vacuum` through `Switch`), parameterized by active-shell `valenceElectrons`, `bondSlots`, and `bindingEnergy`.
 - THE materials module SHALL ensure `coreCharge === valence` for all lattice materials with nuclei so initial lattice population is charge-neutral.
 - WHEN `isBonded(code)` is queried, THE materials module SHALL return `true` if and only if `MATERIALS[code].bondSlots > 0 && MATERIALS[code].bondStiffness > 0`.
-- WHEN `updateMaterialSpec(code, patch)` or `resetMaterialsToDefault(code)` is called, THE materials module SHALL deterministically update or restore `MATERIALS[code]` in-place so CPU and GPU tables stay synchronized.
+- WHEN `updateMaterialSpec(code, patch)` or `resetMaterialsToDefault(code)` is called, THE materials module SHALL deterministically update or restore `MATERIALS[code]` in-place, so `MATERIALS` stays the single material table.
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 
 ## Module `src/sim/morph.ts`
@@ -219,7 +219,7 @@ Implements the emergent electron pump and non-stalling PSU contact injection bet
 
 ## Module `src/sim/rng.ts`
 
-Provides a deterministic seeded pseudo-random number generator for CPU reference simulations.
+Provides a deterministic seeded pseudo-random number generator for deterministic scene setup.
 - **Scope:** Owns `Rng` state (`state`, `hasNormal`, `nextNormal`) implementing Mulberry32 uniform generation and Box-Muller Gaussian sampling.
 - **Anti-scope:** Must never call `Math.random()` or non-deterministic platform entropy sources; must never import external modules.
 
@@ -228,7 +228,7 @@ Provides a deterministic seeded pseudo-random number generator for CPU reference
 - THE rng module SHALL produce bit-for-bit identical uniform sequences in `[0, 1)` across all platforms when initialized with the same 32-bit integer `seed`.
 - WHEN `normal()` is called, THE rng module SHALL generate standard normal variates (`mean = 0`, `variance = 1`) via the Box-Muller transform and cache the paired sin/cos sample.
 - IF `u1` in `normal()` evaluates to `<= 1e-12`, THEN THE rng module SHALL resample `u1` to prevent `Math.log(0)` singularities.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 
 ## Module `src/sim/scene.ts`
 
@@ -295,7 +295,7 @@ Coordinates the browser application shell, dual-engine animation loop, pointer/t
 - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
 - WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
 - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
@@ -373,7 +373,7 @@ Encodes and decodes visualization layer bitmasks and packs 64-byte std140 `Rende
 
 - THE ui/layers module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
 - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE ui/layers module SHALL round-trip all 10 boolean layer flags losslessly.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 
 ## Module `src/ui/lessonExport.ts`
 
@@ -484,7 +484,7 @@ Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window 
 - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`) and `|dPhi| > 1e-12 || engine.electrodes.length > 0`, and otherwise via `voltageBetween` (`-\int E \cdot dl`) with `voltmeterSampleCount(segmentLength)` midpoint samples so rotational Faraday inductive flyback (`-\partial_t B`) across an open switch gap is captured in full.
 - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
 - WHEN `renderOscilloscope` is invoked, THE probes module SHALL support both `Y-T` time-domain (`mode === 'yt'`) and `X-Y` (`I-V` curve tracer, `mode === 'xy'`) modes, rendering left/right axis ticks (`0V`, `±V_max`, `0A`, `±I_max`), a primary voltage `Peak / Min` badge, vertical dashed event markers (`options.events`), and a dashed `Ghost Trace` overlay (`options.ghostSeries`, `alpha = 0.42`, `setLineDash([5, 4])`).
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md](../adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
@@ -523,7 +523,7 @@ Headless simulation session coordinator, state machine, step-aware divergence de
 - WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine` and call `this.engine.setSurroundingsTemperature(requested)` when `requested < lessonT` so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `engine.world.surroundingsTemperature`.
 - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
 - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
@@ -639,7 +639,7 @@ Unified 6-tier PointerArbiter for canvas pointer gestures, multi-touch pinch-to-
 - WHEN `Escape` or `pointercancel` occurs during an active stroke or preview, THE PointerArbiter SHALL revert uncommitted scene modifications via `session.cancelStroke()`, clear ghost previews, and return to `IDLE` without pushing an undo snapshot.
 - WHEN a probe drag or a scene-modifying stroke (`pen | box | wire | loop | stamp`) finishes on `pointerup`, THE workspaceEvents module SHALL persist the session via `persistSession(session)` (or `options.saveStorageState`).
 - WHEN wheel events fire on the canvas, THE workspaceEvents module SHALL calculate `wheelZoomFactor` with `preventDefault()` and scale camera zoom around the cursor world position.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
 
 ## Module `src/webgpu/compile.ts`
@@ -652,7 +652,7 @@ Compiles WGSL compute shader modules and validates asynchronous compilation diag
 
 - WHEN `createComputePipelines` compiles a WGSL shader module, THE compile module SHALL inspect `module.getCompilationInfo()` and throw `ShaderCompileError` if any message has `type === 'error'`.
 - IF `device.createComputePipelineAsync` rejects for any entry point, THEN THE compile module SHALL wrap and rethrow the failure as a `ShaderCompileError` prefixed with `label:entryPoint`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 
 ## Module `src/webgpu/device.ts`
 
@@ -680,7 +680,7 @@ Orchestrates the multi-stage WGSL compute pipeline (`WebGPUEngine`) and autonomo
 - WHEN `updateProbes(probes)` is called with ammeter line segments, THE webgpu/engine module SHALL synchronize active counter lines into `buffers.counterLines` and configure `params.counterCount`.
 - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
 - WHEN `uploadPhi(phi, true)` / `uploadElectrodePhi(phi)` is called, THE webgpu/engine module SHALL update only the electrode pin targets, set `usePinnedPhi = 1` through a full `writeParams()` (preserving every `_pad0` regime bit), and SHALL NOT overwrite the live interior potential.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
 ## Module `src/webgpu/layout.ts`
@@ -695,7 +695,7 @@ Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 Web
 - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
 - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
 - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`), so params whose regime equals the default and whose absolute bits 0, 7 and 24 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md](../adr/0007-fixed-point-atomic-accumulation-in-wgsl.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
@@ -710,7 +710,7 @@ Shared contracts, layer bitmasks, uniform structures, and camera interfaces for 
 - THE webgpu/renderContracts module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
 - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE webgpu/renderContracts module SHALL round-trip all 10 boolean layer flags losslessly.
 - THE webgpu/renderContracts module SHALL define `CameraTransform` as the minimal viewport and projection contract required by `CanvasRenderer`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
 
 ## Module `src/webgpu/renderer.ts`
@@ -724,7 +724,7 @@ Renders material grids, smoothed potential maps, electromagnetic vector/scalar f
 - THE renderer module SHALL split rendering across `gridPipeline`, `vectorPipeline`, `nucleiPipeline`, `vacanciesPipeline` and `electronsPipeline` within a single render pass so each pipeline binds at most 4 storage buffers (below the mobile limit of 8).
 - WHEN rendering free electrons (`mode === 2u`), THE renderer module SHALL threshold velocity comet tails at `speed > 0.35` so thermal jitters at rest do not produce omnidirectional tail noise.
 - WHEN rendering valence bond slots (`mode === 1u`), THE renderer module SHALL draw vacant slots (`slotOccupant[slot] < 0` on spots with `capacity >= 1`) as hollow orbital rings at `slotAnchor(slot).pos`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
 
@@ -739,7 +739,7 @@ Implements the CPU TypeScript reference for the counter-based `pcg4d` hash, `uni
 - THE rngRef module SHALL evaluate 32-bit unsigned integer arithmetic using `Math.imul` and `>>> 0` so output tuples `[x, y, z, w]` match the WGSL `pcg4d(vec4<u32>)` shader function bit-for-bit.
 - WHEN `uniform01(u)` is called on any 32-bit integer `u`, THE rngRef module SHALL extract the upper 24 bits (`u >>> 8`) and multiply by `2^-24` (`1 / 16777216`), yielding a float in `[0, 1)`.
 - WHEN `normalPair` is called, THE rngRef module SHALL draw `u1` and `u2` from two independent `pcg4d` calls using distinct step/stream offsets and clamp `u1` to `max(u1, 1e-7)` to prevent `log(0)` singularities.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
 
 ## Module `src/webgpu/stages/bonds.ts`
@@ -754,7 +754,7 @@ Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` 
 - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
 - WHEN multiple electron threads compete for the same empty bond slot `s` or host nucleus claim, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[...], i)` so the lowest electron index `i` wins deterministically.
 - THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute P-contact hole injection inside `freeing` and conductor-side capture (`!isBonded(mat)`, `bindingTerm = 0`) inside `captureChoose` / `captureApply` at semiconductor-contact interfaces.
-- THE stages/bonds module SHALL deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei (parity with `src/sim/bondDynamics.ts`).
+- THE stages/bonds module SHALL deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei.
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md](../adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md)
 
@@ -785,7 +785,7 @@ Evolves the 2D staggered Yee electromagnetic fields (`Ex`, `Ey`, `Bz`), Mur abso
 - WHEN `encodeAdvanceE` is dispatched with `params.boundary == 0u` (absorbing), THE stages/fields module SHALL snapshot pre-step boundary tangential fields in `murSnapshot` before `updateE` and apply first-order Mur updates in `boundaryE`.
 - WHILE `dirichletRelaxation` is enabled (`paramDirichletRelaxation()`), THE stages/fields module SHALL snapshot `phi` into `phiPrev`, execute `Math.max(6, Math.round(6 * maxSiteExtent / 70))` 4-color 9-point isotropic Mehrstellen SOR sweeps (`relaxPhiColor0`..`relaxPhiColor3`) followed by curl-preserving longitudinal field cleaning (`couplePhiToE`).
 - WHEN `snapshotPhi` runs, THE stages/fields module SHALL copy `phiPrev = phi` BEFORE pinning electrode nodes; WHILE `usePinnedPhi` is set, electrode nodes SHALL be pinned to the host-provided `pinPhi` targets (binding 7) and interior nodes SHALL keep the GPU's own warm-started potential.
-- WHILE the longitudinal replenishment in `couplePhiToE` exists, THE stages/fields module SHALL apply it only on conducting edges with `params.sourceOn != 0u && params.switchOpen == 0u` and `eDotG < g2 && jDotG >= 0`, scaled by `0.05`. This is a known CPU/GPU split (the CPU uses `0.15` and also requires `eDotG >= 0`) and a global switch gate, owned by ladder phases `PHYS-0`, `PHYS-1` and `PHYS-2` (docs/KNOWN-INCONSISTENCIES.md §2.3); it SHALL NOT be extended or tuned.
+- WHILE the longitudinal replenishment in `couplePhiToE` exists, THE stages/fields module SHALL apply it only on conducting edges with `params.sourceOn != 0u && params.switchOpen == 0u` and `eDotG < g2 && jDotG >= 0`, scaled by `0.05`. This global switch gate is owned by ladder phases `PHYS-0`, `PHYS-1` and `PHYS-2` (docs/KNOWN-INCONSISTENCIES.md §2.3); it SHALL NOT be extended or tuned.
 - **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
 - **See:** [docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md](../adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md)
@@ -836,7 +836,7 @@ Executes GPU compute passes for Ornstein-Uhlenbeck (Langevin) thermalization of 
 
 - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
 - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply Ornstein-Uhlenbeck damping and Fluctuation-Dissipation thermal kicks to bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply Ornstein-Uhlenbeck damping and thermal kicks (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
-- WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, evaluating `PROBE_TYPE_VOLTMETER` via `samplePhi(b) - samplePhi(a)` when `params.switchOpen == 0u` and (`abs(dPhi) > 1e-12` or `paramHasElectrodes()`) and via parallel `-\int E \cdot dl` reduction otherwise, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ` matching CPU `evaluateProbe`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
+- WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, evaluating `PROBE_TYPE_VOLTMETER` via `samplePhi(b) - samplePhi(a)` when `params.switchOpen == 0u` and (`abs(dPhi) > 1e-12` or `paramHasElectrodes()`) and via parallel `-\int E \cdot dl` reduction otherwise, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
 - **See:** [docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md](../adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md)
 - **See:** [docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md](../adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
@@ -855,7 +855,7 @@ Manages WebGPU uniform and storage buffer allocations, host-to-device state uplo
 - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
 - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
 - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md](../adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
 
@@ -885,7 +885,7 @@ Embedded WGSL vertex and fragment shaders for the multi-layer WebGPU canvas rend
 
 - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
 - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold comet tails at `speed > 0.35` and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)
 
@@ -899,7 +899,7 @@ Provides the counter-based `pcg4d` WGSL random number generator and Box-Muller G
 
 - THE wgsl/rng module SHALL key every random draw purely by `(seed, step, stream, index)` so parallel thread execution order never alters random values.
 - WHEN `normalPair` transforms uniform variates `(u1, u2)` into Gaussian variates, THE wgsl/rng module SHALL draw `u1` and `u2` from two independent `pcg4d` calls using distinct stream offsets (`stream` and `stream + 1000u`) and clamp `u1` to `max(u1, 1e-7)` to prevent `log(0.0)` NaNs on GPU hardware.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
 
 ## Module `scripts/audit-headers.ts`
@@ -913,7 +913,7 @@ Checks every `@module` contract header for the format the generated contracts in
 - THE audit SHALL report an `error` for a missing header, a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.
 - THE audit SHALL report a `warn` for an invariant without `SHALL` (not EARS) and for a backticked identifier in `@scope` that appears nowhere in the file body (a renamed or removed symbol).
 - WHEN invoked from the command line, THE audit SHALL print one line per finding as `<file>: <level> <code> <detail>` and exit non-zero only if at least one `error` exists.
-- **See:** [docs/EXTERNAL-ELEPHANT-WORKFLOW.md](../EXTERNAL-ELEPHANT-WORKFLOW.md)
+- **See:** [.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md](../../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md)
 
 ## Module `scripts/elephant-pack.ts`
 
@@ -966,7 +966,7 @@ Generates `docs/generated/WGSL-INDEX.md`, a Markdown index of every WGSL module 
 ## Module `scripts/ladder.ts`
 
 Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
-- **Scope:** Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatHandoff`, `handoffFingerprint`, `checkHandoff`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+- **Scope:** Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
 - **Anti-scope:** Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
 
 **Invariants:**
@@ -976,10 +976,13 @@ Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, pha
 - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
 - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
 - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
-- WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
+- WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file that inlines `references/worker-contract.md` and the full phase brief, so a worker needs nothing from the ladder and follows no pointer.
+- WHEN `export-slice <ID>` is invoked, THE ladder CLI SHALL write the slice without worker closeout text, and a Goldfish prompt that inlines `references/goldfish-contract.md` and any `Goldfish Focus` line, so a Goldfish follows no pointer.
+- WHEN `export-slice <ID>` or `handoff <ID>` is invoked on a phase whose notes exceed `NOTE_BYTES_WARN` bytes or `NOTE_COUNT_WARN` handoff notes, THE ladder CLI SHALL warn on stderr.
+- WHEN `--help` or `-h` is the first argument, THE ladder CLI SHALL print its subcommands without reading the ladder.
 - WHEN `handoff <ID>` is invoked on a phase without a `Code-fit pass` handoff note, THE ladder CLI SHALL refuse without writing the file; `export-slice <ID>` SHALL warn on stderr, and `done <ID>` SHALL name the newly promoted phases that still need the pass.
-- WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
-- WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE` and then `WORKER_COMMIT_RULE`, so every worker brief carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
+- WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if `references/worker-contract.md` or the phase block, ignoring its `Status` line, changed since the file was generated.
+- WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end it with `formatWorkerCloseout`, so the end-of-phase duties (Worker Contract items 7 to 9) are the last thing a worker reads.
 - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
 - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
 - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
@@ -1137,7 +1140,7 @@ Statistical CPU/GPU parity validation runner comparing `Engine` and `WebGPUEngin
 
 - THE gpu-parity module SHALL pin the Dawn `GPU` instance in a module-scoped variable across the entire multi-seed parity suite and destroy the `GPUDevice` before releasing it.
 - WHEN comparing CPU and GPU macroscopic observables across seeds THE gpu-parity module SHALL verify that relative mean differences and pooled $z$-scores remain within the statistical acceptance thresholds.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md](../adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md)
 
 ## Module `feasibility/harness.ts`
@@ -1231,7 +1234,7 @@ Browser UI harness for running F7 and F5 WebGPU throughput benchmarks and export
 
 - WHEN a benchmark run completes or throws an error THE browser benchmark module SHALL call `device.destroy()` inside a `finally` block.
 - IF `navigator.gpu` is unavailable in the browser THEN THE browser benchmark module SHALL report the missing WebGPU error clearly in `#status` and re-enable the run button.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 
 ## Module `bench/cpu-step.ts`
 
@@ -1293,4 +1296,4 @@ WebGPU simulation throughput benchmark runner for F7 (silicon temperature) and F
 - THE bench runner module SHALL execute `warmupSteps` (`500` by default) and await `device.queue.onSubmittedWorkDone()` before starting the benchmark timer.
 - WHILE timing the benchmark loop THE bench runner module SHALL submit steps in batches (`batch = 10` by default) and await `device.queue.onSubmittedWorkDone()` before recording elapsed wall time.
 - WHEN the benchmark finishes THE bench runner module SHALL call `gpuEngine.destroy()` in a `finally` block to release GPU buffers without destroying the shared `GPUDevice`.
-- **See:** [docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md](../adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md)
+- **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)

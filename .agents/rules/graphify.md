@@ -5,4 +5,4 @@ description: Consult the graphify knowledge graph at graphify-out/ for codebase 
 
 ## graphify
 
-Follow the Tri-Layer Context Routing Protocol in `AGENTS.md` §9. It sets the reading order for `graphify-out/` and says who refreshes the graph.
+Follow `AGENTS.md` §9 for the reading order of `graphify-out/`. Who refreshes the graph: `docs/AGENT-COMMANDS.md`.

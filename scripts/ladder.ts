@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatPromptEnvelope`, `formatHandoff`, `handoffFingerprint`, `checkHandoff`, `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
@@ -9,10 +9,13 @@
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
  * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
- * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file holding the Worker Contract and the full phase brief, so a worker needs nothing from the ladder.
+ * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file that inlines `references/worker-contract.md` and the full phase brief, so a worker needs nothing from the ladder and follows no pointer.
+ * - WHEN `export-slice <ID>` is invoked, THE ladder CLI SHALL write the slice without worker closeout text, and a Goldfish prompt that inlines `references/goldfish-contract.md` and any `Goldfish Focus` line, so a Goldfish follows no pointer.
+ * - WHEN `export-slice <ID>` or `handoff <ID>` is invoked on a phase whose notes exceed `NOTE_BYTES_WARN` bytes or `NOTE_COUNT_WARN` handoff notes, THE ladder CLI SHALL warn on stderr.
+ * - WHEN `--help` or `-h` is the first argument, THE ladder CLI SHALL print its subcommands without reading the ladder.
  * - WHEN `handoff <ID>` is invoked on a phase without a `Code-fit pass` handoff note, THE ladder CLI SHALL refuse without writing the file; `export-slice <ID>` SHALL warn on stderr, and `done <ID>` SHALL name the newly promoted phases that still need the pass.
- * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if the Worker Contract or the phase block, ignoring its `Status` line, changed since the file was generated.
- * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end its Ladder Handoff Rule with `WORKER_GRAPH_RULE`, `WORKER_FRICTION_RULE` and then `WORKER_COMMIT_RULE`, so every worker brief carries the semantic graph refresh (Worker Contract item 7) and the friction-logging duty (item 9).
+ * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if `references/worker-contract.md` or the phase block, ignoring its `Status` line, changed since the file was generated.
+ * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end it with `formatWorkerCloseout`, so the end-of-phase duties (Worker Contract items 7 to 9) are the last thing a worker reads.
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
  * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
@@ -67,6 +70,8 @@ export interface PhaseNode {
   todos: string;
   /** Phases whose mutation specs must stay green when this phase is marked DONE. */
   mutationRegression: string[];
+  /** Review direction for the generated Goldfish prompt, from the TODO section. */
+  goldfishFocus: string;
   prompt: string;
   rawBlock: string;
   hasStatusField: boolean;
@@ -90,6 +95,9 @@ function dedentBlock(text: string, spaces: number = 2): string {
   const prefix = new RegExp(`^ {1,${spaces}}`, 'gm');
   return text.replace(prefix, '').trim();
 }
+
+/** One `Goldfish Focus` bullet of a TODO section. */
+const GOLDFISH_FOCUS_LINE = /^\s*\* \*\*Goldfish Focus:\*\*.*(?:\r?\n|$)/m;
 
 /** Group 2 holds the body rows of the `Master Execution Matrix` table. */
 const MATRIX_SECTION_REGEX =
@@ -163,6 +171,7 @@ export function parseLadder(md: string): PhaseNode[] {
     );
     const todosMatch = rawBlock.match(TODOS_SECTION_REGEX);
     const regressionMatch = rawBlock.match(/^\s*\* \*\*Mutation Regression:\*\*\s*(.+)$/m);
+    const focusMatch = rawBlock.match(/^\s*\* \*\*Goldfish Focus:\*\*\s*(.+)$/m);
 
     return {
       id,
@@ -176,6 +185,7 @@ export function parseLadder(md: string): PhaseNode[] {
       modelMeta,
       todos: todosMatch?.[1] ? dedentBlock(todosMatch[1], 2) : '',
       mutationRegression: [...(regressionMatch?.[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => (m[1] ?? '').trim()),
+      goldfishFocus: focusMatch?.[1]?.trim() ?? '',
       prompt: promptMatch?.[1] ? dedentBlock(promptMatch[1], 2) : '',
       rawBlock,
       hasStatusField: Boolean(statusMatch),
@@ -488,23 +498,62 @@ function formatOneHopSummary(
     .join('\n');
 }
 
-/** Appended to every worker prompt and brief (Worker Contract item 7). */
-export const WORKER_GRAPH_RULE =
-  '3. If the phase ends DONE, finish by running `npm run graph:semantic` in Antigravity with `BypassSandbox: true`, because it uses tools outside the workspace and starts a nested `agy` session. It spends no LLM tokens when nothing needs extraction or naming; otherwise it spawns a Gemini 3.8 Flash session and waits for it. It succeeded only if its output ends with `finalized`; exit 0 alone is not enough, because it can fall back to an AST-only sync. Otherwise paste the end of `graphify-out/.graphify_semantic.log` into `npm run ladder note`; the phase stays DONE. Skip it if the phase ends BLOCKED.';
+/** Notes above these sizes trigger a warning; the Elephant's Note Compaction Rule acts earlier. */
+export const NOTE_BYTES_WARN = 4000;
+export const NOTE_COUNT_WARN = 10;
 
-/** Appended to every worker prompt and brief (Worker Contract item 9). */
-export const WORKER_FRICTION_RULE =
-  '4. Whether the phase ends DONE or BLOCKED, append every friction you met to `docs/logs/WORKER-LOG.md` in the standard format from `docs/logs/README.md` ' +
-  '(`### <YYYY-MM-DD> | <phase ID> | <blocker|major|minor|none> | <category>` then the Agent, Task, Friction, Impact, Workaround, Suspected cause, Proposed fix and `Status: open` bullets), ' +
-  'at least one entry per phase (severity `none` if nothing went wrong).';
+type ContractRole = 'worker' | 'goldfish' | 'elephant';
 
-/** Appended to every worker prompt and brief (Worker Contract item 8). */
-export const WORKER_COMMIT_RULE =
-  '5. If the phase ends DONE, commit by Worker Contract item 8 as your last step. Never push unless the prompt says to. If it ends BLOCKED, do not commit and do not revert your work.';
+/** Repo-relative path of a role contract, the single source of that role's rules. */
+export function roleContractRelPath(role: ContractRole): string {
+  return `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/${role}-contract.md`;
+}
+
+function loadRoleContract(role: ContractRole, root: string): string {
+  const abs = resolve(root, roleContractRelPath(role));
+  if (!existsSync(abs)) return '';
+  return readFileSync(abs, 'utf8').replace(/^# [^\n]*\n/, '').trim();
+}
+
+/** The Worker Contract body that `handoff` inlines and fingerprints. */
+export function loadWorkerContract(root: string = process.cwd()): string {
+  return loadRoleContract('worker', root);
+}
+
+/** The Goldfish Contract body that `export-slice` inlines. */
+export function loadGoldfishContract(root: string = process.cwd()): string {
+  return loadRoleContract('goldfish', root);
+}
+
+/** The last thing a worker reads (Worker Contract items 7 to 9). */
+export function formatWorkerCloseout(phaseId: string): string {
+  return [
+    '## Closeout Checklist',
+    '1. Verify: `npm run typecheck && npm test`, plus `bash scripts/test-gpu.sh`, `npm run headers:audit` and `npm run build` as applicable.',
+    `2. If \`docs/audits/${phaseId}-mutants.json\` exists: \`mutation:baseline\`, then \`mutation:hardened\`.`,
+    `3. Append to \`docs/logs/WORKER-LOG.md\`, then run \`npm run ladder done ${phaseId} --no-clip\`.`,
+    '4. Run `npm run graph:semantic` (`BypassSandbox: true`) and confirm its final line reports `finalized` (status file `"state":"finalized"`).',
+    'Then commit by contract item 8. If the phase ends `BLOCKED`: log friction only; no `done`, no commit, no revert.',
+  ].join('\n');
+}
 
 /** Repo-relative path of a phase's worker handoff file. */
 export function handoffRelPath(phaseId: string): string {
-  return `.agent/tmp/phase-${phaseId.replace(/[^0-9A-Za-z._-]/g, '_')}-handoff.md`;
+  return `.agent/tmp/phase-${safePhaseId(phaseId)}-handoff.md`;
+}
+
+function safePhaseId(phaseId: string): string {
+  return phaseId.replace(/[^0-9A-Za-z._-]/g, '_');
+}
+
+/** Repo-relative path of a phase's exported slice. */
+export function sliceRelPath(phaseId: string): string {
+  return `.agent/tmp/phase-${safePhaseId(phaseId)}-slice.md`;
+}
+
+/** Repo-relative path of a phase's generated Goldfish prompt. */
+export function goldfishPromptRelPath(phaseId: string): string {
+  return `.agent/tmp/phase-${safePhaseId(phaseId)}-goldfish-prompt.md`;
 }
 
 /** The short prompt pasted into a fresh worker session; the handoff file carries everything else. */
@@ -520,37 +569,33 @@ export function formatPromptEnvelope(target: PhaseNode): string {
 
 const CODE_FIT_NOTE = /^\s*\* \*\*\[Handoff Note\]:\*\* Code-fit pass\b/m;
 
-/** True once the elephant has recorded `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 for this phase. */
+/** True once the elephant has recorded its code-fit pass (`references/elephant-contract.md` §1) for this phase. */
 export function hasCodeFitPass(target: PhaseNode): boolean {
   return CODE_FIT_NOTE.test(target.rawBlock);
 }
 
 /** The instruction every code-fit message repeats, so the note format has one source. */
 export function formatCodeFitInstruction(phaseId: string): string {
-  return `run the code-fit pass (docs/EXTERNAL-ELEPHANT-WORKFLOW.md Step 1), then npm run ladder note ${phaseId} "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`;
-}
-
-function extractWorkerContract(md: string): string {
-  return md.match(/^## Worker Contract[^\n]*\n([\s\S]*?)(?=^## )/m)?.[1]?.trim() ?? '';
+  return `run the code-fit pass (${roleContractRelPath('elephant')} §1), then npm run ladder note ${phaseId} "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`;
 }
 
 /** Hash of what a worker relies on. The `Status` line is excluded because `start` and promotions change it. */
-export function handoffFingerprint(md: string, target: PhaseNode): string {
+export function handoffFingerprint(contract: string, target: PhaseNode): string {
   const block = target.rawBlock.replace(/^\* \*\*Status:\*\*.*$/m, '');
-  return createHash('sha256').update(`${extractWorkerContract(md)}\0${block}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${contract}\0${block}`).digest('hex').slice(0, 16);
 }
 
 /** The file a worker reads instead of the ladder. Generated, so it is never edited by hand. */
-export function formatHandoff(md: string, target: PhaseNode, phases: readonly PhaseNode[]): string {
+export function formatHandoff(contract: string, target: PhaseNode, phases: readonly PhaseNode[]): string {
   return [
-    `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(md, target)} -->`,
+    `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(contract, target)} -->`,
     `# Worker Handoff: Phase ${target.id}`,
     '',
     'Generated by `npm run ladder handoff`; do not edit it. Read all of it: it replaces `docs/IMPLEMENTATION-LADDER.md` for this phase. Change the ladder only through `npm run ladder`.',
     '',
     '## Worker Contract',
     '',
-    extractWorkerContract(md),
+    contract,
     '',
     '---',
     '',
@@ -559,24 +604,36 @@ export function formatHandoff(md: string, target: PhaseNode, phases: readonly Ph
   ].join('\n');
 }
 
-/** Returns why the phase's handoff file cannot be used, or null when it matches the ladder. */
-export function checkHandoff(md: string, target: PhaseNode, root: string = process.cwd()): string | null {
+/** Returns why the phase's handoff file cannot be used, or null when it matches the ladder and contract. */
+export function checkHandoff(target: PhaseNode, root: string = process.cwd()): string | null {
   const rel = handoffRelPath(target.id);
   const abs = resolve(root, rel);
   if (!existsSync(abs)) return `${rel} is missing; run npm run ladder handoff ${target.id}`;
   const stamp = readFileSync(abs, 'utf8').match(/^<!-- ladder-handoff phase=\S+ fingerprint=([0-9a-f]+) -->/);
-  if (stamp?.[1] !== handoffFingerprint(md, target)) {
+  if (stamp?.[1] !== handoffFingerprint(loadWorkerContract(root), target)) {
     return `${rel} is stale: the Worker Contract or Phase ${target.id} changed since it was generated; run npm run ladder handoff ${target.id}`;
   }
   return null;
 }
 
-export function formatBriefEnvelope(
-  target: PhaseNode,
-  phases: readonly PhaseNode[],
-): string {
+/** The phase's notes without the `Goldfish Focus` line, which only the Goldfish prompt carries. */
+function notesForReaders(target: PhaseNode): string {
+  return target.todos.replace(GOLDFISH_FOCUS_LINE, '').trim();
+}
+
+/** Returns a warning when a phase's notes have outgrown the Note Compaction Rule, or null. */
+export function noteGrowthWarning(target: PhaseNode): string | null {
+  const notes = notesForReaders(target);
+  const bytes = Buffer.byteLength(notes, 'utf8');
+  const count = (notes.match(/^\s*\* \*\*\[Handoff Note\]:\*\*/gm) ?? []).length;
+  if (bytes <= NOTE_BYTES_WARN && count <= NOTE_COUNT_WARN) return null;
+  return `Phase ${target.id} notes are ${bytes} B in ${count} handoff notes (warn above ${NOTE_BYTES_WARN} B or ${NOTE_COUNT_WARN} notes): fold resolved notes into the spec (Note Compaction Rule, ${roleContractRelPath('elephant')}).`;
+}
+
+function formatPhaseBody(target: PhaseNode, phases: readonly PhaseNode[]): string {
   const upstreamIds = extractReferencedPhaseIds(target.dependsOn, phases);
   const downstreamIds = extractReferencedPhaseIds(target.dependedOnBy, phases);
+  const notes = notesForReaders(target);
 
   return [
     `# Phase ${target.id}: ${target.title}`,
@@ -590,14 +647,47 @@ export function formatBriefEnvelope(
     target.architecturalDesc
       ? `\n## Architectural / Design Description\n\n${target.architecturalDesc}`
       : '',
-    target.todos
-      ? `\n## Open Checkpoints / Notes\n\n${target.todos}`
-      : '',
+    notes ? `\n## Open Checkpoints / Notes\n\n${notes}` : '',
     `\n## Agent Prompt\n\n${target.prompt}`,
-    `\n## Ladder Handoff Rule\nWhen verification passes:\n1. Run \`npm run ladder done ${target.id}\` to mark \`## Phase \`${target.id}\`\` as \`DONE\` in \`docs/IMPLEMENTATION-LADDER.md\`.\n2. Record any downstream interface notes via \`npm run ladder note <DOWNSTREAM_ID> "<note>"\` (downstream: ${target.dependedOnBy}).\n${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}\n${WORKER_COMMIT_RULE}`,
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+export function formatBriefEnvelope(
+  target: PhaseNode,
+  phases: readonly PhaseNode[],
+): string {
+  return `${formatPhaseBody(target, phases)}\n\n${formatWorkerCloseout(target.id)}`;
+}
+
+/** What a Goldfish reviews and a drift audit reads: the phase alone, with pointers instead of role rules. */
+export function formatSliceEnvelope(
+  target: PhaseNode,
+  phases: readonly PhaseNode[],
+): string {
+  return [
+    formatPhaseBody(target, phases),
+    '',
+    `> Goldfish rules: \`${goldfishPromptRelPath(target.id)}\`, generated with this slice.`,
+    `> Workers follow \`${roleContractRelPath('worker')}\`, inlined in their handoff; its absence here is not a finding.`,
+  ].join('\n');
+}
+
+/** The file pasted into a fresh Goldfish session. Generated, so a phase's review direction lives in its `Goldfish Focus` line. */
+export function formatGoldfishPrompt(contract: string, target: PhaseNode): string {
+  const focus = target.goldfishFocus ? [`## Phase Focus`, '', target.goldfishFocus, ''] : [];
+  return [
+    `# Goldfish Review: Phase ${target.id}`,
+    '',
+    `Generated by \`npm run ladder export-slice\`; do not edit it. Review \`${sliceRelPath(target.id)}\` as this file says.`,
+    '',
+    ...focus,
+    '## Goldfish Contract',
+    '',
+    contract.replaceAll('<ID>', target.id),
+    '',
+  ].join('\n');
 }
 
 export function findPhaseOrExit(
@@ -984,32 +1074,42 @@ function appendHandoffNote(md: string, target: PhaseNode, noteText: string): voi
   );
 }
 
-function writeHandoff(md: string, target: PhaseNode, phases: readonly PhaseNode[]): string {
-  if (!extractWorkerContract(md)) {
-    console.error('✗ docs/IMPLEMENTATION-LADDER.md has no "## Worker Contract" section.');
+function writeHandoff(target: PhaseNode, phases: readonly PhaseNode[]): string {
+  const contract = loadWorkerContract();
+  if (!contract) {
+    console.error(`✗ ${roleContractRelPath('worker')} is missing or empty.`);
     process.exit(1);
   }
   const rel = handoffRelPath(target.id);
   const abs = resolve(process.cwd(), rel);
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, formatHandoff(md, target, phases), 'utf8');
+  writeFileSync(abs, formatHandoff(contract, target, phases), 'utf8');
   return rel;
 }
 
-function warnIfHandoffUnusable(md: string, target: PhaseNode): void {
-  const problem = checkHandoff(md, target);
+function warnIfHandoffUnusable(target: PhaseNode): void {
+  const problem = checkHandoff(target);
   if (problem) console.warn(`⚠ ${problem}`);
 }
 
-function exportPhaseSlice(target: PhaseNode, phases: readonly PhaseNode[]): string {
-  const safeId = target.id.replace(/[^0-9A-Za-z._-]/g, '_');
-  const slicePath = resolve(process.cwd(), `.agent/tmp/phase-${safeId}-slice.md`);
-  mkdirSync(dirname(slicePath), { recursive: true });
-  const content = formatBriefEnvelope(target, phases);
-  writeFileSync(slicePath, `${content}\n`, 'utf8');
-  const rel = relative(process.cwd(), slicePath).replace(/\\/g, '/');
-  console.log(`✓ Exported 1-hop phase slice for Phase ${target.id} to ${rel}`);
-  return slicePath;
+function warnOnNoteGrowth(target: PhaseNode): void {
+  const warning = noteGrowthWarning(target);
+  if (warning) console.warn(`⚠ ${warning}`);
+}
+
+function exportPhaseSlice(target: PhaseNode, phases: readonly PhaseNode[]): void {
+  const contract = loadGoldfishContract();
+  if (!contract) {
+    console.error(`✗ ${roleContractRelPath('goldfish')} is missing or empty.`);
+    process.exit(1);
+  }
+  const sliceRel = sliceRelPath(target.id);
+  const promptRel = goldfishPromptRelPath(target.id);
+  mkdirSync(dirname(resolve(process.cwd(), sliceRel)), { recursive: true });
+  writeFileSync(resolve(process.cwd(), sliceRel), `${formatSliceEnvelope(target, phases)}\n`, 'utf8');
+  writeFileSync(resolve(process.cwd(), promptRel), formatGoldfishPrompt(contract, target), 'utf8');
+  console.log(`✓ Exported 1-hop phase slice for Phase ${target.id} to ${sliceRel}`);
+  console.log(`✓ Wrote the Goldfish prompt for Phase ${target.id} to ${promptRel}`);
 }
 
 interface ScaffoldOptions {
@@ -1279,17 +1379,15 @@ function scaffoldPhase(
     `* **Functional Description:**`,
     `  * Deliver the user-visible behavior and physics/UX requirements for Phase \`${opts.id}\` (${opts.title}).`,
     `* **Architectural / Design Description:**`,
-    `  * Maintain strict inward layer dependency hierarchy (\`src/ui/ -> src/webgpu/ -> src/sim/\`, where \`src/sim/\` is the shared schema and setup layer), hardware buffer limits (\`maxStorageBuffersPerShaderStage <= 8\`, \`@workgroup_size <= 256\`), and the ADR-0021 oracle hierarchy for every physics claim.`,
+    `  * Populate the exact module hook points, struct/buffer layouts and invariants for Phase \`${opts.id}\`.`,
     `* **Prompt Metadata:**`,
     `  * **Model:** \`${opts.model}\` | **Mode:** \`Normal\` | **Effort:** \`High\` | **Budget:** \`< 140 tasks\``,
     `* **Prompt for the Implementation Agent:**`,
     '  ```markdown',
-    `  Keep your reasoning and output concise. Implement **Phase ${opts.id}: ${opts.title}** according to this handoff file and \`docs/UI-UX-SPEC.md\`.`,
+    `  Implement **Phase ${opts.id}: ${opts.title}** according to this handoff file and \`docs/UI-UX-SPEC.md\`.`,
     '',
     `  1. Inspect all architectural hook points for Phase \`${opts.id}\` and preserve existing WebGPU physics and DOM contracts.`,
     '  2. Add unit/integration tests covering the new behavior.',
-    '  3. Run `npm run typecheck && npm test` to confirm zero regressions.',
-    `  4. Run \`npm run ladder done ${opts.id}\`, then \`npm run graph:semantic\`.`,
     '  ```',
     `* **Missing Information / TODOs:**`,
     `  * **Checkpoint \`${opts.id}-1\`:** Populate concrete file/line hook points and verification assertions prior to execution.`,
@@ -1371,11 +1469,44 @@ function invokeElephantPackSubcommand(
   }
 }
 
+const LADDER_HELP = `Usage: npm run ladder -- <command> [--no-clip]    (or: npx tsx scripts/ladder.ts <command>)
+
+Queries
+  status | dag | get dag                 DAG table, status counts and dependency edges
+  ready | get implementable nodes        Unblocked phases, and blocked phases with what blocks them
+  next                                   Active or first unblocked phase with its brief
+  validate                               Sections, references, cycles, matrix rows
+  brief <ID> | get brief for phase <ID>  1-hop brief, spec and closeout
+  prompt <ID> | get prompt for phase <ID>  Short worker prompt; warns on a stale handoff
+  copy [brief|prompt] <ID>               Print and copy to the Windows clipboard (clip.exe)
+
+Files (.agent/tmp/)
+  export-slice <ID>     Write the slice and the Goldfish prompt with its contract inlined
+  handoff <ID>          Write the stamped worker file; refuses without a code-fit pass
+  pack for elephant [phase <ID>] [flags] | checkpoint [<ID>]   Elephant pack (npm run elephant:pack)
+
+State changes (docs/IMPLEMENTATION-LADDER.md)
+  start <ID>            IN_PROGRESS; refuses a missing or stale handoff
+  done <ID>             DONE; runs the mutation gate and promotes unblocked phases
+  status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE> | mark <ID> as <STATUS>
+  note <ID> "<text>" | add note to <ID> "<text>"   Append a [Handoff Note]
+  scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"]
+                                         Or: add phase <ID> ...
+
+Flags
+  --no-clip             Never spawn clip.exe
+  --help, -h            This text`;
+
 export function main(argv: readonly string[] = process.argv.slice(2)): void {
   const noClip = argv.includes('--no-clip');
   const args = argv.filter((a) => a !== '--no-clip');
   const joined = args.join(' ').trim();
   const lower = joined.toLowerCase();
+
+  if (args[0] === '--help' || args[0] === '-h') {
+    console.log(LADDER_HELP);
+    return;
+  }
 
   const md = readFileSync(LADDER_PATH, 'utf8');
   const phases = parseLadder(md);
@@ -1461,6 +1592,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     if (!hasCodeFitPass(target)) {
       console.warn(`⚠ Phase ${target.id} has no code-fit pass yet: ${formatCodeFitInstruction(target.id)}`);
     }
+    warnOnNoteGrowth(target);
     exportPhaseSlice(target, phases);
     return;
   }
@@ -1473,7 +1605,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
       console.error(`✗ Refusing to write a handoff for Phase ${target.id}: ${formatCodeFitInstruction(target.id)}`);
       process.exit(1);
     }
-    const rel = writeHandoff(md, target, phases);
+    warnOnNoteGrowth(target);
+    const rel = writeHandoff(target, phases);
     const envelope = formatPromptEnvelope(target);
     console.log(`✓ Wrote worker handoff for Phase ${target.id} to ${rel}\n\n${envelope}`);
     tryCopyToClipboard(envelope, `Phase ${target.id} prompt`, noClip);
@@ -1497,7 +1630,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   if (promptPhraseMatch?.[1]) {
     const target = findPhaseOrExit(promptPhraseMatch[1], phases);
     const envelope = formatPromptEnvelope(target);
-    warnIfHandoffUnusable(md, target);
+    warnIfHandoffUnusable(target);
     console.log(envelope);
     tryCopyToClipboard(envelope, `Phase ${target.id} prompt`, noClip);
     return;
@@ -1521,7 +1654,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   if (copyPhraseMatch?.[2]) {
     const mode = (copyPhraseMatch[1] ?? 'brief').toLowerCase();
     const target = findPhaseOrExit(copyPhraseMatch[2], phases);
-    if (mode === 'prompt') warnIfHandoffUnusable(md, target);
+    if (mode === 'prompt') warnIfHandoffUnusable(target);
     const envelope =
       mode === 'prompt'
         ? formatPromptEnvelope(target)
@@ -1539,7 +1672,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   const startMatch = joined.match(/^start(?:\s+phase)?\s+([^\s]+)$/i);
   if (startMatch?.[1]) {
     const target = findPhaseOrExit(startMatch[1], phases);
-    const handoffProblem = checkHandoff(md, target);
+    const handoffProblem = checkHandoff(target);
     if (handoffProblem) {
       console.error(`\n✗ Refusing to start Phase ${target.id}: ${handoffProblem}`);
       process.exit(1);
@@ -1583,9 +1716,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     return;
   }
 
-  console.error(
-    `Unknown command "${joined}". Valid commands: status | get dag | get implementable nodes | get prompt for phase <ID> | get brief for phase <ID> | export-slice <ID> | handoff <ID> | pack for elephant [phase <ID>] | scaffold <ID> "<Title>" | copy <ID> | next | validate | start <ID> | done <ID> | mark <ID> as <STATUS> | note <ID> "<text>"`,
-  );
+  console.error(`Unknown command "${joined}".\n\n${LADDER_HELP}`);
   process.exit(1);
 }
 

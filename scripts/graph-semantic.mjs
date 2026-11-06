@@ -31,8 +31,8 @@ import { pruneGeneratedSemantic, pruneIgnoredSources } from './graphify-daemon.m
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TAG = '[graph:semantic]';
-// Agent shells can lack both tool directories, so add them here: uv installs graphify in ~/.local/bin, snap installs agy in /snap/bin.
-const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}:/snap/bin` };
+// Agent shells can lack ~/.local/bin, where uv installs graphify and the native installer puts agy, so add it here.
+const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` };
 const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 // GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';

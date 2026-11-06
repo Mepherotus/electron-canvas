@@ -539,3 +539,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** I wrote a conservation target from the equation, without listing what exchanges momentum with the particles: walls, material barriers, springs and fields.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → for each conservation target, list every external exchange in the scenario and prototype the residual before stating a budget.
 - **Status:** open
+
+### 2026-11-06 | — | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Execute the approved Stage 1B context deduplication: role contracts, a 73-line `AGENTS.md`, slice and Goldfish prompt generation, and the Group A and B header purge.
+- **Friction:** Four things cost rework. My Stage 1A chat figure of about 1.75 KB removable from the slice did not match its own parts, which sum to about 2.16 KB, so the target moved from 7.5 KB to 7.3 KB. The rule-accounting heuristic flagged 80 of 196 `AGENTS.md` lines, nearly all because commands were reformatted, and each needed a hand ruling. The approved closeout text said to confirm `"state": "finalized"`, but the status file is compact JSON and the printed line is `finalized. Commit ...`, so neither the old "output ends with `finalized`" nor the quoted form was exact. A `cd` inside a shell command persisted into later calls.
+- **Impact:** One corrected estimate, about 15 minutes of adjudication, and one rewritten closeout line.
+- **Workaround:** Measured the slice after export (7,367 B). Added per-line rulings to the accounting log. Worded the closeout as "final line reports `finalized`" and named the status field.
+- **Suspected cause:** Estimates were summed by hand, and token matching cannot see a rule whose command was reworded.
+- **Proposed fix:** `references/elephant-contract.md` §1 → state any size target from a measured breakdown. A later pass can match rules by normalized command stems before asking for hand rulings.
+- **Status:** open

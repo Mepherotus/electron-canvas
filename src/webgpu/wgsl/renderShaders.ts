@@ -5,7 +5,7 @@
  * @invariants
  * - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
  * - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold comet tails at `speed > 0.35` and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
- * @see ../../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */

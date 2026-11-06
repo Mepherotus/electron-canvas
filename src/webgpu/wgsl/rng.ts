@@ -5,7 +5,7 @@
  * @invariants
  * - THE wgsl/rng module SHALL key every random draw purely by `(seed, step, stream, index)` so parallel thread execution order never alters random values.
  * - WHEN `normalPair` transforms uniform variates `(u1, u2)` into Gaussian variates, THE wgsl/rng module SHALL draw `u1` and `u2` from two independent `pcg4d` calls using distinct stream offsets (`stream` and `stream + 1000u`) and clamp `u1` to `max(u1, 1e-7)` to prevent `log(0.0)` NaNs on GPU hardware.
- * @see ../../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
 

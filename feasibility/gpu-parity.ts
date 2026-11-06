@@ -10,7 +10,7 @@
  * @invariants
  * - THE gpu-parity module SHALL pin the Dawn `GPU` instance in a module-scoped variable across the entire multi-seed parity suite and destroy the `GPUDevice` before releasing it.
  * - WHEN comparing CPU and GPU macroscopic observables across seeds THE gpu-parity module SHALL verify that relative mean differences and pooled $z$-scores remain within the statistical acceptance thresholds.
- * @see ../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 

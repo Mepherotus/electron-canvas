@@ -5,7 +5,7 @@
  * @invariants
  * - THE feasibility-parity module SHALL run `runGpuParity(device, { quick: false })` inside `beforeAll` so a simulation crash fails the suite rather than passing an `it.fails` block.
  * - WHEN `runGpuParity` completes, THE feasibility-parity module SHALL write the JSON result to `artifacts/long/feasibility-parity.json` and assert each observable in its own test case.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 

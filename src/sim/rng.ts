@@ -1,12 +1,12 @@
 /**
- * @module src/sim/rng.ts — Provides a deterministic seeded pseudo-random number generator for CPU reference simulations.
+ * @module src/sim/rng.ts — Provides a deterministic seeded pseudo-random number generator for deterministic scene setup.
  * @scope Owns `Rng` state (`state`, `hasNormal`, `nextNormal`) implementing Mulberry32 uniform generation and Box-Muller Gaussian sampling.
  * @anti-scope Must never call `Math.random()` or non-deterministic platform entropy sources; must never import external modules.
  * @invariants
  * - THE rng module SHALL produce bit-for-bit identical uniform sequences in `[0, 1)` across all platforms when initialized with the same 32-bit integer `seed`.
  * - WHEN `normal()` is called, THE rng module SHALL generate standard normal variates (`mean = 0`, `variance = 1`) via the Box-Muller transform and cache the paired sin/cos sample.
  * - IF `u1` in `normal()` evaluates to `<= 1e-12`, THEN THE rng module SHALL resample `u1` to prevent `Math.log(0)` singularities.
- * @see ../../docs/adr/0002-dual-engine-lockstep-and-zero-readback-rendering.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 export class Rng {
   private state: number;

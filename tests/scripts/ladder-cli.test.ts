@@ -9,24 +9,32 @@
  * - THE tests SHALL fail if `validate` accepts a status outside `READY`, `IN_PROGRESS`, `BLOCKED` and `DONE`.
  * - THE tests SHALL fail if `validate` accepts a matrix row of an unfinished phase that resolves to other phases than its block, or rejects a DONE row or an equivalent range.
  * - THE tests SHALL fail if `scaffold` leaves a neighbouring matrix row behind its block.
+ * - THE tests SHALL fail if the handoff stops inlining `references/worker-contract.md`, the Goldfish prompt stops inlining `references/goldfish-contract.md`, or the slice regains worker closeout text.
+ * - THE tests SHALL fail if an open phase's prompt restates the Worker Contract.
  * @see ../../scripts/ladder.ts
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  WORKER_COMMIT_RULE,
-  WORKER_FRICTION_RULE,
-  WORKER_GRAPH_RULE,
   checkHandoff,
   formatBriefEnvelope,
+  formatGoldfishPrompt,
   formatHandoff,
   formatPromptEnvelope,
+  formatSliceEnvelope,
+  formatWorkerCloseout,
+  goldfishPromptRelPath,
   handoffFingerprint,
   handoffRelPath,
+  loadGoldfishContract,
+  loadWorkerContract,
+  noteGrowthWarning,
   parseLadder,
+  roleContractRelPath,
+  sliceRelPath,
   validateLadder,
 } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
@@ -56,14 +64,15 @@ const phaseBlock = (id: string, status: string, todos: string[], up = '—', dow
 const FIRST = '**Checkpoint `P1-1`:** first entry.';
 const OLD_NOTE = '**[Handoff Note]:** older note.';
 const CONTRACT = '1. **A contract rule.** Follow it.';
+const GOLDFISH_RULE = 'Write `.agent/tmp/phase-<ID>-goldfish.md`.';
+const CONTRACT_FILES = {
+  [roleContractRelPath('worker')]: `# Worker Contract\n\n${CONTRACT}\n`,
+  [roleContractRelPath('goldfish')]: `# Goldfish Contract\n\n${GOLDFISH_RULE}\n`,
+};
 
 const fixture = (statusP2 = 'READY', extraTodo: string[] = []): string =>
   [
     '# Ladder',
-    '',
-    '## Worker Contract (test)',
-    '',
-    CONTRACT,
     '',
     '## Master Execution Matrix',
     '',
@@ -147,19 +156,93 @@ describe('parseLadder TODO section', () => {
   });
 });
 
-describe('worker handoff rules', () => {
-  it('puts the graph refresh before the friction rule in the brief and the handoff', () => {
+describe('worker closeout', () => {
+  it('ends the brief and the handoff, so it is the last thing a worker reads', () => {
     const md = fixture();
     const phases = parseLadder(md);
-    for (const text of [formatBriefEnvelope(phases[0]!, phases), formatHandoff(md, phases[0]!, phases)]) {
-      expect(text).toContain(`${WORKER_GRAPH_RULE}\n${WORKER_FRICTION_RULE}\n${WORKER_COMMIT_RULE}`);
+    const closeout = formatWorkerCloseout('P1');
+    expect(formatBriefEnvelope(phases[0]!, phases).endsWith(closeout)).toBe(true);
+    expect(formatHandoff(CONTRACT, phases[0]!, phases).trimEnd().endsWith(closeout)).toBe(true);
+  });
+
+  it('names the gate, the mutation run, the friction log, done and the semantic proof', () => {
+    const closeout = formatWorkerCloseout('P1');
+    for (const key of ['npm run typecheck && npm test', 'docs/audits/P1-mutants.json', 'docs/logs/WORKER-LOG.md', 'npm run ladder done P1 --no-clip', 'npm run graph:semantic', '`finalized`', 'contract item 8', '`BLOCKED`']) {
+      expect(closeout).toContain(key);
     }
   });
 
-  it('runs the semantic refresh only when the phase ends DONE', () => {
-    expect(WORKER_GRAPH_RULE).toContain('If the phase ends DONE, finish by running `npm run graph:semantic` in Antigravity with `BypassSandbox: true`');
-    expect(WORKER_GRAPH_RULE).toContain('its output ends with `finalized`');
-    expect(WORKER_GRAPH_RULE).toContain('Skip it if the phase ends BLOCKED');
+  it('stays compact, so it does not regrow into a second contract', () => {
+    expect(Buffer.byteLength(formatWorkerCloseout('GPU-ONLY-4A'), 'utf8')).toBeLessThan(620);
+  });
+});
+
+describe('role contracts', () => {
+  it('reads the real worker and goldfish contracts without their title', () => {
+    expect(loadWorkerContract(REPO_ROOT)).toContain('**Read the whole handoff,**');
+    expect(loadWorkerContract(REPO_ROOT).startsWith('# ')).toBe(false);
+    expect(loadGoldfishContract(REPO_ROOT)).toContain('**G5 Decomposition:**');
+  });
+
+  it('keeps the numbered items that logs and the closeout cite', () => {
+    const contract = loadWorkerContract(REPO_ROOT);
+    for (let item = 1; item <= 9; item += 1) expect(contract).toMatch(new RegExp(`^${item}\\. \\*\\*`, 'm'));
+  });
+
+  it('returns nothing for a missing contract', () => {
+    expect(loadWorkerContract(`${REPO_ROOT}/does-not-exist`)).toBe('');
+  });
+});
+
+describe('slice and goldfish prompt', () => {
+  const withFocus = (): ReturnType<typeof parseLadder> => parseLadder(fixture('READY', ['**Goldfish Focus:** Recompute the budget.']));
+
+  it('leaves worker closeout text out of the slice and keeps the spec and notes', () => {
+    const phases = parseLadder(fixture());
+    const slice = formatSliceEnvelope(phases[0]!, phases);
+    expect(slice).toContain('Does a thing.');
+    expect(slice).toContain(OLD_NOTE);
+    expect(slice).toContain('Do it.');
+    expect(slice).not.toContain('Closeout Checklist');
+    expect(slice).not.toContain('Worker Contract');
+    expect(slice).toContain(roleContractRelPath('worker'));
+    expect(slice).toContain(goldfishPromptRelPath('P1'));
+  });
+
+  it('inlines the contract with the phase ID filled in', () => {
+    const phases = parseLadder(fixture());
+    const prompt = formatGoldfishPrompt(GOLDFISH_RULE, phases[0]!);
+    expect(prompt).toContain('Write `.agent/tmp/phase-P1-goldfish.md`.');
+    expect(prompt).toContain(sliceRelPath('P1'));
+    expect(prompt).not.toContain('Phase Focus');
+  });
+
+  it('moves Goldfish Focus into the prompt and out of what readers see', () => {
+    const phases = withFocus();
+    expect(formatGoldfishPrompt(GOLDFISH_RULE, phases[1]!)).toContain('Recompute the budget.');
+    expect(formatSliceEnvelope(phases[1]!, phases)).not.toContain('Recompute the budget.');
+    expect(formatBriefEnvelope(phases[1]!, phases)).not.toContain('Recompute the budget.');
+  });
+
+  it('keeps Goldfish Focus inside the fingerprint, so a change reissues the handoff', () => {
+    const plain = parseLadder(fixture())[1]!;
+    expect(handoffFingerprint(CONTRACT, withFocus()[1]!)).not.toBe(handoffFingerprint(CONTRACT, plain));
+  });
+});
+
+describe('noteGrowthWarning', () => {
+  const notes = (count: number, size: number): string[] =>
+    Array.from({ length: count }, (_, idx) => `**[Handoff Note]:** ${idx} ${'x'.repeat(size)}`);
+  const warning = (todo: string[]): string | null => noteGrowthWarning(parseLadder(fixture('READY', todo))[1]!);
+
+  it('stays quiet at the limits and warns above them', () => {
+    expect(warning(notes(9, 10))).toBeNull();
+    expect(warning(notes(11, 10))).toMatch(/Phase P2 notes .*Note Compaction Rule/);
+    expect(warning(notes(1, 4100))).toMatch(/Phase P2 notes/);
+  });
+
+  it('does not count the Goldfish Focus line', () => {
+    expect(warning([`**Goldfish Focus:** ${'x'.repeat(4100)}`])).toBeNull();
   });
 });
 
@@ -167,11 +250,11 @@ describe('worker handoff file', () => {
   it('holds the contract, the spec and every note, and the prompt points at it', () => {
     const md = fixture();
     const phases = parseLadder(md);
-    const text = formatHandoff(md, phases[0]!, phases);
+    const text = formatHandoff(CONTRACT, phases[0]!, phases);
     expect(text).toContain(CONTRACT);
     expect(text).toContain('Does a thing.');
     expect(text).toContain(OLD_NOTE);
-    expect(text.startsWith(`<!-- ladder-handoff phase=P1 fingerprint=${handoffFingerprint(md, phases[0]!)} -->`)).toBe(true);
+    expect(text.startsWith(`<!-- ladder-handoff phase=P1 fingerprint=${handoffFingerprint(CONTRACT, phases[0]!)} -->`)).toBe(true);
     const prompt = formatPromptEnvelope(phases[0]!);
     expect(prompt).toContain('npm run ladder start P1');
     expect(prompt).toContain(handoffRelPath('P1'));
@@ -180,18 +263,17 @@ describe('worker handoff file', () => {
 
   it('ignores the Status line but not the contract or a note', () => {
     const md = fixture();
-    const base = handoffFingerprint(md, parseLadder(md)[0]!);
+    const base = handoffFingerprint(CONTRACT, parseLadder(md)[0]!);
     const status = md.replace('* **Status:** READY', '* **Status:** IN_PROGRESS');
-    expect(handoffFingerprint(status, parseLadder(status)[0]!)).toBe(base);
-    const contract = md.replace(CONTRACT, '1. A different rule.');
-    expect(handoffFingerprint(contract, parseLadder(contract)[0]!)).not.toBe(base);
+    expect(handoffFingerprint(CONTRACT, parseLadder(status)[0]!)).toBe(base);
+    expect(handoffFingerprint('1. A different rule.', parseLadder(md)[0]!)).not.toBe(base);
     const note = md.replace(OLD_NOTE, `${OLD_NOTE} More.`);
-    expect(handoffFingerprint(note, parseLadder(note)[0]!)).not.toBe(base);
+    expect(handoffFingerprint(CONTRACT, parseLadder(note)[0]!)).not.toBe(base);
   });
 
   it('reports a missing file', () => {
     const md = fixture();
-    expect(checkHandoff(md, parseLadder(md)[0]!, REPO_ROOT + '/does-not-exist')).toMatch(/is missing; run npm run ladder handoff P1/);
+    expect(checkHandoff(parseLadder(md)[0]!, REPO_ROOT + '/does-not-exist')).toMatch(/is missing; run npm run ladder handoff P1/);
   });
 
   it('leaves no open phase of the real ladder telling a worker to read the ladder', () => {
@@ -200,6 +282,8 @@ describe('worker handoff file', () => {
       if (phase.status.startsWith('DONE')) continue;
       expect(phase.prompt, phase.id).not.toContain('Read `docs/IMPLEMENTATION-LADDER.md`');
       expect(phase.prompt, phase.id).not.toContain('top of `docs/IMPLEMENTATION-LADDER.md`');
+      expect(phase.prompt, phase.id).not.toContain('Follow the Worker Contract');
+      expect(phase.prompt, phase.id).not.toContain('Keep your reasoning');
     }
   });
 });
@@ -312,7 +396,7 @@ describe('ladder CLI writes', () => {
     repo = null;
   });
   const setup = (): TmpRepo => {
-    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture() } });
+    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture(), ...CONTRACT_FILES } });
     return repo;
   };
   const ladder = (r: TmpRepo, ...args: string[]) =>
@@ -391,10 +475,43 @@ describe('ladder CLI writes', () => {
     const quiet = ladder(r, 'export-slice', 'P1', '--no-clip');
     expect(quiet.status).toBe(0);
     expect(quiet.stderr).not.toMatch(/code-fit pass/);
+    expect(existsSync(join(r.root, sliceRelPath('P1')))).toBe(true);
+    expect(readFileSync(join(r.root, goldfishPromptRelPath('P1')), 'utf8')).toContain('phase-P1-goldfish.md');
+  }, 60_000);
+
+  it('a stale contract refuses start, and a missing contract refuses handoff and export-slice', () => {
+    const r = setup();
+    expect(ladder(r, 'note', 'P1', 'Code-fit pass 2026-11-04: checked.').status).toBe(0);
+    expect(ladder(r, 'handoff', 'P1', '--no-clip').status).toBe(0);
+    r.write(roleContractRelPath('worker'), '# Worker Contract\n\n1. Changed.\n');
+    const stale = ladder(r, 'start', 'P1');
+    expect(stale.status).toBe(1);
+    expect(stale.stderr).toMatch(/is stale/);
+    rmSync(join(r.root, roleContractRelPath('worker')));
+    rmSync(join(r.root, roleContractRelPath('goldfish')));
+    expect(ladder(r, 'handoff', 'P1', '--no-clip').stderr).toMatch(/worker-contract\.md is missing or empty/);
+    expect(ladder(r, 'export-slice', 'P1', '--no-clip').stderr).toMatch(/goldfish-contract\.md is missing or empty/);
+  }, 60_000);
+
+  it('export-slice and handoff warn on note growth', () => {
+    const r = setup();
+    expect(ladder(r, 'note', 'P1', `Code-fit pass 2026-11-04: ${'x'.repeat(4100)}`).status).toBe(0);
+    expect(ladder(r, 'export-slice', 'P1', '--no-clip').stderr).toMatch(/Note Compaction Rule/);
+    expect(ladder(r, 'handoff', 'P1', '--no-clip').stderr).toMatch(/Note Compaction Rule/);
+  }, 60_000);
+
+  it('--help lists the subcommands without a ladder present', () => {
+    const r = setup();
+    rmSync(join(r.root, 'docs/IMPLEMENTATION-LADDER.md'));
+    for (const flag of ['--help', '-h']) {
+      const res = ladder(r, flag);
+      expect(res.status, res.stderr).toBe(0);
+      for (const key of ['export-slice <ID>', 'handoff <ID>', 'scaffold <ID>', 'status-set <ID>', '--no-clip']) expect(res.stdout).toContain(key);
+    }
   }, 60_000);
 
   it('done names a promoted phase that still needs its code-fit pass', () => {
-    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture('BLOCKED (P1)') } });
+    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture('BLOCKED (P1)'), ...CONTRACT_FILES } });
     const done = ladder(repo, 'done', 'P1');
     expect(done.status, done.stderr).toBe(0);
     expect(done.stdout).toMatch(/Phase P2 needs its code-fit pass/);
@@ -418,7 +535,9 @@ describe('ladder CLI writes', () => {
     expect(out).toContain("## Phase `P3`: Cost $' and $& title");
     expect(out).toContain("| Cost $' and $& title |");
     expect(out.match(/^## Phase `P2`/gm)).toHaveLength(1);
-    expect(out).toContain('4. Run `npm run ladder done P3`, then `npm run graph:semantic`.');
+    expect(out).not.toContain('Keep your reasoning');
+    expect(out).not.toContain('npm run graph:semantic');
+    expect(out).toContain('2. Add unit/integration tests covering the new behavior.');
   }, 30_000);
 
   it('scaffold keeps the matrix rows of both neighbours equal to their blocks', () => {

@@ -1,0 +1,50 @@
+# Elephant Contract
+
+You hold the long project context: specs and prompts, resolving Goldfish findings, drift audits. You never implement a phase you will audit. Claude Code reads the live repo; a chat elephant uses `npm run elephant:pack` instead. Start a fresh session every few phases; durable decisions live in the ladder.
+
+The loop: spec → code-fit pass → Goldfish (fresh session) → resolve → handoff → Worker (new session) → drift audit.
+
+## 1. Spec
+Scaffold with `npm run ladder -- scaffold`, fill the phase with **phase-specific content only** (`AGENTS.md` and the Worker Contract are not restated), then run `npm run ladder validate`.
+
+**Code-fit pass.** Run it on every phase before review, and again when a phase written earlier becomes `READY`; blocked phases wait. It covers the whole spec. Apply each item that fits:
+1. **Verify:** open every file, symbol, field and DOM id named in the live tree. A claim about a function needs its body read. Check `docs/KNOWN-INCONSISTENCIES.md`.
+2. **Measure:** run anything stated as fact, and say how.
+3. **Enumerate:** list a set (controls, call sites, presets, code paths) from the code, not memory.
+4. **Removed behaviour:** when a call is removed, skipped or moved, list everything it and its callers also did, and say what happens to each.
+5. **Stale input:** for each value read from storage, a URL or a file, say what happens when it is old, missing or invalid.
+6. **Round trip:** compare each saved state's fields with the running session and require a field-by-field test.
+7. **Prototype:** when control flow changes, apply it in a disposable copy and run the existing suites, following later callers. Prototype every Stage of a multi-stage phase.
+
+Record it: `npm run ladder note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. `handoff` refuses without it, `export-slice` warns and `done` names phases needing it. A later spec edit does not clear the note, so rerun the items the edit touches.
+
+Mark any claim about Antigravity or another harness `unverified` until someone has observed it from inside that harness.
+
+Before marking phases **In parallel**, compare the source files they edit and the presets or physics they measure. If they share either, add an edge or run them in sequence.
+
+**Note Compaction Rule.** When a phase exceeds 8 `[Handoff Note]` bullets or 4,000 B in its TODO/Notes section, fold resolved and superseded notes into the Functional and Architectural bullets. `export-slice` and `handoff` warn above 10 notes or 4,000 B.
+
+**Mutation spec.** `docs/audits/<ID>-mutants.json`: an array, or `{ "mutants": [...] }`, of `{ "id", "targetFile": "src/...", "targetTest": "tests/...", "archetype", "originalSnippet", "mutatedSnippet" }`. `originalSnippet` matches the target exactly once; ids are unique `[A-Za-z0-9._-]+`. Runner rules: `docs/AGENT-COMMANDS.md`.
+
+## 2. Goldfish
+Run `npm run ladder export-slice <ID>`. It writes the slice and `.agent/tmp/phase-<ID>-goldfish-prompt.md`, with the Goldfish Contract inlined. Put phase-specific review direction in a `* **Goldfish Focus:**` line in the phase's TODO section. The owner runs the review by hand. Small mechanical phases may skip it at the owner's discretion; physics, shader and cross-layer phases should not. Two phases that depend on each other's oracles may share one review, then run in separate worker sessions.
+
+## 3. Resolve
+1. Compare the report's copied headings with the slice, then verify each finding against the code.
+2. Assign **FIX** (edit the spec and prompt), **DEFER** (`ladder note` on a named downstream phase) or **REJECT** (state why).
+3. Record one line per finding: `npm run ladder note <ID> "Goldfish G2-3 🔴 FIX: <what changed>"`.
+4. Allow one re-review at most, only when a 🔴 Blocker changed the spec materially. Later findings become accepted trade-offs.
+5. Never soften a physics target; schedule a fix phase.
+6. Rewrite any prompt step a resolution supersedes. Run `validate`, get owner approval, then run `npm run ladder handoff <ID>`.
+
+## 4. Drift Audit
+Inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a two-commit mutation phase). Check every deliverable against `src/`, `tests/` and `docs/UI-UX-SPEC.md`, and run the simulation to verify physical claims. Remediate, or note the drift on a downstream phase. Update references in the same audit:
+1. **Headers:** `npm run headers:audit` reports 0 errors, and every header in the diff matches the code.
+2. **ADRs:** append a dated amendment that says what it supersedes.
+3. **Docs:** update `docs/architecture.md`, `README.md`, `docs/llms.txt`, the skills and `docs/KNOWN-INCONSISTENCIES.md`, citing symbols rather than copying tuned constants.
+4. **Friction:** triage every `open` entry in the three logs (`adopted → <commit or file §>`, `scheduled → <phase ID>`, `rejected: <reason>`, `duplicate of …`), fix recurring friction first, tell the owner how many stay open, and log your own in `docs/logs/ELEPHANT-LOG.md`.
+5. **Regenerate:** run `npm run graph:docs` and `npm test`.
+6. **Test pins:** recount test cases a downstream phase names. After an `it.fails` flip, check the title and comments no longer describe the old failure.
+7. **Mutation reports:** an audit edit to `src/` or `tests/` moves past the report's `gitHead`. Commit, rerun `mutation:hardened`, and commit the new report.
+
+Semantic Graphify refresh is not yours to run. List stale labels as an Antigravity pre-flight step and continue with the AST layer.
