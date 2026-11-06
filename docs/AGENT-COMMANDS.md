@@ -51,6 +51,20 @@ Graphify orients; CodeGraph reads and edits. Graphify may lag the tree by second
 - **Regression tests:** `tests/scripts/mutation-runner.test.ts`, `mutation-precheck.test.ts`, `ladder-mutation-gate.test.ts`, `ladder-cli.test.ts`, `graph-pipeline.test.ts` and `wgsl-check.test.ts` run in `npm test` (disposable repos, a `graphify` stub via `GRAPHIFY_BIN`); `tests/gpu/wgsl-check.test.ts` runs in `npm run test:gpu`. Change these scripts only with their tests green.
 - **Ladder gate:** with `docs/audits/<ID>-mutants.json`, `npm run ladder done <ID>` (and `status-set` / `mark ... DONE`) refuses unless the report exists, `srcTreeClean === true`, hardened `INVALID` and `SURVIVED` are 0, `mutantsSha256` matches, and `git status --porcelain -- src/` is empty. A `* **Mutation Regression:** `<ID>`` line gets the same report checks on `docs/audits/<ID>-*`, and `done` also refuses if `src/` or `tests/` differ from that report's `gitHead`. `npm run ladder:validate` first runs `mutation:recover` on a stale lock and fails while a live run holds it.
 
+## Repo MCP (`repo-tools`, `.agents/tools/repo-tools/`)
+
+Three tools; with `wgsl-tools` that is six across the repo's servers. `codegraph` has its own registration.
+
+- **`ladder_query`:** `status`, `matrix`, `get_phase`, `validate`, `agy_models_and_quota` (allowlist, dispatch count, live `remainingFraction`).
+- **`ladder_action`:** `export_slice`, `handoff`, `note`, `start`, `done`, `dispatch_goldfish`, `complete_goldfish`, `resolve_goldfish`, `dispatch_worker`, `complete_worker`, `restore_locks`, `graph_semantic`.
+- **`verify_mutant_spec`:** runs `scripts/mutation-precheck.mjs` as a child, so no TypeScript program stays in the server.
+- **Desktop handoff:** `dispatch_*` starts a Hub conversation through `language_server agentapi new-conversation`, which shows in the Antigravity Desktop app, and returns at once. It reads `~/.gemini/antigravity/daemon/hub_<port>.json` by live `pid`; the token never reaches a result or log. With `mode: "prompt_only"`, or when no Hub is live, it returns the prompt to paste. `new-conversation` prints no id, so `conversationId` is read from the store, best effort.
+- **Handshake:** `dispatch_goldfish`, wait for the conversation, `complete_goldfish`, `resolve_goldfish` for each Blocker and Major, then `dispatch_worker`, then `complete_worker`. `complete_goldfish` returns `not_ready` until a report newer than the dispatch exists. `dispatch_worker` refuses on a dirty `src/`, an unclean audit, an open finding, or a REJECT or DEFER without `operatorApproved`; set that only after the owner says so.
+- **Goldfish lock:** `.agents/hooks.json` runs `scripts/goldfish-guard.mjs` before every Antigravity tool call, with its working directory at `.agents/`. It does nothing unless `.agent/tmp/goldfish-lock.json` exists. It denies forbidden paths and git history reads and logs every decision to `.agent/tmp/phase-<ID>-goldfish-audit.jsonl`. This is deny-and-detect, not a hard lock: a shell can hide a path from a pattern. An empty audit fails closed, because it means the hook never ran. A hook that crashes blocks the tool call, so a broken guard stops every Antigravity session here; recover with `restore_locks`, or fix `.agents/hooks.json`.
+- **Models:** only `gemini-4-argon-high`, `gemini-3.8-flash-high` and `gemini-3.8-flash-medium`. Argon when the slice or handoff names `src/sim/`, `src/webgpu/`, WGSL or G3; Flash otherwise. `.agent/tmp/agy-usage-ledger.json` counts this tool's dispatches only.
+- **`graph_semantic`:** starts a Hub conversation on `gemini-3.8-flash-medium` that runs `npm run graph:semantic`, so the `CLAUDECODE` firewall stays intact; without a Hub it returns the command. `waitSeconds` polls for `"state":"finalized"`.
+- **Install:** `.mcp.json` runs `run.sh`. Antigravity resolves bare `repo-tools`, so run `npm link` once in `.agents/tools/repo-tools/`.
+
 ## WebGPU Debugging
 1. Static and Dawn/Tint compilation: `wgsl-tools` (`validate_and_reflect_wgsl`, `describe_buffer_layout`, `compile_wgsl_dawn`), or `npx tsx scripts/wgsl-check.ts`.
 2. Headless Dawn: `bash scripts/test-gpu.sh`.

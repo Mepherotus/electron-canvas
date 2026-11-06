@@ -6,6 +6,9 @@
     "wgsl-tools": {
       "command": "wgsl-tools"
     },
+    "repo-tools": {
+      "command": "repo-tools"
+    },
     "chrome-devtools": {
       "command": "npx",
       "args": [

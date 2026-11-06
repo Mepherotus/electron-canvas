@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+/**
+ * @module .agents/tools/repo-tools/src/index.mjs — MCP stdio server (`repo-tools`) exposing `ladder_query`, `ladder_action` and `verify_mutant_spec`.
+ * @scope Owns the three tool schemas and their dispatch to `createRepoTools`.
+ * @anti-scope Must never hold logic that belongs in `./core.mjs`, and never add a tool without an owner ruling: this server and `wgsl-tools` share a budget of six tools.
+ * @invariants
+ * - WHEN a tool throws, THE repo-tools server SHALL return its message as an `isError` result instead of exiting.
+ * @see ./core.mjs
+ * @see ../../wgsl-tools/src/index.ts
+ */
+
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { createRepoTools, MODEL_ALLOWLIST } from './core.mjs';
+
+const WORKSPACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+const TOOLS = [
+  {
+    name: 'ladder_query',
+    description: 'Read-only ladder state, plus the allowed models, dispatch count and live quota.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { enum: ['status', 'matrix', 'get_phase', 'validate', 'agy_models_and_quota'] },
+        phaseId: { type: 'string', description: 'Required for get_phase.' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'ladder_action',
+    description: 'Ladder state changes and Antigravity Desktop handoffs. Dispatches return at once; run complete_* when the conversation has finished.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          enum: ['export_slice', 'handoff', 'note', 'start', 'done', 'dispatch_goldfish', 'complete_goldfish', 'resolve_goldfish', 'dispatch_worker', 'complete_worker', 'restore_locks', 'graph_semantic'],
+        },
+        phaseId: { type: 'string' },
+        text: { type: 'string', description: 'Required for note.' },
+        model: { enum: MODEL_ALLOWLIST, description: 'Overrides the router.' },
+        mode: { enum: ['desktop', 'prompt_only'], default: 'desktop' },
+        resolutions: {
+          type: 'array',
+          description: 'For resolve_goldfish.',
+          items: {
+            type: 'object',
+            properties: { finding: { type: 'string' }, decision: { enum: ['FIX', 'DEFER', 'REJECT'] }, note: { type: 'string' } },
+            required: ['finding', 'decision', 'note'],
+            additionalProperties: false,
+          },
+        },
+        operatorApproved: { type: 'boolean', description: 'Set only after the operator has approved every REJECT and DEFER.' },
+        waitSeconds: { type: 'integer', minimum: 0, maximum: 300, description: 'For graph_semantic: how long to poll for finalized.' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'verify_mutant_spec',
+    description: 'Pre-flights a mutant spec in a short-lived child process, without touching src/. About 10 s cold.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        specPath: { type: 'string', pattern: '^docs/audits/[A-Za-z0-9._-]+-mutants\\.json$' },
+        reference: { type: 'boolean', default: false, description: 'For a spec written before its implementation: a missing target or zero-match snippet is SKIPPED.' },
+        checks: { type: 'array', items: { enum: ['snippet', 'typescript', 'wgsl'] } },
+      },
+      required: ['specPath'],
+      additionalProperties: false,
+    },
+  },
+];
+
+const tools = createRepoTools({ root: WORKSPACE_ROOT });
+const HANDLERS = { ladder_query: tools.ladderQuery, ladder_action: tools.ladderAction, verify_mutant_spec: tools.verifyMutantSpec };
+
+const server = new Server({ name: 'repo-tools', version: '1.0.0' }, { capabilities: { tools: {} } });
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+
+server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const handler = HANDLERS[request.params.name];
+  try {
+    if (!handler) throw new Error(`Unknown tool ${request.params.name}.`);
+    const result = await handler(request.params.arguments ?? {});
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+  } catch (err) {
+    return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true };
+  }
+});
+
+await server.connect(new StdioServerTransport());

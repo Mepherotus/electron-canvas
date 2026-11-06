@@ -1490,6 +1490,7 @@ State changes (docs/IMPLEMENTATION-LADDER.md)
   done <ID>             DONE; runs the mutation gate and promotes unblocked phases
   status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE> | mark <ID> as <STATUS>
   note <ID> "<text>" | add note to <ID> "<text>"   Append a [Handoff Note]
+  mutation-gate <ID>    Print the mutation gate as JSON; exit 1 on any failure
   scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"]
                                          Or: add phase <ID> ...
 
@@ -1526,6 +1527,14 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   ) {
     printImplementableNodes(phases);
     return;
+  }
+
+  // Machine-readable mutation gate, for `complete_worker` in repo-tools
+  if (args[0] === 'mutation-gate' && args[1]) {
+    const target = findPhaseOrExit(args[1], phases);
+    const gate = checkMutationGate(target.id, process.cwd(), gitSrcStatus, target.mutationRegression);
+    console.log(JSON.stringify(gate));
+    process.exit(gate.failures.length === 0 ? 0 : 1);
   }
 
   // 3. Validate DAG

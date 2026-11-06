@@ -1,0 +1,13 @@
+{
+  "name": "repo-tools-mcp",
+  "version": "1.0.0",
+  "description": "Local MCP server for ladder queries, Antigravity Desktop handoffs and mutant spec pre-flight",
+  "type": "module",
+  "main": "src/index.mjs",
+  "bin": {
+    "repo-tools": "src/index.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.6.0"
+  }
+}

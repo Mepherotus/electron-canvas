@@ -1,0 +1,12 @@
+{
+  "goldfish-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node ../scripts/goldfish-guard.mjs", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

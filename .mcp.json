@@ -3,7 +3,16 @@
     "wgsl-tools": {
       "type": "stdio",
       "command": "/bin/bash",
-      "args": [".agents/tools/wgsl-tools/run.sh"]
+      "args": [
+        ".agents/tools/wgsl-tools/run.sh"
+      ]
+    },
+    "repo-tools": {
+      "type": "stdio",
+      "command": "/bin/bash",
+      "args": [
+        ".agents/tools/repo-tools/run.sh"
+      ]
     }
   }
 }
