@@ -22,7 +22,7 @@ The product already runs only on WebGPU: `initApp()` (`src/ui/app.ts`) stops wit
    | Verdict | Files | Notes |
    | :--- | :--- | :--- |
    | **Delete whole** | `engine`, `bondDynamics`, `forces`, `thermostat`, `field` | `field` goes once setup uses plain arrays |
-   | **Split** | `deposit`, `poisson`, `pump`, `diagnostics` | Keep `depositCharge`; keep `relaxDirichletPhi` as a setup-only cold-start solve; keep contact geometry and `computeVoltages`; keep `voltmeterSampleCount` |
+   | **Split** | `deposit`, `poisson`, `pump`, `diagnostics` | Keep `depositCharge`; keep `relaxDirichletPhi` and `solvePoissonInit` as setup-only cold-start solves; keep `ContactSite`, contact geometry and `computeVoltages`; keep `voltmeterSampleCount` |
    | **Keep** | `materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng` | Their setup unit tests stay. `morph` loses its `Engine` type dependency. |
 
 4. **Zero-readback rendering stays in force.** This decision does not repeat the alternative ADR-0002 rejected, a GPU-only simulation with per-frame `mapAsync`. Playback diagnostics keep using the non-blocking staging ring of ADR-0017.

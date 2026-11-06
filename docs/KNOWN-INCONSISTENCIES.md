@@ -69,6 +69,25 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 | Feasibility: GPU-vs-First-Principles Physics Targets | CPU-measured: `tests/long/feasibility-lesson.test.ts` passes F2 and F7 only; F1, F3, F4, F5, F6 and F8 are `it.fails` under `LESSON_WORLD_OVERRIDES`. All eight `feasibility/cases/f*.ts` build the CPU `Engine` on drifted scene topologies, so F1–F8 have no GPU result. They are not ported (ADR-0021): each criterion is settled by a Tier 1 scenario or the owning `PHYS-*` phase. | F1, F6 `PHYS-1`; F3 `PHYS-2`; F4 `PHYS-0B`; F5 `PHYS-0`; F8 `PHYS-3` |
 | Live hover telemetry | In GPU mode the status bar prints `φ = — V · |E| = — V/cell`, because a live value needs a diagnostics slot that does not exist yet. | Unowned; decide with `UX-1` |
 
+### 2.5 Lesson Classification for Tier 2 Contracts (ADR-0021)
+There are 18 lessons: 12 presets in `STAGE1_EXPERIMENTS` and 6 planned. "New architecture" here means a preset with storyboard `steps`; the owner confirms that reading at the `GPU-ONLY-5` code-fit pass. That phase confirms this table from the code.
+
+| Lesson | Preset | Storyboard | Classification | Why | Owner of the contract |
+|---|---|---|---|---|---|
+| `L01` | `f1-materials-first-principles` | Yes | Deferred, smoke only | Steps 1 and 3 run below the `checkStability` floor, steps 3 and 4 patch in silicon, and its cell patches carried the `HOTFIX-3` gap | `6A-R` |
+| `L02` | `f2-field-before-flow` | Yes | Tier 2 eligible | Metal only; spec and copy issues belong to `6A-R` | `GPU-ONLY-5` |
+| `L03` | `f1-wide-vs-narrow` | Yes | Tier 2 eligible | Metal only; a failed relation here is a physics defect to mark, not relax | `GPU-ONLY-5` |
+| `L04` | `f4-capacitor` | Yes | Tier 2 eligible for ±4 V steps; step 4 deferred | Dielectric leakage is open | `GPU-ONLY-5`, `PHYS-0B` |
+| `L05` | `f5-inductor` | Yes | Deferred, `it.fails` or smoke | Inductance is untrusted | `PHYS-0` |
+| `L06` | `f7-silicon-temperature` | No | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
+| `L07` | `f7b-extrinsic-doping` | No | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
+| `L08` | `f8-pn-diode` | Yes | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
+| `L10` | `f9-mosfet-transistor` | No | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
+| None | `f3-energy-through-field` | No | Smoke only | Legacy layout | None |
+| None | `f6-metal-temperature` | No | Smoke only | Legacy layout | None |
+| None | `sandbox-editor` | No | Smoke only | No curriculum claim | None |
+| `L09`, `L11`–`L15` | Not implemented | No | No test yet | 6 planned lessons | `6C`, `6D` |
+
 ---
 
 ## 3. Portability & Publication Backlog

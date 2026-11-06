@@ -92,7 +92,7 @@ A worker's input is `.agent/tmp/phase-<ID>-handoff.md`, which the elephant gener
 
 ## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
 
-**ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. The order below applies once that gate clears.
+**ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. Run `GPU-ONLY-1` → `GPU-ONLY-2` → `GPU-ONLY-3` → `GPU-ONLY-4A` → `GPU-ONLY-4B` → `GPU-ONLY-5` → `GPU-ONLY-6` → `GPU-ONLY-7` first, one at a time. `UX-0` and `UX-2` may run alongside, but `UX-2` stays out of `src/ui/app.ts` during `GPU-ONLY-4B`. The order below applies once that gate clears.
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
@@ -130,24 +130,32 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1` | Gemini Argon | `Normal` | `High` |
-| **18** | **`PHYS-0C`** | `READY` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **19** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **20** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **22** | **`6.0`** | `READY` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **23** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **24** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **25** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **26** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **27** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **28** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **30** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **31** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **32** | **`HOTFIX-3`** | `READY` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **33** | **`PERF-1`** | `READY` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **34** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
+| **18** | **`GPU-ONLY-1`** | `READY` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
+| **19** | **`GPU-ONLY-2`** | `BLOCKED` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
+| **20** | **`GPU-ONLY-3`** | `BLOCKED` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`GPU-ONLY-4A`** | `BLOCKED` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
+| **22** | **`GPU-ONLY-4B`** | `BLOCKED` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
+| **23** | **`GPU-ONLY-5`** | `BLOCKED` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
+| **24** | **`GPU-ONLY-6`** | `BLOCKED` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `GPU-ONLY-7` | Gemini Argon | `Normal` | `High` |
+| **25** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `GPU-ONLY-6` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
+| **26** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **28** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **30** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **31** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **32** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
+| **33** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **34** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
+| **35** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
+| **36** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **37** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **38** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **39** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **40** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A` | Gemini Argon | `Normal` | `High` |
+| **41** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7` | `7A` | Gemini Argon | `Normal` | `High` |
+| **42** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -472,8 +480,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `6.0`: Headless Device & Circuit Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`)
 
 * **Phase ID:** `6.0`
-* **Status:** READY
-* **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`
+* **Status:** BLOCKED (GPU-ONLY-7)
+* **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
   * Before authoring the multi-step UI storyboards for 3-terminal transistors (`6C`) and multi-component analog/digital circuits (`6D`), this phase builds a headless physics verification suite (`tests/feasibility/curriculum-devices.test.ts`) to tune and lock in exact cell coordinates, doping strides, barrier parameters, and grid dimensions (`70x40`, `112x64`, `140x80`).
@@ -629,7 +637,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PARITY-1`
 * **Status:** DONE
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
-* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`
+* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
   * **Evidence (headless Dawn, seed 1, same preset / voltage / temperature / window on both paths; GPU through `new SimulationController({ presetId, device })` and `stepFrame()`, which follows the browser's frame loop but is not the same code; see F10):**
@@ -788,8 +796,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** READY
-* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`
+* **Status:** BLOCKED (GPU-ONLY-7)
+* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
   * **Lesson `L06`: Intrinsic Semiconductors, Band Gap & Thermal Activation (`f7-silicon-temperature`, Grid `70x40`)**
@@ -1155,11 +1163,327 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `GPU-ONLY-1`: Standalone GPU Evaluators & Silent-Zero Test Guard
+
+* **Phase ID:** `GPU-ONLY-1`
+* **Status:** READY
+* **Depends On (Upstream):** `PARITY-1`
+* **Depended On By (Downstream):** `GPU-ONLY-2`
+* **Functional Description:**
+  * **Problem:** `Engine.energy()` and `Engine.totalCharge()` are CPU-only, and `tests/gpu/` reaches them through `syncTo(cpu)`. ADR-0021 Decision 9 requires GPU evaluators before `src/sim/engine.ts` can go. WebGPU tests can also pass on an empty buffer: `pushErrorScope` appears in 2 of 19 `tests/gpu` test files, and the shared device helper does not apply it.
+  * **Deliver `src/webgpu/evaluators.ts`:** pure TypeScript with `Float64` accumulation over `GpuSnapshot` and an `EvaluatorContext` (`world`, `width`, `height`, `bonds`, `siteToNucleus`). Exports: `snapshotEnergy` (the six `Engine.energy()` terms plus `total`), `snapshotTotalCharge`, `snapshotMomentum` (electron and nuclear components kept separate), `poissonResidual` (the 9-point operator and right-hand side of `relaxPhiColor`) and `continuityResidual` (integer `rho`, `jx`, `jy` from `atomic<i32>` units).
+  * **Deliver `tests/gpu/helpers/guard.ts`:** `withValidationScope(device, fn)` wraps `fn` in `pushErrorScope('validation')` and fails on any popped error; `expectPositiveNorm(label, values)` fails when a companion norm is not strictly positive.
+  * **Rank 1 momentum target:** on a closed, neutral, undriven micro-scenario with no wall contact, `|dP_e + dP_n| <= N * dt * nActive * 9 * 2^-17 + N * sum(m|v|) * 2^-23` over `N = 100` `push`-only steps, with the budget below `0.1 * |dP_e|` so the check cannot pass on a weak reaction. The first term is the worst-case `FORCE_SCALE` rounding of nine core sites per active electron, and the second is `f32` velocity rounding.
+  * **Rank 1 energy target:** `|e1 / e0 - 1| < 0.02` over 500 steps in a conducting box with the thermostat off, with `e0 > 0`, the budget `tests/gpu/engine.test.ts` already applies. `snapshotTotalCharge` is unchanged over the same run.
+  * **Limits of `poissonResidual`:** it applies only to isolated Mehrstellen solves. Never call it on a stepped field, where incremental `phi` coupling and `jAlpha` apply (ADR-0021).
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * `src/webgpu/evaluators.ts` imports `slotAnchor` from `src/sim/bonds.ts`, `ElectronBoundState` from `src/sim/particles.ts` and the `GpuSnapshot` type from `src/webgpu/state.ts`. It must not import `Engine`, and it must not import `coreInteraction` from `src/sim/forces.ts`, which is deleted in `GPU-ONLY-6`: port the core term inline, including `displacementOnly` and shielded handling.
+  * The `originalSnippet` lines of `docs/audits/GPU-ONLY-1-mutants.json` are binding reference lines for `src/webgpu/evaluators.ts`. If a line must differ, change the spec in the same commit, record why with `npm run ladder note`, and keep the mutant's failure mode.
+  * Pure cases live in `tests/webgpu/evaluators.test.ts`, which runs in `npm test` without Dawn. `tests/gpu/evaluators.test.ts` holds the Dawn cases and uses the new guard. Tests may build their starting state with `Engine` as setup only, until `GPU-ONLY-3` replaces it.
+  * **Temporary port check (ADR-0021 Decision 9, owner ruling R1):** `tests/webgpu/evaluators-port.test.ts` compares `snapshotEnergy` term by term and `snapshotTotalCharge` with `Engine.energy()` and `Engine.totalCharge()` on the same static state, with no CPU stepping. Build the state with `packElectrons` / `unpackElectrons` and `packNuclei` / `unpackNuclei`, and perturb positions and velocities deterministically so all six terms are non-zero. Allow a relative error of `1e-6` for `f32` packing. Name the test temporary in its header; `GPU-ONLY-6` deletes it.
+  * **Momentum micro-scenario:** 24×24 all-`Metal` box, `fieldBoundary = 'conducting'`, `{ heatExchangeRate: 0, nucleusSpring: 0, fermiPressure: 0 }`. Electrons within 4 cells of a wall are made `Inactive` with zero velocity; the rest have velocity scaled by 0.25. Zero `fieldEB` with `writeBuffer`, then run `gpu.runStages(['push'])`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-1: Standalone GPU Evaluators & Silent-Zero Test Guard** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. Write `src/webgpu/evaluators.ts` with its `@module` header, using the reference lines in `docs/audits/GPU-ONLY-1-mutants.json`.
+  2. Write `tests/gpu/helpers/guard.ts`, then the closed-form cases, the temporary port check and the Dawn cases. Give every zero target a strictly positive companion norm.
+  3. Commit, run `npm run mutation:baseline -- docs/audits/GPU-ONLY-1-mutants.json`, harden the tests, commit, then run `npm run mutation:hardened -- docs/audits/GPU-ONLY-1-mutants.json`. No mutant may stay `SURVIVED` or `INVALID`.
+  4. Record the measured momentum residual and budget, and the measured energy drift, with `npm run ladder note`. Never tune a budget to pass.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done GPU-ONLY-1`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-1-1`:** Mutation report passes, and the guard exists for `GPU-ONLY-3` to backfill.
+  * **[Handoff Note]:** Code-fit pass 2026-11-06: evaluators prototyped in a disposable file with every mutant snippet present exactly once, and M12's snippet found once in `src/webgpu/layout.ts`. Six energy terms and total charge matched `Engine` on 4 scenes (`metalBlockScene`, `loopWithSwitchScene`, `f5-inductor`, `f8-pn-diode`), worst relative term error 4.8e-7. That prototype stepped the CPU 50 steps to populate terms, so the real test must perturb state deterministically instead. `GpuSnapshot` already holds `siteX`, `siteY`, `mass`, `charge`, `contactShielded` and `spots`; only `spotStiffness`, `spotFreeingEnergy`, `spotA`, `spotB` and `spotDir` come from context. Momentum was measured on `llvmpipe`: with electrons clear of walls, `|dP| = 2.9e-5` against `|dP_e| = 5.4` and budget `0.136` at `N = 100`. At `N = 500` wall contact gives `|dP| = 3.1`, and a metal block in vacuum fails even at `N = 1`, because outer walls, material barriers and fields all exchange momentum. So `N` stays at 100 and the scene stays all-`Metal`. M5 is not equivalent only with a displaced nucleus in `displacementOnly`: unguarded 0.2957 against guarded 0, and equal in `full` mode.
+  * **[Handoff Note]:** `M14` (stale `EvaluatorContext` after a cell morph) is deferred to `docs/audits/GPU-ONLY-2-mutants.json`, because plain-state morph arrives there. In this phase, `snapshotEnergy` throws when a bound electron's slot is at or above `2 * bonds.spotCount`.
+  * **[Handoff Note]:** `schemaVersion: 2` in `docs/audits/GPU-ONLY-1-mutants.json` mirrors the mutation report's field. The runner reads `mutants` and ignores the rest of the spec file.
+
+---
+
+## Phase `GPU-ONLY-2`: TypeScript Setup Layer Extraction
+
+* **Phase ID:** `GPU-ONLY-2`
+* **Status:** BLOCKED (GPU-ONLY-1)
+* **Depends On (Upstream):** `GPU-ONLY-1`
+* **Depended On By (Downstream):** `GPU-ONLY-3`
+* **Functional Description:**
+  * **Problem:** `WebGPUEngine.create` and `GpuState` take a CPU `Engine`, and `morphSceneCells` mutates an `Engine`. Every GPU run therefore constructs the solver, and it cannot be deleted.
+  * **Deliver a behaviour-preserving extraction:** a plain `SimState` built by `buildSimState(scene, world)`, an electrode drive split out of `ElectronPump` (contact geometry, `computeVoltages`, active terminals, contact shielding), a small simulation clock, `voltmeterSampleCount` in a retained helper, `relaxDirichletPhi` on a plain potential grid as a setup-only cold-start solve, and `morphSceneCells` on `SimState`.
+  * `Engine` composes the extracted code and steps as before. `WebGPUEngine.create`, `GpuState.create`, `updatePumpContacts` and `syncMorphedState` take setup types, not `Engine`.
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * **`src/sim/` file and symbol split (ADR-0021 Decision 3):**
+    * **Keep whole:** `materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`.
+    * **Split `deposit.ts`:** keep `depositCharge`; `depositCurrent`, `depositSegment` and `depositRibbonTransfer` go in `GPU-ONLY-6`.
+    * **Split `poisson.ts`:** keep `relaxDirichletPhi` and `solvePoissonInit` as setup-only cold-start code on a plain potential grid; `gaussError` goes once nothing uses it.
+    * **Split `pump.ts`:** keep `ContactSite` and the contact geometry in `ElectronPump`: `rebuild`, `syncFromScene`, `computeVoltages`, `updateActiveTerminals`, `syncContactShielded`. `apply` goes in `GPU-ONLY-6`, and `voltageBetween` is imported only for it.
+    * **Split `diagnostics.ts`:** keep `voltmeterSampleCount` and the `Rect` type; every `Engine`-based sampler goes once `src/ui/probes.ts` reads GPU diagnostics.
+    * **Delete whole in `GPU-ONLY-6`:** `engine`, `bondDynamics`, `forces`, `thermostat`, `field`.
+  * Keep `src/sim/` as the path; there is no `src/core/`.
+  * The frozen solver's behaviour must not change. Moving code out of solver files is allowed by ADR-0021.
+  * This is one phase on purpose: a half-extracted state, with `GpuState` split across `Engine` and `SimState`, is harder to verify than the whole move.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-2: TypeScript Setup Layer Extraction** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. Enumerate every `Engine` field read by `src/webgpu/state.ts` and `src/webgpu/engine.ts`, and map each to `SimState` or the electrode drive.
+  2. Extract the setup code and make `Engine` compose it. Keep `tests/sim/engineStages.test.ts` golden hashes unchanged, and add no new golden values.
+  3. Add a test that the initial GPU upload bytes from `buildSimState` equal those from the `Engine` path for every preset, at step 0 only.
+  4. Move `WebGPUEngine.create` and `GpuState` onto setup types.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, the mutation stages for `docs/audits/GPU-ONLY-2-mutants.json`, then `npm run ladder done GPU-ONLY-2`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-2-1`:** Populate concrete hook points at the code-fit pass, once `GPU-ONLY-1` is `DONE`.
+  * **[Handoff Note]:** Elephant writes `docs/audits/GPU-ONLY-2-mutants.json` at this phase's code-fit pass. It must include `M14`: `EvaluatorContext` built before a cell morph is rejected or refreshed after it, so evaluators never read stale spot tables.
+  * **[Handoff Note]:** Step-0 upload byte identity is allowed by ADR-0021 Decision 6. Multi-step outputs are not.
+
+---
+
+## Phase `GPU-ONLY-3`: Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite
+
+* **Phase ID:** `GPU-ONLY-3`
+* **Status:** BLOCKED (GPU-ONLY-2)
+* **Depends On (Upstream):** `GPU-ONLY-2`
+* **Depended On By (Downstream):** `GPU-ONLY-4A`
+* **Functional Description:**
+  * **Problem:** 12 `tests/gpu` files and 3 `tests/webgpu` files import solver modules, and many compare against CPU results. Physics verification must move to the ADR-0021 Tier 1.
+  * **Tier 1 scenarios, with zero dependency on lesson presets:** vacuum box, 2-electrode Dirichlet box, uniform strip and closed box, in a shared `tests/gpu/helpers/microScenes.ts`.
+  * **Rank 1:** energy, charge and momentum through `src/webgpu/evaluators.ts`, and integer continuity through `continuityResidual`.
+  * **Rank 2:** D'Alembert wave propagation; harmonic Mehrstellen potentials through `poissonResidual`; cyclotron radius and frequency; uniform-field line integrals.
+  * **Port these analytic sources into Tier 1 on `WebGPUEngine`:**
+    * `tests/sim/voltmeterCalibration.test.ts`: cases `C1`, `C2`, `C3`, `B1a`, `B1b`, `B2`. Its 4 preset cases are not Tier 1: the `f1-wide-vs-narrow` and `f4-capacitor` bounds go to `GPU-ONLY-5`, and the `f8-pn-diode` and `f5-inductor` cases stay deferred.
+    * `tests/sim/forces.test.ts`: `Boris gyration preserves speed and period`, `E×B drift`, `Boris pure E acceleration with zero B field`, and `domain boundary always reflects regardless of velocity`. This is the source of the cyclotron oracle: `tests/e2e/tier1-features.test.ts` contains no cyclotron test.
+    * `tests/e2e/tier1-features.test.ts`: `F1.1` and `F1.2` (specular wall reflection), `F6.1` and `F6.2` (closed-box energy exchange).
+    * `tests/gpu/fields.test.ts`: the two Gaussian pulse cases compare with the CPU today, so restate them against the analytic D'Alembert solution.
+  * **Fermi oracle (ADR-0021 Decision 7):** a deterministic stage test on a smooth synthetic `n(x, y)` asserting `-grad P_F(n)` to `f32` tolerance, and an ensemble test that transverse variance is strictly larger with Fermi pressure on than off, on the same seed.
+  * **Rank 3:** `2^p` self-convergence on smooth fields, stopping at the `f32` floor.
+  * **Salvage from `feasibility/`, as Tier 1 relations with no stored numbers:** `F1` current scaling with strip width on a uniform strip, and `F2` wave-front arrival before charge drift.
+  * Retire `tests/gpu/parity.test.ts`, `feasibility/gpu-parity.ts` once nothing imports it, and the CPU comparison parts of the remaining stage tests. Every rewritten test uses `withValidationScope` and companion norms.
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * No test in this phase imports `Engine` or calls `syncTo`. Starting state comes from `buildSimState`.
+  * Do not port the F1–F8 cases or `tests/e2e/tier*.test.ts` wholesale (ADR-0021 Decision 11). Port only analytic content.
+  * A scenario that fails on real physics stays `it.fails` with an owning `PHYS-*` phase. Never adjust the oracle to match the GPU.
+  * Run this phase before host decoupling: it shares no source files with `GPU-ONLY-4A`, but both edit tests widely, so they run in sequence.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-3: Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. List each existing assertion in the files being rewritten, and map it to a kept, replaced or retired outcome for the Goldfish and drift audit.
+  2. Build `tests/gpu/helpers/microScenes.ts`, then the Rank 1, Rank 2 and Rank 3 tests and the two-part Fermi oracle.
+  3. Rewrite stage tests onto `buildSimState` and evaluators, and retire pure parity tests.
+  4. Run the mutation stages for `docs/audits/GPU-ONLY-3-mutants.json`.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `npm run ladder done GPU-ONLY-3`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-3-1`:** Populate concrete hook points at the code-fit pass.
+  * **[Handoff Note]:** Elephant writes `docs/audits/GPU-ONLY-3-mutants.json` on WGSL stages at this phase's code-fit pass, so weaker rewritten assertions cannot pass unnoticed.
+
+---
+
+## Phase `GPU-ONLY-4A`: Session Decoupling, Live-State Lesson Patches & UI Test Migration
+
+* **Phase ID:** `GPU-ONLY-4A`
+* **Status:** BLOCKED (GPU-ONLY-3)
+* **Depends On (Upstream):** `GPU-ONLY-3`
+* **Depended On By (Downstream):** `GPU-ONLY-4B`
+* **Functional Description:**
+  * **Problem:** `SimulationSession` and `SimulationController` hold a CPU `Engine` for clock, electrode drive, active terminals, morphing and probe sampling, and 9 `tests/ui` files use it.
+  * **Deliver:** session and controller on `SimState`, the electrode drive and the clock. `src/ui/probes.ts` and `src/ui/bandProfile.ts` read GPU diagnostics and setup state instead of `Engine`.
+  * **Folds `HOTFIX-3`:** a lesson step with `cellPatches` must keep the live particle state. `SimulationSession.applyLessonStep` awaits a snapshot, morphs that plain state and uploads it, so particles outside the patch are untouched. The path becomes asynchronous. There is no other correct path once the CPU state is gone.
+  * **Acceptance for the fold:** after a patch, every particle outside the patched sites keeps its pre-patch position and velocity, compared between two live states. No stored numbers.
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * **The 9 coupled `tests/ui` files:**
+    * **Read setup state only, move to `SimState`:** `tests/ui/bandProfile.test.ts`, `tests/ui/canvas-divergence.test.ts`, `tests/ui/controls.test.ts`, `tests/ui/probes.test.ts`.
+    * **Host plumbing, use the fake GPU engine:** `tests/ui/appWorldSettings.test.ts`, `tests/ui/workspaceEvents.test.ts`.
+    * **Step physics, split:** `tests/ui/app.test.ts` (4 stepping lines), `tests/ui/experiments.test.ts` (10), `tests/ui/lessons.test.ts` (17). Plumbing and static schema checks stay in `npm test`; stepping moves to the GPU config, or retires if Tier 1 covers it.
+  * **Test strategy:** add `tests/ui/helpers/fakeGpuEngine.ts`, extending the `mockGpuEngine` pattern already in `tests/ui/app.test.ts`, so host plumbing tests stay fast and Dawn-free in `npm test`. Tests that read setup state only use `SimState` and need no fake.
+  * Physics-stepping assertions in `tests/ui/experiments.test.ts`, `tests/ui/lessons.test.ts` and `tests/ui/app.test.ts` (31 stepping lines at the 2026-11-06 count) move to the GPU config, or retire if they duplicate Tier 1.
+  * `src/ui/sessionController.ts` keeps zero DOM dependencies. The CPU `cpuEngine.step()` branch stays until `GPU-ONLY-6` removes it.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-4A: Session Decoupling, Live-State Lesson Patches & UI Test Migration** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. List every `Engine` use in `src/ui/sessionController.ts`, `src/ui/probes.ts` and `src/ui/bandProfile.ts`, and say what replaces each one and what else that call did.
+  2. Decouple them, and make `applyLessonStep` preserve live state through a snapshot.
+  3. Add the fake GPU engine, migrate the 9 `tests/ui` files named in this phase, and move stepping assertions to the GPU config.
+  4. Update `docs/KNOWN-INCONSISTENCIES.md` for the fold, and note the `HOTFIX-3` outcome on that phase with `npm run ladder note HOTFIX-3`.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run test:long && npm run build`, then `npm run ladder done GPU-ONLY-4A`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-4A-1`:** Populate concrete hook points at the code-fit pass.
+  * **[Handoff Note]:** Owner authorised splitting the host phase. It is split because `src/ui/app.ts` (3,337 lines, 62 `cpuEngine` references) and `src/ui/sessionController.ts` (2,906 lines, 50 references) with 9 test files exceed one worker pass, and the session layer must settle before the browser host moves.
+  * **[Handoff Note]:** The freeze still applies to the `HOTFIX-3` phase itself. Its work is delivered here, and `GPU-ONLY-7` closes or rescopes it.
+
+---
+
+## Phase `GPU-ONLY-4B`: Browser Host, Snapshot Export & GPU-Only Measurement
+
+* **Phase ID:** `GPU-ONLY-4B`
+* **Status:** BLOCKED (GPU-ONLY-4A)
+* **Depends On (Upstream):** `GPU-ONLY-4A`
+* **Depended On By (Downstream):** `GPU-ONLY-5`
+* **Functional Description:**
+  * **Problem:** `src/ui/app.ts` still reads `cpuEngine`, and JSON download and share links call `gpuEngine.syncTo(cpuEngine)` (`downloadCurrentJson` and the share button). `scripts/measure.ts` defaults to the CPU `Engine`, and `bench/run.ts` builds one.
+  * **Deliver:** `src/ui/app.ts` free of `Engine`, export and share serialized from `GpuSnapshot`, `scripts/measure.ts` GPU-only with no direct CPU path and no `--engine cpu`, and `bench/run.ts` on `SimState`.
+  * `#e=` and JSON saved before this phase still load. Compare the saved fields with what a running session holds, field by field.
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * Zero-readback playback is unchanged: snapshots run only on explicit user actions, never inside `requestAnimationFrame`.
+  * Update `AGENTS.md` §1 for `npm run measure`, and `tests/scripts/measure.test.ts`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-4B: Browser Host, Snapshot Export & GPU-Only Measurement** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. List every `cpuEngine` use in `src/ui/app.ts`, and what replaces it.
+  2. Decouple `src/ui/app.ts`, and move export and share onto `GpuSnapshot` with a field-by-field round-trip test.
+  3. Make `scripts/measure.ts` GPU-only, and move `bench/run.ts` onto `SimState`.
+  4. Follow the visual review protocol in the Worker Contract.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run test:long && npm run build`, then `npm run ladder done GPU-ONLY-4B`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-4B-1`:** Populate concrete hook points at the code-fit pass.
+
+---
+
+## Phase `GPU-ONLY-5`: Scoped Tier-2 Lesson Contracts & CI Evaluation
+
+* **Phase ID:** `GPU-ONLY-5`
+* **Status:** BLOCKED (GPU-ONLY-4B)
+* **Depends On (Upstream):** `GPU-ONLY-4B`
+* **Depended On By (Downstream):** `GPU-ONLY-6`
+* **Functional Description:**
+  * **Problem:** `tests/long/lesson-parity.test.ts` compares engines, and behavioural contracts on untrusted lessons would lock defects in.
+  * **Lesson classification (18 lessons: 12 presets in `STAGE1_EXPERIMENTS` and 6 planned). Confirm it from the code, and record any change with `npm run ladder note`. "New architecture" here means a preset with storyboard `steps`:**
+    * **Tier 2 eligible, behavioural contracts:** `L02` `f2-field-before-flow`; `L03` `f1-wide-vs-narrow`; `L04` `f4-capacitor` for its ±4 V steps only.
+    * **Deferred to `6A-R`, smoke only:** `L01` `f1-materials-first-principles` (steps 1 and 3 run below the `checkStability` temperature floor, steps 3 and 4 patch in silicon, and its cell patches carried the `HOTFIX-3` gap).
+    * **Deferred to `PHYS-0B`:** `L04` step 4 (8 V AC). Leakage at 10 V stays open.
+    * **Deferred to `PHYS-0`, `it.fails` or smoke:** `L05` `f5-inductor`.
+    * **Deferred to `PHYS-3`, `it.fails` or smoke:** `L06` `f7-silicon-temperature`, `L07` `f7b-extrinsic-doping`, `L08` `f8-pn-diode`, `L10` `f9-mosfet-transistor`. Only `L08` has a storyboard.
+    * **Legacy layouts, smoke only:** `f3-energy-through-field` and `f6-metal-temperature`, which have no storyboard and no `L` number.
+    * **No curriculum claim, smoke only:** `sandbox-editor`.
+    * **Not implemented, no test yet:** `L09`, `L11`, `L12`, `L13`, `L14`, `L15`. `6C` and `6D` own them.
+  * **Tier 2 contracts** apply to trusted lessons only, as relations from first principles: signs, ratios, and the `|V| <= 1.15 * |V_source|` bound. Never compare with stored numbers (ADR-0021 Decision 6).
+  * **Deferred lessons** get non-crash smoke checks on `WebGPUEngine`, or `it.fails` naming the owning `PHYS-*` phase.
+  * **Restate `KNOWN_GAPS`:** each row becomes a Tier 1 scenario, a Tier 2 contract or a named `PHYS-*` target, and the CPU comparison goes. Retire `tests/long/lesson-parity.test.ts`, `tests/long/feasibility-parity.test.ts` and `tests/long/feasibility-lesson.test.ts` in that form.
+  * **CI evaluation (ADR-0021 Decision 13):** try a headless Dawn / `llvmpipe` smoke and stage-oracle job in GitHub Actions, with a budget under 3 minutes. Record the measured time and the adapter, and add the job if it works. If it cannot work, stop for an owner decision before `GPU-ONLY-6`.
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * Physics-stepping contracts run under the GPU config. Static lesson-schema checks stay in `tests/ui/lessons.test.ts`.
+  * Long multi-step sweeps stay in `npm run test:long`, local only.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-5: Scoped Tier-2 Lesson Contracts & CI Evaluation** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. Classify every preset, cite the evidence, and record the table with `npm run ladder note GPU-ONLY-5`.
+  2. Write Tier 2 contracts for trusted lessons and smoke checks or `it.fails` for the rest.
+  3. Restate every `KNOWN_GAPS` row, then retire the CPU comparison suites.
+  4. Evaluate the CI job and record the result.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run test:long && npm run build`, then `npm run ladder done GPU-ONLY-5`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-5-1`:** Populate concrete hook points at the code-fit pass.
+  * **[Handoff Note]:** The classification also lives in `docs/KNOWN-INCONSISTENCIES.md` §2.5. Update both together. The count of 18 is 12 presets plus 6 planned lessons, 6 presets have storyboards, and treating a storyboard as the "new architecture" is the elephant's reading, which the owner confirms at this phase's code-fit pass.
+  * **[Handoff Note]:** If a trusted lesson fails its first-principles contract, it is a physics defect, not a test to relax: mark it `it.fails`, name the owner and reclassify it.
+
+---
+
+## Phase `GPU-ONLY-6`: Delete the CPU Solver & Legacy Suites, Unify Test Routing
+
+* **Phase ID:** `GPU-ONLY-6`
+* **Status:** BLOCKED (GPU-ONLY-5)
+* **Depends On (Upstream):** `GPU-ONLY-5`
+* **Depended On By (Downstream):** `GPU-ONLY-7`
+* **Functional Description:**
+  * **Delete whole:** `src/sim/engine.ts`, `src/sim/bondDynamics.ts`, `src/sim/forces.ts`, `src/sim/thermostat.ts`, `src/sim/field.ts`.
+  * **Finish the splits, keeping only:** `depositCharge` in `deposit.ts`; `relaxDirichletPhi` and `solvePoissonInit` in `poisson.ts`; `ContactSite` and the contact geometry (`rebuild`, `syncFromScene`, `computeVoltages`, `updateActiveTerminals`, `syncContactShielded`) in `pump.ts`; `voltmeterSampleCount` and the `Rect` type in `diagnostics.ts`.
+  * **Keep whole:** `materials`, `scene`, `world`, `psu`, `morph`, `bonds`, `particles`, `rng`.
+  * **Delete tests:** the other `tests/sim/` solver tests, `tests/e2e/tier*.test.ts`, `tests/feasibility/`, the temporary `tests/webgpu/evaluators-port.test.ts`, and `feasibility/**`.
+  * **Do NOT delete:** `tests/sim/bonds.test.ts`, `tests/sim/morph.test.ts`, `tests/sim/psu.test.ts`, `tests/sim/rng.test.ts`, `tests/sim/scene.test.ts`, `tests/sim/world.test.ts`. Three of them import solver code today (`bonds` imports `bondDynamics`; `morph` and `psu` import `Engine`, and `psu` also `poisson`), so rewrite those imports onto setup code. Remove only assertions on solver behaviour, and list each removed assertion.
+  * **Delete tooling:** `bench/cpu-step.ts`, and the `bench:cpu` and `feasibility` scripts.
+  * **Exit criteria:** 100% pass on Tier 1 micro-scenarios and on setup and UI suites. Semiconductor and inductance lesson targets may stay deferred or `it.fails` with a named `PHYS-*` owner.
+  * Set ADR-0021 to `Accepted`, end its Transition section, and remove interim wording from `AGENTS.md`, `src/sim/AGENTS.md`, `docs/architecture.md`, the README and the skills.
+* **Architectural / Design Description:**
+  * Maintain the inward hierarchy `src/ui/ -> src/webgpu/ -> src/sim/`, where `src/sim/` is the shared schema and setup layer, and the limits `maxStorageBuffersPerShaderStage <= 8` and `@workgroup_size <= 256`.
+  * **Salvage from `feasibility/` before deleting it:** `mean` and `sampleSd` (`analysis.ts`), `getAdapterString` (`gpu-parity.ts`), and the `createF7Scene` and `createF5SpiralScene` helpers used by `bench/run.ts`. Those are the imports outside the suite at the 2026-11-06 count; re-check at the code-fit pass, including `LESSON_WORLD_OVERRIDES`.
+  * **Routing:** move `tests/webgpu/{fields,stages,diagnostics}.test.ts` under `tests/gpu/`, so the excludes in `vitest.config.ts` and the routing in `scripts/mutation-runner.mjs` follow directories. Keep two configs unless the `GPU-ONLY-5` CI result allows one: `npm test` should stay Dawn-free.
+  * Remove `feasibility/` from `scripts/audit-headers.ts` and `scripts/export-graph-docs.ts`. Change these scripts only with their tests green.
+  * `docs/audits/VER-5F-mutants.json` targets `src/sim/field.ts` and `tests/sim/voltmeterCalibration.test.ts`, so it cannot run again. The ladder checks it only on a phase with that regression line, and that phase, `FIX-5F`, is `DONE`. Record this in the ADR-0021 amendment and keep the audit files.
+  * Graphify drops deleted files without `--force`, and `merge` retires their saved nodes. Never pass `--force`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 100 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Implement **Phase GPU-ONLY-6: Delete the CPU Solver & Legacy Suites, Unify Test Routing** according to this handoff file.
+
+  0. Follow the Worker Contract at the top of this handoff file. In short: every `[Handoff Note]` in this phase is binding and overrides the text above it; measure with `--engine gpu` only; record every changed number with `npm run ladder note`; never weaken a gate or a conservation assertion; never commit a numerical output of a coupled multi-step run as a reference; set the phase `BLOCKED` and stop if a target cannot be met.
+  1. Confirm no `src/` import reaches a deleted file, and that evaluators cover `energy()`, `totalCharge()` and momentum.
+  2. Move salvaged helpers, then delete the listed files and finish the splits.
+  3. Unify routing and update governance text.
+  4. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run test:long && npm run build`, `npm run ladder:validate` and `npm run headers:audit`, then `npm run ladder done GPU-ONLY-6`, then `npm run graph:semantic`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-6-1`:** Re-list the import surface at the code-fit pass.
+
+---
+
+## Phase `GPU-ONLY-7`: Open-Phase Rescope After CPU Retirement
+
+* **Phase ID:** `GPU-ONLY-7`
+* **Status:** BLOCKED (GPU-ONLY-6)
+* **Depends On (Upstream):** `GPU-ONLY-6`
+* **Depended On By (Downstream):** `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1`
+* **Functional Description:**
+  * **Elephant phase, no worker.** Rescope all 18 phases that were open when this phase was written: remove CPU and parity instructions, and restate targets through the ADR-0021 oracle hierarchy and test tiers. At scaffold time those phases held 240 matches for `cpu`, `parity`, `both engines` or `src/sim`.
+  * **`HOTFIX-3`:** close or rescope it against what `GPU-ONLY-4A` delivered.
+  * **`6.0`:** supersede it. Its feasibility gate rests on the retired `feasibility/` harness, so restate what its downstream phases `6C`, `6D` and `PHYS-1` need.
+  * **`PHYS-1`:** remove the engine-unification and attribution work. **`PERF-1`:** re-measure the test suite first, because the migration changes what it targets.
+  * Lifting the block on `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B` and `PERF-1` ends the ADR-0021 freeze. `PHYS-0`, `6A-R`, `PHYS-1`, `PHYS-2`, `PHYS-3`, `6C` and `6D` follow through their existing edges.
+* **Architectural / Design Description:**
+  * Each rescoped phase needs its code-fit pass and Goldfish review before its handoff, as `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 requires.
+  * Update the Master Execution Matrix and the Recommended Execution Order, and remove the freeze text from `AGENTS.md` and the ladder guardrails.
+* **Prompt Metadata:**
+  * **Model:** `Claude Opus 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Keep your reasoning and output concise. Run **Phase GPU-ONLY-7: Open-Phase Rescope After CPU Retirement** as the elephant.
+
+  0. Read ADR-0021 and every open phase block in full.
+  1. Rescope each open phase, and record what changed with `npm run ladder note`.
+  2. Close or rescope `HOTFIX-3`, and supersede `6.0`.
+  3. Remove the freeze text, update the matrix and the execution order, and run `npm run ladder:validate`.
+  4. Run `npm run ladder done GPU-ONLY-7`, and flag `npm run graph:semantic` for Antigravity.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `GPU-ONLY-7-1`:** No open phase mentions CPU measurement or CPU/GPU parity.
+
+---
+
 ## Phase `PHYS-0C`: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure
 
 * **Phase ID:** `PHYS-0C`
-* **Status:** READY
-* **Depends On (Upstream):** `PARITY-1`
+* **Status:** BLOCKED (GPU-ONLY-7)
+* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-1`, `7A`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** electrons visibly bunch along conductor edges in some simulations, and the owner asked why Fermi pressure is not on by default.
@@ -1302,8 +1626,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PHYS-0B`: Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor
 
 * **Phase ID:** `PHYS-0B`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`, `PARITY-1`
+* **Status:** BLOCKED (GPU-ONLY-7)
+* **Depends On (Upstream):** `6A`, `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`
 * **Functional Description:**
   * **Problem (user report and Elephant review, November 2026):** in `L04` (`f4-capacitor`), the `Insulator` dielectric begins conducting a steady stream of electrons after a few thousand steps, so the capacitor stops blocking DC.
@@ -1944,8 +2268,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `HOTFIX-3`: GPU State Preservation Across Lesson Cell Patches
 
 * **Phase ID:** `HOTFIX-3`
-* **Status:** READY
-* **Depends On (Upstream):** `PARITY-1`
+* **Status:** BLOCKED (GPU-ONLY-7)
+* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * In GPU mode, a lesson step with `cellPatches` must keep the live particle state. Today `SimulationSession.applyLessonStep` runs `syncMorphedState`, which uploads the frozen CPU particles over the GPU ones while `E` and `phi` stay, so the learner's running circuit jumps back to its state at the last CPU sync (`PARITY-1` finding F11; all 4 steps of `f1-materials-first-principles`).
@@ -1972,8 +2296,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `PERF-1`: Test Suite Speed, Chrome Lifecycle & Hardware Parity Check
 
 * **Phase ID:** `PERF-1`
-* **Status:** READY
-* **Depends On (Upstream):** `PARITY-1`
+* **Status:** BLOCKED (GPU-ONLY-7)
+* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Problem (Elephant review of `artifacts/test-performance-findings.md`, 2026-11-05):** one test file dominates `npm run test:gpu`, the headless Chrome instance has to be started by hand, and no gate compares the software GPU with a real one.

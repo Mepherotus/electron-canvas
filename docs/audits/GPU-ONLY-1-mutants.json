@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "GPU-ONLY-1",
+  "mutants": [
+    {
+      "id": "M1",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "kinetic-factor",
+      "originalSnippet": "kineticElectrons += 0.5 * me * (vx * vx + vy * vy);",
+      "mutatedSnippet": "kineticElectrons += me * (vx * vx + vy * vy);",
+      "failureMode": "Electron kinetic energy doubles, so every drift ratio is measured against the wrong total.",
+      "analyticalOracle": "One free electron with me = 1 and v = (3, 4): kineticElectrons = 12.5, with companion |v| > 0."
+    },
+    {
+      "id": "M2",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "spring-anchor",
+      "originalSnippet": "const dx = nuclei.x[k] - nuclei.siteX[k];",
+      "mutatedSnippet": "const dx = nuclei.x[k] - nuclei.oldX[k];",
+      "failureMode": "Spring energy measures the displacement over one step instead of from the lattice site.",
+      "analyticalOracle": "Nucleus at x = site + 0.3 with oldX = x and K = 20: nucleusSprings = 0.9."
+    },
+    {
+      "id": "M3",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "freeing-cap",
+      "originalSnippet": "bondPotential += Math.min(springU, Ef);",
+      "mutatedSnippet": "bondPotential += springU;",
+      "failureMode": "A stretched bond counts more than its freeing energy, hiding bond-event energy errors.",
+      "analyticalOracle": "Bound electron with 0.5 * k * d^2 = 3 Ef: bondPotential = Ef exactly, and with a short bond, 0.5 * k * d^2."
+    },
+    {
+      "id": "M4",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "bound-filter",
+      "originalSnippet": "if (electrons.bound[i] !== ElectronBoundState.Bound) continue;",
+      "mutatedSnippet": "if (electrons.bound[i] === ElectronBoundState.Inactive) continue;",
+      "failureMode": "Free electrons with a stale slot add bond energy they do not have.",
+      "analyticalOracle": "Free electron with slot >= 0 adds 0 to bondPotential, with a companion Bound electron adding > 0."
+    },
+    {
+      "id": "M5",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "coincidence-guard",
+      "originalSnippet": "if (distSq <= 1e-24) {",
+      "mutatedSnippet": "if (distSq < 0) {",
+      "failureMode": "Without the guard the displacementOnly term reports U0 - Us at coincidence instead of 0, as Engine.energy() does.",
+      "analyticalOracle": "latticeScattering = displacementOnly, unshielded, electron exactly on a nucleus displaced 0.2 from its site, U0 = 2, sigma = 0.5: term = 0. Unguarded value is 0.2957. Equivalent in full mode, so the oracle must use a displaced nucleus."
+    },
+    {
+      "id": "M6",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "shield-branch",
+      "originalSnippet": "if (isShielded && mirrorBoundaryCore) return U0 * Math.exp(-distSq * invSigma2);",
+      "mutatedSnippet": "if (isShielded) return U0 * Math.exp(-distSq * invSigma2);",
+      "failureMode": "Shielded contact nuclei gain a core potential outside the mirror regime.",
+      "analyticalOracle": "Shielded nucleus, mirrorBoundaryCore false, r = 0.2: term = 0. With mirrorBoundaryCore true and full scattering: U0 * exp(-r^2 / sigma^2)."
+    },
+    {
+      "id": "M7",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "field-constant",
+      "originalSnippet": "const mu0 = 1 / (eps0 * c * c);",
+      "mutatedSnippet": "const mu0 = 1 / (eps0 * c);",
+      "failureMode": "Magnetic energy is scaled by c instead of c^2, so flux energy is wrong for every c other than 1.",
+      "analyticalOracle": "Uniform Bz = 2, E = 0, c = 5, eps0 = 1, dx = 1: field = 0.5 * eps0 * c^2 * Bz^2 per cell."
+    },
+    {
+      "id": "M8",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "cell-area",
+      "originalSnippet": "const field = (0.5 * eps0 * (sumEx2 + sumEy2) + (0.5 / mu0) * sumBz2) * cellArea;",
+      "mutatedSnippet": "const field = 0.5 * eps0 * (sumEx2 + sumEy2) + (0.5 / mu0) * sumBz2;",
+      "failureMode": "Field energy loses its cell area and is mis-weighted against particle energy.",
+      "analyticalOracle": "Uniform Ex = 1 on N faces at dx = 0.5: field = 0.5 * eps0 * N * 0.25."
+    },
+    {
+      "id": "M9",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "charge-inactive",
+      "originalSnippet": "if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) activeElectrons++;",
+      "mutatedSnippet": "activeElectrons++;",
+      "failureMode": "Inactive electrons count as charge, so a neutral state reads as charged.",
+      "analyticalOracle": "3 nuclei of charge +1, 3 electrons, 1 Inactive: total charge = +1."
+    },
+    {
+      "id": "M10",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "momentum-mass",
+      "originalSnippet": "pxNuclei += snap.nuclei.mass[k] * snap.nuclei.vx[k];",
+      "mutatedSnippet": "pxNuclei += snap.nuclei.vx[k];",
+      "failureMode": "Nuclear momentum ignores mass, so the reaction balance fails or passes by accident.",
+      "analyticalOracle": "Two nuclei of masses 100 and 400 with vx 0.5 and 0.25: pxNuclei = 150."
+    },
+    {
+      "id": "M11",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "momentum-inactive",
+      "originalSnippet": "if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += me * snap.electrons.vx[i];",
+      "mutatedSnippet": "pxElectrons += me * snap.electrons.vx[i];",
+      "failureMode": "Inactive electrons with stale velocity add momentum.",
+      "analyticalOracle": "Inactive electron with vx = 2 adds 0, with a companion active electron adding > 0."
+    },
+    {
+      "id": "M12",
+      "targetFile": "src/webgpu/layout.ts",
+      "targetTest": "tests/gpu/evaluators.test.ts",
+      "archetype": "decode-offset",
+      "originalSnippet": "vy[k] = dv.getFloat32(offset + 12, true);",
+      "mutatedSnippet": "vy[k] = dv.getFloat32(offset + 8, true);",
+      "failureMode": "Nucleus vy decodes from the vx slot, so every snapshot evaluator reads the wrong momentum and energy.",
+      "analyticalOracle": "GPU round trip of nuclei with vx != vy through readSnapshot: decoded vy equals the uploaded value within f32 tolerance, with companion |vy - vx| > 0."
+    },
+    {
+      "id": "M13",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "poisson-sign",
+      "originalSnippet": "const residual = 4 * axial + diagonal + 6 * dx2OverEps0 * rho[idx] - 20 * phi[idx];",
+      "mutatedSnippet": "const residual = 4 * axial + diagonal - 6 * dx2OverEps0 * rho[idx] - 20 * phi[idx];",
+      "failureMode": "The residual uses the opposite source sign from relaxPhiColor and rejects a correct Mehrstellen solve.",
+      "analyticalOracle": "Manufactured phi = -rho * x^2 / (2 * eps0) on a uniform rho: 9-point residual = 0 within f32 tolerance, with companion norm of phi > 0. This fixture is an isolated solve, never a stepped field."
+    },
+    {
+      "id": "M15",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "continuity-sign",
+      "originalSnippet": "const residual = (rho1[idx] - rho0[idx]) + (jxCurr - jxPrev) + (jyCurr - jyPrev);",
+      "mutatedSnippet": "const residual = (rho1[idx] - rho0[idx]) - (jxCurr - jxPrev) + (jyCurr - jyPrev);",
+      "failureMode": "The x current enters with the wrong sign, so a charge-conserving move reads as a violation.",
+      "analyticalOracle": "Hand-written integer rho and jx for one charge crossing one x face: residual = 0, with companion max |jx| > 0."
+    }
+  ]
+}

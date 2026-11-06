@@ -529,3 +529,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The recon read `to_json` but not the `_check_shrink` path used by `graphify update`, and grep hits for "parity" were counted without reading them.
 - **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → when a recon claims a tool fails, require a run of that tool in a disposable repository, and cite entries by section and title, never by line number.
 - **Status:** open
+
+### 2026-11-06 | GPU-ONLY-1 | minor | spec
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Amend Step A for the owner's rulings, scaffold the `GPU-ONLY` phases and write the first mutant spec.
+- **Friction:** Three premises needed correcting before they reached a spec. "Closed box" momentum conservation was wrong in my own review: on a metal block in vacuum `|dP|` was 0.11 after one `push`, and on an all-`Metal` box it still reached 12 from outer walls, while with electrons kept 4 cells from every wall it fell to 2.9e-5 against `|dP_e|` 5.4. I first read the rulings' "18 lessons" as the open-phase count; it is 12 presets in `STAGE1_EXPERIMENTS` plus 6 planned lessons, and I corrected the spec. My review also named `tests/e2e/tier1-features.test.ts` as holding a cyclotron oracle from a keyword match on "harmonic"; the file has none, and the real source is `tests/sim/forces.test.ts`. `schemaVersion 2` belongs to the mutation report, not the spec. M5 is equivalent in `full` mode and only killable with a displaced nucleus in `displacementOnly`. The owner also reversed my D2 envelope proposal: stored outputs of an untrusted coupled simulation cannot be a change detector, because a correct fix would look like a regression.
+- **Impact:** Two prototype rounds on `llvmpipe` before the momentum target could be specified, about 10 minutes. A spec written from the review would have failed on correct physics.
+- **Workaround:** Prototyped evaluators in a disposable file, matched six energy terms against `Engine` to 4.8e-7, and derived the momentum budget from `FORCE_SCALE` and `f32` rounding.
+- **Suspected cause:** I wrote a conservation target from the equation, without listing what exchanges momentum with the particles: walls, material barriers, springs and fields.
+- **Proposed fix:** `docs/EXTERNAL-ELEPHANT-WORKFLOW.md` Step 1 → for each conservation target, list every external exchange in the scenario and prototype the residual before stating a budget.
+- **Status:** open
