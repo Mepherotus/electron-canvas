@@ -165,3 +165,12 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 
 
 
+### 2026-11-06 | GPU-ONLY-2 | none | workflow
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Extracting `SetupGrid` (`src/sim/setupGrid.ts`), `SimState` (`src/sim/simState.ts`), `morphSceneCells(state, patches)`, `evaluatorContext(state)`, and setup-typed `WebGPUEngine` / `GpuState` entry points, plus verifying all 13 `GPU-ONLY-2` and 14 `GPU-ONLY-1` mutants.
+- **Friction:** none — the code-fit handoff notes and `docs/audits/GPU-ONLY-2-mutants.json` snippets matched the codebase verbatim; all 79 Vitest files, 23 Dawn GPU files, and both mutation suites (13/13 and 14/14 KILLED) passed inside the sandbox.
+- **Impact:** none
+- **Workaround:** none
+- **Suspected cause:** unknown
+- **Proposed fix:** `tests/gpu/helpers/guard.ts` → Keep `(label, values)` parameter order documented in `@invariants` as it already is.
+- **Status:** open

@@ -58,8 +58,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
 | **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
 | **18** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
-| **19** | **`GPU-ONLY-2`** | `READY` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
-| **20** | **`GPU-ONLY-3`** | `BLOCKED` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
+| **19** | **`GPU-ONLY-2`** | `DONE` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
+| **20** | **`GPU-ONLY-3`** | `READY` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
 | **21** | **`GPU-ONLY-4A`** | `BLOCKED` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
 | **22** | **`GPU-ONLY-4B`** | `BLOCKED` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `BLOCKED` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
@@ -1159,7 +1159,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `GPU-ONLY-2`: TypeScript Setup Layer Extraction
 
 * **Phase ID:** `GPU-ONLY-2`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-1`
 * **Depended On By (Downstream):** `GPU-ONLY-3`
 * **Functional Description:**
@@ -1216,7 +1216,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `GPU-ONLY-3`: Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite
 
 * **Phase ID:** `GPU-ONLY-3`
-* **Status:** BLOCKED (GPU-ONLY-2)
+* **Status:** READY
 * **Depends On (Upstream):** `GPU-ONLY-2`
 * **Depended On By (Downstream):** `GPU-ONLY-4A`
 * **Functional Description:**
@@ -1255,6 +1255,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Elephant writes `docs/audits/GPU-ONLY-3-mutants.json` on WGSL stages at this phase's code-fit pass, so weaker rewritten assertions cannot pass unnoticed.
   * **[Handoff Note]:** Drift audit of GPU-ONLY-1, 2026-11-06: the 12 and 3 solver-importing file counts hold, and now include `tests/gpu/evaluators.test.ts` and `tests/webgpu/evaluators-port.test.ts`. Move the first onto `buildSimState`; the second is the one `Engine` import that stays, until `GPU-ONLY-6` deletes it. The guard is used in 3 of 20 `tests/gpu` files, counting the two that still call `pushErrorScope` directly.
   * **[Handoff Note]:** Goldfish on GPU-ONLY-2 found that `GpuState.create` reads `externalEx` and `externalEy` through casts onto `Engine`, and `tests/gpu/push.test.ts` and `tests/gpu/adversarial-limits.test.ts` call `cpu.setExternalField` before `create`. `SimState` has no such fields, so when those tests move to `buildSimState`, call `gpu.setExternalField` after `create` and delete the casts.
+  * **[Handoff Note]:** Upstream GPU-ONLY-2 interface: src/sim/setupGrid.ts exports SetupGrid; src/sim/simState.ts exports SimState, initSimState, buildSimState, syncElectrodes, refreshElectrodes, and advanceClock; Engine implements SimState<FieldGrid>; WebGPUEngine.create, GpuState.create, uploadParticles, syncMorphedState, and morphSceneCells accept SimState; src/webgpu/evaluators.ts exports evaluatorContext(state: SimState) with live world and bonds getters.
 
 ---
 
