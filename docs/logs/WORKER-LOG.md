@@ -174,3 +174,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** unknown
 - **Proposed fix:** `tests/gpu/helpers/guard.ts` → Keep `(label, values)` parameter order documented in `@invariants` as it already is.
 - **Status:** adopted → no action needed; the entry reports no friction
+
+### 2026-11-06 | GPU-ONLY-3 | minor | docs
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Implementing Phase GPU-ONLY-3 (`tests/gpu/helpers/microScenes.ts`, 7 `tests/gpu/tier1-*.test.ts` files, `tests/gpu/snapshot-engine.test.ts`, rewriting 13 GPU stage test files onto `buildSimState`, retiring `parity.test.ts` and `fermi-parity.test.ts`, removing `externalEx`/`externalEy` casts from `GpuState.create`, and running 37-mutant `GPU-ONLY-3` + `GPU-ONLY-1`/`GPU-ONLY-2` regression gates).
+- **Friction:** In `tests/gpu/adversarial-limits.test.ts` (`Metal` + `Insulator` interface `energyOffset` step), `populate` (`src/sim/bonds.ts:611-690`) spawns bonded `Insulator` electrons (`bound = 1`) before `Metal` conduction electrons (`bound = 0`), whereas the replaced `Metal` + `Switch` test had no bonded sites so `electrons[0]` was free. Moving `electrons[0]` across the `Metal`/`Insulator` boundary without setting `bound[0] = 0, slot[0] = -1` skipped `crossMaterialBoundary` (`e.bound == 0u` in `src/webgpu/stages/push.ts:788`).
+- **Impact:** 1 test-suite retry on `tests/gpu/adversarial-limits.test.ts` (~5 s).
+- **Workaround:** Explicitly set `electrons.bound[0] = 0; electrons.slot[0] = -1; dampedWall: false` in the `Metal`/`Insulator` interface test.
+- **Suspected cause:** `populate` orders bonded-site electrons before non-bonded conduction electrons in `SimState.electrons`.
+- **Proposed fix:** `src/sim/bonds.ts` (`@invariants`) → Note that `populate` appends bonded-site electrons before non-bonded conduction electrons in `electrons`.
+- **Status:** open
