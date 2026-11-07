@@ -60,8 +60,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **18** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
 | **19** | **`GPU-ONLY-2`** | `DONE` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
 | **20** | **`GPU-ONLY-3`** | `DONE` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
-| **21** | **`GPU-ONLY-4A`** | `READY` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
-| **22** | **`GPU-ONLY-4B`** | `BLOCKED` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
+| **21** | **`GPU-ONLY-4A`** | `DONE` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
+| **22** | **`GPU-ONLY-4B`** | `READY` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `BLOCKED` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `BLOCKED` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `GPU-ONLY-7` | Gemini Argon | `Normal` | `High` |
 | **25** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `GPU-ONLY-6` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
@@ -1340,7 +1340,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `GPU-ONLY-4A`: Session Decoupling, Live-State Lesson Patches & UI Test Migration
 
 * **Phase ID:** `GPU-ONLY-4A`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-3`
 * **Depended On By (Downstream):** `GPU-ONLY-4B`
 * **Functional Description:**
@@ -1410,13 +1410,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Drift audit of GPU-ONLY-3, 2026-11-06: add one @invariants line to src/sim/bonds.ts saying populate runs its bonded-site pass before its non-bonded pass, so electrons[0] is bound in a scene with both, and a Donor's free electron sits in the bonded pass. A stage test that needs a free electron must set bound and slot itself (WORKER-LOG, 2026-11-06). The edit was held here because it moves past the GPU-ONLY-3 report's gitHead.
   * **[Handoff Note]:** Code-fit pass 2026-11-06: enumerated every Engine use in sessionController, probes and bandProfile, the app.ts lesson path, and the Engine use of all 9 tests/ui files, from the tree. Read every Engine setter body. Prototyped at c7e969a in a disposable clone: the live-state path on f1-materials-first-principles through a real controller on llvmpipe, and the sampler move with Engine-free probes, bandProfile and src/webgpu typing, then tsc, the sim and ui suites and 5 GPU files including sessionController and snapshot-engine. Spec changes from measurement: Engine cannot leave the session here, because app.ts and the CPU branch still call it; syncTo throws on any ammeter session; session.applyLessonStep stays synchronous; the snapshot read needs a no-stepping guard; 3 KNOWN_GAPS rows must be resolved. Not run: test:long, the mutation regressions, or the browser paths.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G2-1, G2-2, G2-3, G2-4, G2-6, G3-1, G4-1, G4-2, G4-3, G4-4, G5-1, G5-2, G5-3, G5-4; REJECT G2-5: The quoted lines are not in src/sim/setupGrid.ts or src/sim/field.ts, and the live SetupGrid @anti-scope says nothing about sampling. The @scope update stays in the spec.; REJECT G3-2: Moot: the stepping blocks stay in tests/ui/lessons.test.ts, so its header stays true.
+  * **[Handoff Note]:** Measured f1-materials-first-principles on GPU (seeds 1-3, warm 400 + window 600): via scripts/measure.ts (dwell 200), step 2 V_bar mean 2.2733 -> 2.3702 (hud 2.2481 -> 2.5396, seed-min 2.2118 -> 2.3244, seed-max 2.3862 -> 2.4040), I_bar mean -1.2922 -> -1.2995 (hud -1.1648 -> -1.3014, seed-min -1.3443 -> -1.3228, seed-max -1.2511 -> -1.2569); step 3 V_bar mean 5.5435 -> 5.5546 (hud 5.3199 -> 5.3744, seed-min 5.5381 -> 5.4533, seed-max 5.5536 -> 5.6692), I_bar mean -0.3667 -> -0.3930 (hud -0.2928 -> -0.4633, seed-min -0.4267 -> -0.4713, seed-max -0.3148 -> -0.2909). In tests/long/lesson-parity.test.ts continuous replay (400 warm + 600 window per step, seeds 1-3), pulling live GPU state via syncTo before morphSceneCells resolved 2 of 3 HOTFIX-3 KNOWN_GAPS rows: step 2 V_bar gpuMean 2.5817 -> 2.9104 (cpuMean=3.0062, diff 0.4245 -> 0.0959 <= tol 0.3006, deleted from KNOWN_GAPS) and step 3 I_bar gpuMean -0.2901 -> -0.4387 (cpuMean=-0.4394, diff 0.1493 -> 0.0007 <= tol 0.0997, deleted from KNOWN_GAPS). Step 2 I_bar gpuMean -2.1898 -> -2.2357 (cpuMean=-1.4784, diff 0.7113 -> 0.7572 > tol 0.2498) still fails and stays in KNOWN_GAPS with cause='unattributed' as a physics target.
 
 ---
 
 ## Phase `GPU-ONLY-4B`: Browser Host, Snapshot Export & GPU-Only Measurement
 
 * **Phase ID:** `GPU-ONLY-4B`
-* **Status:** BLOCKED (GPU-ONLY-4A)
+* **Status:** READY
 * **Depends On (Upstream):** `GPU-ONLY-4A`
 * **Depended On By (Downstream):** `GPU-ONLY-5`
 * **Functional Description:**
@@ -1443,6 +1444,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From GPU-ONLY-3 code-fit, 2026-11-06: tests/gpu/snapshot-engine.test.ts holds the 2 applySnapshot cases that need Engine; move or delete it when applySnapshot leaves Engine. feasibility/gpu-parity.ts calls syncTo(shadow) 3 times and lives until GPU-ONLY-6, so removing Engine from syncTo here must keep that file compiling.
   * **[Handoff Note]:** Drift audit of GPU-ONLY-3, 2026-11-06: CONFIG.forbiddenImportRules in scripts/ladder.ts carries tests/gpu/snapshot-engine.test.ts in except, and src/webgpu/engine.ts and src/webgpu/state.ts in typeOnlyExcept, because syncTo, applySnapshot and GpuState.create still name Engine. Remove each entry when its file stops importing Engine, and add tests/webgpu/** to the rule once evaluators-port goes in GPU-ONLY-6.
   * **[Handoff Note]:** From GPU-ONLY-4A, 2026-11-07: RF1 in tests/ui/app.test.ts steps the session's cpuEngine directly; move it or put it on the GPU engine when this phase removes Engine from src/ui/app.ts.
+  * **[Handoff Note]:** Upstream GPU-ONLY-4A interface: SimulationSession.state and SimulationController.state return SimState; src/sim/simState.ts exports setSurroundingsTemperature, setSource, setSwitchOpen, hasInsulatedGate, getGateVoltage, setGateVoltage, and syncWorldParams; SetupGrid owns samplePhi and sampleE; ProbeHost in src/ui/probes.ts and sampleBandProfile in src/ui/bandProfile.ts accept SimState slices without Engine; applySnapshot and WebGPUEngine.syncTo accept SimState (with s.counters.length < target.crossingCounters.length); SimulationSession owns pendingLessonPreparation, lessonStepNeedsLiveState, and prepareLessonStep; SimulationController.applyLessonStep, BrowserApp.applyLessonStep, and applyLessonStepFn are async; GpuWarmupHookContext.getCpuEngine is typed () => SimState (retaining its property name for GPU-ONLY-4B); tests/ui/helpers/fakeGpuEngine.ts exports createFakeGpuEngine.
 
 ---
 
@@ -2369,6 +2371,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `HOTFIX-3-1`:** Populate concrete file/line hook points and verification assertions prior to execution.
   * **[Handoff Note]:** Elephant, 2026-11-05: likely fix is `syncTo` before the patch, which makes the path async on both the controller and the browser path (`PARITY-1` F10). This phase needs its own code-fit pass and Goldfish review before a handoff. Its acceptance test is the `KNOWN_GAPS` rows for `f1-materials-first-principles` in `tests/long/lesson-parity.test.ts`, if they fail on this cause.
   * **[Handoff Note]:** PARITY-1 handoff: tests/long/lesson-parity.test.ts KNOWN_GAPS contains 3 rows tagged cause='HOTFIX-3' on f1-materials-first-principles (step 2 V_bar, step 2 I_bar, step 3 I_bar) where applyLessonStep cellPatches reset GPU particles over live fields. Retire those 3 KNOWN_GAPS rows when fixing F11.
+  * **[Handoff Note]:** Folded in GPU-ONLY-4A: prepareLessonStep pulls live GPU state via gpuEngine.syncTo(session.state) before morphSceneCells when a lesson step has cellPatches, guards stepping while pendingLessonPreparation is active, and relaxes applySnapshot counter validation to s.counters.length < target.crossingCounters.length so ammeter sessions do not throw on syncTo. Resolved 2 of 3 HOTFIX-3 KNOWN_GAPS rows in tests/long/lesson-parity.test.ts on f1-materials-first-principles (step 2 V_bar: gpuMean 2.5817 -> 2.9104, cpuMean=3.0062, diff=0.0959 <= tol=0.3006; step 3 I_bar: gpuMean -0.2901 -> -0.4387, cpuMean=-0.4394, diff=0.0007 <= tol=0.0997); step 2 I_bar (gpuMean -2.1898 -> -2.2357, cpuMean=-1.4784, diff=0.7572 > tol=0.2498) lost HOTFIX-3 attribution and remains as a physics target.
 
 ---
 

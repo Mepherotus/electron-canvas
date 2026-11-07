@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/GPU-ONLY-2-mutants.json",
   "mutantsSha256": "93fc7c214cdf8e3a69eb7b5c3affea5df5edaa13400b0f9722d8c30cd134dbae",
-  "gitHead": "f926011f8f2811d88dc6d1fcea8f0e3fe4d11220",
-  "updatedAt": "2026-11-06T21:47:17.198Z",
+  "gitHead": "ff3447a7abe47c844b12b925fdf22df514339b4c",
+  "updatedAt": "2026-11-07T02:18:42.945Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -162,7 +162,8 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-11-06T21:47:17.198Z",
+      "timestamp": "2026-11-07T02:18:42.945Z",
+      "typecheckRan": true,
       "counts": {
         "total": 13,
         "KILLED": 13,
@@ -179,7 +180,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected '241c2383' to be '2fae2fdc' // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/engineStages.test.ts:13:27 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///hom",
-          "durationMs": 2476
+          "durationMs": 2124
         },
         {
           "id": "S2",
@@ -190,7 +191,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'ebf50deb' to be '2fae2fdc' // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/engineStages.test.ts:13:27 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///hom",
-          "durationMs": 2381
+          "durationMs": 2219
         },
         {
           "id": "S3",
@@ -201,7 +202,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 48 to be less than 1e-10 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:31:33 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Electro",
-          "durationMs": 2039
+          "durationMs": 1784
         },
         {
           "id": "S4",
@@ -212,7 +213,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:41:57 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects",
-          "durationMs": 2078
+          "durationMs": 1859
         },
         {
           "id": "S5",
@@ -223,7 +224,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0 to be greater than 0 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:63:27 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Electron%",
-          "durationMs": 1822
+          "durationMs": 1643
         },
         {
           "id": "S6",
@@ -234,7 +235,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected Float64Array[ 0, 0, 0, 0, 0, 0, …(426) ] to deeply equal Float64Array[ 0, 0, 0, 0, 0, 0, …(426) ] | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:80:32 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/",
-          "durationMs": 1878
+          "durationMs": 1650
         },
         {
           "id": "S7",
@@ -245,7 +246,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1 to be 3 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:101:36 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects",
-          "durationMs": 1967
+          "durationMs": 1695
         },
         {
           "id": "S8",
@@ -256,7 +257,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.025 to be close to 0.1, received difference is 0.07500000000000001, but expected 5e-13 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:110:24 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/d",
-          "durationMs": 1914
+          "durationMs": 1686
         },
         {
           "id": "S9",
@@ -267,7 +268,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1 to be 4 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:111:29 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects",
-          "durationMs": 1884
+          "durationMs": 1621
         },
         {
           "id": "S10",
@@ -278,7 +279,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'absorbing' to be 'conducting' // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:118:33 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///hom",
-          "durationMs": 1842
+          "durationMs": 1735
         },
         {
           "id": "S11",
@@ -289,7 +290,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 20 to be 4 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/morph.test.ts:107:49 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/E",
-          "durationMs": 1973
+          "durationMs": 1864
         },
         {
           "id": "S12",
@@ -300,7 +301,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0 to be greater than 0 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:140:25 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Electron",
-          "durationMs": 1794
+          "durationMs": 1740
         },
         {
           "id": "M14",
@@ -311,7 +312,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file:///home/mep",
-          "durationMs": 1209
+          "durationMs": 984
         }
       ]
     }

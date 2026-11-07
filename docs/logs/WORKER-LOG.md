@@ -184,3 +184,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `populate` orders bonded-site electrons before non-bonded conduction electrons in `SimState.electrons`.
 - **Proposed fix:** `src/sim/bonds.ts` (`@invariants`) → Note that `populate` appends bonded-site electrons before non-bonded conduction electrons in `electrons`.
 - **Status:** scheduled → `GPU-ONLY-4A`
+
+### 2026-11-07 | GPU-ONLY-4A | minor | tooling
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Running pre-change GPU measurements (`npm run measure -- --preset f1-materials-first-principles --engine gpu --step 2`) per Worker Contract item 2.
+- **Friction:** Passing `--warmup 400` to `scripts/measure.ts` exited with `Unknown flag "--warmup"` because the CLI flag is `--warm <n>` (which already defaults to `400`), whereas Worker Contract item 2 refers to "400 warmup and 600 window steps" in prose without naming `--warm`.
+- **Impact:** 1 retry of `npm run measure` (~2 s).
+- **Workaround:** Omitted `--warmup` (using the default `--warm 400 --window 600` with `--seeds 1-3`).
+- **Suspected cause:** `scripts/measure.ts` CLI parser accepts `--warm` but not `--warmup`.
+- **Proposed fix:** `scripts/measure.ts` → Accept `--warmup` as an alias for `--warm` in `parseArgs`, or quote `(--warm 400 --window 600)` in Worker Contract item 2.
+- **Status:** open
