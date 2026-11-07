@@ -629,3 +629,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The contract said to use `codegraph_explore` for code but required `<file>:<line>` evidence, which pushed stages to estimate lines and rebuild code from memory (operator diagnosis). `missingSnippets` reads only the phase's own spec.
 - **Proposed fix:** `references/goldfish-contract.md` §Inputs, §Stages G4, §Output → verify lines with `grep_search` or `read_file`, and trace only touched regression mutants. `.agents/tools/repo-tools/src/core.mjs` → `unverifiedCitations` in the gate.
 - **Status:** adopted → `references/goldfish-contract.md`, `.agents/tools/repo-tools/src/core.mjs`
+
+### 2026-11-07 | GPU-ONLY-4A | minor | review
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Run the `GPU-ONLY-4A` drift audit and add the operator's telegraphic Goldfish and export patch.
+- **Friction:** `lines.length` in `unverifiedCitations` counted the empty string after a final newline, so a citation one past the end passed, and line 0 passed too. A test fixture depended on it (`src/b.ts:3-4` on a 3-line file). The patch's sample suggestion also cited `sessionController.test.ts:278`, where the live call is on another line, so it would have taught the line-number habit the 2026-11-07 ruling removed.
+- **Impact:** 1 fixture changed; 1 contract example changed to name the file only.
+- **Workaround:** Compared against the file's real line count with a lower bound of 1, and dropped the line number from the example.
+- **Suspected cause:** My own `unverifiedCitations` bound check from 2026-11-07.
+- **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs` → check `1 <= line <= lineCount`; `tests/scripts/repo-tools.test.ts` → pin both ends.
+- **Status:** adopted → `.agents/tools/repo-tools/src/core.mjs`, `tests/scripts/repo-tools.test.ts`

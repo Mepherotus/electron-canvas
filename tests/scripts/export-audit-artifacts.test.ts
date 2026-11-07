@@ -5,6 +5,7 @@
  * @invariants
  * - THE tests SHALL fail if a slice or digest part passes the size limit, loses any text or splits inside a section that fits, if a stale part survives a run, or if `.agents/tools/` leaves the snapshot.
  * - THE tests SHALL fail if a `review/` file passes its size limit or drops a higher section for a lower one, if a stale review reaches it, if any snapshot is absent after a run, if a flat `AUDIT-*.md` survives a run, if an untracked file reaches the snapshot, if a fenced file does not name itself on its first line, or if a missing optional input stops the export.
+ * - THE tests SHALL fail if the digest keeps a long finding label, or changes any text after a label.
  * @see ../../scripts/export-audit-artifacts.mjs
  */
 
@@ -121,6 +122,27 @@ describe('audit:export', () => {
     expect(snapshot).toContain('# FILE: src/tracked.ts');
     expect(snapshot).not.toContain('src/untracked.ts');
     expect(snapshot).not.toContain('src/binary.bin');
+  });
+
+  it('shortens finding labels in the digest and keeps the text after each label byte-for-byte', () => {
+    const { r, dir } = setup({ ...PHASE_FILES, 'docs/IMPLEMENTATION-LADDER.md': '# ladder\n' });
+    const body = [
+      '- **Slice location:** `src/a.ts:9` — **Evidence:** stays here',
+      '- **Evidence:** `src/a.ts:1` — `const a = 1; // - **Why it matters:** quoted`',
+      '- **Why it matters:** ctrl.state has no totalCharge(); tsc fails.',
+      '- **Suggestion:** call snapshotTotalCharge(snap).',
+      '  - **Evidence:** nested lines keep their label',
+    ];
+    r.write('.agent/tmp/phase-PX-1-goldfish.md', `### G1-1 🟡 Major — a gap\n${body.join('\n')}\n\n0 🔴 Blocker | 1 🟡 Major | 0 🟢 Nit\n`);
+    expect(run(r, dir).status).toBe(0);
+    expect(read(dir, REVIEW)).toContain([
+      '### G1-1 🟡 Major — a gap',
+      '- **Loc:** `src/a.ts:9` — **Evidence:** stays here',
+      '- **Ev:** `src/a.ts:1` — `const a = 1; // - **Why it matters:** quoted`',
+      '- **Why:** ctrl.state has no totalCharge(); tsc fails.',
+      '- **Fix:** call snapshotTotalCharge(snap).',
+      '  - **Evidence:** nested lines keep their label',
+    ].join('\n'));
   });
 
   it('orders the digest by signal and keeps findings, not the stage narrative', () => {

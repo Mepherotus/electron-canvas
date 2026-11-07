@@ -5,7 +5,7 @@ Applies to every phase. Keep your reasoning and output concise. ADR-0021 overrid
 `npm run ladder handoff <ID>` embeds this file in `.agent/tmp/phase-<ID>-handoff.md`, the worker's only input. Workers do not open the ladder and change it only through `npm run ladder`. `npm run ladder start <ID>` refuses a missing or stale handoff.
 
 1. **Read the whole handoff,** including every `[Handoff Note]`. Notes are binding and override the Functional Description, the Architectural Description and the prompt; when two notes conflict, the later one wins. If instructions stay ambiguous, run `npm run ladder note <ID> "QUESTION: <text>"`, then `npm run ladder status-set <ID> BLOCKED`, and stop.
-2. **Measure before changing anything, on the GPU.** Use `npm run measure -- --engine gpu [--step <n>]`, 3 seeds, at least 400 warmup and 600 window steps unless the phase says otherwise. Measure lesson claims by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.
+2. **Measure before changing anything, on the GPU.** Use `npm run measure -- --engine gpu [--step <n>]`, 3 seeds, at least 400 warmup and 600 window steps (`--warm 400 --window 600`, the defaults) unless the phase says otherwise. Measure lesson claims by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.
 3. **Never game the gate.**
    * No numerical output of a coupled multi-step run may be stored as a reference, even as a change detector.
    * Do not weaken a threshold, swap in an easier metric, tune a physics constant until a target passes, skip or delete a test, or loosen a conservation assertion.

@@ -7,6 +7,7 @@
  * - THE exporter SHALL write `process.env.EC_AUDIT_EXPORT_DIR`, resolved against the repository root, or `CONFIG.defaultOutDir`, and SHALL accept an existing mounted directory or symlink there.
  * - THE exporter SHALL keep every file in `review/` within `CONFIG.reviewLimitBytes`, and SHALL put the phase, gate, review brief, findings and mutant table in that order, with the slice in its own files.
  * - WHEN a slice or the digest exceeds `CONFIG.reviewLimitBytes`, THE exporter SHALL page it on section, finding or top-level bullet boundaries, then line boundaries, into `<NAME>.md`, `<NAME>-2.md` and so on, losing no text, SHALL delete stale parts, and SHALL list every slice part on the digest's `Slice:` line.
+ * - WHEN the digest copies a finding, THE exporter SHALL shorten only a line's leading `CONFIG.findingLabels` label (`- **Loc:**`, `- **Ev:**`, `- **Why:**`, `- **Fix:**`) and SHALL keep the text after that label byte-for-byte.
  * - THE exporter SHALL include a review only from `--review` or `.agent/tmp/<id-lower>-external-review.md`, never the newest review on disk.
  * - THE exporter SHALL write every `review/` and `snapshots/` file on every run, even when an optional input is missing, naming each missing input, and SHALL delete flat `AUDIT-*.md` files left at the output root.
  * - WHEN `--review` names a missing file, THE exporter SHALL exit non-zero and write nothing.
@@ -35,6 +36,12 @@ const CONFIG = {
   phaseMutants: (id) => `docs/audits/${id}-mutants.json`,
   findingLine: /^(?:#{2,4} |[-*] \*\*)G[1-5]-\d+\b/,
   findingEnd: /^(?:#{1,4} |---$|\d+ 🔴)/,
+  findingLabels: [
+    ['- **Slice location:**', '- **Loc:**'],
+    ['- **Evidence:**', '- **Ev:**'],
+    ['- **Why it matters:**', '- **Why:**'],
+    ['- **Suggestion:**', '- **Fix:**'],
+  ],
   governanceFiles: [
     'AGENTS.md',
     `${REFERENCES}/elephant-contract.md`,
@@ -127,7 +134,13 @@ function findingBlocks(report) {
       current.push(line);
     }
   }
-  return blocks.map((block) => block.join('\n').trimEnd());
+  return blocks.map((block) => block.map(compactFieldLabel).join('\n').trimEnd());
+}
+
+/** Shortens a leading field label only; everything after it stays byte-for-byte. */
+function compactFieldLabel(line) {
+  const label = CONFIG.findingLabels.find(([full]) => line.startsWith(full));
+  return label ? label[1] + line.slice(label[0].length) : line;
 }
 
 function gateSummary(gateText) {

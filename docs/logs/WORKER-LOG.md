@@ -193,4 +193,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Omitted `--warmup` (using the default `--warm 400 --window 600` with `--seeds 1-3`).
 - **Suspected cause:** `scripts/measure.ts` CLI parser accepts `--warm` but not `--warmup`.
 - **Proposed fix:** `scripts/measure.ts` → Accept `--warmup` as an alias for `--warm` in `parseArgs`, or quote `(--warm 400 --window 600)` in Worker Contract item 2.
-- **Status:** open
+- **Status:** adopted → `worker-contract.md` item 2

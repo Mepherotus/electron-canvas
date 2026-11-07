@@ -5,7 +5,7 @@
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
  * - THE tests SHALL fail if `complete_goldfish` passes with a missing audit, a violation, a breach, an unparsed finding, disagreeing counts or a mutant snippet the report does not quote.
- * - THE tests SHALL fail if `unverifiedCitations` misses a missing file, a line past the end or a misplaced quote, or flags a correct citation.
+ * - THE tests SHALL fail if `unverifiedCitations` misses a missing file, a line below 1 or past the end, or a misplaced quote, or flags a correct citation.
  * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
  * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
@@ -242,11 +242,16 @@ describe('repo tools', () => {
 
     describe('unverifiedCitations', () => {
       const report = (evidence: string): string => `### G1-1 🟢 Nit — x\n- **Slice location:** \`src/a.ts:999\`\n- **Evidence:** ${evidence}\n- **Why it matters:** see \`src/a.ts:999\`\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n`;
+      const setupWithThreeLines = () => {
+        const e = setup();
+        e.r.write('src/b.ts', 'one\ntwo\nthree\n');
+        return e;
+      };
 
       it('accepts a right line and quote, nearby lines, and citations of regenerated .agent files', async () => {
         const e = setup();
         e.r.write('src/b.ts', 'line one\nconst target = 1;\nline three\n');
-        const res = await finishGoldfish(e, report('`src/b.ts:2` — `const target = 1;`, `src/b.ts:3-4` and `.agent/tmp/phase-PX-1-slice.md:999`'));
+        const res = await finishGoldfish(e, report('`src/b.ts:2` — `const target = 1;`, `src/b.ts:2-3` and `.agent/tmp/phase-PX-1-slice.md:999`'));
         expect(res).toMatchObject({ unverifiedCitations: [], passed: true });
         const near = await finishGoldfish(setup(), report('`src/a.ts:1`'));
         expect(near).toMatchObject({ unverifiedCitations: [] });
@@ -275,6 +280,18 @@ describe('repo tools', () => {
           { finding: 'G1-1', citation: 'src/b.ts:1', reason: 'line-out-of-range' },
           { finding: 'G1-1', citation: 'src/b.ts:2', reason: 'line-out-of-range' },
         ]);
+      });
+
+      it('holds every unquoted line to 1 <= line <= lineCount, not counting the newline after the last line', async () => {
+        const e = setup();
+        e.r.write('src/b.ts', 'one\ntwo\nthree\n');
+        const res = await finishGoldfish(e, report('`src/b.ts:3` fine, `src/b.ts:0` low, `src/c.ts:7`'));
+        expect(res.unverifiedCitations).toEqual([
+          { finding: 'G1-1', citation: 'src/b.ts:0', reason: 'line-out-of-range' },
+          { finding: 'G1-1', citation: 'src/c.ts:7', reason: 'missing-file' },
+        ]);
+        const past = await finishGoldfish(setupWithThreeLines(), report('`src/b.ts:4`'));
+        expect(past.unverifiedCitations).toEqual([{ finding: 'G1-1', citation: 'src/b.ts:4', reason: 'line-out-of-range' }]);
       });
 
       it('holds the Worker until the operator approves', async () => {

@@ -373,9 +373,9 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
           flag('missing-file');
           continue;
         }
-        const lines = fs.readFileSync(file, 'utf8').split('\n');
+        const lines = fs.readFileSync(file, 'utf8').replace(/\n$/, '').split('\n');
         const cited = [first, last, ...more.split(/\D+/)].filter(Boolean).map(Number);
-        if (cited.some((n) => n > lines.length)) {
+        if (cited.some((n) => n < 1 || n > lines.length)) {
           flag('line-out-of-range');
           continue;
         }
