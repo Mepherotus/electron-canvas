@@ -1782,12 +1782,12 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     expect(startupStepIdx).toBeGreaterThan(attachWorkspaceIdx);
   });
 
-  it('SimulationController.applyLessonStep steps GPU engine during warmupSteps and advances simTime on CPU and GPU', () => {
+  it('SimulationController.applyLessonStep steps GPU engine during warmupSteps and advances simTime on CPU and GPU', async () => {
     // 1. CPU branch: f8-pn-diode step 0 has warmupSteps = 120
     const cpuSession = new SimulationSession('f8-pn-diode');
     const cpuCtrl = new SimulationController({ session: cpuSession });
     expect(cpuCtrl.simTime).toBe(0);
-    expect(cpuCtrl.applyLessonStep(0)).toBeTruthy();
+    expect(await cpuCtrl.applyLessonStep(0)).toBeTruthy();
     expect(cpuCtrl.simTime).toBeCloseTo(120 * cpuSession.world.dt, 8);
 
     // 2. GPU branch with mock gpuEngine
@@ -1817,7 +1817,7 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
 
     const gpuCtrl = new SimulationController({ session: gpuSession });
     gpuCtrl.gpuEngine = mockGpuEngine;
-    expect(gpuCtrl.applyLessonStep(0)).toBeTruthy();
+    expect(await gpuCtrl.applyLessonStep(0)).toBeTruthy();
     const totalGpuSteps = stepCalls.reduce((a, b) => a + b, 0);
     expect(totalGpuSteps).toBe(120);
     expect(gpuCtrl.simTime).toBeCloseTo(120 * gpuSession.world.dt, 8);
@@ -1848,6 +1848,45 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     const gpuText = session.formatCellTelemetry(ci, cj, true);
     expect(gpuText).toContain('φ = — V · |E| = — V/cell');
     expect(gpuText).not.toContain('+4.00 V');
+  });
+
+  it('BrowserApp.applyLessonStep awaits prepareLessonStep on cellPatches, blocks concurrent calls, and leaves step unapplied on rejected syncTo', async () => {
+    const { createFakeGpuEngine } = await import('./helpers/fakeGpuEngine.js');
+    const session = new SimulationSession('f1-materials-first-principles');
+    let resolveSync!: () => void;
+    const syncGate = new Promise<void>((r) => {
+      resolveSync = r;
+    });
+    const fake = createFakeGpuEngine({ syncToImpl: () => syncGate });
+    const app = new BrowserApp(
+      session,
+      fake.engine,
+      async () => {},
+      () => {},
+    );
+
+    const p1 = app.applyLessonStep(1);
+    expect(session.pendingLessonPreparation).not.toBeNull();
+    expect(await app.applyLessonStep(2)).toBeNull();
+
+    resolveSync();
+    const step1 = await p1;
+    expect(step1?.id).toBe('step-2');
+    expect(session.pendingLessonPreparation).toBeNull();
+    expect(session.activeStepIndex).toBe(1);
+    expect(fake.syncMorphedState).toHaveBeenCalledTimes(1);
+
+    fake.syncTo.mockImplementationOnce(async () => {
+      throw new Error('simulated syncTo error');
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await app.applyLessonStep(2)).toBeNull();
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(session.pendingLessonPreparation).toBeNull();
+    expect(session.activeStepIndex).toBe(1);
   });
 });
 

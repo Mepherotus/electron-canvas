@@ -1,10 +1,12 @@
 /**
  * @module src/sim/simState.ts — Constructs and maintains the solver-free TypeScript simulation setup state (`SimState`) for GPU upload, electrode refreshing, and cell morphing.
- * @scope Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, and `advanceClock`.
+ * @scope Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, `setSource`, `setSwitchOpen`, `hasInsulatedGate`, `getGateVoltage`, `setGateVoltage`, `setSurroundingsTemperature`, `syncWorldParams`, and `advanceClock`.
  * @anti-scope Must never import the CPU time-stepping solver (`Engine`, `FieldGrid`, `forces`, `bondDynamics`, `thermostat`), UI DOM modules, or WebGPU APIs.
  * @invariants
  * - WHEN `initSimState` or `buildSimState` constructs a `SimState`, THE simState module SHALL validate `checkStability`, populate lattice particles and bonds with `new Rng(scene.seed)`, deposit initial charges, solve the initial Poisson potential (`solvePoissonInit`), and synchronize electrode pins and contact shielding (`syncElectrodes`).
  * - WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId` / `conductingSite`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep Dirichlet relaxation and copy `grid.phi` into `grid.phiPrev`.
+ * - WHEN `setSource`, `setSwitchOpen`, or `setGateVoltage` mutates source, switch, or insulated-gate configuration on `state`, THE simState module SHALL update `state.scene` (and `state.lastGateVoltage` / `pump.electrodes` for gates) and invoke `syncElectrodes(state)`.
+ * - WHEN `syncWorldParams(state, w)` or `setSurroundingsTemperature(state, T)` updates world settings on `state`, THE simState module SHALL resolve merged `WorldSettings` and synchronize `state.grid.c = state.world.c` (or update `state.world.surroundingsTemperature`).
  * - WHEN `advanceClock(state, steps)` executes, THE simState module SHALL advance `state.time` by `steps * state.world.dt` and `state.stepCount` by `steps`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -198,4 +200,57 @@ export function advanceClock(
 ): void {
   state.time += steps * state.world.dt;
   state.stepCount += steps;
+}
+
+export function setSurroundingsTemperature(state: SimState, T: number): void {
+  state.world.surroundingsTemperature = T;
+}
+
+export function setSource(state: SimState, voltage: number, on: boolean): void {
+  state.scene.source.voltage = voltage;
+  state.scene.source.on = on;
+  syncElectrodes(state);
+}
+
+export function setSwitchOpen(state: SimState, open: boolean): void {
+  state.scene.switchOpen = open;
+  syncElectrodes(state);
+}
+
+export function hasInsulatedGate(state: SimState): boolean {
+  return state.pump.electrodes.some((e) => e.isInsulatedGate);
+}
+
+export function getGateVoltage(state: SimState): number {
+  const gate = state.pump.electrodes.find((e) => e.isInsulatedGate);
+  if (gate) {
+    return gate.config.dcVoltage;
+  }
+  return state.lastGateVoltage;
+}
+
+export function setGateVoltage(state: SimState, volts: number): void {
+  state.lastGateVoltage = volts;
+  if (!state.scene.electrodes) {
+    state.scene.electrodes = state.pump.electrodes.map((e) => e.config);
+  }
+  for (const e of state.pump.electrodes) {
+    if (e.isInsulatedGate) {
+      e.config.dcVoltage = volts;
+      e.config.mode = 'dc';
+      const scCfg = state.scene.electrodes.find((c) => c.id === e.config.id);
+      if (scCfg) {
+        scCfg.dcVoltage = volts;
+        scCfg.mode = 'dc';
+      } else {
+        state.scene.electrodes.push({ ...e.config });
+      }
+    }
+  }
+  syncElectrodes(state);
+}
+
+export function syncWorldParams(state: SimState, w: Partial<WorldSettings>): void {
+  state.world = resolveWorldSettings({ ...state.world, ...w });
+  state.grid.c = state.world.c;
 }

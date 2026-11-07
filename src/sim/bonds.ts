@@ -8,6 +8,7 @@
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
  * - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
+ * - WHEN `populate` initializes a scene, THE bonds module SHALL run its bonded-site pass before its non-bonded pass, so `electrons[0]` is bound in a scene with both and a `Donor` site's free electron sits in the bonded pass (a stage test that needs a free electron must set `bound` and `slot` itself).
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */

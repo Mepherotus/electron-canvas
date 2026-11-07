@@ -1,7 +1,7 @@
 /**
  * @module src/sim/field.ts — Implements the 2D staggered Yee lattice finite-difference time-domain (FDTD) electromagnetic field solver extending `SetupGrid`.
- * @scope Owns `FieldGrid` (extending `SetupGrid` over `ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`), leapfrog field evolution (`advanceB`, `advanceE`), bilinear field interpolation (`sampleE`, `sampleB`, `samplePhi`, `sampleRho`), `clearSources`, `clear`, field `energy`, and Mur/sponge boundary conditions.
- * @anti-scope Must never import particle, bond, UI, or WebGPU modules; must never allocate auxiliary Perfectly Matched Layer (PML) buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
+ * @scope Owns `FieldGrid` (extending `SetupGrid` over `ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`), leapfrog field evolution (`advanceB`, `advanceE`), bilinear field interpolation (`sampleB`, `sampleRho`), `clearSources`, `clear`, field `energy`, and Mur/sponge boundary conditions.
+ * @anti-scope Must never import particle, bond, UI, or WebGPU modules; must never allocate auxiliary Perfectly Matched Layer (PML) buffers.
  * @invariants
  * - THE field module SHALL store staggered components at `Ex[i, j] = ((i + 0.5) * dx, j * dx)`, `Ey[i, j] = (i * dx, (j + 0.5) * dx)`, `Bz[i, j] = ((i + 0.5) * dx, (j + 0.5) * dx)`, and `rho[i, j] / phi[i, j] = (i * dx, j * dx)`.
  * - WHEN `boundary === 'absorbing'` is active, THE field module SHALL apply first-order Mur absorbing boundary conditions on tangential electric fields (`Ey` at `x = 0, W`; `Ex` at `y = 0, H`).
@@ -70,36 +70,6 @@ export class FieldGrid extends SetupGrid {
       fx * (1 - fy) * r10 +
       (1 - fx) * fy * r01 +
       fx * fy * r11
-    );
-  }
-
-  samplePhi(x: number, y: number): number {
-    const nx = this.nx;
-    const ny = this.ny;
-    const dx = this.dx;
-
-    const u = x / dx;
-    const v = y / dx;
-
-    const i0 = nx > 0 ? Math.max(0, Math.min(nx - 1, Math.floor(u))) : 0;
-    const i1 = nx > 0 ? Math.min(nx, i0 + 1) : 0;
-    const fx = nx > 0 ? u - i0 : 0;
-
-    const j0 = ny > 0 ? Math.max(0, Math.min(ny - 1, Math.floor(v))) : 0;
-    const j1 = ny > 0 ? Math.min(ny, j0 + 1) : 0;
-    const fy = ny > 0 ? v - j0 : 0;
-
-    const stride = nx + 1;
-    const p00 = this.phi[j0 * stride + i0];
-    const p10 = this.phi[j0 * stride + i1];
-    const p01 = this.phi[j1 * stride + i0];
-    const p11 = this.phi[j1 * stride + i1];
-
-    return (
-      (1 - fx) * (1 - fy) * p00 +
-      fx * (1 - fy) * p10 +
-      (1 - fx) * fy * p01 +
-      fx * fy * p11
     );
   }
 
@@ -291,63 +261,6 @@ export class FieldGrid extends SetupGrid {
     this.rho.fill(0);
     this.phi.fill(0);
     this.phiPrev.fill(0);
-  }
-
-  /**
-   * Bilinear interpolation of electric field (Ex, Ey) at coordinates (x, y) given in lattice units.
-   * Mutates the provided `out` vector.
-   */
-  sampleE(x: number, y: number, out: { x: number; y: number }): void {
-    const nx = this.nx;
-    const ny = this.ny;
-    const dx = this.dx;
-
-    // Evaluate Ex: staggered at ((i + 0.5) * dx, j * dx)
-    const ux = x / dx - 0.5;
-    const vx = y / dx;
-
-    const i0x = nx > 1 ? Math.max(0, Math.min(nx - 2, Math.floor(ux))) : 0;
-    const i1x = nx > 1 ? i0x + 1 : 0;
-    const fx = nx > 1 ? ux - i0x : 0;
-
-    const j0x = ny > 0 ? Math.max(0, Math.min(ny - 1, Math.floor(vx))) : 0;
-    const j1x = ny > 0 ? j0x + 1 : 0;
-    const fyX = ny > 0 ? vx - j0x : 0;
-
-    const ex00 = this.ex[j0x * nx + i0x];
-    const ex10 = this.ex[j0x * nx + i1x];
-    const ex01 = this.ex[j1x * nx + i0x];
-    const ex11 = this.ex[j1x * nx + i1x];
-
-    out.x =
-      (1 - fx) * (1 - fyX) * ex00 +
-      fx * (1 - fyX) * ex10 +
-      (1 - fx) * fyX * ex01 +
-      fx * fyX * ex11;
-
-    // Evaluate Ey: staggered at (i * dx, (j + 0.5) * dx)
-    const uy = x / dx;
-    const vy = y / dx - 0.5;
-
-    const i0y = nx > 0 ? Math.max(0, Math.min(nx - 1, Math.floor(uy))) : 0;
-    const i1y = nx > 0 ? i0y + 1 : 0;
-    const fxY = nx > 0 ? uy - i0y : 0;
-
-    const j0y = ny > 1 ? Math.max(0, Math.min(ny - 2, Math.floor(vy))) : 0;
-    const j1y = ny > 1 ? j0y + 1 : 0;
-    const fyY = ny > 1 ? vy - j0y : 0;
-
-    const strideEy = nx + 1;
-    const ey00 = this.ey[j0y * strideEy + i0y];
-    const ey10 = this.ey[j0y * strideEy + i1y];
-    const ey01 = this.ey[j1y * strideEy + i0y];
-    const ey11 = this.ey[j1y * strideEy + i1y];
-
-    out.y =
-      (1 - fxY) * (1 - fyY) * ey00 +
-      fxY * (1 - fyY) * ey10 +
-      (1 - fxY) * fyY * ey01 +
-      fxY * fyY * ey11;
   }
 
   /**

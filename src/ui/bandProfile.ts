@@ -2,7 +2,7 @@
  * @module src/ui/bandProfile.ts — Live 1D Band & Potential Profile sampler and renderer for the bottom oscilloscope dock.
  * @scope
  * - `BandProfileSample`, `BandProfileState`, `DepletionSpan`, and `BandProfileData` types for 32-point spatial cross-sections along the primary voltmeter probe (or horizontal scene midline).
- * - `sampleBandProfile` consuming zero-stall GPU `DecodedDiagnostics.bandProfile` (or CPU `FieldGrid.samplePhi` / `sampleE` fallback) with EMA temporal smoothing (`alpha = 0.15`).
+ * - `sampleBandProfile` consuming zero-stall GPU `DecodedDiagnostics.bandProfile` (or host `SetupGrid.samplePhi` / `sampleE` fallback) with EMA temporal smoothing (`alpha = 0.15`).
  * - `renderBandProfile` rendering background material regions, shaded depletion zone(s) with `W_dep` width badge, `-q*phi(x)`, `E_C(x)`, `E_V(x)`, and `E_F(x)` curves on `#scope-canvas`.
  * @anti-scope
  * - Must never mutate simulation physics state, grid fields, or particle arrays.
@@ -14,7 +14,7 @@
  * - THE bandProfile module SHALL identify contiguous semiconductor depletion spans where `|E_t(x_k)| > 0.08 V/cell` and report total depletion width `W_dep` in lattice cells.
  */
 
-import type { Engine } from '../sim/engine.js';
+import type { SimState } from '../sim/simState.js';
 import {
   type Scene,
   MaterialCode,
@@ -138,7 +138,7 @@ function computeLocalDopingOffset(
 
 export function sampleBandProfile(
   scene: Scene,
-  engine: Engine,
+  engine: Pick<SimState, 'grid'>,
   probes: ReadonlyArray<Probe>,
   gpuDiagnostics?: DecodedDiagnostics | null,
   state?: BandProfileState,

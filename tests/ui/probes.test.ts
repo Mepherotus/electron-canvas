@@ -18,7 +18,7 @@ import {
   resolveProbeColor,
   resolveProbeColors,
 } from '../../src/ui/probes.js';
-import { Engine } from '../../src/sim/engine.js';
+import { buildSimState } from '../../src/sim/simState.js';
 import { createScene } from '../../src/sim/scene.js';
 import * as diagnostics from '../../src/sim/diagnostics.js';
 
@@ -105,7 +105,7 @@ describe('TimeSeriesRing', () => {
 describe('evaluateProbe', () => {
   test('on a CPU Engine with a uniform Ex = 0.5 field returns -5.0 for a voltmeter from (10, 10) to (20, 10)', () => {
     const scene = createScene(30, 30, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     engine.grid.ex.fill(0.5);
 
     const voltmeter: VoltmeterProbe = {
@@ -124,7 +124,7 @@ describe('evaluateProbe', () => {
 
   test('evaluates ammeter with axis-aligned horizontal and vertical lines', () => {
     const scene = createScene(30, 30, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     engine.grid.jy.fill(0.2);
     engine.grid.jx.fill(0.4);
 
@@ -157,7 +157,7 @@ describe('evaluateProbe', () => {
 
   test('snaps ammeter to dominant axis when line is not axis-aligned without throwing', () => {
     const scene = createScene(30, 30, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     engine.grid.jy.fill(0.2);
     engine.grid.jx.fill(0.4);
 
@@ -192,7 +192,7 @@ describe('evaluateProbe', () => {
 
   test('evaluates ammeter over a 5-slice spatial Gaussian band [0.1, 0.2, 0.4, 0.2, 0.1]', () => {
     const scene = createScene(30, 30, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     engine.grid.jx.fill(0);
     engine.grid.jy.fill(0);
 
@@ -227,7 +227,7 @@ describe('evaluateProbe', () => {
 
   test('evaluates thermometer using regionTemperature over region [x - r, x + r] × [y - r, y + r]', () => {
     const scene = createScene(30, 30, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
 
     const thermometer: ThermometerProbe = {
       id: 't1',
@@ -244,7 +244,7 @@ describe('evaluateProbe', () => {
 
   test('evaluates thermometer with rectangular half-extents rx and ry over [x - rx, x + rx] × [y - ry, y + ry]', () => {
     const scene = createScene(60, 40, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     const spy = vi.spyOn(diagnostics, 'regionTemperature');
 
     const thermometerRect: ThermometerProbe = {
@@ -303,7 +303,7 @@ describe('evaluateProbe', () => {
 
   test('scales probe integration sample counts to voltmeterSampleCount (voltmeter) and Math.max(8, Math.ceil(2 * segmentLength)) (ammeter) and preserves accuracy across varied probe lengths', () => {
     const scene = createScene(60, 60, 1234);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     engine.grid.ex.fill(0.6);
     engine.grid.ey.fill(-0.4);
 
@@ -1046,7 +1046,7 @@ describe('Oscilloscope Signal Averaging and Constants', () => {
 describe('ProbeManager and GPU Diagnostic Feeding', () => {
   test('evaluates from cached GPU diagnostic reductions when available', () => {
     const scene = createScene(16, 16, 42);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     const manager = new ProbeManager(4);
 
     const probes: Probe[] = [
@@ -1085,7 +1085,7 @@ describe('ProbeManager and GPU Diagnostic Feeding', () => {
 
   test('falls back to CPU evaluation when GPU diagnostics is null', () => {
     const scene = createScene(16, 16, 42);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     const manager = new ProbeManager(4);
 
     const probe: VoltmeterProbe = {
@@ -1106,7 +1106,7 @@ describe('ProbeManager and GPU Diagnostic Feeding', () => {
 
   test('refresh updates latestValues from GPU diagnostics without pushing duplicate time points', () => {
     const scene = createScene(16, 16, 42);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     const manager = new ProbeManager(4);
 
     const probe: VoltmeterProbe = {
@@ -1187,7 +1187,7 @@ describe('ProbeManager and GPU Diagnostic Feeding', () => {
 
   test('ProbeManager.refresh is non-mutating, sample deduplicates seq, and EMA scales with elapsed steps', () => {
     const scene = createScene(16, 16, 42);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     const probe: AmmeterProbe = {
       id: 'i1',
       type: 'ammeter',

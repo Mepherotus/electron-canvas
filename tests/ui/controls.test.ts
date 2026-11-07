@@ -8,22 +8,22 @@ describe('UI Controls: Voltage Clamping (Task 4.1)', () => {
     // Setting 18.5 V within range [-20, 20]
     session.setSourceVoltage(18.5);
     expect(session.scene.source.voltage).toBe(18.5);
-    expect(session.engine.scene.source.voltage).toBe(18.5);
+    expect(session.state.scene.source.voltage).toBe(18.5);
 
     // Clamps above +20 V
     session.setSourceVoltage(25.0);
     expect(session.scene.source.voltage).toBe(20.0);
-    expect(session.engine.scene.source.voltage).toBe(20.0);
+    expect(session.state.scene.source.voltage).toBe(20.0);
 
     // Clamps below -20 V
     session.setSourceVoltage(-28.0);
     expect(session.scene.source.voltage).toBe(-20.0);
-    expect(session.engine.scene.source.voltage).toBe(-20.0);
+    expect(session.state.scene.source.voltage).toBe(-20.0);
 
     // Negative within range
     session.setSourceVoltage(-15.5);
     expect(session.scene.source.voltage).toBe(-15.5);
-    expect(session.engine.scene.source.voltage).toBe(-15.5);
+    expect(session.state.scene.source.voltage).toBe(-15.5);
   });
 
   it('sanitizes NaN, normalizes -0, and clamps Infinities in setSourceVoltage', () => {
@@ -32,7 +32,7 @@ describe('UI Controls: Voltage Clamping (Task 4.1)', () => {
     // NaN sanitization -> sets to 0
     session.setSourceVoltage(NaN);
     expect(session.scene.source.voltage).toBe(0);
-    expect(session.engine.scene.source.voltage).toBe(0);
+    expect(session.state.scene.source.voltage).toBe(0);
     expect(Number.isNaN(session.scene.source.voltage)).toBe(false);
 
     // -0 normalization -> sets to +0 (Object.is(-0, false))
@@ -40,18 +40,18 @@ describe('UI Controls: Voltage Clamping (Task 4.1)', () => {
     expect(session.scene.source.voltage).toBe(0);
     expect(Object.is(session.scene.source.voltage, -0)).toBe(false);
     expect(Object.is(session.scene.source.voltage, 0)).toBe(true);
-    expect(Object.is(session.engine.scene.source.voltage, -0)).toBe(false);
-    expect(Object.is(session.engine.scene.source.voltage, 0)).toBe(true);
+    expect(Object.is(session.state.scene.source.voltage, -0)).toBe(false);
+    expect(Object.is(session.state.scene.source.voltage, 0)).toBe(true);
 
     // Infinity clamping -> clamps to +20
     session.setSourceVoltage(Infinity);
     expect(session.scene.source.voltage).toBe(20.0);
-    expect(session.engine.scene.source.voltage).toBe(20.0);
+    expect(session.state.scene.source.voltage).toBe(20.0);
 
     // -Infinity clamping -> clamps to -20
     session.setSourceVoltage(-Infinity);
     expect(session.scene.source.voltage).toBe(-20.0);
-    expect(session.engine.scene.source.voltage).toBe(-20.0);
+    expect(session.state.scene.source.voltage).toBe(-20.0);
   });
 });
 

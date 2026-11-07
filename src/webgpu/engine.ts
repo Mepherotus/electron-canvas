@@ -1,7 +1,7 @@
 /**
  * @module src/webgpu/engine.ts — Orchestrates the multi-stage WGSL compute pipeline (`WebGPUEngine`) and autonomous diagnostic reductions.
  * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncTo`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `destroy`).
- * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import UI DOM modules or the Node-only `webgpu` npm package.
+ * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package.
  * @invariants
  * - WHEN `step(count)` is called, THE webgpu/engine module SHALL encode all `count` iterations of `FULL_STEP` into a single `GPUCommandEncoder` submission without intermediate CPU synchronization.
  * - THE webgpu/engine module SHALL execute compute passes in the exact order `['halfB', 'push', 'bondEvents', 'pump', 'deposit', 'advanceE', 'halfB', 'thermostat', 'finishStep']`.
@@ -13,7 +13,6 @@
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
-import type { Engine } from '../sim/engine.js';
 import type { SimState } from '../sim/simState.js';
 import type { ElectronPump } from '../sim/pump.js';
 import type { WorldSettings } from '../sim/world.js';
@@ -403,7 +402,7 @@ export class WebGPUEngine {
     return this.state.readSnapshot();
   }
 
-  async syncTo(target: Engine): Promise<void> {
+  async syncTo(target: SimState): Promise<void> {
     const snap = await this.readSnapshot();
     applySnapshot(snap, target);
   }

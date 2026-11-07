@@ -53,7 +53,6 @@ export const CONFIG = {
       in: ['src/webgpu/**', 'tests/gpu/**'],
       forbid: ['src/sim/engine.ts', 'src/sim/field.ts', 'src/sim/forces.ts', 'src/sim/bondDynamics.ts', 'src/sim/thermostat.ts'],
       except: ['tests/gpu/snapshot-engine.test.ts'],
-      typeOnlyExcept: ['src/webgpu/engine.ts', 'src/webgpu/state.ts'],
     },
   ] as readonly ForbiddenImportRule[],
   /** Pathspecs that can change what `tsc --noEmit` reports. */

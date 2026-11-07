@@ -370,9 +370,6 @@ describe('ThermostatStage and finishStep', () => {
         x1: 16,
         y1: 8,
       };
-      const engineStub = { world: state.world } as unknown as Parameters<
-        ProbeManager['sample']
-      >[2];
 
       try {
         gpu.updateProbes([ammeter]);
@@ -381,7 +378,7 @@ describe('ThermostatStage and finishStep', () => {
           gpu.step(4);
           const diag = await gpu.flushDiagnostics();
           rawSamples.push(diag.probeResults[0]);
-          manager.sample([ammeter], (f + 1) * 4 * state.world.dt, engineStub, diag);
+          manager.sample([ammeter], (f + 1) * 4 * state.world.dt, state, diag);
         }
         expectPositiveNorm('raw thermal ammeter samples', rawSamples);
         const smoothed0V = manager.latestValues.get('a0') ?? 0;

@@ -75,7 +75,15 @@ import {
 import {
   type SimState,
   initSimState,
+  syncElectrodes,
   refreshElectrodes,
+  setSource,
+  setSwitchOpen,
+  hasInsulatedGate,
+  getGateVoltage,
+  setGateVoltage,
+  setSurroundingsTemperature,
+  syncWorldParams,
   advanceClock,
 } from './simState.js';
 
@@ -167,8 +175,7 @@ export class Engine implements SimState<FieldGrid> {
   }
 
   syncWorldParams(w: WorldSettings): void {
-    this.world = resolveWorldSettings({ ...this.world, ...w });
-    this.grid.c = this.world.c;
+    syncWorldParams(this, w);
   }
 
   setElectronOldPos(idx: number, x: number, y: number): void {
@@ -771,13 +778,11 @@ export class Engine implements SimState<FieldGrid> {
   }
 
   setSurroundingsTemperature(T: number): void {
-    this.world.surroundingsTemperature = T;
+    setSurroundingsTemperature(this, T);
   }
 
   setSource(voltage: number, on: boolean): void {
-    this.scene.source.voltage = voltage;
-    this.scene.source.on = on;
-    this.syncElectrodes();
+    setSource(this, voltage, on);
   }
 
   get electrodes(): DiscoveredElectrode[] {
@@ -785,41 +790,19 @@ export class Engine implements SimState<FieldGrid> {
   }
 
   hasInsulatedGate(): boolean {
-    return this.electrodes.some((e) => e.isInsulatedGate);
+    return hasInsulatedGate(this);
   }
 
   getGateVoltage(): number {
-    const gate = this.electrodes.find((e) => e.isInsulatedGate);
-    if (gate) {
-      return gate.config.dcVoltage;
-    }
-    return this.lastGateVoltage;
+    return getGateVoltage(this);
   }
 
   setGateVoltage(volts: number): void {
-    this.lastGateVoltage = volts;
-    if (!this.scene.electrodes) {
-      this.scene.electrodes = this.pump.electrodes.map((e) => e.config);
-    }
-    for (const e of this.electrodes) {
-      if (e.isInsulatedGate) {
-        e.config.dcVoltage = volts;
-        e.config.mode = 'dc';
-        const scCfg = this.scene.electrodes.find((c) => c.id === e.config.id);
-        if (scCfg) {
-          scCfg.dcVoltage = volts;
-          scCfg.mode = 'dc';
-        } else {
-          this.scene.electrodes.push({ ...e.config });
-        }
-      }
-    }
-    this.syncElectrodes();
+    setGateVoltage(this, volts);
   }
 
   syncElectrodes(): void {
-    syncElectrodesFromSourceVoltage(this.scene);
-    this.refreshElectrodes();
+    syncElectrodes(this);
   }
 
   /**
@@ -837,8 +820,7 @@ export class Engine implements SimState<FieldGrid> {
   }
 
   setSwitchOpen(open: boolean): void {
-    this.scene.switchOpen = open;
-    this.syncElectrodes();
+    setSwitchOpen(this, open);
   }
 
   setExternalField(ex: number, ey: number): void {

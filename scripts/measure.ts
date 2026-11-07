@@ -729,7 +729,7 @@ export async function replayLessonSteps(
 
   const results: StepWindow[] = [];
   for (let s = 0; s <= opts.lastStep; s++) {
-    controller.applyLessonStep(s);
+    await controller.applyLessonStep(s);
     if (controller.session.sceneDirtyForRebuild) {
       await controller.rebuildEngines(controller.device);
       controller.session.running = true;

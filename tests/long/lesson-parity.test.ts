@@ -37,26 +37,10 @@ export const KNOWN_GAPS: readonly GapEntry[] = [
   {
     presetId: 'f1-materials-first-principles',
     stepIndex: 2,
-    label: 'V_bar',
-    check: 'parity',
-    cause: 'HOTFIX-3',
-    reason: 'cpuMean=3.0062, gpuMean=2.5817, diff=0.4245 > tol=0.3009 (cellPatches reset GPU particles over live fields)',
-  },
-  {
-    presetId: 'f1-materials-first-principles',
-    stepIndex: 2,
     label: 'I_bar',
     check: 'parity',
-    cause: 'HOTFIX-3',
-    reason: 'cpuMean=-1.4784, gpuMean=-2.1898, diff=0.7113 > tol=0.1478 (cellPatches reset GPU particles over live fields)',
-  },
-  {
-    presetId: 'f1-materials-first-principles',
-    stepIndex: 3,
-    label: 'I_bar',
-    check: 'parity',
-    cause: 'HOTFIX-3',
-    reason: 'cpuMean=-0.4394, gpuMean=-0.2901, diff=0.1493 > tol=0.0694 (cellPatches reset GPU particles over live fields)',
+    cause: 'unattributed',
+    reason: 'cpuMean=-1.4784, gpuMean=-2.2357, diff=0.7572 > tol=0.2498',
   },
   {
     presetId: 'f2-field-before-flow',

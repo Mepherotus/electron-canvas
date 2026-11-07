@@ -6,12 +6,12 @@
  * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; the `cpuEngine.step()` branch for a missing `gpuEngine` is never reached in the browser, because `initApp` shows `#webgpu-fallback` and returns when WebGPU is unavailable (ADR-0017 November 2026 amendment).
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
- * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`).
+ * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
  * - WHEN Teacher Unlock is activated, THE ui/app module SHALL open `#teacher-drawer` on the `steps` tab by default while keeping `#material-editor-drawer` collapsed (`aria-expanded="false"` on `#btn-edit-material`, `hidden = true` on `#material-editor-drawer`) until `#btn-edit-material` or the `material` tab is explicitly activated.
  * - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
  * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
  * - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
- * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
+ * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL pull live GPU state via `prepareLessonStep` when `lessonStepNeedsLiveState` is true (rejecting concurrent `applyLessonStep` calls and skipping `frame()` stepping, `#btn-step`, and `KeyS` while `pendingLessonPreparation` is active), snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
  * - WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
  * - WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
  * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
@@ -409,7 +409,7 @@ export class BrowserApp {
   rebuildEnginesFn?: (fitCamera?: boolean) => Promise<void>;
   syncWorldParamsFn?: (world: WorldSettings) => void;
   updateUIFn?: () => void;
-  applyLessonStepFn?: (stepIndex: number) => LessonStep | null;
+  applyLessonStepFn?: (stepIndex: number) => Promise<LessonStep | null> | LessonStep | null;
   spaceHeld: boolean = false;
   spaceChordConsumed: boolean = false;
   keyIHeld: boolean = false;
@@ -442,9 +442,20 @@ export class BrowserApp {
     );
   }
 
-  applyLessonStep(stepIndex: number): LessonStep | null {
+  async applyLessonStep(stepIndex: number): Promise<LessonStep | null> {
     if (this.applyLessonStepFn) {
-      return this.applyLessonStepFn(stepIndex);
+      return await this.applyLessonStepFn(stepIndex);
+    }
+    if (this.session.pendingLessonPreparation) {
+      return null;
+    }
+    if (this.session.lessonStepNeedsLiveState(stepIndex, this.gpuEngine)) {
+      try {
+        await this.session.prepareLessonStep(stepIndex, this.gpuEngine);
+      } catch (err) {
+        console.error(err);
+        return null;
+      }
     }
     const step = this.session.applyLessonStep(stepIndex, {
       gpuEngine: this.gpuEngine,
@@ -992,7 +1003,7 @@ export class BrowserApp {
       this.session.loadPreset(switchId);
       await this.rebuildEngines(true);
       if (this.session.steps.length > 0) {
-        this.applyLessonStep(this.session.activeStepIndex);
+        await this.applyLessonStep(this.session.activeStepIndex);
       }
       persistSession(this.session);
       this.updateUI(doc);
@@ -1000,7 +1011,7 @@ export class BrowserApp {
       this.session.loadPreset(this.session.preset.id);
       await this.rebuildEngines(true);
       if (this.session.steps.length > 0) {
-        this.applyLessonStep(0);
+        await this.applyLessonStep(0);
       }
       persistSession(this.session);
       this.updateUI(doc);
@@ -1049,7 +1060,7 @@ export class BrowserApp {
     }
     await this.rebuildEngines(true);
     if (this.session.steps.length > 0) {
-      this.applyLessonStep(this.session.activeStepIndex);
+      await this.applyLessonStep(this.session.activeStepIndex);
     }
     persistSession(this.session);
     this.updateUI(doc);
@@ -1062,7 +1073,7 @@ export class BrowserApp {
     this.session.reset();
     await this.rebuildEngines(false);
     if (this.session.steps.length > 0) {
-      this.applyLessonStep(this.session.activeStepIndex);
+      await this.applyLessonStep(this.session.activeStepIndex);
     }
     persistSession(this.session);
     this.updateUI(doc);
@@ -1363,6 +1374,9 @@ export async function initApp(): Promise<void> {
   const dialogWorldSettings = document.getElementById('dialog-world-settings') as HTMLDialogElement | null;
 
   async function rebuildEngines(fitCamera: boolean = false) {
+    if (session.pendingLessonPreparation) {
+      await session.pendingLessonPreparation.catch(() => {});
+    }
     if (gpuEngine) {
       gpuEngine.destroy();
     }
@@ -1471,7 +1485,18 @@ export async function initApp(): Promise<void> {
     showToast,
   });
   browserApp.storyboard = storyboard;
-  browserApp.applyLessonStepFn = (stepIndex: number) => {
+  browserApp.applyLessonStepFn = async (stepIndex: number) => {
+    if (session.pendingLessonPreparation) {
+      return null;
+    }
+    if (session.lessonStepNeedsLiveState(stepIndex, gpuEngine)) {
+      try {
+        await session.prepareLessonStep(stepIndex, gpuEngine);
+      } catch (err) {
+        console.error(err);
+        return null;
+      }
+    }
     const safe = computeSafeRect(
       camera.viewportWidth,
       camera.viewportHeight,
@@ -1986,6 +2011,7 @@ export async function initApp(): Promise<void> {
 
   if (stepBtn) {
     stepBtn.addEventListener('click', async () => {
+      if (session.pendingLessonPreparation) return;
       if (session.sceneDirtyForRebuild) {
         await rebuildEngines(false);
       }
@@ -2906,7 +2932,7 @@ export async function initApp(): Promise<void> {
       storyboard.layoutCalloutsAndLeaders();
     }
 
-    if (session.running) {
+    if (session.running && !session.pendingLessonPreparation) {
       if (gpuEngine) {
         const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
         const prevLowId = cpuEngine.pump.activeLowId;
@@ -3226,6 +3252,7 @@ export async function initApp(): Promise<void> {
     // KeyS -> Single step
     if (e.code === 'KeyS' && !isCtrlOrMeta) {
       e.preventDefault();
+      if (session.pendingLessonPreparation) return;
       if (session.sceneDirtyForRebuild) {
         await rebuildEngines(false);
       }
@@ -3309,7 +3336,7 @@ export async function initApp(): Promise<void> {
 
   browserApp.updateHoverStatusBar(null, document);
   if (shouldApplyStartupStep && session.steps.length > 0) {
-    browserApp.applyLessonStep(session.activeStepIndex);
+    await browserApp.applyLessonStep(session.activeStepIndex);
   } else {
     syncGpuProbes();
     syncGpuParams();

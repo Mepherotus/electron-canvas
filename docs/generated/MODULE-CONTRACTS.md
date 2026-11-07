@@ -37,6 +37,7 @@ Constructs valence bond slot topology, evaluates dynamic slot anchors, and popul
 - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
 - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
 - WHEN `populate` initializes a scene, THE bonds module SHALL place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
+- WHEN `populate` initializes a scene, THE bonds module SHALL run its bonded-site pass before its non-bonded pass, so `electrons[0]` is bound in a scene with both and a `Donor` site's free electron sits in the bonded pass (a stage test that needs a free electron must set `bound` and `slot` itself).
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
 
@@ -63,7 +64,7 @@ Evaluates physical observables including lattice temperature, midpoint line-inte
 
 **Invariants:**
 
-- THE diagnostics module SHALL operate as a pure read-only observer over `FieldGrid`, `Nuclei`, and `Engine` state (except when recording segments into a `CrossingCounter` instance).
+- THE diagnostics module SHALL operate as a pure read-only observer over `SetupGrid`, `FieldGrid`, `Nuclei`, and `Engine` state (except when recording segments into a `CrossingCounter` instance).
 - WHEN `regionTemperature` is evaluated over a region containing `N > 1` nuclei, THE diagnostics module SHALL subtract the center-of-mass drift velocity `(meanVx, meanVy)` before computing kinetic temperature `T = (1 / (2 * (N - 1))) * sum(M_i * |v_i - v_mean|^2)`, returning 0 for `N <= 1`.
 - WHEN `voltageBetween` is evaluated between points `(ax, ay)` and `(bx, by)`, THE diagnostics module SHALL integrate `-int E . dl` using midpoint sampling across `samples` segments (default `200`), and WHEN `voltmeterSampleCount(segmentLength)` is called, THE diagnostics module SHALL return `max(200, ceil(8 * segmentLength))`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
@@ -98,8 +99,8 @@ Orchestrates the deterministic 2D electromagnetic PIC and solid-state lattice si
 ## Module `src/sim/field.ts`
 
 Implements the 2D staggered Yee lattice finite-difference time-domain (FDTD) electromagnetic field solver extending `SetupGrid`.
-- **Scope:** Owns `FieldGrid` (extending `SetupGrid` over `ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`), leapfrog field evolution (`advanceB`, `advanceE`), bilinear field interpolation (`sampleE`, `sampleB`, `samplePhi`, `sampleRho`), `clearSources`, `clear`, field `energy`, and Mur/sponge boundary conditions.
-- **Anti-scope:** Must never import particle, bond, UI, or WebGPU modules; must never allocate auxiliary Perfectly Matched Layer (PML) buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
+- **Scope:** Owns `FieldGrid` (extending `SetupGrid` over `ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`), leapfrog field evolution (`advanceB`, `advanceE`), bilinear field interpolation (`sampleB`, `sampleRho`), `clearSources`, `clear`, field `energy`, and Mur/sponge boundary conditions.
+- **Anti-scope:** Must never import particle, bond, UI, or WebGPU modules; must never allocate auxiliary Perfectly Matched Layer (PML) buffers.
 
 **Invariants:**
 
@@ -249,27 +250,30 @@ Defines the 2D lattice scene grid, material painting primitives, switch barrier 
 ## Module `src/sim/setupGrid.ts`
 
 Owns the staggered 2D Yee / potential setup grid arrays and electrode node masks used by host initialization and potential relaxation.
-- **Scope:** Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `conductingSite`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `setConductingSites`).
-- **Anti-scope:** Must never import particle, bond, solver stage, UI, or WebGPU modules; must never own FDTD time-stepping or Mur boundary history buffers.
+- **Scope:** Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `conductingSite`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `setConductingSites`, `samplePhi`, `sampleE`).
+- **Anti-scope:** Must never import particle, bond, solver stage, UI, or WebGPU modules; must never own FDTD time-stepping or Mur boundary history buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
 
 **Invariants:**
 
 - THE setupGrid module SHALL allocate staggered grid arrays sized from `nx = Math.round(widthSites / dx)` and `ny = Math.round(heightSites / dx)` with `Ex[nx * (ny + 1)]`, `Ey[(nx + 1) * ny]`, `Bz[nx * ny]`, and node-centered `rho` / `phi` / `phiPrev` / `nodeElectrodeId` of length `(nx + 1) * (ny + 1)`.
 - WHEN `setElectrodes(electrodeIdOfSite, voltages)` runs, THE setupGrid module SHALL map site-level electrode IDs onto every adjacent potential node (`nodeElectrodeId`) and copy `voltages` when provided.
 - WHEN `setConductingSites(materials, switchOpen)` runs, THE setupGrid module SHALL mark site indices as `0` for `Vacuum`, `Insulator`, `Switch` (codes `3`, `4`, `5`), or when `switchOpen` is true, and `1` otherwise.
+- WHEN `samplePhi(x, y)` or `sampleE(x, y, out)` is called, THE setupGrid module SHALL bilinearly interpolate node-centered `phi` at `(i * dx, j * dx)` or staggered `Ex` at `((i + 0.5) * dx, j * dx)` and `Ey` at `(i * dx, (j + 0.5) * dx)` without allocating heap objects.
 - **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 
 ## Module `src/sim/simState.ts`
 
 Constructs and maintains the solver-free TypeScript simulation setup state (`SimState`) for GPU upload, electrode refreshing, and cell morphing.
-- **Scope:** Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, and `advanceClock`.
+- **Scope:** Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, `setSource`, `setSwitchOpen`, `hasInsulatedGate`, `getGateVoltage`, `setGateVoltage`, `setSurroundingsTemperature`, `syncWorldParams`, and `advanceClock`.
 - **Anti-scope:** Must never import the CPU time-stepping solver (`Engine`, `FieldGrid`, `forces`, `bondDynamics`, `thermostat`), UI DOM modules, or WebGPU APIs.
 
 **Invariants:**
 
 - WHEN `initSimState` or `buildSimState` constructs a `SimState`, THE simState module SHALL validate `checkStability`, populate lattice particles and bonds with `new Rng(scene.seed)`, deposit initial charges, solve the initial Poisson potential (`solvePoissonInit`), and synchronize electrode pins and contact shielding (`syncElectrodes`).
 - WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId` / `conductingSite`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep Dirichlet relaxation and copy `grid.phi` into `grid.phiPrev`.
+- WHEN `setSource`, `setSwitchOpen`, or `setGateVoltage` mutates source, switch, or insulated-gate configuration on `state`, THE simState module SHALL update `state.scene` (and `state.lastGateVoltage` / `pump.electrodes` for gates) and invoke `syncElectrodes(state)`.
+- WHEN `syncWorldParams(state, w)` or `setSurroundingsTemperature(state, T)` updates world settings on `state`, THE simState module SHALL resolve merged `WorldSettings` and synchronize `state.grid.c = state.world.c` (or update `state.world.surroundingsTemperature`).
 - WHEN `advanceClock(state, steps)` executes, THE simState module SHALL advance `state.time` by `steps * state.world.dt` and `state.stepCount` by `steps`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
@@ -313,12 +317,12 @@ Coordinates the browser application shell, dual-engine animation loop, pointer/t
 - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; the `cpuEngine.step()` branch for a missing `gpuEngine` is never reached in the browser, because `initApp` shows `#webgpu-fallback` and returns when WebGPU is unavailable (ADR-0017 November 2026 amendment).
 - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
 - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
-- WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`).
+- WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
 - WHEN Teacher Unlock is activated, THE ui/app module SHALL open `#teacher-drawer` on the `steps` tab by default while keeping `#material-editor-drawer` collapsed (`aria-expanded="false"` on `#btn-edit-material`, `hidden = true` on `#material-editor-drawer`) until `#btn-edit-material` or the `material` tab is explicitly activated.
 - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
 - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
 - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
-- WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
+- WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL pull live GPU state via `prepareLessonStep` when `lessonStepNeedsLiveState` is true (rejecting concurrent `applyLessonStep` calls and skipping `frame()` stepping, `#btn-step`, and `KeyS` while `pendingLessonPreparation` is active), snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
 - WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
 - WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
 - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
@@ -337,7 +341,7 @@ Live 1D Band & Potential Profile sampler and renderer for the bottom oscilloscop
 **Scope:**
 
 - `BandProfileSample`, `BandProfileState`, `DepletionSpan`, and `BandProfileData` types for 32-point spatial cross-sections along the primary voltmeter probe (or horizontal scene midline).
-- `sampleBandProfile` consuming zero-stall GPU `DecodedDiagnostics.bandProfile` (or CPU `FieldGrid.samplePhi` / `sampleE` fallback) with EMA temporal smoothing (`alpha = 0.15`).
+- `sampleBandProfile` consuming zero-stall GPU `DecodedDiagnostics.bandProfile` (or host `SetupGrid.samplePhi` / `sampleE` fallback) with EMA temporal smoothing (`alpha = 0.15`).
 - `renderBandProfile` rendering background material regions, shaded depletion zone(s) with `W_dep` width badge, `-q*phi(x)`, `E_C(x)`, `E_V(x)`, and `E_F(x)` curves on `#scope-canvas`.
 
 **Anti-scope:**
@@ -498,21 +502,21 @@ Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window 
 
 **Scope:**
 
-- `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 4096`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
+- `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `ProbeHost`, `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 4096`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
 - `evaluateProbe`, `computeAveragedSeries`, and `computeLatestAveragedValue` for probe sampling and temporal moving-average filtering.
 - `renderOscilloscope` 2D HUD DSO plotting and pointer hit-testing/dragging (`hitTestProbeHandle`, `moveProbeHandle`).
 
 **Anti-scope:**
 
 - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
-- Must never issue blocking GPU buffer readbacks directly; consumes the non-blocking cached GPU diagnostics passed to `ProbeManager.sample` / `refresh`, or evaluates CPU `Engine` state via `evaluateProbe`.
+- Must never issue blocking GPU buffer readbacks directly; consumes the non-blocking cached GPU diagnostics passed to `ProbeManager.sample` / `refresh`, or evaluates host `SimState` (`ProbeHost`) state via `evaluateProbe`.
 
 **Invariants:**
 
-- THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied (deduplicating repeated `gpuDiagnostics.seq` values in `sample`), and SHALL fall back to direct `cpuEngine` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
+- THE probes module SHALL feed `ProbeManager.sample` / `refresh` from cached GPU diagnostic reductions (`DecodedDiagnostics`) when they are supplied (deduplicating repeated `gpuDiagnostics.seq` values in `sample`), and SHALL fall back to direct `ProbeHost` evaluation (`evaluateProbe`) when they are not (headless tests and paused-state refreshes; the browser has no CPU-only mode).
 - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with step-normalized sliding-window temporal averaging (`averagingWindow`, default `512` simulation steps) and elapsed-time-normalized exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager.sample` (while `refresh` never mutates `emaValues`) so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
 - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied `hitRadiusSites` in world lattice units (the UI passes the 24 CSS px radius / 48 px touch target from `getProbeHitRadiusSites`).
-- WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`) and `|dPhi| > 1e-12 || engine.electrodes.length > 0`, and otherwise via `voltageBetween` (`-\int E \cdot dl`) with `voltmeterSampleCount(segmentLength)` midpoint samples so rotational Faraday inductive flyback (`-\partial_t B`) across an open switch gap is captured in full.
+- WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`) and `|dPhi| > 1e-12 || engine.pump.electrodes.length > 0`, and otherwise via `voltageBetween` (`-\int E \cdot dl`) with `voltmeterSampleCount(segmentLength)` midpoint samples so rotational Faraday inductive flyback (`-\partial_t B`) across an open switch gap is captured in full.
 - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
 - WHEN `renderOscilloscope` is invoked, THE probes module SHALL support both `Y-T` time-domain (`mode === 'yt'`) and `X-Y` (`I-V` curve tracer, `mode === 'xy'`) modes, rendering left/right axis ticks (`0V`, `±V_max`, `0A`, `±I_max`), a primary voltage `Peak / Min` badge, vertical dashed event markers (`options.events`), and a dashed `Ghost Trace` overlay (`options.ghostSeries`, `alpha = 0.42`, `setLineDash([5, 4])`).
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
@@ -539,20 +543,21 @@ Headless simulation session coordinator, state machine, step-aware divergence de
 
 **Invariants:**
 
-- WHEN the simulation frame advances while `session.running === true`, THE sessionController module SHALL advance `gpuEngine.step(session.stepsPerFrame)` and poll diagnostics when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` for clock and AC phase synchronization; IF `gpuEngine` is inactive (headless tests and workers; the browser always has one), IT SHALL advance `cpuEngine.step()` across frame sub-steps.
-- WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode pin targets to the GPU (`cpuEngine.refreshElectrodes(false)` then `gpuEngine.uploadPhi(phi, true)`, after `setSource` and before `updatePumpContacts`) and SHALL NEVER overwrite the GPU's live interior `phi` / `phiPrev` with the CPU grid potential (whose `rho` is frozen).
-- WHEN `rebuildEngines` is invoked, THE sessionController module SHALL dispose any active `gpuEngine`, re-instantiate `Engine` and `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
+- WHEN the simulation frame advances while `session.running === true`, THE sessionController module SHALL advance `gpuEngine.step(session.stepsPerFrame)` and poll diagnostics when `gpuEngine` is active, advancing `advanceClock(state, session.stepsPerFrame)` for clock and AC phase synchronization; IF `gpuEngine` is inactive (headless tests and workers; the browser always has one), IT SHALL advance `cpuEngine.step()` across frame sub-steps.
+- WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode pin targets to the GPU (`refreshElectrodes(state, false)` then `gpuEngine.uploadPhi(phi, true)`, after `setSource` and before `updatePumpContacts`) and SHALL NEVER overwrite the GPU's live interior `phi` / `phiPrev` with the host grid potential (whose `rho` is frozen).
+- WHEN `rebuildEngines` is invoked, THE sessionController module SHALL await any active `pendingLessonPreparation`, dispose any active `gpuEngine`, re-instantiate `Engine` and `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
 - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
 - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
 - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
-- WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `engine.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
+- WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `state.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
 - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
 - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural, and when `gpuWarmupFrame` is provided on a GPU warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized with CPU warmup.
+- WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects.
 - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
 - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
 - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
-- WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine` and call `this.engine.setSurroundingsTemperature(requested)` when `requested < lessonT` so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `engine.world.surroundingsTemperature`.
-- WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `engine.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
+- WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine`, call `setSurroundingsTemperature(this.state, requested)` when `requested < lessonT`, and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured, so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `state.world.surroundingsTemperature`.
+- WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `state.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
 - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
@@ -701,7 +706,7 @@ Requests high-performance WebGPU adapters and initializes simulation `GPUDevice`
 
 Orchestrates the multi-stage WGSL compute pipeline (`WebGPUEngine`) and autonomous diagnostic reductions.
 - **Scope:** Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncTo`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `destroy`).
-- **Anti-scope:** Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import UI DOM modules or the Node-only `webgpu` npm package.
+- **Anti-scope:** Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package.
 
 **Invariants:**
 
@@ -894,7 +899,7 @@ Executes GPU compute passes for Ornstein-Uhlenbeck (Langevin) thermalization of 
 
 Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
 - **Scope:** Owns `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
-- **Anti-scope:** Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import UI DOM modules or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
+- **Anti-scope:** Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
 
 **Invariants:**
 
@@ -904,6 +909,7 @@ Manages WebGPU uniform and storage buffer allocations, host-to-device state uplo
 - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
 - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
 - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
+- WHEN `applySnapshot(s, target)` restores a `GpuSnapshot` into a `SimState`, THE state module SHALL validate particle, bond slot, field, and crossing-counter counts (`s.counters.length >= target.crossingCounters.length`) and copy particle, slot, field, counter, pump, and clock state into `target`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md](../adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)

@@ -1,26 +1,30 @@
 /**
  * @module tests/gpu/sessionController.test.ts — Multi-frame physical invariant and live-interaction regression suite for `SimulationController` driving a real headless Dawn `WebGPUEngine`.
  * @scope
- * - CPU/GPU `contactShielded` parity immediately after `rebuildEngines()`.
+ * - Host/GPU `contactShielded` parity immediately after `rebuildEngines()`.
  * - 60-frame (240-step) `stepFrame()` runs across every interactive preset spanning the `t = 0..1.5` PSU startup ramp, plus `singleStep()`.
  * - Bounded electric field, bounded nucleus spring displacement (host-cell confinement), no free electrons in vacuum, and non-stalling pump transfers in closed circuits.
  * - Live `setSource`, `flipPolarity`, `setSwitchOpen`, and `setGateVoltage` mid-run.
  * - Pin-only electrode upload: the per-frame UI path never clobbers the GPU's live interior `phi`.
+ * - Live-state lesson `cellPatches` (`HOTFIX-3`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)` and blocking concurrent stepping while `pendingLessonPreparation` is active.
  * @anti-scope
  * - Must never issue parallel `mapAsync` readbacks (ADR-0012); all snapshots are awaited sequentially.
  * - Must never let the Dawn `GPU` instance be collected while the device is alive (handled by `helpers/device.ts`).
  * @invariants
- * - THE suite SHALL fail if the controller's per-frame GPU sync integrates a runaway `fieldEB` (`max |E| >= 50`), ejects a nucleus from its host cell, lets any nucleus exceed `|d| < 0.55` (or more than the Rayleigh thermal tail exceed `0.45`), or stalls the PSU pump.
+ * - THE suite SHALL fail if the controller's per-frame GPU sync integrates a runaway `fieldEB` (`max |E| >= 50`), ejects a nucleus from its host cell, lets any nucleus exceed `|d| < 0.55` (or more than the Rayleigh thermal tail exceed `0.45`), stalls the PSU pump, or overwrites outside particles during a live `cellPatches` lesson step.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { SimulationController } from '../../src/ui/sessionController.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { MaterialCode, paintRect, siteMaterial } from '../../src/sim/scene.js';
+import { refreshElectrodes } from '../../src/sim/simState.js';
+import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
+import { createFakeGpuEngine } from '../ui/helpers/fakeGpuEngine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
 
 let device: GPUDevice;
@@ -103,7 +107,7 @@ function measure(ctrl: SimulationController, snap: GpuSnapshot): FrameMetrics {
     }
   }
 
-  const scene = ctrl.cpuEngine.scene;
+  const scene = ctrl.state.scene;
   const e = snap.electrons;
   let freeInVacuum = 0;
   for (let i = 0; i < e.x.length; i++) {
@@ -168,19 +172,19 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
     it(`${preset.id}: contactShielded parity after rebuildEngines`, async () => {
       const ctrl = await makeController(preset.id);
       try {
-        const cpuShield = ctrl.cpuEngine.nuclei.contactShielded;
+        const cpuShield = ctrl.state.nuclei.contactShielded;
         const snap = await snapshot(ctrl);
         const gpuShield = snap.nuclei.contactShielded ?? new Uint32Array(0);
         let mismatches = 0;
-        for (let k = 0; k < ctrl.cpuEngine.nuclei.count; k++) {
+        for (let k = 0; k < ctrl.state.nuclei.count; k++) {
           if ((cpuShield[k] ? 1 : 0) !== gpuShield[k]) mismatches++;
         }
         expect(mismatches).toBe(0);
-        const hasElectrodes = ctrl.cpuEngine.pump.electrodes.length > 0;
-        const dampedRegime = ctrl.cpuEngine.world.dampedWall ?? ctrl.cpuEngine.world.coreRadius > 0.3001;
-        if (hasElectrodes && dampedRegime && ctrl.cpuEngine.nuclei.count > 0) {
+        const hasElectrodes = ctrl.state.pump.electrodes.length > 0;
+        const dampedRegime = ctrl.state.world.dampedWall ?? ctrl.state.world.coreRadius > 0.3001;
+        if (hasElectrodes && dampedRegime && ctrl.state.nuclei.count > 0) {
           let shielded = 0;
-          for (let k = 0; k < ctrl.cpuEngine.nuclei.count; k++) shielded += cpuShield[k];
+          for (let k = 0; k < ctrl.state.nuclei.count; k++) shielded += cpuShield[k];
           expect(shielded, 'contact/lead nuclei must be shielded at construction').toBeGreaterThan(0);
         }
       } finally {
@@ -220,9 +224,9 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
       const gpu = ctrl.gpuEngine!;
       const before = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
       // Same per-frame host sync that stepFrame() performs, without stepping.
-      ctrl.cpuEngine.refreshElectrodes(false);
+      refreshElectrodes(ctrl.state, false);
       gpu.setSource(ctrl.session.scene.source.voltage, ctrl.session.scene.source.on);
-      gpu.uploadPhi(ctrl.cpuEngine.grid.phi, true);
+      gpu.uploadPhi(ctrl.state.grid.phi, true);
       await device.queue.onSubmittedWorkDone();
       const after = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
       const prev = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phiPrev));
@@ -250,7 +254,7 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
       const snap = await snapshot(ctrl);
       const phi = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
       const phiPrev = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phiPrev));
-      const ids = ctrl.cpuEngine.grid.nodeElectrodeId;
+      const ids = ctrl.state.grid.nodeElectrodeId;
       let maxElectrodeJump = 0;
       for (let k = 0; k < ids.length; k++) {
         if (ids[k] > 0) maxElectrodeJump = Math.max(maxElectrodeJump, Math.abs(phi[k] - phiPrev[k]));
@@ -274,8 +278,8 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
       const e = snap.electrons;
       const n = snap.nuclei;
 
-      // 1. Exact charge neutrality on CPU and GPU (no bound == 2 reservoir electrons activated)
-      expect(ctrl.cpuEngine.totalCharge()).toBe(0);
+      // 1. Exact charge neutrality on GPU (no bound == 2 reservoir electrons activated)
+      expect(snapshotTotalCharge(snap)).toBe(0);
       let activeElectrons = 0;
       let totalNuclearCharge = 0;
       for (let k = 0; k < n.charge.length; k++) {
@@ -352,11 +356,11 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
           const phi = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
           const e = snap.electrons;
 
-          const highSites = ctrl.cpuEngine.pump.activeHighSites.length;
-          const lowSites = ctrl.cpuEngine.pump.activeLowSites.length;
-          const highId = ctrl.cpuEngine.pump.activeHighId;
-          const lowId = ctrl.cpuEngine.pump.activeLowId;
-          const eIdMap = ctrl.cpuEngine.pump.electrodeIdOfSite;
+          const highSites = ctrl.state.pump.activeHighSites.length;
+          const lowSites = ctrl.state.pump.activeLowSites.length;
+          const highId = ctrl.state.pump.activeHighId;
+          const lowId = ctrl.state.pump.activeLowId;
+          const eIdMap = ctrl.state.pump.electrodeIdOfSite;
 
           let highFree = 0;
           let lowFree = 0;
@@ -381,7 +385,7 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
           expect(lowFree).toBeLessThanOrEqual(Math.ceil(lowSites * (1 + frac)) + 4);
           expect(wireFree / wireSites).toBeGreaterThanOrEqual(0.75);
 
-          const stride = ctrl.cpuEngine.grid.nx + 1;
+          const stride = ctrl.state.grid.nx + 1;
           let phiNearPlus = 0;
           let phiMidWire = 0;
           let phiNearMinus = 0;
@@ -458,8 +462,8 @@ describe('SimulationController live interactions on the GPU', () => {
       ctrl.setGateVoltage(gate + 2);
       await device.queue.onSubmittedWorkDone();
       const pins = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.pinPhi));
-      const cpuPhi = ctrl.cpuEngine.grid.phi;
-      const ids = ctrl.cpuEngine.grid.nodeElectrodeId;
+      const cpuPhi = ctrl.state.grid.phi;
+      const ids = ctrl.state.grid.nodeElectrodeId;
       let maxPinErr = 0;
       for (let k = 0; k < ids.length; k++) {
         if (ids[k] > 0) maxPinErr = Math.max(maxPinErr, Math.abs(pins[k] - cpuPhi[k]));
@@ -496,7 +500,7 @@ describe('SimulationController live interactions on the GPU', () => {
 
       expect(xfer2000 - xfer1500).toBeGreaterThan(20);
 
-      const nx = ctrl.cpuEngine.grid.nx;
+      const nx = ctrl.state.grid.nx;
       let exLeft = 0;
       let nLeft = 0;
       for (let gj = 42; gj < 50; gj++) {
@@ -518,7 +522,7 @@ describe('SimulationController live interactions on the GPU', () => {
 
       const w = ctrl.session.scene.width;
       const h = ctrl.session.scene.height;
-      const eIdMap = ctrl.cpuEngine.pump.electrodeIdOfSite;
+      const eIdMap = ctrl.state.pump.electrodeIdOfSite;
       const e = snap2000.electrons;
       let free1 = 0;
       let free2 = 0;
@@ -557,8 +561,8 @@ describe('SimulationController live interactions on the GPU', () => {
       let fwdTrans900 = fwdTrans500;
       let revTrans900 = revTrans500;
 
-      const dx = fwdCtrl.cpuEngine.grid.dx;
-      const nx = fwdCtrl.cpuEngine.grid.nx;
+      const dx = fwdCtrl.state.grid.dx;
+      const nx = fwdCtrl.state.grid.nx;
       const gi = Math.round(35 / dx);
       const gj0 = Math.round(22 / dx);
       const gj1 = Math.round(31 / dx);
@@ -607,5 +611,149 @@ describe('SimulationController live interactions on the GPU', () => {
       fwdCtrl.gpuEngine?.destroy();
       revCtrl.gpuEngine?.destroy();
     }
+  });
+
+  it('syncTo resolves on a session with an ammeter probe when state.crossingCounters is empty', async () => {
+    const ctrl = await makeController('f1-materials-first-principles');
+    try {
+      expect(ctrl.session.probes.some((p) => p.type === 'ammeter')).toBe(true);
+      expect(ctrl.state.crossingCounters.length).toBe(0);
+      await runFrames(ctrl, 5);
+      await expect(ctrl.gpuEngine!.syncTo(ctrl.state)).resolves.toBeUndefined();
+      expect(ctrl.state.stepCount).toBe(20);
+    } finally {
+      ctrl.gpuEngine?.destroy();
+    }
+  });
+
+  it('f1-materials-first-principles applyLessonStep preserves live outside electron and nucleus (x, y, vx, vy) multisets across cellPatches', async () => {
+    const ctrl = await makeController('f1-materials-first-principles');
+    try {
+      const x0 = 22;
+      const y0 = 24;
+      const x1 = 47;
+      const y1 = 29;
+      const isOutside = (x: number, y: number): boolean =>
+        x < x0 - 2 || x > x1 + 3 || y < y0 - 2 || y > y1 + 3;
+      const formatParticle = (x: number, y: number, vx: number, vy: number): string =>
+        `${x},${y},${vx},${vy}`;
+      const outsideElectronMultiset = (snap: GpuSnapshot): string[] => {
+        const out: string[] = [];
+        const e = snap.electrons;
+        for (let i = 0; i < e.x.length; i++) {
+          if (e.bound[i] === 2) continue;
+          if (isOutside(e.x[i], e.y[i])) {
+            out.push(formatParticle(e.x[i], e.y[i], e.vx[i], e.vy[i]));
+          }
+        }
+        return out.sort();
+      };
+      const outsideNucleusMultiset = (snap: GpuSnapshot): string[] => {
+        const out: string[] = [];
+        const n = snap.nuclei;
+        for (let i = 0; i < n.x.length; i++) {
+          if (isOutside(n.x[i], n.y[i])) {
+            out.push(formatParticle(n.x[i], n.y[i], n.vx[i], n.vy[i]));
+          }
+        }
+        return out.sort();
+      };
+
+      const initialSnap = await snapshot(ctrl);
+      const initialElectrons = new Set(outsideElectronMultiset(initialSnap));
+      const initialNuclei = new Set(outsideNucleusMultiset(initialSnap));
+
+      // Advance 60 frames (240 steps) before the first patched lesson step
+      await runFrames(ctrl, FRAMES);
+
+      for (const stepIdx of [1, 2, 3]) {
+        const before = await snapshot(ctrl);
+        const electronsBefore = outsideElectronMultiset(before);
+        const nucleiBefore = outsideNucleusMultiset(before);
+        expect(electronsBefore.length).toBeGreaterThan(0);
+        expect(nucleiBefore.length).toBeGreaterThan(0);
+
+        if (stepIdx === 1) {
+          let movedElectrons = 0;
+          for (const tuple of electronsBefore) {
+            if (!initialElectrons.has(tuple)) movedElectrons++;
+          }
+          let movedNuclei = 0;
+          for (const tuple of nucleiBefore) {
+            if (!initialNuclei.has(tuple)) movedNuclei++;
+          }
+          expect(movedElectrons).toBeGreaterThan(0);
+          expect(movedNuclei).toBeGreaterThan(0);
+        }
+
+        const stepDef = await ctrl.applyLessonStep(stepIdx, null, null, true);
+        expect(stepDef).not.toBeNull();
+        await device.queue.onSubmittedWorkDone();
+
+        const after = await snapshot(ctrl);
+        const electronsAfter = outsideElectronMultiset(after);
+        const nucleiAfter = outsideNucleusMultiset(after);
+
+        expect(electronsAfter).toEqual(electronsBefore);
+        expect(nucleiAfter).toEqual(nucleiBefore);
+
+        if (stepIdx < 3) {
+          await runFrames(ctrl, 10);
+        }
+      }
+    } finally {
+      ctrl.gpuEngine?.destroy();
+    }
+  });
+
+  it('guards stepFrame, stepFrameSettled, singleStep and concurrent applyLessonStep during pendingLessonPreparation, and recovers cleanly on rejected syncTo', async () => {
+    const ctrl = new SimulationController({ presetId: 'f1-materials-first-principles' });
+    let resolveSync!: () => void;
+    const syncGate = new Promise<void>((r) => {
+      resolveSync = r;
+    });
+    const fake = createFakeGpuEngine({
+      syncToImpl: () => syncGate,
+    });
+    ctrl.gpuEngine = fake.engine;
+    ctrl.session.running = true;
+
+    const firstApply = ctrl.applyLessonStep(1, null, null, true);
+    expect(ctrl.session.pendingLessonPreparation).not.toBeNull();
+
+    // Stepping while pendingLessonPreparation is active must be a no-op
+    ctrl.stepFrame();
+    await ctrl.stepFrameSettled();
+    await ctrl.singleStep();
+    expect(fake.stepCalls).toEqual([]);
+    expect(ctrl.simTime).toBe(0);
+
+    // Concurrent applyLessonStep returns null immediately
+    expect(await ctrl.applyLessonStep(2, null, null, true)).toBeNull();
+
+    resolveSync();
+    const step1 = await firstApply;
+    expect(step1?.id).toBe('step-2');
+    expect(ctrl.session.pendingLessonPreparation).toBeNull();
+    expect(ctrl.session.activeStepIndex).toBe(1);
+    expect(fake.syncMorphedState).toHaveBeenCalledTimes(1);
+
+    // Rejected syncTo leaves the step unapplied and the session steppable
+    fake.syncTo.mockImplementationOnce(async () => {
+      throw new Error('simulated syncTo failure');
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failedStep = await ctrl.applyLessonStep(2, null, null, true);
+      expect(failedStep).toBeNull();
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(ctrl.session.pendingLessonPreparation).toBeNull();
+    expect(ctrl.session.activeStepIndex).toBe(1);
+    expect(fake.syncMorphedState).toHaveBeenCalledTimes(1);
+
+    ctrl.stepFrame();
+    expect(fake.stepCalls.length).toBe(1);
   });
 });

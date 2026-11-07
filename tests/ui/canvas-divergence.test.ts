@@ -841,7 +841,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
   });
 
   describe('HOTFIX-1 Audit Fixes — Structural Step Rebuild & Material Editor UI Sync', () => {
-    it('sets sceneDirtyForRebuild, skips gpuEngine calls, and triggers rebuildEngines in both BrowserApp and SimulationController when a step reverses a structural material edit', () => {
+    it('sets sceneDirtyForRebuild, skips gpuEngine calls, and triggers rebuildEngines in both BrowserApp and SimulationController when a step reverses a structural material edit', async () => {
       const session = new SimulationSession('f2-field-before-flow');
       // Teacher edits bondSlots (structural material change)
       session.updateMaterialParameters(MaterialCode.Silicon, {
@@ -882,7 +882,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       const syncParamsSpy = vi.spyOn(ctrl, 'syncGpuParams');
       const syncProbesSpy = vi.spyOn(ctrl, 'syncGpuProbes');
 
-      ctrl.applyLessonStep(1);
+      await ctrl.applyLessonStep(1);
       expect(rebuildSpy).toHaveBeenCalledTimes(1);
       expect(syncParamsSpy).not.toHaveBeenCalled();
       expect(syncProbesSpy).not.toHaveBeenCalled();
@@ -902,7 +902,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
         rebuildFn,
         () => {},
       );
-      app.applyLessonStep(1);
+      await app.applyLessonStep(1);
       expect(session2.running).toBe(false);
       expect(rebuildFn).toHaveBeenCalledWith(false);
       expect(mockGpuEngine.updateMaterialTable).not.toHaveBeenCalled();
@@ -984,7 +984,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
             `preset ${preset.id} step ${i} session temp`,
           ).toBe(expectedTemp);
           expect(
-            restored.engine.world.surroundingsTemperature,
+            restored.state.world.surroundingsTemperature,
             `preset ${preset.id} step ${i} engine temp`,
           ).toBe(expectedTemp);
           expect(
@@ -1023,7 +1023,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
 
       const restoredV2 = SimulationSession.fromSerializedState(v2State);
       expect(restoredV2.world.surroundingsTemperature).toBe(0.05);
-      expect(restoredV2.engine.world.surroundingsTemperature).toBe(0.05);
+      expect(restoredV2.state.world.surroundingsTemperature).toBe(0.05);
       expect(restoredV2.activeDockTab).toBe('band');
 
       // v: 1 state (e.g. f1-materials-first-principles.json) keeps session worldOverrides temperature (0.25), not step 0 (0.15)
@@ -1037,7 +1037,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       expect(f1V1State.stepIndex).toBeUndefined();
       const restoredV1 = SimulationSession.fromSerializedState(f1V1State);
       expect(restoredV1.world.surroundingsTemperature).toBe(0.25);
-      expect(restoredV1.engine.world.surroundingsTemperature).toBe(0.25);
+      expect(restoredV1.state.world.surroundingsTemperature).toBe(0.25);
 
       // Saved surroundingsTemperature wins over worldOverrides.surroundingsTemperature, and spotlightRect: null wins over step spotlightRect
       const f8 = new SimulationSession('f8-pn-diode');
@@ -1051,7 +1051,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       };
       const restoredCustom = SimulationSession.fromSerializedState(customState);
       expect(restoredCustom.world.surroundingsTemperature).toBe(0.12);
-      expect(restoredCustom.engine.world.surroundingsTemperature).toBe(0.12);
+      expect(restoredCustom.state.world.surroundingsTemperature).toBe(0.12);
       expect(restoredCustom.activeSpotlightRect).toBeNull();
     });
 
@@ -1174,7 +1174,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
           for (let b = 0; b < 3; b++) {
             expect(() => session.buildEngine(), `preset ${preset.id} step ${i} build ${b}`).not.toThrow();
             expect(session.world.surroundingsTemperature).toBe(expectedT);
-            expect(session.engine.world.surroundingsTemperature).toBe(expectedT);
+            expect(session.state.world.surroundingsTemperature).toBe(expectedT);
           }
         }
       }
@@ -1183,7 +1183,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       const highTempSession = new SimulationSession('f2-field-before-flow');
       highTempSession.world.surroundingsTemperature = 0.75;
       highTempSession.buildEngine();
-      expect(highTempSession.engine.world.surroundingsTemperature).toBe(0.75);
+      expect(highTempSession.state.world.surroundingsTemperature).toBe(0.75);
 
       // Raising world.dt past Courant limit still throws StabilityError
       const unstableSession = new SimulationSession('f2-field-before-flow');

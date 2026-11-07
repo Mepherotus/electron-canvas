@@ -1,7 +1,7 @@
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
  * @scope Owns `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
- * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import UI DOM modules or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
+ * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
  * @invariants
  * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
  * - IF a particle, spot, or contact array has length 0, THEN THE state module SHALL allocate a minimum dummy buffer size (`>= 4` bytes or 1 stride) so WebGPU bind group creation never fails on 0-byte bindings.
@@ -9,12 +9,12 @@
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
  * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
  * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
+ * - WHEN `applySnapshot(s, target)` restores a `GpuSnapshot` into a `SimState`, THE state module SHALL validate particle, bond slot, field, and crossing-counter counts (`s.counters.length >= target.crossingCounters.length`) and copy particle, slot, field, counter, pump, and clock state into `target`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
-import type { Engine } from '../sim/engine.js';
 import type { SimState } from '../sim/simState.js';
 import type { ElectronPump, ContactSite } from '../sim/pump.js';
 import type { Scene } from '../sim/scene.js';
@@ -1088,7 +1088,7 @@ export class GpuState {
   }
 }
 
-export function applySnapshot(s: GpuSnapshot, target: Engine): void {
+export function applySnapshot(s: GpuSnapshot, target: SimState): void {
   if (s.electrons.x.length !== target.electrons.count) {
     throw new Error(
       `Electron count mismatch: snapshot has ${s.electrons.x.length}, target has ${target.electrons.count}`,
@@ -1114,7 +1114,7 @@ export function applySnapshot(s: GpuSnapshot, target: Engine): void {
   ) {
     throw new Error('Grid field dimension mismatch');
   }
-  if (s.counters.length !== target.crossingCounters.length) {
+  if (s.counters.length < target.crossingCounters.length) {
     throw new Error(
       `Crossing counter count mismatch: snapshot has ${s.counters.length}, target has ${target.crossingCounters.length}`,
     );

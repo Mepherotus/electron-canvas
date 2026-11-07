@@ -8,7 +8,7 @@ import {
 } from '../../src/ui/bandProfile.js';
 import { createScene, paintRect, MaterialCode, MATERIALS } from '../../src/sim/scene.js';
 import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
-import { Engine } from '../../src/sim/engine.js';
+import { buildSimState } from '../../src/sim/simState.js';
 import type { VoltmeterProbe } from '../../src/ui/probes.js';
 
 describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
@@ -16,7 +16,7 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
     const scene = createScene(40, 20, 42);
     paintRect(scene, 6, 4, 20, 16, MaterialCode.Acceptor);
     paintRect(scene, 20, 4, 34, 16, MaterialCode.Donor);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
 
     // 1. No voltmeter -> defaults to horizontal midline (0.15*W, 0.5*H) -> (0.85*W, 0.5*H)
     const midlineData = sampleBandProfile(scene, engine, []);
@@ -47,7 +47,7 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
     try {
       const scene = createScene(30, 16, 7);
       paintRect(scene, 4, 2, 26, 14, MaterialCode.Silicon);
-      const engine = new Engine(scene);
+      const engine = buildSimState(scene);
       const state = createBandProfileState();
 
       // Step 1: initial phi = 0
@@ -77,7 +77,7 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
   test('identifies semiconductor depletion spans where |E_t(x)| > 0.08 V/cell and computes W_dep', () => {
     const scene = createScene(40, 20, 11);
     paintRect(scene, 4, 2, 36, 18, MaterialCode.Silicon);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
 
     // Inject strong electric field (|E_x| = 0.25 V/cell > 0.08) in middle 8 samples (k = 12..19)
     const bandProfile = new Float32Array(64);
@@ -102,7 +102,7 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
   test('renderBandProfile draws E_C, E_V, E_F, -q*phi curves and W_dep badge onto canvas context', () => {
     const scene = createScene(40, 20, 11);
     paintRect(scene, 4, 2, 36, 18, MaterialCode.Silicon);
-    const engine = new Engine(scene);
+    const engine = buildSimState(scene);
     engine.grid.ex.fill(-0.2);
 
     const data = sampleBandProfile(scene, engine, []);

@@ -3,7 +3,7 @@
  * @scope Owns `Rect`, `regionTemperature`, `voltmeterSampleCount`, `voltageBetween`, `CrossingCounter`, `regionCharge`, `poyntingFluxIn`, `inwardFraction`, `joulePower`, `fieldEnergyIn`, `gridJoulePower`, and `lineCurrent`.
  * @anti-scope Must never mutate simulation fields, particle coordinates, or bond occupancy; must never import UI, DOM, or WebGPU modules.
  * @invariants
- * - THE diagnostics module SHALL operate as a pure read-only observer over `FieldGrid`, `Nuclei`, and `Engine` state (except when recording segments into a `CrossingCounter` instance).
+ * - THE diagnostics module SHALL operate as a pure read-only observer over `SetupGrid`, `FieldGrid`, `Nuclei`, and `Engine` state (except when recording segments into a `CrossingCounter` instance).
  * - WHEN `regionTemperature` is evaluated over a region containing `N > 1` nuclei, THE diagnostics module SHALL subtract the center-of-mass drift velocity `(meanVx, meanVy)` before computing kinetic temperature `T = (1 / (2 * (N - 1))) * sum(M_i * |v_i - v_mean|^2)`, returning 0 for `N <= 1`.
  * - WHEN `voltageBetween` is evaluated between points `(ax, ay)` and `(bx, by)`, THE diagnostics module SHALL integrate `-int E . dl` using midpoint sampling across `samples` segments (default `200`), and WHEN `voltmeterSampleCount(segmentLength)` is called, THE diagnostics module SHALL return `max(200, ceil(8 * segmentLength))`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -12,6 +12,7 @@
  */
 
 import type { Nuclei } from './particles.js';
+import type { SetupGrid } from './setupGrid.js';
 import type { FieldGrid } from './field.js';
 import type { Engine } from './engine.js';
 
@@ -75,7 +76,7 @@ export function voltmeterSampleCount(segmentLength: number): number {
  * Line integral voltage φ(b) − φ(a) = −∫ E·dl using midpoint rule.
  */
 export function voltageBetween(
-  g: FieldGrid,
+  g: SetupGrid,
   ax: number,
   ay: number,
   bx: number,
@@ -413,7 +414,7 @@ export function fieldEnergyIn(g: FieldGrid, rect: Rect): number {
   );
 }
 
-function sampleJx(g: FieldGrid, x: number, y: number): number {
+function sampleJx(g: SetupGrid, x: number, y: number): number {
   const nx = g.nx;
   const ny = g.ny;
   const dx = g.dx;
@@ -443,7 +444,7 @@ function sampleJx(g: FieldGrid, x: number, y: number): number {
   );
 }
 
-function sampleJy(g: FieldGrid, x: number, y: number): number {
+function sampleJy(g: SetupGrid, x: number, y: number): number {
   const nx = g.nx;
   const ny = g.ny;
   const dx = g.dx;
@@ -534,7 +535,7 @@ export function gridJoulePower(g: FieldGrid, rect: Rect): number {
  * Throws if the line is not axis-aligned.
  */
 export function lineCurrent(
-  g: FieldGrid,
+  g: SetupGrid,
   x0: number,
   y0: number,
   x1: number,
