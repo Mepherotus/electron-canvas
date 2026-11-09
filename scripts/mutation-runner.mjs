@@ -7,7 +7,7 @@
  * - WHILE a mutation run is active, THE runner SHALL keep `.mutation-lock.json` on disk continuously from before the pre-check until after the last mutant.
  * - WHEN a mutant runs, THE runner SHALL serve its bytes through a Vite `load` hook on the unchanged module id, so relative imports and module identity stay correct and `src/` is never written.
  * - IF a mutant's Vitest run reaches a verdict and the `load` hook never served its bytes, THEN THE runner SHALL classify it INVALID with reason `overlay_not_loaded`.
- * - WHILE the Dawn pool or a Dawn control runs, THE runner SHALL hold one exclusive `/tmp/electron-canvas-gpu.lock` flock around all of them; the lock SHALL release if the runner dies.
+ * - WHILE the Dawn pool or a Dawn control runs, THE runner SHALL hold one exclusive `/tmp/electron-canvas-gpu.lock` flock around all of them (or reuse it when `ELECTRON_CANVAS_GPU_LOCK_HELD=1`) and export `ELECTRON_CANVAS_GPU_LOCK_HELD=1` to child processes; the lock SHALL release if the runner dies.
  * - THE runner SHALL write results in spec order regardless of finish order.
  * - WHEN started, or invoked with `--recover`, while `.mutation-lock.json` exists, THE runner SHALL restore every file a version 2 run backed up and remove the lock and backups, unless the lock names a live process, in which case it SHALL refuse with exit code 2.
  * - WHEN a child process times out or the runner receives SIGINT/SIGTERM, THE runner SHALL kill every child's entire process group.
@@ -218,6 +218,9 @@ function run(cmd, args, { timeoutMs = 0, env = {} } = {}) {
  * Resolves `{ ok: false }` when the lock times out.
  */
 function acquireGpuLock() {
+  if (process.env.ELECTRON_CANVAS_GPU_LOCK_HELD === '1') {
+    return Promise.resolve({ ok: true, release: async () => {} });
+  }
   hasFlock ??= spawnSync('sh', ['-c', 'command -v flock'], { encoding: 'utf8' }).status === 0;
   if (!hasFlock) return Promise.resolve({ ok: true, release: async () => {} });
   return new Promise((resolve) => {
@@ -567,9 +570,13 @@ async function main() {
   const withGpuLock = async (fn) => {
     const lock = await acquireGpuLock();
     if (!lock.ok) return false;
+    const prevHeld = process.env.ELECTRON_CANVAS_GPU_LOCK_HELD;
+    process.env.ELECTRON_CANVAS_GPU_LOCK_HELD = '1';
     try {
       await fn();
     } finally {
+      if (prevHeld === undefined) delete process.env.ELECTRON_CANVAS_GPU_LOCK_HELD;
+      else process.env.ELECTRON_CANVAS_GPU_LOCK_HELD = prevHeld;
       await lock.release();
     }
     return true;

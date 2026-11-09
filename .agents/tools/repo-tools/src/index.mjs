@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * @module .agents/tools/repo-tools/src/index.mjs — MCP stdio server (`repo-tools`) exposing `ladder_query`, `ladder_action` and `verify_mutant_spec`.
- * @scope Owns the three tool schemas, their dispatch to `createRepoTools`, and reloading `./core.mjs` when it changes on disk.
+ * @scope Owns the three tool schemas, their dispatch to `createRepoTools`, and reloading `./core.mjs` and `scripts/goldfish-guard.mjs` when either changes on disk.
  * @anti-scope Must never hold logic that belongs in `./core.mjs`, and never add a tool without an owner ruling: this server and `wgsl-tools` share a budget of six tools.
  * @invariants
  * - WHEN a tool throws, THE repo-tools server SHALL return its message as an `isError` result instead of exiting.
- * - WHEN `./core.mjs` changes on disk, THE repo-tools server SHALL serve the next call from the new version without a restart; a version that fails to load SHALL return an `isError` result.
+ * - WHEN `./core.mjs` or `scripts/goldfish-guard.mjs` changes on disk, THE repo-tools server SHALL serve the next call from the new version without a restart; a version that fails to load SHALL return an `isError` result.
  * @see ./core.mjs
+ * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../wgsl-tools/src/index.ts
  */
 
@@ -20,6 +21,7 @@ import { CONFIG, MODEL_ALLOWLIST } from './core.mjs';
 
 const WORKSPACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const CORE_FILE = fileURLToPath(new URL('./core.mjs', import.meta.url));
+const GUARD_FILE = path.join(WORKSPACE_ROOT, 'scripts', 'goldfish-guard.mjs');
 
 const ROLES = ['elephant', 'goldfish', 'worker'];
 const HOSTS = ['antigravity', 'claude'];
@@ -100,14 +102,26 @@ const TOOLS = [
   },
 ];
 
-let loaded = { mtimeMs: null, tools: null };
+let loaded = { coreMtimeMs: null, guardMtimeMs: null, tools: null };
 
-/** Reloads `core.mjs` when its mtime moves. All tool state lives in files, so nothing is lost. The tool schemas stay as started. */
+/** Reloads `core.mjs` and `scripts/goldfish-guard.mjs` when either mtime moves. All tool state lives in files, so nothing is lost. The tool schemas stay as started. */
 async function currentTools() {
-  const { mtimeMs } = fs.statSync(CORE_FILE);
-  if (mtimeMs !== loaded.mtimeMs) {
-    const core = await import(`./core.mjs?mtime=${mtimeMs}`);
-    loaded = { mtimeMs, tools: core.createRepoTools({ root: WORKSPACE_ROOT }) };
+  const coreMtimeMs = fs.statSync(CORE_FILE).mtimeMs;
+  const guardMtimeMs = fs.statSync(GUARD_FILE).mtimeMs;
+  if (coreMtimeMs !== loaded.coreMtimeMs || guardMtimeMs !== loaded.guardMtimeMs) {
+    const [core, guard] = await Promise.all([
+      import(`./core.mjs?v=${coreMtimeMs}-${guardMtimeMs}`),
+      import(`../../../../scripts/goldfish-guard.mjs?v=${guardMtimeMs}`),
+    ]);
+    loaded = {
+      coreMtimeMs,
+      guardMtimeMs,
+      tools: core.createRepoTools({
+        root: WORKSPACE_ROOT,
+        goldfishDecision: guard.goldfishDecision,
+        readLock: guard.readLock,
+      }),
+    };
   }
   return loaded.tools;
 }

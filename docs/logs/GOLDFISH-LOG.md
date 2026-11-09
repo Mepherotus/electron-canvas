@@ -182,3 +182,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `references/goldfish-contract.md §Inputs` → clarify that in a single-session Claude run, that session is the coordinator and appends `docs/logs/GOLDFISH-LOG.md` after writing `G1`–`G5`.
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md`, `.agents/tools/repo-tools/src/core.mjs`, `scripts/goldfish-guard.mjs`
 
+### 2026-11-09 | GPU-ONLY-5 | minor | tooling
+- **Agent:** goldfish · Claude Code / claude-sonnet-5-5
+- **Task:** Single-session Goldfish review (stages G1–G5) of `.agent/tmp/phase-GPU-ONLY-5-slice.md`, writing `G1.md` through `G5.md`.
+- **Friction:** (1) `Grep` on `package.json` (to find `test:gpu*` scripts) and on `artifacts/long/lesson-parity.json` was denied by the `PreToolUse:Grep` hook: "Goldfish lock on GPU-ONLY-5: search inside src/, tests/, scripts/, bench/, feasibility/, docs/adr/, docs/generated/ or docs/KNOWN-INCONSISTENCIES.md."; `Read` on both files worked. The slice's G2 and G4 focus names both files, but the prompt only says `Read` works for `docs/audits/*-mutants.json`. (2) My own slip: I wrote a placeholder count line at the end of `G1.md` and `G2.md` (wrong counts) and corrected each with `Edit` on my own stage file; no other stage file was touched.
+- **Impact:** 2 denied `Grep` calls; 2 extra `Read` calls; 2 `Edit` fixes to stage-file count lines.
+- **Workaround:** Used `Read` on `package.json`, `vitest*.config.ts` and the artifact header; did not read per-channel artifact arrays, so G3/G4 cross-checked numbers against `KNOWN_GAPS` reason strings in `tests/long/lesson-parity.test.ts` and said so in the reports.
+- **Suspected cause:** `scripts/goldfish-guard.mjs` search roots exclude repo-root files and `artifacts/`; `goldfish-contract.md` §Inputs lists only `docs/audits/*-mutants.json` as Read-able outside the roots.
+- **Proposed fix:** `references/goldfish-contract.md §Inputs` → state that `Read` also works on `package.json`, `vitest*.config.ts`, `.github/workflows/ci.yml` and `artifacts/long/*.json`; have the generator emit a count-line template that the stage file must replace.
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md`, `scripts/goldfish-guard.mjs`, `.agents/tools/repo-tools/src/core.mjs`
+

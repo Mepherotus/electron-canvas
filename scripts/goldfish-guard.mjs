@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * @module scripts/goldfish-guard.mjs — `PreToolUse` hook for Antigravity and Claude Code that denies a Goldfish session the files its contract forbids, and audits every decision.
- * @scope Owns `goldfishDecision`, `hookCall`, `readLock`, the forbidden-path and git-inspection rules, and the `.agent/tmp/phase-<ID>-goldfish-audit.jsonl` log. Registered by `.agents/hooks.json` and `.claude/settings.json`; active only while a live `.agent/tmp/goldfish-lock.json` exists.
+ * @module scripts/goldfish-guard.mjs — `PreToolUse` and `Stop` hook for Antigravity and Claude Code that denies a Goldfish session the files its contract forbids, audits every decision, and records Claude turn completion.
+ * @scope Owns `goldfishDecision`, `hookCall`, `readLock`, the forbidden-path and git-inspection rules, the `.agent/tmp/phase-<ID>-goldfish-audit.jsonl` log, and the `.agent/tmp/phase-<ID>-goldfish-done.json` Stop marker. Registered by `.agents/hooks.json` and `.claude/settings.json`; active only while a live `.agent/tmp/goldfish-lock.json` exists.
  * @anti-scope Must never change file modes, never read a forbidden file itself, and never treat this as a hard lock: a shell can name a file in ways a pattern cannot see, so the audit log and `complete_goldfish` carry the guarantee.
  * @invariants
  * - WHEN no lock file exists, or the lock's `expiresAt` has passed, THE guard SHALL allow the call and write nothing.
  * - IF the lock file exists but cannot be read as JSON naming a phase, or its `expiresAt` is not a date, THEN THE guard SHALL deny the call, except the `restore_locks` action that clears it.
  * - WHEN a Claude Code call arrives (`tool_name`, `tool_input`, `session_id`), THE guard SHALL enforce only if `session_id` equals the lock's `sessionId`, so the Elephant's session is neither denied nor audited, and SHALL answer through `hookSpecificOutput.permissionDecision`; an Antigravity call keeps `{ decision, reason }` and is skipped without auditing while a Claude `sessionId` is locked.
- * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, and any attempt to alter the lock, the audit log, the guard, `.agents/hooks.json`, `.claude/settings.json` or the model registry.
+ * - WHEN a Claude Code `Stop` event arrives (`hook_event_name === 'Stop'`) for the locked `sessionId`, THE guard SHALL atomically write `.agent/tmp/phase-<ID>-goldfish-done.json` and exit `0` with empty stdout without appending to the audit log.
+ * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, and any attempt to alter the lock, the audit log, the done marker, the guard, `.agents/hooks.json`, `.claude/settings.json` or the model registry.
  * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
  * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
  * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
- * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `bench/`, `feasibility/`, `docs/adr/`, `docs/generated/` and `docs/KNOWN-INCONSISTENCIES.md`.
+ * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `bench/`, `feasibility/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`.
  * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
@@ -39,14 +40,14 @@ const FORBIDDEN_STEMS = [
   [/\.claude\/projects/i, 'a Claude transcript or memory'],
 ];
 
-const TAMPER = /goldfish-lock|goldfish-audit|goldfish-guard|hooks\.json|\.claude\/settings|model-registry|\bchmod\b/;
+const TAMPER = /goldfish-lock|goldfish-audit|goldfish-done|goldfish-guard|hooks\.json|\.claude\/settings|model-registry|\bchmod\b/;
 const GIT_HISTORY = /\bgit\s+(?:[\w.=-]+\s+)*(?:show|cat-file|grep|archive|bundle|fast-export|ls-tree|rev-list)\b|\bgit\s+(?:[\w.=-]+\s+)*log\b[^|;&]*(?:\s-p\b|--patch|-u\b|--unified)/;
 const RECURSIVE_DOCS = /\b(?:grep|rg|ag|ack|find|tar|cp|rsync|zip)\b[^|;&]*(?:^|\s|["'])(?:\.\/)?docs\/?(?:\*|\s|["']|$)/;
 const SEARCH_TOOL = /grep|search|find_by|^glob$|^ls$/i;
 const WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit|write_to_file|replace_file_content|multi_replace_file_content|write_file)$/;
 const GOLDFISH_LOG = 'docs/logs/GOLDFISH-LOG.md';
 const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
-const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|feasibility|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md)(?:\/|$)/;
+const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|feasibility|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|\.github\/workflows|artifacts\/long)(?:\/|$)|^(?:package\.json|tsconfig(?:\.[A-Za-z0-9_-]+)?\.json|vitest(?:\.[A-Za-z0-9_-]+)?\.config\.[cm]?ts)$/;
 
 const isOwnSpill = (name, value, conversationId) =>
   name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
@@ -88,7 +89,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '';
     // A Glob's `pattern` is a path under `path`, so the two decide the scope together. A Grep's `pattern` is a regex and never widens it.
     const scope = /^glob$/i.test(name) && typeof args.pattern === 'string' ? relativeTo(path.join(String(target || '.'), args.pattern)) : relativeTo(target);
-    if (!SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, feasibility/, docs/adr/, docs/generated/ or docs/KNOWN-INCONSISTENCIES.md.');
+    if (!SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, feasibility/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts.');
   }
   return { decision: 'allow' };
 }
@@ -142,12 +143,24 @@ function appendAudit(root, lock, call, verdict) {
 async function main() {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
-  let call = null;
+  let parsed = null;
   try {
-    call = hookCall(JSON.parse(raw));
+    parsed = JSON.parse(raw);
   } catch {
-    call = null;
+    parsed = null;
   }
+  if (parsed?.hook_event_name === 'Stop') {
+    const lock = readLock();
+    if (lock && !lock.invalid && lock.sessionId && parsed.session_id === lock.sessionId) {
+      const doneFile = path.join(REPO_ROOT, '.agent', 'tmp', `phase-${lock.phaseId}-goldfish-done.json`);
+      const tmpFile = `${doneFile}.tmp.${process.pid}`;
+      fs.mkdirSync(path.dirname(doneFile), { recursive: true });
+      fs.writeFileSync(tmpFile, `${JSON.stringify({ phaseId: lock.phaseId, sessionId: lock.sessionId, stoppedAt: new Date().toISOString() }, null, 2)}\n`);
+      fs.renameSync(tmpFile, doneFile);
+    }
+    return;
+  }
+  const call = parsed !== null ? hookCall(parsed) : null;
   const host = call?.host ?? null;
   const lock = readLock();
   if (lock === null) {

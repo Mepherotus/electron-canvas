@@ -43,4 +43,15 @@ export function rankModels(input: { role: Role; demand: Json; models?: Json; pre
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
 export function quotaFromUserStatus(status: unknown): { model: string; remainingFraction: number | null; resetTime: string | null }[];
-export function createRepoTools(options: { root: string; home?: string; runLadder?: (args: string[]) => LadderRun; spawnDetached?: (command: string, cwd: string) => void; conversationPollMs?: number }): RepoTools;
+export function createRepoTools(options: {
+  root: string;
+  home?: string;
+  runLadder?: (args: string[]) => LadderRun;
+  spawnDetached?: (command: string, cwd: string) => void;
+  conversationPollMs?: number;
+  isGoldfishSessionAlive?: (id: string) => boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  goldfishDecision?: (...args: any[]) => any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readLock?: (...args: any[]) => any;
+}): RepoTools;

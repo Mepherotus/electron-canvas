@@ -234,7 +234,7 @@ describe('repo tools', () => {
     home = null;
   });
 
-  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean } = {}): Env => {
+  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean } = {}): Env => {
     const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs', ...(opts.exporter ? ['scripts/export-audit-artifacts.mjs'] : [])], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
     repo = r;
     const h = mkdtempSync(join(tmpdir(), 'ec-repo-tools-home-'));
@@ -255,7 +255,22 @@ describe('repo tools', () => {
       return { ok: true, status: 0, output: args[0] === 'mutation-gate' ? (opts.mutationGate ?? '{"required":false,"failures":[]}') : 'ok' };
     };
     const spawned: string[] = [];
-    return { r, home: h, calls, stubLog, spawned, tools: createRepoTools({ root: r.root, home: h, runLadder, spawnDetached: (command) => spawned.push(command), conversationPollMs: 300 }), tmp: (name) => join(r.root, '.agent/tmp', name) };
+    return {
+      r,
+      home: h,
+      calls,
+      stubLog,
+      spawned,
+      tools: createRepoTools({
+        root: r.root,
+        home: h,
+        runLadder,
+        spawnDetached: (command) => spawned.push(command),
+        conversationPollMs: 300,
+        ...(opts.isGoldfishSessionAlive ? { isGoldfishSessionAlive: opts.isGoldfishSessionAlive } : {}),
+      }),
+      tmp: (name) => join(r.root, '.agent/tmp', name),
+    };
   };
 
   const stubCalls = (e: Env): string[] => (existsSync(e.stubLog) ? readFileSync(e.stubLog, 'utf8').trim().split('\n') : []);
@@ -753,6 +768,11 @@ describe('repo tools', () => {
       expect(command).toContain('tmux new-session -d');
       expect(command).toContain(`'ec-goldfish-${ID}'`);
       expect(command).toContain('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1');
+      expect(command).toContain('DISABLE_AUTOUPDATER=1');
+      expect(command).toContain('history-limit 50000');
+      expect(command).toContain('capture-pane -t');
+      expect(command).toContain('-p -J -S -');
+      expect(command).not.toContain('pipe-pane');
       expect(command).toContain(`'--remote-control' 'Goldfish ${ID}'`);
       expect(command).toContain("'--no-chrome'");
       expect(command).toContain("'--permission-mode' 'acceptEdits'");
@@ -778,6 +798,32 @@ describe('repo tools', () => {
       await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: true, detail: expect.stringMatching(/GOLDFISH-LOG\.md/) });
       e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
       await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'complete', lockActive: false, passed: true, stages: ['G1', 'G2', 'G3', 'G4', 'G5'] });
+    });
+
+    it('waits for goldfish-done.json while the interactive Claude tmux session is alive, then completes and cleans done.json', async () => {
+      let alive = true;
+      const e = setup({ isGoldfishSessionAlive: () => alive });
+      const res = await claude(e, { approvedModel: 'claude-fable-5-2' });
+      expect(e.spawned[0]).toContain("'--model' 'claude-fable-5-2[1m]'");
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'allow', tool: 'Read', args: '{}' })}\n`);
+      for (const stage of ['G1', 'G2', 'G3', 'G4', 'G5']) {
+        e.r.write(`.agent/tmp/phase-${ID}-goldfish-${stage}.md`, `# ${stage}\n0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n`);
+      }
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({
+        status: 'not_ready',
+        lockActive: true,
+        detail: expect.stringMatching(/goldfish-done\.json/),
+      });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-done.json`, JSON.stringify({ phaseId: ID, sessionId: res.conversationId, stoppedAt: new Date().toISOString() }));
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({
+        status: 'complete',
+        lockActive: false,
+        passed: true,
+        stages: ['G1', 'G2', 'G3', 'G4', 'G5'],
+      });
+      expect(existsSync(e.tmp(`phase-${ID}-goldfish-done.json`))).toBe(false);
+      alive = false;
     });
 
     it('never sends a Claude model to the Hub: approvedModel takes the Claude path', async () => {
@@ -1151,8 +1197,16 @@ describe('goldfishDecision', () => {
     expect(search('/repo/feasibility')).toBe('allow');
     expect(search('/repo/docs/adr')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md')).toBe('allow');
+    expect(search('/repo/.github/workflows/ci.yml')).toBe('allow');
+    expect(search('/repo/artifacts/long/lesson-contracts.json')).toBe('allow');
+    expect(search('/repo/package.json')).toBe('allow');
+    expect(search('/repo/tsconfig.json')).toBe('allow');
+    expect(search('/repo/vitest.config.ts')).toBe('allow');
+    expect(search('/repo/vitest.gpu.config.ts')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md.bak')).toBe('deny');
     expect(search('/repo/docs/audits')).toBe('deny');
+    expect(search('/repo/docs/audits/GPU-ONLY-1-mutants.json')).toBe('deny');
+    expect(search('/repo/docs/IMPLEMENTATION-LADDER.md')).toBe('deny');
     expect(search('/repo')).toBe('deny');
     expect(search('/repo/docs')).toBe('deny');
   });
@@ -1178,13 +1232,21 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Edit', { file_path: 'tests/a.test.ts', new_string: 'x' })).toBe('deny');
     expect(verdict('Write', { file_path: join(REPO_ROOT, '.agent/tmp/phase-PX-1-goldfish-G2.md'), content: 'x' })).toBe('allow');
     expect(verdict('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-resolution.json', content: 'x' })).toBe('deny');
+    expect(verdict('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-done.json', content: 'x' })).toBe('deny');
   });
 
   it('confines Grep, Glob and LS to the searchable roots', () => {
     expect(verdict('Grep', { pattern: 'x', path: 'src' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'bench' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'feasibility' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'package.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'tsconfig.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'vitest.config.ts' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'vitest.gpu.config.ts' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: '.github/workflows/ci.yml' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'artifacts/long/lesson-contracts.json' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'docs/audits' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: 'docs/audits/GPU-ONLY-1-mutants.json' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/**' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/audits/*.json' })).toBe('deny');
@@ -1329,9 +1391,46 @@ describe('goldfish guard entry point', () => {
   });
 
   it('is wired into Claude Code with a quoted path, because the repository path holds a space', () => {
-    const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude/settings.json'), 'utf8')) as { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
+    const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude/settings.json'), 'utf8')) as {
+      hooks: {
+        PreToolUse: { matcher: string; hooks: { command: string }[] }[];
+        Stop: { matcher: string; hooks: { command: string }[] }[];
+      };
+    };
     const [entry] = settings.hooks.PreToolUse;
     expect(entry.matcher).toBe('*');
     expect(entry.hooks[0].command).toBe('node "$CLAUDE_PROJECT_DIR/scripts/goldfish-guard.mjs"');
+    const [stopEntry] = settings.hooks.Stop;
+    expect(stopEntry.matcher).toBe('*');
+    expect(stopEntry.hooks[0].command).toBe('node "$CLAUDE_PROJECT_DIR/scripts/goldfish-guard.mjs"');
+  });
+
+  it('writes phase-<ID>-goldfish-done.json on a Claude Stop event for the locked sessionId without auditing or stdout', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
+    const otherRes = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], {
+      cwd: r.root,
+      env: childEnv(),
+      encoding: 'utf8',
+      input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'other-session' }),
+    });
+    expect(otherRes.status).toBe(0);
+    expect(otherRes.stdout).toBe('');
+    expect(existsSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-done.json'))).toBe(false);
+    expect(existsSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'))).toBe(false);
+
+    const stopRes = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], {
+      cwd: r.root,
+      env: childEnv(),
+      encoding: 'utf8',
+      input: JSON.stringify({ hook_event_name: 'Stop', session_id: 's1' }),
+    });
+    expect(stopRes.status).toBe(0);
+    expect(stopRes.stdout).toBe('');
+    expect(existsSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'))).toBe(false);
+    expect(JSON.parse(readFileSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-done.json'), 'utf8'))).toMatchObject({
+      phaseId: 'PX-1',
+      sessionId: 's1',
+    });
   });
 });

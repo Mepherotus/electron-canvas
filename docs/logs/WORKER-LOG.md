@@ -110,7 +110,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Structured the scratch CDP script (`scratch/verify-hotfix2-visual.mjs`, run with `BypassSandbox: true`) using raw Node `WebSocket` + `fetch`: (1) `PUT http://127.0.0.1:9222/json/new?about:blank`, (2) `GET http://127.0.0.1:9222/json/activate/<target.id>` to foreground the tab, (3) enable `Page`, `Runtime`, `Log`, `Storage`, and `Emulation` domains and attach `Runtime.consoleAPICalled` / `Runtime.exceptionThrown` listeners, (4) call `Storage.clearDataForOrigin({ origin: 'http://127.0.0.1:8124', storageTypes: 'all' })` while on `about:blank`, (5) `Page.navigate({ url: 'http://127.0.0.1:8124/' })`, (6) resize via `Emulation.setDeviceMetricsOverride` (`1920x1080` and `390x844`) and capture PNGs via `Page.captureScreenshot`, (7) execute Gates 1–5 via `Runtime.evaluate` + `Page.reload` / `Page.navigate`, and (8) close the tab via `GET http://127.0.0.1:9222/json/close/<target.id>`.
 - **Suspected cause:** Headless Windows Chrome (`--headless=new`) requires a newly created target to be activated (`/json/activate/<id>`) before `Page.captureScreenshot` succeeds.
 - **Proposed fix:** `scripts/` or `.agent/skills/external-elephant-ladder/SKILL.md` → Document the canonical headless CDP sequence (`PUT /json/new?about:blank` → `GET /json/activate/<id>` → `Storage.clearDataForOrigin` → `Page.navigate('http://127.0.0.1:8124/')` → `Emulation.setDeviceMetricsOverride` → `Page.captureScreenshot` → `GET /json/close/<id>`) or provide a reusable helper in `scripts/` so workers do not reinvent the CDP harness per phase.
-- **Status:** scheduled → TOOLS-1
+- **Status:** adopted → `scripts/cdp-visual-check.mjs` (`TOOLS-1`)
 
 ### 2026-11-05 | VER-5F | minor | environment
 - **Agent:** Worker · Antigravity / Gemini 4 Argon (Medium)
@@ -183,7 +183,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Explicitly set `electrons.bound[0] = 0; electrons.slot[0] = -1; dampedWall: false` in the `Metal`/`Insulator` interface test.
 - **Suspected cause:** `populate` orders bonded-site electrons before non-bonded conduction electrons in `SimState.electrons`.
 - **Proposed fix:** `src/sim/bonds.ts` (`@invariants`) → Note that `populate` appends bonded-site electrons before non-bonded conduction electrons in `electrons`.
-- **Status:** scheduled → `GPU-ONLY-4A`
+- **Status:** adopted → `src/sim/bonds.ts`
 
 ### 2026-11-07 | GPU-ONLY-4A | minor | tooling
 - **Agent:** Worker · Antigravity / Gemini Argon (High)
@@ -213,5 +213,5 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Set `session.setSourceVoltage(8.0)` before `ctrl.rebuildEngines(device)` in `L03` so `buildEngine()` relaxes initial `phi` at `8.0 V`, and averaged `V_cap` over the second half of each step window (`f >= Math.floor(frames / 2)`) in `L04` while keeping `I_in` averaged over the full window.
 - **Suspected cause:** `SimulationController.setSource` intentionally updates only electrode pin targets on `WebGPUEngine` without re-relaxing interior `phi`, and `L04` Step 0 (`50` frames = `200` steps) spans the initial RC charging ramp from `0 V`.
 - **Proposed fix:** `tests/gpu/lessons-tier2.test.ts` → Keep `session.setSourceVoltage(8.0)` before `rebuildEngines(device)` when overriding a preset's initial voltage without `applyLessonStep`, and sample `V_cap` over the second half of short RC transition windows.
-- **Status:** open
+- **Status:** adopted → `tests/gpu/lessons-tier2.test.ts`
 

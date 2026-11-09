@@ -60,8 +60,8 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 
 | Issue | Measured state | Owning phase |
 |---|---|---|
-| Inductor flyback | `f5-inductor` / `L05` open-switch peak is about 0.21–0.24 × V_source with no flux collapse; the spec and skills promised > 1.5 × V_source. | `PHYS-0` |
-| Dielectric leakage | About 2 A DC through the `L04` capacitor at 10 V after ~2,500 steps; 4 V holds. | `PHYS-0B` |
+| Inductor flyback | `f5-inductor` / `L05` open-switch peak is about 0.21–0.24 × V_source (`~2.39 V` on the `8 V` storyboard replay, `0.30 × 8 V`) with no flux collapse; the spec and skills promised `peak |V_coil| > |V_source| = 8.0 V` (and `> 1.5 × V_source`). | `PHYS-0` |
+| Dielectric leakage | About 2 A DC through the `L04` capacitor at 10 V after ~2,500 steps; at 4 V in the storyboard replay (steps 1000..2000) steady residual current is `-0.0667 A` (exceeding the `< 0.005 A` steady-state blocking invariant). | `PHYS-0B` |
 | Lesson heating and generation | Storyboard replay was resolved by `PARITY-1`. The GPU `f7` lattice ran about 25% hotter than the CPU, and no first-principles target has settled which value is right. Measure GPU heating against a physical target. | Needs a `GPU-ONLY` target; was `PARITY-1` |
 | Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. Steps and `#slider-temp` lower a running engine past that check, and `SimulationSession.buildEngine` builds at the lesson temperature and then applies the lower value, so a rebuild does not throw. | `6A-R` |
 | Older `v: 1` snapshots | A `v: 1` state has no step index. A snapshot of an untouched lesson saved after step 0 can show a false `May be outdated` badge (Reset clears it), and an edited `spotlightRect` in its `steps` is ignored on load. Because `v: 1` snapshots lack `scene.electrodes`, electrode `dcVoltage` is derived from `source.voltage` on restore, whereas `v: 2` snapshots preserve saved per-electrode `dcVoltage`. | None; accepted |
@@ -73,21 +73,21 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 | Live hover telemetry | In GPU mode the status bar prints `φ = — V · |E| = — V/cell`, because a live value needs a diagnostics slot that does not exist yet. | Unowned; decide with `UX-1` |
 
 ### 2.5 Lesson Classification for Tier 2 Contracts (ADR-0021)
-There are 18 lessons: 12 presets in `STAGE1_EXPERIMENTS` and 6 planned. "New architecture" here means a preset with storyboard `steps`; the owner confirms that reading at the `GPU-ONLY-5` code-fit pass. That phase confirms this table from the code.
+Confirmed from `src/ui/experiments.ts` at the `GPU-ONLY-5` code-fit pass (2026-11-09): there are 18 lessons (`12` presets in `STAGE1_EXPERIMENTS` and `6` planned in `6C`/`6D`). "New architecture" means a preset with storyboard `steps` (`6` presets: `L01`–`L05`, `L08`, each with `4` steps).
 
 | Lesson | Preset | Storyboard | Classification | Why | Owner of the contract |
 |---|---|---|---|---|---|
-| `L01` | `f1-materials-first-principles` | Yes | Deferred, smoke only | Steps 1 and 3 run below the `checkStability` floor, steps 3 and 4 patch in silicon, and step 2 `I_bar` remains an open semimetal current physics target after `GPU-ONLY-4A` folded `HOTFIX-3` | `6A-R` |
-| `L02` | `f2-field-before-flow` | Yes | Tier 2 eligible | Metal only; spec and copy issues belong to `6A-R` | `GPU-ONLY-5` |
-| `L03` | `f1-wide-vs-narrow` | Yes | Tier 2 eligible | Metal only; a failed relation here is a physics defect to mark, not relax | `GPU-ONLY-5` |
-| `L04` | `f4-capacitor` | Yes | Tier 2 eligible for ±4 V steps; step 4 deferred | Dielectric leakage is open | `GPU-ONLY-5`, `PHYS-0B` |
-| `L05` | `f5-inductor` | Yes | Deferred, `it.fails` or smoke | Inductance is untrusted | `PHYS-0` |
-| `L06` | `f7-silicon-temperature` | No | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
-| `L07` | `f7b-extrinsic-doping` | No | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
-| `L08` | `f8-pn-diode` | Yes | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
-| `L10` | `f9-mosfet-transistor` | No | Deferred, `it.fails` or smoke | Semiconductor physics is untrusted | `PHYS-3` |
-| None | `f3-energy-through-field` | No | Smoke only | Legacy layout | None |
-| None | `f6-metal-temperature` | No | Smoke only | Legacy layout | None |
+| `L01` | `f1-materials-first-principles` | Yes (`4` steps) | Deferred, smoke + Metal-vs-Insulator (`6 V` override) & Semimetal-vs-Insulator storyboard relations | Steps 1 (`stepIndex: 0`, `0 V`, `0.15 eV`) and 3 (`stepIndex: 2`, `4 V`, `0.05 eV`) run below the `checkStability` `0.25 eV` floor, steps 3 and 4 (`stepIndex: 2, 3`) patch in silicon, and `stepIndex: 2` `I_bar` remains an open semimetal current physics target after `GPU-ONLY-4A` folded `HOTFIX-3` | `6A-R` |
+| `L02` | `f2-field-before-flow` | Yes (`4` steps) | Tier 2 eligible | Metal only (`0 V, 8 V, 8 V, 14 V`); zero-bias equilibrium, forward conduction, and Ohmic voltage scaling hold on GPU; spec and copy issues belong to `6A-R` | `GPU-ONLY-5` (`6A-R` for copy/step-4 polarity) |
+| `L03` | `f1-wide-vs-narrow` | Yes (`4` steps) | Tier 2 eligible (`it.fails` on neck width scaling) | Metal only (`8 V`); voltmeter bound, series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), and constriction Joule heating (`T_wire > 0.25 + 0.05 eV` and `T_wire(step 3) > T_wire(step 2) > 0.25 eV`) hold on GPU; constriction width scaling (`|I(neck=6)| / |I(neck=3)|` measures `~1.10` vs `>= 1.6`, matching Tier 1 `F1`) is marked `it.fails` | `GPU-ONLY-5`, `PHYS-2` (width scaling) |
+| `L04` | `f4-capacitor` | Yes (`4` steps) | Tier 2 eligible for Steps 1–3 (`stepIndex: 0..2`, `±4 V` DC); Step 4 (`stepIndex: 3`, `8 V` AC) & `< 0.005 A` leakage deferred | Steps 0..2 DC charging (`V_cap(step 0) > 0.5 * 4.0`, `V_cap(step 1) > 0.7 * 4.0`), RC current decay (`|I_in(step 1)| < 0.5 * |I_in(step 0)|`), voltmeter bound, and `-4 V` polarity reversal (`V_cap(step 2) < -1.5 V`, `I_in(step 2) > +0.15 A`) hold on GPU; long-duration `< 0.005 A` dielectric leakage (`it.fails`) and 10 V breakdown margin are open | `GPU-ONLY-5`, `PHYS-0B` |
+| `L05` | `f5-inductor` | Yes (`4` steps) | Deferred, smoke + `V_switch` open-gap smoke + `it.fails` coil back-EMF | Open-switch gap voltage (`maxOpenVSwitch > 0.50 V`, `steadyClosedVSwitch < 0.50 V`) passes as a switch-opening smoke check on GPU, while inductive coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V` measures `~2.39 V` vs `> 8.0 V`) is `it.fails` | `PHYS-0` |
+| `L06` | `f7-silicon-temperature` | No | Deferred, smoke + thermal monotonicity (`I(0.65 eV) > 2 * I(0.25 eV)`) | Semiconductor bond model is untrusted until orbital well lands | `PHYS-3` (`6B`) |
+| `L07` | `f7b-extrinsic-doping` | No | Deferred, smoke only | Semiconductor physics is untrusted | `PHYS-3` (`6B`) |
+| `L08` | `f8-pn-diode` | Yes (`4` steps) | Deferred, smoke + GPU voltmeter bound + rectification check | Unbiased equilibrium (`|V_diode(step 1)| < 0.25 V`), `1.15x` voltmeter bounds, and forward/reverse rectification hold on GPU; full orbital/interface model is untrusted | `PHYS-3` (`6B`) |
+| `L10` | `f9-mosfet-transistor` | No | Deferred, smoke only | Semiconductor physics is untrusted | `PHYS-3` (`6C`) |
+| None | `f3-energy-through-field` | No | Smoke only (`it.fails` Poynting balance in `PHYS-2`) | Legacy stepless layout | `PHYS-2` (energy balance) |
+| None | `f6-metal-temperature` | No | Smoke only (`it.fails` `displacementOnly` `R(T)` in `PHYS-1`) | Legacy stepless layout | `PHYS-1` (`R(T)`) |
 | None | `sandbox-editor` | No | Smoke only | No curriculum claim | None |
 | `L09`, `L11`–`L15` | Not implemented | No | No test yet | 6 planned lessons | `6C`, `6D` |
 

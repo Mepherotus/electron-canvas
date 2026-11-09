@@ -35,6 +35,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/goldfish-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

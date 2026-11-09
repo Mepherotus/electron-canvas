@@ -21,12 +21,13 @@ NPX="$(command -v npx)"
 # /tmp is the shared host /tmp, so the lock is visible across sandboxed agent commands.
 LOCK_FILE="/tmp/electron-canvas-gpu.lock"
 LOCK_TIMEOUT="${GPU_LOCK_TIMEOUT:-600}"
-if ! command -v flock >/dev/null 2>&1; then
+if [ "${ELECTRON_CANVAS_GPU_LOCK_HELD:-}" = "1" ] || ! command -v flock >/dev/null 2>&1; then
+  export ELECTRON_CANVAS_GPU_LOCK_HELD=1
   exec "$NPX" vitest run --config "${GPU_VITEST_CONFIG:-vitest.gpu.config.ts}" "$@"
 fi
 
 set +e
-flock --timeout "$LOCK_TIMEOUT" --conflict-exit-code 75 "$LOCK_FILE" \
+ELECTRON_CANVAS_GPU_LOCK_HELD=1 flock --timeout "$LOCK_TIMEOUT" --conflict-exit-code 75 "$LOCK_FILE" \
   "$NPX" vitest run --config "${GPU_VITEST_CONFIG:-vitest.gpu.config.ts}" "$@"
 STATUS=$?
 set -e
