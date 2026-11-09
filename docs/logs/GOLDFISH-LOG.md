@@ -192,3 +192,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `references/goldfish-contract.md §Inputs` → state that `Read` also works on `package.json`, `vitest*.config.ts`, `.github/workflows/ci.yml` and `artifacts/long/*.json`; have the generator emit a count-line template that the stage file must replace.
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md`, `scripts/goldfish-guard.mjs`, `.agents/tools/repo-tools/src/core.mjs`
 
+
+### 2026-11-09 | GPU-ONLY-6 | none | workflow
+- **Agent:** Goldfish coordinator · Antigravity / Gemini Argon (High)
+- **Task:** Coordinated Stages G1–G5 of the Goldfish review for phase `GPU-ONLY-6` in separate fresh subagents.
+- **Friction:** None; all five stage subagents wrote their stage files (`.agent/tmp/phase-GPU-ONLY-6-goldfish-G1.md` through `G5.md`) and returned their paths without errors.
+- **Impact:** 0 retries, no blocked steps.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-6-goldfish-prompt.md § Output` → keep the current five-subagent stage delegation contract unchanged.
+- **Status:** open
