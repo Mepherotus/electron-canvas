@@ -2,6 +2,7 @@
 set -e
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export PATH="$HOME/.local/bin:$PATH"
 
 # Ensure Node is available via NVM if not on PATH
 if ! command -v node >/dev/null 2>&1; then

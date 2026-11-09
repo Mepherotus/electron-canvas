@@ -624,10 +624,11 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
   /** Starts a Claude Goldfish detached: a review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
   const launchClaudeGoldfish = ({ id, model, sessionId, mode }) => {
     const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says. You run on Claude Code: use Read and Grep where the contract says read_file and grep_search, give Grep and Glob a path inside the searchable roots, skip codegraph_explore, and run the stages in order in this session.`;
-    const claude = ['timeout', '--kill-after=5s', `${CONFIG.goldfishTimeoutSeconds}s`, 'claude', '-p', prompt, '--model', model, '--session-id', sessionId, '--tools', GOLDFISH_TOOLS, '--allowedTools', GOLDFISH_TOOLS, '--strict-mcp-config'];
+    const claudeBin = fs.existsSync(path.join(home, '.local', 'bin', 'claude')) ? path.join(home, '.local', 'bin', 'claude') : 'claude';
+    const claude = ['timeout', '--kill-after=5s', `${CONFIG.goldfishTimeoutSeconds}s`, claudeBin, '-p', prompt, '--model', model, '--session-id', sessionId, '--tools', GOLDFISH_TOOLS, '--allowedTools', GOLDFISH_TOOLS, '--strict-mcp-config'];
     const log = `.agent/tmp/phase-${id}-goldfish-claude.log`;
     const exit = `.agent/tmp/phase-${id}-goldfish-claude.exit`;
-    const command = `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ${claude.map(shellQuote).join(' ')} < /dev/null > ${shellQuote(log)} 2>&1; echo $? > ${shellQuote(exit)}`;
+    const command = `PATH=${shellQuote(`${path.join(home, '.local', 'bin')}:${process.env.PATH ?? ''}`)} CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ${claude.map(shellQuote).join(' ')} < /dev/null > ${shellQuote(log)} 2>&1; echo $? > ${shellQuote(exit)}`;
     const launched = mode !== 'prompt_only';
     recordDispatch({ phaseId: id, role: 'goldfish', model, conversationId: sessionId, mode: launched ? 'claude' : 'prompt_only' });
     if (launched) spawnDetached(command, root);
@@ -755,19 +756,35 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     });
   };
 
-  /** A failed Claude Goldfish leaves an exit code. A quota failure marks its window and asks the operator; nothing switches model by itself. */
+  /** A failed Claude Goldfish leaves an exit code. Always clears the lock, refunds burn if no stage report was written, and marks the window on quota exhaustion. */
   const claudeGoldfishFailure = (id, notReady) => {
     const exit = readJson(tmp(`phase-${id}-goldfish-claude.exit`));
     if (exit === null || exit === 0) return null;
+    fs.rmSync(LOCK, { force: true });
     const logFile = tmp(`phase-${id}-goldfish-claude.log`);
     const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
-    if (!QUOTA_ERROR.test(log)) return notReady(`The Claude Goldfish exited ${exit}; see ${path.relative(root, logFile)}.`);
     const registry = readRegistry();
     const models = modelsWithOverrides(registry.capabilityOverrides);
-    const modelId = registry.activeDispatches.goldfish?.model;
+    const prefix = `${id}:goldfish:STAGE_2_DISPATCH_GOLDFISH:`;
+    const latestDispatchKey = Object.keys(registry.dispatches).filter((key) => key.startsWith(prefix)).at(-1);
+    const modelId = registry.activeDispatches.goldfish?.model ?? (latestDispatchKey ? registry.dispatches[latestDispatchKey]?.modelId : null);
+    const hasStageFiles = STAGES.some((stage) => fs.existsSync(tmp(`phase-${id}-goldfish-${stage}.md`)));
+    if (!hasStageFiles && latestDispatchKey) {
+      const entry = registry.dispatches[latestDispatchKey];
+      const model = models[entry.modelId];
+      if (model) {
+        const pool = registry.quotaPools[model.quotaPool];
+        for (const [name, { burnKey }] of Object.entries(CONFIG.windows)) {
+          pool[name].remainingPct = Math.min(100, Number((pool[name].remainingPct + model.estBurn.goldfish[burnKey]).toFixed(4)));
+        }
+      }
+      delete registry.dispatches[latestDispatchKey];
+      delete registry.activeDispatches.goldfish;
+      writeRegistry(registry);
+    }
+    if (!QUOTA_ERROR.test(log)) return { ...notReady(`The Claude Goldfish exited ${exit}; see ${path.relative(root, logFile)}.`), lockActive: false };
     registry.quotaPools[models[modelId].quotaPool][/week/i.test(log) ? 'weekly' : 'window5h'].state = 'exhausted';
     writeRegistry(registry);
-    fs.rmSync(LOCK, { force: true });
     const match = matchModelForDispatch({ role: 'goldfish', phaseId: id, preferredHost: 'claude' }, registry);
     const primaryMatch = match.fullScorecard.find((entry) => entry.id === modelId);
     return { lockActive: false, ...evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: id, match: { ...match, primaryMatch }, pools: registry.quotaPools, models, elephantFamily: elephantFamily(registry) }).payload };

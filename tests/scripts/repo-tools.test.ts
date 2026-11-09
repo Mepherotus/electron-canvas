@@ -793,13 +793,22 @@ describe('repo tools', () => {
       expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
     });
 
-    it('reports a non-quota failure and a run still going without touching quota', async () => {
+    it('reports a non-quota failure and a run still going without touching quota, and refunds burn + clears lock on spawn crash (exit 127)', async () => {
       const e = setup();
+      mkdirSync(join(e.home, '.local', 'bin'), { recursive: true });
+      writeFileSync(join(e.home, '.local', 'bin', 'claude'), '#!/bin/sh\n');
       await claude(e, { approvedModel: 'claude-opus-5-5' });
-      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', detail: expect.stringMatching(/No report/) });
-      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '124\n');
-      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', detail: expect.stringMatching(/exited 124/) });
+      expect(e.spawned[0]).toContain(`'${join(e.home, '.local', 'bin', 'claude')}'`);
+      expect(e.spawned[0]).toContain(`PATH='${join(e.home, '.local', 'bin')}:`);
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(82);
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: true, detail: expect.stringMatching(/No report/) });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '127\n');
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: false, detail: expect.stringMatching(/exited 127/) });
+      expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
       expect(registry(e).quotaPools.claude_pro.window5h.state).toBe('normal');
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(100);
+      expect(registry(e).quotaPools.claude_pro.weekly.remainingPct).toBe(100);
+      expect(Object.keys(registry(e).dispatches)).toEqual([]);
     });
 
     it('takes the Antigravity 5h window from the Hub', async () => {
