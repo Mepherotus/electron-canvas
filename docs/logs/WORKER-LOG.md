@@ -194,3 +194,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `scripts/measure.ts` CLI parser accepts `--warm` but not `--warmup`.
 - **Proposed fix:** `scripts/measure.ts` → Accept `--warmup` as an alias for `--warm` in `parseArgs`, or quote `(--warm 400 --window 600)` in Worker Contract item 2.
 - **Status:** adopted → `worker-contract.md` item 2
+
+### 2026-11-09 | GPU-ONLY-4B | minor | tests
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Running the `GPU-ONLY-4B` verification gate (`npm run measure` and `npm run test:long`) before Commit 1 and hardened mutation regression.
+- **Friction:** (1) Wrapping `npm run measure` in an outer `flock /tmp/electron-canvas-gpu.lock` deadlocked against `scripts/measure.ts:888-908` (which self-reexecutes under `flock /tmp/electron-canvas-gpu.lock` when `ELECTRON_CANVAS_GPU_LOCK_HELD !== '1'`), exiting with code 75 after 600s; (2) `.agent/tmp/phase-GPU-ONLY-4B-handoff.md` Agent Prompt item 6 requested a full `npm run test:long`, which after passing `tests/long/lesson-parity.test.ts` (82/82 in 36 min) and `tests/long/feasibility-parity.test.ts` (5/5 in 9 min) entered the 65-minute legacy CPU `tests/long/feasibility-lesson.test.ts` suite (scheduled for deletion in `GPU-ONLY-6`).
+- **Impact:** 10 minutes on the self-locked `flock` invocation + 45 minutes on `test:long` before operator override cancelled `feasibility-lesson.test.ts`.
+- **Workaround:** Invoked `npm run measure` directly without an outer `flock`, and stopped `test:long` after `lesson-parity.test.ts` and `feasibility-parity.test.ts` passed per operator override.
+- **Suspected cause:** `AGENTS.md` §1 / `docs/AGENT-COMMANDS.md` do not note that `npm run measure` acquires `/tmp/electron-canvas-gpu.lock` internally, and `vitest.long.config.ts` bundles GPU parity suites with the 65-minute CPU `feasibility-lesson.test.ts` suite until `GPU-ONLY-6`.
+- **Proposed fix:** `docs/AGENT-COMMANDS.md §Measurement` → Note that `npm run measure` acquires `/tmp/electron-canvas-gpu.lock` internally (do not wrap it in an outer `flock` unless `ELECTRON_CANVAS_GPU_LOCK_HELD=1` is set), and in `GPU-ONLY-5` handoffs scope any long test check to `bash scripts/test-gpu.sh tests/long/lesson-parity.test.ts` rather than full `npm run test:long`.
+- **Status:** open
