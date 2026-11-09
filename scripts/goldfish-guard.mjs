@@ -6,7 +6,7 @@
  * @invariants
  * - WHEN no lock file exists, or the lock's `expiresAt` has passed, THE guard SHALL allow the call and write nothing.
  * - IF the lock file exists but cannot be read as JSON naming a phase, or its `expiresAt` is not a date, THEN THE guard SHALL deny the call, except the `restore_locks` action that clears it.
- * - WHEN a Claude Code call arrives (`tool_name`, `tool_input`, `session_id`), THE guard SHALL enforce only if `session_id` equals the lock's `sessionId`, so the Elephant's session is neither denied nor audited, and SHALL answer through `hookSpecificOutput.permissionDecision`; an Antigravity call keeps `{ decision, reason }`.
+ * - WHEN a Claude Code call arrives (`tool_name`, `tool_input`, `session_id`), THE guard SHALL enforce only if `session_id` equals the lock's `sessionId`, so the Elephant's session is neither denied nor audited, and SHALL answer through `hookSpecificOutput.permissionDecision`; an Antigravity call keeps `{ decision, reason }` and is skipped without auditing while a Claude `sessionId` is locked.
  * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, and any attempt to alter the lock, the audit log, the guard, `.agents/hooks.json`, `.claude/settings.json` or the model registry.
  * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
@@ -163,7 +163,7 @@ async function main() {
     reply(null, 'deny', 'Goldfish guard could not parse the tool call.');
     return;
   }
-  if (host === 'claude' && call.conversationId !== lock.sessionId) {
+  if (lock.sessionId ? host !== 'claude' || call.conversationId !== lock.sessionId : host === 'claude') {
     reply(host, 'allow');
     return;
   }

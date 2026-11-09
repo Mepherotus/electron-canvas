@@ -759,7 +759,7 @@ describe('repo tools', () => {
       expect(command).toContain(`'--session-id' '${res.conversationId}'`);
       expect(command).toContain("'--tools' 'Read,Grep,Glob,Write,Edit'");
       expect(command).toContain("'--strict-mcp-config'");
-      expect(command).toContain(`'--kill-after=5s' '${CONFIG.goldfishTimeoutSeconds}s'`);
+      expect(command).toContain(`'--foreground' '--kill-after=5s' '${CONFIG.goldfishTimeoutSeconds}s'`);
       expect(stubCalls(e)).toEqual([]);
       expect(registry(e).activeDispatches.goldfish).toMatchObject({ host: 'claude', family: 'claude', phaseId: ID });
     });
@@ -1291,6 +1291,7 @@ describe('goldfish guard entry point', () => {
     r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
     expect(claudeHook(r, ladderRead).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringMatching(/Goldfish lock on PX-1/) });
     expect(claudeHook(r, { ...ladderRead, session_id: 'elephant' })).toEqual({});
+    expect(hook(r, forbidden)).toEqual({ decision: 'allow' });
     const lines = readFileSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { conversationId: string; tool: string });
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ conversationId: 's1', tool: 'Read' });

@@ -645,6 +645,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const tmuxSession = goldfishTmuxSession(id);
     const claude = [
       'timeout',
+      '--foreground',
       '--kill-after=5s',
       `${CONFIG.goldfishTimeoutSeconds}s`,
       claudeBin,
