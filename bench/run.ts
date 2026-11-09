@@ -14,7 +14,7 @@
  */
 
 import { createF7Scene, createF5SpiralScene } from '../feasibility/scenes.js';
-import { Engine } from '../src/sim/engine.js';
+import { buildSimState, setSource } from '../src/sim/simState.js';
 import { WebGPUEngine } from '../src/webgpu/engine.js';
 
 export type BenchScene = 'F7' | 'F5';
@@ -57,11 +57,11 @@ export async function runBenchmark(
   const warmupSteps = opts?.warmupSteps ?? 500;
 
   const s = scene === 'F7' ? createF7Scene(1).scene : createF5SpiralScene(1).scene;
-  const cpu = new Engine(s);
+  const state = buildSimState(s);
   if (scene === 'F5') {
-    cpu.setSource(1, true);
+    setSource(state, 1, true);
   }
-  const gpu = await WebGPUEngine.create(device, cpu);
+  const gpu = await WebGPUEngine.create(device, state);
   if (scene === 'F5') {
     gpu.setSource(1, true);
   }
@@ -87,9 +87,9 @@ export async function runBenchmark(
     await device.queue.onSubmittedWorkDone();
     const elapsedSec = (performance.now() - t0) / 1000;
 
-    const particles = cpu.electrons.count + cpu.nuclei.count;
+    const particles = state.electrons.count + state.nuclei.count;
     const sites = s.width * s.height;
-    const fieldCells = cpu.grid.nx * cpu.grid.ny;
+    const fieldCells = state.grid.nx * state.grid.ny;
     const stepsPerSecond = elapsedSec > 0 ? steps / elapsedSec : 0;
 
     const userAgent =

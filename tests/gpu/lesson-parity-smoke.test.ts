@@ -1,10 +1,11 @@
 /**
- * @module tests/gpu/lesson-parity-smoke.test.ts — Fast 1-seed smoke test for the app-faithful CPU/GPU lesson measurement harness (`runAppMeasurement`).
- * @scope Verifies that `runAppMeasurement` executes `f1-wide-vs-narrow` Step 0 on both CPU and headless WebGPU (`SimulationController`) with tiny warmup/window counts and returns finite raw and HUD probe means.
+ * @module tests/gpu/lesson-parity-smoke.test.ts — Fast 1-seed smoke test for the app-faithful GPU lesson measurement harness (`runAppMeasurement`).
+ * @scope Verifies that `runAppMeasurement` executes `f1-wide-vs-narrow` Step 0 on headless WebGPU (`SimulationController`) with tiny warmup/window counts and returns finite raw and HUD probe means.
  * @anti-scope Multi-seed statistical parity and voltmeter bound enforcement live in `tests/long/lesson-parity.test.ts`.
  * @invariants
  * - THE lesson-parity-smoke module SHALL reuse the shared test `GPUDevice` from `tests/gpu/helpers/device.ts` and release it only in `afterAll`.
- * - WHEN `runAppMeasurement` runs `f1-wide-vs-narrow` Step 0 on CPU and GPU, THE lesson-parity-smoke module SHALL assert finite `mean` and `hud` values for every default probe.
+ * - WHEN `runAppMeasurement` runs `f1-wide-vs-narrow` Step 0 on GPU, THE lesson-parity-smoke module SHALL assert finite `mean` and `hud` values for every default probe and non-zero wide-wire current.
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
@@ -23,17 +24,7 @@ afterAll(() => {
 });
 
 describe('lesson parity harness smoke test', () => {
-  it('runs f1-wide-vs-narrow step 0 on CPU and GPU via SimulationController and reports finite raw and HUD means', async () => {
-    const cpuReport = await runAppMeasurement(
-      parseMeasureArgs([
-        '--preset', 'f1-wide-vs-narrow',
-        '--engine', 'cpu',
-        '--step', '0',
-        '--seeds', '1',
-        '--warm', '4',
-        '--window', '8',
-      ]),
-    );
+  it('runs f1-wide-vs-narrow step 0 on GPU via SimulationController and reports finite raw and HUD means', async () => {
     const gpuReport = await runAppMeasurement(
       parseMeasureArgs([
         '--preset', 'f1-wide-vs-narrow',
@@ -46,18 +37,20 @@ describe('lesson parity harness smoke test', () => {
       { device },
     );
 
-    expect(cpuReport.combos).toHaveLength(1);
     expect(gpuReport.combos).toHaveLength(1);
     expect(gpuReport.adapter).toBeTruthy();
 
-    const cpuChannels = cpuReport.combos[0].closed;
     const gpuChannels = gpuReport.combos[0].closed;
-    expect(cpuChannels.map((c) => c.label)).toEqual(['V_wire', 'I_wide', 'I_narrow', 'T_wire']);
     expect(gpuChannels.map((c) => c.label)).toEqual(['V_wire', 'I_wide', 'I_narrow', 'T_wire']);
 
-    for (let i = 0; i < cpuChannels.length; i++) {
-      expect(Number.isFinite(cpuChannels[i].mean)).toBe(true);
-      expect(Number.isFinite(cpuChannels[i].hud)).toBe(true);
+    const gpuWide = gpuChannels.find((c) => c.label === 'I_wide');
+    const gpuNarrow = gpuChannels.find((c) => c.label === 'I_narrow');
+    expect(Number.isFinite(gpuWide!.mean)).toBe(true);
+    expect(Number.isFinite(gpuNarrow!.mean)).toBe(true);
+    expect(Number.isFinite(gpuWide!.hud)).toBe(true);
+    expect(Math.abs(gpuWide!.mean)).toBeGreaterThan(0);
+
+    for (let i = 0; i < gpuChannels.length; i++) {
       expect(Number.isFinite(gpuChannels[i].mean)).toBe(true);
       expect(Number.isFinite(gpuChannels[i].hud)).toBe(true);
     }

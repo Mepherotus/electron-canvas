@@ -19,10 +19,11 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
+import { withValidationScope } from './helpers/guard.js';
 import { SimulationController } from '../../src/ui/sessionController.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { MaterialCode, paintRect, siteMaterial } from '../../src/sim/scene.js';
-import { refreshElectrodes } from '../../src/sim/simState.js';
+import { refreshElectrodes, syncWorldParams } from '../../src/sim/simState.js';
 import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
 import { createFakeGpuEngine } from '../ui/helpers/fakeGpuEngine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
@@ -755,5 +756,45 @@ describe('SimulationController live interactions on the GPU', () => {
 
     ctrl.stepFrame();
     expect(fake.stepCalls.length).toBe(1);
+  });
+
+  it('RF1: free electrons on GPU remain mobile with non-zero mean speed under both default fermiPressure and fermiPressure = 0', async () => {
+    await withValidationScope(device, async () => {
+      const ctrl = new SimulationController({ presetId: 'f2-field-before-flow', device });
+      try {
+        await ctrl.rebuildEngines(device);
+        ctrl.setSource(2.0, true);
+        ctrl.gpuEngine!.step(50);
+        const snap1 = await ctrl.gpuEngine!.readSnapshot();
+        let sumSpeed1 = 0;
+        let freeCount1 = 0;
+        for (let i = 0; i < snap1.electrons.x.length; i++) {
+          if (snap1.electrons.bound[i] === 0) {
+            sumSpeed1 += Math.hypot(snap1.electrons.vx[i], snap1.electrons.vy[i]);
+            freeCount1++;
+          }
+        }
+        expect(freeCount1).toBeGreaterThan(0);
+        expect(sumSpeed1 / freeCount1).toBeGreaterThan(0.01);
+
+        ctrl.session.world = { ...ctrl.session.world, fermiPressure: 0 };
+        syncWorldParams(ctrl.state, ctrl.session.world);
+        ctrl.gpuEngine!.setWorldParams(ctrl.session.world);
+        ctrl.gpuEngine!.step(50);
+        const snap2 = await ctrl.gpuEngine!.readSnapshot();
+        let sumSpeed2 = 0;
+        let freeCount2 = 0;
+        for (let i = 0; i < snap2.electrons.x.length; i++) {
+          if (snap2.electrons.bound[i] === 0) {
+            sumSpeed2 += Math.hypot(snap2.electrons.vx[i], snap2.electrons.vy[i]);
+            freeCount2++;
+          }
+        }
+        expect(freeCount2).toBeGreaterThan(0);
+        expect(sumSpeed2 / freeCount2).toBeGreaterThan(0.01);
+      } finally {
+        ctrl.gpuEngine?.destroy();
+      }
+    });
   });
 });

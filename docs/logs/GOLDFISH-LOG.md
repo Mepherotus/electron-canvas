@@ -171,3 +171,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-4A-goldfish-prompt.md § Output` → keep the current five-subagent stage handoff contract unchanged.
 - **Status:** rejected: the stage-file contract held, but the review invented citations and a mutant trace; `references/goldfish-contract.md` §Inputs, §Stages G4 and §Output changed, and `ELEPHANT-LOG.md` has the detail
+
+### 2026-11-09 | GPU-ONLY-4B | minor | tooling
+- **Agent:** goldfish · Claude Code / claude-sonnet-5-5
+- **Task:** Single-session Goldfish review (stages G1–G5) of `.agent/tmp/phase-GPU-ONLY-4B-slice.md`.
+- **Friction:** (1) `Grep` calls on `/home/mepherotus/Projects/Electron Canvas/bench` and `/home/mepherotus/Projects/Electron Canvas/docs/audits` were denied by `search-root` (`scripts/goldfish-guard.mjs` only allows searches rooted under `src/`, `tests/`, `scripts/`, `docs/adr/`, or `docs/generated/`), and reading `bench/run.ts` or `feasibility/gpu-parity.ts` was skipped after reading the `search-root` rule as applying to `Read` as well; (2) the single-session Claude reviewer read `goldfish-contract.md` §Output/§Limits ("which the coordinator writes") as assigning `docs/logs/GOLDFISH-LOG.md` to an external caller rather than the single-session reviewer itself.
+- **Impact:** 2 denied `Grep` calls in `.agent/tmp/phase-GPU-ONLY-4B-goldfish-audit.jsonl` and `GOLDFISH-LOG.md` entry recorded from `.agent/tmp/phase-GPU-ONLY-4B-goldfish-claude.log` before `complete_goldfish`.
+- **Workaround:** Used direct `Read` on `docs/audits/GPU-ONLY-[123]-mutants.json` for G4 and recorded the friction entry in `docs/logs/GOLDFISH-LOG.md`.
+- **Suspected cause:** `scripts/goldfish-guard.mjs` `ALLOWED_SEARCH_ROOTS` excludes `bench/`, `feasibility/`, and `docs/audits/`, and `references/goldfish-contract.md` §Inputs line 13 does not explicitly state that a single-session Claude reviewer acts as its own coordinator and writes `docs/logs/GOLDFISH-LOG.md`.
+- **Proposed fix:** `references/goldfish-contract.md §Inputs` → clarify that in a single-session Claude run, that session is the coordinator and appends `docs/logs/GOLDFISH-LOG.md` after writing `G1`–`G5`.
+- **Status:** open
+

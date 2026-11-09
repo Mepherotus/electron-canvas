@@ -2,6 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MaterialCode, siteMaterial } from '../../src/sim/scene.js';
+import {
+  getGateVoltage,
+  setSource,
+  setSurroundingsTemperature,
+  setSwitchOpen,
+} from '../../src/sim/simState.js';
 import { UI_STRINGS } from '../../src/ui/strings.js';
 import {
   SimulationSession,
@@ -13,6 +19,7 @@ import {
   applyElectrodeConfigPatch,
 } from '../../src/ui/app.js';
 import type { WebGPUEngine } from '../../src/webgpu/engine.js';
+import { createFakeGpuEngine } from './helpers/fakeGpuEngine.js';
 
 import { getExperimentById } from '../../src/ui/experiments.js';
 import { TimeSeriesRing } from '../../src/ui/probes.js';
@@ -286,30 +293,30 @@ describe('SimulationSession State & Controller', () => {
     expect(siteMaterial(session.scene, 1, 1)).toBe(MaterialCode.Vacuum);
   });
 
-  it('keeps cpuEngine parameters synchronized when scene and world settings update', () => {
+  it('keeps session.state parameters synchronized when scene and world settings update', () => {
     const session = new SimulationSession('f5-inductor');
-    const engine = session.buildEngine();
-    expect(engine).toBe(session.engine);
+    session.buildEngine();
+    const state = session.state;
 
     // Verify initial state
-    expect(engine.scene.source.voltage).toBe(8.0);
-    expect(engine.scene.source.on).toBe(true);
-    expect(engine.scene.switchOpen).toBe(false);
+    expect(state.scene.source.voltage).toBe(8.0);
+    expect(state.scene.source.on).toBe(true);
+    expect(state.scene.switchOpen).toBe(false);
 
-    // Update session scene/world and call engine setters (as syncGpuParams does)
+    // Update session scene/world and call simState setters (as syncGpuParams does)
     session.scene.source.voltage = 3.5;
     session.scene.source.on = false;
     session.scene.switchOpen = true;
     session.world.surroundingsTemperature = 0.8;
 
-    engine.setSource(session.scene.source.voltage, session.scene.source.on);
-    engine.setSwitchOpen(session.scene.switchOpen);
-    engine.setSurroundingsTemperature(session.world.surroundingsTemperature);
+    setSource(state, session.scene.source.voltage, session.scene.source.on);
+    setSwitchOpen(state, session.scene.switchOpen);
+    setSurroundingsTemperature(state, session.world.surroundingsTemperature);
 
-    expect(engine.scene.source.voltage).toBe(3.5);
-    expect(engine.scene.source.on).toBe(false);
-    expect(engine.scene.switchOpen).toBe(true);
-    expect(engine.world.surroundingsTemperature).toBe(0.8);
+    expect(state.scene.source.voltage).toBe(3.5);
+    expect(state.scene.source.on).toBe(false);
+    expect(state.scene.switchOpen).toBe(true);
+    expect(state.world.surroundingsTemperature).toBe(0.8);
   });
 });
 
@@ -590,10 +597,10 @@ describe('Gate Voltage (VG) UI Slider & BrowserApp Controller (Task 3)', () => {
     expect(mosfetSession.getGateVoltage()).toBe(0.0);
     expect(mosfetSession.showGateVoltageSlider()).toBe(true);
 
-    // Setting gate voltage updates getGateVoltage() and underlying engine
+    // Setting gate voltage updates getGateVoltage() and underlying state
     mosfetSession.setGateVoltage(4.5);
     expect(mosfetSession.getGateVoltage()).toBe(4.5);
-    expect(mosfetSession.engine.getGateVoltage()).toBe(4.5);
+    expect(getGateVoltage(mosfetSession.state)).toBe(4.5);
 
     // 2. f2-field-before-flow does not have an insulated gate
     const f2Session = new SimulationSession('f2-field-before-flow');
@@ -788,16 +795,27 @@ describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0
 
   it('documents GPU-native execution and retired CPU lockstep in src/ui/app.ts header invariants', () => {
     expect(appTs).toMatch(
-      /WHEN the animation frame loop steps while `session\.running === true`, THE ui\/app module SHALL run `gpuEngine\.step\(session\.stepsPerFrame\)` and `gpuEngine\.pollDiagnostics\(\)` without calling `cpuEngine\.step\(\)` when `gpuEngine` is active, advancing `cpuEngine\.time` and `cpuEngine\.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost;/,
+      /WHEN the animation frame loop steps while `session\.running === true` and `session\.pendingLessonPreparation` is null, THE ui\/app module SHALL run `gpuEngine\.step\(session\.stepsPerFrame\)`, `gpuEngine\.pollDiagnostics\(\)`, and `advanceClock\(session\.state, session\.stepsPerFrame\)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable/,
     );
-    // The browser has no CPU fallback: initApp shows #webgpu-fallback when WebGPU is unavailable.
-    expect(appTs).toMatch(/never reached in the browser, because `initApp` shows `#webgpu-fallback`/);
   });
 
-  it('executes GPU step and non-blocking diagnostics poll without calling cpuEngine.step() when gpuEngine is active', () => {
-    expect(appTs).toMatch(
-      /if\s*\(\s*gpuEngine\s*\)\s*\{[\s\S]*?gpuEngine\.step\(session\.stepsPerFrame\);[\s\S]*?const\s+diag\s*=\s*gpuEngine\.pollDiagnostics\(\);[\s\S]*?probeManager\.sample\([\s\S]*?\);[\s\S]*?\}\s*else\s*\{[\s\S]*?cpuEngine\.step\(\);/,
-    );
+  it('executes GPU step and non-blocking diagnostics poll in frame() without any cpuEngine reference and steps BrowserApp.stepFrame()', () => {
+    const frameMatch = appTs.match(/function frame\(\)\s*\{([\s\S]*?)\n  \}/);
+    expect(frameMatch).not.toBeNull();
+    const frameBody = frameMatch![1];
+
+    expect(frameBody).not.toContain('cpuEngine');
+    expect(frameBody).toContain('gpuEngine.step(session.stepsPerFrame)');
+    expect(frameBody).toContain('advanceClock(session.state, session.stepsPerFrame)');
+    expect(frameBody).toContain('gpuEngine.pollDiagnostics()');
+
+    const session = new SimulationSession('f2-field-before-flow');
+    session.running = true;
+    const fake = createFakeGpuEngine();
+    const app = new BrowserApp(session, fake.engine);
+    expect(app.stepFrame()).toBe(true);
+    expect(fake.stepCalls).toEqual([session.stepsPerFrame]);
+    expect(session.state.stepCount).toBe(session.stepsPerFrame);
   });
 
   it('ensures gpuEngine.setSource precedes gpuEngine.uploadPhi to preserve pinned phi flag', () => {
@@ -1143,37 +1161,24 @@ describe('Clear Canvas Action & Simulation Keyboard Shortcuts (Task 6)', () => {
 });
 
 describe('Review Focus: World Settings & History Edge Cases', () => {
-  it('RF1: applying world settings with fermiPressure=0 preserves free electron mobility under applied voltage', () => {
+  it('RF1: BrowserApp.syncWorldParams updates session.state.world.fermiPressure and forwards worldParamsCalls to gpuEngine', () => {
     const session = new SimulationSession('f2-field-before-flow');
-    const cpuEngine = session.engine;
-    // Advance simulation with 2.0V applied
-    session.setSourceVoltage(2.0);
-    for (let s = 0; s < 50; s++) {
-      cpuEngine.step();
-    }
-    // Verify electrons have drifted and velocity is non-zero
-    const freeCount = cpuEngine.electrons.count;
-    let avgSpeed = 0;
-    for (let i = 0; i < freeCount; i++) {
-      avgSpeed += Math.hypot(cpuEngine.electrons.vx[i], cpuEngine.electrons.vy[i]);
-    }
-    avgSpeed /= Math.max(1, freeCount);
-    expect(avgSpeed).toBeGreaterThan(0.01);
+    const worldParamsCalls: Array<typeof session.world> = [];
+    const fake = createFakeGpuEngine();
+    fake.setWorldParams.mockImplementation((w) => {
+      worldParamsCalls.push(w);
+    });
+    const app = new BrowserApp(session, fake.engine);
 
-    // Apply world settings with identical parameters
-    session.world = { ...session.world, fermiPressure: 0 };
-    cpuEngine.syncWorldParams(session.world);
+    const updatedWorld = { ...session.world, fermiPressure: 0 };
+    app.syncWorldParams(updatedWorld);
+    expect(session.state.world.fermiPressure).toBe(0);
+    expect(worldParamsCalls).toEqual([updatedWorld]);
 
-    // Step further; electrons must not freeze
-    for (let s = 0; s < 50; s++) {
-      cpuEngine.step();
-    }
-    let postSpeed = 0;
-    for (let i = 0; i < freeCount; i++) {
-      postSpeed += Math.hypot(cpuEngine.electrons.vx[i], cpuEngine.electrons.vy[i]);
-    }
-    postSpeed /= Math.max(1, freeCount);
-    expect(postSpeed).toBeGreaterThan(0.01);
+    const restoredWorld = { ...session.world, fermiPressure: 0.25 };
+    app.syncWorldParams(restoredWorld);
+    expect(session.state.world.fermiPressure).toBe(0.25);
+    expect(worldParamsCalls).toEqual([updatedWorld, restoredWorld]);
   });
 
   it('RF2 & RF3: rapid undo/redo cycles preserve charge conservation and electrode configs', () => {
@@ -1197,26 +1202,28 @@ describe('Review Focus: World Settings & History Edge Cases', () => {
   });
   it('computeEffectivePSUVoltage calculates difference V+ - V- according to terminal polarity', () => {
     const session = new SimulationSession('f5-inductor');
-    const engine = session.buildEngine();
+    session.buildEngine();
+    const state = session.state;
 
     // In f5-inductor: electrode 1 is ContactMinus, electrode 2 is ContactPlus.
     // Forward bias (+8V): ContactMinus = -4.0 V, ContactPlus = +4.0 V
-    engine.grid.electrodeVoltages[1] = -4.0;
-    engine.grid.electrodeVoltages[2] = 4.0;
-    const initialV = computeEffectivePSUVoltage(engine, 8.0);
+    state.grid.electrodeVoltages[1] = -4.0;
+    state.grid.electrodeVoltages[2] = 4.0;
+    const initialV = computeEffectivePSUVoltage(state, 8.0);
     expect(initialV).toBeCloseTo(8.0, 1);
 
     // Invert voltages on electrodes (reverse bias -12V): ContactMinus = +6.0 V, ContactPlus = -6.0 V
-    engine.grid.electrodeVoltages[1] = 6.0;
-    engine.grid.electrodeVoltages[2] = -6.0;
+    state.grid.electrodeVoltages[1] = 6.0;
+    state.grid.electrodeVoltages[2] = -6.0;
 
-    const invertedV = computeEffectivePSUVoltage(engine, 8.0);
+    const invertedV = computeEffectivePSUVoltage(state, 8.0);
     expect(invertedV).toBeCloseTo(-12.0, 1);
   });
 
   it('applyElectrodeConfigPatch recalculates effective PSU voltage and synchronizes gpuEngine and sliders', () => {
     const session = new SimulationSession('f5-inductor');
-    const cpuEngine = session.buildEngine();
+    session.buildEngine();
+    const state = session.state;
 
     const setSourceCalls: Array<{ v: number; on: boolean }> = [];
     const mockGpuEngine = {
@@ -1228,22 +1235,23 @@ describe('Review Focus: World Settings & History Edge Cases', () => {
     } as unknown as WebGPUEngine;
 
     const app = new BrowserApp(session, mockGpuEngine);
+    expect(app).toBeDefined();
     // In f5-inductor: electrode 1 is ContactMinus (initially -4V), electrode 2 is ContactPlus (initially +4V).
     // Apply patch setting ContactMinus to +10.0 V, creating reverse bias (effectiveV = +4 - 10 = -6V < 0).
     session.updateElectrodeConfig(1, { dcVoltage: 10.0 });
-    cpuEngine.pump.syncFromScene(session.scene);
-    cpuEngine.grid.electrodeVoltages[1] = 10.0;
+    state.pump.syncFromScene(session.scene);
+    state.grid.electrodeVoltages[1] = 10.0;
 
-    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
+    const effectiveV = computeEffectivePSUVoltage(state, session.scene.source.voltage);
     expect(effectiveV).toBeLessThan(0);
 
     const mockVal = { textContent: '' };
     const mockSlider = { value: '' };
-    applyElectrodeConfigPatch(session, cpuEngine, mockGpuEngine, 1, { dcVoltage: 10.0 }, {
+    applyElectrodeConfigPatch(session, state, mockGpuEngine, 1, { dcVoltage: 10.0 }, {
       voltageVal: mockVal as any,
       voltageSlider: mockSlider as any,
     });
-    expect(mockGpuEngine.updatePumpContacts).toHaveBeenCalledWith(cpuEngine.pump);
+    expect(mockGpuEngine.updatePumpContacts).toHaveBeenCalledWith(state.pump);
     expect(setSourceCalls.length).toBeGreaterThan(0);
     expect(session.scene.source.voltage).toBeLessThan(0);
     expect(mockSlider.value).toBe(session.scene.source.voltage.toString());
@@ -1251,14 +1259,14 @@ describe('Review Focus: World Settings & History Edge Cases', () => {
 
   it('computeEffectivePSUVoltage returns +4.0V for f2-field-before-flow where ContactMinus is electrode 1 and ContactPlus is electrode 2', () => {
     const session = new SimulationSession('f2-field-before-flow');
-    const engine = session.engine;
+    const state = session.state;
     // Set time past ramp or set electrodeVoltages directly to -2.0 V (id=1) and +2.0 V (id=2)
-    engine.grid.electrodeVoltages[1] = -2.0;
-    engine.grid.electrodeVoltages[2] = +2.0;
-    expect(computeEffectivePSUVoltage(engine, 4.0)).toBeCloseTo(4.0, 2);
+    state.grid.electrodeVoltages[1] = -2.0;
+    state.grid.electrodeVoltages[2] = +2.0;
+    expect(computeEffectivePSUVoltage(state, 4.0)).toBeCloseTo(4.0, 2);
   });
 
-  it('setSourceVoltage increments sceneVersion and flipPolarity negates conduction electrode dcVoltages and updates engine', () => {
+  it('setSourceVoltage increments sceneVersion and flipPolarity negates conduction electrode dcVoltages and updates state', () => {
     const session = new SimulationSession('f2-field-before-flow');
     const v0 = session.sceneVersion;
     session.setSourceVoltage(12.0);
@@ -1270,8 +1278,8 @@ describe('Review Focus: World Settings & History Edge Cases', () => {
     expect(flipped).toBe(true);
     expect(session.scene.electrodes?.[0].dcVoltage).toBeCloseTo(+6.0, 5);
     expect(session.scene.electrodes?.[1].dcVoltage).toBeCloseTo(-6.0, 5);
-    expect(session.engine.pump.activeLowId).toBe(2);
-    expect(session.engine.pump.activeHighId).toBe(1);
+    expect(session.state.pump.activeLowId).toBe(2);
+    expect(session.state.pump.activeHighId).toBe(1);
   });
 
   it('heals stale coreRepulsion=2.0 in fromSerializedState when preset uses coreRepulsion=0.45 on coreRadius=0.5', () => {
@@ -1463,7 +1471,7 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
         },
       };
 
-      const stepCountBefore = session.engine.stepCount;
+      const stepCountBefore = session.state.stepCount;
       await app.applyMaterialParameterPatch({ bondStiffness: 2.35 }, mockDoc as any);
       expect(MATERIALS[MaterialCode.Silicon].bondStiffness).toBeCloseTo(2.35);
       expect(rebuildCalls).toBe(0);
@@ -1472,8 +1480,8 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
       expect(elements['val-mat-bond-stiffness'].textContent).toBe('2.35');
 
       // Verify existing Silicon bond spots updated spotStiffness in-place
-      const bonds = session.engine.bonds;
-      const nuclei = session.engine.nuclei;
+      const bonds = session.state.bonds;
+      const nuclei = session.state.nuclei;
       const width = session.scene.width;
       let checkedSpots = 0;
       for (let s = 0; s < bonds.spotCount; s++) {
@@ -1495,7 +1503,7 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
       expect(updateMatTableCalls).toBe(2);
       expect(elements['mat-energy-offset'].value).toBe('-0.45');
       expect(elements['val-mat-energy-offset'].textContent).toBe('-0.45 eV');
-      expect(session.engine.stepCount).toBe(stepCountBefore);
+      expect(session.state.stepCount).toBe(stepCountBefore);
     } finally {
       resetMaterialsToDefault();
     }
@@ -1826,7 +1834,7 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
 
   it('getCellTelemetry samples cell-center potential and formatCellTelemetry hides stale CPU field numbers when gpuActive=true', () => {
     const session = new SimulationSession('f1-wide-vs-narrow');
-    const grid = session.engine.grid;
+    const grid = session.state.grid;
     const ci = 10;
     const cj = 10;
     grid.phi.fill(0);
@@ -1851,7 +1859,6 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
   });
 
   it('BrowserApp.applyLessonStep awaits prepareLessonStep on cellPatches, blocks concurrent calls, and leaves step unapplied on rejected syncTo', async () => {
-    const { createFakeGpuEngine } = await import('./helpers/fakeGpuEngine.js');
     const session = new SimulationSession('f1-materials-first-principles');
     let resolveSync!: () => void;
     const syncGate = new Promise<void>((r) => {
@@ -1887,6 +1894,114 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
     }
     expect(session.pendingLessonPreparation).toBeNull();
     expect(session.activeStepIndex).toBe(1);
+  });
+
+  it('stepFrame(), stepSingle() (#btn-step), and handleKeySingleStep() (KeyS) return false without stepping while pendingLessonPreparation is active', async () => {
+    const session = new SimulationSession('f1-materials-first-principles');
+    let resolveSync!: () => void;
+    const syncGate = new Promise<void>((r) => {
+      resolveSync = r;
+    });
+    const fake = createFakeGpuEngine({ syncToImpl: () => syncGate });
+    const app = new BrowserApp(session, fake.engine);
+
+    const applyPromise = app.applyLessonStep(1);
+    expect(session.pendingLessonPreparation).not.toBeNull();
+
+    session.running = true;
+    expect(app.stepFrame()).toBe(false);
+    session.running = false;
+    expect(await app.stepSingle()).toBe(false);
+    const preventDefault = vi.fn();
+    expect(
+      await app.handleKeySingleStep({
+        code: 'KeyS',
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        preventDefault,
+      }),
+    ).toBe(false);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+
+    expect(fake.stepCalls).toEqual([]);
+    expect(fake.uploadPhi).not.toHaveBeenCalled();
+    expect(session.state.stepCount).toBe(0);
+    expect(session.state.time).toBe(0);
+
+    resolveSync();
+    await applyPromise;
+    expect(session.pendingLessonPreparation).toBeNull();
+
+    expect(await app.stepSingle()).toBe(true);
+    expect(fake.stepCalls).toContain(1);
+    expect(session.state.stepCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('BrowserApp.applyLessonStep and SimulationController.applyLessonStep abort post-await mutations when session.state or gpuEngine changes during prepareLessonStep', async () => {
+    // 1. BrowserApp: session.state replaced mid-await (e.g. reset / rebuild)
+    const session1 = new SimulationSession('f1-materials-first-principles');
+    let resolveSync1!: () => void;
+    const syncGate1 = new Promise<void>((r) => {
+      resolveSync1 = r;
+    });
+    const fake1 = createFakeGpuEngine({ syncToImpl: () => syncGate1 });
+    const app1 = new BrowserApp(session1, fake1.engine);
+
+    const pApp = app1.applyLessonStep(1);
+    expect(session1.pendingLessonPreparation).not.toBeNull();
+    // Replace state while prepareLessonStep is in-flight
+    session1.buildEngine();
+    resolveSync1();
+    expect(await pApp).toBeNull();
+    expect(fake1.syncMorphedState).not.toHaveBeenCalled();
+    expect(session1.activeStepIndex).toBe(0);
+
+    // 2. SimulationController: gpuEngine replaced mid-await
+    const ctrl = new SimulationController({ presetId: 'f1-materials-first-principles' });
+    let resolveSync2!: () => void;
+    const syncGate2 = new Promise<void>((r) => {
+      resolveSync2 = r;
+    });
+    const fake2 = createFakeGpuEngine({ syncToImpl: () => syncGate2 });
+    const replacementFake = createFakeGpuEngine();
+    ctrl.gpuEngine = fake2.engine;
+
+    const pCtrl = ctrl.applyLessonStep(1, null, null, true);
+    expect(ctrl.session.pendingLessonPreparation).not.toBeNull();
+    ctrl.gpuEngine = replacementFake.engine;
+    resolveSync2();
+    expect(await pCtrl).toBeNull();
+    expect(fake2.syncMorphedState).not.toHaveBeenCalled();
+    expect(replacementFake.syncMorphedState).not.toHaveBeenCalled();
+    expect(ctrl.session.activeStepIndex).toBe(0);
+  });
+
+  it('toSerializedState() discovers dirty painted electrodes and fromSerializedState() preserves custom DC electrode voltages without calling gpuEngine.syncTo', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true);
+    const fake = createFakeGpuEngine();
+    const app = new BrowserApp(session, fake.engine);
+    expect(app).toBeDefined();
+
+    const initialElectrodeCount = session.scene.electrodes?.length ?? 0;
+    // Set a custom DC voltage on electrode 1 (mode: 'dc', dcVoltage: 3.7)
+    session.updateElectrodeConfig(1, { mode: 'dc', dcVoltage: 3.7 });
+    // Paint a new PSU cell in vacuum so sceneDirtyForRebuild becomes true
+    session.selectedBrush = 'psu';
+    session.brushSize = 1;
+    session.onPaintStroke(2, 2, 2, 2);
+    expect(session.sceneDirtyForRebuild).toBe(true);
+
+    const serialized = session.toSerializedState();
+    expect(fake.syncTo).not.toHaveBeenCalled();
+    // Newly painted disjoint PSU cell at (2, 2) must be discovered in serialized.scene.electrodes
+    expect(serialized.scene.electrodes?.length).toBe(initialElectrodeCount + 1);
+
+    const restored = SimulationSession.fromSerializedState(serialized);
+    expect(restored.getElectrodeConfig(1)?.dcVoltage).toBeCloseTo(3.7, 5);
+    const restoredEl1 = restored.state.pump.electrodes.find((el) => el.config.id === 1);
+    expect(restoredEl1?.config.dcVoltage).toBeCloseTo(3.7, 5);
   });
 });
 

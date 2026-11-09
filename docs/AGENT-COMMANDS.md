@@ -3,9 +3,9 @@
 On-demand detail behind `AGENTS.md` §1 and §9. Agent instruction file: excluded from Graphify.
 
 ## Measurement
-`npm run measure -- --preset <id> [--engine cpu|gpu] [--step <n>] [--dwell <steps>] [--V 6,8] [--T 0.25,0.65] [--seeds 1-3] [--warm 400] [--window 600] [--probes <labels>] [--voltmeter L:ax,ay,bx,by] [--ammeter L:x0,y0,x1,y1] [--counter L:x0,y0,x1,y1] [--bz x,y] [--world k=v] [--material M.key=v] [--paint M:x0,y0,x1,y1] [--open-switch --post <n> --trace <steps>] [--json]`
+`npm run measure -- --preset <id> [--engine gpu] [--step <n>] [--dwell <steps>] [--V 6,8] [--T 0.25,0.65] [--seeds 1-3] [--warm 400] [--window 600] [--probes <labels>] [--voltmeter L:ax,ay,bx,by] [--ammeter L:x0,y0,x1,y1] [--world k=v] [--material M.key=v] [--paint M:x0,y0,x1,y1] [--open-switch --post <n> --trace <steps>] [--json]`
 
-Read-only. Reports seed-mean probe statistics and open-switch transients. With `--engine` it steps `SimulationController` in whole frames and adds the HUD estimator as a column. `--engine gpu` refuses `--counter`, `--region` and `--bz`.
+Read-only, GPU-only (`--engine gpu` is the default and remains accepted as a no-op; `--engine cpu`, `--counter`, `--region` and `--bz` are rejected). Steps `SimulationController` on `WebGPUEngine` in whole frames and reports seed-mean raw and HUD probe statistics and open-switch transients.
 
 ## Tests
 - `scripts/test-gpu.sh` holds `/tmp/electron-canvas-gpu.lock` and resolves the NVM Node; use it for every Dawn run in parallel workflows.

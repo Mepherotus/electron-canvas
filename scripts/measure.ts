@@ -1,30 +1,34 @@
 #!/usr/bin/env tsx
 /**
- * @module scripts/measure.ts — Headless multi-seed measurement CLI for lesson presets across direct CPU `Engine` and `SimulationController` (`--engine cpu|gpu`) execution paths.
- * @scope Owns `MaterialOverride`, `PaintOverride`, `SegmentChannel`, `PointChannel`, `MeasureOptions`, `ChannelStats`, `TransientStats`, `ComboReport`, `MeasureReport`, `StepWindow`, `parseMeasureArgs`, `runMeasurement`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport`, and `main`.
- * @anti-scope Must never modify files under `src/`, `tests/`, `lessons/`, or `docs/`, never tune physics constants on the caller's behalf, and never bypass `checkStability` (a `StabilityError` is reported per combination, not suppressed).
+ * @module scripts/measure.ts — Headless multi-seed GPU-only measurement CLI for lesson presets through `SimulationController` and `WebGPUEngine`.
+ * @scope Owns `MaterialOverride`, `PaintOverride`, `SegmentChannel`, `MeasureOptions`, `ChannelStats`, `TransientStats`, `ComboReport`, `MeasureReport`, `StepWindow`, `AppMeasureContext`, `parseMeasureArgs`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport`, `getAdapterString`, and `main`.
+ * @anti-scope Must never modify files under `src/`, `tests/`, `lessons/`, or `docs/`, never tune physics constants on the caller's behalf, never import the retired CPU `Engine`, and never bypass `checkStability` (a `StabilityError` is reported per combination, not suppressed).
  * @invariants
- * - THE measure CLI SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before constructing a fresh `Engine` or rebuilding `SimulationController`, so seeds are independent.
- * - THE measure CLI SHALL average each channel over `window` steps after `warm` warmup steps (in whole `stepsPerFrame` frames when `--engine` is set), and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
- * - WHEN `--material` overrides are passed, THE measure CLI SHALL apply them through `updateMaterialSpec` before building the engine and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
+ * - THE measure CLI SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before rebuilding `SimulationController`, so seeds are independent.
+ * - THE measure CLI SHALL average each channel over `window` steps after `warm` warmup steps (in whole `stepsPerFrame` frames), and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
+ * - WHEN `--material` overrides are passed, THE measure CLI SHALL apply them through `updateMaterialSpec` before building the simulation state and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
  * - THE measure CLI SHALL report a `StabilityError` for a combination as that combination's `error` and continue with the remaining combinations.
- * - WHEN `--engine gpu` is invoked from `main()` without `ELECTRON_CANVAS_GPU_LOCK_HELD`, THE measure CLI SHALL serialize execution under `/tmp/electron-canvas-gpu.lock` via `flock` and pin the Dawn `GPU` instance for the lifetime of `GPUDevice`.
+ * - WHEN invoked from `main()` without `ELECTRON_CANVAS_GPU_LOCK_HELD`, THE measure CLI SHALL serialize execution under `/tmp/electron-canvas-gpu.lock` via `flock` and pin the Dawn `GPU` instance for the lifetime of `GPUDevice`.
+ * @see ../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
+ * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getAdapterString } from '../feasibility/gpu-parity.js';
-import { Engine } from '../src/sim/engine.js';
 import { MaterialCode, resetMaterialsToDefault, updateMaterialSpec, type MaterialPatch } from '../src/sim/materials.js';
-import { ElectronBoundState } from '../src/sim/particles.js';
 import { paintRect } from '../src/sim/scene.js';
+import { buildSimState, type SimState } from '../src/sim/simState.js';
 import { StabilityError, resolveWorldSettings, type WorldSettings } from '../src/sim/world.js';
 import { getExperimentById } from '../src/ui/experiments.js';
-import { evaluateProbe, type Probe } from '../src/ui/probes.js';
+import { evaluateProbe } from '../src/ui/probes.js';
 import { SimulationController, SimulationSession } from '../src/ui/sessionController.js';
 import { requestSimDevice } from '../src/webgpu/device.js';
+import type { WebGPUEngine } from '../src/webgpu/engine.js';
 import type { DecodedDiagnostics } from '../src/webgpu/layout.js';
+
+export { getAdapterString };
 
 type NumericMaterialKey = Exclude<keyof MaterialPatch, 'hasNucleus'>;
 
@@ -61,16 +65,10 @@ export interface SegmentChannel {
   y1: number;
 }
 
-export interface PointChannel {
-  label: string;
-  x: number;
-  y: number;
-}
-
 export interface MeasureOptions {
   preset: string;
-  /** Execution engine through `SimulationController`; `null` uses direct synchronous CPU `Engine`. */
-  engine: 'cpu' | 'gpu' | null;
+  /** Execution engine through `SimulationController` (GPU-only). */
+  engine: 'gpu';
   /** Storyboard step index (`0 .. steps.length - 1`) to replay up to; `null` applies no step. */
   step: number | null;
   /** Steps to run on intermediate storyboard steps `0 .. step - 1` (default 200). */
@@ -86,10 +84,6 @@ export interface MeasureOptions {
   probeLabels: string[] | null;
   voltmeters: SegmentChannel[];
   ammeters: SegmentChannel[];
-  counters: SegmentChannel[];
-  /** Free-electron count inside half-open rects [x0, x1) x [y0, y1). */
-  regions: SegmentChannel[];
-  bzPoints: PointChannel[];
   world: Partial<WorldSettings>;
   materials: MaterialOverride[];
   paints: PaintOverride[];
@@ -98,6 +92,11 @@ export interface MeasureOptions {
   /** Post-open step indices (1-based) at which to record trace samples. */
   trace: number[];
   json: boolean;
+}
+
+export interface AppMeasureContext {
+  device?: GPUDevice;
+  createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine;
 }
 
 export interface ChannelStats {
@@ -109,7 +108,7 @@ export interface ChannelStats {
   seedMax: number;
   /** Per-seed signed window means. */
   seedMeans: number[];
-  /** Mean over seeds of each seed's HUD-smoothed window mean (when run with `--engine`). */
+  /** Mean over seeds of each seed's HUD-smoothed window mean. */
   hud?: number;
 }
 
@@ -146,11 +145,6 @@ export interface StepWindow {
   channels: { label: string; raw: number; hud: number }[];
 }
 
-interface Channel {
-  label: string;
-  sample(engine: Engine): number;
-}
-
 const MATERIAL_BY_NAME: ReadonlyMap<string, MaterialCode> = new Map(
   Object.entries(MaterialCode)
     .filter((entry): entry is [string, MaterialCode] => typeof entry[1] === 'number')
@@ -159,9 +153,9 @@ const MATERIAL_BY_NAME: ReadonlyMap<string, MaterialCode> = new Map(
 
 const USAGE = `Usage: npm run measure -- --preset <id> [options]
 
-  --engine cpu|gpu        Step through SimulationController on CPU or WebGPU (default: direct CPU Engine)
-  --step <n>              Replay storyboard steps 0..n before measuring (requires --engine)
-  --dwell <steps>         Steps to run on intermediate steps 0..n-1 (default: 200; requires --engine)
+  --engine gpu            Step through SimulationController on WebGPU (default: gpu)
+  --step <n>              Replay storyboard steps 0..n before measuring
+  --dwell <steps>         Steps to run on intermediate steps 0..n-1 (default: 200)
   --V <list>              Source voltages, e.g. 6,8 or -6,6 (default: preset scene voltage)
   --T <list>              Surroundings temperatures in eV (default: preset world)
   --seeds <list|a-b>      Seeds, e.g. 1-3 or 1,2,5 (default: 1)
@@ -170,12 +164,9 @@ const USAGE = `Usage: npm run measure -- --preset <id> [options]
   --probes <labels>       Keep only these default-probe labels (default: all)
   --voltmeter L:ax,ay,bx,by   Extra voltmeter channel (repeatable)
   --ammeter L:x0,y0,x1,y1     Extra ammeter channel (repeatable)
-  --counter L:x0,y0,x1,y1     Net electron crossings per step through a segment (repeatable)
-  --region L:x0,y0,x1,y1      Free electrons inside the half-open rect [x0,x1) x [y0,y1) (repeatable)
-  --bz x,y                Sample Bz at a point (repeatable)
   --world k=v[,k=v]       WorldSettings overrides, e.g. junctionBarriers=false,pumpRate=4
   --material M.key=v      Material override, e.g. Silicon.bindingEnergy=0.04 (repeatable)
-  --paint M:x0,y0,x1,y1   Paint a half-open rect before building the engine (repeatable)
+  --paint M:x0,y0,x1,y1   Paint a half-open rect before building the state (repeatable)
   --open-switch           After the window, open the switch and record the transient
   --post <n>              Post-open steps (default: window)
   --trace <list>          Post-open steps to sample, e.g. 5,80,800
@@ -300,10 +291,9 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
   }
 
   const world: Record<string, number | boolean | string> = {};
-  let sawDwell = false;
   const options: MeasureOptions = {
     preset: '',
-    engine: null,
+    engine: 'gpu',
     step: null,
     dwell: 200,
     voltages: null,
@@ -314,9 +304,6 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
     probeLabels: null,
     voltmeters: [],
     ammeters: [],
-    counters: [],
-    regions: [],
-    bzPoints: [],
     world: {},
     materials: [],
     paints: [],
@@ -346,10 +333,10 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
         options.preset = value;
         break;
       case '--engine':
-        if (value !== 'cpu' && value !== 'gpu') {
-          throw new Error(`--engine: expected "cpu" or "gpu", got "${value}"`);
+        if (value !== 'gpu') {
+          throw new Error('--engine: only "gpu" is supported (CPU Engine is retired)');
         }
-        options.engine = value;
+        options.engine = 'gpu';
         break;
       case '--step': {
         const parsedStep = parseNumber(value, flag);
@@ -361,7 +348,6 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
       }
       case '--dwell':
         options.dwell = parseSteps(value, flag);
-        sawDwell = true;
         break;
       case '--V':
         options.voltages = parseNumberList(value, flag);
@@ -396,16 +382,11 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
         options.ammeters.push(parseSegment(value, flag));
         break;
       case '--counter':
-        options.counters.push(parseSegment(value, flag));
-        break;
       case '--region':
-        options.regions.push(parseSegment(value, flag));
-        break;
-      case '--bz': {
-        const [x, y] = parseCoords(value, 2, flag);
-        options.bzPoints.push({ label: `Bz@${x},${y}`, x, y });
-        break;
-      }
+      case '--bz':
+        throw new Error(
+          '--counter, --region, and --bz cannot be used with --engine gpu because they read CPU state that is frozen in GPU mode',
+        );
       case '--world':
         parseWorld(value, world);
         break;
@@ -426,22 +407,9 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
   if (options.window === 0) {
     throw new Error('--window must be at least 1 step');
   }
-  if ((options.step !== null || sawDwell) && options.engine === null) {
-    throw new Error('--step and --dwell require --engine cpu|gpu');
-  }
   if (options.step !== null && options.materials.length > 0) {
     throw new Error(
       '--material cannot be combined with --step (applyLessonStep resets materials to DEFAULT_MATERIALS + step.materialOverrides)',
-    );
-  }
-  if (
-    options.engine === 'gpu' &&
-    (options.counters.length > 0 ||
-      options.regions.length > 0 ||
-      options.bzPoints.length > 0)
-  ) {
-    throw new Error(
-      '--counter, --region, and --bz cannot be used with --engine gpu because they read CPU state that is frozen in GPU mode',
     );
   }
   if (options.post < 0) {
@@ -458,222 +426,8 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
   return options;
 }
 
-function buildChannels(options: MeasureOptions, defaultProbes: readonly Probe[]): Channel[] {
-  const channels: Channel[] = [];
-  for (const probe of defaultProbes) {
-    if (options.probeLabels && !options.probeLabels.includes(probe.label)) continue;
-    channels.push({ label: probe.label, sample: (e) => evaluateProbe(probe, e) });
-  }
-  for (const seg of options.voltmeters) {
-    const probe: Probe = { id: seg.label, type: 'voltmeter', label: seg.label, ax: seg.x0, ay: seg.y0, bx: seg.x1, by: seg.y1 };
-    channels.push({ label: seg.label, sample: (e) => evaluateProbe(probe, e) });
-  }
-  for (const seg of options.ammeters) {
-    const probe: Probe = { id: seg.label, type: 'ammeter', label: seg.label, x0: seg.x0, y0: seg.y0, x1: seg.x1, y1: seg.y1 };
-    channels.push({ label: seg.label, sample: (e) => evaluateProbe(probe, e) });
-  }
-  for (const r of options.regions) {
-    channels.push({
-      label: `${r.label} (free e-)`,
-      sample: (e) => {
-        const el = e.electrons;
-        let count = 0;
-        for (let i = 0; i < el.count; i++) {
-          if (el.bound[i] !== ElectronBoundState.Free) continue;
-          const x = el.x[i];
-          const y = el.y[i];
-          if (x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) count++;
-        }
-        return count;
-      },
-    });
-  }
-  for (const pt of options.bzPoints) {
-    channels.push({ label: pt.label, sample: (e) => e.grid.sampleB(pt.x, pt.y) });
-  }
-  return channels;
-}
-
-/** Counters need an engine to attach to, so they are created per run and sampled as per-step deltas. */
-function attachCounters(engine: Engine, segments: readonly SegmentChannel[]): Channel[] {
-  return segments.map((seg) => {
-    const counter = engine.addCrossingCounter(seg.x0, seg.y0, seg.x1, seg.y1);
-    let last = counter.electronCount;
-    return {
-      label: `${seg.label} (e-/step)`,
-      sample: () => {
-        const delta = counter.electronCount - last;
-        last = counter.electronCount;
-        return delta;
-      },
-    };
-  });
-}
-
-interface SeedRun {
-  closedMeans: number[];
-  peakAbs: number[];
-  peakStep: number[];
-  openMeans: number[];
-  trace: number[][];
-}
-
-function runSeed(options: MeasureOptions, seed: number, voltage: number | null, temperature: number | null): { labels: string[]; run: SeedRun } {
-  const preset = getExperimentById(options.preset);
-  try {
-    for (const m of options.materials) {
-      const patch: MaterialPatch = { [m.key]: m.value };
-      updateMaterialSpec(m.code, patch);
-    }
-    const scene = preset.buildScene();
-    scene.seed = seed;
-    for (const p of options.paints) {
-      paintRect(scene, p.x0, p.y0, p.x1, p.y1, p.code);
-    }
-    if (voltage !== null) {
-      scene.source = { voltage, on: true };
-    }
-    const world: Partial<WorldSettings> = { ...preset.worldOverrides, ...options.world };
-    if (temperature !== null) {
-      world.surroundingsTemperature = temperature;
-    }
-
-    const engine = new Engine(scene, world);
-    if (voltage !== null) {
-      engine.setSource(voltage, true);
-    }
-    const channels = [...buildChannels(options, preset.defaultProbes), ...attachCounters(engine, options.counters)];
-
-    for (let k = 0; k < options.warm; k++) engine.step();
-    for (const ch of channels) ch.sample(engine); // reset counter deltas at the window start
-
-    const sums = new Float64Array(channels.length);
-    for (let k = 0; k < options.window; k++) {
-      engine.step();
-      for (let c = 0; c < channels.length; c++) sums[c] += channels[c].sample(engine);
-    }
-    const run: SeedRun = {
-      closedMeans: Array.from(sums, (s) => s / options.window),
-      peakAbs: [],
-      peakStep: [],
-      openMeans: [],
-      trace: [],
-    };
-
-    if (options.openSwitch) {
-      engine.setSwitchOpen(true);
-      const peak = new Float64Array(channels.length);
-      const peakAt = new Float64Array(channels.length);
-      const openSums = new Float64Array(channels.length);
-      const traceRows: number[][] = channels.map(() => []);
-      for (let k = 1; k <= options.post; k++) {
-        engine.step();
-        for (let c = 0; c < channels.length; c++) {
-          const v = channels[c].sample(engine);
-          openSums[c] += v;
-          if (Math.abs(v) > peak[c]) {
-            peak[c] = Math.abs(v);
-            peakAt[c] = k;
-          }
-          if (options.trace.includes(k)) traceRows[c].push(v);
-        }
-      }
-      run.peakAbs = Array.from(peak);
-      run.peakStep = Array.from(peakAt);
-      run.openMeans = Array.from(openSums, (s) => s / Math.max(1, options.post));
-      run.trace = traceRows;
-    }
-    return { labels: channels.map((ch) => ch.label), run };
-  } finally {
-    if (options.materials.length > 0) {
-      resetMaterialsToDefault();
-    }
-  }
-}
-
 function mean(values: readonly number[]): number {
   return values.length === 0 ? Number.NaN : values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-/** Runs every (voltage, temperature) combination over every seed and aggregates channel statistics. */
-export function runMeasurement(options: MeasureOptions): MeasureReport {
-  getExperimentById(options.preset); // fail fast on an unknown preset id
-  const voltages: Array<number | null> = options.voltages ?? [null];
-  const temperatures: Array<number | null> = options.temperatures ?? [null];
-  const combos: ComboReport[] = [];
-
-  for (const voltage of voltages) {
-    for (const temperature of temperatures) {
-      const combo: ComboReport = { voltage, temperature, closed: [], open: [] };
-      try {
-        const runs: SeedRun[] = [];
-        let labels: string[] = [];
-        for (const seed of options.seeds) {
-          const result = runSeed(options, seed, voltage, temperature);
-          labels = result.labels;
-          runs.push(result.run);
-        }
-        combo.closed = labels.map((label, c) => {
-          const perSeed = runs.map((r) => r.closedMeans[c]);
-          return {
-            label,
-            mean: mean(perSeed),
-            seedMin: Math.min(...perSeed),
-            seedMax: Math.max(...perSeed),
-            seedMeans: perSeed,
-          };
-        });
-        if (options.openSwitch) {
-          const traceSteps = options.trace.filter((k) => k >= 1 && k <= options.post);
-          combo.open = labels.map((label, c) => {
-            const peaks = runs.map((r) => r.peakAbs[c]);
-            return {
-              label,
-              peakAbs: mean(peaks),
-              peakAbsMin: Math.min(...peaks),
-              peakAbsMax: Math.max(...peaks),
-              peakStep: mean(runs.map((r) => r.peakStep[c])),
-              mean: mean(runs.map((r) => r.openMeans[c])),
-              trace: traceSteps.map((step, t) => ({ step, value: mean(runs.map((r) => r.trace[c][t])) })),
-            };
-          });
-        }
-      } catch (err) {
-        if (err instanceof StabilityError) {
-          combo.error = err.message;
-        } else {
-          throw err;
-        }
-      }
-      combos.push(combo);
-    }
-  }
-  return { options, combos };
-}
-
-function buildExtraCpuChannels(options: MeasureOptions, engine: Engine): Channel[] {
-  const channels: Channel[] = [];
-  for (const r of options.regions) {
-    channels.push({
-      label: `${r.label} (free e-)`,
-      sample: (e) => {
-        const el = e.electrons;
-        let count = 0;
-        for (let i = 0; i < el.count; i++) {
-          if (el.bound[i] !== ElectronBoundState.Free) continue;
-          const x = el.x[i];
-          const y = el.y[i];
-          if (x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) count++;
-        }
-        return count;
-      },
-    });
-  }
-  for (const pt of options.bzPoints) {
-    channels.push({ label: pt.label, sample: (e) => e.grid.sampleB(pt.x, pt.y) });
-  }
-  channels.push(...attachCounters(engine, options.counters));
-  return channels;
 }
 
 /**
@@ -687,9 +441,14 @@ export async function replayLessonSteps(
     warm: number;
     window: number;
     dwell?: number;
+    device?: GPUDevice | null;
+    createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine;
     afterApply?: (stepIndex: number) => void;
   },
 ): Promise<StepWindow[]> {
+  if (opts.createGpuEngine !== undefined) {
+    controller.createGpuEngine = opts.createGpuEngine;
+  }
   controller.session.running = true;
   const spf = Math.max(1, controller.session.stepsPerFrame);
   const toFrames = (steps: number): number => Math.ceil(Math.max(0, steps) / spf);
@@ -707,7 +466,7 @@ export async function replayLessonSteps(
       const diag = await controller.stepFrameSettled();
       for (let i = 0; i < probes.length; i++) {
         const p = probes[i];
-        rawSums[i] += evaluateProbe(p, controller.cpuEngine, diag, i);
+        rawSums[i] += evaluateProbe(p, controller.state, diag, i);
         hudSums[i] += controller.probeManager.latestValues.get(p.id) ?? 0;
       }
     }
@@ -731,7 +490,7 @@ export async function replayLessonSteps(
   for (let s = 0; s <= opts.lastStep; s++) {
     await controller.applyLessonStep(s);
     if (controller.session.sceneDirtyForRebuild) {
-      await controller.rebuildEngines(controller.device);
+      await controller.rebuildEngines(opts.device !== undefined ? opts.device : controller.device);
       controller.session.running = true;
     }
     opts.afterApply?.(s);
@@ -763,6 +522,7 @@ async function runAppSeed(
   voltage: number | null,
   temperature: number | null,
   device: GPUDevice | null,
+  createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine,
 ): Promise<AppSeedRun> {
   let controller: SimulationController | null = null;
   try {
@@ -778,14 +538,14 @@ async function runAppSeed(
     session.scene.seed = seed;
 
     if (temperature !== null) {
-      new Engine(session.scene, {
+      buildSimState(session.scene, {
         ...session.world,
         surroundingsTemperature: temperature,
       });
     }
 
-    controller = new SimulationController({ session });
-    await controller.rebuildEngines(options.engine === 'gpu' ? device : null);
+    controller = new SimulationController({ session, device, createGpuEngine });
+    await controller.rebuildEngines(device);
     session.running = true;
 
     const lastStep = options.step ?? -1;
@@ -793,18 +553,14 @@ async function runAppSeed(
       ...options.voltmeters.map((v) => v.label),
       ...options.ammeters.map((a) => a.label),
     ]);
-    let extraCpuChannels: Channel[] = [];
-
-    const hasExtraCpu =
-      options.regions.length > 0 ||
-      options.bzPoints.length > 0 ||
-      options.counters.length > 0;
 
     const windows = await replayLessonSteps(controller, {
       lastStep,
       warm: options.warm,
-      window: hasExtraCpu ? 0 : options.window,
+      window: options.window,
       dwell: options.step !== null ? options.dwell : undefined,
+      device,
+      createGpuEngine,
       afterApply: (s) => {
         if (s !== lastStep) return;
         if (voltage !== null) {
@@ -839,9 +595,6 @@ async function runAppSeed(
           }
           controller!.syncGpuProbes();
         }
-        if (hasExtraCpu) {
-          extraCpuChannels = buildExtraCpuChannels(options, controller!.cpuEngine);
-        }
       },
     });
 
@@ -858,48 +611,15 @@ async function runAppSeed(
       }
     }
 
-    const labels: string[] = [
-      ...keptProbeIndices.map((idx) => session.probes[idx].label),
-      ...extraCpuChannels.map((ch) => ch.label),
-    ];
+    const labels: string[] = keptProbeIndices.map((idx) => session.probes[idx].label);
     const closedMeans: number[] = [];
     const closedHuds: Array<number | undefined> = [];
 
-    if (!hasExtraCpu) {
-      const targetWin = windows[windows.length - 1];
-      for (const idx of keptProbeIndices) {
-        const ch = targetWin.channels[idx];
-        closedMeans.push(ch.raw);
-        closedHuds.push(ch.hud);
-      }
-    } else {
-      for (const ch of extraCpuChannels) {
-        ch.sample(controller.cpuEngine);
-      }
-      const windowFrames = Math.max(1, Math.ceil(options.window / spf));
-      const probeRawSums = new Float64Array(keptProbeIndices.length);
-      const probeHudSums = new Float64Array(keptProbeIndices.length);
-      const extraSums = new Float64Array(extraCpuChannels.length);
-      for (let f = 0; f < windowFrames; f++) {
-        const diag = await controller.stepFrameSettled();
-        for (let k = 0; k < keptProbeIndices.length; k++) {
-          const pIdx = keptProbeIndices[k];
-          const p = session.probes[pIdx];
-          probeRawSums[k] += evaluateProbe(p, controller.cpuEngine, diag, pIdx);
-          probeHudSums[k] += controller.probeManager.latestValues.get(p.id) ?? 0;
-        }
-        for (let c = 0; c < extraCpuChannels.length; c++) {
-          extraSums[c] += extraCpuChannels[c].sample(controller.cpuEngine);
-        }
-      }
-      for (let k = 0; k < keptProbeIndices.length; k++) {
-        closedMeans.push(probeRawSums[k] / windowFrames);
-        closedHuds.push(probeHudSums[k] / windowFrames);
-      }
-      for (let c = 0; c < extraCpuChannels.length; c++) {
-        closedMeans.push((extraSums[c] / windowFrames) / (extraCpuChannels[c].label.endsWith('(e-/step)') ? spf : 1));
-        closedHuds.push(undefined);
-      }
+    const targetWin = windows[windows.length - 1];
+    for (const idx of keptProbeIndices) {
+      const ch = targetWin.channels[idx];
+      closedMeans.push(ch.raw);
+      closedHuds.push(ch.hud);
     }
 
     const run: AppSeedRun = {
@@ -933,11 +653,7 @@ async function runAppSeed(
         const diag: DecodedDiagnostics | null = await controller.stepFrameSettled();
         const vals: number[] = [];
         for (const pIdx of keptProbeIndices) {
-          vals.push(evaluateProbe(session.probes[pIdx], controller.cpuEngine, diag, pIdx));
-        }
-        for (const ch of extraCpuChannels) {
-          const rawVal = ch.sample(controller.cpuEngine);
-          vals.push(ch.label.endsWith('(e-/step)') ? rawVal / spf : rawVal);
+          vals.push(evaluateProbe(session.probes[pIdx], controller.state, diag, pIdx));
         }
         for (let c = 0; c < vals.length; c++) {
           const v = vals[c];
@@ -964,13 +680,29 @@ async function runAppSeed(
   }
 }
 
+function resolveMeasureContext(deviceOrCtx?: GPUDevice | AppMeasureContext): {
+  device: GPUDevice | null;
+  createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine;
+} {
+  if (!deviceOrCtx) {
+    return { device: null };
+  }
+  if ('createBuffer' in deviceOrCtx) {
+    return { device: deviceOrCtx };
+  }
+  return {
+    device: deviceOrCtx.device ?? null,
+    createGpuEngine: deviceOrCtx.createGpuEngine,
+  };
+}
+
 /**
  * Runs every `(voltage, temperature)` combination over every seed through `SimulationController`
- * (`--engine cpu` or `--engine gpu`) and aggregates raw and HUD channel statistics.
+ * on `WebGPUEngine` and aggregates raw and HUD channel statistics.
  */
 export async function runAppMeasurement(
   options: MeasureOptions,
-  ctx?: { device?: GPUDevice },
+  deviceOrCtx?: GPUDevice | AppMeasureContext,
 ): Promise<MeasureReport> {
   const preset = getExperimentById(options.preset);
   if (options.step !== null) {
@@ -985,9 +717,9 @@ export async function runAppMeasurement(
     }
   }
 
-  const device = options.engine === 'gpu' ? (ctx?.device ?? null) : null;
-  if (options.engine === 'gpu' && !device) {
-    throw new Error('runAppMeasurement: GPUDevice is required when options.engine === "gpu"');
+  const { device, createGpuEngine } = resolveMeasureContext(deviceOrCtx);
+  if (!createGpuEngine && !device) {
+    throw new Error('runAppMeasurement: GPUDevice (or createGpuEngine) is required');
   }
 
   const voltages: Array<number | null> = options.voltages ?? [null];
@@ -1001,7 +733,7 @@ export async function runAppMeasurement(
         const runs: AppSeedRun[] = [];
         let labels: string[] = [];
         for (const seed of options.seeds) {
-          const run = await runAppSeed(options, seed, voltage, temperature, device);
+          const run = await runAppSeed(options, seed, voltage, temperature, device, createGpuEngine);
           labels = run.labels;
           runs.push(run);
         }
@@ -1071,9 +803,7 @@ function fmt(value: number, digits = 4): string {
 /** Formats a report as an aligned plain-text table. */
 export function formatMeasureReport(report: MeasureReport): string {
   const o = report.options;
-  const modeLabel = o.engine
-    ? `${o.engine} engine through SimulationController${report.adapter ? ` (${report.adapter})` : ''}`
-    : 'direct Engine (not the app path)';
+  const modeLabel = `gpu engine through SimulationController${report.adapter ? ` (${report.adapter})` : ''}`;
   const lines: string[] = [
     `${o.preset} | ${modeLabel} | seeds ${o.seeds.join(',')} | warm ${o.warm} + window ${o.window}` +
       (o.step !== null && o.step !== undefined ? ` | step ${o.step} (dwell ${o.dwell})` : '') +
@@ -1126,13 +856,11 @@ let _pinnedGpuInstance: unknown = null;
 async function runMainWithEngine(options: MeasureOptions): Promise<void> {
   let device: GPUDevice | undefined;
   try {
-    if (options.engine === 'gpu') {
-      const mod = await import('webgpu');
-      Object.assign(globalThis, mod.globals);
-      const gpu = mod.create([]);
-      _pinnedGpuInstance = gpu;
-      device = await requestSimDevice(gpu);
-    }
+    const mod = await import('webgpu');
+    Object.assign(globalThis, mod.globals);
+    const gpu = mod.create([]);
+    _pinnedGpuInstance = gpu;
+    device = await requestSimDevice(gpu);
     const report = await runAppMeasurement(options, { device });
     process.stdout.write(
       `${options.json ? JSON.stringify(report, null, 2) : formatMeasureReport(report)}\n`,
@@ -1157,12 +885,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
     process.exit(1);
   }
-  if (options.engine === null) {
-    const report = runMeasurement(options);
-    process.stdout.write(`${options.json ? JSON.stringify(report, null, 2) : formatMeasureReport(report)}\n`);
-    return;
-  }
-  if (options.engine === 'gpu' && process.env.ELECTRON_CANVAS_GPU_LOCK_HELD !== '1') {
+  if (process.env.ELECTRON_CANVAS_GPU_LOCK_HELD !== '1') {
     const scriptPath = fileURLToPath(import.meta.url);
     const timeout = process.env.GPU_LOCK_TIMEOUT ?? '600';
     const res = spawnSync(

@@ -3,7 +3,7 @@
  * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
- * - WHEN the animation frame loop steps while `session.running === true`, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)` and `gpuEngine.pollDiagnostics()` without calling `cpuEngine.step()` when `gpuEngine` is active, advancing `cpuEngine.time` and `cpuEngine.stepCount` to maintain UI and AC phase synchronization at zero CPU physics cost; the `cpuEngine.step()` branch for a missing `gpuEngine` is never reached in the browser, because `initApp` shows `#webgpu-fallback` and returns when WebGPU is unavailable (ADR-0017 November 2026 amendment).
+ * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
  * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
@@ -11,7 +11,7 @@
  * - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
  * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
  * - WHEN the user presses `Space`, THE ui/app module SHALL defer Play/Pause toggling to `keyup` and suppress the toggle if a pointer gesture consumed the `Space` chord while held.
- * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL pull live GPU state via `prepareLessonStep` when `lessonStepNeedsLiveState` is true (rejecting concurrent `applyLessonStep` calls and skipping `frame()` stepping, `#btn-step`, and `KeyS` while `pendingLessonPreparation` is active), snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
+ * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL pull live GPU state via `prepareLessonStep` when `lessonStepNeedsLiveState` is true (rejecting concurrent `applyLessonStep` calls, returning `null` if `session.state` or `gpuEngine` is replaced while awaiting, and skipping `frame()` stepping, `#btn-step`, and `KeyS` while `pendingLessonPreparation` is active), snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
  * - WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
  * - WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
  * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
@@ -24,8 +24,15 @@
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
-import { Engine } from '../sim/engine.js';
-import { DEFAULT_WORLD, DEFAULT_RELAX_COUPLING, checkStability, type WorldSettings, type StabilityReport } from '../sim/world.js';
+import {
+  advanceClock,
+  refreshElectrodes,
+  setSource,
+  setSurroundingsTemperature,
+  setSwitchOpen,
+  syncWorldParams as syncSimWorldParams,
+} from '../sim/simState.js';
+import { DEFAULT_WORLD, checkStability, type WorldSettings, type StabilityReport } from '../sim/world.js';
 import {
   MaterialCode,
   MATERIALS,
@@ -35,7 +42,6 @@ import {
 } from '../sim/scene.js';
 import { type MaterialPatch } from '../sim/materials.js';
 import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.js';
-import { relaxDirichletPhi } from '../sim/poisson.js';
 import { WebGPUEngine } from '../webgpu/engine.js';
 import { requestSimDevice, WebGpuUnavailableError } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
@@ -410,6 +416,8 @@ export class BrowserApp {
   syncWorldParamsFn?: (world: WorldSettings) => void;
   updateUIFn?: () => void;
   applyLessonStepFn?: (stepIndex: number) => Promise<LessonStep | null> | LessonStep | null;
+  stepSingleFn?: () => Promise<boolean>;
+  stepFrameFn?: () => boolean;
   spaceHeld: boolean = false;
   spaceChordConsumed: boolean = false;
   keyIHeld: boolean = false;
@@ -432,6 +440,76 @@ export class BrowserApp {
     this.camera = camera;
   }
 
+  refreshGpuElectrodes(): void {
+    if (!this.gpuEngine) return;
+    const wasPinned = this.gpuEngine.state.params.usePinnedPhi === 1;
+    const prevLowId = this.session.state.pump.activeLowId;
+    const prevHighId = this.session.state.pump.activeHighId;
+    refreshElectrodes(this.session.state, false);
+    const effectiveV = computeEffectivePSUVoltage(
+      this.session.state,
+      this.session.scene.source.voltage,
+    );
+    this.gpuEngine.setSource(effectiveV, this.session.scene.source.on);
+    this.gpuEngine.uploadPhi(this.session.state.grid.phi, true);
+    if (
+      !wasPinned ||
+      this.session.state.pump.activeLowId !== prevLowId ||
+      this.session.state.pump.activeHighId !== prevHighId
+    ) {
+      this.gpuEngine.updatePumpContacts(this.session.state.pump);
+    }
+  }
+
+  stepFrame(): boolean {
+    if (this.stepFrameFn) {
+      return this.stepFrameFn();
+    }
+    if (!this.session.running || this.session.pendingLessonPreparation || !this.gpuEngine) {
+      return false;
+    }
+    this.refreshGpuElectrodes();
+    this.gpuEngine.step(this.session.stepsPerFrame);
+    advanceClock(this.session.state, this.session.stepsPerFrame);
+    this.gpuEngine.pollDiagnostics();
+    return true;
+  }
+
+  async stepSingle(): Promise<boolean> {
+    if (this.stepSingleFn) {
+      return await this.stepSingleFn();
+    }
+    if (this.session.pendingLessonPreparation) {
+      return false;
+    }
+    if (this.session.sceneDirtyForRebuild) {
+      await this.rebuildEngines(false);
+    }
+    this.session.step();
+    if (!this.gpuEngine) {
+      return false;
+    }
+    this.refreshGpuElectrodes();
+    this.gpuEngine.step(1);
+    advanceClock(this.session.state, 1);
+    await this.gpuEngine.flushDiagnostics();
+    this.updateUI?.();
+    return true;
+  }
+
+  async handleKeySingleStep(
+    e: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'preventDefault'>,
+  ): Promise<boolean> {
+    if (e.code !== 'KeyS' || e.ctrlKey || e.metaKey || e.altKey) {
+      return false;
+    }
+    e.preventDefault();
+    if (this.session.pendingLessonPreparation || this.session.running) {
+      return false;
+    }
+    return await this.stepSingle();
+  }
+
   getSafeRect(): ScreenRect {
     const vw = this.camera?.viewportWidth || 1376;
     const vh = this.camera?.viewportHeight || 826;
@@ -450,10 +528,15 @@ export class BrowserApp {
       return null;
     }
     if (this.session.lessonStepNeedsLiveState(stepIndex, this.gpuEngine)) {
+      const stateBefore = this.session.state;
+      const gpuBefore = this.gpuEngine;
       try {
-        await this.session.prepareLessonStep(stepIndex, this.gpuEngine);
+        await this.session.prepareLessonStep(stepIndex, gpuBefore);
       } catch (err) {
         console.error(err);
+        return null;
+      }
+      if (this.session.state !== stateBefore || this.gpuEngine !== gpuBefore) {
         return null;
       }
     }
@@ -555,7 +638,7 @@ export class BrowserApp {
     if (this.syncWorldParamsFn) {
       this.syncWorldParamsFn(world);
     } else {
-      this.session.engine.syncWorldParams(world);
+      syncSimWorldParams(this.session.state, world);
       this.gpuEngine?.setWorldParams(world);
     }
   }
@@ -568,7 +651,7 @@ export class BrowserApp {
 
   async syncCpuEngine(): Promise<void> {
     if (this.gpuEngine) {
-      await this.gpuEngine.syncTo(this.session.engine);
+      await this.gpuEngine.syncTo(this.session.state);
     }
   }
 
@@ -582,7 +665,7 @@ export class BrowserApp {
   ): number {
     return applyElectrodeConfigPatch(
       this.session,
-      this.session.engine,
+      this.session.state,
       this.gpuEngine,
       id,
       patch,
@@ -1204,9 +1287,9 @@ export async function initApp(): Promise<void> {
   resizeCanvas();
   fitCameraToSafeRect();
 
-  // Create CPU Engine, WebGPUEngine, and CanvasRenderer
-  let cpuEngine = session.buildEngine();
-  let gpuEngine = await WebGPUEngine.create(device, cpuEngine);
+  // Create WebGPUEngine and CanvasRenderer
+  session.buildEngine();
+  let gpuEngine = await WebGPUEngine.create(device, session.state);
   const renderer = await CanvasRenderer.create(gpuEngine.state, canvasFormat);
 
   // Oscilloscope state & controls: sync with DOM default
@@ -1282,7 +1365,7 @@ export async function initApp(): Promise<void> {
     if (d) {
       latestGpuDiagnostics = d;
     }
-    probeManager.refresh(session.probes, cpuEngine, d);
+    probeManager.refresh(session.probes, session.state, d);
     syncScopeLegend();
   }
   refreshProbeValues();
@@ -1386,8 +1469,8 @@ export async function initApp(): Promise<void> {
     bandProfileState.initialized = false;
     latestGpuDiagnostics = null;
     simTime = 0;
-    cpuEngine = session.buildEngine();
-    gpuEngine = await WebGPUEngine.create(device, cpuEngine);
+    session.buildEngine();
+    gpuEngine = await WebGPUEngine.create(device, session.state);
     renderer.rebindState(gpuEngine.state);
     syncGpuProbes();
     if (fitCamera) {
@@ -1400,44 +1483,44 @@ export async function initApp(): Promise<void> {
     updateUI();
   }
 
-  // Synchronize GPU uniforms and CPU engine for live controls without rebuilding
+  // Synchronize GPU uniforms and host state for live controls without rebuilding
   function syncGpuParams() {
-    cpuEngine.setSource(session.scene.source.voltage, session.scene.source.on);
-    cpuEngine.setSwitchOpen(session.scene.switchOpen);
-    cpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
+    setSource(session.state, session.scene.source.voltage, session.scene.source.on);
+    setSwitchOpen(session.state, session.scene.switchOpen);
+    setSurroundingsTemperature(session.state, session.world.surroundingsTemperature);
 
     gpuEngine.setSwitchOpen(session.scene.switchOpen);
     gpuEngine.setSurroundingsTemperature(session.world.surroundingsTemperature);
     pushGpuElectrodeState(true);
   }
 
-  // Pushes the CPU-evaluated electrode drive to the GPU as pin targets only
+  // Pushes the host-evaluated electrode drive to the GPU as pin targets only
   // (never the interior potential): setSource -> uploadPhi(phi, true) ->
   // optional updatePumpContacts. See SimulationController.pushGpuElectrodeState.
   function pushGpuElectrodeState(updateContacts: boolean) {
     if (!gpuEngine) return;
-    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
+    const effectiveV = computeEffectivePSUVoltage(session.state, session.scene.source.voltage);
     gpuEngine.setSource(effectiveV, session.scene.source.on);
-    gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
-    if (updateContacts) gpuEngine.updatePumpContacts(cpuEngine.pump);
+    gpuEngine.uploadPhi(session.state.grid.phi, true);
+    if (updateContacts) gpuEngine.updatePumpContacts(session.state.pump);
   }
 
-  // Re-evaluates the electrode drive at the current CPU clock (electrode nodes
-  // only; CPU rho is frozen while the GPU steps) and pushes it to the GPU.
+  // Re-evaluates the electrode drive at the current simulation clock (electrode nodes
+  // only; host rho is frozen while the GPU steps) and pushes it to the GPU.
   function refreshGpuElectrodes() {
     const wasPinned = gpuEngine?.state.params.usePinnedPhi === 1;
-    const prevLowId = cpuEngine.pump.activeLowId;
-    const prevHighId = cpuEngine.pump.activeHighId;
-    cpuEngine.refreshElectrodes(false);
+    const prevLowId = session.state.pump.activeLowId;
+    const prevHighId = session.state.pump.activeHighId;
+    refreshElectrodes(session.state, false);
     pushGpuElectrodeState(
       !wasPinned ||
-        cpuEngine.pump.activeLowId !== prevLowId ||
-        cpuEngine.pump.activeHighId !== prevHighId,
+        session.state.pump.activeLowId !== prevLowId ||
+        session.state.pump.activeHighId !== prevHighId,
     );
   }
 
   function syncWorldParams(world: WorldSettings) {
-    cpuEngine.syncWorldParams(world);
+    syncSimWorldParams(session.state, world);
     if (gpuEngine) {
       gpuEngine.setWorldParams(world);
     }
@@ -1490,10 +1573,15 @@ export async function initApp(): Promise<void> {
       return null;
     }
     if (session.lessonStepNeedsLiveState(stepIndex, gpuEngine)) {
+      const stateBefore = session.state;
+      const gpuBefore = gpuEngine;
       try {
-        await session.prepareLessonStep(stepIndex, gpuEngine);
+        await session.prepareLessonStep(stepIndex, gpuBefore);
       } catch (err) {
         console.error(err);
+        return null;
+      }
+      if (session.state !== stateBefore || gpuEngine !== gpuBefore) {
         return null;
       }
     }
@@ -1506,19 +1594,13 @@ export async function initApp(): Promise<void> {
     if (ghostSnap) {
       session.snapshotGhostTrace(ghostSnap);
     }
-    const prevTime = session.engine.time;
     const warmupHooks = buildGpuWarmupHooks({
-      getCpuEngine: () => {
-        cpuEngine = session.engine;
-        return cpuEngine;
-      },
+      getCpuEngine: () => session.state,
       getGpuEngine: () => gpuEngine,
       syncGpuParams: () => {
-        cpuEngine = session.engine;
         syncGpuParams();
       },
       refreshGpuElectrodes: () => {
-        cpuEngine = session.engine;
         refreshGpuElectrodes();
       },
       advanceSimTime: (dt) => {
@@ -1534,14 +1616,10 @@ export async function initApp(): Promise<void> {
       safeRect: safe,
     });
     if (step) {
-      cpuEngine = session.engine;
       if (session.sceneDirtyForRebuild) {
         session.pause();
         void rebuildEngines(false);
       } else {
-        if (!gpuEngine) {
-          simTime += Math.max(0, session.engine.time - prevTime);
-        }
         syncGpuProbes();
         syncGpuParams();
         refreshProbeValues();
@@ -1558,28 +1636,7 @@ export async function initApp(): Promise<void> {
   storyboard.bindControls();
 
   function applyElectrodeConfigPatch(id: number, patch: Partial<ElectrodeConfig>) {
-    session.updateElectrodeConfig(id, patch);
-    cpuEngine.pump.syncFromScene(session.scene);
-    const voltages = cpuEngine.pump.computeVoltages(cpuEngine.time, session.scene.source.on);
-    cpuEngine.grid.setElectrodes(
-      cpuEngine.pump.electrodeIdOfSite,
-      voltages,
-    );
-    cpuEngine.grid.setConductingSites?.(
-      session.scene.materials,
-      session.scene.switchOpen,
-    );
-    relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
-
-    const effectiveV = computeEffectivePSUVoltage(cpuEngine, session.scene.source.voltage);
-    session.scene.source.voltage = effectiveV;
-    if (voltageVal) voltageVal.textContent = `${effectiveV.toFixed(1)} V`;
-    if (voltageSlider) voltageSlider.value = effectiveV.toString();
-
-    pushGpuElectrodeState(true);
-
-    persistSession(session);
-    updateUI();
+    browserApp!.applyElectrodeConfigPatch(id, patch, { voltageVal, voltageSlider });
   }
 
   function syncPopoverToActiveElectrode() {
@@ -1906,9 +1963,6 @@ export async function initApp(): Promise<void> {
   const btnDiffDialogClose = document.getElementById('btn-diff-dialog-close') as HTMLButtonElement | null;
 
   async function downloadCurrentJson() {
-    if (gpuEngine) {
-      await gpuEngine.syncTo(cpuEngine);
-    }
     const state = session.toSerializedState();
     const json = JSON.stringify(state, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
@@ -2009,29 +2063,28 @@ export async function initApp(): Promise<void> {
     });
   }
 
+  browserApp.stepSingleFn = async () => {
+    if (session.pendingLessonPreparation) return false;
+    if (session.sceneDirtyForRebuild) {
+      await rebuildEngines(false);
+    }
+    session.step();
+    if (!gpuEngine) return false;
+    refreshGpuElectrodes();
+    gpuEngine.step(1);
+    simTime += session.state.world.dt;
+    advanceClock(session.state, 1);
+    await gpuEngine.flushDiagnostics();
+    const diag = gpuEngine.pollDiagnostics();
+    refreshProbeValues(diag);
+    recordScopeEvent('Step', '#38bdf8');
+    updateUI();
+    return true;
+  };
+
   if (stepBtn) {
     stepBtn.addEventListener('click', async () => {
-      if (session.pendingLessonPreparation) return;
-      if (session.sceneDirtyForRebuild) {
-        await rebuildEngines(false);
-      }
-      session.step();
-      if (gpuEngine) {
-        refreshGpuElectrodes();
-        gpuEngine.step(1);
-        simTime += cpuEngine.world.dt;
-        cpuEngine.time += cpuEngine.world.dt;
-        cpuEngine.stepCount += 1;
-        await gpuEngine.flushDiagnostics();
-        const diag = gpuEngine.pollDiagnostics();
-        refreshProbeValues(diag);
-      } else {
-        cpuEngine.step();
-        simTime += cpuEngine.world.dt;
-        refreshProbeValues();
-      }
-      recordScopeEvent('Step', '#38bdf8');
-      updateUI();
+      await browserApp!.stepSingle();
     });
   }
 
@@ -2176,9 +2229,6 @@ export async function initApp(): Promise<void> {
   // Share button
   if (shareBtn) {
     shareBtn.addEventListener('click', async () => {
-      if (gpuEngine) {
-        await gpuEngine.syncTo(cpuEngine);
-      }
       const hash = session.toShareHash();
       const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
       try {
@@ -2490,9 +2540,6 @@ export async function initApp(): Promise<void> {
     gateVoltageSlider.addEventListener('input', () => {
       const val = parseFloat(gateVoltageSlider.value);
       session.setGateVoltage(val);
-      if (cpuEngine !== session.engine) {
-        cpuEngine.setGateVoltage(val);
-      }
       if (gateVoltageVal) gateVoltageVal.textContent = `${val.toFixed(1)} V`;
       pushGpuElectrodeState(true);
       refreshProbeValues();
@@ -2503,9 +2550,6 @@ export async function initApp(): Promise<void> {
   if (flipPolarityBtn) {
     flipPolarityBtn.addEventListener('click', () => {
       if (session.flipPolarity()) {
-        if (cpuEngine !== session.engine) {
-          cpuEngine.refreshElectrodes();
-        }
         gpuEngine.updateSiteMaterials(session.scene.materials);
         pushGpuElectrodeState(true);
         recordScopeEvent('Flip ±', '#f59e0b');
@@ -2932,49 +2976,40 @@ export async function initApp(): Promise<void> {
       storyboard.layoutCalloutsAndLeaders();
     }
 
-    if (session.running && !session.pendingLessonPreparation) {
-      if (gpuEngine) {
-        const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
-        const prevLowId = cpuEngine.pump.activeLowId;
-        const prevHighId = cpuEngine.pump.activeHighId;
+    if (session.running && !session.pendingLessonPreparation && gpuEngine) {
+      const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
+      const prevLowId = session.state.pump.activeLowId;
+      const prevHighId = session.state.pump.activeHighId;
 
-        // Evaluate the electrode drive at the frame's first sub-step time.
-        // Electrode nodes only: CPU rho is frozen while the GPU steps.
-        cpuEngine.refreshElectrodes(false);
-        const effectiveV = computeEffectivePSUVoltage(
-          cpuEngine,
-          session.scene.source.voltage,
-        );
-        // setSource clears the pinned flag; uploadPhi(…, true) re-arms it with
-        // electrode pin targets only (the GPU's live interior phi is kept);
-        // updatePumpContacts then packs the active pinned terminals.
-        gpuEngine.setSource(effectiveV, session.scene.source.on);
-        gpuEngine.uploadPhi(cpuEngine.grid.phi, true);
-        if (
-          !wasPinned ||
-          cpuEngine.pump.activeLowId !== prevLowId ||
-          cpuEngine.pump.activeHighId !== prevHighId
-        ) {
-          gpuEngine.updatePumpContacts(cpuEngine.pump);
-        }
-        gpuEngine.step(session.stepsPerFrame);
-
-        // Advance simulation time and CPU counters so UI displays and AC electrode phase stay synchronized
-        simTime += session.stepsPerFrame * cpuEngine.world.dt;
-        cpuEngine.time += session.stepsPerFrame * cpuEngine.world.dt;
-        cpuEngine.stepCount += session.stepsPerFrame;
-        const diag = gpuEngine.pollDiagnostics();
-        latestGpuDiagnostics = diag;
-
-        // Feed ProbeManager from cached GPU diagnostic results
-        probeManager.sample(session.probes, simTime, cpuEngine, diag);
-      } else {
-        for (let s = 0; s < session.stepsPerFrame; s++) {
-          cpuEngine.step();
-          simTime += cpuEngine.world.dt;
-        }
-        probeManager.sample(session.probes, simTime, cpuEngine);
+      // Evaluate the electrode drive at the frame's first sub-step time.
+      // Electrode nodes only: host rho is frozen while the GPU steps.
+      refreshElectrodes(session.state, false);
+      const effectiveV = computeEffectivePSUVoltage(
+        session.state,
+        session.scene.source.voltage,
+      );
+      // setSource clears the pinned flag; uploadPhi(…, true) re-arms it with
+      // electrode pin targets only (the GPU's live interior phi is kept);
+      // updatePumpContacts then packs the active pinned terminals.
+      gpuEngine.setSource(effectiveV, session.scene.source.on);
+      gpuEngine.uploadPhi(session.state.grid.phi, true);
+      if (
+        !wasPinned ||
+        session.state.pump.activeLowId !== prevLowId ||
+        session.state.pump.activeHighId !== prevHighId
+      ) {
+        gpuEngine.updatePumpContacts(session.state.pump);
       }
+      gpuEngine.step(session.stepsPerFrame);
+
+      // Advance simulation time and host clock so UI displays and AC electrode phase stay synchronized
+      simTime += session.stepsPerFrame * session.state.world.dt;
+      advanceClock(session.state, session.stepsPerFrame);
+      const diag = gpuEngine.pollDiagnostics();
+      latestGpuDiagnostics = diag;
+
+      // Feed ProbeManager from cached GPU diagnostic results
+      probeManager.sample(session.probes, simTime, session.state, diag);
     }
 
     // Render WebGPU scene view
@@ -3053,7 +3088,7 @@ export async function initApp(): Promise<void> {
         if (diag) latestGpuDiagnostics = diag;
         const bandData = sampleBandProfile(
           session.scene,
-          cpuEngine,
+          session.state,
           session.probes,
           latestGpuDiagnostics,
           bandProfileState,
@@ -3250,29 +3285,7 @@ export async function initApp(): Promise<void> {
     }
 
     // KeyS -> Single step
-    if (e.code === 'KeyS' && !isCtrlOrMeta) {
-      e.preventDefault();
-      if (session.pendingLessonPreparation) return;
-      if (session.sceneDirtyForRebuild) {
-        await rebuildEngines(false);
-      }
-      session.step();
-      if (gpuEngine) {
-        refreshGpuElectrodes();
-        gpuEngine.step(1);
-        simTime += cpuEngine.world.dt;
-        cpuEngine.time += cpuEngine.world.dt;
-        cpuEngine.stepCount += 1;
-        await gpuEngine.flushDiagnostics();
-        const diag = gpuEngine.pollDiagnostics();
-        refreshProbeValues(diag);
-      } else {
-        cpuEngine.step();
-        simTime += cpuEngine.world.dt;
-        refreshProbeValues();
-      }
-      recordScopeEvent('Step', '#38bdf8');
-      updateUI();
+    if (await browserApp.handleKeySingleStep(e)) {
       return;
     }
 

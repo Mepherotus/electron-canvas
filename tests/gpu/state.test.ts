@@ -1,7 +1,7 @@
 /**
- * @module tests/gpu/state.test.ts — GPU verification for `GpuState` and `WebGPUEngine` buffer allocation, `f32`-exact upload/readback, `SimParams` initialization, `clearBuffer`, and `phiStaging` reuse.
- * @scope Verifies `f32`-exact particle/bond/field upload and readback against `SimState` arrays (including distinct `ex`, `ey`, `bz` offsets), unknown-stage errors, `SimParams` counts and `captureRadius`, `writeParams`, `clearBuffer`, minimum 16-byte buffer allocations on empty scenes, and `uploadPhi` `phiStaging` buffer reuse.
- * @anti-scope `applySnapshot` into `Engine` lives in `tests/gpu/snapshot-engine.test.ts` until `GPU-ONLY-4B`; must never import `Engine`.
+ * @module tests/gpu/state.test.ts — GPU verification for `GpuState` and `WebGPUEngine` buffer allocation, `f32`-exact upload/readback, `SimParams` initialization, `clearBuffer`, `phiStaging` reuse, and `applySnapshot` / `syncTo` on `SimState`.
+ * @scope Verifies `f32`-exact particle/bond/field upload and readback against `SimState` arrays (including distinct `ex`, `ey`, `bz` offsets), unknown-stage errors, `SimParams` counts and `captureRadius`, `writeParams`, `clearBuffer`, minimum 16-byte buffer allocations on empty scenes, `uploadPhi` `phiStaging` buffer reuse, and `applySnapshot` / `WebGPUEngine.syncTo` on `SimState`.
+ * @anti-scope Must never import the legacy CPU `Engine`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY round-trip or zeroed-buffer assertion SHALL pair with a positive companion norm via `expectPositiveNorm`.
@@ -12,11 +12,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
-import { mixedScene } from './helpers/scenes.js';
-import { buildSimState } from '../../src/sim/simState.js';
-import { createScene } from '../../src/sim/scene.js';
+import { mixedScene, siliconStripScene } from './helpers/scenes.js';
+import { buildSimState, type SimState } from '../../src/sim/simState.js';
+import { CrossingCounter } from '../../src/sim/diagnostics.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
+import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
 import { unpackSimParams } from '../../src/webgpu/layout.js';
+import { GpuState, applySnapshot, type GpuSnapshot } from '../../src/webgpu/state.js';
 
 let device: GPUDevice;
 
@@ -252,6 +255,162 @@ describe('GpuState and WebGPUEngine skeleton', () => {
         expect(gpu.state.phiStaging[0]).toBe(Math.fround(state.grid.phi[0]));
       } finally {
         gpu.destroy();
+      }
+    });
+  });
+});
+
+function extractSnapshot(state: SimState): GpuSnapshot {
+  const pumpState = state.pump.getState();
+  return {
+    electrons: {
+      x: new Float32Array(state.electrons.x.subarray(0, state.electrons.count)),
+      y: new Float32Array(state.electrons.y.subarray(0, state.electrons.count)),
+      oldX: new Float32Array(state.electrons.x.subarray(0, state.electrons.count)),
+      oldY: new Float32Array(state.electrons.y.subarray(0, state.electrons.count)),
+      vx: new Float32Array(state.electrons.vx.subarray(0, state.electrons.count)),
+      vy: new Float32Array(state.electrons.vy.subarray(0, state.electrons.count)),
+      bound: new Uint32Array(state.electrons.bound.subarray(0, state.electrons.count)),
+      slot: new Int32Array(state.electrons.slot.subarray(0, state.electrons.count)),
+    },
+    nuclei: {
+      x: new Float32Array(state.nuclei.x.subarray(0, state.nuclei.count)),
+      y: new Float32Array(state.nuclei.y.subarray(0, state.nuclei.count)),
+      oldX: new Float32Array(state.nuclei.x.subarray(0, state.nuclei.count)),
+      oldY: new Float32Array(state.nuclei.y.subarray(0, state.nuclei.count)),
+      vx: new Float32Array(state.nuclei.vx.subarray(0, state.nuclei.count)),
+      vy: new Float32Array(state.nuclei.vy.subarray(0, state.nuclei.count)),
+      siteX: new Float32Array(state.nuclei.siteX.subarray(0, state.nuclei.count)),
+      siteY: new Float32Array(state.nuclei.siteY.subarray(0, state.nuclei.count)),
+      charge: new Float32Array(state.nuclei.charge.subarray(0, state.nuclei.count)),
+      mass: new Float32Array(state.nuclei.mass.subarray(0, state.nuclei.count)),
+      siteIndex: new Uint32Array(state.nuclei.site.subarray(0, state.nuclei.count)),
+      contactShielded: new Uint32Array(state.nuclei.contactShielded.subarray(0, state.nuclei.count)),
+      spots: new Int32Array(state.nuclei.count * 4),
+    },
+    slotOccupant: new Int32Array(state.bonds.slotOccupant),
+    ex: new Float32Array(state.grid.ex),
+    ey: new Float32Array(state.grid.ey),
+    bz: new Float32Array(state.grid.bz),
+    jx: new Float32Array(state.grid.jx),
+    jy: new Float32Array(state.grid.jy),
+    rho: new Float32Array(state.grid.rho),
+    phi: new Float32Array(state.grid.phi),
+    stepState: {
+      step: state.stepCount,
+      transfers: pumpState.transfers,
+      lastTransferStep: pumpState.lastTransferStep,
+      hasSmoothed: pumpState.hasSmoothed ? 1 : 0,
+      smoothedVoltage: pumpState.smoothedVoltage,
+      lastVMeas: 0,
+    },
+    counters: new Int32Array(state.crossingCounters.map((c) => c.electronCount)),
+  };
+}
+
+function buildTestScene(seed = 7) {
+  const s = createScene(3, 3, seed);
+  paintRect(s, 0, 0, 1, 3, MaterialCode.Metal);
+  paintRect(s, 1, 0, 2, 3, MaterialCode.Silicon);
+  paintRect(s, 2, 0, 3, 3, MaterialCode.Donor);
+  return s;
+}
+
+describe('applySnapshot and WebGPUEngine.syncTo on SimState', () => {
+  it('round-trips mutated SimState through GpuState.create -> readSnapshot -> applySnapshot and rejects count mismatches', async () => {
+    await withValidationScope(device, async () => {
+      const s = buildTestScene();
+      const srcState = buildSimState(s);
+      srcState.electrons.vx[0] = 0.42;
+      srcState.electrons.vy[0] = -0.31;
+      srcState.grid.ex[0] = 0.19;
+      srcState.grid.ey[1] = -0.27;
+      srcState.grid.bz[0] = 0.11;
+      srcState.grid.phi[0] = 0.73;
+      const srcCounter = new CrossingCounter(1, 0, 1, 3);
+      srcCounter.electronCount = 5;
+      srcState.crossingCounters.push(srcCounter);
+      srcState.pump.setState({
+        smoothedVoltage: 1.5,
+        hasSmoothed: true,
+        lastTransferStep: 12,
+        transfers: 9,
+      });
+      srcState.stepCount = 42;
+      srcState.time = 42 * srcState.world.dt;
+
+      const snap = extractSnapshot(srcState);
+      const gpu = GpuState.create(device, srcState);
+
+      try {
+        const readback = await gpu.readSnapshot();
+        // Also populate counter value on readback to verify applySnapshot counter restoration
+        readback.counters[0] = 5;
+
+        const dstState = buildSimState(buildTestScene());
+        dstState.crossingCounters.push(new CrossingCounter(1, 0, 1, 3));
+        applySnapshot(readback, dstState);
+
+        expectPositiveNorm('dstState.electrons.x', dstState.electrons.x.subarray(0, dstState.electrons.count));
+        expectPositiveNorm('dstState.grid.ex', dstState.grid.ex);
+        expect(snapshotTotalCharge(extractSnapshot(dstState))).toBe(snapshotTotalCharge(snap));
+
+        for (let i = 0; i < srcState.electrons.count; i++) {
+          expect(dstState.electrons.x[i]).toBeCloseTo(srcState.electrons.x[i], 5);
+          expect(dstState.electrons.y[i]).toBeCloseTo(srcState.electrons.y[i], 5);
+          expect(dstState.electrons.vx[i]).toBeCloseTo(srcState.electrons.vx[i], 5);
+          expect(dstState.electrons.vy[i]).toBeCloseTo(srcState.electrons.vy[i], 5);
+          expect(dstState.electrons.bound[i]).toBe(srcState.electrons.bound[i]);
+          expect(dstState.electrons.slot[i]).toBe(srcState.electrons.slot[i]);
+        }
+        expect(Array.from(dstState.bonds.slotOccupant)).toEqual(Array.from(srcState.bonds.slotOccupant));
+        for (let i = 0; i < srcState.grid.ex.length; i++) {
+          expect(dstState.grid.ex[i]).toBeCloseTo(srcState.grid.ex[i], 5);
+        }
+        for (let i = 0; i < srcState.grid.ey.length; i++) {
+          expect(dstState.grid.ey[i]).toBeCloseTo(srcState.grid.ey[i], 5);
+        }
+        for (let i = 0; i < srcState.grid.bz.length; i++) {
+          expect(dstState.grid.bz[i]).toBeCloseTo(srcState.grid.bz[i], 5);
+        }
+        for (let i = 0; i < srcState.grid.phi.length; i++) {
+          expect(dstState.grid.phi[i]).toBeCloseTo(srcState.grid.phi[i], 5);
+        }
+        expect(dstState.crossingCounters.map((c) => c.electronCount)).toEqual([5]);
+        const dstPump = dstState.pump.getState();
+        expect(dstPump.smoothedVoltage).toBeCloseTo(1.5, 5);
+        expect(dstPump.hasSmoothed).toBe(true);
+        expect(dstPump.lastTransferStep).toBe(12);
+        expect(dstPump.transfers).toBe(9);
+        expect(dstState.stepCount).toBe(42);
+        expect(dstState.time).toBeCloseTo(42 * srcState.world.dt, 5);
+
+        const stripState = buildSimState(siliconStripScene());
+        expect(() => applySnapshot(readback, stripState)).toThrow();
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('WebGPUEngine.syncTo updates target SimState clock and preserves total charge after stepping', async () => {
+    await withValidationScope(device, async () => {
+      const initial = buildSimState(buildTestScene());
+      const gpuEngine = await WebGPUEngine.create(device, initial);
+
+      try {
+        gpuEngine.step(3);
+        const target = buildSimState(buildTestScene());
+        await gpuEngine.syncTo(target);
+
+        expectPositiveNorm('target.electrons.x', target.electrons.x.subarray(0, target.electrons.count));
+        expect(target.stepCount).toBe(3);
+        expect(target.time).toBeCloseTo(3 * initial.world.dt, 5);
+        expect(snapshotTotalCharge(extractSnapshot(target))).toBe(
+          snapshotTotalCharge(extractSnapshot(initial)),
+        );
+      } finally {
+        gpuEngine.destroy();
       }
     });
   });

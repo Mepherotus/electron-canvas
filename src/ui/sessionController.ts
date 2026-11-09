@@ -20,10 +20,10 @@
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `state.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
  * - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
  * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural, and when `gpuWarmupFrame` is provided on a GPU warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized with CPU warmup.
- * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects.
+ * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
- * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`.
+ * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL preserve saved per-electrode configurations across `buildEngine()` and call `refreshElectrodes(session.state)`.
  * - WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine`, call `setSurroundingsTemperature(this.state, requested)` when `requested < lessonT`, and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured, so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `state.world.surroundingsTemperature`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `state.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
@@ -2315,6 +2315,9 @@ export class SimulationSession {
   }
 
   toSerializedState(): SerializedExperimentState {
+    if (this.sceneDirtyForRebuild) {
+      discoverElectrodes(this.scene);
+    }
     const state: SerializedExperimentState = {
       v: 2,
       presetId: this.preset.id,
@@ -2565,7 +2568,24 @@ export class SimulationSession {
       }
     }
 
+    const savedElectrodes = session.scene.electrodes?.map((e) => ({ ...e })) ?? [];
     session.buildEngine();
+    let restoredAnyElectrode = false;
+    for (const saved of savedElectrodes) {
+      const target = session.scene.electrodes?.find((e) => e.id === saved.id);
+      if (!target) continue;
+      Object.assign(target, saved);
+      const isInsulatedGate =
+        session.state.pump.electrodes.find((el) => el.config.id === saved.id)?.isInsulatedGate ===
+        true;
+      if (state.defaultGateVoltage !== undefined && isInsulatedGate) {
+        target.dcVoltage = state.defaultGateVoltage;
+      }
+      restoredAnyElectrode = true;
+    }
+    if (restoredAnyElectrode) {
+      refreshElectrodes(session.state);
+    }
     return session;
   }
 
@@ -2582,6 +2602,7 @@ export interface SimulationControllerOptions {
   session?: SimulationSession;
   presetId?: string;
   device?: GPUDevice | null;
+  createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine;
 }
 
 /**
@@ -2596,6 +2617,7 @@ export class SimulationController {
   probeRings: Map<string, TimeSeriesRing>;
   simTime: number = 0;
   device: GPUDevice | null = null;
+  createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine;
   scopeAveragingWindow: number = 512;
   readonly latestProbeValues: Map<string, number>;
 
@@ -2613,6 +2635,7 @@ export class SimulationController {
         options?.session ??
         new SimulationSession(options?.presetId ?? 'f2-field-before-flow');
       this.device = options?.device ?? null;
+      this.createGpuEngine = options?.createGpuEngine;
     }
     this.cpuEngine = this.session.buildEngine();
     this.probeManager = new ProbeManager(this.scopeAveragingWindow);
@@ -2630,10 +2653,15 @@ export class SimulationController {
       return null;
     }
     if (this.session.lessonStepNeedsLiveState(stepIndex, this.gpuEngine)) {
+      const stateBefore = this.session.state;
+      const gpuBefore = this.gpuEngine;
       try {
-        await this.session.prepareLessonStep(stepIndex, this.gpuEngine);
+        await this.session.prepareLessonStep(stepIndex, gpuBefore);
       } catch (err) {
         console.error(err);
+        return null;
+      }
+      if (this.session.state !== stateBefore || this.gpuEngine !== gpuBefore) {
         return null;
       }
     }
@@ -2703,7 +2731,10 @@ export class SimulationController {
     this.probeManager.clear();
     this.simTime = 0;
     this.cpuEngine = this.session.buildEngine();
-    if (this.device) {
+    if (this.createGpuEngine) {
+      this.gpuEngine = await this.createGpuEngine(this.state);
+      this.syncGpuProbes();
+    } else if (this.device) {
       this.gpuEngine = await WebGPUEngine.create(this.device, this.state);
       this.syncGpuProbes();
     }
