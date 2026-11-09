@@ -639,3 +639,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** My own `unverifiedCitations` bound check from 2026-11-07.
 - **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs` → check `1 <= line <= lineCount`; `tests/scripts/repo-tools.test.ts` → pin both ends.
 - **Status:** adopted → `.agents/tools/repo-tools/src/core.mjs`, `tests/scripts/repo-tools.test.ts`
+
+### 2026-11-07 | — | major | tooling
+- **Agent:** elephant · Claude Code / Claude Opus 5.5
+- **Task:** Add the 3-role capability matcher, dual-window quota gate and cross-host Goldfish firewall.
+- **Friction:** `scripts/goldfish-guard.mjs` spoke only Antigravity's hook format. A Claude payload returned `allow` under a lock, and in a real `haiku` run the `{"decision":"deny"}` reply let a read through. `--allowedTools` does not restrict tools, and a 240 s timeout was shorter than every recorded Goldfish (12.3 to 29.7 min by conversation-store mtime).
+- **Impact:** The firewall would have looked wired while denying nothing on Claude. Found by testing before the build, so no phase was affected.
+- **Workaround:** Added both hook formats, session-scoped enforcement, `--tools`, a 60 min timeout and a 90 min lock, then ran one forbidden-action test per host through the real dispatch code.
+- **Suspected cause:** Stub-only coverage of a host boundary; the guard's tests used only Antigravity payloads.
+- **Proposed fix:** `references/elephant-contract.md` §1 already requires one real run for a phase touching an external host; applying it here is what caught this.
+- **Status:** adopted → `scripts/goldfish-guard.mjs`, `.agents/tools/repo-tools/src/core.mjs`, `tests/scripts/repo-tools.test.ts`

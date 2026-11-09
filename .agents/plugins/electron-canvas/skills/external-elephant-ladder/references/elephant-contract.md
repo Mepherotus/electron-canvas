@@ -29,6 +29,12 @@ Before marking phases **In parallel**, compare the source files they edit and th
 ## 2. Goldfish
 Run `npm run ladder export-slice <ID>`, or `ladder_action: dispatch_goldfish` from `repo-tools` (`docs/AGENT-COMMANDS.md`). It writes the slice and `.agent/tmp/phase-<ID>-goldfish-prompt.md`, with the Goldfish Contract inlined. Put phase-specific review direction in a `* **Goldfish Focus:**` line in the phase's TODO section. The owner runs the review by hand, or the dispatch starts it in the Antigravity Desktop app. Small mechanical phases may skip it at the owner's discretion; physics, shader and cross-layer phases should not. Two phases that depend on each other's oracles may share one review, then run in separate worker sessions.
 
+**Models and hosts.** `ladder_query: model_capabilities` shows the registry; `match_model` previews a match. Dispatches pick the best model on the role's host (`npm run goldfish:claude`, `worker:agy` and so on). Keep the Goldfish on a different family from you: `resolve_goldfish` requires operator approval when they match.
+
+**Quota gate.** If either the `window5h` or `weekly` window of the chosen pool is `low` or `exhausted`, a dispatch returns `QUOTA_APPROVAL_REQUIRED` and starts nothing. Stop and put its `options` to the operator. Never choose for them. Repeat the dispatch with `confirmQuotaDecision` (`downgrade`, `switch_provider`, `force_primary`) or `approvedModel` only after they answer. Only the Antigravity `window5h` is read live. Before a Claude dispatch, ask the operator for current figures if the registry looks old, and record them with `npm run models:quota -- claude_pro.weekly=<pct>`. Manual sessions, including yours, are not counted, and `estBurn` values are uncalibrated estimates.
+
+**Resuming.** `ladder_query: elephant_checkpoint` says where a phase stands, for a new Elephant on either host.
+
 ## 3. Resolve
 1. Compare the report's copied headings with the slice, then verify each finding against the code.
 2. Assign **FIX** (edit the spec and prompt), **DEFER** (`ladder note` on a named downstream phase) or **REJECT** (state why).
@@ -48,5 +54,7 @@ Inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a
 5. **Regenerate:** run `npm run graph:docs` and `npm test`.
 6. **Test pins:** recount test cases a downstream phase names. After an `it.fails` flip, check the title and comments no longer describe the old failure.
 7. **Mutation reports:** an audit edit to `src/` or `tests/`, outside `tests/scripts/`, moves past the report's `gitHead`. Commit, rerun `mutation:hardened`, and commit the new report.
+
+End the audit with a ladder note or log entry containing `Drift audit of <ID>`: `elephant_checkpoint` reads it to know the audit happened.
 
 Semantic Graphify refresh is not yours to run. List stale labels as an Antigravity pre-flight step and continue with the AST layer.

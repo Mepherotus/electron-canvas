@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 /**
- * @module scripts/goldfish-guard.mjs — Antigravity `PreToolUse` hook that denies a Goldfish session the files its contract forbids, and audits every decision.
- * @scope Owns `goldfishDecision`, the forbidden-path and git-inspection rules, and the `.agent/tmp/phase-<ID>-goldfish-audit.jsonl` log. Registered by `.agents/hooks.json`; active only while `.agent/tmp/goldfish-lock.json` exists.
+ * @module scripts/goldfish-guard.mjs — `PreToolUse` hook for Antigravity and Claude Code that denies a Goldfish session the files its contract forbids, and audits every decision.
+ * @scope Owns `goldfishDecision`, `hookCall`, `readLock`, the forbidden-path and git-inspection rules, and the `.agent/tmp/phase-<ID>-goldfish-audit.jsonl` log. Registered by `.agents/hooks.json` and `.claude/settings.json`; active only while a live `.agent/tmp/goldfish-lock.json` exists.
  * @anti-scope Must never change file modes, never read a forbidden file itself, and never treat this as a hard lock: a shell can name a file in ways a pattern cannot see, so the audit log and `complete_goldfish` carry the guarantee.
  * @invariants
- * - WHEN no lock file exists, THE guard SHALL allow the call and write nothing.
- * - IF the lock file exists but cannot be read as JSON naming a phase, THEN THE guard SHALL deny the call.
- * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except the free text of `Prompt`, `Content` and `Message`, git history inspection, recursive reads of `docs/`, and any attempt to alter the lock, the audit log, the guard or `.agents/hooks.json`.
+ * - WHEN no lock file exists, or the lock's `expiresAt` has passed, THE guard SHALL allow the call and write nothing.
+ * - IF the lock file exists but cannot be read as JSON naming a phase, or its `expiresAt` is not a date, THEN THE guard SHALL deny the call, except the `restore_locks` action that clears it.
+ * - WHEN a Claude Code call arrives (`tool_name`, `tool_input`, `session_id`), THE guard SHALL enforce only if `session_id` equals the lock's `sessionId`, so the Elephant's session is neither denied nor audited, and SHALL answer through `hookSpecificOutput.permissionDecision`; an Antigravity call keeps `{ decision, reason }`.
+ * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, and any attempt to alter the lock, the audit log, the guard, `.agents/hooks.json`, `.claude/settings.json` or the model registry.
+ * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
+ * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
+ * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
  * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
- * - WHILE a lock is active, THE guard SHALL confine search tools to `src/`, `tests/`, `scripts/`, `docs/adr/`, `docs/generated/` and `docs/KNOWN-INCONSISTENCIES.md`.
+ * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `docs/adr/`, `docs/generated/` and `docs/KNOWN-INCONSISTENCIES.md`.
  * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
@@ -21,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AUDIT_ARGS_CHARS = 500;
-const FREE_TEXT_ARGS = ['Prompt', 'Content', 'Message'];
+const FREE_TEXT_ARGS = ['Prompt', 'Content', 'Message', 'content', 'new_string', 'old_string', 'prompt', 'description'];
 const SPILLED_OUTPUT = /(?:^|\/)\.gemini\/antigravity(?:-cli)?\/brain\/([0-9a-f-]+)\/\.system_generated\/steps\/\d+\/output\.txt$/;
 
 const FORBIDDEN_STEMS = [
@@ -32,12 +36,16 @@ const FORBIDDEN_STEMS = [
   [/worker-contract/i, 'the Worker Contract'],
   [/elephant-pack/i, 'an elephant pack'],
   [/\.gemini\/antigravity(?:-cli)?\/brain/i, 'a conversation transcript'],
+  [/\.claude\/projects/i, 'a Claude transcript or memory'],
 ];
 
-const TAMPER = /goldfish-lock|goldfish-audit|goldfish-guard|hooks\.json|\bchmod\b/;
+const TAMPER = /goldfish-lock|goldfish-audit|goldfish-guard|hooks\.json|\.claude\/settings|model-registry|\bchmod\b/;
 const GIT_HISTORY = /\bgit\s+(?:[\w.=-]+\s+)*(?:show|cat-file|grep|archive|bundle|fast-export|ls-tree|rev-list)\b|\bgit\s+(?:[\w.=-]+\s+)*log\b[^|;&]*(?:\s-p\b|--patch|-u\b|--unified)/;
 const RECURSIVE_DOCS = /\b(?:grep|rg|ag|ack|find|tar|cp|rsync|zip)\b[^|;&]*(?:^|\s|["'])(?:\.\/)?docs\/?(?:\*|\s|["']|$)/;
-const SEARCH_TOOL = /grep|search|find_by/i;
+const SEARCH_TOOL = /grep|search|find_by|^glob$|^ls$/i;
+const WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit|write_to_file|replace_file_content|multi_replace_file_content|write_file)$/;
+const GOLDFISH_LOG = 'docs/logs/GOLDFISH-LOG.md';
+const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
 const SEARCHABLE_ROOT = /^(?:src|tests|scripts|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md)(?:\/|$)/;
 
 const isOwnSpill = (name, value, conversationId) =>
@@ -56,6 +64,8 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     if (pattern.test(text)) return deny('forbidden-path', `${label} is outside this review.`);
   }
   if (TAMPER.test(text)) return deny('tamper', 'the review lock and its audit are off limits.');
+  if (ladderTool(name, 'action') && args.action !== 'complete_goldfish') return deny('ladder-state', 'a review changes no ladder state.');
+  if (ladderTool(name, 'query') && args.query !== 'model_capabilities') return deny('ladder-state', 'a review reads no ladder state.');
 
   const id = lock.phaseId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const own = new RegExp(`^phase-${id}-(?:slice\\.md|goldfish-prompt\\.md|goldfish(?:-G[1-5]|-\\d+)?\\.md)$`);
@@ -63,14 +73,22 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     if (!own.test(file)) return deny('other-phase', `only ${lock.phaseId}'s own review files are in scope.`);
   }
 
-  const command = typeof args.CommandLine === 'string' ? args.CommandLine : null;
+  const relativeTo = (target) => path.relative(root, path.resolve(root, String(target))).split(path.sep).join('/');
+  if (WRITE_TOOL.test(name)) {
+    const target = relativeTo(args.file_path ?? args.notebook_path ?? args.TargetFile ?? args.Path ?? '');
+    const stage = new RegExp(`^\\.agent/tmp/phase-${id}-goldfish(?:-G[1-5]|-\\d+)?\\.md$`);
+    if (target !== GOLDFISH_LOG && !stage.test(target)) return deny('write-scope', `write only ${lock.phaseId}'s stage files and ${GOLDFISH_LOG}.`);
+  }
+
+  const command = typeof (args.CommandLine ?? args.command) === 'string' ? (args.CommandLine ?? args.command) : null;
   if (command !== null) {
     if (GIT_HISTORY.test(command)) return deny('git-history', 'git history can reveal forbidden files.');
     if (RECURSIVE_DOCS.test(command)) return deny('recursive-docs', 'recursive reads of docs/ reach forbidden files.');
   } else if (SEARCH_TOOL.test(name)) {
-    const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? '';
-    const relative = path.relative(root, path.resolve(root, String(target))).split(path.sep).join('/');
-    if (!SEARCHABLE_ROOT.test(relative)) return deny('search-root', 'search inside src/, tests/, scripts/, docs/adr/, docs/generated/ or docs/KNOWN-INCONSISTENCIES.md.');
+    const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '';
+    // A Glob's `pattern` is a path under `path`, so the two decide the scope together. A Grep's `pattern` is a regex and never widens it.
+    const scope = /^glob$/i.test(name) && typeof args.pattern === 'string' ? relativeTo(path.join(String(target || '.'), args.pattern)) : relativeTo(target);
+    if (!SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, docs/adr/, docs/generated/ or docs/KNOWN-INCONSISTENCIES.md.');
   }
   return { decision: 'allow' };
 }
@@ -86,18 +104,35 @@ export function readLock(root = REPO_ROOT) {
   }
   try {
     const lock = JSON.parse(raw);
-    return typeof lock?.phaseId === 'string' && /^[A-Za-z0-9._-]+$/.test(lock.phaseId) ? lock : { invalid: true };
+    if (typeof lock?.phaseId !== 'string' || !/^[A-Za-z0-9._-]+$/.test(lock.phaseId)) return { invalid: true };
+    if (lock.expiresAt === undefined) return lock;
+    const expiresMs = new Date(lock.expiresAt).getTime();
+    if (Number.isNaN(expiresMs)) return { invalid: true };
+    return Date.now() > expiresMs ? null : lock;
   } catch {
     return { invalid: true };
   }
 }
 
-function appendAudit(root, lock, input, verdict) {
+/** Normalizes one hook payload from either host. */
+export function hookCall(input) {
+  if (typeof input?.tool_name === 'string') return { host: 'claude', toolCall: { name: input.tool_name, args: input.tool_input ?? {} }, conversationId: input.session_id ?? null };
+  return { host: 'antigravity', toolCall: input?.toolCall, conversationId: input?.conversationId ?? null };
+}
+
+/** Writes the verdict in the calling host's format. `host` is null when the payload could not be parsed, so a denial carries both formats. */
+function reply(host, decision, reason) {
+  const antigravity = decision === 'deny' ? { decision, reason } : { decision };
+  const claude = decision === 'deny' ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } : {};
+  process.stdout.write(JSON.stringify(host === 'claude' ? claude : host === 'antigravity' ? antigravity : { ...antigravity, ...claude }));
+}
+
+function appendAudit(root, lock, call, verdict) {
   const entry = {
     ts: new Date().toISOString(),
-    conversationId: input.conversationId ?? null,
-    tool: input.toolCall?.name ?? null,
-    args: JSON.stringify(input.toolCall?.args ?? {}).slice(0, AUDIT_ARGS_CHARS),
+    conversationId: call.conversationId,
+    tool: call.toolCall?.name ?? null,
+    args: JSON.stringify(call.toolCall?.args ?? {}).slice(0, AUDIT_ARGS_CHARS),
     decision: verdict.decision,
     rule: verdict.rule ?? null,
   };
@@ -107,26 +142,45 @@ function appendAudit(root, lock, input, verdict) {
 async function main() {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
+  let call = null;
+  try {
+    call = hookCall(JSON.parse(raw));
+  } catch {
+    call = null;
+  }
+  const host = call?.host ?? null;
   const lock = readLock();
   if (lock === null) {
-    process.stdout.write(JSON.stringify({ decision: 'allow' }));
+    reply(host ?? 'antigravity', 'allow');
     return;
   }
   if (lock.invalid) {
-    process.stdout.write(JSON.stringify({ decision: 'deny', reason: 'goldfish-lock.json is unreadable; run the restore_locks action.' }));
+    const restoring = ladderTool(String(call?.toolCall?.name ?? ''), 'action') && call?.toolCall?.args?.action === 'restore_locks';
+    reply(host, restoring ? 'allow' : 'deny', 'goldfish-lock.json is unreadable; run the restore_locks action.');
     return;
   }
-  let input = {};
-  try {
-    input = JSON.parse(raw);
-  } catch {
-    process.stdout.write(JSON.stringify({ decision: 'deny', reason: 'Goldfish guard could not parse the tool call.' }));
+  if (call === null) {
+    reply(null, 'deny', 'Goldfish guard could not parse the tool call.');
     return;
   }
-  const verdict = goldfishDecision(input.toolCall, lock, REPO_ROOT, input.conversationId);
-  appendAudit(REPO_ROOT, lock, input, verdict);
-  process.stdout.write(JSON.stringify(verdict.decision === 'deny' ? { decision: 'deny', reason: verdict.reason } : { decision: 'allow' }));
+  if (host === 'claude' && call.conversationId !== lock.sessionId) {
+    reply(host, 'allow');
+    return;
+  }
+  const verdict = goldfishDecision(call.toolCall, lock, REPO_ROOT, call.conversationId);
+  appendAudit(REPO_ROOT, lock, call, verdict);
+  reply(host, verdict.decision, verdict.reason);
 }
 
 const isMain = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main();
+if (isMain) {
+  main().catch(() => {
+    let live = true;
+    try {
+      live = readLock() !== null;
+    } catch {
+      live = true;
+    }
+    reply(null, live ? 'deny' : 'allow', 'Goldfish guard internal error.');
+  });
+}

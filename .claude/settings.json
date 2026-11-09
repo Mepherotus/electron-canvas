@@ -22,5 +22,19 @@
       "mcp__wgsl-tools__describe_buffer_layout",
       "mcp__wgsl-tools__compile_wgsl_dawn"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/goldfish-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

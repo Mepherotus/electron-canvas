@@ -1,6 +1,8 @@
 /** Type declarations for `.agents/tools/repo-tools/src/core.mjs`. */
 
 export const MODEL_ALLOWLIST: readonly string[];
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const CONFIG: Record<string, any>;
 
 export interface GoldfishReport {
   findings: { id: string; severity: 'Blocker' | 'Major' | 'Nit' }[];
@@ -20,6 +22,9 @@ export interface LadderRun {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;
 
+type Role = 'elephant' | 'goldfish' | 'worker';
+type QuotaState = 'normal' | 'low' | 'exhausted';
+
 export interface RepoTools {
   ladderQuery(input: Json): Promise<Json>;
   ladderAction(input: Json): Promise<Json>;
@@ -27,7 +32,15 @@ export interface RepoTools {
 }
 
 export function redactSecret(value: unknown, secret: string | null | undefined): string;
-export function selectModel(sliceText: string, override?: string | null): string;
+export function requireAllowlisted(model: string): string;
+export function defaultRegistry(): Json;
+export function modelsWithOverrides(overrides?: Json): Json;
+export function evaluatePoolQuota(pool: Json, model: Json, role: Role, now?: number): { window5hState: QuotaState; weeklyState: QuotaState; effectiveState: QuotaState; limitingWindows: string[]; compositeRemainingPct: number };
+export function recordDispatchBurn(registry: Json, input: { dispatchId: string; modelId: string; role: Role; models?: Json; now?: number }): boolean;
+export function demandFromText(input: { phaseId: string; role: Role; text: string; hasMutants?: boolean; taskHints?: string[] }): Json;
+export function scoreModel(id: string, model: Json, demand: Json, role: Role, elephantFamily?: string | null): Json;
+export function rankModels(input: { role: Role; demand: Json; models?: Json; preferredHost: string; elephantFamily?: string | null }): Json;
+export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
 export function quotaFromUserStatus(status: unknown): { model: string; remainingFraction: number | null; resetTime: string | null }[];
-export function createRepoTools(options: { root: string; home?: string; runLadder?: (args: string[]) => LadderRun }): RepoTools;
+export function createRepoTools(options: { root: string; home?: string; runLadder?: (args: string[]) => LadderRun; spawnDetached?: (command: string, cwd: string) => void; conversationPollMs?: number }): RepoTools;

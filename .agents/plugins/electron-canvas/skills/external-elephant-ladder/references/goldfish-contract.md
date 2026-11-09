@@ -10,6 +10,8 @@ Read only:
 
 Never open `docs/IMPLEMENTATION-LADDER.md`, an elephant pack, another phase's spec, conversation transcripts (`~/.gemini/antigravity/brain/`) or an existing `.agent/tmp/phase-*-goldfish*.md` other than your own stage file. The one exception under `brain/` is your own session's spilled tool output, `.system_generated/steps/<n>/output.txt`. If the slice is not self-contained, that is a finding, not a reason to read more. The Worker Contract sits outside the slice, so its absence is not a finding. Do not start the Graphify daemon.
 
+On Claude Code the dispatch names your tools: `Read` for `read_file`, `Grep` for `grep_search`, no `codegraph_explore`, no shell. Give every `Grep` and `Glob` a `path` inside `src/`, `tests/`, `scripts/`, `docs/adr/` or `docs/generated/`. Run the stages in order in the one session, and leave `send_message` steps out: write your stage files and stop.
+
 ## Stages
 The review must run in a fresh session or subagent, never inside an elephant or worker session. Run each stage in its own fresh subagent where you can (`invoke_subagent`); otherwise run them in order and keep them separate. G1 and G2 always run. G3 and G4 may be skipped for UI-only or tooling-only phases when the prompt says so.
 

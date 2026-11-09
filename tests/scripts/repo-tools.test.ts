@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/repo-tools.test.ts — Regression tests for the `repo-tools` MCP logic and the Goldfish guard.
- * @scope Tests `selectModel`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic` and `goldfishDecision`, in disposable repositories with a stub `language_server` and a fake ladder.
+ * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic` and `goldfishDecision`, in disposable repositories with a stub `language_server` and a fake ladder.
  * @anti-scope Must never reach a real Hub or start a real conversation: `home` always points at a temp directory holding the stub.
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
@@ -8,6 +8,8 @@
  * - THE tests SHALL fail if `unverifiedCitations` misses a missing file, a line below 1 or past the end, or a misplaced quote, or flags a correct citation.
  * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
  * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
+ * - THE tests SHALL fail if an operator's quota mark is lost to a Hub reading, if a viable lower tier is skipped, if a Glob's scope ignores its pattern, if an Antigravity write escapes the stage files, or if a guard error allows a call under a lock.
+ * - THE tests SHALL fail if a `low` or `exhausted` quota window dispatches without a decision, if a stopped dispatch locks, starts or deducts, if a launch deducts twice or a prompt deducts at all, or if either host's hook format stops denying.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
  * @see ../../scripts/goldfish-guard.mjs
  */
@@ -19,8 +21,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createRepoTools, parseGoldfishReport, quotaFromUserStatus, selectModel, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
-import { goldfishDecision } from '../../scripts/goldfish-guard.mjs';
+import { CONFIG, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, parseGoldfishReport, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
 const TOKEN = 'secret-csrf-token-value';
@@ -28,15 +30,151 @@ const ID = 'PX-1';
 const REPORT = `# Report\n### G1-1 🟡 Major — a gap\nbody\n### G2-1 🟢 Nit — wording\n\nCounts: 0 🔴 Blocker | 1 🟡 Major | 1 🟢 Nit\n`;
 const NIT_REPORT = '### G1-1 🟢 Nit — x\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n';
 
-describe('selectModel', () => {
-  it('routes physics and shader slices to Argon and the rest to Flash', () => {
-    expect(selectModel('touches src/webgpu/engine.ts')).toBe('gemini-4-argon-high');
-    expect(selectModel('edits scripts/ladder.ts only')).toBe('gemini-3.8-flash-high');
+describe('requireAllowlisted', () => {
+  it('accepts only allowlisted overrides, so agentapi never receives a Claude id', () => {
+    expect(requireAllowlisted('gemini-3.8-flash-medium')).toBe('gemini-3.8-flash-medium');
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-oss-120b-medium']) expect(() => requireAllowlisted(model)).toThrow(/not allowlisted/);
+  });
+});
+
+const SESSION_SPEC = 'Move src/ui/sessionController.ts to SimState and migrate tests/ui and tests/gpu/tier1-{fermi,conservation}.test.ts. Goldfish code-fit. Mutation Regression: GPU-ONLY-3.';
+const PHYSICS_SPEC = 'Fix the Boris push in src/webgpu/stages/push.ts and the Poisson solve with Dirichlet boundary terms in WGSL, keeping Gauss conservation. Goldfish review.';
+const pools = (claude5h: number, weekly: number) => {
+  const registry = defaultRegistry();
+  Object.assign(registry.quotaPools.claude_pro.window5h, { remainingPct: claude5h });
+  Object.assign(registry.quotaPools.claude_pro.weekly, { remainingPct: weekly });
+  return registry.quotaPools;
+};
+const goldfishMatch = (phaseId: string, text: string) => rankModels({ role: 'goldfish', demand: demandFromText({ phaseId, role: 'goldfish', text }), preferredHost: 'claude', elephantFamily: 'argon' });
+const gate = (phaseId: string, text: string, claude5h: number, weekly: number, extra: object = {}) =>
+  evaluateQuotaApprovalGate({ role: 'goldfish', phaseId, match: goldfishMatch(phaseId, text), pools: pools(claude5h, weekly), elephantFamily: 'argon', ...extra });
+
+describe('model matcher', () => {
+  it('does not over-provision: Sonnet beats Opus on a session phase, Opus beats Sonnet on physics', () => {
+    expect(goldfishMatch('GPU-ONLY-4A', SESSION_SPEC).primaryMatch.id).toBe('claude-sonnet-5-5');
+    expect(goldfishMatch('PHYS-0', PHYSICS_SPEC).primaryMatch.id).toBe('claude-opus-5-5');
   });
 
-  it('accepts only allowlisted overrides', () => {
-    expect(selectModel('x', 'gemini-3.8-flash-medium')).toBe('gemini-3.8-flash-medium');
-    for (const model of ['claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'gpt-oss-120b-medium']) expect(() => selectModel('x', model)).toThrow(/not allowlisted/);
+  it('classifies from the spec, not from test names, handoff notes or the Worker Contract', () => {
+    const profile = (text: string, phaseId = 'PX-1') => demandFromText({ phaseId, role: 'worker', text }).profile;
+    expect(profile(SESSION_SPEC)).toBe('session');
+    expect(profile(`## Worker Contract\n\nMust not change the Boris push.\n\n---\n\n${SESSION_SPEC}`)).toBe('session');
+    expect(profile(`${SESSION_SPEC}\n## Open Checkpoints / Notes\n* Boris was mentioned upstream.`)).toBe('session');
+    expect(profile(PHYSICS_SPEC)).toBe('physics');
+    expect(profile('edits src/ui/x.ts', 'PHYS-3')).toBe('physics');
+    expect(profile('edits src/a.ts. G3 and G4 are skipped for this phase.')).toBe('light');
+    expect(profile('edits scripts/ladder.ts only')).toBe('light');
+  });
+
+  it('keeps demand in [0.20, 0.95] and tag similarity at most 1', () => {
+    const demand = demandFromText({ phaseId: 'PX-1', role: 'goldfish', text: SESSION_SPEC, hasMutants: true });
+    for (const value of Object.values(demand.D) as number[]) expect(value >= 0.2 && value <= 0.95).toBe(true);
+    const { fullScorecard } = rankModels({ role: 'goldfish', demand, preferredHost: 'claude' });
+    for (const entry of fullScorecard) expect(entry.tagSimilarity).toBeLessThanOrEqual(1);
+  });
+
+  it('adds the diversity bonus only for a Goldfish of another family, and keeps both hosts in the scorecard', () => {
+    const demand = demandFromText({ phaseId: 'PX-1', role: 'goldfish', text: SESSION_SPEC });
+    const { fullScorecard, primaryMatch } = rankModels({ role: 'goldfish', demand, preferredHost: 'antigravity', elephantFamily: 'claude' });
+    expect(primaryMatch.host).toBe('antigravity');
+    expect(new Set(fullScorecard.map((e: { host: string }) => e.host)).size).toBe(2);
+    expect(fullScorecard.find((e: { id: string }) => e.id === 'claude-opus-5-5').diversityBonus).toBe(0);
+    expect(primaryMatch.diversityBonus).toBe(0.18);
+    expect(rankModels({ role: 'worker', demand, preferredHost: 'claude', elephantFamily: 'argon' }).primaryMatch.diversityBonus).toBe(0);
+  });
+});
+
+describe('quota evaluation', () => {
+  const opus = CONFIG.modelCapabilities['claude-opus-5-5'];
+  const pool = () => pools(100, 100).claude_pro;
+
+  it('takes the worse window, and counts the burn this dispatch would add', () => {
+    expect(evaluatePoolQuota(pool(), opus, 'goldfish')).toMatchObject({ effectiveState: 'normal', limitingWindows: [] });
+    expect(evaluatePoolQuota(pools(90, 15).claude_pro, opus, 'goldfish')).toMatchObject({ window5hState: 'normal', weeklyState: 'low', effectiveState: 'low', limitingWindows: ['weekly'], compositeRemainingPct: 15 });
+    expect(evaluatePoolQuota(pools(40, 100).claude_pro, opus, 'goldfish')).toMatchObject({ window5hState: 'low' });
+    expect(evaluatePoolQuota(pools(10, 100).claude_pro, opus, 'goldfish')).toMatchObject({ window5hState: 'exhausted' });
+    const sticky = pool();
+    sticky.weekly.state = 'low';
+    expect(evaluatePoolQuota(sticky, opus, 'goldfish').weeklyState).toBe('low');
+  });
+
+  it('resets one window at its resetsAt and leaves the other alone', () => {
+    const now = Date.parse('2026-11-07T12:00:00Z');
+    const split = pools(0, 10).claude_pro;
+    split.window5h.state = 'exhausted';
+    split.window5h.resetsAt = '2026-11-07T11:00:00Z';
+    split.weekly.resetsAt = '2026-11-08T00:00:00Z';
+    expect(evaluatePoolQuota(split, opus, 'goldfish', now)).toMatchObject({ window5hState: 'normal', weeklyState: 'low' });
+  });
+
+  it('deducts once per dispatchId, and starts each reset clock at the first deduction', () => {
+    const registry = defaultRegistry();
+    const now = Date.parse('2026-11-07T12:00:00Z');
+    const entry = { dispatchId: 'PX-1:goldfish:STAGE_2:0', modelId: 'claude-sonnet-5-5', role: 'goldfish' as const, now };
+    expect(recordDispatchBurn(registry, entry)).toBe(true);
+    expect(recordDispatchBurn(registry, entry)).toBe(false);
+    expect(registry.quotaPools.claude_pro.window5h).toMatchObject({ remainingPct: 93, resetsAt: '2026-11-07T17:00:00.000Z' });
+    expect(registry.quotaPools.claude_pro.weekly).toMatchObject({ remainingPct: 98.6, resetsAt: '2026-11-14T12:00:00.000Z' });
+  });
+});
+
+describe('quota approval gate', () => {
+  it('Case 1 and 2: dispatches automatically with quota in hand', () => {
+    expect(gate('GPU-ONLY-4A', SESSION_SPEC, 85, 80)).toMatchObject({ allowed: true, decision: 'automatic', selected: { id: 'claude-sonnet-5-5' } });
+    expect(gate('PHYS-0', PHYSICS_SPEC, 85, 80)).toMatchObject({ allowed: true, decision: 'automatic', selected: { id: 'claude-opus-5-5' } });
+  });
+
+  it('Case 3: stops on the weekly window despite a full 5h window', () => {
+    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15)).toMatchObject({
+      allowed: false,
+      payload: {
+        dispatched: false,
+        status: 'QUOTA_APPROVAL_REQUIRED',
+        requiresOperatorApproval: true,
+        limitingWindows: ['weekly'],
+        options: { downgrade: { model: 'claude-sonnet-5-5', viable: true }, switchProvider: { model: 'gemini-4-argon-high', viable: true, homoModelWarning: true }, forcePrimary: { viable: true } },
+      },
+    });
+  });
+
+  it('Case 4: stops on the 5h window, with no downgrade and no forcing an exhausted window', () => {
+    expect(gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50)).toMatchObject({
+      allowed: false,
+      payload: { limitingWindows: ['window5h'], options: { downgrade: { model: null, viable: false }, switchProvider: { quotaPool: 'antigravity_ultra', viable: true }, forcePrimary: { viable: false } } },
+    });
+  });
+
+  it('resumes on a confirmed decision and refuses one that is not viable', () => {
+    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { confirmQuotaDecision: 'downgrade' })).toMatchObject({ allowed: true, decision: 'downgrade', selected: { id: 'claude-sonnet-5-5' } });
+    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { confirmQuotaDecision: 'force_primary' })).toMatchObject({ allowed: true, selected: { id: 'claude-opus-5-5' } });
+    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { approvedModel: 'gemini-3.8-flash-high' })).toMatchObject({ allowed: true, decision: 'approved_model', selected: { id: 'gemini-3.8-flash-high' } });
+    expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { confirmQuotaDecision: 'force_primary' })).toThrow(/not viable/);
+    expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { confirmQuotaDecision: 'downgrade' })).toThrow(/not viable/);
+    expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { approvedModel: 'claude-sonnet-5-5' })).toThrow(/no quota left/);
+  });
+
+  it('offers no switch when the other provider has less quota', () => {
+    const lowOther = pools(30, 30);
+    lowOther.antigravity_ultra.weekly.remainingPct = 10;
+    const res = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-0', match: goldfishMatch('PHYS-0', PHYSICS_SPEC), pools: lowOther, elephantFamily: 'argon' });
+    expect(res.payload.options.switchProvider).toMatchObject({ model: null, viable: false });
+  });
+
+  it('offers the first lower tier that still fits, not only the next one down', () => {
+    const match = rankModels({ role: 'goldfish', demand: demandFromText({ phaseId: 'PHYS-0', role: 'goldfish', text: PHYSICS_SPEC }), preferredHost: 'antigravity', elephantFamily: 'claude' });
+    expect(match.primaryMatch.id).toBe('gemini-4-argon-high');
+    const tight = pools(100, 100);
+    tight.antigravity_ultra.window5h.remainingPct = 0.4;
+    const res = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-0', match, pools: tight, elephantFamily: 'claude' });
+    expect(res.payload.options.downgrade).toMatchObject({ model: 'gemini-3.8-flash-medium', viable: true });
+    tight.antigravity_ultra.window5h.remainingPct = 0.2;
+    const none = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-0', match, pools: tight, elephantFamily: 'claude' });
+    expect(none.payload.options.downgrade).toMatchObject({ viable: false, state: 'exhausted' });
+  });
+
+  it('gives a Goldfish far longer than a real review took, and the lock longer still', () => {
+    expect(CONFIG.goldfishTimeoutSeconds * 1000).toBeGreaterThan(30 * 60_000);
+    expect(CONFIG.goldfishLockTtlMs).toBeGreaterThan(CONFIG.goldfishTimeoutSeconds * 1000);
   });
 });
 
@@ -77,6 +215,7 @@ describe('quotaFromUserStatus', () => {
 });
 
 interface Env {
+  spawned: string[];
   r: TmpRepo;
   home: string;
   tools: RepoTools;
@@ -115,7 +254,8 @@ describe('repo tools', () => {
       if (args[0] === 'handoff') r.write(`.agent/tmp/phase-${args[1]}-handoff.md`, 'edits src/webgpu/x.ts');
       return { ok: true, status: 0, output: args[0] === 'mutation-gate' ? (opts.mutationGate ?? '{"required":false,"failures":[]}') : 'ok' };
     };
-    return { r, home: h, calls, stubLog, tools: createRepoTools({ root: r.root, home: h, runLadder }), tmp: (name) => join(r.root, '.agent/tmp', name) };
+    const spawned: string[] = [];
+    return { r, home: h, calls, stubLog, spawned, tools: createRepoTools({ root: r.root, home: h, runLadder, spawnDetached: (command) => spawned.push(command), conversationPollMs: 300 }), tmp: (name) => join(r.root, '.agent/tmp', name) };
   };
 
   const stubCalls = (e: Env): string[] => (existsSync(e.stubLog) ? readFileSync(e.stubLog, 'utf8').trim().split('\n') : []);
@@ -577,6 +717,303 @@ describe('repo tools', () => {
     });
   });
 
+  describe('quota-gated dispatch', () => {
+    const registry = (e: Env) => JSON.parse(readFileSync(e.tmp('model-registry.json'), 'utf8'));
+    const setQuota = (e: Env, pct: number, window = 'weekly') => e.tools.ladderAction({ action: 'update_model_capabilities', quotaPools: { claude_pro: { [window]: { remainingPct: pct } } } });
+    const claude = (e: Env, extra: object = {}) => dispatch(e, { preferredHost: 'claude', ...extra });
+    const lock = (e: Env) => JSON.parse(readFileSync(e.tmp('goldfish-lock.json'), 'utf8'));
+
+    it('stops before the lock, the host and the deduction, then resumes on the decision', async () => {
+      const e = setup();
+      await setQuota(e, 15);
+      await expect(claude(e)).resolves.toMatchObject({ dispatched: false, status: 'QUOTA_APPROVAL_REQUIRED', limitingWindows: ['weekly'] });
+      expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
+      expect(e.spawned).toEqual([]);
+      expect(registry(e).quotaPools.claude_pro.weekly.remainingPct).toBe(15);
+      const res = await claude(e, { confirmQuotaDecision: 'switch_provider' });
+      expect(res).toMatchObject({ dispatched: true, quotaDecision: 'switch_provider', mode: 'desktop' });
+      expect(stubCalls(e)).toHaveLength(1);
+      expect(registry(e).quotaPools.claude_pro.weekly.remainingPct).toBe(15);
+    });
+
+    it('resumes through update_model_capabilities', async () => {
+      const e = setup();
+      await setQuota(e, 15);
+      const res = await e.tools.ladderAction({ action: 'update_model_capabilities', dispatchRole: { role: 'goldfish', phaseId: ID, preferredHost: 'claude', confirmQuotaDecision: 'force_primary' } });
+      expect(res.dispatch).toMatchObject({ dispatched: true, mode: 'claude', quotaDecision: 'force_primary' });
+    });
+
+    it('starts a Claude Goldfish detached, session-locked, with no shell, MCP or memory, and a review-length timeout', async () => {
+      const e = setup();
+      const res = await claude(e);
+      expect(res.mode).toBe('claude');
+      expect(lock(e).sessionId).toBe(res.conversationId);
+      expect(Date.parse(lock(e).expiresAt)).toBeGreaterThan(Date.now() + 60 * 60_000);
+      const [command] = e.spawned;
+      expect(command).toContain('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1');
+      expect(command).toContain(`'--session-id' '${res.conversationId}'`);
+      expect(command).toContain("'--tools' 'Read,Grep,Glob,Write,Edit'");
+      expect(command).toContain("'--strict-mcp-config'");
+      expect(command).toContain(`'--kill-after=5s' '${CONFIG.goldfishTimeoutSeconds}s'`);
+      expect(stubCalls(e)).toEqual([]);
+      expect(registry(e).activeDispatches.goldfish).toMatchObject({ host: 'claude', family: 'claude', phaseId: ID });
+    });
+
+    it('never sends a Claude model to the Hub: approvedModel takes the Claude path', async () => {
+      const e = setup();
+      await dispatch(e, { approvedModel: 'claude-sonnet-5-5' });
+      expect(e.spawned).toHaveLength(1);
+      expect(stubCalls(e)).toEqual([]);
+    });
+
+    it('deducts for a launch, charges a later re-review, and charges nothing for a prompt or a Hub failure', async () => {
+      const e = setup();
+      await claude(e, { approvedModel: 'claude-sonnet-5-5' });
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(93);
+      await e.tools.ladderAction({ action: 'restore_locks' });
+      await claude(e, { approvedModel: 'claude-sonnet-5-5' });
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(86);
+      await e.tools.ladderAction({ action: 'restore_locks' });
+      await claude(e, { approvedModel: 'claude-sonnet-5-5', mode: 'prompt_only' });
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(86);
+      expect(e.spawned).toHaveLength(2);
+      const offline = setup({ hub: false });
+      await expect(dispatch(offline)).resolves.toMatchObject({ mode: 'prompt_only' });
+      expect(Object.keys(registry(offline).dispatches)).toEqual([]);
+    });
+
+    it('marks the window, clears the lock and asks the operator when a Claude Goldfish hits a limit', async () => {
+      const e = setup();
+      await claude(e, { approvedModel: 'claude-opus-5-5' });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '1\n');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.log`, 'Claude usage limit reached.\n');
+      const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(res).toMatchObject({ status: 'QUOTA_APPROVAL_REQUIRED', dispatched: false, lockActive: false, limitingWindows: ['window5h'], primaryMatch: { id: 'claude-opus-5-5' } });
+      expect(registry(e).quotaPools.claude_pro.window5h.state).toBe('exhausted');
+      expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
+    });
+
+    it('reports a non-quota failure and a run still going without touching quota', async () => {
+      const e = setup();
+      await claude(e, { approvedModel: 'claude-opus-5-5' });
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', detail: expect.stringMatching(/No report/) });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '124\n');
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', detail: expect.stringMatching(/exited 124/) });
+      expect(registry(e).quotaPools.claude_pro.window5h.state).toBe('normal');
+    });
+
+    it('takes the Antigravity 5h window from the Hub', async () => {
+      const server = createServer((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ userStatus: { cascadeModelConfigData: { clientModelConfigs: [{ label: 'Gemini 3.8 Flash (High)', quotaInfo: { remainingFraction: 0.1, resetTime: new Date(Date.now() + 3_600_000).toISOString() } }] } } }));
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      try {
+        const e = setup({ port: (server.address() as AddressInfo).port });
+        await expect(dispatch(e)).resolves.toMatchObject({ status: 'QUOTA_APPROVAL_REQUIRED', limitingWindows: ['window5h'] });
+      } finally {
+        server.close();
+      }
+    });
+
+    const withHub = async (configs: object[], run: (port: number) => Promise<void>) => {
+      const server = createServer((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ userStatus: { cascadeModelConfigData: { clientModelConfigs: configs } } }));
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      try {
+        await run((server.address() as AddressInfo).port);
+      } finally {
+        server.close();
+      }
+    };
+    const flashHigh = (remainingFraction: number) => ({ label: 'Gemini 3.8 Flash (High)', quotaInfo: { remainingFraction, resetTime: new Date(Date.now() + 3_600_000).toISOString() } });
+    const markAgy = (e: Env, update: object) => e.tools.ladderAction({ action: 'update_model_capabilities', quotaPools: { antigravity_ultra: { window5h: update } } });
+
+    it('keeps an operator low or exhausted mark through a healthy Hub reading, until that window resets', async () => {
+      await withHub([flashHigh(0.9)], async (port) => {
+        const e = setup({ port });
+        await markAgy(e, { state: 'exhausted' });
+        await expect(dispatch(e)).resolves.toMatchObject({ status: 'QUOTA_APPROVAL_REQUIRED', limitingWindows: ['window5h'] });
+        expect(registry(e).quotaPools.antigravity_ultra.window5h.state).toBe('exhausted');
+        const expired = setup({ port });
+        await markAgy(expired, { state: 'exhausted', resetsAt: new Date(Date.now() - 60_000).toISOString() });
+        await expect(dispatch(expired)).resolves.toMatchObject({ dispatched: true, mode: 'desktop' });
+        expect(registry(expired).quotaPools.antigravity_ultra.window5h.state).toBe('normal');
+      });
+    });
+
+    it('reads only allowlisted models from the Hub', async () => {
+      await withHub([{ label: 'Gemini 9 Other (High)', quotaInfo: { remainingFraction: 0.01 } }, flashHigh(0.9)], async (port) => {
+        const e = setup({ port });
+        await expect(dispatch(e)).resolves.toMatchObject({ dispatched: true });
+        expect(registry(e).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(90 - CONFIG.modelCapabilities['gemini-3.8-flash-high'].estBurn.goldfish.window5hPct);
+      });
+    });
+
+    it('rechecks an audited call with all its arguments, so an allowed Glob is not counted as a breach', async () => {
+      const e = setup();
+      await dispatch(e);
+      const audited = (tool: string, args: object) => JSON.stringify({ decision: 'allow', tool, args: JSON.stringify(args) });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${audited('Glob', { pattern: 'src/**/*.ts', path: e.r.root })}\n`);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, REPORT);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `# Log\n${ID} friction\n`);
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ breaches: [], auditClean: true });
+      const leaked = setup();
+      await dispatch(leaked);
+      leaked.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${audited('Glob', { pattern: 'docs/**', path: leaked.r.root })}\n`);
+      leaked.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, REPORT);
+      leaked.r.write('docs/logs/GOLDFISH-LOG.md', `# Log\n${ID} friction\n`);
+      const res = await leaked.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(res.breaches).toHaveLength(1);
+    });
+
+    it('validates updates: a pool, window, state or override it does not know is refused', async () => {
+      const e = setup();
+      const update = (input: object) => e.tools.ladderAction({ action: 'update_model_capabilities', ...input });
+      await expect(update({ quotaPools: { nope: {} } })).rejects.toThrow(/Unknown quota pool/);
+      await expect(update({ quotaPools: { claude_pro: { daily: {} } } })).rejects.toThrow(/Unknown quota window/);
+      await expect(update({ quotaPools: { claude_pro: { weekly: { state: 'fine' } } } })).rejects.toThrow(/Unknown quota state/);
+      await expect(update({ quotaPools: { claude_pro: { weekly: { remainingPct: 120 } } } })).rejects.toThrow(/0 to 100/);
+      await expect(update({ capabilityOverrides: { nope: {} } })).rejects.toThrow(/Unknown model/);
+      await update({ capabilityOverrides: { 'gemini-3.8-flash-medium': { host: 'claude', capabilities: { speed: 0.5 } } } });
+      const { models } = await e.tools.ladderQuery({ query: 'model_capabilities' });
+      expect(models['gemini-3.8-flash-medium']).toMatchObject({ host: 'antigravity', capabilities: { speed: 0.5 } });
+    });
+
+    it('survives every purge', async () => {
+      const e = setup();
+      await setQuota(e, 50);
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: T\n\n* **Status:** DONE\n`);
+      e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
+      e.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
+      await expect(e.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: true });
+      expect(registry(e).quotaPools.claude_pro.weekly.remainingPct).toBe(50);
+    });
+  });
+
+  describe('role hosts', () => {
+    const resolveFix = (e: Env, extra: object = {}) => e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'FIX', note: 'done' }], ...extra });
+    const review = async (e: Env, host?: string) => {
+      if (host) await e.tools.ladderAction({ action: 'switch_role', role: 'goldfish', host });
+      await dispatch(e);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'allow', tool: 'Read', args: '{}' })}\n`);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, REPORT);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `# Log\n${ID} friction\n`);
+      await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+    };
+
+    it('requires approval when Elephant and Goldfish share a family, and not otherwise', async () => {
+      const same = setup();
+      await review(same, 'claude');
+      await expect(resolveFix(same)).resolves.toMatchObject({ requiresOperatorApproval: true, reason: 'homo-model-elephant-goldfish' });
+      const blocked = await same.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID });
+      expect(blocked.blockers.join(' ')).toMatch(/share a model family/);
+      await resolveFix(same, { operatorApproved: true });
+      await expect(same.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID })).resolves.toMatchObject({ dispatched: true });
+      const mixed = setup();
+      await review(mixed);
+      await expect(resolveFix(mixed)).resolves.toMatchObject({ requiresOperatorApproval: false });
+    });
+
+    it('hands a Claude Worker to the operator as a command, and a Claude-host Worker never reaches the Hub', async () => {
+      const e = setup();
+      await review(e);
+      await resolveFix(e);
+      await e.tools.ladderAction({ action: 'switch_role', role: 'worker', host: 'claude' });
+      const before = stubCalls(e).length;
+      const res = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID });
+      expect(res).toMatchObject({ dispatched: true, mode: 'prompt_only', host: 'claude' });
+      expect(res.command).toMatch(/^claude --model claude-/);
+      expect(stubCalls(e)).toHaveLength(before);
+      expect(e.spawned).toEqual([]);
+    });
+
+    it('starts one Antigravity finalizer after a Claude Worker, and keeps the files until it finishes', async () => {
+      const e = setup();
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: T\n\n* **Status:** DONE\n`);
+      e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
+      e.r.write('graphify-out/.graphify_update_status.json', '{"state":"running"}');
+      e.r.write(`.agent/tmp/phase-${ID}-slice.md`, 'x');
+      e.r.write('.agent/tmp/model-registry.json', JSON.stringify({ activeDispatches: { worker: { host: 'claude', phaseId: ID } } }));
+      const first = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(first).toMatchObject({ passed: false, cleaned: [], pendingGraphFinalizer: { model: 'gemini-3.8-flash-medium' } });
+      await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(stubCalls(e).filter((c) => c.includes('graph:semantic'))).toHaveLength(1);
+      expect(existsSync(e.tmp(`phase-${ID}-slice.md`))).toBe(true);
+    });
+
+    it('runs no finalizer for an Antigravity Worker', async () => {
+      const e = setup();
+      e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
+      const res = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(res.pendingGraphFinalizer).toBeUndefined();
+      expect(stubCalls(e)).toEqual([]);
+    });
+  });
+
+  describe('checkpoints', () => {
+    const LADDER = (status: string, extra = ''): string => `## Phase \`${ID}\`: T\n\n* **Status:** ${status}\n${extra}\n`;
+    const elephant = async (e: Env) => (await e.tools.ladderQuery({ query: 'elephant_checkpoint', phaseId: ID })).checkpoint;
+    const workerAt = async (e: Env) => (await e.tools.ladderQuery({ query: 'worker_checkpoint', phaseId: ID })).checkpoint;
+
+    it('walks the Elephant stages from files and the ladder', async () => {
+      const e = setup();
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY'));
+      await expect(elephant(e)).resolves.toBe('STAGE_1_SPEC_AND_CODEFIT');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY', '* Code-fit pass 2026-11-07: done'));
+      await expect(elephant(e)).resolves.toBe('STAGE_2_DISPATCH_GOLDFISH');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-gate.json`, '{}');
+      await expect(elephant(e)).resolves.toBe('STAGE_3_RESOLVE_GOLDFISH');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-resolution.json`, '{}');
+      await expect(elephant(e)).resolves.toBe('STAGE_4_DISPATCH_WORKER');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('DONE'));
+      await expect(e.tools.ladderQuery({ query: 'elephant_checkpoint', phaseId: ID })).resolves.toMatchObject({ checkpoint: 'STAGE_5_DRIFT_AUDIT', audited: false });
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', `${LADDER('DONE')}\n## Phase \`PX-2\`: T\n\n* Drift audit of ${ID}, 2026-11-07: ok\n`);
+      await expect(e.tools.ladderQuery({ query: 'elephant_checkpoint', phaseId: ID })).resolves.toMatchObject({ audited: true });
+    });
+
+    it('walks the Worker stages, and treats dirty work and a WIP stash as work to continue', async () => {
+      const e = setup({ mutationGate: '{"required":true,"failures":["no hardened report"]}' });
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY'));
+      await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      e.r.commit('ladder');
+      await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
+      e.r.write('src/a.ts', 'export const a = 2;\n');
+      await expect(workerAt(e)).resolves.toBe('W2_IMPL_IN_PROGRESS');
+      e.r.commit(`feat(${ID}): work`);
+      await expect(workerAt(e)).resolves.toBe('W3_MUTATION_GATE');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('DONE'));
+      await expect(workerAt(e)).resolves.toBe('W4_CLOSEOUT');
+      const clean = setup();
+      clean.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      clean.r.commit(`feat(${ID}): work`);
+      await expect(workerAt(clean)).resolves.toBe('W4_CLOSEOUT');
+      clean.r.write('src/a.ts', 'export const a = 3;\n');
+      spawnSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'stash', 'push', '-m', `WIP ${ID}: half done`, '--', 'src/a.ts'], { cwd: clean.r.root });
+      await expect(workerAt(clean)).resolves.toBe('W2_IMPL_IN_PROGRESS');
+    });
+
+    it('names the checkpoint in a resumed Worker prompt', async () => {
+      const e = setup();
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      e.r.commit('ladder');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-gate.json`, JSON.stringify({ findings: [], auditEntries: 1, breaches: [], auditClean: true, logUpdated: true, unparsed: 0, countsMatch: true }));
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-resolution.json`, JSON.stringify({ resolutions: [] }));
+      e.r.commit(`feat(${ID}): work`);
+      const res = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID });
+      expect(res.prompt).toMatch(/Resume from W4_CLOSEOUT/);
+    });
+
+    it('gives a new Elephant its checkpoint on either host', async () => {
+      const e = setup();
+      await expect(e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'antigravity' })).resolves.toMatchObject({ dispatched: true, mode: 'desktop', checkpoint: 'STAGE_1_SPEC_AND_CODEFIT' });
+      await expect(e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'claude', approvedModel: 'claude-sonnet-5-5' })).resolves.toMatchObject({ dispatched: true, mode: 'prompt_only', host: 'claude' });
+    });
+  });
+
   it('restore_locks is idempotent', async () => {
     const e = setup();
     await dispatch(e);
@@ -686,6 +1123,69 @@ describe('goldfishDecision', () => {
   });
 });
 
+describe('goldfishDecision on Claude Code tools', () => {
+  const lock = { phaseId: 'PX-1' };
+  const verdict = (name: string, args: Record<string, unknown>) => goldfishDecision({ name, args }, lock, REPO_ROOT).decision;
+
+  it('reads Claude argument names, and ignores free text', () => {
+    expect(verdict('Read', { file_path: 'docs/IMPLEMENTATION-LADDER.md' })).toBe('deny');
+    expect(verdict('Bash', { command: 'git show HEAD~1:src/a.ts' })).toBe('deny');
+    expect(verdict('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md', content: 'the IMPLEMENTATION-LADDER is not read' })).toBe('allow');
+    expect(verdict('Edit', { file_path: 'docs/logs/GOLDFISH-LOG.md', old_string: 'WORKER-LOG', new_string: 'x' })).toBe('allow');
+  });
+
+  it('denies Claude transcripts, memory, settings and the model registry', () => {
+    for (const file_path of ['/home/u/.claude/projects/x/abc.jsonl', '/home/u/.claude/projects/x/memory/MEMORY.md', '.claude/settings.json', '.agent/tmp/model-registry.json']) expect(verdict('Read', { file_path }), file_path).toBe('deny');
+  });
+
+  it('confines writes to the phase stage files and the Goldfish log', () => {
+    expect(verdict('Write', { file_path: 'src/ui/app.ts', content: 'x' })).toBe('deny');
+    expect(verdict('Edit', { file_path: 'tests/a.test.ts', new_string: 'x' })).toBe('deny');
+    expect(verdict('Write', { file_path: join(REPO_ROOT, '.agent/tmp/phase-PX-1-goldfish-G2.md'), content: 'x' })).toBe('allow');
+    expect(verdict('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-resolution.json', content: 'x' })).toBe('deny');
+  });
+
+  it('confines Grep, Glob and LS to the searchable roots', () => {
+    expect(verdict('Grep', { pattern: 'x', path: 'src' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x' })).toBe('deny');
+    expect(verdict('Glob', { pattern: 'docs/**' })).toBe('deny');
+    expect(verdict('Glob', { pattern: '**/*.ts', path: 'src' })).toBe('allow');
+    expect(verdict('Glob', { pattern: '../docs/*', path: 'src' })).toBe('deny');
+    expect(verdict('LS', { path: 'docs' })).toBe('deny');
+  });
+
+  it('scopes a Glob by its path and pattern together, and never lets a Grep regex widen its scope', () => {
+    expect(verdict('Glob', { pattern: 'src/ui/*.ts' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'src/ui/*.ts', path: REPO_ROOT })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'docs/**', path: REPO_ROOT })).toBe('deny');
+    expect(verdict('Glob', { pattern: '**/*.md' })).toBe('deny');
+    expect(verdict('Glob', { pattern: '{src,docs}/**' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'src/ui' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'a..b', path: 'src' })).toBe('allow');
+  });
+
+  it('confines Antigravity write tools as it does Claude ones', () => {
+    expect(verdict('write_file', { Path: 'src/ui/app.ts', Content: 'x' })).toBe('deny');
+    expect(verdict('write_to_file', { TargetFile: 'scripts/x.mjs', CodeContent: 'x' })).toBe('deny');
+    expect(verdict('write_file', { Path: join(REPO_ROOT, '.agent/tmp/phase-PX-1-goldfish-G3.md'), Content: 'x' })).toBe('allow');
+    expect(verdict('replace_file_content', { TargetFile: 'docs/logs/GOLDFISH-LOG.md' })).toBe('allow');
+    expect(verdict('multi_replace_file_content', { TargetFile: 'tests/a.test.ts' })).toBe('deny');
+    expect(verdict('read_file', { Path: 'src/ui/app.ts' })).toBe('allow');
+  });
+
+  it('allows complete_goldfish and the capability read, and no other ladder call', () => {
+    expect(verdict('mcp__repo-tools__ladder_action', { action: 'complete_goldfish', phaseId: 'PX-1' })).toBe('allow');
+    expect(verdict('mcp__repo-tools__ladder_query', { query: 'model_capabilities' })).toBe('allow');
+    for (const action of ['dispatch_worker', 'update_model_capabilities', 'resolve_goldfish', 'restore_locks']) expect(verdict('mcp__repo-tools__ladder_action', { action, phaseId: 'PX-1' }), action).toBe('deny');
+    expect(verdict('mcp_repo-tools_ladder_query', { query: 'get_phase', phaseId: 'PX-2' })).toBe('deny');
+  });
+
+  it('normalizes both hook payloads', () => {
+    expect(hookCall({ tool_name: 'Read', tool_input: { file_path: 'a' }, session_id: 's1' })).toEqual({ host: 'claude', toolCall: { name: 'Read', args: { file_path: 'a' } }, conversationId: 's1' });
+    expect(hookCall({ conversationId: 'c1', toolCall: { name: 'read_file' } })).toEqual({ host: 'antigravity', toolCall: { name: 'read_file' }, conversationId: 'c1' });
+  });
+});
+
 describe('goldfish guard entry point', () => {
   it('is registered by a path that resolves from .agents/, where Antigravity runs hooks', () => {
     const hooks = JSON.parse(readFileSync(join(REPO_ROOT, '.agents/hooks.json'), 'utf8')) as Record<string, { PreToolUse: { hooks: { command: string }[] }[] }>;
@@ -736,5 +1236,60 @@ describe('goldfish guard entry point', () => {
     const r = setup();
     r.write('.agent/tmp/goldfish-lock.json', '{not json');
     expect(hook(r, { name: 'read_file', args: { Path: 'AGENTS.md' } }).decision).toBe('deny');
+    expect(hook(r, { name: 'mcp_repo-tools_ladder_action', args: { action: 'restore_locks' } }).decision).toBe('allow');
+  });
+
+  const claudeHook = (r: TmpRepo, input: object, cwd = r.root) => {
+    const res = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], { cwd, env: childEnv(), encoding: 'utf8', input: JSON.stringify(input) });
+    return JSON.parse(res.stdout) as { hookSpecificOutput?: { permissionDecision: string; permissionDecisionReason: string }; decision?: string };
+  };
+  const ladderRead = { tool_name: 'Read', tool_input: { file_path: 'docs/IMPLEMENTATION-LADDER.md' }, session_id: 's1' };
+
+  it('denies in the format Claude Code obeys, for the locked session only, and audits only that session', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
+    expect(claudeHook(r, ladderRead).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringMatching(/Goldfish lock on PX-1/) });
+    expect(claudeHook(r, { ...ladderRead, session_id: 'elephant' })).toEqual({});
+    const lines = readFileSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { conversationId: string; tool: string });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ conversationId: 's1', tool: 'Read' });
+  });
+
+  it('leaves Claude sessions alone during an Antigravity review', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1' }));
+    expect(claudeHook(r, ladderRead)).toEqual({});
+    expect(existsSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'))).toBe(false);
+  });
+
+  it('stops enforcing once the lock expires, and denies a lock whose expiry is not a date', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1', expiresAt: new Date(Date.now() - 1000).toISOString() }));
+    expect(claudeHook(r, ladderRead)).toEqual({});
+    expect(hook(r, forbidden).decision).toBe('allow');
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1', expiresAt: 'soon' }));
+    expect(claudeHook(r, ladderRead).hookSpecificOutput?.permissionDecision).toBe('deny');
+  });
+
+  it('finds the repository from its own location, whatever directory runs it', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
+    expect(claudeHook(r, ladderRead, tmpdir()).hookSpecificOutput?.permissionDecision).toBe('deny');
+  });
+
+  it('fails closed on an internal error while locked, open without a lock, and always exits 0', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
+    mkdirSync(join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl'));
+    const res = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], { cwd: r.root, env: childEnv(), encoding: 'utf8', input: JSON.stringify({ ...ladderRead, tool_input: { file_path: 'AGENTS.md' } }) });
+    expect(res.status).toBe(0);
+    expect(JSON.parse(res.stdout)).toMatchObject({ decision: 'deny', hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'Goldfish guard internal error.' } });
+  });
+
+  it('is wired into Claude Code with a quoted path, because the repository path holds a space', () => {
+    const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude/settings.json'), 'utf8')) as { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
+    const [entry] = settings.hooks.PreToolUse;
+    expect(entry.matcher).toBe('*');
+    expect(entry.hooks[0].command).toBe('node "$CLAUDE_PROJECT_DIR/scripts/goldfish-guard.mjs"');
   });
 });

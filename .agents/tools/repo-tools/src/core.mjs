@@ -1,10 +1,16 @@
 /**
  * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, the model router and the dispatch ledger.
- * @scope Owns `createRepoTools`, `parseGoldfishReport`, `selectModel`, `redactSecret`, `quotaFromUserStatus`, `MODEL_ALLOWLIST` and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json` and `agy-usage-ledger.json`. Ladder state changes go through `scripts/ladder.ts`.
+ * @scope Owns `createRepoTools`, `CONFIG`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
  * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
- * - WHEN a model is requested, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so every `claude-*` id is refused.
+ * - WHEN a caller names `model`, or a dispatch reaches the Hub, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so `agentapi` never receives a `claude-*` id. A Claude model is reached only through the matcher or `approvedModel`.
+ * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
+ * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
+ * - WHEN the Hub reports quota, THE repo tools SHALL use the lowest allowlisted model's reading for `antigravity_ultra.window5h`, keeping an operator's `low` or `exhausted` until that window's `resetsAt` passes; every other window is operator input plus estimates, because no live source exists.
+ * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it detached with its own `--session-id`, recorded in the lock, with `--tools` limited to `Read,Grep,Glob,Write,Edit`, no MCP servers, no auto-memory and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock, and never switch models by itself.
+ * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
+ * - WHEN a Worker ran on Claude and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
@@ -24,17 +30,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import { goldfishDecision } from '../../../../scripts/goldfish-guard.mjs';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { goldfishDecision, readLock } from '../../../../scripts/goldfish-guard.mjs';
 
 export const MODEL_ALLOWLIST = ['gemini-4-argon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium'];
-const ARGON = 'gemini-4-argon-high';
-const FLASH = 'gemini-3.8-flash-high';
-const SEMANTIC_MODEL = 'gemini-3.8-flash-medium';
 const SEMANTIC_COMMAND = 'npm run graph:semantic';
 const LS_RPC = 'exa.language_server_pb.LanguageServerService';
-const PHYSICS_SLICE = /src\/sim\/|src\/webgpu\/|\bWGSL\b|\bG3\b/;
 const CONVERSATION_POLL_MS = 3000;
 const POLL_STEP_MS = 200;
 const AGENTAPI_TIMEOUT_MS = 60_000;
@@ -49,7 +52,10 @@ const DECLARED_COUNTS = /(\d+)\s*(?:🔴\s*)?Blockers?\b[^\n]*?(\d+)\s*(?:🟡\s
 const EVIDENCE_CITATION = /([\w./-]+\.[A-Za-z]+):(\d+)(?:-(\d+))?((?:, ?\d+)*)`?(?:\s+—\s+`([^`]+)`)?/g;
 const CITATION_SLACK_LINES = 2;
 const CITATION_QUOTE_CHARS = 80;
-const AUDITED_PATH_ARG = /"(Path|TargetFile|SearchPath|SearchDirectory|DirectoryPath|CommandLine)":"((?:[^"\\]|\\.)*)/g;
+const AUDITED_PATH_ARG = /"(Path|TargetFile|SearchPath|SearchDirectory|DirectoryPath|CommandLine|file_path|path|command)":"((?:[^"\\]|\\.)*)/g;
+const QUOTA_ERROR = /rate.?limit|usage limit|quota|limit reached|too many requests|\b429\b/i;
+const GOLDFISH_TOOLS = 'Read,Grep,Glob,Write,Edit';
+const ELEPHANT_CONTRACT = '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -74,13 +80,253 @@ export function redactSecret(value, secret) {
   return secret ? String(value ?? '').split(secret).join('<redacted>') : String(value ?? '');
 }
 
-/** Picks a model: an allowlisted override, or Argon for physics and shader phases, Flash otherwise. Throws on any other id. */
-export function selectModel(sliceText, override) {
-  if (override !== undefined && override !== null) {
-    if (!MODEL_ALLOWLIST.includes(override)) throw new Error(`Model ${override} is not allowlisted (${MODEL_ALLOWLIST.join(', ')}).`);
-    return override;
+export const CONFIG = {
+  modelRegistryPath: '.agent/tmp/model-registry.json',
+  goldfishTimeoutSeconds: 3600,
+  goldfishLockTtlMs: 90 * 60_000,
+  graphFinalizerModel: 'gemini-3.8-flash-medium',
+  windows: { window5h: { burnKey: 'window5hPct', durationMs: 5 * 3_600_000 }, weekly: { burnKey: 'weeklyPct', durationMs: 7 * 86_400_000 } },
+  capabilityKeys: ['physicsMath', 'adversarialAudit', 'codebaseBreadth', 'toolEndurance', 'speed'],
+  /** Estimates, not measurements: `estBurn` has never been calibrated against a real quota reading. */
+  modelCapabilities: {
+    'gemini-4-argon-high': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2,
+      roleSuitability: { elephant: 0.98, goldfish: 0.88, worker: 1.0 },
+      estBurn: { elephant: { window5hPct: 3.0, weeklyPct: 0.8 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 4.0, weeklyPct: 1.0 } },
+      capabilities: { physicsMath: 0.95, adversarialAudit: 0.88, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.75 },
+      semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'drift-audit', 'gpu-evaluators', 'simstate'],
+    },
+    'claude-opus-5-5': {
+      host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 2,
+      roleSuitability: { elephant: 0.96, goldfish: 1.0, worker: 0.72 },
+      estBurn: { elephant: { window5hPct: 60.0, weeklyPct: 12.0 }, goldfish: { window5hPct: 18.0, weeklyPct: 3.5 }, worker: { window5hPct: 70.0, weeklyPct: 15.0 } },
+      capabilities: { physicsMath: 0.98, adversarialAudit: 0.99, codebaseBreadth: 0.85, toolEndurance: 0.55, speed: 0.6 },
+      semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'stencil-conservation', 'tautology-detection', 'macro-dag', 'adr-synthesis', 'wgsl', 'electrostatics', 'boundary-conditions'],
+    },
+    'claude-sonnet-5-5': {
+      host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 1,
+      roleSuitability: { elephant: 0.88, goldfish: 0.96, worker: 0.8 },
+      estBurn: { elephant: { window5hPct: 28.0, weeklyPct: 5.5 }, goldfish: { window5hPct: 7.0, weeklyPct: 1.4 }, worker: { window5hPct: 35.0, weeklyPct: 7.0 } },
+      capabilities: { physicsMath: 0.84, adversarialAudit: 0.93, codebaseBreadth: 0.84, toolEndurance: 0.7, speed: 0.88 },
+      semanticTags: ['adversarial-g1-g5', 'code-fit-verification', 'typescript-types', 'ui-state', 'simstate', 'session-controller', 'test-oracle-audit', 'mutant-sufficiency', 'stage-tests'],
+    },
+    'gemini-3.8-flash-high': {
+      host: 'antigravity', family: 'flash', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.72, goldfish: 0.82, worker: 0.9 },
+      estBurn: { elephant: { window5hPct: 1.5, weeklyPct: 0.4 }, goldfish: { window5hPct: 0.5, weeklyPct: 0.1 }, worker: { window5hPct: 2.0, weeklyPct: 0.5 } },
+      capabilities: { physicsMath: 0.76, adversarialAudit: 0.78, codebaseBreadth: 0.85, toolEndurance: 0.92, speed: 0.92 },
+      semanticTags: ['typescript-refactor', 'ui-components', 'vitest-port', 'tooling-scripts', 'fast-worker', 'mechanical-g2', 'stage-tests'],
+    },
+    'gemini-3.8-flash-medium': {
+      host: 'antigravity', family: 'flash', quotaPool: 'antigravity_ultra', tierRank: 0,
+      roleSuitability: { elephant: 0.5, goldfish: 0.78, worker: 0.75 },
+      estBurn: { elephant: { window5hPct: 0.8, weeklyPct: 0.2 }, goldfish: { window5hPct: 0.3, weeklyPct: 0.05 }, worker: { window5hPct: 1.0, weeklyPct: 0.2 } },
+      capabilities: { physicsMath: 0.55, adversarialAudit: 0.65, codebaseBreadth: 0.75, toolEndurance: 0.9, speed: 0.99 },
+      semanticTags: ['docs-sweep', 'ears-headers', 'css-layout', 'g1-g5-lightweight', 'ci-chore', 'graph-semantic'],
+    },
+  },
+  quotaPools: {
+    claude_pro: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 25, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 20, resetsAt: null } },
+    antigravity_ultra: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 15, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 15, resetsAt: null } },
+  },
+  roleHostPreferences: { elephant: 'claude', goldfish: 'antigravity', worker: 'antigravity' },
+  hostElephants: { claude: 'claude-opus-5-5', antigravity: 'gemini-4-argon-high' },
+  /** Text that makes a phase physics work. Test file names and the embedded Worker Contract must not match. */
+  physicsWork: /\.wgsl\b|src\/webgpu\/stages\/|\b(?:Poisson|Mehrstellen|Boris)\b|\bFermi pressure\b|\bconservation (?:law|formula|budget)/,
+  specEnd: /^(?:## Open Checkpoints|\* \*\*Missing Information)/m,
+  review: { skipsG3G4: /\bG3\b[^.\n]*\bG4\b[^.\n]*\bskip|\bskip[^.\n]*\bG3\b[^.\n]*\bG4\b/i },
+  demandProfiles: {
+    physics: { physicsMath: 0.92, speed: 0.5 },
+    session: { physicsMath: 0.65, speed: 0.8 },
+    light: { physicsMath: 0.3, speed: 0.95 },
+    standard: { physicsMath: 0.7, speed: 0.65 },
+  },
+  roleDemand: {
+    elephant: { adversarialAudit: 0.8, codebaseBreadth: 0.85, toolEndurance: 0.5 },
+    goldfish: { adversarialAudit: 0.85, codebaseBreadth: 0.7, toolEndurance: 0.6 },
+    worker: { adversarialAudit: 0.5, codebaseBreadth: 0.8, toolEndurance: 0.85 },
+  },
+  roleWeights: {
+    elephant: { physicsMath: 0.3, adversarialAudit: 0.25, codebaseBreadth: 0.25, toolEndurance: 0.1, speed: 0.1 },
+    goldfish: { physicsMath: 0.3, adversarialAudit: 0.35, codebaseBreadth: 0.15, toolEndurance: 0.1, speed: 0.1 },
+    worker: { physicsMath: 0.25, adversarialAudit: 0.1, codebaseBreadth: 0.25, toolEndurance: 0.3, speed: 0.1 },
+  },
+  demandTags: [
+    ['wgsl', /\.wgsl\b|\bWGSL\b/], ['webgpu', /src\/webgpu|WebGPU/], ['electrostatics', /Poisson|electrostat|\bphi\b/i], ['pic-solver', /\bPIC\b|particle-in-cell|\bdeposit/i],
+    ['multi-file-refactor', /decoupl|migrat|refactor/i], ['code-fit', /code-fit/i], ['mutation-harness', /mutants\.json|mutation:/], ['drift-audit', /drift audit/i], ['gpu-evaluators', /evaluators\.ts/],
+    ['simstate', /SimState/], ['physics-invariants', /conservation|Gauss|invariant/i], ['stencil-conservation', /stencil|Mehrstellen/], ['boundary-conditions', /Dirichlet|boundary/i],
+    ['ui-state', /src\/ui\//], ['session-controller', /sessionController/], ['typescript-types', /\btyped?\b|\btsc\b/], ['test-oracle-audit', /oracle|acceptance/i], ['mutant-sufficiency', /Mutation Regression|mutant/i],
+    ['stage-tests', /tests\/(?:gpu|ui)\//], ['adversarial-g1-g5', /Goldfish/], ['tooling-scripts', /\bscripts\b/], ['vitest-port', /vitest/i], ['docs-sweep', /\bdocs\//], ['ears-headers', /@invariants/], ['css-layout', /\bCSS\b/], ['ci-chore', /\bCI\b/], ['graph-semantic', /graph:semantic/],
+  ],
+};
+
+const SEVERITY = ['normal', 'low', 'exhausted'];
+const clampDemand = (value) => Math.min(0.95, Math.max(0.2, value));
+const worstState = (a, b) => (SEVERITY.indexOf(a) >= SEVERITY.indexOf(b) ? a : b);
+
+/** A window with its reset applied. `resetsAt` passing restores that window alone. */
+function liveWindow(window, now) {
+  const resetMs = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+  return now > resetMs ? { ...window, remainingPct: 100, state: 'normal', resetsAt: null } : window;
+}
+
+/** One pool's state for one dispatch: a window is `exhausted` if the dispatch cannot fit, `low` if it would end at or below the threshold. */
+export function evaluatePoolQuota(pool, model, role, now = Date.now()) {
+  const states = {};
+  const remaining = [];
+  for (const [name, { burnKey }] of Object.entries(CONFIG.windows)) {
+    const window = liveWindow(pool[name], now);
+    const burn = model.estBurn[role][burnKey];
+    remaining.push(window.remainingPct);
+    if (window.state === 'exhausted' || window.remainingPct <= 0 || window.remainingPct < burn) states[name] = 'exhausted';
+    else if (window.state === 'low' || window.remainingPct <= window.lowThresholdPct || window.remainingPct - burn <= window.lowThresholdPct) states[name] = 'low';
+    else states[name] = 'normal';
   }
-  return PHYSICS_SLICE.test(sliceText) ? ARGON : FLASH;
+  return {
+    window5hState: states.window5h,
+    weeklyState: states.weekly,
+    effectiveState: worstState(states.window5h, states.weekly),
+    limitingWindows: Object.keys(states).filter((name) => states[name] !== 'normal'),
+    compositeRemainingPct: Math.min(...remaining),
+  };
+}
+
+/** Deducts one launched dispatch, once per `dispatchId`. A window's reset clock starts at its first deduction, or it would never reset. */
+export function recordDispatchBurn(registry, { dispatchId, modelId, role, models = CONFIG.modelCapabilities, now = Date.now() }) {
+  if (registry.dispatches[dispatchId]) return false;
+  const model = models[modelId];
+  const pool = registry.quotaPools[model.quotaPool];
+  for (const [name, { burnKey, durationMs }] of Object.entries(CONFIG.windows)) {
+    const window = liveWindow(pool[name], now);
+    pool[name] = { ...window, remainingPct: Math.max(0, window.remainingPct - model.estBurn[role][burnKey]), resetsAt: window.resetsAt ?? new Date(now + durationMs).toISOString() };
+  }
+  registry.dispatches[dispatchId] = { modelId, role, ts: new Date(now).toISOString() };
+  return true;
+}
+
+/** What a phase asks of a model, from its spec text. Handoff notes and the Worker Contract are not spec, so a passing mention cannot make a phase physics work. */
+export function demandFromText({ phaseId, role, text, hasMutants = false, taskHints = [] }) {
+  const spec = text.replace(/^## Worker Contract[\s\S]*?^---$/m, '');
+  const body = [spec.split(CONFIG.specEnd)[0], ...taskHints].join('\n');
+  const full = [spec, ...taskHints].join('\n');
+  const physics = /^PHYS-/.test(phaseId) || CONFIG.physicsWork.test(body);
+  const light = !/^PHYS-/.test(phaseId) && (CONFIG.review.skipsG3G4.test(full) || !/src\//.test(body));
+  const session = /src\/ui\/|sessionController/.test(body);
+  const profile = light ? 'light' : physics ? 'physics' : session ? 'session' : 'standard';
+  const target = { ...CONFIG.roleDemand[role], ...CONFIG.demandProfiles[profile] };
+  if (profile === 'physics' && role === 'goldfish') target.adversarialAudit = 0.9;
+  if (hasMutants) {
+    target.adversarialAudit += 0.05;
+    target.toolEndurance += 0.05;
+  }
+  const D = Object.fromEntries(CONFIG.capabilityKeys.map((key) => [key, clampDemand(target[key])]));
+  return { profile, D, W: CONFIG.roleWeights[role], semanticTokens: CONFIG.demandTags.filter(([, pattern]) => pattern.test(full)).map(([tag]) => tag) };
+}
+
+/** Deficit-Penalized Sufficiency: a shortfall costs twice its size, a surplus earns little, so a stronger model is not preferred for capacity it will not use. */
+export function scoreModel(id, model, demand, role, elephantFamily = null) {
+  let sufficiency = 0;
+  for (const key of CONFIG.capabilityKeys) {
+    const gap = demand.D[key] - model.capabilities[key];
+    sufficiency += demand.W[key] * (gap > 0 ? 1 - 2 * gap : 1 - 0.15 * gap);
+  }
+  const capabilityAlignment = model.roleSuitability[role] * sufficiency;
+  const matchedTags = model.semanticTags.filter((tag) => demand.semanticTokens.includes(tag));
+  const tagSimilarity = Math.min(1, matchedTags.length / Math.max(1, Math.min(demand.semanticTokens.length, 5)));
+  const diversityBonus = role === 'goldfish' && elephantFamily && model.family !== elephantFamily ? 0.18 : 0;
+  const burn = model.estBurn[role];
+  const burnEfficiencyCost = (burn.window5hPct / 100) * 0.22 + (burn.weeklyPct / 100) * 0.35;
+  const fitScore = 0.6 * capabilityAlignment + 0.25 * tagSimilarity + diversityBonus - burnEfficiencyCost;
+  return { id, host: model.host, family: model.family, quotaPool: model.quotaPool, tierRank: model.tierRank, estBurn: burn, fitScore, capabilityAlignment, tagSimilarity, matchedTags, diversityBonus, burnEfficiencyCost };
+}
+
+/** Ranks every model, and takes the best on the preferred host as `primaryMatch`. */
+export function rankModels({ role, demand, models = CONFIG.modelCapabilities, preferredHost, elephantFamily = null }) {
+  const fullScorecard = Object.entries(models).map(([id, model]) => scoreModel(id, model, demand, role, elephantFamily)).sort((a, b) => b.fitScore - a.fitScore);
+  const primaryMatch = fullScorecard.find((entry) => entry.host === preferredHost);
+  if (!primaryMatch) throw new Error(`No model runs on host ${preferredHost}.`);
+  return { role, demand, primaryMatch, fullScorecard };
+}
+
+/** Stops automatic dispatch while either window of the primary's pool is `low` or `exhausted`. Returns `{ allowed: true, selected, decision }`, or the approval request. */
+export function evaluateQuotaApprovalGate({ role, phaseId, match, pools, models = CONFIG.modelCapabilities, elephantFamily = null, confirmQuotaDecision, approvedModel, now = Date.now() }) {
+  const { primaryMatch, fullScorecard } = match;
+  const quotaOf = (entry) => evaluatePoolQuota(pools[entry.quotaPool], models[entry.id], role, now);
+  const primaryQuota = quotaOf(primaryMatch);
+  const scored = (entry) => ({ model: entry.id, fitScore: entry.fitScore, estBurn: entry.estBurn });
+
+  const lowerCandidates = fullScorecard.filter((entry) => entry.quotaPool === primaryMatch.quotaPool && entry.tierRank < primaryMatch.tierRank);
+  const lower = lowerCandidates.find((entry) => quotaOf(entry).effectiveState !== 'exhausted') ?? lowerCandidates[0];
+  const downgradeQuota = lower ? quotaOf(lower) : null;
+  const downgrade = lower ? { ...scored(lower), state: downgradeQuota.effectiveState, viable: downgradeQuota.effectiveState !== 'exhausted' } : { model: null, viable: false, reason: 'No lower-tier model on this provider.' };
+
+  const otherPool = Object.keys(pools).find((name) => name !== primaryMatch.quotaPool);
+  const composite = (name) => Math.min(...Object.keys(CONFIG.windows).map((key) => liveWindow(pools[name][key], now).remainingPct));
+  const alternative = composite(otherPool) > composite(primaryMatch.quotaPool) ? fullScorecard.find((entry) => entry.quotaPool === otherPool) : null;
+  const alternativeQuota = alternative ? quotaOf(alternative) : null;
+  const switchProvider = alternative
+    ? {
+        ...scored(alternative),
+        quotaPool: otherPool,
+        window5h: liveWindow(pools[otherPool].window5h, now).remainingPct,
+        weekly: liveWindow(pools[otherPool].weekly, now).remainingPct,
+        state: alternativeQuota.effectiveState,
+        viable: alternativeQuota.effectiveState !== 'exhausted',
+        homoModelWarning: role === 'goldfish' && elephantFamily === alternative.family,
+      }
+    : { model: null, viable: false, reason: 'The other provider has no more quota left.' };
+  const forcePrimary = { model: primaryMatch.id, viable: primaryQuota.effectiveState === 'low' };
+  const options = { downgrade, switchProvider, forcePrimary };
+
+  if (approvedModel) {
+    const entry = fullScorecard.find((candidate) => candidate.id === approvedModel);
+    if (!entry) throw new Error(`Unknown model ${approvedModel}.`);
+    if (quotaOf(entry).effectiveState === 'exhausted') throw new Error(`${approvedModel} has no quota left for this dispatch.`);
+    return { allowed: true, selected: entry, decision: 'approved_model' };
+  }
+  if (primaryQuota.effectiveState === 'normal') return { allowed: true, selected: primaryMatch, decision: 'automatic' };
+  if (confirmQuotaDecision) {
+    const option = { downgrade, switch_provider: switchProvider, force_primary: forcePrimary }[confirmQuotaDecision];
+    if (!option) throw new Error(`Unknown confirmQuotaDecision ${confirmQuotaDecision}.`);
+    if (!option.viable) throw new Error(`${confirmQuotaDecision} is not viable: ${option.reason ?? 'that window is exhausted.'}`);
+    return { allowed: true, selected: fullScorecard.find((entry) => entry.id === option.model), decision: confirmQuotaDecision };
+  }
+  return {
+    allowed: false,
+    payload: {
+      dispatched: false,
+      status: 'QUOTA_APPROVAL_REQUIRED',
+      requiresOperatorApproval: true,
+      role,
+      phaseId,
+      limitingWindows: primaryQuota.limitingWindows,
+      primaryMatch,
+      primaryQuota,
+      options,
+      elephantActionRequired: `Ask the operator how to proceed, then repeat this dispatch with confirmQuotaDecision (downgrade, switch_provider or force_primary) or approvedModel. ${primaryMatch.id} is limited by ${primaryQuota.limitingWindows.join(' and ')}.`,
+    },
+  };
+}
+
+/** The model an explicit `model` input may name: the Hub starts only allowlisted models, so every `claude-*` id is refused here. */
+export function requireAllowlisted(model) {
+  if (!MODEL_ALLOWLIST.includes(model)) throw new Error(`Model ${model} is not allowlisted (${MODEL_ALLOWLIST.join(', ')}).`);
+  return model;
+}
+
+export function defaultRegistry() {
+  return { quotaPools: structuredClone(CONFIG.quotaPools), roleHostPreferences: { ...CONFIG.roleHostPreferences }, capabilityOverrides: {}, dispatches: {}, activeDispatches: {}, graphFinalizers: {} };
+}
+
+/** Capabilities with the registry's overrides merged in. An override cannot change a model's host or pool. */
+export function modelsWithOverrides(overrides = {}) {
+  const models = structuredClone(CONFIG.modelCapabilities);
+  for (const [id, override] of Object.entries(overrides)) {
+    if (!models[id]) throw new Error(`Unknown model ${id}.`);
+    for (const key of ['roleSuitability', 'estBurn', 'capabilities']) Object.assign(models[id][key], override[key]);
+    if (override.semanticTags) models[id].semanticTags = override.semanticTags;
+  }
+  return models;
 }
 
 /**
@@ -118,6 +364,14 @@ export function quotaFromUserStatus(status) {
   return result;
 }
 
+function defaultSpawnDetached(command, cwd) {
+  const child = spawn('bash', ['-c', command], { cwd, detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
+}
+
+const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
+
 function defaultRunLadder(root) {
   return (args) => {
     const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -126,12 +380,24 @@ function defaultRunLadder(root) {
   };
 }
 
-export function createRepoTools({ root, home = os.homedir(), runLadder = defaultRunLadder(root) }) {
+export function createRepoTools({ root, home = os.homedir(), runLadder = defaultRunLadder(root), spawnDetached = defaultSpawnDetached, conversationPollMs = CONVERSATION_POLL_MS }) {
   const tmp = (name) => path.join(root, '.agent', 'tmp', name);
   const LOCK = tmp('goldfish-lock.json');
   const LEDGER = tmp('agy-usage-ledger.json');
   const STATUS_FILE = path.join(root, 'graphify-out', '.graphify_update_status.json');
   const conversationsDir = path.join(home, '.gemini', 'antigravity', 'conversations');
+
+  const REGISTRY = path.join(root, CONFIG.modelRegistryPath);
+  const readRegistry = () => {
+    const stored = readJson(REGISTRY) ?? {};
+    const base = defaultRegistry();
+    for (const [name, pool] of Object.entries(base.quotaPools)) {
+      for (const window of Object.keys(CONFIG.windows)) pool[window] = { ...pool[window], ...stored.quotaPools?.[name]?.[window] };
+    }
+    return { ...base, ...stored, quotaPools: base.quotaPools, roleHostPreferences: { ...base.roleHostPreferences, ...stored.roleHostPreferences } };
+  };
+  const writeRegistry = (registry) => writeJson(REGISTRY, registry);
+  const elephantFamily = (registry) => registry.activeDispatches.elephant?.family ?? CONFIG.modelCapabilities[CONFIG.hostElephants[registry.roleHostPreferences.elephant]].family;
 
   const requirePhase = (phaseId) => {
     if (typeof phaseId !== 'string' || !ID_PATTERN.test(phaseId)) throw new Error('phaseId is required.');
@@ -203,7 +469,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const before = conversationIds();
     const res = agentapi(hub, ['new-conversation', `--model=${model}`, `--title=${title}`, '--', prompt]);
     if (!res.ok) return { started: false, error: res.output.slice(0, 500) };
-    const deadline = Date.now() + CONVERSATION_POLL_MS;
+    const deadline = Date.now() + conversationPollMs;
     for (;;) {
       const fresh = [...conversationIds()].filter((id) => !before.has(id));
       if (fresh.length > 0) return { started: true, conversationId: fresh[0] };
@@ -249,7 +515,19 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     }
   };
 
-  const ladderQuery = async ({ query, phaseId }) => {
+  /** The Hub's reading replaces the ledger's estimate for the one window it reports. An operator's `low` or `exhausted` holds until that window resets. */
+  const syncLiveQuota = async (registry, now = Date.now()) => {
+    const readings = (await fetchQuota()).quota?.filter((q) => typeof q.remainingFraction === 'number') ?? [];
+    const allowlisted = readings.filter((q) => MODEL_ALLOWLIST.includes(q.model));
+    const fractions = allowlisted.length > 0 ? allowlisted : readings;
+    if (fractions.length === 0) return registry;
+    const reading = fractions.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
+    const current = liveWindow(registry.quotaPools.antigravity_ultra.window5h, now);
+    registry.quotaPools.antigravity_ultra.window5h = { ...current, remainingPct: reading.remainingFraction * 100, resetsAt: reading.resetTime ?? current.resetsAt, lastSyncedAt: new Date(now).toISOString() };
+    return registry;
+  };
+
+  const ladderQuery = async ({ query, phaseId, role, preferredHost, taskHints }) => {
     if (query === 'status') return { output: ladder('status') };
     if (query === 'matrix') return { output: ladder('ready') };
     if (query === 'get_phase') return { output: ladder('brief', requirePhase(phaseId)) };
@@ -258,16 +536,23 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       const ledger = readJson(LEDGER);
       return { allowedModels: MODEL_ALLOWLIST, dispatches: ledger?.entries?.length ?? 0, ledger: path.relative(root, LEDGER), ...(await fetchQuota()) };
     }
+    if (query === 'model_capabilities') {
+      const registry = await syncLiveQuota(readRegistry());
+      return { models: modelsWithOverrides(registry.capabilityOverrides), registry, quotaNote: 'Only antigravity_ultra.window5h is read live. Other windows are operator input plus estimates, and manual sessions are not counted.' };
+    }
+    if (query === 'match_model') return matchModelForDispatch({ role, phaseId: requirePhase(phaseId), preferredHost, taskHints });
+    if (query === 'elephant_checkpoint') return detectElephantCheckpoint(phaseId);
+    if (query === 'worker_checkpoint') return detectWorkerCheckpoint(phaseId);
     throw new Error(`Unknown query ${query}.`);
   };
 
   /** Every phase block of the ladder, as `{ id, status }`. */
-  const ladderPhases = () => {
+  const ladderBlocks = () => {
     const file = path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md');
     if (!fs.existsSync(file)) return [];
-    const blocks = fs.readFileSync(file, 'utf8').split(/^(?=## Phase `)/m).filter((block) => block.startsWith('## Phase `'));
-    return blocks.map((block) => ({ id: /^## Phase `([^`]+)`/.exec(block)[1], status: /^\* \*\*Status:\*\* (\S+)/m.exec(block)?.[1] ?? null }));
+    return fs.readFileSync(file, 'utf8').split(/^(?=## Phase `)/m).filter((block) => block.startsWith('## Phase `'));
   };
+  const ladderPhases = () => ladderBlocks().map((block) => ({ id: /^## Phase `([^`]+)`/.exec(block)[1], status: /^\* \*\*Status:\*\* (\S+)/m.exec(block)?.[1] ?? null, block }));
   const phaseIsDone = (id) => ladderPhases().find((p) => p.id === id)?.status === 'DONE';
   /** Without a ladder file there is nothing to check against, so `ladder note` reports the error. */
   const phaseExists = (id) => !fs.existsSync(path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md')) || ladderPhases().some((p) => p.id === id);
@@ -303,17 +588,72 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return { auditExport: { ok: res.status === 0, output: `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').at(-1) } };
   };
 
-  const dispatchGoldfish = async ({ phaseId, model, mode }) => {
+  /** The spec a role acts on. A Worker's handoff outranks the slice, because it carries the resolved spec. */
+  const extractPhaseDemand = ({ phaseId, role, taskHints = [] }) => {
+    const files = [tmp(`phase-${phaseId}-slice.md`), tmp(`phase-${phaseId}-handoff.md`)];
+    const source = (role === 'worker' ? files.reverse() : files).find((file) => fs.existsSync(file));
+    const text = source ? fs.readFileSync(source, 'utf8') : (ladderPhases().find((p) => p.id === phaseId)?.block ?? '');
+    return demandFromText({ phaseId, role, text, taskHints, hasMutants: fs.existsSync(path.join(root, 'docs', 'audits', `${phaseId}-mutants.json`)) });
+  };
+
+  const matchModelForDispatch = ({ role, phaseId, preferredHost, taskHints = [] }, registry = readRegistry()) => {
+    if (!CONFIG.roleWeights[role]) throw new Error(`Unknown role ${role}.`);
+    return rankModels({ role, demand: extractPhaseDemand({ phaseId, role, taskHints }), models: modelsWithOverrides(registry.capabilityOverrides), preferredHost: preferredHost ?? registry.roleHostPreferences[role], elephantFamily: elephantFamily(registry) });
+  };
+
+  /** Matches, then applies the quota gate. An explicit `model` replaces the primary but never skips the gate. */
+  const gateDispatch = async ({ role, id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
+    const registry = await syncLiveQuota(readRegistry());
+    const match = matchModelForDispatch({ role, phaseId: id, preferredHost, taskHints }, registry);
+    const primaryMatch = model ? match.fullScorecard.find((entry) => entry.id === model) : match.primaryMatch;
+    const gate = evaluateQuotaApprovalGate({ role, phaseId: id, match: { ...match, primaryMatch }, pools: registry.quotaPools, models: modelsWithOverrides(registry.capabilityOverrides), elephantFamily: elephantFamily(registry), confirmQuotaDecision, approvedModel });
+    return { ...gate, registry };
+  };
+
+  /** Records who runs a role, and deducts burn only for a launch. A later launch at the same checkpoint is a new attempt: a failed one never reaches here. */
+  const noteDispatch = ({ registry, role, id, selected, checkpoint, launched }) => {
+    registry.activeDispatches[role] = { model: selected.id, host: selected.host, family: selected.family, phaseId: id, ts: new Date().toISOString() };
+    if (launched) {
+      const prefix = `${id}:${role}:${checkpoint}:`;
+      const attempt = Object.keys(registry.dispatches).filter((key) => key.startsWith(prefix)).length;
+      recordDispatchBurn(registry, { dispatchId: `${prefix}${attempt}`, modelId: selected.id, role, models: modelsWithOverrides(registry.capabilityOverrides) });
+    }
+    writeRegistry(registry);
+  };
+
+  /** Starts a Claude Goldfish detached: a review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
+  const launchClaudeGoldfish = ({ id, model, sessionId, mode }) => {
+    const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says. You run on Claude Code: use Read and Grep where the contract says read_file and grep_search, give Grep and Glob a path inside the searchable roots, skip codegraph_explore, and run the stages in order in this session.`;
+    const claude = ['timeout', '--kill-after=5s', `${CONFIG.goldfishTimeoutSeconds}s`, 'claude', '-p', prompt, '--model', model, '--session-id', sessionId, '--tools', GOLDFISH_TOOLS, '--allowedTools', GOLDFISH_TOOLS, '--strict-mcp-config'];
+    const log = `.agent/tmp/phase-${id}-goldfish-claude.log`;
+    const exit = `.agent/tmp/phase-${id}-goldfish-claude.exit`;
+    const command = `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ${claude.map(shellQuote).join(' ')} < /dev/null > ${shellQuote(log)} 2>&1; echo $? > ${shellQuote(exit)}`;
+    const launched = mode !== 'prompt_only';
+    recordDispatch({ phaseId: id, role: 'goldfish', model, conversationId: sessionId, mode: launched ? 'claude' : 'prompt_only' });
+    if (launched) spawnDetached(command, root);
+    return { mode: launched ? 'claude' : 'prompt_only', phaseId: id, model, conversationId: sessionId, prompt, command };
+  };
+
+  const dispatchGoldfish = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
     const id = requirePhase(phaseId);
-    if (fs.existsSync(LOCK)) throw new Error('A Goldfish lock is already active; finish it with complete_goldfish or clear it with restore_locks.');
+    if (model !== undefined && model !== null) requireAllowlisted(model);
+    if (readLock(root) !== null) throw new Error('A Goldfish lock is already active; finish it with complete_goldfish or clear it with restore_locks.');
     ladder('export-slice', id);
-    const chosen = selectModel(fs.readFileSync(tmp(`phase-${id}-slice.md`), 'utf8'), model);
-    writeJson(LOCK, { phaseId: id, createdAt: new Date().toISOString(), model: chosen });
+    const gate = await gateDispatch({ role: 'goldfish', id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel });
+    if (!gate.allowed) return gate.payload;
+    const { selected, registry, decision } = gate;
+    const onClaude = selected.host === 'claude';
+    const sessionId = onClaude ? randomUUID() : undefined;
+    const now = Date.now();
+    writeJson(LOCK, { phaseId: id, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CONFIG.goldfishLockTtlMs).toISOString(), model: selected.id, ...(sessionId ? { sessionId } : {}) });
     const purged = purgeOtherPhases(id);
     fs.rmSync(tmp(`phase-${id}-goldfish-audit.jsonl`), { force: true });
     for (const stage of STAGES) fs.rmSync(tmp(`phase-${id}-goldfish-${stage}.md`), { force: true });
+    for (const suffix of ['log', 'exit']) fs.rmSync(tmp(`phase-${id}-goldfish-claude.${suffix}`), { force: true });
     const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says.`;
-    return { lockActive: true, purged, ...(await handoff({ role: 'goldfish', phaseId: id, model: chosen, prompt, title: `Goldfish ${id}`, mode })) };
+    const started = onClaude ? launchClaudeGoldfish({ id, model: selected.id, sessionId, mode }) : await handoff({ role: 'goldfish', phaseId: id, model: selected.id, prompt, title: `Goldfish ${id}`, mode });
+    noteDispatch({ registry, role: 'goldfish', id, selected, checkpoint: 'STAGE_2_DISPATCH_GOLDFISH', launched: started.mode !== 'prompt_only' });
+    return { dispatched: true, lockActive: true, purged, quotaDecision: decision, ...started };
   };
 
   const newestReport = (id, sinceMs) => {
@@ -392,6 +732,14 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     if (entry === null) return true;
     if (entry.decision === 'deny') return false;
     if (entry.decision !== 'allow') return true;
+    let args = null;
+    try {
+      args = JSON.parse(String(entry.args));
+    } catch {
+      args = null;
+    }
+    // A whole call is rechecked as the guard saw it: a Glob's path and pattern decide together. Truncated args fall back to one path at a time.
+    if (args && typeof args === 'object') return goldfishDecision({ name: entry.tool, args }, { phaseId: id }, root, entry.conversationId).decision === 'deny';
     return [...String(entry.args ?? '').matchAll(AUDITED_PATH_ARG)].some(([, key, value]) =>
       goldfishDecision({ name: entry.tool, args: { [key]: value } }, { phaseId: id }, root, entry.conversationId).decision === 'deny');
   };
@@ -407,6 +755,24 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     });
   };
 
+  /** A failed Claude Goldfish leaves an exit code. A quota failure marks its window and asks the operator; nothing switches model by itself. */
+  const claudeGoldfishFailure = (id, notReady) => {
+    const exit = readJson(tmp(`phase-${id}-goldfish-claude.exit`));
+    if (exit === null || exit === 0) return null;
+    const logFile = tmp(`phase-${id}-goldfish-claude.log`);
+    const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+    if (!QUOTA_ERROR.test(log)) return notReady(`The Claude Goldfish exited ${exit}; see ${path.relative(root, logFile)}.`);
+    const registry = readRegistry();
+    const models = modelsWithOverrides(registry.capabilityOverrides);
+    const modelId = registry.activeDispatches.goldfish?.model;
+    registry.quotaPools[models[modelId].quotaPool][/week/i.test(log) ? 'weekly' : 'window5h'].state = 'exhausted';
+    writeRegistry(registry);
+    fs.rmSync(LOCK, { force: true });
+    const match = matchModelForDispatch({ role: 'goldfish', phaseId: id, preferredHost: 'claude' }, registry);
+    const primaryMatch = match.fullScorecard.find((entry) => entry.id === modelId);
+    return { lockActive: false, ...evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: id, match: { ...match, primaryMatch }, pools: registry.quotaPools, models, elephantFamily: elephantFamily(registry) }).payload };
+  };
+
   const completeGoldfish = ({ phaseId }) => {
     const id = requirePhase(phaseId);
     const lock = readJson(LOCK);
@@ -419,7 +785,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const assembled = assembleStages(id, since);
     if (assembled?.incomplete) return notReady('G1 and G2 stage reports are required.');
     const single = assembled ? null : newestReport(id, since);
-    if (!assembled && !single) return notReady('No report newer than the dispatch exists yet.');
+    if (!assembled && !single) return claudeGoldfishFailure(id, notReady) ?? notReady('No report newer than the dispatch exists yet.');
     const reportFile = assembled?.file ?? single.file;
     const reportText = assembled?.text ?? fs.readFileSync(single.file, 'utf8');
 
@@ -482,8 +848,10 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       ...ids('REJECT').map((r) => `REJECT ${r.finding}: ${r.note}`),
     ].filter(Boolean);
     if (summary.length > 0) ladder('note', id, `Goldfish resolved: ${summary.join('; ')}`);
-    const requiresOperatorApproval = resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0 || gate.unverifiedCitations?.length > 0;
-    const record = { phaseId: id, resolutions: table, requiresOperatorApproval, operatorApproved: Boolean(operatorApproved) };
+    const registry = readRegistry();
+    const homoModel = registry.activeDispatches.goldfish?.family === elephantFamily(registry);
+    const requiresOperatorApproval = homoModel || resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0 || gate.unverifiedCitations?.length > 0;
+    const record = { phaseId: id, resolutions: table, requiresOperatorApproval, operatorApproved: Boolean(operatorApproved), ...(homoModel ? { reason: 'homo-model-elephant-goldfish' } : {}) };
     writeJson(tmp(`phase-${id}-goldfish-resolution.json`), record);
     return { ...record, ...autoExport(id, { refreshSlice: true }) };
   };
@@ -491,7 +859,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
   const workerBlockers = (id) => {
     const reasons = [];
     const gate = readJson(tmp(`phase-${id}-goldfish-gate.json`));
-    if (fs.existsSync(LOCK)) reasons.push('A Goldfish lock is active.');
+    if (readLock(root) !== null) reasons.push('A Goldfish lock is active.');
     if (!gate) return [...reasons, `complete_goldfish has not run for ${id}.`];
     const resolution = readJson(tmp(`phase-${id}-goldfish-resolution.json`));
     const approved = resolution?.operatorApproved === true;
@@ -505,22 +873,132 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const resolved = new Set((resolution?.resolutions ?? []).map((r) => r.finding));
     const open = gate.findings.filter((f) => f.severity !== 'Nit' && !resolved.has(f.id)).map((f) => f.id);
     if (open.length > 0) reasons.push(`Unresolved Blocker or Major findings: ${open.join(', ')}.`);
-    if (resolution?.requiresOperatorApproval && !approved) reasons.push('A REJECT or DEFER needs operator approval.');
+    if (resolution?.requiresOperatorApproval && !approved) reasons.push(resolution.reason === 'homo-model-elephant-goldfish' ? 'The Elephant and Goldfish share a model family; this needs operator approval.' : 'A REJECT or DEFER needs operator approval.');
     const dirty = srcStatus();
     if (dirty) reasons.push(`src/ is not clean:\n${dirty}`);
     return reasons;
   };
 
-  const dispatchWorker = async ({ phaseId, model, mode }) => {
+  const dispatchWorker = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
     const id = requirePhase(phaseId);
+    if (model !== undefined && model !== null) requireAllowlisted(model);
     const blockers = workerBlockers(id);
     if (blockers.length > 0) return { dispatched: false, phaseId: id, blockers };
     ladder('handoff', id);
-    const chosen = selectModel(fs.readFileSync(tmp(`phase-${id}-handoff.md`), 'utf8'), model);
-    const prompt = `Execute phase ${id}. Read .agent/tmp/phase-${id}-handoff.md and follow it exactly.`;
-    return { dispatched: true, ...(await handoff({ role: 'worker', phaseId: id, model: chosen, prompt, title: `Worker ${id}`, mode })) };
+    const gate = await gateDispatch({ role: 'worker', id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel });
+    if (!gate.allowed) return gate.payload;
+    const { selected, registry, decision } = gate;
+    const { checkpoint } = detectWorkerCheckpoint(id);
+    const prompt = `Execute phase ${id}. Read .agent/tmp/phase-${id}-handoff.md and follow it exactly.${checkpoint === 'W1_START_AND_BASELINE' ? '' : ` Resume from ${checkpoint}: continue the work in the tree or the \`WIP ${id}\` stash, and revert nothing.`}`;
+    if (selected.host === 'claude') {
+      recordDispatch({ phaseId: id, role: 'worker', model: selected.id, conversationId: null, mode: 'prompt_only' });
+      noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: false });
+      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `claude --model ${selected.id} ${shellQuote(prompt)}` };
+    }
+    const started = await handoff({ role: 'worker', phaseId: id, model: selected.id, prompt, title: `Worker ${id}`, mode });
+    noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: started.mode === 'desktop' });
+    return { dispatched: true, quotaDecision: decision, checkpoint, ...started };
   };
 
+  const dispatchElephant = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
+    const id = requirePhase(phaseId);
+    if (model !== undefined && model !== null) requireAllowlisted(model);
+    const gate = await gateDispatch({ role: 'elephant', id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel });
+    if (!gate.allowed) return gate.payload;
+    const { selected, registry, decision } = gate;
+    const { checkpoint } = detectElephantCheckpoint(id);
+    const prompt = `Act as the Elephant for phase ${id}, resuming at ${checkpoint}. Read ${ELEPHANT_CONTRACT} and continue from that stage.`;
+    if (selected.host === 'claude') {
+      recordDispatch({ phaseId: id, role: 'elephant', model: selected.id, conversationId: null, mode: 'prompt_only' });
+      noteDispatch({ registry, role: 'elephant', id, selected, checkpoint, launched: false });
+      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `claude --model ${selected.id} ${shellQuote(prompt)}` };
+    }
+    const started = await handoff({ role: 'elephant', phaseId: id, model: selected.id, prompt, title: `Elephant ${id}`, mode });
+    noteDispatch({ registry, role: 'elephant', id, selected, checkpoint, launched: started.mode === 'desktop' });
+    return { dispatched: true, quotaDecision: decision, checkpoint, ...started };
+  };
+
+  const dispatchRole = ({ role, ...input }) => {
+    const dispatchers = { elephant: dispatchElephant, goldfish: dispatchGoldfish, worker: dispatchWorker };
+    if (!dispatchers[role]) throw new Error(`Unknown role ${role}.`);
+    return dispatchers[role](input);
+  };
+
+  /** Where the loop stands for a phase, from files and the ladder, so a new Elephant on either host can resume. */
+  const detectElephantCheckpoint = (phaseId) => {
+    const id = requirePhase(phaseId);
+    const phase = ladderPhases().find((p) => p.id === id);
+    const base = { phaseId: id, status: phase?.status ?? null };
+    if (base.status === 'DONE') {
+      const logFile = path.join(root, 'docs', 'logs', 'ELEPHANT-LOG.md');
+      const marker = `Drift audit of ${id}`;
+      const audited = ladderBlocks().some((block) => block.includes(marker)) || (fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8').includes(marker));
+      return { ...base, checkpoint: 'STAGE_5_DRIFT_AUDIT', audited };
+    }
+    if (base.status === 'IN_PROGRESS') return { ...base, checkpoint: 'STAGE_4_DISPATCH_WORKER', workerRunning: true };
+    if (readLock(root)?.phaseId === id) return { ...base, checkpoint: 'STAGE_2_DISPATCH_GOLDFISH', reviewRunning: true };
+    const present = (name) => fs.existsSync(tmp(`phase-${id}-${name}`));
+    if (present('handoff.md') || (present('goldfish-gate.json') && present('goldfish-resolution.json'))) return { ...base, checkpoint: 'STAGE_4_DISPATCH_WORKER', workerRunning: false };
+    if (present('goldfish-gate.json')) return { ...base, checkpoint: 'STAGE_3_RESOLVE_GOLDFISH' };
+    return { ...base, checkpoint: /Code-fit pass/.test(phase?.block ?? '') ? 'STAGE_2_DISPATCH_GOLDFISH' : 'STAGE_1_SPEC_AND_CODEFIT' };
+  };
+
+  const gitOutput = (...args) => {
+    const res = spawnSync('git', ['--no-optional-locks', ...args], { cwd: root, encoding: 'utf8' });
+    return res.status === 0 ? res.stdout.trim() : '';
+  };
+
+  /** Where a Worker stands. Dirty work or a `WIP <ID>` stash is continued, never reverted (Worker Contract item 3). */
+  const detectWorkerCheckpoint = (phaseId) => {
+    const id = requirePhase(phaseId);
+    const status = ladderPhases().find((p) => p.id === id)?.status ?? null;
+    const base = { phaseId: id, status };
+    if (status === 'DONE') return { ...base, checkpoint: 'W4_CLOSEOUT' };
+    const dirty = gitOutput('status', '--porcelain', '--', 'src/', 'tests/') !== '';
+    const stashed = gitOutput('stash', 'list', '--fixed-strings', `--grep=WIP ${id}`) !== '';
+    if (status !== 'IN_PROGRESS' && status !== 'BLOCKED' && !stashed) return { ...base, checkpoint: 'W1_START_AND_BASELINE' };
+    if (dirty || stashed) return { ...base, checkpoint: 'W2_IMPL_IN_PROGRESS', dirty, stashed };
+    if (gitOutput('log', '-1', '--oneline', '--fixed-strings', `--grep=(${id})`) === '') return { ...base, checkpoint: 'W1_START_AND_BASELINE' };
+    const failures = mutationGate(id).result?.failures ?? ['unreadable mutation gate'];
+    return { ...base, checkpoint: failures.length > 0 ? 'W3_MUTATION_GATE' : 'W4_CLOSEOUT', failures };
+  };
+
+  const switchRole = ({ role, host }) => {
+    if (!CONFIG.roleWeights[role]) throw new Error(`Unknown role ${role}.`);
+    if (!CONFIG.hostElephants[host]) throw new Error(`Unknown host ${host}.`);
+    const registry = readRegistry();
+    registry.roleHostPreferences[role] = host;
+    if (role === 'elephant') {
+      const model = CONFIG.hostElephants[host];
+      registry.activeDispatches.elephant = { model, host, family: CONFIG.modelCapabilities[model].family, ts: new Date().toISOString() };
+    }
+    writeRegistry(registry);
+    return { roleHostPreferences: registry.roleHostPreferences };
+  };
+
+  /** Applies operator-supplied quota, overrides and host preferences, then optionally repeats a stopped dispatch. A model's host and pool are fixed. */
+  const updateModelCapabilities = async ({ quotaPools = {}, capabilityOverrides = {}, roleHostPreferences = {}, dispatchRole: dispatch }) => {
+    const registry = readRegistry();
+    for (const [name, pool] of Object.entries(quotaPools)) {
+      if (!registry.quotaPools[name]) throw new Error(`Unknown quota pool ${name}.`);
+      for (const [windowName, update] of Object.entries(pool)) {
+        if (!CONFIG.windows[windowName]) throw new Error(`Unknown quota window ${windowName}.`);
+        const { remainingPct, state, resetsAt, lowThresholdPct } = update;
+        if (remainingPct !== undefined && !(remainingPct >= 0 && remainingPct <= 100)) throw new Error('remainingPct must be 0 to 100.');
+        if (state !== undefined && !['normal', 'low', 'exhausted'].includes(state)) throw new Error(`Unknown quota state ${state}.`);
+        const known = Object.fromEntries(Object.entries({ remainingPct, state, resetsAt, lowThresholdPct }).filter(([, value]) => value !== undefined));
+        Object.assign(registry.quotaPools[name][windowName], known, { lastSyncedAt: new Date().toISOString() });
+      }
+    }
+    for (const [role, host] of Object.entries(roleHostPreferences)) {
+      if (!CONFIG.roleWeights[role] || !CONFIG.hostElephants[host]) throw new Error(`Unknown preference ${role}: ${host}.`);
+      registry.roleHostPreferences[role] = host;
+    }
+    modelsWithOverrides(capabilityOverrides);
+    Object.assign(registry.capabilityOverrides, capabilityOverrides);
+    writeRegistry(registry);
+    return { registry, ...(dispatch ? { dispatch: await dispatchRole(dispatch) } : {}) };
+  };
 
   /** Finished phases must not reach a later review: `audit:export` reads this directory. */
   const purgePhaseFiles = (id) => {
@@ -531,17 +1009,33 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return names;
   };
 
-  const completeWorker = ({ phaseId }) => {
+  const mutationGate = (id) => {
+    const run = runLadder(['mutation-gate', id]);
+    try {
+      return { run, result: JSON.parse(run.output.split('\n').reverse().find((l) => l.trim().startsWith('{')) ?? 'null') };
+    } catch {
+      return { run, result: null };
+    }
+  };
+
+  /** Claude may not run the semantic refresh (`AGENTS.md` §8), so an Antigravity conversation finishes it, once. */
+  const startGraphFinalizer = async (id, mode) => {
+    const registry = readRegistry();
+    if (registry.activeDispatches.worker?.host !== 'claude' || registry.activeDispatches.worker.phaseId !== id) return {};
+    if (registry.graphFinalizers[id]) return { pendingGraphFinalizer: registry.graphFinalizers[id] };
+    const started = await graphSemantic({ mode });
+    if (started.mode === 'desktop') {
+      registry.graphFinalizers[id] = { conversationId: started.conversationId, model: started.model };
+      writeRegistry(registry);
+    }
+    return { pendingGraphFinalizer: started };
+  };
+
+  const completeWorker = async ({ phaseId, mode }) => {
     const id = requirePhase(phaseId);
     const gates = [];
     const add = (name, ok, detail = '') => gates.push({ name, ok, detail });
-    const gateRun = runLadder(['mutation-gate', id]);
-    let mutation = null;
-    try {
-      mutation = JSON.parse(gateRun.output.split('\n').reverse().find((l) => l.trim().startsWith('{')) ?? 'null');
-    } catch {
-      mutation = null;
-    }
+    const { run: gateRun, result: mutation } = mutationGate(id);
     add('mutation-report', mutation !== null && mutation.failures.length === 0, mutation ? mutation.failures.join('\n') : gateRun.output.slice(-500));
     const dirty = srcStatus();
     add('src-clean', dirty === '', dirty);
@@ -550,7 +1044,8 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const state = readJson(STATUS_FILE)?.state ?? null;
     add('graph-finalized', state === 'finalized', `state: ${state}`);
     const passed = gates.every((g) => g.ok);
-    return { passed, phaseId: id, gates, cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [] };
+    const finalizer = state === 'finalized' ? {} : await startGraphFinalizer(id, mode);
+    return { passed, phaseId: id, gates, ...finalizer, cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [] };
   };
 
   const restoreLocks = () => {
@@ -563,13 +1058,13 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     const prompt = `Run \`${SEMANTIC_COMMAND}\` once from the repository root with BypassSandbox: true, then reply with its final output line. Do nothing else.`;
     const startedMs = Date.now();
     if (mode === 'prompt_only') return { mode: 'prompt_only', command: SEMANTIC_COMMAND, prompt };
-    const started = await startConversation('Semantic graph refresh', SEMANTIC_MODEL, prompt);
+    const started = await startConversation('Semantic graph refresh', CONFIG.graphFinalizerModel, prompt);
     if (!started.started) return { mode: 'prompt_only', command: SEMANTIC_COMMAND, prompt, hubError: started.error };
-    recordDispatch({ phaseId: null, role: 'graph-semantic', model: SEMANTIC_MODEL, conversationId: started.conversationId, mode: 'desktop' });
+    recordDispatch({ phaseId: null, role: 'graph-semantic', model: CONFIG.graphFinalizerModel, conversationId: started.conversationId, mode: 'desktop' });
     const finished = () => fs.existsSync(STATUS_FILE) && fs.statSync(STATUS_FILE).mtimeMs >= startedMs && readJson(STATUS_FILE)?.state === 'finalized';
     const deadline = startedMs + Math.min(waitSeconds, 300) * 1000;
     while (!finished() && Date.now() < deadline) await sleep(1000);
-    return { mode: 'desktop', conversationId: started.conversationId, model: SEMANTIC_MODEL, finalized: finished(), state: readJson(STATUS_FILE)?.state ?? null, command: SEMANTIC_COMMAND };
+    return { mode: 'desktop', conversationId: started.conversationId, model: CONFIG.graphFinalizerModel, finalized: finished(), state: readJson(STATUS_FILE)?.state ?? null, command: SEMANTIC_COMMAND };
   };
 
   const ladderAction = async (input) => {
@@ -587,15 +1082,21 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       case 'done':
         return { output: ladder('done', requirePhase(phaseId)) };
       case 'dispatch_goldfish':
-        return dispatchGoldfish({ phaseId, model, mode });
+        return dispatchGoldfish(input);
       case 'complete_goldfish':
         return completeGoldfish({ phaseId });
       case 'resolve_goldfish':
         return resolveGoldfish(input);
       case 'dispatch_worker':
-        return dispatchWorker({ phaseId, model, mode });
+        return dispatchWorker(input);
       case 'complete_worker':
-        return completeWorker({ phaseId });
+        return completeWorker({ phaseId, mode });
+      case 'dispatch_elephant':
+        return dispatchElephant(input);
+      case 'update_model_capabilities':
+        return updateModelCapabilities(input);
+      case 'switch_role':
+        return switchRole(input);
       case 'restore_locks':
         return restoreLocks();
       case 'graph_semantic':
@@ -618,4 +1119,37 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
   };
 
   return { ladderQuery, ladderAction, verifyMutantSpec };
+}
+
+/** `npm run models:*`, `elephant:*`, `goldfish:*` and `worker:*`. `--set-quota` takes `<pool>.<window>=<pct>[:<state>]`. */
+async function runCli(argv) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const tools = createRepoTools({ root });
+  const [flag, ...rest] = argv;
+  if (flag === '--model-capabilities') return tools.ladderQuery({ query: 'model_capabilities' });
+  if (flag === '--switch-role') {
+    const [role, host] = String(rest[0]).split(':');
+    return tools.ladderAction({ action: 'switch_role', role, host });
+  }
+  if (flag === '--set-quota') {
+    const quotaPools = {};
+    for (const entry of rest) {
+      const match = /^(\w+)\.(\w+)=(\d+(?:\.\d+)?)(?::(\w+))?$/.exec(entry);
+      if (!match) throw new Error(`Expected <pool>.<window>=<pct>[:<state>], got ${entry}.`);
+      const [, pool, window, pct, state] = match;
+      quotaPools[pool] = { ...quotaPools[pool], [window]: { remainingPct: Number(pct), ...(state ? { state } : {}) } };
+    }
+    return tools.ladderAction({ action: 'update_model_capabilities', quotaPools });
+  }
+  throw new Error('Use --model-capabilities, --switch-role <role>:<host> or --set-quota <pool>.<window>=<pct>[:<state>] ...');
+}
+
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runCli(process.argv.slice(2)).then(
+    (result) => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
+    (err) => {
+      process.stderr.write(`${err.message}\n`);
+      process.exitCode = 1;
+    },
+  );
 }

@@ -41,7 +41,15 @@
     "mutation:hardened": "node scripts/mutation-runner.mjs --stage hardened",
     "mutation:recover": "node scripts/mutation-runner.mjs --recover",
     "mutation:verify": "node scripts/mutation-precheck.mjs",
-    "gpu:session": "node scripts/gpu-session.mjs"
+    "gpu:session": "node scripts/gpu-session.mjs",
+    "models:status": "node .agents/tools/repo-tools/src/core.mjs --model-capabilities",
+    "models:quota": "node .agents/tools/repo-tools/src/core.mjs --set-quota",
+    "elephant:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role elephant:antigravity",
+    "elephant:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role elephant:claude",
+    "goldfish:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role goldfish:claude",
+    "goldfish:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role goldfish:antigravity",
+    "worker:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:antigravity",
+    "worker:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:claude"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "^1.6.2",

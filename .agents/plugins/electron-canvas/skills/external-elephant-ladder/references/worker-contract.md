@@ -4,6 +4,10 @@ Applies to every phase. Keep your reasoning and output concise. ADR-0021 overrid
 
 `npm run ladder handoff <ID>` embeds this file in `.agent/tmp/phase-<ID>-handoff.md`, the worker's only input. Workers do not open the ladder and change it only through `npm run ladder`. `npm run ladder start <ID>` refuses a missing or stale handoff.
 
+**Resuming.** The dispatch prompt names a checkpoint when work already exists (`ladder_query: worker_checkpoint`): `W1_START_AND_BASELINE`, `W2_IMPL_IN_PROGRESS`, `W3_MUTATION_GATE` or `W4_CLOSEOUT`. At `W2`, continue from the dirty tree or `WIP <ID>` stash and revert nothing (item 3). At `W3`, finish item 7's mutation steps. At `W4`, finish items 7 to 9.
+
+**Quota.** If a run stops on a usage or rate limit, stop and report it. Never switch model or host yourself; the Elephant asks the operator (`QUOTA_APPROVAL_REQUIRED`).
+
 1. **Read the whole handoff,** including every `[Handoff Note]`. Notes are binding and override the Functional Description, the Architectural Description and the prompt; when two notes conflict, the later one wins. If instructions stay ambiguous, run `npm run ladder note <ID> "QUESTION: <text>"`, then `npm run ladder status-set <ID> BLOCKED`, and stop.
 2. **Measure before changing anything, on the GPU.** Use `npm run measure -- --engine gpu [--step <n>]`, 3 seeds, at least 400 warmup and 600 window steps (`--warm 400 --window 600`, the defaults) unless the phase says otherwise. Measure lesson claims by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.
 3. **Never game the gate.**
@@ -24,6 +28,7 @@ Applies to every phase. Keep your reasoning and output concise. ADR-0021 overrid
    * Long-horizon or multi-seed targets go into `npm run test:long` (`tests/long/**`) and run before `ladder done`. `npm test` keeps a fast smoke version of each, each test file under about 30 s.
    * **Mutation phase** (it has `docs/audits/<ID>-mutants.json`): commit, run `npm run mutation:baseline -- <spec>`, harden the tests, commit, then `npm run mutation:hardened -- <spec>`. `INVALID` is a broken mutant, never a kill; fix it. `ladder done` refuses unless the report has 0 `INVALID`, 0 `SURVIVED`, a matching `mutantsSha256` and a clean `src/`.
    * Then run `npm run ladder done <ID>`, and record downstream interface notes with `npm run ladder note <DOWNSTREAM_ID> "<text>"`.
+   * A Worker on Claude never runs `graph:semantic` (`AGENTS.md` §8). Leave it; `complete_worker` starts an Antigravity finalizer and reports `pendingGraphFinalizer`, and the phase's commit carries on without it.
    * If the phase ends `DONE`, finish with `npm run graph:semantic` in Antigravity, with `BypassSandbox: true`. It succeeded only if its final line reports `finalized`; exit 0 alone can mean an AST-only fallback. Otherwise paste the end of `graphify-out/.graphify_semantic.log` into `npm run ladder note`; the phase stays `DONE`. Skip it if the phase ends `BLOCKED`.
 8. **Git.** Never push unless the phase prompt says to; the elephant pushes after its drift audit.
    * **Standard phase:** one commit as your last step, after `ladder done`, `graph:semantic` and your friction entry. Stage everything the phase changed, by name, including `docs/`, `lessons/` and `graphify-out/GRAPH_REPORT.md`.
