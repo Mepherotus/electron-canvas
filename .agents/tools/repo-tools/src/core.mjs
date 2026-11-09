@@ -8,7 +8,7 @@
  * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
  * - WHEN the Hub reports quota, THE repo tools SHALL use the lowest allowlisted model's reading for `antigravity_ultra.window5h`, keeping an operator's `low` or `exhausted` until that window's `resetsAt` passes; every other window is operator input plus estimates, because no live source exists.
- * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it detached with its own `--session-id`, recorded in the lock, with `--tools` limited to `Read,Grep,Glob,Write,Edit`, no MCP servers, no auto-memory and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock, and never switch models by itself.
+ * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control`, `--no-chrome`, `--permission-mode acceptEdits`, its own `--session-id` recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit`, no MCP servers, no auto-memory and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for all required stage files and the `GOLDFISH-LOG.md` entry while the session is live, kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
  * - WHEN a Worker ran on Claude and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
@@ -371,6 +371,7 @@ function defaultSpawnDetached(command, cwd) {
 }
 
 const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
+const doubleQuote = (value) => `"${String(value).replace(/[\\"$`]/g, '\\$&')}"`;
 
 function defaultRunLadder(root) {
   return (args) => {
@@ -621,14 +622,52 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     writeRegistry(registry);
   };
 
-  /** Starts a Claude Goldfish detached: a review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
+  const resolveClaudeBin = () =>
+    fs.existsSync(path.join(home, '.local', 'bin', 'claude'))
+      ? path.join(home, '.local', 'bin', 'claude')
+      : 'claude';
+  const formatClaudeBin = () => {
+    const bin = resolveClaudeBin();
+    return bin === 'claude' ? 'claude' : shellQuote(bin);
+  };
+  const goldfishTmuxSession = (id) => `ec-goldfish-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+  const killGoldfishTmux = (id) => {
+    if (spawnDetached !== defaultSpawnDetached) return;
+    try {
+      spawnSync('tmux', ['kill-session', '-t', goldfishTmuxSession(id)], { stdio: 'ignore' });
+    } catch {}
+  };
+
+  /** Starts a Claude Goldfish detached in a `tmux` PTY with `--remote-control`: a review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
   const launchClaudeGoldfish = ({ id, model, sessionId, mode }) => {
-    const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says. You run on Claude Code: use Read and Grep where the contract says read_file and grep_search, give Grep and Glob a path inside the searchable roots, skip codegraph_explore, and run the stages in order in this session.`;
-    const claudeBin = fs.existsSync(path.join(home, '.local', 'bin', 'claude')) ? path.join(home, '.local', 'bin', 'claude') : 'claude';
-    const claude = ['timeout', '--kill-after=5s', `${CONFIG.goldfishTimeoutSeconds}s`, claudeBin, '-p', prompt, '--model', model, '--session-id', sessionId, '--tools', GOLDFISH_TOOLS, '--allowedTools', GOLDFISH_TOOLS, '--strict-mcp-config'];
+    const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says. You run on Claude Code as a single-session coordinator: use Read and Grep where the contract says read_file and grep_search, give Grep and Glob a path inside the searchable roots (Read works directly on cited docs/audits/*-mutants.json files), skip codegraph_explore, run the stages in order in this session to write .agent/tmp/phase-${id}-goldfish-G1.md through G5.md, and then append your friction entry to docs/logs/GOLDFISH-LOG.md before finishing.`;
+    const claudeBin = resolveClaudeBin();
+    const tmuxSession = goldfishTmuxSession(id);
+    const claude = [
+      'timeout',
+      '--kill-after=5s',
+      `${CONFIG.goldfishTimeoutSeconds}s`,
+      claudeBin,
+      '--remote-control',
+      `Goldfish ${id}`,
+      '--no-chrome',
+      '--permission-mode',
+      'acceptEdits',
+      '--model',
+      model,
+      '--session-id',
+      sessionId,
+      '--tools',
+      GOLDFISH_TOOLS,
+      '--allowedTools',
+      GOLDFISH_TOOLS,
+      '--strict-mcp-config',
+      prompt,
+    ];
     const log = `.agent/tmp/phase-${id}-goldfish-claude.log`;
     const exit = `.agent/tmp/phase-${id}-goldfish-claude.exit`;
-    const command = `PATH=${shellQuote(`${path.join(home, '.local', 'bin')}:${process.env.PATH ?? ''}`)} CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ${claude.map(shellQuote).join(' ')} < /dev/null > ${shellQuote(log)} 2>&1; echo $? > ${shellQuote(exit)}`;
+    const inner = `PATH=${shellQuote(`${path.join(home, '.local', 'bin')}:${process.env.PATH ?? ''}`)} CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ${claude.map(shellQuote).join(' ')}; code=$?; tmux capture-pane -t ${shellQuote(tmuxSession)} -p -S - >> ${shellQuote(log)} 2>/dev/null; echo $code > ${shellQuote(exit)}`;
+    const command = `tmux kill-session -t ${shellQuote(tmuxSession)} 2>/dev/null || true; tmux new-session -d -x 160 -y 50 -s ${shellQuote(tmuxSession)} ${doubleQuote(inner)}; code=$?; if [ $code -ne 0 ]; then echo $code > ${shellQuote(exit)}; else tmux pipe-pane -o -t ${shellQuote(tmuxSession)} ${doubleQuote(`cat >> ${shellQuote(log)}`)} 2>/dev/null || true; fi`;
     const launched = mode !== 'prompt_only';
     recordDispatch({ phaseId: id, role: 'goldfish', model, conversationId: sessionId, mode: launched ? 'claude' : 'prompt_only' });
     if (launched) spawnDetached(command, root);
@@ -670,13 +709,20 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     return entries.length > 0 ? Date.parse(entries.at(-1).ts) : null;
   };
 
+  const skipsG3G4 = (id) => {
+    const promptFile = tmp(`phase-${id}-goldfish-prompt.md`);
+    const text = fs.existsSync(promptFile) ? fs.readFileSync(promptFile, 'utf8') : '';
+    return /\bskip\s+G3\b/i.test(text);
+  };
+
   /** Joins stage files byte for byte, so compaction in any session cannot rewrite a stage's evidence. */
-  const assembleStages = (id, sinceMs) => {
+  const assembleStages = (id, sinceMs, { requireAllStages = false } = {}) => {
     const stages = STAGES.map((stage) => ({ stage, file: tmp(`phase-${id}-goldfish-${stage}.md`) }))
       .filter((s) => fs.existsSync(s.file) && fs.statSync(s.file).mtimeMs >= sinceMs)
       .map((s) => ({ ...s, text: fs.readFileSync(s.file, 'utf8').trim() }));
     if (stages.length === 0) return null;
-    if (!stages.some((s) => s.stage === 'G1') || !stages.some((s) => s.stage === 'G2')) return { incomplete: true };
+    const required = requireAllStages ? (skipsG3G4(id) ? ['G1', 'G2', 'G5'] : STAGES) : ['G1', 'G2'];
+    if (!required.every((stage) => stages.some((s) => s.stage === stage))) return { incomplete: true, required };
     const parsed = stages.map((s) => parseGoldfishReport(s.text));
     const total = (severity) => parsed.reduce((sum, p) => sum + p.counts[severity], 0);
     const body = `${stages.map((s) => s.text).join('\n\n---\n\n')}\n\n---\n\nStage reports joined by \`complete_goldfish\`. Total: ${total('Blocker')} 🔴 Blocker | ${total('Major')} 🟡 Major | ${total('Nit')} 🟢 Nit\n`;
@@ -756,13 +802,15 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     });
   };
 
-  /** A failed Claude Goldfish leaves an exit code. Always clears the lock, refunds burn if no stage report was written, and marks the window on quota exhaustion. */
+  /** A failed Claude Goldfish leaves an exit code or quota error. Always clears the lock, kills the tmux session, refunds burn if no stage report was written, and marks the window on quota exhaustion. */
   const claudeGoldfishFailure = (id, notReady) => {
     const exit = readJson(tmp(`phase-${id}-goldfish-claude.exit`));
-    if (exit === null || exit === 0) return null;
-    fs.rmSync(LOCK, { force: true });
     const logFile = tmp(`phase-${id}-goldfish-claude.log`);
     const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+    const quotaHit = QUOTA_ERROR.test(log);
+    if ((exit === null || exit === 0) && !quotaHit) return null;
+    killGoldfishTmux(id);
+    fs.rmSync(LOCK, { force: true });
     const registry = readRegistry();
     const models = modelsWithOverrides(registry.capabilityOverrides);
     const prefix = `${id}:goldfish:STAGE_2_DISPATCH_GOLDFISH:`;
@@ -782,7 +830,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       delete registry.activeDispatches.goldfish;
       writeRegistry(registry);
     }
-    if (!QUOTA_ERROR.test(log)) return { ...notReady(`The Claude Goldfish exited ${exit}; see ${path.relative(root, logFile)}.`), lockActive: false };
+    if (!quotaHit) return { ...notReady(`The Claude Goldfish exited ${exit}; see ${path.relative(root, logFile)}.`), lockActive: false };
     registry.quotaPools[models[modelId].quotaPool][/week/i.test(log) ? 'weekly' : 'window5h'].state = 'exhausted';
     writeRegistry(registry);
     const match = matchModelForDispatch({ role: 'goldfish', phaseId: id, preferredHost: 'claude' }, registry);
@@ -799,18 +847,22 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     // File times come from a coarse kernel clock that can read a few ms behind `Date.now()`.
     const since = dispatchedAt - MTIME_SLACK_MS;
     const notReady = (detail) => ({ status: 'not_ready', phaseId: id, lockActive: Boolean(lock), detail });
-    const assembled = assembleStages(id, since);
-    if (assembled?.incomplete) return notReady('G1 and G2 stage reports are required.');
-    const single = assembled ? null : newestReport(id, since);
+    const liveClaudePty = Boolean(lock?.sessionId) && !fs.existsSync(tmp(`phase-${id}-goldfish-claude.exit`));
+    const logFile = path.join(root, 'docs', 'logs', 'GOLDFISH-LOG.md');
+    const logUpdated = fs.existsSync(logFile) && fs.statSync(logFile).mtimeMs >= since && fs.readFileSync(logFile, 'utf8').includes(id);
+    const single = newestReport(id, since);
+    const assembled = single && !STAGES.some((stage) => fs.existsSync(tmp(`phase-${id}-goldfish-${stage}.md`)) && fs.statSync(tmp(`phase-${id}-goldfish-${stage}.md`)).mtimeMs >= since)
+      ? null
+      : assembleStages(id, since, { requireAllStages: liveClaudePty });
+    if (assembled?.incomplete) return notReady(`${assembled.required.join(', ')} stage reports are required.`);
     if (!assembled && !single) return claudeGoldfishFailure(id, notReady) ?? notReady('No report newer than the dispatch exists yet.');
+    if (liveClaudePty && assembled && !logUpdated) return notReady('Waiting for GOLDFISH-LOG.md entry from the live Claude session.');
     const reportFile = assembled?.file ?? single.file;
     const reportText = assembled?.text ?? fs.readFileSync(single.file, 'utf8');
 
     const audit = readAudit(tmp(`phase-${id}-goldfish-audit.jsonl`));
     const violations = audit.filter((e) => e?.decision !== 'allow');
     const breaches = audit.filter((e) => isBreach(e, id));
-    const logFile = path.join(root, 'docs', 'logs', 'GOLDFISH-LOG.md');
-    const logUpdated = fs.existsSync(logFile) && fs.statSync(logFile).mtimeMs >= since && fs.readFileSync(logFile, 'utf8').includes(id);
     const parsed = parseGoldfishReport(reportText);
     const countsMatch = assembled?.countsMatch ?? parsed.countsMatch;
     const snippets = missingSnippets(id, reportText);
@@ -837,6 +889,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
       requiresOperatorApproval: !auditClean || parsed.unparsed > 0 || !countsMatch || snippets.length > 0 || citations.length > 0 || parsed.counts.Blocker + parsed.counts.Major > 0,
     };
     writeJson(tmp(`phase-${id}-goldfish-gate.json`), gate);
+    killGoldfishTmux(id);
     fs.rmSync(LOCK, { force: true });
     fs.rmSync(tmp(`phase-${id}-goldfish-resolution.json`), { force: true });
     return { status: 'complete', lockActive: false, ...gate, ...autoExport(id) };
@@ -910,7 +963,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     if (selected.host === 'claude') {
       recordDispatch({ phaseId: id, role: 'worker', model: selected.id, conversationId: null, mode: 'prompt_only' });
       noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: false });
-      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `claude --model ${selected.id} ${shellQuote(prompt)}` };
+      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `${formatClaudeBin()} --remote-control ${shellQuote(`Worker ${id}`)} --model ${selected.id} ${shellQuote(prompt)}` };
     }
     const started = await handoff({ role: 'worker', phaseId: id, model: selected.id, prompt, title: `Worker ${id}`, mode });
     noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: started.mode === 'desktop' });
@@ -928,7 +981,7 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
     if (selected.host === 'claude') {
       recordDispatch({ phaseId: id, role: 'elephant', model: selected.id, conversationId: null, mode: 'prompt_only' });
       noteDispatch({ registry, role: 'elephant', id, selected, checkpoint, launched: false });
-      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `claude --model ${selected.id} ${shellQuote(prompt)}` };
+      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `${formatClaudeBin()} --remote-control ${shellQuote(`Elephant ${id}`)} --model ${selected.id} ${shellQuote(prompt)}` };
     }
     const started = await handoff({ role: 'elephant', phaseId: id, model: selected.id, prompt, title: `Elephant ${id}`, mode });
     noteDispatch({ registry, role: 'elephant', id, selected, checkpoint, launched: started.mode === 'desktop' });
@@ -1066,6 +1119,8 @@ export function createRepoTools({ root, home = os.homedir(), runLadder = default
   };
 
   const restoreLocks = () => {
+    const lock = readJson(LOCK);
+    if (lock?.phaseId) killGoldfishTmux(lock.phaseId);
     const existed = fs.existsSync(LOCK);
     fs.rmSync(LOCK, { force: true });
     return { restored: existed ? [path.relative(root, LOCK)] : [] };

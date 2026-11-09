@@ -203,4 +203,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Invoked `npm run measure` directly without an outer `flock`, and stopped `test:long` after `lesson-parity.test.ts` and `feasibility-parity.test.ts` passed per operator override.
 - **Suspected cause:** `AGENTS.md` §1 / `docs/AGENT-COMMANDS.md` do not note that `npm run measure` acquires `/tmp/electron-canvas-gpu.lock` internally, and `vitest.long.config.ts` bundles GPU parity suites with the 65-minute CPU `feasibility-lesson.test.ts` suite until `GPU-ONLY-6`.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md §Measurement` → Note that `npm run measure` acquires `/tmp/electron-canvas-gpu.lock` internally (do not wrap it in an outer `flock` unless `ELECTRON_CANVAS_GPU_LOCK_HELD=1` is set), and in `GPU-ONLY-5` handoffs scope any long test check to `bash scripts/test-gpu.sh tests/long/lesson-parity.test.ts` rather than full `npm run test:long`.
-- **Status:** open
+- **Status:** adopted → `docs/AGENT-COMMANDS.md` §Measurement, `GPU-ONLY-5` handoff note

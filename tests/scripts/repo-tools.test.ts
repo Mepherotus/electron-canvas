@@ -743,20 +743,41 @@ describe('repo tools', () => {
       expect(res.dispatch).toMatchObject({ dispatched: true, mode: 'claude', quotaDecision: 'force_primary' });
     });
 
-    it('starts a Claude Goldfish detached, session-locked, with no shell, MCP or memory, and a review-length timeout', async () => {
+    it('starts a Claude Goldfish detached in tmux with --remote-control, session-locked, with no shell, MCP or memory, and a review-length timeout', async () => {
       const e = setup();
       const res = await claude(e);
       expect(res.mode).toBe('claude');
       expect(lock(e).sessionId).toBe(res.conversationId);
       expect(Date.parse(lock(e).expiresAt)).toBeGreaterThan(Date.now() + 60 * 60_000);
       const [command] = e.spawned;
+      expect(command).toContain('tmux new-session -d');
+      expect(command).toContain(`'ec-goldfish-${ID}'`);
       expect(command).toContain('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1');
+      expect(command).toContain(`'--remote-control' 'Goldfish ${ID}'`);
+      expect(command).toContain("'--no-chrome'");
+      expect(command).toContain("'--permission-mode' 'acceptEdits'");
       expect(command).toContain(`'--session-id' '${res.conversationId}'`);
       expect(command).toContain("'--tools' 'Read,Grep,Glob,Write,Edit'");
       expect(command).toContain("'--strict-mcp-config'");
       expect(command).toContain(`'--kill-after=5s' '${CONFIG.goldfishTimeoutSeconds}s'`);
       expect(stubCalls(e)).toEqual([]);
       expect(registry(e).activeDispatches.goldfish).toMatchObject({ host: 'claude', family: 'claude', phaseId: ID });
+    });
+
+    it('waits for G1..G5 and GOLDFISH-LOG.md while a live Claude PTY session has not exited', async () => {
+      const e = setup();
+      await claude(e);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'allow', tool: 'Read', args: '{}' })}\n`);
+      for (const stage of ['G1', 'G2']) {
+        e.r.write(`.agent/tmp/phase-${ID}-goldfish-${stage}.md`, `# ${stage}\n0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n`);
+      }
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: true, detail: expect.stringMatching(/G1, G2, G3, G4, G5/) });
+      for (const stage of ['G3', 'G4', 'G5']) {
+        e.r.write(`.agent/tmp/phase-${ID}-goldfish-${stage}.md`, `# ${stage}\n0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n`);
+      }
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: true, detail: expect.stringMatching(/GOLDFISH-LOG\.md/) });
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'complete', lockActive: false, passed: true, stages: ['G1', 'G2', 'G3', 'G4', 'G5'] });
     });
 
     it('never sends a Claude model to the Hub: approvedModel takes the Claude path', async () => {
@@ -934,7 +955,7 @@ describe('repo tools', () => {
       const before = stubCalls(e).length;
       const res = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID });
       expect(res).toMatchObject({ dispatched: true, mode: 'prompt_only', host: 'claude' });
-      expect(res.command).toMatch(/^claude --model claude-/);
+      expect(res.command).toMatch(/^claude --remote-control 'Worker PX-1' --model claude-/);
       expect(stubCalls(e)).toHaveLength(before);
       expect(e.spawned).toEqual([]);
     });
@@ -1019,7 +1040,9 @@ describe('repo tools', () => {
     it('gives a new Elephant its checkpoint on either host', async () => {
       const e = setup();
       await expect(e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'antigravity' })).resolves.toMatchObject({ dispatched: true, mode: 'desktop', checkpoint: 'STAGE_1_SPEC_AND_CODEFIT' });
-      await expect(e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'claude', approvedModel: 'claude-sonnet-5-5' })).resolves.toMatchObject({ dispatched: true, mode: 'prompt_only', host: 'claude' });
+      const claudeElephant = await e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'claude', approvedModel: 'claude-sonnet-5-5' });
+      expect(claudeElephant).toMatchObject({ dispatched: true, mode: 'prompt_only', host: 'claude' });
+      expect(claudeElephant.command).toMatch(/^claude --remote-control 'Elephant PX-1' --model claude-sonnet-5-5/);
     });
   });
 
@@ -1124,9 +1147,12 @@ describe('goldfishDecision', () => {
   it('confines search tools to code and stable docs', () => {
     const search = (SearchPath: string) => goldfishDecision({ name: 'grep_search', args: { SearchPath } }, lock, '/repo').decision;
     expect(search('/repo/src')).toBe('allow');
+    expect(search('/repo/bench')).toBe('allow');
+    expect(search('/repo/feasibility')).toBe('allow');
     expect(search('/repo/docs/adr')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md.bak')).toBe('deny');
+    expect(search('/repo/docs/audits')).toBe('deny');
     expect(search('/repo')).toBe('deny');
     expect(search('/repo/docs')).toBe('deny');
   });
@@ -1156,8 +1182,14 @@ describe('goldfishDecision on Claude Code tools', () => {
 
   it('confines Grep, Glob and LS to the searchable roots', () => {
     expect(verdict('Grep', { pattern: 'x', path: 'src' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'bench' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'feasibility' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'docs/audits' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/**' })).toBe('deny');
+    expect(verdict('Glob', { pattern: 'docs/audits/*.json' })).toBe('deny');
+    expect(verdict('Glob', { pattern: 'bench/*.ts' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'feasibility/**/*.ts' })).toBe('allow');
     expect(verdict('Glob', { pattern: '**/*.ts', path: 'src' })).toBe('allow');
     expect(verdict('Glob', { pattern: '../docs/*', path: 'src' })).toBe('deny');
     expect(verdict('LS', { path: 'docs' })).toBe('deny');

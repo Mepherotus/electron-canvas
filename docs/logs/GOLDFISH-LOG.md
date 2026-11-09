@@ -180,5 +180,5 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Used direct `Read` on `docs/audits/GPU-ONLY-[123]-mutants.json` for G4 and recorded the friction entry in `docs/logs/GOLDFISH-LOG.md`.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` `ALLOWED_SEARCH_ROOTS` excludes `bench/`, `feasibility/`, and `docs/audits/`, and `references/goldfish-contract.md` §Inputs line 13 does not explicitly state that a single-session Claude reviewer acts as its own coordinator and writes `docs/logs/GOLDFISH-LOG.md`.
 - **Proposed fix:** `references/goldfish-contract.md §Inputs` → clarify that in a single-session Claude run, that session is the coordinator and appends `docs/logs/GOLDFISH-LOG.md` after writing `G1`–`G5`.
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md`, `.agents/tools/repo-tools/src/core.mjs`, `scripts/goldfish-guard.mjs`
 
