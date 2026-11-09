@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { Engine } from '../../src/sim/engine.js';
 import { checkStability, DEFAULT_WORLD } from '../../src/sim/world.js';
-import { MaterialCode, siteMaterial } from '../../src/sim/scene.js';
-import { lineCurrent } from '../../src/sim/diagnostics.js';
+import { MaterialCode } from '../../src/sim/scene.js';
+import {
+  buildSimState,
+  getGateVoltage,
+  hasInsulatedGate,
+} from '../../src/sim/simState.js';
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
-  type ExperimentPreset,
 } from '../../src/ui/experiments.js';
 import { evaluateProbe } from '../../src/ui/probes.js';
 
@@ -203,89 +205,7 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(gapInsulatorCount).toBeGreaterThan(0);
   });
 
-  it('delocalizes >98% of conduction electrons and produces strong collective drift in f2 and f1', () => {
-    for (const id of ['f2-field-before-flow', 'f1-wide-vs-narrow'] as const) {
-      const preset = getExperimentById(id);
-      const engine = new Engine(preset.buildScene(), preset.worldOverrides);
-      engine.run(300);
-
-      const uniqueSites = Array.from({ length: engine.electrons.count }, (_, i) =>
-        new Set<string>([`${Math.floor(engine.electrons.x[i])},${Math.floor(engine.electrons.y[i])}`]),
-      );
-
-      const yMin = id === 'f2-field-before-flow' ? 21 : 25;
-      const yMax = id === 'f2-field-before-flow' ? 25 : 28;
-      const wireIndices: number[] = [];
-      for (let i = 0; i < engine.electrons.count; i++) {
-        if (
-          engine.electrons.bound[i] === 0 &&
-          engine.electrons.y[i] >= yMin &&
-          engine.electrons.y[i] < yMax &&
-          engine.electrons.x[i] >= 25 &&
-          engine.electrons.x[i] <= 50
-        ) {
-          wireIndices.push(i);
-        }
-      }
-      const xStart = wireIndices.map((i) => engine.electrons.x[i]);
-
-      const tvySamples: number[] = [];
-      for (let s = 0; s < 100; s++) {
-        engine.step();
-        for (let i = 0; i < engine.electrons.count; i++) {
-          if (engine.electrons.bound[i] === 0) {
-            uniqueSites[i].add(`${Math.floor(engine.electrons.x[i])},${Math.floor(engine.electrons.y[i])}`);
-          }
-        }
-        if (id === 'f2-field-before-flow') {
-          let sumVy = 0;
-          for (let k = 0; k < wireIndices.length; k++) {
-            sumVy += engine.electrons.vy[wireIndices[k]];
-          }
-          tvySamples.push(sumVy / Math.max(1, wireIndices.length));
-        }
-      }
-
-      let meanDx = 0;
-      for (let k = 0; k < wireIndices.length; k++) {
-        meanDx += engine.electrons.x[wireIndices[k]] - xStart[k];
-      }
-      meanDx /= Math.max(1, wireIndices.length);
-      const minDrift = 0.06;
-      expect(meanDx).toBeGreaterThan(minDrift);
-
-      if (id === 'f2-field-before-flow') {
-        const meanTvy = tvySamples.reduce((sum, v) => sum + v, 0) / tvySamples.length;
-        const stdTvy = Math.sqrt(
-          tvySamples.reduce((sum, v) => sum + (v - meanTvy) ** 2, 0) / tvySamples.length,
-        );
-        expect(stdTvy).toBeLessThan(0.08);
-      }
-
-      for (let s = 0; s < 150; s++) {
-        engine.step();
-        for (let i = 0; i < engine.electrons.count; i++) {
-          if (engine.electrons.bound[i] === 0) {
-            uniqueSites[i].add(`${Math.floor(engine.electrons.x[i])},${Math.floor(engine.electrons.y[i])}`);
-          }
-        }
-      }
-
-      let stuckInSingleSite = 0;
-      let freeCount = 0;
-      for (let i = 0; i < engine.electrons.count; i++) {
-        if (engine.electrons.bound[i] === 0) {
-          freeCount++;
-          if (uniqueSites[i].size <= 1) {
-            stuckInSingleSite++;
-          }
-        }
-      }
-      expect(stuckInSingleSite / Math.max(1, freeCount)).toBeLessThan(0.15);
-    }
-  });
-
-  it('builds valid scenes, passes numerical stability, has valid probes, and steps cleanly for all 12 presets', () => {
+  it('builds valid scenes, passes numerical stability, has valid probes, and initializes finite SimState for all 12 presets', () => {
     expect(STAGE1_EXPERIMENTS).toHaveLength(12);
     for (const preset of STAGE1_EXPERIMENTS) {
       const scene = preset.buildScene();
@@ -328,32 +248,27 @@ describe('Stage-1 Classroom Experiments', () => {
         }
       }
 
-      // 3. Construct Engine and step 10 times to verify runtime stability
-      const engine = new Engine(scene, preset.worldOverrides);
-      expect(engine.scene.width).toBe(scene.width);
-      expect(engine.electrons.count).toBeGreaterThan(0);
+      // 3. Construct initial SimState (multi-frame GPU stepping is verified in tests/gpu/sessionController.test.ts)
+      const state = buildSimState(scene, preset.worldOverrides);
+      expect(state.scene.width).toBe(scene.width);
+      expect(state.electrons.count).toBeGreaterThan(0);
 
-      for (let s = 0; s < 10; s++) {
-        engine.step();
+      // 4. Verify initial fields and particles are clean and finite (no NaNs or infinities)
+      for (let i = 0; i < Math.min(100, state.grid.bz.length); i++) {
+        expect(Number.isFinite(state.grid.bz[i])).toBe(true);
+        expect(Number.isFinite(state.grid.ex[i])).toBe(true);
+        expect(Number.isFinite(state.grid.ey[i])).toBe(true);
       }
-      expect(engine.stepCount).toBe(10);
-
-      // 4. Verify fields and particles remain clean and finite (no NaNs or infinities)
-      for (let i = 0; i < Math.min(100, engine.grid.bz.length); i++) {
-        expect(Number.isFinite(engine.grid.bz[i])).toBe(true);
-        expect(Number.isFinite(engine.grid.ex[i])).toBe(true);
-        expect(Number.isFinite(engine.grid.ey[i])).toBe(true);
-      }
-      for (let i = 0; i < Math.min(50, engine.electrons.count); i++) {
-        expect(Number.isFinite(engine.electrons.x[i])).toBe(true);
-        expect(Number.isFinite(engine.electrons.y[i])).toBe(true);
-        expect(Number.isFinite(engine.electrons.vx[i])).toBe(true);
-        expect(Number.isFinite(engine.electrons.vy[i])).toBe(true);
+      for (let i = 0; i < Math.min(50, state.electrons.count); i++) {
+        expect(Number.isFinite(state.electrons.x[i])).toBe(true);
+        expect(Number.isFinite(state.electrons.y[i])).toBe(true);
+        expect(Number.isFinite(state.electrons.vx[i])).toBe(true);
+        expect(Number.isFinite(state.electrons.vy[i])).toBe(true);
       }
 
-      // 5. Verify all probes evaluate cleanly on the running engine
+      // 5. Verify all default probes evaluate cleanly on the initial SimState
       for (const probe of preset.defaultProbes) {
-        const val = evaluateProbe(probe, engine);
+        const val = evaluateProbe(probe, state);
         expect(Number.isFinite(val)).toBe(true);
       }
     }
@@ -397,26 +312,6 @@ describe('Stage-1 Classroom Experiments', () => {
     const switchProbe = preset.defaultProbes.find((p) => p.type === 'voltmeter' && p.label === 'V_switch');
     expect(coilProbe).toBeDefined();
     expect(switchProbe).toBeDefined();
-
-    // Verify engine steps cleanly with switch closed, then with switch open
-    const engine = new Engine(scene, preset.worldOverrides);
-    for (let s = 0; s < 20; s++) {
-      engine.step();
-    }
-    const iValClosed = evaluateProbe(coilProbe!, engine);
-    const vValClosed = evaluateProbe(switchProbe!, engine);
-    expect(Number.isFinite(iValClosed)).toBe(true);
-    expect(Number.isFinite(vValClosed)).toBe(true);
-
-    // Open switch and step again
-    engine.scene.switchOpen = true;
-    for (let s = 0; s < 20; s++) {
-      engine.step();
-    }
-    const iValOpen = evaluateProbe(coilProbe!, engine);
-    const vValOpen = evaluateProbe(switchProbe!, engine);
-    expect(Number.isFinite(iValOpen)).toBe(true);
-    expect(Number.isFinite(vValOpen)).toBe(true);
   });
 
   it('positions default probes within scene bounds for presets with probes', () => {
@@ -518,12 +413,12 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(scene.source.on).toBe(true);
     expect(preset.defaultGateVoltage).toBe(0.0);
 
-    const engine = new Engine(scene, preset.worldOverrides);
-    expect(engine.hasInsulatedGate()).toBe(true);
-    expect(engine.getGateVoltage()).toBe(0.0);
-    expect(engine.electrodes).toHaveLength(3);
+    const state = buildSimState(scene, preset.worldOverrides);
+    expect(hasInsulatedGate(state)).toBe(true);
+    expect(getGateVoltage(state)).toBe(0.0);
+    expect(state.pump.electrodes).toHaveLength(3);
 
-    const gateElectrode = engine.electrodes.find((e) => e.isInsulatedGate);
+    const gateElectrode = state.pump.electrodes.find((e) => e.isInsulatedGate);
     expect(gateElectrode).toBeDefined();
     expect(gateElectrode?.isPlusSeed).toBe(true);
 
@@ -562,81 +457,5 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(metalCount).toBeGreaterThan(200);
     expect(contactPlusCount).toBe(63);
     expect(contactMinusCount).toBe(63);
-  });
-
-  it('demonstrates unilateral rectification in f8-pn-diode preset under forward vs reverse bias with zero vacuum escape', () => {
-    const preset = getExperimentById('f8-pn-diode');
-    const fwdScene = preset.buildScene();
-    fwdScene.source = { voltage: 6.0, on: true };
-    const fwdEngine = new Engine(fwdScene, preset.worldOverrides);
-
-    const revScene = preset.buildScene();
-    revScene.source = { voltage: -6.0, on: true };
-    const revEngine = new Engine(revScene, preset.worldOverrides);
-
-    // Settle initial RC lead-charging transient over 500 steps
-    fwdEngine.run(500);
-    revEngine.run(500);
-
-    const fwdTrans500 = fwdEngine.pump.transfers;
-    const revTrans500 = revEngine.pump.transfers;
-    let fwdTrans900 = fwdTrans500;
-    let revTrans900 = revTrans500;
-
-    let fwdJunctionCurrentSum = 0;
-    let revJunctionCurrentSum = 0;
-    let samples = 0;
-
-    for (let s = 500; s < 1500; s += 10) {
-      fwdEngine.run(10);
-      fwdJunctionCurrentSum += lineCurrent(fwdEngine.grid, 35, 22, 35, 31);
-      samples++;
-      if (s + 10 === 900) {
-        fwdTrans900 = fwdEngine.pump.transfers;
-      }
-    }
-    for (let s = 500; s < 1500; s += 10) {
-      revEngine.run(10);
-      revJunctionCurrentSum += lineCurrent(revEngine.grid, 35, 22, 35, 31);
-      if (s + 10 === 900) {
-        revTrans900 = revEngine.pump.transfers;
-      }
-    }
-
-    let fwdInVacuum = 0;
-    for (let i = 0; i < fwdEngine.electrons.count; i++) {
-      if (fwdEngine.electrons.bound[i] === 2) continue;
-      const m = siteMaterial(
-        fwdScene,
-        Math.floor(fwdEngine.electrons.x[i]),
-        Math.floor(fwdEngine.electrons.y[i]),
-      );
-      if (m === MaterialCode.Vacuum) fwdInVacuum++;
-    }
-    let revInVacuum = 0;
-    for (let i = 0; i < revEngine.electrons.count; i++) {
-      if (revEngine.electrons.bound[i] === 2) continue;
-      const m = siteMaterial(
-        revScene,
-        Math.floor(revEngine.electrons.x[i]),
-        Math.floor(revEngine.electrons.y[i]),
-      );
-      if (m === MaterialCode.Vacuum) revInVacuum++;
-    }
-
-    expect(fwdInVacuum).toBe(0);
-    expect(revInVacuum).toBe(0);
-
-    const fwdMeanJ = fwdJunctionCurrentSum / samples;
-    const revMeanJ = Math.abs(revJunctionCurrentSum / samples);
-    const fwdTransfers = fwdEngine.pump.transfers - fwdTrans500;
-    const revTransfers = revEngine.pump.transfers - revTrans500;
-    const fwdSteadyTransfers = fwdEngine.pump.transfers - fwdTrans900;
-    const revSteadyTransfers = revEngine.pump.transfers - revTrans900;
-
-    expect(fwdMeanJ).toBeGreaterThan(0.35);
-    expect(fwdMeanJ).toBeGreaterThan(8 * Math.max(1e-4, revMeanJ));
-    expect(fwdTransfers).toBeGreaterThanOrEqual(2 * Math.max(1, revTransfers));
-    expect(fwdSteadyTransfers).toBeGreaterThanOrEqual(4 * Math.max(1, revSteadyTransfers));
   });
 });

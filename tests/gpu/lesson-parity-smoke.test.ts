@@ -1,7 +1,7 @@
 /**
  * @module tests/gpu/lesson-parity-smoke.test.ts — Fast 1-seed smoke test for the app-faithful GPU lesson measurement harness (`runAppMeasurement`).
  * @scope Verifies that `runAppMeasurement` executes `f1-wide-vs-narrow` Step 0 on headless WebGPU (`SimulationController`) with tiny warmup/window counts and returns finite raw and HUD probe means.
- * @anti-scope Multi-seed statistical parity and voltmeter bound enforcement live in `tests/long/lesson-parity.test.ts`.
+ * @anti-scope Multi-seed storyboard contracts and voltmeter bound enforcement live in `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE lesson-parity-smoke module SHALL reuse the shared test `GPUDevice` from `tests/gpu/helpers/device.ts` and release it only in `afterAll`.
  * - WHEN `runAppMeasurement` runs `f1-wide-vs-narrow` Step 0 on GPU, THE lesson-parity-smoke module SHALL assert finite `mean` and `hud` values for every default probe and non-zero wide-wire current.

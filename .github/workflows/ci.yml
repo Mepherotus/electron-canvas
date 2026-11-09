@@ -1,8 +1,8 @@
 # Continuous Integration on push to main and on pull requests.
 #
 # Local-only suites NOT run in CI:
-# - GPU suite (`bash scripts/test-gpu.sh` / `npm run test:gpu`): GitHub-hosted runners have no WebGPU adapter.
-# - Long suite (`npm run test:long`, created by PARITY-1): multi-seed long-horizon sweeps take hours on CPU.
+# - Full GPU suite (`bash scripts/test-gpu.sh` / `npm run test:gpu`): CI runs `npm run test:gpu:ci` via headless Dawn + Mesa `llvmpipe` (`gpu-smoke`), while the full `npm run test:gpu` suite stays local-only.
+# - Long suite (`npm run test:long`): ~18–22 min multi-seed GPU-only storyboard suite (`tests/long/lesson-contracts.test.ts`).
 # Both stay mandatory in each phase's local verification gate (see AGENTS.md §1).
 name: CI
 
@@ -48,3 +48,26 @@ jobs:
 
       - name: Build bundle
         run: npm run build
+
+  gpu-smoke:
+    name: Headless Dawn + llvmpipe GPU Smoke Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install Vulkan loader and Mesa llvmpipe driver
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run GPU smoke & Tier 1 suite on headless Dawn (llvmpipe)
+        run: npm run test:gpu:ci

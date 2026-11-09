@@ -4,7 +4,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 
 ## 1. Commands
 - **Verify:** `npm run typecheck && npm test` after every step. Add `bash scripts/test-gpu.sh` when `src/sim/` or `src/webgpu/` changes, `npm run headers:audit` when `@module` headers change, `npm run export:lessons` when lessons change, `npm run build` when entry points change. One test: `npx vitest run <file>`. Log test runs to a file, never through `tail`, so a failure keeps its name.
-- **Local-only suites:** `npm run test:gpu` and `npm run test:long`; hosted CI has no WebGPU adapter. CI (`.github/workflows/ci.yml`) runs typecheck, `npm test`, `ladder:validate`, `graph:docs -- --check`, the `lessons/` diff and `build`.
+- **Local-only suites:** Full `npm run test:gpu` and `npm run test:long` (~18–22 min GPU-only storyboard suite) remain local-only. CI (`.github/workflows/ci.yml`) runs typecheck, `npm test`, `ladder:validate`, `graph:docs -- --check`, the `lessons/` diff, `build`, and `npm run test:gpu:ci` via headless Dawn + Mesa `llvmpipe` (`gpu-smoke`).
 - **Measure:** `npm run measure -- --preset <id> [--engine gpu] [--step <n>]`; `--help` lists options. GPU-only (`--engine gpu` is the default and remains accepted as a no-op).
 - **Ladder:** `npm run ladder status|ready|validate`, `npx tsx scripts/ladder.ts --help`; add `--no-clip` to any command that copies. Change phase state only through the CLI.
 - **Git (WSL2):** read-only commands use `git --no-optional-locks` (or `GIT_OPTIONAL_LOCKS=0`), so `.git/index.lock` never fails on read-only mounts.

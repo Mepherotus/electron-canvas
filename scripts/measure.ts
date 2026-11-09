@@ -16,7 +16,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAdapterString } from '../feasibility/gpu-parity.js';
 import { MaterialCode, resetMaterialsToDefault, updateMaterialSpec, type MaterialPatch } from '../src/sim/materials.js';
 import { paintRect } from '../src/sim/scene.js';
 import { buildSimState, type SimState } from '../src/sim/simState.js';
@@ -28,7 +27,19 @@ import { requestSimDevice } from '../src/webgpu/device.js';
 import type { WebGPUEngine } from '../src/webgpu/engine.js';
 import type { DecodedDiagnostics } from '../src/webgpu/layout.js';
 
-export { getAdapterString };
+export function getAdapterString(device: GPUDevice): string {
+  const info = (
+    device as unknown as {
+      adapterInfo?: { description?: string; device?: string; vendor?: string };
+    }
+  ).adapterInfo;
+  if (info) {
+    if (info.description) return String(info.description);
+    if (info.device) return String(info.device);
+    if (info.vendor) return String(info.vendor);
+  }
+  return 'WebGPU Device';
+}
 
 type NumericMaterialKey = Exclude<keyof MaterialPatch, 'hasNucleus'>;
 

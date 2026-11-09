@@ -50,8 +50,22 @@ export const CONFIG = {
   stalenessExcludeGlobs: ['tests/scripts/**'] as readonly string[],
   forbiddenImportRules: [
     {
-      in: ['src/webgpu/**', 'tests/gpu/**', 'src/ui/app.ts', 'scripts/measure.ts', 'bench/run.ts'],
+      in: [
+        'src/webgpu/**',
+        'tests/gpu/**',
+        'src/ui/app.ts',
+        'scripts/measure.ts',
+        'bench/run.ts',
+        'tests/ui/experiments.test.ts',
+        'tests/ui/lessons.test.ts',
+        'tests/gpu/lessons-tier2.test.ts',
+        'tests/long/lesson-contracts.test.ts',
+      ],
       forbid: ['src/sim/engine.ts', 'src/sim/field.ts', 'src/sim/forces.ts', 'src/sim/bondDynamics.ts', 'src/sim/thermostat.ts'],
+    },
+    {
+      in: ['tests/ui/experiments.test.ts', 'tests/ui/lessons.test.ts'],
+      forbid: ['src/sim/diagnostics.ts'],
     },
   ] as readonly ForbiddenImportRule[],
   /** Pathspecs that can change what `tsc --noEmit` reports. */
