@@ -204,3 +204,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `AGENTS.md` §1 / `docs/AGENT-COMMANDS.md` do not note that `npm run measure` acquires `/tmp/electron-canvas-gpu.lock` internally, and `vitest.long.config.ts` bundles GPU parity suites with the 65-minute CPU `feasibility-lesson.test.ts` suite until `GPU-ONLY-6`.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md §Measurement` → Note that `npm run measure` acquires `/tmp/electron-canvas-gpu.lock` internally (do not wrap it in an outer `flock` unless `ELECTRON_CANVAS_GPU_LOCK_HELD=1` is set), and in `GPU-ONLY-5` handoffs scope any long test check to `bash scripts/test-gpu.sh tests/long/lesson-parity.test.ts` rather than full `npm run test:long`.
 - **Status:** adopted → `docs/AGENT-COMMANDS.md` §Measurement, `GPU-ONLY-5` handoff note
+
+### 2026-11-09 | GPU-ONLY-5 | minor | tests
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Implementing `tests/gpu/lessons-tier2.test.ts` single-seed Tier 2 contracts for `L03` (`f1-wide-vs-narrow`) and `L04` (`f4-capacitor`).
+- **Friction:** (1) In `L03`, `f1-wide-vs-narrow.buildScene()` builds at `4.0 V` while storyboard Steps 0..3 set `sourceVoltage: 8.0`; calling `ctrl.setSource(8.0, true)` after `ctrl.rebuildEngines(device)` updated only electrode pins while leaving interior `phi` initialized at `4.0 V` (`tNeck = 0.2997 eV` vs `> 0.30 eV` over 20+100 frames); (2) in `L04`, averaging `V_cap` over all 50 frames of Step 0 included the 30-step PSU ramp from `V_cap = 0 V` (`vCap = 1.59 V` vs `> 2.0 V`).
+- **Impact:** 1 test retry on `tests/gpu/lessons-tier2.test.ts` (~2 min).
+- **Workaround:** Set `session.setSourceVoltage(8.0)` before `ctrl.rebuildEngines(device)` in `L03` so `buildEngine()` relaxes initial `phi` at `8.0 V`, and averaged `V_cap` over the second half of each step window (`f >= Math.floor(frames / 2)`) in `L04` while keeping `I_in` averaged over the full window.
+- **Suspected cause:** `SimulationController.setSource` intentionally updates only electrode pin targets on `WebGPUEngine` without re-relaxing interior `phi`, and `L04` Step 0 (`50` frames = `200` steps) spans the initial RC charging ramp from `0 V`.
+- **Proposed fix:** `tests/gpu/lessons-tier2.test.ts` → Keep `session.setSourceVoltage(8.0)` before `rebuildEngines(device)` when overriding a preset's initial voltage without `applyLessonStep`, and sample `V_cap` over the second half of short RC transition windows.
+- **Status:** open
+
