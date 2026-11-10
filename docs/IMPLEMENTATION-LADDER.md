@@ -18,7 +18,15 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 ## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
 
-**ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. Run `GPU-ONLY-1` → `GPU-ONLY-2` → `GPU-ONLY-3` → `GPU-ONLY-4A` → `GPU-ONLY-4B` → `GPU-ONLY-5` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7` first, one at a time. `TOOLS-2` sits inside the freeze because `GPU-ONLY-7` rescopes `PERF-1` against it (owner decision, 2026-11-09). `UX-0` and `UX-2` may run alongside, but `UX-2` stays out of `src/ui/app.ts` during `GPU-ONLY-4A` and `GPU-ONLY-4B`. The order below applies once that gate clears.
+**ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. Run `GPU-ONLY-1` → `GPU-ONLY-2` → `GPU-ONLY-3` → `GPU-ONLY-4A` → `GPU-ONLY-4B` → `GPU-ONLY-5` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7` first, one at a time. `TOOLS-2` sits inside the freeze because `GPU-ONLY-7` rescopes `PERF-1` against it (owner decision, 2026-11-09).
+
+**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6D` (RC filters only), `HOTFIX-3` if still open, the `UX-0` → `UX-1` → `UX-3` track (pending the owner's decision on classroom tablets), then `CI-2` and `DOCS-2` → `REL-0` → `7A`. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `PERF-1`; v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones. No run in any gate exceeds 20 minutes: after `TOOLS-2`, long contract checks use `npm run test:long:rtx` (capped) or a named subset.
+
+| Milestone | Target (estimate, 2026-11-10) |
+| :--- | :--- |
+| v2.0 | early December 2026 |
+| v2.1 | not yet estimated (after `GPU-ONLY-7` rescope) |
+| v3.0 | not yet estimated | `UX-0` and `UX-2` may run alongside, but `UX-2` stays out of `src/ui/app.ts` during `GPU-ONLY-4A` and `GPU-ONLY-4B`. The order below applies once that gate clears.
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
@@ -55,7 +63,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
-| **16** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
 | **18** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
 | **19** | **`GPU-ONLY-2`** | `DONE` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
@@ -64,25 +72,30 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `READY` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7` | Gemini Argon | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `READY` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2` | Gemini Argon | `Normal` | `High` |
 | **26** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **30** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **29** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **30** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **31** | **`6.0`** | `BLOCKED` | Headless Physics Feasibility Gate (`BJT`, `JFET`, `RC Filters`, `Flip-Flop`, `Astable`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **32** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **33** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C` | `PHYS-2`, `7A` | Gemini Argon | `Normal` | `High` |
-| **34** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **35** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C`, `7A` | Gemini Argon | `Normal` | `High` |
-| **36** | **`6C`** | `BLOCKED` | Curriculum Block C: Three-Terminal Transistors — `BJT`, `MOSFET`, `JFET` (`Lessons L09–L11`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `6D` | Gemini Argon | `Normal` | `High` |
-| **37** | **`6D`** | `BLOCKED` | Curriculum Block D: Filters, Flip-Flops & Multivibrators (`Lessons L12–L15`) | `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B` | `7A` | Gemini Argon | `Normal` | `High` |
+| **32** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **33** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
+| **34** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
+| **35** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
+| **36** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
+| **37** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **38** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **39** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **40** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A` | Gemini Argon | `Normal` | `High` |
-| **41** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A` | Gemini Argon | `Normal` | `High` |
-| **42** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7` | `7A` | Gemini Argon | `Normal` | `High` |
-| **43** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1` | `Release v2.0` | Gemini 3.8 Flash | `Normal` | `High` |
+| **40** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **41** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **42** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **43** | **`CI-2`** | `BLOCKED` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **44** | **`DOCS-2`** | `BLOCKED` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **45** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **46** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1` | Gemini 3.8 Flash | `Normal` | `High` |
+| **47** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **48** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -411,6 +424,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
 * **Functional Description:**
+  * **Scope cut (owner decision, 2026-11-10):** `GPU-ONLY-7` supersedes or shrinks this phase to the v2.0 device set: the `L12`/`L13` RC transfer-ratio check (and, for v2.1, the `L10` MOSFET check now stated in `6C`). The BJT, JFET, flip-flop and astable targets and the 2D wire-crossover question moved to Phase `8.1`.
   * Before authoring the multi-step UI storyboards for 3-terminal transistors (`6C`) and multi-component analog/digital circuits (`6D`), this phase builds a headless physics verification suite (`tests/feasibility/curriculum-devices.test.ts`) to tune and lock in exact cell coordinates, doping strides, barrier parameters, and grid dimensions (`70x40`, `112x64`, `140x80`).
   * Resolves the **2D planar wire-crossover constraint** required for cross-coupled bistable (`L14` Flip-Flop) and astable (`L15` Multivibrator) circuits.
 * **Architectural / Design Description:**
@@ -724,7 +738,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `6B`
 * **Status:** BLOCKED (GPU-ONLY-7)
 * **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`
+* **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`, `REL-0`
 * **Functional Description:**
   * **Lesson `L06`: Intrinsic Semiconductors, Band Gap & Thermal Activation (`f7-silicon-temperature`, Grid `70x40`)**
     * *Core Phenomenon:* Thermal phonon excitation across a finite bandgap ($E_b = 1.10\text{ eV}$) creates equal electron-hole pairs ($n = p$), causing resistance to drop exponentially with temperature (NTC thermistor), whereas collapsing $E_b \to 0$ turns the crystal into a semimetal.
@@ -781,37 +795,24 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
-## Phase `6C`: Curriculum Block C — Three-Terminal Transistors: `BJT`, `MOSFET` & `JFET` (`Lessons L09 – L11`)
+## Phase `6C`: Curriculum Block C — MOSFET (`Lesson L10`)
 
 * **Phase ID:** `6C`
 * **Status:** BLOCKED (6.0, 6B, PHYS-3)
 * **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6B`, `PHYS-3`
-* **Depended On By (Downstream):** `6D`
+* **Depended On By (Downstream):** `8.1`
 * **Functional Description:**
-  * **Lesson `L09`: Bipolar Junction Transistor — NPN BJT (`f9a-bjt-transistor`, Grid `70x40`)**
-    * *Core Phenomenon:* How a small forward Base-Emitter bias ($V_{BE}$) lowers the Emitter-Base potential barrier of an `N+ | thin P-Base | N` sandwich, injecting minority electrons across the narrow P-Base into the reverse-biased Base-Collector depletion waterfall ($I_C = \beta I_B$).
-    * *Step 1 (`1. Back-to-Back Depletion Zones in Cutoff (V_BE = 0 V)`):* `2.0x` zoom on `N+ Emitter | thin P-Base (3 cells) | N-Collector` (`V_CE = +8.0 V, V_BE = 0.0 V`), Voltmeter spanning Emitter $\to$ Base $\to$ Collector, Ammeters `I_B` and `I_C`, Dock: `band`.
-    * *Step 2 (`2. Forward-Biasing the Base (V_BE = +1.8 V): Minority Injection`):* `2.4x` zoom on junctions, sets `gateVoltage` ($V_{BE}$) to `+1.8 V`, Dock: `band`.
-    * *Step 3 (`3. Swept Down the Collector Waterfall (Current Amplification)`):* `1.4x` zoom showing Base and Collector leads (`I_B` vs. `I_C`), `currentDensity: true`, Dock: `scope` (`yt`).
-    * *Step 4 (`4. Active Control vs. Cutoff Explorer`):* `1.0x` full circuit, `#group-gate-voltage` labeled `Base V_BE` (`showPrediction: true`).
+  * **Scope cut (owner decision, 2026-11-10):** this phase ships only `L10` (MOSFET) and is **post-release** (v2.1, after `7A`, through `PHYS-3`). `L09` (BJT) and `L11` (JFET) moved verbatim to Phase `8.1`. Where text below still names `L09`, `L11`, BJT, JFET, the `npn-bjt`/`jfet` prefabs, or CPU/both-engine measurement, it is superseded: measure on `WebGPUEngine` only and author `L10` alone. Before the storyboard, prove on the GPU that `I_DS(V_GS = +4.5 V) / max(I_DS(V_GS = 0 V), 1e-3) >= 5.0` with `|I_G| < 0.01 A`; evidence so far is the deleted CPU `tests/sim/mosfet.test.ts` (channel attraction only) and `tests/gpu/sessionController.test.ts` (gate pins reach the GPU, bounded).
   * **Lesson `L10`: MOSFET — Insulated-Gate Field-Effect Transistor (`f9-mosfet-transistor`, Grid `70x40`)**
     * *Core Phenomenon:* How a voltage on an insulated `Metal` Gate (`I_G = 0.00 A`) projects an electric field across a thin `Insulator` oxide that repels holes and pulls a thin **N-type inversion layer** of mobile electrons to the semiconductor surface, connecting Source and Drain.
     * *Step 1 (`1. Normally-Off Blocking State (V_GS = 0 V)`):* `2.0x` zoom on `N+ Source | P-Body | N+ Drain` beneath `Insulator` gate oxide (`V_DS = +6.0 V, V_GS = 0.0 V`), Dock: `band`.
     * *Step 2 (`2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V)`):* `2.6x` zoom on Gate-Oxide-Body interface, `V_GS = +2.0 V`, `surfaceCharge: true, electricField: true, vacancies: true`.
     * *Step 3 (`3. Surface Inversion & Channel Conduction (V_GS = +4.5 V)`):* `2.2x` zoom, `V_GS = +4.5 V`, `freeElectrons: true, vacancies: true, currentDensity: true, electricField: true`, Dock: `scope` (`yt`).
     * *Step 4 (`4. MOSFET I-V Output Characteristics`):* `1.0x`, Dock: `scope` in **`X-Y (I-V)` mode** (`showPrediction: true`).
-  * **Lesson `L11`: JFET — Depletion-Mode Junction Field-Effect Transistor (`f9b-jfet-transistor`, Grid `70x40`)**
-    * *Core Phenomenon:* How a normally-conducting N-type semiconductor channel is throttled and pinched off by applying a **reverse bias** ($V_{GS} < 0$) to top and bottom P+ Gate regions, expanding their **depletion zones** inward until they merge and close the channel.
-    * *Step 1 (`1. Normally-On Open Channel (V_GS = 0 V)`):* `2.0x` zoom on N-channel flanked by top and bottom P+ Gate bars (`V_DS = +6.0 V, V_GS = 0.0 V`), `freeElectrons: true, currentDensity: true, voltageMap: true (rho mode)`, Dock: `scope` (`yt`).
-    * *Step 2 (`2. Squeezing the Channel with Reverse Gate Bias (V_GS = -3.5 V)`):* `2.2x` zoom, `V_GS = -3.5 V`, `freeElectrons: true, electricField: true, voltageMap: true (rho mode)`.
-    * *Step 3 (`3. Complete Depletion Pinch-Off (V_GS = -7.5 V)`):* `2.4x` zoom on channel center, `V_GS = -7.5 V`, vertical Voltmeter (`Top Gate -> Channel -> Bottom Gate`), Dock: `band`.
-    * *Step 4 (`4. Comparing All Three Transistor Families`):* `1.0x` (`showPrediction: true`).
 * **Architectural / Design Description:**
-  * Populates `steps: LessonStep[]` for `L09` (`f9a-bjt-transistor`), `L10` (`f9-mosfet-transistor`), and `L11` (`f9b-jfet-transistor`) on `70x40` grids using the verified coordinates from `docs/CURRICULUM-GEOMETRIES.md` (Phase `6.0`), and dynamically configures `#group-gate-voltage` (`#label-gate-voltage`, `min`, `max`, `step`) per lesson (`[0, 5]` for BJT/MOSFET, `[-8, 0]` for JFET).
+  * Populates `steps: LessonStep[]` for `L10` (`f9-mosfet-transistor`) on a `70x40` grid using the verified coordinates from `docs/CURRICULUM-GEOMETRIES.md` (Phase `6.0`), and dynamically configures `#group-gate-voltage` (`#label-gate-voltage`, `min`, `max`, `step`) per lesson (`[0, 5]` for BJT/MOSFET, `[-8, 0]` for JFET).
   * Quantitative targets verified in `tests/ui/lessons.test.ts` and `tests/feasibility/curriculum-devices.test.ts`:
-    * `L09` (`f9a-bjt-transistor`, `70x40`): $I_C(V_{BE}=+1.8\text{ V}) / \max(I_C(V_{BE}=0\text{ V}), 10^{-3}) \ge 4.0$ and $\beta = I_C / I_B > 2.5$.
     * `L10` (`f9-mosfet-transistor`, `70x40`): $I_{DS}(V_{GS}=+4.5\text{ V}) / \max(I_{DS}(V_{GS}=0\text{ V}), 10^{-3}) \ge 5.0$ with insulated gate leakage $|I_G| < 0.01\text{ A}$.
-    * `L11` (`f9b-jfet-transistor`, `70x40`): depletion pinch-off ratio $I_{DS}(V_{GS}=0\text{ V}) / \max(I_{DS}(V_{GS}=-7.5\text{ V}), 10^{-3}) \ge 6.0$.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
@@ -833,13 +834,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
-## Phase `6D`: Curriculum Block D — Analog Filters, Flip-Flops & Multivibrators (`Lessons L12 – L15`)
+## Phase `6D`: Curriculum Block D — RC Filters (`Lessons L12 – L13`)
 
 * **Phase ID:** `6D`
 * **Status:** BLOCKED (6.0, 6C, PHYS-0B)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6C`, `PHYS-0B`
-* **Depended On By (Downstream):** `7A`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B`
+* **Depended On By (Downstream):** `7A`, `REL-0`
 * **Functional Description:**
+  * **Scope cut (owner decision, 2026-11-10):** this phase ships only `L12` and `L13` (passive RC filters) in v2.0. `L14` (flip-flop) and `L15` (astable multivibrator) moved verbatim to Phase `8.1`. Where text below still names `L14`, `L15`, `V_Q`/`V_Qbar`, `140x80`, a dependency on `6C` or `PHYS-3`, or CPU/both-engine measurement, it is superseded: measure on `WebGPUEngine` only, after `PHYS-0B`. The Checkpoint `6D-1` walkthrough covers every lesson shipped in v2.0, not `L01`–`L15`.
   * **Lesson `L12`: RC Low-Pass Filter (`f10-rc-lowpass`, Grid `112x64`)**
     * *Core Phenomenon:* A series resistive constriction ($R$) followed by a shunt parallel-plate capacitor ($C$) passes slow DC / low-frequency AC signals to the output ($V_{\text{out}} \approx V_{\text{in}}$) while shunting rapid high-frequency AC fluctuations before the capacitor can charge ($V_{\text{out}} \to 0$).
     * *Step 1 (`1. Series R + Shunt C Topology & DC Pass-Through`):* `1.0x` on `112x64` (`DC mode, V = +8.0 V`), dual voltmeters `V_in` (cyan) and `V_out` (emerald), Dock: `scope` (`yt`).
@@ -852,25 +854,11 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
     * *Step 2 (`2. Edge Detection: Differentiating a Voltage Step`):* `1.2x` zoom, flips input polarity (`+8 V -> -8 V`) with `Ghost Trace` active.
     * *Step 3 (`3. High-Frequency AC Passband (omega >> 1/RC)`):* `1.0x`, switches source to fast AC (`mode: 'ac', acAmp: 8.0, acFreq: 0.45`).
     * *Step 4 (`4. Low-Frequency Roll-Off & Filter Comparison`):* `1.0x`, steps `acFreq` down to `0.04` with `Ghost Trace` active (`showPrediction: true`).
-  * **Lesson `L14`: Bistable Flip-Flop / Latch — 1-Bit Electronic Memory (`f12-bistable-flipflop`, Grid `140x80`)**
-    * *Core Phenomenon:* Cross-coupling two active switching stages creates positive feedback with two stable equilibrium states (`State 0: Q = LOW, Q_bar = HIGH` and `State 1: Q = HIGH, Q_bar = LOW`) that store 1 bit of digital memory indefinitely after a trigger pulse ends.
-    * *Step 1 (`1. Cross-Coupled Equilibrium: Storing State 0`):* `1.0x` on `140x80` showing Stage A and Stage B with dual voltmeters `V_Q` (cyan) and `V_Qbar` (emerald).
-    * *Step 2 (`2. Triggering a Set Pulse: Regenerative Flip`):* `1.4x` zoom on cross-coupling paths, applies Set trigger bias.
-    * *Step 3 (`3. Non-Volatile Static Memory After Trigger Removal`):* `1.0x`, removes trigger input (`gateVoltage = 0.0 V`), Dock: `scope` (`yt` with `Ghost Trace`).
-    * *Step 4 (`4. Interactive Set / Reset Memory Toggle`):* `1.0x` (`showPrediction: true`).
-  * **Lesson `L15`: Astable Multivibrator — Self-Sustained Oscillator (`f13-astable-multivibrator`, Grid `140x80`)**
-    * *Core Phenomenon:* Replacing static coupling with $RC$ capacitive timing networks removes any stable DC equilibrium, causing a DC-powered circuit to perpetually flip back and forth and generate its own periodic clock wave.
-    * *Step 1 (`1. Pure DC Battery In, Periodic Clock Wave Out`):* `1.0x` on `140x80` powered by constant DC supply (`V = +10.0 V`), dual voltmeters `V_out1` (cyan) and `V_out2` (emerald), Dock: `scope` (`yt`).
-    * *Step 2 (`2. Half-Cycle A: RC Capacitive Timing Ramp`):* `1.8x` zoom on coupling capacitor and charging resistor, `surfaceCharge: true, electricField: true, freeElectrons: true`.
-    * *Step 3 (`3. Half-Cycle B: Regenerative Snap & Recharge`):* `1.4x` zoom on active switching stage during turnover, `currentDensity: true, voltageMap: true`.
-    * *Step 4 (`4. Nonlinear Limit Cycle in X-Y Phase Space`):* `1.0x`, switches dock to **`X-Y` mode** (`showPrediction: true`).
 * **Architectural / Design Description:**
-  * Populates `steps: LessonStep[]` for `L12` (`f10-rc-lowpass`, Grid `112x64`), `L13` (`f11-rc-highpass`, Grid `112x64`), `L14` (`f12-bistable-flipflop`, Grid `140x80`), and `L15` (`f13-astable-multivibrator`, Grid `140x80`) using the dynamic grid presets from Phase `5B`, dual-voltmeter scope traces from Phase `5D`, `electrodeOverrides` from Phase `5E`, and verified device geometries from `docs/CURRICULUM-GEOMETRIES.md` (Phase `6.0`).
+  * Populates `steps: LessonStep[]` for `L12` (`f10-rc-lowpass`, Grid `112x64`) and `L13` (`f11-rc-highpass`, Grid `112x64`) using the dynamic grid presets from Phase `5B`, dual-voltmeter scope traces from Phase `5D`, `electrodeOverrides` from Phase `5E`, and verified device geometries from `docs/CURRICULUM-GEOMETRIES.md` (Phase `6.0`).
   * Quantitative targets verified in `tests/ui/lessons.test.ts` and `tests/feasibility/curriculum-devices.test.ts`:
     * `L12` (`f10-rc-lowpass`, `112x64`): low-frequency passband gain $|V_{\text{out}}/V_{\text{in}}|_{\omega=0.04} \ge 0.70$ and high-frequency attenuation ratio $|V_{\text{out}}/V_{\text{in}}|_{\omega=0.04} / |V_{\text{out}}/V_{\text{in}}|_{\omega=0.45} \ge 3.0$.
     * `L13` (`f11-rc-highpass`, `112x64`): DC blocking $|V_{\text{out}}(\text{DC})| < 0.4\text{ V}$ after warmup and high-frequency transmission ratio $|V_{\text{out}}/V_{\text{in}}|_{\omega=0.45} / |V_{\text{out}}/V_{\text{in}}|_{\omega=0.04} \ge 3.0$.
-    * `L14` (`f12-bistable-flipflop`, `140x80`): bistable state separation $|V_Q - V_{\bar{Q}}| \ge 3.0\text{ V}$ retained across $\ge 200$ steps after Set/Reset trigger removal.
-    * `L15` (`f13-astable-multivibrator`, `140x80`): self-sustained periodic oscillation from constant DC input ($V_{\text{supply}} = +10.0\text{ V}$) with $\ge 2$ zero-crossings of $V_{\text{out1}} - V_{\text{out2}}$ and peak-to-peak swing $\ge 3.0\text{ V}$.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 180 tasks`
 * **Prompt for the Implementation Agent:**
@@ -1031,7 +1019,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PHYS-0`
 * **Status:** BLOCKED (PARITY-1, FIX-5F, PHYS-0C)
 * **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`
-* **Depended On By (Downstream):** `PHYS-1`, `7A`
+* **Depended On By (Downstream):** `PHYS-1`, `7A`, `REL-0`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** The `L05` (`f5-inductor`) lesson and Checkpoints `5F-1` / `PHYS-2-1` promise an open-switch flyback of at least $5 \cdot |V_{\text{source}}|$. That target has never been met. The code-level contract since `5F` has been "at least 5 × the closed-switch voltage drop" (`tests/sim/voltmeterCalibration.test.ts`) and "> 1.15 V" (`tests/sim/inductor-spike.test.ts`). Both pass even when no inductive kick happens at all.
   * **Evidence (CPU, seed 1, `f5-inductor`, 600 closed-switch steps then 800 open-switch steps, `dt = 0.025`):**
@@ -1693,20 +1681,27 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `TOOLS-2`
 * **Status:** READY
 * **Depends On (Upstream):** `GPU-ONLY-6`
-* **Depended On By (Downstream):** `GPU-ONLY-7`
+* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`
 * **Functional Description:**
   * **Problem:** `npm run measure` and `npm run test:long` run only on headless Dawn / `llvmpipe`, a CPU renderer (~18–22 min for `tests/long/lesson-contracts.test.ts`). `scripts/gpu-session.mjs` can already start a headless Windows Chrome on the RTX 3070 and tear it down, but nothing routes the measurement code through it (`docs/AGENT-COMMANDS.md`, GPU Session: deferred to `GPU-ONLY-4B`/`GPU-ONLY-5`, never delivered). `PERF-1` Stages B and C specified the same capability; this phase absorbs them.
   * **Deliver:**
     * `npm run measure -- --preset <id> --backend chrome` (default `--backend dawn`; `--engine gpu` stays a no-op), running the same `runAppMeasurement` code on the RTX.
     * `npm run test:long:rtx`: `tests/long/lesson-contracts.test.ts` on the RTX 3070 with an unchanged assertion set.
     * `scripts/gpu-session.mjs`: an exported `withChromeSession`, a per-profile lock and background-throttling flags; its port, profile, vendor and teardown invariants stay unchanged.
-  * **Exit criteria:** one real `test:long:rtx` run and one real `measure --backend chrome` run on the RTX, each recorded with `npm run ladder note TOOLS-2` (adapter string, wall time, profile-scoped survivor count `0`). A contract that fails on the RTX but passes on `llvmpipe` is a finding for the elephant, never a reason to change a tolerance.
+    * **On-demand visual checks (owner decision, 2026-11-10; completes `PERF-1` Stage B):** `scripts/cdp-visual-check.mjs` starts its own headless Chrome through `withChromeSession` (default adapter `nvidia`, `--adapter intel` optional) and, when nothing answers on `http://127.0.0.1:8124/`, its own dev server (`node scripts/serve.js --local-only`); it stops each one only if it started it. The operator's Chrome on `9222` and any already-running server are reused or left alone, never stopped.
+  * **Exit criteria:** three real runs, each recorded with `npm run ladder note TOOLS-2` (adapter string, wall time, profile-scoped survivor count `0`): (1) `npm run test:long:rtx`, capped at 20 minutes; (2) the timing comparison (Architectural); (3) one cold-start `scripts/cdp-visual-check.mjs` run with no server and no session Chrome running beforehand, leaving no session Chrome, no `.server-info.json` from its own server, and nothing answering on the port it used. A contract that fails on the RTX but passes on `llvmpipe` is a finding for the elephant, never a reason to change a tolerance.
 * **Architectural / Design Description:**
   * **Owner decisions (2026-11-09):** sequential between `GPU-ONLY-6` and `GPU-ONLY-7`; port `9333` (the `gpu-session` default); no app server: the page host is the session's own CDP origin; one persistent profile per GPU.
   * **Measurement core:** move every type plus `parseMeasureArgs`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport` and `getAdapterString` from `scripts/measure.ts` to `scripts/measure-core.ts`, with zero `node:` imports and zero `process` references (today `scripts/measure.ts` imports `node:child_process`, `node:path` and `node:url` at the top and reads `process.argv` at module scope in `isMainModule`). `scripts/measure.ts` keeps `main`, the Dawn flock and `runMainWithEngine`, and re-exports the core so `tests/long/lesson-contracts.test.ts` and `tests/scripts/measure.test.ts` imports stay valid. `--backend chrome` skips the Dawn flock and runs through `withChromeSession({ adapter: 'nvidia' })`.
   * **Collector:** move the replay half of `tests/long/lesson-contracts.test.ts` (the `beforeAll` replays, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `planPresetSteps`, `mean`, `sampleSd`, `SEEDS`/`WARM_STEPS`/`WINDOW_STEPS`, artifact types) to `tests/long/helpers/lessonContractsCollect.ts` as `collectLessonContracts(device): Promise<LessonContractsArtifact>`, with no `fs`, `path`, `vitest`, `webgpu` or `tests/gpu/helpers/device.ts` import. The test file keeps every assertion and the "all GPU replays in `beforeAll`" invariant. `beforeAll` collects through Dawn (`getTestDevice`) or, when `EC_GPU_SESSION_CDP` is set, through Chrome; it rebuilds the per-step `Map` from `artifact.steps`, writes `artifacts/long/lesson-contracts.json` from Node, and asserts in a passing `it(...)` that the artifact's adapter is the vendor named by `EC_GPU_ADAPTER` when that is set.
   * **Browser execution:** bundle in memory with esbuild (`platform: 'browser'`, `format: 'iife'`, `write: false`). Open a tab on `http://127.0.0.1:<cdpPort>/json/version` (a secure context, the same host `queryVendor` uses) and inject with `Runtime.evaluate`. Start without awaiting, poll a `globalThis` status object every 1–2 s, stream `Runtime.consoleAPICalled`, and cap at the `vitest.long.config.ts` timeout. `JSON.stringify` turns `NaN` into `null`, and the collector emits `NaN` for missing channels, so encode non-finite numbers explicitly and revive them in Node; a field-by-field round-trip test goes in `tests/scripts/`. Reuse `createDefaultTransport` and `assertLoopback127` from `scripts/cdp-visual-check.mjs`.
-  * **Never:** use `scripts/serve.js` or any Vite/app server (it writes `.server-info.json`, rebuilds `dist/app.js`, binds `0.0.0.0` and auto-increments ports); touch port `8124`, `9222`, `localhost:8124`, `dist/` or `.server-info.json`; edit `src/`.
+  * **Never (measurement path):** start any app server for `measure`/`test:long:rtx` (code is injected into the CDP-origin tab); touch port `9222` or `localhost:8124`; edit `src/`.
+  * **Visual-check path:** the on-demand server is `node scripts/serve.js --local-only` (binds `127.0.0.1` only; verified 2026-11-10 that Windows Chrome reaches a WSL loopback-only listener under mirrored networking). Read the actual port from `.server-info.json` (serve.js auto-increments past a busy port), wait until `/` answers, and stop it with `SIGTERM` (its handlers remove `.server-info.json` and dispose esbuild). Storage is cleared only on the `127.0.0.1:<port>` origin, never `localhost`. `--url` overrides skip server management.
+  * **No run over 20 minutes (owner rule, 2026-11-10):**
+    * Timing comparison: `npm run measure -- --preset f2-field-before-flow --step 3 --seeds 1 --json` once with `--backend dawn` and once with `--backend chrome`; record both wall times and the ratio. Never the full long suite on llvmpipe for timing.
+    * Dawn path check: a new `tests/gpu/lesson-contracts-collect.test.ts` runs `collectLessonContracts` on one preset, one seed, short warm/window, asserting finite channels and the artifact shape; it runs in `npm run test:gpu`. This phase does not rerun the full `npm run test:long` on llvmpipe.
+    * `test:long:rtx` runs under `timeout 20m`; on timeout, record the partial wall time as a finding and propose a split of `tests/long/lesson-contracts.test.ts`, do not raise the cap.
+  * **Tooling fixes from the `GPU-ONLY-6` drift audit:** drop `feasibility/` from the search roots in `scripts/goldfish-guard.mjs` and the Claude Goldfish prompt in `.agents/tools/repo-tools/src/core.mjs`; make `resolve_goldfish` skip appending a resolution note that already exists (a second call with `operatorApproved: true` duplicated it); make the graphify-daemon tests stop the `scripts/graphify-daemon.mjs run` processes they start in `/tmp/ec-script-test-*`.
   * **Session (`scripts/gpu-session.mjs`):**
     * Keep profile `C:\temp\ec-session-nvidia`, which holds the shader cache (RTX 1.9 s warm vs 7.8 s cold for `tests/gpu/thermostat.test.ts`), and port `9333`.
     * Add an flock on `/tmp/electron-canvas-chrome-<adapter>.lock`, re-entrant through `ELECTRON_CANVAS_CHROME_LOCK_HELD=1`, timeout `GPU_LOCK_TIMEOUT`, exit `75` on conflict; copy the pattern of `scripts/test-gpu.sh`. Two sessions on one profile currently collide: Chrome hands the second launch to the first instance, then the second session's teardown stops the first's processes.
@@ -1730,9 +1725,10 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   3. Browser runner: esbuild in-memory IIFE injected via `Runtime.evaluate` into a tab on `http://127.0.0.1:<cdpPort>/json/version`; start without awaiting, poll a `globalThis` status, stream the console, encode `NaN`/`Infinity` explicitly. Reuse `createDefaultTransport` and `assertLoopback127` from `scripts/cdp-visual-check.mjs`. Add a JSON round-trip test in `tests/scripts/`.
   4. Move the replay half of `tests/long/lesson-contracts.test.ts` to `tests/long/helpers/lessonContractsCollect.ts`; keep every assertion in the test file; `beforeAll` picks Dawn or Chrome from `EC_GPU_SESSION_CDP` and asserts the adapter vendor when `EC_GPU_ADAPTER` is set. Add `test:long:rtx` to `package.json`. Add both new files to `CONFIG.forbiddenImportRules[0].in`.
   5. Headers and docs: `@module` on every new file; `npm run headers:audit`; `docs/AGENT-COMMANDS.md` GPU Session; `AGENTS.md` §1; ADR-0012 amendment.
-  6. Verify, logging to files: `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build && npm run graph:docs && npm run ladder:validate`, then `npm run test:long` (Dawn, unchanged).
-  7. Real runs on the RTX: `npm run test:long:rtx` and `npm run measure -- --preset f2-field-before-flow --backend chrome`. Record the adapter string, wall times and a profile-scoped `chrome.exe` count of 0 after exit with `npm run ladder note TOOLS-2 "<text>"`. Record an RTX-only contract failure with both backends' means; do not change any tolerance.
-  8. Commit, `npm run ladder done TOOLS-2`, then `npm run graph:semantic` (Antigravity only).
+  6. On-demand visual checks in `scripts/cdp-visual-check.mjs` (Chrome via `withChromeSession`, server via `serve.js --local-only` only when none answers), with tests in `tests/scripts/cdp-visual-check.test.ts` for reuse, start-and-stop, and stop-on-failure. Apply the three tooling fixes from Architectural.
+  7. Verify, logging to files: `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build && npm run graph:docs && npm run ladder:validate` (`test:gpu` includes the new short collector test). Do not run the full llvmpipe `npm run test:long`.
+  8. Real runs: `timeout 20m npm run test:long:rtx`; the timing comparison (`--backend dawn` vs `--backend chrome`, one preset, one seed); one cold-start visual check. Record adapter strings, wall times, the dawn/chrome ratio and a profile-scoped `chrome.exe` count of 0 after exit with `npm run ladder note TOOLS-2 "<text>"`. Record an RTX-only contract failure with both backends' means; do not change any tolerance.
+  9. Commit, `npm run ladder done TOOLS-2`, then `npm run graph:semantic` (Antigravity only).
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `TOOLS-2-1`:** Code-fit pass after `GPU-ONLY-6` lands: re-read the `src/ui/sessionController.ts` import graph (the browser bundle must not reach `src/sim/engine.ts`), the `scripts/measure.ts` split points and the `tests/long/lesson-contracts.test.ts` line ranges; prototype one injected preset step on the RTX.
@@ -1771,6 +1767,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `GPU-ONLY-7-1`:** No open phase mentions CPU measurement or CPU/GPU parity.
   * **[Handoff Note]:** TOOLS-2 absorbs PERF-1 Stage B (Chrome lifecycle, rebased on gpu-session port 9333, never 9222) and Stage C (hw:parity, measure split, IIFE injection). Rescope PERF-1 to Stage A only, drop its tests/feasibility items (deleted in GPU-ONLY-6) and its out-of-scope bullet on running test:long in Chrome.
+  * **[Handoff Note]:** Owner decisions 2026-11-10: (1) release scope per the Recommended Execution Order section (v2.0 / v2.1 / v3.0); rewrite the CPU-era prompts of 6C (MOSFET only, post-release) and 6D (RC filters only) in full, and supersede or shrink 6.0 to the RC check. (2) No gate may run longer than 20 minutes: replace every full llvmpipe npm run test:long in rescoped phases with npm run test:long:rtx (timeout 20m) or a named subset. (3) UX-0/UX-1/UX-3 stay pre-release until the owner decides whether classroom tablets are a v2.0 target.
 
 ---
 
@@ -1829,8 +1826,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `PHYS-1`
 * **Status:** BLOCKED (6.0, 6B, PHYS-0)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`
-* **Depended On By (Downstream):** `PHYS-2`, `7A`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`
+* **Depended On By (Downstream):** `PHYS-2`
 * **Functional Description:**
   * Eliminates the Tier 1 redundant speed clamps, dead parameters, and CPU/WebGPU tuning drift accumulated during earlier calibration loops without altering macroscopic lesson behavior.
   * Retires `MAX_FREE_ELECTRON_SPEED = 3.4` (`0.68c`) by activating the existing relativistic proper-velocity Boris integrator (`u = gamma * v`), which naturally bounds carrier speeds strictly below `world.c`.
@@ -1878,7 +1875,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PHYS-2`
 * **Status:** BLOCKED (PHYS-1)
 * **Depends On (Upstream):** `PHYS-1`
-* **Depended On By (Downstream):** `PHYS-3`, `7A`
+* **Depended On By (Downstream):** `PHYS-3`
 * **Functional Description:**
   * Eliminates the Tier 2 field-coupling and battery-pump magic numbers that were originally introduced to compensate for 6-sweep SOR potential lag and non-local carrier teleportation.
   * Makes the Yee electric field longitudinal component match `-grad(phi)` by construction so `-int E · dl` and `phi(b) - phi(a)` agree without one-way `jAlpha` boosts.
@@ -1926,7 +1923,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PHYS-0B`
 * **Status:** BLOCKED (GPU-ONLY-7)
 * **Depends On (Upstream):** `6A`, `PARITY-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`
+* **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`, `REL-0`
 * **Functional Description:**
   * **Problem (user report and Elephant review, November 2026):** in `L04` (`f4-capacitor`), the `Insulator` dielectric begins conducting a steady stream of electrons after a few thousand steps, so the capacitor stops blocking DC.
   * **Evidence (CPU, `npm run measure -- --preset f4-capacitor --V 4,10 --seeds 1-3 --warm 4000 --window 2000 --probes V_cap,I_in --counter mid:35,15,35,25 --region gap:33,15,37,25`):**
@@ -1985,7 +1982,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `PHYS-3`
 * **Status:** BLOCKED (PHYS-2, PHYS-0B)
 * **Depends On (Upstream):** `PHYS-2`, `PHYS-0B`
-* **Depended On By (Downstream):** `6C`, `7A`
+* **Depended On By (Downstream):** `6C`
 * **Functional Description:**
   * Replaces the Tier 3 piecewise semiconductor state-machine thresholds (~15 magic numbers across `bondDynamics.ts`, `bonds.ts`, `forces.ts`, and `stages/bonds.ts`) with a continuous saturating orbital potential and a unified energy-conservation law for ionization, capture, vacancy hopping, and metal-semiconductor contacts.
 * **Architectural / Design Description:**
@@ -2120,7 +2117,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `6A-R`
 * **Status:** BLOCKED (PARITY-1, PHYS-0C)
 * **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`
-* **Depended On By (Downstream):** `UX-1`, `7A`
+* **Depended On By (Downstream):** `UX-1`, `7A`, `REL-0`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `6A` shipped Block A storyboards with issues that no other phase owns. (`L04` and `L05` copy and targets are owned by `PHYS-0B` and `PHYS-0`.)
     1. **Below the stability floor:** `L01` Step 1 runs at `T = 0.15 eV` and Step 3 at `T = 0.05 eV` (see `docs/generated/LESSON-INDEX.md`). `checkStability` requires `T ≥ 0.25 eV` at `dx = 0.5`, and `new Engine` throws below it. Storyboard steps and the temperature slider (`#slider-temp`, `min="0.05"`) set the temperature on a running engine and bypass that guard.
@@ -2389,9 +2386,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
 
 * **Phase ID:** `UX-2`
-* **Status:** READY
-* **Depends On (Upstream):** `6A`, `HOTFIX-1`, `TOOLS-1`
-* **Depended On By (Downstream):** `7A`
+* **Status:** BLOCKED
+* **Depends On (Upstream):** `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`
+* **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02 (clean origin, 1920×855, WebGPU). Each item is measured against the visual-encoding standard in the `didactical-physics-visualization` skill. Lesson names map to preset ids: `L02` is `f2-field-before-flow`, `L04` is `f4-capacitor`, `L05` is `f5-inductor`, `L08` is `f8-pn-diode`. Each **Proposal** below is the requirement unless Checkpoint `UX-2-1` changes it.
     1. **Dopant ions dominate the scene.** `L08` draws acceptor and donor ions as large saturated squares (about 70% of a cell) with ⊖/⊕ glyphs, which drowns out the electrons and hole rings the lesson is about. The standard asks for subtle fixed background dots (`#FD7C8F` acceptor, `#7CD4FD` donor).
@@ -2442,7 +2439,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `UX-3`
 * **Status:** BLOCKED (UX-1)
 * **Depends On (Upstream):** `UX-1`
-* **Depended On By (Downstream):** `7A`
+* **Depended On By (Downstream):** `7A`, `REL-0`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02 (390×780 viewport via iframe, and 1920×855 desktop). These are hard violations of `AGENTS.md` §5.
     1. **The simulation canvas is 0 px wide on phones.** At 390 px the main region starts at `x = 248` with width 0 (`canvas` 0×516); a hidden column still reserves 248 px. The app is unusable on a phone.
@@ -2564,7 +2561,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `HOTFIX-3`
 * **Status:** BLOCKED (GPU-ONLY-7)
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `7A`
+* **Depended On By (Downstream):** `7A`, `REL-0`
 * **Functional Description:**
   * In GPU mode, a lesson step with `cellPatches` must keep the live particle state. Today `SimulationSession.applyLessonStep` runs `syncMorphedState`, which uploads the frozen CPU particles over the GPU ones while `E` and `phi` stay, so the learner's running circuit jumps back to its state at the last CPU sync (`PARITY-1` finding F11; all 4 steps of `f1-materials-first-principles`).
 * **Architectural / Design Description:**
@@ -2592,8 +2589,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `PERF-1`
 * **Status:** BLOCKED (GPU-ONLY-7)
-* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `7A`
+* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `7A`
+* **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**
   * **Problem (Elephant review of `artifacts/test-performance-findings.md`, 2026-11-05):** one test file dominates `npm run test:gpu`, the headless Chrome instance has to be started by hand, and no gate compares the software GPU with a real one.
   * **Measured on 2026-11-05, at commit `c5db850`:**
@@ -2647,16 +2644,121 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `PERF-1-1`:** This spec was written before `PARITY-1` landed. Run the code-fit pass when this phase becomes `READY`, because `PARITY-1` changes `scripts/measure.ts`, `scripts/test-gpu.sh`, `tests/long/` and the probe code this phase builds on. Re-measure the timings then.
   * **[Handoff Note]:** Stages B and C superseded by TOOLS-2 (owner decision 2026-11-09); GPU-ONLY-7 rescopes this phase to Stage A.
+  * **[Handoff Note]:** Correction 2026-11-10: TOOLS-2 now covers all of Stage B, including on-demand Chrome and a --local-only dev server for scripts/cdp-visual-check.mjs, plus Stage C. PERF-1 is post-release (v2.1, after 7A) and keeps Stage A only.
+
+---
+
+## Phase `CI-2`: GitHub Pages Deployment Workflow & Preview Channel
+
+* **Phase ID:** `CI-2`
+* **Status:** BLOCKED (TOOLS-2)
+* **Depends On (Upstream):** `TOOLS-2`
+* **Depended On By (Downstream):** `REL-0`
+* **Functional Description:**
+  * **Goal:** a hosted, working copy of the app on GitHub Pages: release tags deploy the stable app to the site root; every push to `main` deploys a development build to `/preview/`. Nothing is published by this phase: Pages is not enabled until `REL-0` (the repository is private, and the free plan refuses Pages for it: `gh api -X POST repos/Mepherotus/electron-canvas/pages` returned HTTP 422 on 2026-11-10).
+  * **Deliver:** `.github/workflows/pages.yml`; a `_site/` assembly script; a preview banner ("Development build — may be unstable") shown only on `/preview/`; a local pre-deploy smoke test; a README "Try it in your browser" section with WebGPU browser support (shown once `REL-0` enables Pages).
+  * **Exit criteria:** the workflow passes on `workflow_dispatch` with the deploy job skipped cleanly while Pages is disabled; the smoke test passes against `_site/` served on `127.0.0.1`; CI stays green.
+* **Architectural / Design Description:**
+  * The app is fully static: `index.html` loads only `./dist/app.js` and makes no runtime `fetch`; persistence is `localStorage`/IndexedDB with `electron-canvas:`-prefixed keys (`src/ui/share.ts`), so sharing the `mepherotus.github.io` origin with other projects is safe. Keep relative `./` asset paths (AGENTS.md §3) so the same bundle works at `/` and `/preview/`.
+  * **Workflow:** jobs `build` (`npm ci && npm run build`, assemble `_site/` = `index.html` + `dist/app.js`, plus any other file `index.html` references), `smoke`, `deploy` (`actions/upload-pages-artifact` + `actions/deploy-pages`, `needs: [build, smoke]`, and only after the `ci` and `gpu-smoke` jobs of `.github/workflows/ci.yml` pass for the same commit). Triggers: `push` tags `v*` (root), `push` to `main` (`/preview/`), `workflow_dispatch`. Because one Pages artifact serves the whole site, each deploy assembles both trees: the latest `v*` tag build at `/` and `main` at `/preview/`. Skip `deploy` with a notice (not a failure) when the Pages API reports the site is not enabled.
+  * **Banner:** a build-time flag (an esbuild `define`, e.g. `__EC_PREVIEW__`) shows the banner only in the `/preview/` build; the release build carries none. No runtime URL sniffing.
+  * **Smoke test:** serve `_site/` on `127.0.0.1` (a throwaway esbuild/static server, never `scripts/serve.js`, never `localhost:8124`) and run `scripts/cdp-visual-check.mjs` against `/` and `/preview/` with its on-demand Chrome from `TOOLS-2`: lessons load, `#webgpu-fallback` stays hidden, zero console errors. Runs locally; CI runs only the build and a static link check (CI has no WebGPU browser).
+  * **Source link:** every deployed build exposes its commit SHA (in the AGPL §13 notice `REL-0` verifies), so each hosted version names its exact Corresponding Source.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase CI-2: GitHub Pages Deployment Workflow & Preview Channel** according to this handoff file.
+
+  0. Do not enable Pages, change repository visibility, or push tags. Those belong to `REL-0` and `7A`.
+  1. Add the `_site/` assembly script and the `__EC_PREVIEW__` banner flag; `npm run build` output stays unchanged for the release build.
+  2. Add `.github/workflows/pages.yml` per Architectural, with the deploy job skipping cleanly while Pages is disabled.
+  3. Add the local smoke test using `scripts/cdp-visual-check.mjs` on-demand Chrome against `_site/` on `127.0.0.1`, for `/` and `/preview/`.
+  4. Add the README "Try it in your browser" section (links marked as available from v2.0).
+  5. Run `npm run typecheck && npm test && npm run build && npm run ladder:validate`, the smoke test, and one `workflow_dispatch` run (record its URL with `npm run ladder note CI-2`). Commit, then `npm run ladder done CI-2`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `CI-2-1`:** Code-fit after `TOOLS-2`: confirm the `cdp-visual-check` on-demand Chrome API and every file `index.html` references.
+
+---
+
+## Phase `DOCS-2`: Public Roadmap Generated from the Ladder
+
+* **Phase ID:** `DOCS-2`
+* **Status:** BLOCKED (TOOLS-2)
+* **Depends On (Upstream):** `TOOLS-2`
+* **Depended On By (Downstream):** `REL-0`
+* **Functional Description:**
+  * **Goal:** GitHub visitors see what ships in each release and when, generated from `docs/IMPLEMENTATION-LADDER.md`, never hand-edited.
+  * **Deliver:** a `* **Release:**` field on every phase (`v2.0`, `v2.1`, `v3.0` or `internal`), enforced by `npm run ladder validate`; `npm run roadmap`, which writes a Mermaid roadmap between `<!-- roadmap:start -->` and `<!-- roadmap:end -->` in `README.md` and a full `docs/ROADMAP.md`; a CI check (`npm run roadmap -- --check`, like `graph:docs -- --check`).
+  * **Content:** user-facing items only (a lesson, a physics fix as students experience it), grouped by milestone, each with status and, when DONE, the commit that closed it; per-milestone progress ("v2.0: n of m done"); one target month per milestone, labelled "estimate", no per-item dates. `internal` phases count toward progress but are not shown as features.
+* **Architectural / Design Description:**
+  * **Release assignment (owner decision, 2026-11-10):** `v2.0` = phases upstream of `7A` that change what users get (Block A fixes `PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`; `6B`; `6D` RC filters; `HOTFIX-3` if still open; the `UX-0`/`UX-1`/`UX-3` track if the owner keeps it pre-release; `CI-2`; `REL-0`; `7A`). `v2.1` = `PHYS-1`, `PHYS-2`, `PHYS-3`, `6C` (MOSFET), `UX-2`, `PERF-1`. `v3.0` = `8.1`. `internal` = tooling and audit phases (`TOOLS-*`, `GPU-ONLY-*`, `DOCS-*`, `CI-1`, `VER-5F`, `FIX-5F`). DONE historical phases may be listed once as "Completed".
+  * Each phase gets a one-line `* **Roadmap:**` user-facing summary used as the item label (the phase title is internal jargon). Target months live in one place (a small table in the Recommended Execution Order section) so a re-estimate is a single edit.
+  * `scripts/roadmap.ts` reuses `parseLadder` from `scripts/ladder.ts`; Mermaid `flowchart` with one `subgraph` per milestone and `classDef` per status (renders natively on GitHub). The README block must stay small (about 15 boxes); details go to `docs/ROADMAP.md`.
+  * Sequenced after `TOOLS-2` because both edit `scripts/ladder.ts`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 50 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase DOCS-2: Public Roadmap Generated from the Ladder** according to this handoff file.
+
+  1. Add the `Release` and `Roadmap` fields to every phase per Architectural, and make `npm run ladder validate` require `Release`.
+  2. Write `scripts/roadmap.ts` (`npm run roadmap`, `--check`) with tests in `tests/scripts/`, generating the README block and `docs/ROADMAP.md`.
+  3. Add `npm run roadmap -- --check` to `.github/workflows/ci.yml`.
+  4. Run `npm run typecheck && npm test && npm run ladder:validate && npm run roadmap -- --check && npm run build`; commit; `npm run ladder done DOCS-2`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `DOCS-2-1`:** Owner confirms the milestone target months before the first generated README is committed.
+
+---
+
+## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
+
+* **Phase ID:** `REL-0`
+* **Status:** BLOCKED (CI-2, DOCS-2)
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
+  * **Stage A, AGPL-3.0 compliance (absorbs the licensing items formerly in `7A`):** canonical AGPLv3 text in `LICENSE`; `"license": "AGPL-3.0-or-later"` in `package.json`; `SPDX-License-Identifier: AGPL-3.0-or-later` in the entry points (`src/webgpu/engine.ts`, `src/ui/app.ts`, `index.html`); `THIRD-PARTY-NOTICES.md` listing every dependency that ships in `dist/app.js`, with its license verified compatible (dev-only tools listed separately); the §13 notice `#agpl-source-notice` inside `#dialog-why-world` linking to `https://github.com/Mepherotus/electron-canvas` and naming the commit SHA of the deployed build (from `CI-2`).
+  * **Stage B, leak check:** no tracked file or `_site/` file contains `.agent/`, `artifacts/`, `.graphify_*`, `graphify-out/` caches, personal paths (`/home/<user>`, `C:\\Users\\<user>`), e-mail addresses or tokens; scan the full git history for secrets (e.g. `gitleaks` run in a disposable clone); confirm `.gitignore` covers agent scratch. Findings are fixed (or history rewritten only with the owner's explicit decision) before Stage C.
+  * **Stage C, go public (owner action, stop and ask first):** make `Mepherotus/electron-canvas` public.
+  * **Stage D, enable Pages (owner approval, stop and ask first):** `gh api -X POST repos/Mepherotus/electron-canvas/pages -f build_type=workflow`; run the `CI-2` workflow once; verify the site root and `/preview/` load in a WebGPU browser (`scripts/cdp-visual-check.mjs` cannot target a non-`127.0.0.1` host, so the owner or a manual Chrome check confirms the live URLs).
+  * **Exit criteria:** Stage A tests pass; Stage B report is empty; the repo is public; both Pages URLs load the app with no fallback overlay; `npm run ladder note REL-0` records the URLs.
+* **Architectural / Design Description:**
+  * Stage A adds a release-readiness test in `tests/ui/` (`LICENSE` holds the AGPLv3 text, `package.json` has the license field, `#dialog-why-world` contains `#agpl-source-notice` with the repository link).
+  * The release rule for `7A` (shipped lessons pass their Tier-2 contracts with no `it.fails`) is checked here once, so a failing lesson is held back before the repository goes public, not after.
+  * Stages C and D are outward-facing and irreversible in practice (a public repository can be cloned immediately): the worker stops at each and waits for explicit owner approval in the session.
+* **Prompt Metadata:**
+  * **Model:** `Claude Opus 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Run **Phase REL-0: Pre-Release AGPL Compliance & Public Hosting** according to this handoff file.
+
+  1. Stage A: licensing files, SPDX headers, `THIRD-PARTY-NOTICES.md`, the §13 notice with commit SHA, and the release-readiness test.
+  2. Stage B: leak and secret scan of the tree, `_site/` and git history; fix findings; record the report with `npm run ladder note REL-0`.
+  3. Verify the `7A` release rule: list every lesson in `lessons/index.json` and its Tier-2 contract status; any lesson with an `it.fails` contract is reported to the owner for a hold-back decision.
+  4. Stage C: STOP. Ask the owner to make the repository public (or to approve doing it). Continue only after the answer.
+  5. Stage D: STOP. Ask the owner to approve enabling Pages; then enable it, run the Pages workflow, and have the owner confirm both URLs.
+  6. Run `npm run typecheck && npm test && npm run build && npm run ladder:validate`; commit; `npm run ladder done REL-0`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `REL-0-1`:** Owner decision on any lesson whose Tier-2 contract still has an `it.fails` (fix phase or hold back from v2.0).
 
 ---
 
 ## Phase `7A`: AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging
 
 * **Phase ID:** `7A`
-* **Status:** BLOCKED (6D, PHYS-1–PHYS-3)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`–`6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PHYS-1`–`PHYS-3`, `PARITY-1`, `UI-1`, `UX-1`, `UX-2`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`
-* **Depended On By (Downstream):** `Release v2.0`
+* **Status:** BLOCKED
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`
+* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`
 * **Functional Description:**
+  * **Scope update (owner decisions, 2026-11-10):**
+    * **Release rule:** v2.0 ships only lessons whose Tier-2 contracts pass on `WebGPUEngine` with no `it.fails`; a lesson that fails is fixed by a scheduled phase or held back from `lessons/index.json`, never shipped with a weakened contract. Known tuned constants that remain (owned by `PHYS-1`–`PHYS-3`, see `docs/KNOWN-INCONSISTENCIES.md`) are listed in the release notes.
+    * **Moved to `REL-0`:** `LICENSE`, SPDX headers, the §13 notice, third-party notices, the leak audit, making the repository public and enabling Pages. This phase writes the public docs (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`), states the lessons actually shipped (v2.0: Block A, Block B, RC filters; not `L01`–`L15`), and tags `v2.0.0`, which deploys the release site through `CI-2`.
+    * **Post-release (v2.1):** `PHYS-1`–`PHYS-3`, `6C` (MOSFET), `UX-2`, `PERF-1`; **v3.0:** `8.1`; **decision:** `DOCS-3`. Text below that names `src/sim/engine.ts` (deleted in `GPU-ONLY-6`) or a 15-lesson curriculum is superseded.
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
   * Adds the canonical GNU AGPLv3 `LICENSE` file, `THIRD-PARTY-NOTICES.md`, `CONTRIBUTING.md`, `CITATION.cff`, and a comprehensive public `README.md` documenting the first-principles physics engine, 15-lesson curriculum (`L01`–`L15`), and local development/test workflows.
   * Implements native **AGPLv3 Section 13 (Remote Network Interaction)** compliance in the WebUI by displaying an explicit open-source license notice and source-repository link inside `#dialog-why-world` so any hosted deployment automatically offers users the Corresponding Source.
@@ -2688,3 +2790,74 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** From FIX-5F: No new third-party dependencies or license changes; ADR-0017 amended with November 2026 voltmeter branch predicate and sample count.
   * **[Handoff Note]:** TOOLS-1 added scripts/cdp-visual-check.mjs, scripts/cdp-visual-check.d.mts, and tests/scripts/cdp-visual-check.test.ts (zero external dependencies; uses Node built-in fetch and WebSocket).
 
+---
+
+## Phase `8.1`: Major Update: BJT, JFET, Flip-Flop & Astable Lessons
+
+* **Phase ID:** `8.1`
+* **Status:** BLOCKED (6C, 7A)
+* **Depends On (Upstream):** `6C`, `7A`
+* **Depended On By (Downstream):** None (post-release)
+* **Functional Description:**
+  * **Origin (owner decision, 2026-11-10):** these four lessons were cut from v2.0 (`6C` keeps only `L10` MOSFET, `6D` keeps only `L12`–`L13` RC filters) and ship as a later major update. The lesson text below is moved verbatim from `6C` and `6D`; restate it through the ADR-0021 oracle hierarchy at this phase's code-fit pass.
+  * **Feasibility first:** before any storyboard, a GPU feasibility check per device (the former `6.0` targets: BJT `I_C` gain `>= 4x` and `beta > 2.5`; JFET pinch-off `>= 6x`; flip-flop `|V_Q - V_Qbar| >= 3.0 V` retained `>= 200` steps; astable `>= 2` self-sustained zero-crossings) and a solution to the 2D planar wire-crossover constraint for the cross-coupled circuits.
+  * **Lesson `L09`: Bipolar Junction Transistor — NPN BJT (`f9a-bjt-transistor`, Grid `70x40`)**
+    * *Core Phenomenon:* How a small forward Base-Emitter bias ($V_{BE}$) lowers the Emitter-Base potential barrier of an `N+ | thin P-Base | N` sandwich, injecting minority electrons across the narrow P-Base into the reverse-biased Base-Collector depletion waterfall ($I_C = \beta I_B$).
+    * *Step 1 (`1. Back-to-Back Depletion Zones in Cutoff (V_BE = 0 V)`):* `2.0x` zoom on `N+ Emitter | thin P-Base (3 cells) | N-Collector` (`V_CE = +8.0 V, V_BE = 0.0 V`), Voltmeter spanning Emitter $\to$ Base $\to$ Collector, Ammeters `I_B` and `I_C`, Dock: `band`.
+    * *Step 2 (`2. Forward-Biasing the Base (V_BE = +1.8 V): Minority Injection`):* `2.4x` zoom on junctions, sets `gateVoltage` ($V_{BE}$) to `+1.8 V`, Dock: `band`.
+    * *Step 3 (`3. Swept Down the Collector Waterfall (Current Amplification)`):* `1.4x` zoom showing Base and Collector leads (`I_B` vs. `I_C`), `currentDensity: true`, Dock: `scope` (`yt`).
+    * *Step 4 (`4. Active Control vs. Cutoff Explorer`):* `1.0x` full circuit, `#group-gate-voltage` labeled `Base V_BE` (`showPrediction: true`).
+  * **Lesson `L11`: JFET — Depletion-Mode Junction Field-Effect Transistor (`f9b-jfet-transistor`, Grid `70x40`)**
+    * *Core Phenomenon:* How a normally-conducting N-type semiconductor channel is throttled and pinched off by applying a **reverse bias** ($V_{GS} < 0$) to top and bottom P+ Gate regions, expanding their **depletion zones** inward until they merge and close the channel.
+    * *Step 1 (`1. Normally-On Open Channel (V_GS = 0 V)`):* `2.0x` zoom on N-channel flanked by top and bottom P+ Gate bars (`V_DS = +6.0 V, V_GS = 0.0 V`), `freeElectrons: true, currentDensity: true, voltageMap: true (rho mode)`, Dock: `scope` (`yt`).
+    * *Step 2 (`2. Squeezing the Channel with Reverse Gate Bias (V_GS = -3.5 V)`):* `2.2x` zoom, `V_GS = -3.5 V`, `freeElectrons: true, electricField: true, voltageMap: true (rho mode)`.
+    * *Step 3 (`3. Complete Depletion Pinch-Off (V_GS = -7.5 V)`):* `2.4x` zoom on channel center, `V_GS = -7.5 V`, vertical Voltmeter (`Top Gate -> Channel -> Bottom Gate`), Dock: `band`.
+    * *Step 4 (`4. Comparing All Three Transistor Families`):* `1.0x` (`showPrediction: true`).
+  * **Lesson `L14`: Bistable Flip-Flop / Latch — 1-Bit Electronic Memory (`f12-bistable-flipflop`, Grid `140x80`)**
+    * *Core Phenomenon:* Cross-coupling two active switching stages creates positive feedback with two stable equilibrium states (`State 0: Q = LOW, Q_bar = HIGH` and `State 1: Q = HIGH, Q_bar = LOW`) that store 1 bit of digital memory indefinitely after a trigger pulse ends.
+    * *Step 1 (`1. Cross-Coupled Equilibrium: Storing State 0`):* `1.0x` on `140x80` showing Stage A and Stage B with dual voltmeters `V_Q` (cyan) and `V_Qbar` (emerald).
+    * *Step 2 (`2. Triggering a Set Pulse: Regenerative Flip`):* `1.4x` zoom on cross-coupling paths, applies Set trigger bias.
+    * *Step 3 (`3. Non-Volatile Static Memory After Trigger Removal`):* `1.0x`, removes trigger input (`gateVoltage = 0.0 V`), Dock: `scope` (`yt` with `Ghost Trace`).
+    * *Step 4 (`4. Interactive Set / Reset Memory Toggle`):* `1.0x` (`showPrediction: true`).
+  * **Lesson `L15`: Astable Multivibrator — Self-Sustained Oscillator (`f13-astable-multivibrator`, Grid `140x80`)**
+    * *Core Phenomenon:* Replacing static coupling with $RC$ capacitive timing networks removes any stable DC equilibrium, causing a DC-powered circuit to perpetually flip back and forth and generate its own periodic clock wave.
+    * *Step 1 (`1. Pure DC Battery In, Periodic Clock Wave Out`):* `1.0x` on `140x80` powered by constant DC supply (`V = +10.0 V`), dual voltmeters `V_out1` (cyan) and `V_out2` (emerald), Dock: `scope` (`yt`).
+    * *Step 2 (`2. Half-Cycle A: RC Capacitive Timing Ramp`):* `1.8x` zoom on coupling capacitor and charging resistor, `surfaceCharge: true, electricField: true, freeElectrons: true`.
+    * *Step 3 (`3. Half-Cycle B: Regenerative Snap & Recharge`):* `1.4x` zoom on active switching stage during turnover, `currentDensity: true, voltageMap: true`.
+    * *Step 4 (`4. Nonlinear Limit Cycle in X-Y Phase Space`):* `1.0x`, switches dock to **`X-Y` mode** (`showPrediction: true`).
+* **Architectural / Design Description:**
+  * Quantitative targets moved from `6C` and `6D` (re-verify on `WebGPUEngine` only):
+    * `L09` (`f9a-bjt-transistor`, `70x40`): $I_C(V_{BE}=+1.8\text{ V}) / \max(I_C(V_{BE}=0\text{ V}), 10^{-3}) \ge 4.0$ and $\beta = I_C / I_B > 2.5$.
+    * `L11` (`f9b-jfet-transistor`, `70x40`): depletion pinch-off ratio $I_{DS}(V_{GS}=0\text{ V}) / \max(I_{DS}(V_{GS}=-7.5\text{ V}), 10^{-3}) \ge 6.0$.
+    * `L14` (`f12-bistable-flipflop`, `140x80`): bistable state separation $|V_Q - V_{\bar{Q}}| \ge 3.0\text{ V}$ retained across $\ge 200$ steps after Set/Reset trigger removal.
+    * `L15` (`f13-astable-multivibrator`, `140x80`): self-sustained periodic oscillation from constant DC input ($V_{\text{supply}} = +10.0\text{ V}$) with $\ge 2$ zero-crossings of $V_{\text{out1}} - V_{\text{out2}}$ and peak-to-peak swing $\ge 3.0\text{ V}$.
+  * May split into `8.1a` (transistors) and `8.1b` (flip-flop and astable) at its code-fit pass if the budget requires.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase 8.1: Major Update: BJT, JFET, Flip-Flop & Astable Lessons** according to this handoff file. This prompt is a placeholder: the elephant rewrites it at the code-fit pass after `6C` and `7A`, starting with the GPU feasibility checks named in Functional.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `8.1-1`:** Code-fit pass after `6C` lands; decide whether to split into `8.1a`/`8.1b`.
+
+---
+## Phase `DOCS-3`: Decide on GitHub Milestones & Issues Sync (Post-Release)
+
+* **Phase ID:** `DOCS-3`
+* **Status:** BLOCKED (7A)
+* **Depends On (Upstream):** `7A`
+* **Depended On By (Downstream):** None (post-release)
+* **Functional Description:**
+  * **Decision phase, no worker (owner decision, 2026-11-10: deferred until after the release).** Decide whether to mirror the `DOCS-2` roadmap into GitHub milestones (`v2.1`, `v3.0`) and one issue per user-facing item, synced from the ladder by `npm run roadmap -- --sync-github`, so users can subscribe and comment.
+  * Inputs: post-release traffic and feedback (stars, issues opened by users, questions), and the maintenance cost of keeping issues in sync.
+* **Architectural / Design Description:**
+  * If adopted: a follow-up phase specifies the sync (idempotent, creates and closes issues by phase status, never deletes user comments, runs only on explicit owner command since it publishes to GitHub).
+* **Prompt Metadata:**
+  * **Model:** `Claude Opus 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 20 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Run **Phase DOCS-3** as the elephant: gather the inputs above, present the owner with adopt / defer / reject, record the decision with `npm run ladder note DOCS-3`, scaffold a follow-up phase if adopted, then `npm run ladder done DOCS-3`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `DOCS-3-1`:** Owner decision recorded.
