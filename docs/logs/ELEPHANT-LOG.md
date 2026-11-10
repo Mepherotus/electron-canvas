@@ -721,3 +721,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** (1) The squeeze does not strip wrapping straight or curly quotes. (2) Unknown; possibly `npm run --silent` with a long quoted argument.
 - **Proposed fix:** (1) Strip leading and trailing `"`, `'`, `“` and `”` from the captured quote in `unverifiedCitations`, with a test on a quoted citation. (2) Reproduce, then fix in `scripts/ladder.ts` or document `npx tsx` for notes in `docs/AGENT-COMMANDS.md`.
 - **Status:** (1) open; (2) open
+
+### 2026-11-10 | PHYS-0C | major | workflow
+- **Agent:** elephant · Claude Code (Opus 5.5)
+- **Task:** Speccing `TOOLS-5` while the `PHYS-0C` worker ran in the same working tree.
+- **Friction:** `git add docs/IMPLEMENTATION-LADDER.md && git commit` committed what the worker had already staged. Commit `85a225b` (pushed) carries the worker's regenerated `docs/generated/MODULE-CONTRACTS.md` and `graphify-out/GRAPH_REPORT.md`, which describe its uncommitted `src/` edits, plus its `IN_PROGRESS` status and its first Stage A note. Separately, the worker stopped at the spec's zero-bias window stop (`W` = 103,946 steps per seed did not fit the 20-minute gate). The owner read the stop as caused by the Elephant's edits.
+- **Impact:** `main` has docs ahead of code until the worker commits (`graph:docs -- --check` may fail on `85a225b`); one owner decision (the per-seed zero-bias bound only).
+- **Workaround:** Told the worker in the resume prompt; it regenerates the docs and commits them with its code.
+- **Suspected cause:** An Elephant commit in a tree a worker is using; `git commit` takes the whole index.
+- **Proposed fix:** The Elephant never commits while a worker is `IN_PROGRESS` in the same tree. Ladder edits wait, or go in a separate worktree. When a commit is unavoidable, use `git commit -- <paths>` after checking `git diff --cached`.
+- **Status:** adopted → memory `no-commit-during-worker`

@@ -148,5 +148,11 @@ describe('world settings and stability gate', () => {
       expect(custom.dirichletRelaxation).toBe(true);
       expect(custom.junctionBarriers).toBe(false);
     });
+
+    test('leaves contactUnsticking and pumpInteriorReplenish unresolved in resolveWorldSettings', () => {
+      const resolvedDefault = resolveWorldSettings({ fermiPressure: 0.6 });
+      expect('contactUnsticking' in resolvedDefault).toBe(false);
+      expect('pumpInteriorReplenish' in resolvedDefault).toBe(false);
+    });
   });
 });

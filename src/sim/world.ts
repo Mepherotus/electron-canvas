@@ -55,6 +55,10 @@ export interface WorldSettings {
   dirichletRelaxation?: boolean;
   /** Optional semiconductor-conductor junction barrier flag */
   junctionBarriers?: boolean;
+  /** Optional contact-edge localRho unsticking boost flag (defaults from fermiPressure > 0 at GPU pack time) */
+  contactUnsticking?: boolean;
+  /** Optional PSU pump minus-pad interior replenishment flag (defaults from fermiPressure > 0 at GPU pack time) */
+  pumpInteriorReplenish?: boolean;
 }
 
 export const DEFAULT_RELAX_COUPLING = 0.02;

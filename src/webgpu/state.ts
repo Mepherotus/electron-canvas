@@ -241,6 +241,9 @@ export class GpuState {
       minusSiteCount: lowSites.length,
       plusSiteCount: highSites.length,
       fermiPressure: engine.world.fermiPressure ?? 0,
+      contactUnsticking: engine.world.contactUnsticking ?? ((engine.world.fermiPressure ?? 0) > 0),
+      pumpInteriorReplenish:
+        engine.world.pumpInteriorReplenish ?? ((engine.world.fermiPressure ?? 0) > 0),
       dampedWall: !!engine.world.dampedWall,
       mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
       wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 0.35 : 1.0),

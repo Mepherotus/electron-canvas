@@ -6,6 +6,8 @@ import {
   SIM_PARAMS_SIZE,
   SIM_PARAMS_USE_PINNED_PHI_OFFSET,
   SIM_FLAG_HAS_ELECTRODES,
+  SIM_FLAG_CONTACT_UNSTICKING,
+  SIM_FLAG_PUMP_INTERIOR_REPLENISH,
   COUNTER_LINES_SIZE,
   MATERIAL_TABLE_SIZE,
   STEP_STATE_SIZE,
@@ -317,6 +319,62 @@ describe('SimParams packing', () => {
     const bufWithout = packSimParams(withoutElectrodes);
     expect(new Uint32Array(bufWithout)[34]).toBe(0);
     expect(unpackSimParams(bufWithout).hasElectrodes).toBeUndefined();
+  });
+
+  it('packs contactUnsticking (bit 25) and pumpInteriorReplenish (bit 26) defaulting from fermiPressure > 0 and honoring explicit overrides', () => {
+    // (1) Omitted flags at fermiPressure 0 and 0.6 equal fermiPressure > 0
+    const bufAt0 = packSimParams({ ...sampleParams, fermiPressure: 0 });
+    const flagsAt0 = new Uint32Array(bufAt0)[34];
+    expect((flagsAt0 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(false);
+    expect((flagsAt0 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(false);
+    expect(flagsAt0).toBe(0);
+
+    const bufAt06 = packSimParams({ ...sampleParams, fermiPressure: 0.6 });
+    const flagsAt06 = new Uint32Array(bufAt06)[34];
+    expect((flagsAt06 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(true);
+    expect((flagsAt06 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(true);
+
+    // (2) Explicit false at 0.6 and explicit true at 0 win
+    const explicitFalseAt06 = packSimParams({
+      ...sampleParams,
+      fermiPressure: 0.6,
+      contactUnsticking: false,
+      pumpInteriorReplenish: false,
+    });
+    const flagsFalseAt06 = new Uint32Array(explicitFalseAt06)[34];
+    expect((flagsFalseAt06 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(false);
+    expect((flagsFalseAt06 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(false);
+    expect(flagsFalseAt06).toBe(0);
+
+    const explicitTrueAt0 = packSimParams({
+      ...sampleParams,
+      fermiPressure: 0,
+      contactUnsticking: true,
+      pumpInteriorReplenish: true,
+    });
+    const flagsTrueAt0 = new Uint32Array(explicitTrueAt0)[34];
+    expect((flagsTrueAt0 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(true);
+    expect((flagsTrueAt0 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(true);
+
+    // (3) unpackSimParams(packSimParams(v)) round-trips both fields
+    const rtTrue = unpackSimParams(explicitTrueAt0);
+    expect(rtTrue.contactUnsticking).toBe(true);
+    expect(rtTrue.pumpInteriorReplenish).toBe(true);
+
+    const rtFalse = unpackSimParams(explicitFalseAt06);
+    expect(rtFalse.contactUnsticking).toBe(false);
+    expect(rtFalse.pumpInteriorReplenish).toBe(false);
+
+    const rtSplit = unpackSimParams(
+      packSimParams({
+        ...sampleParams,
+        fermiPressure: 0,
+        contactUnsticking: true,
+        pumpInteriorReplenish: false,
+      }),
+    );
+    expect(rtSplit.contactUnsticking).toBe(true);
+    expect(rtSplit.pumpInteriorReplenish).toBe(false);
   });
 });
 

@@ -1,10 +1,11 @@
 /**
  * @module scripts/measure-core.ts — Browser-safe GPU measurement core for lesson presets through `SimulationController` and `WebGPUEngine`.
- * @scope Owns `AdapterInfoSummary`, `MaterialOverride`, `PaintOverride`, `SegmentChannel`, `MeasureOptions`, `ChannelStats`, `TransientStats`, `ComboReport`, `MeasureReport`, `StepWindow`, `AppMeasureContext`, `MEASURE_USAGE`, `getAdapterInfo`, `getAdapterString`, `parseMeasureArgs`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport`, `stringifyWithNonFinite`, and `parseWithNonFinite`.
+ * @scope Owns `AdapterInfoSummary`, `MaterialOverride`, `PaintOverride`, `SegmentChannel`, `MeasureOptions`, `ChannelStats`, `TransientStats`, `EdgeStats`, `PumpSample`, `ComboReport`, `MeasureReport`, `StepWindow`, `AppMeasureContext`, `MEASURE_USAGE`, `getAdapterInfo`, `getAdapterString`, `isConductorMaterialCode`, `isSemiconductorMaterialCode`, `parseMeasureArgs`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport`, `stringifyWithNonFinite`, and `parseWithNonFinite`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `webgpu`, or `vitest`, never reference `process`, never modify files under `src/`, `tests/`, `lessons/`, or `docs/`, never tune physics constants on the caller's behalf, never import the retired CPU `Engine`, and never bypass `checkStability` (a `StabilityError` is reported per combination, not suppressed).
  * @invariants
  * - THE measurement core SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before rebuilding `SimulationController`, so seeds are independent.
  * - THE measurement core SHALL average each channel over `window` steps after `warm` warmup steps (in whole `stepsPerFrame` frames), and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
+ * - WHEN `--edges` is passed, THE measurement core SHALL read `GpuSnapshot` on the sample cadence to report `edges` (`padEdge`, `padInterior`, `padRatio`, `wireEdge`, `wireInterior`, `wireRatio`, averaged every 40 steps from step 400 to step 800 with `null` for a zero-interior ratio) and `pumpSeries` (per 20-step `step`, `transfers`, `minusFill`, `plusFill`).
  * - WHEN `--material` overrides are passed, THE measurement core SHALL apply them through `updateMaterialSpec` before building the simulation state and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
  * - THE measurement core SHALL report a `StabilityError` for a combination as that combination's `error` and continue with the remaining combinations.
  * - WHEN `stringifyWithNonFinite` and `parseWithNonFinite` serialize and revive values across CDP, THE measurement core SHALL preserve `NaN`, `Infinity`, `-Infinity`, and `-0` via `{ "$num": "NaN" | "Infinity" | "-Infinity" | "-0" }`.
@@ -12,7 +13,13 @@
  * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
-import { MaterialCode, resetMaterialsToDefault, updateMaterialSpec, type MaterialPatch } from '../src/sim/materials.js';
+import {
+  MATERIALS,
+  MaterialCode,
+  resetMaterialsToDefault,
+  updateMaterialSpec,
+  type MaterialPatch,
+} from '../src/sim/materials.js';
 import { paintRect } from '../src/sim/scene.js';
 import { buildSimState, type SimState } from '../src/sim/simState.js';
 import { StabilityError, resolveWorldSettings, type WorldSettings } from '../src/sim/world.js';
@@ -130,6 +137,8 @@ export interface MeasureOptions {
   post: number;
   /** Post-open step indices (1-based) at which to record trace samples. */
   trace: number[];
+  /** Whether to sample `GpuSnapshot` for `edges` and `pumpSeries`. */
+  edges?: boolean;
   json: boolean;
 }
 
@@ -166,12 +175,31 @@ export interface TransientStats {
   trace: Array<{ step: number; value: number }>;
 }
 
+export interface EdgeStats {
+  padEdge: number;
+  padInterior: number;
+  padRatio: number | null;
+  wireEdge: number;
+  wireInterior: number;
+  wireRatio: number | null;
+}
+
+export interface PumpSample {
+  step: number;
+  transfers: number;
+  minusFill: number;
+  plusFill: number;
+  seedTransfers?: number[];
+}
+
 export interface ComboReport {
   voltage: number | null;
   temperature: number | null;
   error?: string;
   closed: ChannelStats[];
   open: TransientStats[];
+  edges?: EdgeStats;
+  pumpSeries?: PumpSample[];
 }
 
 export interface MeasureReport {
@@ -179,11 +207,40 @@ export interface MeasureReport {
   adapter?: string;
   adapterInfo?: AdapterInfoSummary;
   combos: ComboReport[];
+  edges?: EdgeStats;
+  pumpSeries?: PumpSample[];
 }
 
 export interface StepWindow {
   stepIndex: number;
   channels: { label: string; raw: number; hud: number }[];
+  edges?: EdgeStats;
+  pumpSeries?: PumpSample[];
+}
+
+/**
+ * Mirrors `isConductorCode` in `src/webgpu/stages/push.ts`, reading `MATERIALS`.
+ * A closed `Switch` (`code === 8` with `!switchOpen`) counts as a conductor; an open one does not.
+ */
+export function isConductorMaterialCode(code: number, switchOpen: boolean): boolean {
+  if (code <= 0 || (code === MaterialCode.Switch && switchOpen)) {
+    return false;
+  }
+  const mat = MATERIALS[code as MaterialCode];
+  if (!mat) return false;
+  return Boolean(mat.hasNucleus) && mat.bondSlots === 0 && mat.valenceElectrons > 0;
+}
+
+/**
+ * Mirrors `isSemiconductorCode` in `src/webgpu/stages/push.ts`, reading `MATERIALS`.
+ */
+export function isSemiconductorMaterialCode(code: number): boolean {
+  if (code <= 0) {
+    return false;
+  }
+  const mat = MATERIALS[code as MaterialCode];
+  if (!mat) return false;
+  return mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.0;
 }
 
 const MATERIAL_BY_NAME: ReadonlyMap<string, MaterialCode> = new Map(
@@ -212,6 +269,7 @@ export const MEASURE_USAGE = `Usage: npm run measure -- --preset <id> [options]
   --open-switch           After the window, open the switch and record the transient
   --post <n>              Post-open steps (default: window)
   --trace <list>          Post-open steps to sample, e.g. 5,80,800
+  --edges                 Sample GpuSnapshot for pad/wire edge density and pumpSeries
   --json                  Print the report as JSON
 `;
 
@@ -353,6 +411,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
     openSwitch: false,
     post: -1,
     trace: [],
+    edges: false,
     json: false,
   };
 
@@ -360,6 +419,10 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
     const flag = tokens[i];
     if (flag === '--open-switch') {
       options.openSwitch = true;
+      continue;
+    }
+    if (flag === '--edges') {
+      options.edges = true;
       continue;
     }
     if (flag === '--json') {
@@ -465,7 +528,12 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
     options.post = options.window;
   }
 
-  const knownWorldKeys = new Set(Object.keys(resolveWorldSettings({})));
+  const knownWorldKeys = new Set([
+    ...Object.keys(resolveWorldSettings({})),
+    'relaxCoupling',
+    'contactUnsticking',
+    'pumpInteriorReplenish',
+  ]);
   for (const key of Object.keys(world)) {
     if (!knownWorldKeys.has(key)) {
       throw new Error(`--world: unknown WorldSettings key "${key}"`);
@@ -490,6 +558,8 @@ export async function replayLessonSteps(
     warm: number;
     window: number;
     dwell?: number;
+    edges?: boolean;
+    pumpSeries?: boolean;
     device?: GPUDevice | null;
     createGpuEngine?: (state: SimState) => Promise<WebGPUEngine> | WebGPUEngine;
     afterApply?: (stepIndex: number) => void;
@@ -504,21 +574,145 @@ export async function replayLessonSteps(
 
   const runWindow = async (stepIndex: number): Promise<StepWindow> => {
     const warmFrames = toFrames(opts.warm);
-    for (let f = 0; f < warmFrames; f++) {
-      await controller.stepFrameSettled();
-    }
     const windowFrames = toFrames(opts.window);
+    const totalFrames = warmFrames + windowFrames;
     const probes = controller.session.probes;
     const rawSums = new Float64Array(probes.length);
     const hudSums = new Float64Array(probes.length);
-    for (let f = 0; f < windowFrames; f++) {
-      const diag = await controller.stepFrameSettled();
-      for (let i = 0; i < probes.length; i++) {
-        const p = probes[i];
-        rawSums[i] += evaluateProbe(p, controller.state, diag, i);
-        hudSums[i] += controller.probeManager.latestValues.get(p.id) ?? 0;
+
+    const canReadSnapshot =
+      Boolean(opts.edges) && typeof controller.gpuEngine?.readSnapshot === 'function';
+    const wantPump = (opts.pumpSeries ?? Boolean(opts.edges)) && canReadSnapshot;
+    const sc = controller.session.scene;
+    const W = sc.width;
+    const H = sc.height;
+    const cls = canReadSnapshot ? new Int8Array(W * H) : null;
+    const siteCounts = [0, 0, 0, 0, 0];
+    let nMinus = 0;
+    let nPlus = 0;
+    if (cls) {
+      for (let j = 0; j < H; j++) {
+        for (let i = 0; i < W; i++) {
+          const m = sc.materials[j * W + i]!;
+          if (m === MaterialCode.ContactMinus) nMinus++;
+          else if (m === MaterialCode.ContactPlus) nPlus++;
+          if (
+            m !== MaterialCode.Metal &&
+            m !== MaterialCode.ContactPlus &&
+            m !== MaterialCode.ContactMinus
+          ) {
+            continue;
+          }
+          const isEdge = (
+            [
+              [1, 0],
+              [-1, 0],
+              [0, 1],
+              [0, -1],
+            ] as const
+          ).some(([dx, dy]) => {
+            const x = i + dx;
+            const y = j + dy;
+            if (x < 0 || y < 0 || x >= W || y >= H) return true;
+            const nb = sc.materials[y * W + x]!;
+            return (
+              !isConductorMaterialCode(nb, sc.switchOpen) && !isSemiconductorMaterialCode(nb)
+            );
+          });
+          const k = m === MaterialCode.Metal ? (isEdge ? 3 : 4) : isEdge ? 1 : 2;
+          cls[j * W + i] = k;
+          siteCounts[k]!++;
+        }
       }
     }
+
+    const edgeCounts = [0, 0, 0, 0, 0];
+    let edgeSnaps = 0;
+    const pumpSeries: PumpSample[] = [];
+    let lastTransfers = 0;
+    if (wantPump) {
+      const snap0 = await controller.gpuEngine!.readSnapshot();
+      lastTransfers = snap0.stepState.transfers;
+    }
+
+    const accumulateEdgeSnapshot = (
+      snap: Awaited<ReturnType<WebGPUEngine['readSnapshot']>>,
+    ): void => {
+      if (!cls) return;
+      edgeSnaps++;
+      for (let p = 0; p < snap.electrons.x.length; p++) {
+        if (snap.electrons.bound[p] !== 0) continue;
+        const i = Math.floor(snap.electrons.x[p]!);
+        const j = Math.floor(snap.electrons.y[p]!);
+        if (i >= 0 && j >= 0 && i < W && j < H) {
+          edgeCounts[cls[j * W + i]!]!++;
+        }
+      }
+    };
+
+    for (let f = 1; f <= totalFrames; f++) {
+      const diag = await controller.stepFrameSettled();
+      if (f > warmFrames) {
+        for (let i = 0; i < probes.length; i++) {
+          const p = probes[i];
+          rawSums[i] += evaluateProbe(p, controller.state, diag, i);
+          hudSums[i] += controller.probeManager.latestValues.get(p.id) ?? 0;
+        }
+      }
+      if (canReadSnapshot) {
+        const step = f * spf;
+        const needPump = wantPump && step % 20 === 0;
+        const needEdge = step >= 400 && step <= 800 && step % 40 === 0;
+        if (needPump || needEdge) {
+          const snap = await controller.gpuEngine!.readSnapshot();
+          if (needPump) {
+            let mCount = 0;
+            let pCount = 0;
+            for (let k = 0; k < snap.electrons.x.length; k++) {
+              if (snap.electrons.bound[k] !== 0) continue;
+              const i = Math.floor(snap.electrons.x[k]!);
+              const j = Math.floor(snap.electrons.y[k]!);
+              if (i < 0 || j < 0 || i >= W || j >= H) continue;
+              const mat = sc.materials[j * W + i];
+              if (mat === MaterialCode.ContactMinus) mCount++;
+              else if (mat === MaterialCode.ContactPlus) pCount++;
+            }
+            pumpSeries.push({
+              step,
+              transfers: snap.stepState.transfers - lastTransfers,
+              minusFill: nMinus > 0 ? mCount / nMinus : 0,
+              plusFill: nPlus > 0 ? pCount / nPlus : 0,
+            });
+            lastTransfers = snap.stepState.transfers;
+          }
+          if (needEdge) {
+            accumulateEdgeSnapshot(snap);
+          }
+        }
+      }
+    }
+
+    let edges: EdgeStats | undefined;
+    if (canReadSnapshot) {
+      if (edgeSnaps === 0) {
+        accumulateEdgeSnapshot(await controller.gpuEngine!.readSnapshot());
+      }
+      const density = (k: number): number =>
+        edgeSnaps > 0 && siteCounts[k]! > 0 ? edgeCounts[k]! / (edgeSnaps * siteCounts[k]!) : 0;
+      const padEdge = density(1);
+      const padInterior = density(2);
+      const wireEdge = density(3);
+      const wireInterior = density(4);
+      edges = {
+        padEdge,
+        padInterior,
+        padRatio: siteCounts[2]! > 0 && padInterior > 0 ? padEdge / padInterior : null,
+        wireEdge,
+        wireInterior,
+        wireRatio: siteCounts[4]! > 0 && wireInterior > 0 ? wireEdge / wireInterior : null,
+      };
+    }
+
     const denom = Math.max(1, windowFrames);
     return {
       stepIndex,
@@ -527,6 +721,7 @@ export async function replayLessonSteps(
         raw: rawSums[i] / denom,
         hud: hudSums[i] / denom,
       })),
+      ...(edges ? { edges, pumpSeries } : {}),
     };
   };
 
@@ -563,6 +758,8 @@ interface AppSeedRun {
   peakStep: number[];
   openMeans: number[];
   trace: number[][];
+  edges?: EdgeStats;
+  pumpSeries?: PumpSample[];
 }
 
 async function runAppSeed(
@@ -608,6 +805,7 @@ async function runAppSeed(
       warm: options.warm,
       window: options.window,
       dwell: options.step !== null ? options.dwell : undefined,
+      edges: options.edges,
       device,
       createGpuEngine,
       afterApply: (s) => {
@@ -679,6 +877,12 @@ async function runAppSeed(
       peakStep: [],
       openMeans: [],
       trace: [],
+      ...(targetWin.edges
+        ? {
+            edges: targetWin.edges,
+            pumpSeries: targetWin.pumpSeries ?? [],
+          }
+        : {}),
     };
 
     if (options.openSwitch) {
@@ -802,6 +1006,33 @@ export async function runAppMeasurement(
             ...(hudSeeds.length > 0 ? { hud: mean(hudSeeds) } : {}),
           };
         });
+        if (options.edges && runs.length > 0 && runs.every((r) => r.edges !== undefined)) {
+          const padEdge = mean(runs.map((r) => r.edges!.padEdge));
+          const padInterior = mean(runs.map((r) => r.edges!.padInterior));
+          const wireEdge = mean(runs.map((r) => r.edges!.wireEdge));
+          const wireInterior = mean(runs.map((r) => r.edges!.wireInterior));
+          const hasPadInterior = runs.some((r) => r.edges!.padRatio !== null) && padInterior > 0;
+          const hasWireInterior = runs.some((r) => r.edges!.wireRatio !== null) && wireInterior > 0;
+          combo.edges = {
+            padEdge,
+            padInterior,
+            padRatio: hasPadInterior ? padEdge / padInterior : null,
+            wireEdge,
+            wireInterior,
+            wireRatio: hasWireInterior ? wireEdge / wireInterior : null,
+          };
+          const sampleCount = runs[0]!.pumpSeries?.length ?? 0;
+          combo.pumpSeries = Array.from({ length: sampleCount }, (_, idx) => {
+            const seedTransfers = runs.map((r) => r.pumpSeries![idx]!.transfers);
+            return {
+              step: runs[0]!.pumpSeries![idx]!.step,
+              transfers: mean(seedTransfers),
+              minusFill: mean(runs.map((r) => r.pumpSeries![idx]!.minusFill)),
+              plusFill: mean(runs.map((r) => r.pumpSeries![idx]!.plusFill)),
+              ...(runs.length > 1 ? { seedTransfers } : {}),
+            };
+          });
+        }
         if (options.openSwitch) {
           const spf = 4;
           const postFrames = Math.max(1, Math.ceil(options.post / spf));
@@ -853,6 +1084,12 @@ export async function runAppMeasurement(
           }
         : {}),
     combos,
+    ...(combos[0]?.edges
+      ? {
+          edges: combos[0].edges,
+          pumpSeries: combos[0].pumpSeries,
+        }
+      : {}),
   };
 }
 
@@ -888,6 +1125,14 @@ export function formatMeasureReport(report: MeasureReport): string {
       const hudStr = s.hud === undefined ? '-' : fmt(s.hud);
       lines.push(
         `  ${s.label.padEnd(width)}  ${fmt(s.mean).padStart(10)}  ${hudStr.padStart(10)}  ${fmt(s.seedMin).padStart(10)}  ${fmt(s.seedMax).padStart(10)}`,
+      );
+    }
+    if (combo.edges) {
+      const e = combo.edges;
+      const pr = e.padRatio === null ? 'n/a' : fmt(e.padRatio, 3);
+      const wr = e.wireRatio === null ? 'n/a' : fmt(e.wireRatio, 3);
+      lines.push(
+        `  edges: padEdge=${fmt(e.padEdge, 3)} padInterior=${fmt(e.padInterior, 3)} padRatio=${pr} wireEdge=${fmt(e.wireEdge, 3)} wireInterior=${fmt(e.wireInterior, 3)} wireRatio=${wr}`,
       );
     }
     if (combo.open.length > 0) {

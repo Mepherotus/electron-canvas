@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Short Dawn GPU smoke test for `collectLessonContracts` (`tests/long/helpers/lessonContractsCollect.ts`).
- * @scope Verifies `collectLessonContracts` on a single preset (`f2-field-before-flow`), single seed (`[1]`), short warmup (`40`) and window (`60`), with all optional sweeps disabled (`includeSiliconSweep: false`, `includeInductorTransient: false`, `includeSandboxSmoke: false`).
+ * @scope Verifies `collectLessonContracts` on a single preset (`f2-field-before-flow`), single seed (`[1]`), short warmup (`40`) and window (`60`), with all optional sweeps disabled (`includeSiliconSweep: false`, `includeInductorTransient: false`, `includeSandboxSmoke: false`, `includeEdgeDensity: false`, `includePsuWaveContract: false`, `includeZeroBiasContract: false`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE short collector test SHALL verify that every replayed step produces finite raw and HUD channel means and that disabled optional sweeps are `null` on the returned artifact.
@@ -29,6 +29,9 @@ describe('collectLessonContracts short Dawn smoke', () => {
       includeSiliconSweep: false,
       includeInductorTransient: false,
       includeSandboxSmoke: false,
+      includeEdgeDensity: false,
+      includePsuWaveContract: false,
+      includeZeroBiasContract: false,
     });
   }, 120_000);
 
@@ -43,6 +46,8 @@ describe('collectLessonContracts short Dawn smoke', () => {
     expect(artifact.sandboxSmokeFinite).toBe(false);
     expect(artifact.siliconTempSweep).toBeNull();
     expect(artifact.inductorTransient).toBeNull();
+    expect(artifact.psuWaveContract).toBeNull();
+    expect(artifact.zeroBiasContract).toBeNull();
     expect(typeof artifact.adapter).toBe('string');
     expect(artifact.adapter.length).toBeGreaterThan(0);
     expect(artifact.adapterInfo).toBeDefined();
@@ -51,6 +56,7 @@ describe('collectLessonContracts short Dawn smoke', () => {
 
     for (const step of artifact.steps) {
       expect(step.presetId).toBe('f2-field-before-flow');
+      expect(step.edges).toBeUndefined();
       const channels = Object.values(step.channels);
       expect(channels.length).toBeGreaterThan(0);
       for (const ch of channels) {

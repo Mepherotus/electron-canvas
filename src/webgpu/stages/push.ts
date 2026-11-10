@@ -4,7 +4,7 @@
  * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back (with `atomicExchange` zeroing) in `pushNuclei`.
- * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
+ * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) and apply conductor-facing interface unsticking (`localRho > 0.45`) when `params.sourceOn != 0u && paramContactUnsticking()` inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary`, scale reflected velocity components by `paramWallRestitution()` (defaulting to `0.35` when `paramDampedWall()` is true and `1.0` when false, matching `src/sim/engine.ts`), and when `paramDampedWall()` is true enforce work-function boundary confinement (`confineToMaterial`) so electrons inside a solid material (`code > 0`) cannot escape into `Vacuum` (`code <= 0`) cells and any electron in a `Vacuum` cell adjacent to a material cell is clamped back inside the material boundary with damped outward normal velocity.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
@@ -728,7 +728,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
         let mR = select(0, siteAt(si + 1, sj).x, si + 1 < i32(params.sceneW));
         if (!(isConductorCode(mR) || isSemiconductorCode(mR))) {
           eSample.x = 0.0;
-        } else if (mR != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+        } else if (mR != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
           if (eSample.x < 0.0) {
             eSample.x = 0.0;
           }
@@ -738,7 +738,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
         let mL = select(0, siteAt(si - 1, sj).x, si - 1 >= 0);
         if (!(isConductorCode(mL) || isSemiconductorCode(mL))) {
           eSample.x = 0.0;
-        } else if (mL != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+        } else if (mL != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
           if (eSample.x > 0.0) {
             eSample.x = 0.0;
           }
@@ -749,7 +749,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
         let mU = select(0, siteAt(si, sj + 1).x, sj + 1 < i32(params.sceneH));
         if (!(isConductorCode(mU) || isSemiconductorCode(mU))) {
           eSample.y = 0.0;
-        } else if (mU != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+        } else if (mU != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
           if (eSample.y < 0.0) {
             eSample.y = 0.0;
           }
@@ -759,7 +759,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
         let mD = select(0, siteAt(si, sj - 1).x, sj - 1 >= 0);
         if (!(isConductorCode(mD) || isSemiconductorCode(mD))) {
           eSample.y = 0.0;
-        } else if (mD != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
+        } else if (mD != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
           if (eSample.y > 0.0) {
             eSample.y = 0.0;
           }

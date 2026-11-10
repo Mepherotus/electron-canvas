@@ -6,7 +6,7 @@
  * - THE stages/pump module SHALL execute `pump` on a single workgroup of 64 threads using 768 bytes of `var<workgroup>` memory (well below the 16 KB mobile ceiling).
  * - THE stages/pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free electrons within the source contact slice (`sinkOffset..sinkOffset+sinkCount`) without selecting electrons outside `highElec.sites` and forbidding `bound == 2u` reservoir consumption.
  * - THE stages/pump module SHALL operate purely on local contact site fields and terminal potentials without global topology sniffing (`hasDiode`, `isReverseBiasedDiode`).
- * - WHEN transferring in PSU mode, THE stages/pump module SHALL replenish a uniformly chosen interior site from `minusSites` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `lowFree + t < lowSites`, and otherwise place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`), syncing `oldPos = pos`.
+ * - WHEN transferring in PSU mode, THE stages/pump module SHALL bound the per-step transfer count by `min(maxSmoothRate, min(availHigh, totalCandidates))` (without a destination reserve cap), replenish a uniformly chosen interior site from `minusSites` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `paramPumpInteriorReplenish()` is true and `lowFree + t < floor(0.72 * lowSites)`, and otherwise place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`), syncing `oldPos = pos`.
  * - WHEN `params.sourceOn == 0u`, THE stages/pump module SHALL reset `stepState.hasSmoothed = 0u` and perform zero electron transfers.
  * @see ../../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
@@ -180,9 +180,7 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
       let lowFree = i32(totalDestFree);
       let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.30);
       let minHighKeep = max(1, i32(floor(f32(highSites) * (1.0 - frac))));
-      let maxLowAllow = i32(ceil(f32(lowSites) * (1.0 + frac)));
       let availHigh = u32(max(0, highFree - minHighKeep));
-      let availLow = u32(max(0, maxLowAllow - lowFree));
 
       let minCooldown = 5;
       let cooldownPassed = (i32(stepState.step) - stepState.lastTransferStep) >= minCooldown;
@@ -198,7 +196,7 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
         min(params.pumpRate, 2u),
         effectiveTarget > 1.5
       );
-      let toTransferPsu = min(maxSmoothRate, min(availHigh, min(availLow, totalCandidates)));
+      let toTransferPsu = min(maxSmoothRate, min(availHigh, totalCandidates));
       let toTransferLegacy = min(params.pumpRate, totalCandidates);
       let toTransfer = select(toTransferLegacy, toTransferPsu, isPsu);
 
@@ -236,7 +234,7 @@ fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
           var nbrDx = 0;
           var nbrDy = 0;
           var hasConductorNbr = false;
-          let needsInteriorReplenish = isPsu && params.fermiPressure > 0.0 && ((lowFree + i32(t)) < i32(floor(f32(lowSites) * 0.72)));
+          let needsInteriorReplenish = isPsu && paramPumpInteriorReplenish() && ((lowFree + i32(t)) < i32(floor(f32(lowSites) * 0.72)));
 
           if (isPsu && !needsInteriorReplenish) {
             if (destEdgeCount > 0u) {

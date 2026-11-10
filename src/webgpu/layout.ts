@@ -6,7 +6,7 @@
  * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
  * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
  * - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
- * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`), so params whose regime equals the default and whose absolute bits 0, 7 and 24 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
+ * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`, bit 25 `contactUnsticking`, bit 26 `pumpInteriorReplenish`), so params whose regime equals the default and whose absolute bits 0, 7, 24, 25 and 26 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -102,6 +102,10 @@ export interface SimParamsValues {
   pumpReverseRegulation?: boolean;
   /** Whether the scene has any electrodes (flag bit 24). */
   hasElectrodes?: boolean;
+  /** Contact-edge localRho unsticking boost (flag bit 25; defaults from fermiPressure > 0). */
+  contactUnsticking?: boolean;
+  /** PSU pump minus-pad interior replenishment (flag bit 26; defaults from fermiPressure > 0). */
+  pumpInteriorReplenish?: boolean;
 }
 
 /**
@@ -109,7 +113,7 @@ export interface SimParamsValues {
  * regime/pin flag word. Regime bits are stored as OVERRIDES relative to the
  * legacy default regime `coreRadius > 0.3001`, so a params block whose regime
  * flags all equal that default packs as `0` (plus any absolute bit that is set:
- * 0, 7 or 24).
+ * 0, 7, 24, 25 or 26).
  * - bit 0: `usePinnedPhi` (electrode Dirichlet targets come from `pinPhi`).
  * - bit 1..5: `dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`,
  *   `dirichletRelaxation`, `junctionBarriers` differ from the default regime.
@@ -117,6 +121,8 @@ export interface SimParamsValues {
  *   `round(clamp(r, 0, 1) * 65535)`.
  * - bit 7: `pumpReverseRegulation` (absolute, not an override).
  * - bit 24: `hasElectrodes` (absolute, not an override; scene has at least one electrode).
+ * - bit 25: `contactUnsticking` (absolute, not an override; defaults from `fermiPressure > 0`).
+ * - bit 26: `pumpInteriorReplenish` (absolute, not an override; defaults from `fermiPressure > 0`).
  * Mirrored by the `param*()` WGSL helpers in `WGSL_GROUP0`.
  */
 export const SIM_FLAG_PINNED_PHI = 1 << 0;
@@ -129,6 +135,8 @@ export const SIM_FLAG_WALL_RESTITUTION = 1 << 6;
 export const SIM_FLAG_PUMP_REVERSE_REGULATION = 1 << 7;
 export const SIM_FLAG_WALL_RESTITUTION_SHIFT = 8;
 export const SIM_FLAG_HAS_ELECTRODES = 1 << 24;
+export const SIM_FLAG_CONTACT_UNSTICKING = 1 << 25;
+export const SIM_FLAG_PUMP_INTERIOR_REPLENISH = 1 << 26;
 
 function defaultRegimeOf(coreRadius: number): boolean {
   return Math.fround(coreRadius) > 0.3001;
@@ -150,6 +158,9 @@ export function packSimFlags(v: SimParamsValues): number {
   }
   if (v.pumpReverseRegulation) flags |= SIM_FLAG_PUMP_REVERSE_REGULATION;
   if (v.hasElectrodes) flags |= SIM_FLAG_HAS_ELECTRODES;
+  const fermiOn = (v.fermiPressure ?? 0) > 0;
+  if (v.contactUnsticking ?? fermiOn) flags |= SIM_FLAG_CONTACT_UNSTICKING;
+  if (v.pumpInteriorReplenish ?? fermiOn) flags |= SIM_FLAG_PUMP_INTERIOR_REPLENISH;
   return flags >>> 0;
 }
 
@@ -250,6 +261,8 @@ export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
     ribbonTransfer: flag(SIM_FLAG_RIBBON_TRANSFER),
     dirichletRelaxation: flag(SIM_FLAG_DIRICHLET_RELAXATION),
     junctionBarriers: flag(SIM_FLAG_JUNCTION_BARRIERS),
+    contactUnsticking: (flags & SIM_FLAG_CONTACT_UNSTICKING) !== 0,
+    pumpInteriorReplenish: (flags & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0,
   };
   if (usePinnedPhi !== 0) {
     result.usePinnedPhi = usePinnedPhi;

@@ -7,6 +7,7 @@
  * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, constriction Joule heating (`T_wire > 0.25 + 0.05 eV`), and `it.fails` constriction width scaling (`|I_wide(neck=6)| / |I_wide(neck=3)| >= 1.6`, owned by `PHYS-2`).
  * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging, RC current decay, polarity reversal) and Step 3 (`8 V` AC, deferred `PHYS-0B`) displacement current (`I_AC,rms > 0.15 A`).
  * - `L05` (`f5-inductor`, deferred `PHYS-0`): closed-switch conduction, `V_switch` open-gap voltage smoke check, and `it.fails` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, owned by `PHYS-0`).
+ * - Tier 2 single-seed edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio (`wireRatio <= 1.10` on biased `L02` Step 1 and `L03` Step 1; `wireRatio === null` on `L04` Step 0) and `it.fails` contact-pad edge-density target (`padRatio <= 1.10` on `L02` Steps 0..1, `L03` Step 1, and `L04` Step 0, owned by `PHYS-0C` / `PHYS-0D`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -18,6 +19,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { replayLessonSteps, type EdgeStats } from '../../scripts/measure-core.js';
 import { resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { MaterialCode, paintRect } from '../../src/sim/scene.js';
 import { evaluateProbe, type Probe } from '../../src/ui/probes.js';
@@ -28,6 +30,15 @@ import { withValidationScope } from './helpers/guard.js';
 let device: GPUDevice;
 let l03WidthScalingRatio: number | undefined;
 let l05MaxKickVCoil: number | undefined;
+let tier2SingleSeedEdgeRatios:
+  | {
+      l02Step0Pad: number;
+      l02Step0Wire: number;
+      l02Step1Pad: number;
+      l03Step1Pad: number;
+      l04Step0Pad: number;
+    }
+  | undefined;
 
 beforeAll(async () => {
   device = await getTestDevice();
@@ -585,6 +596,84 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     () => {
       expect(l05MaxKickVCoil).toBeDefined();
       expect(l05MaxKickVCoil!).toBeGreaterThan(8.0);
+    },
+  );
+
+  it(
+    'Tier 2 single-seed edge-density wire contract (wireRatio <= 1.10 on L02 Step 1 and L03 Step 1; wireRatio === null on L04 Step 0) and finite positive padRatio companion norms',
+    async () => {
+      await withValidationScope(device, async () => {
+        const runEdges = async (presetId: string, lastStep: number): Promise<EdgeStats[]> => {
+          const session = new SimulationSession(presetId);
+          const ctrl = new SimulationController({ session });
+          try {
+            await ctrl.rebuildEngines(device);
+            ctrl.session.running = true;
+            const wins = await replayLessonSteps(ctrl, {
+              lastStep,
+              warm: 400,
+              window: 400,
+              edges: true,
+              pumpSeries: false,
+            });
+            return wins.map((w) => w.edges!);
+          } finally {
+            ctrl.gpuEngine?.destroy();
+            resetMaterialsToDefault();
+          }
+        };
+
+        const l02Edges = await runEdges('f2-field-before-flow', 1);
+        const l03Edges = await runEdges('f1-wide-vs-narrow', 1);
+        const l04Edges = await runEdges('f4-capacitor', 0);
+
+        const l02s0 = l02Edges[0]!;
+        const l02s1 = l02Edges[1]!;
+        const l03s1 = l03Edges[1]!;
+        const l04s0 = l04Edges[0]!;
+
+        expect(l02s1.wireRatio).not.toBeNull();
+        expect(l02s1.wireRatio!).toBeGreaterThan(0);
+        expect(l02s1.wireRatio!).toBeLessThanOrEqual(1.10);
+
+        expect(l03s1.wireRatio).not.toBeNull();
+        expect(l03s1.wireRatio!).toBeGreaterThan(0);
+        expect(l03s1.wireRatio!).toBeLessThanOrEqual(1.10);
+
+        expect(l04s0.wireInterior).toBe(0);
+        expect(l04s0.wireRatio).toBeNull();
+
+        // Verify positive finite companion norms for the PHYS-0C pad edge-density it.fails target outside it.fails (rule G3-2)
+        for (const e of [l02s0, l02s1, l03s1, l04s0]) {
+          expect(e.padRatio !== null && Number.isFinite(e.padRatio) && e.padRatio > 0).toBe(true);
+        }
+        expect(
+          l02s0.wireRatio !== null && Number.isFinite(l02s0.wireRatio) && l02s0.wireRatio > 0,
+        ).toBe(true);
+
+        tier2SingleSeedEdgeRatios = {
+          l02Step0Pad: l02s0.padRatio!,
+          l02Step0Wire: l02s0.wireRatio!,
+          l02Step1Pad: l02s1.padRatio!,
+          l03Step1Pad: l03s1.padRatio!,
+          l04Step0Pad: l04s0.padRatio!,
+        };
+      });
+    },
+    120_000,
+  );
+
+  // Known physical failure owned by PHYS-0C / PHYS-0D:
+  // At wallRestitution = 0.35 (kept after 1.0 missed Tier 2 Ohmic/heating/RC contracts), single-seed padRatio measures 1.25..2.02 (and seed-1 L02 step 0 wireRatio is 1.106), above <= 1.10.
+  it.fails(
+    'Tier 2 single-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0 (owned by PHYS-0C / PHYS-0D)',
+    () => {
+      expect(tier2SingleSeedEdgeRatios).toBeDefined();
+      expect(tier2SingleSeedEdgeRatios!.l02Step0Pad).toBeLessThanOrEqual(1.10);
+      expect(tier2SingleSeedEdgeRatios!.l02Step0Wire).toBeLessThanOrEqual(1.10);
+      expect(tier2SingleSeedEdgeRatios!.l02Step1Pad).toBeLessThanOrEqual(1.10);
+      expect(tier2SingleSeedEdgeRatios!.l03Step1Pad).toBeLessThanOrEqual(1.10);
+      expect(tier2SingleSeedEdgeRatios!.l04Step0Pad).toBeLessThanOrEqual(1.10);
     },
   );
 });

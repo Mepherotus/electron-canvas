@@ -235,5 +235,15 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `scripts/cdp-visual-check.mjs` → Add an optional `--cold-server` CLI flag (or `startOnDemandServer` export, already exported in `TOOLS-2`) when a caller explicitly wants a fresh `--local-only` instance even if `8124` is serving.
 - **Status:** rejected: the on-demand server starts only when nothing answers on 8124, so in normal use it never coexists with an operator server; the owner is retiring the manual serve:lan (TOOLS-4 browser:up), and removeServerInfo is now pid-guarded (drift audit of TOOLS-2)
 
+### 2026-11-10 | PHYS-0C | minor | spec
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Executing Phase `PHYS-0C` Stages A, B, B2, and D (contact-edge bunching `--edges` metrics, `contactUnsticking` / `pumpInteriorReplenish` decoupling, PSU minus-pad reserve-cap removal, and `wallRestitution = 1.0` Decision Gate).
+- **Friction:** (1) In Stage A, the original `L02 --step 0` zero-bias contract included a 3-seed-mean bound `|I| < 0.01 A` alongside the per-seed bound `|I| < 0.03 A`, requiring $W = 103{,}946$ steps/seed (~15.15 min on RTX Chrome alone, exceeding the 20-minute gate cap alongside the rest of the suite); resolved by the owner's 2026-11-10 binding amendment dropping `|I| < 0.01 A` ($W = 34{,}649$ steps/seed, ~5 min on RTX Chrome). (2) In Stage D, setting `wallRestitution = 1.0` at all 5 sites reduced 3-seed `padRatio` to `0.80..1.04`, but failed 3 of 8 single-seed Tier 2 contracts on Dawn (`L02` Ohmic ratio `2.169 > 2.15`, `L03` neck heating `0.2906 <= 0.30 eV`, `L04` Step 2 reversal `-1.4148 >= -1.5 V`), single-seed `L02 --step 0` `padRatio = 1.145 > 1.10`, and 3-seed `L04` Step 1 RC current decay on RTX Chrome (`|I_in(step 1)| = 0.2125 A >= 0.5 * |I_in(step 0)| = 0.1632 A`).
+- **Impact:** Stopped after Stage A for the owner's zero-bias window amendment, and reverted the 5 `wallRestitution` sites to `0.35` and set `PHYS-0C` to `BLOCKED` per Stage D's Decision Gate.
+- **Workaround:** Applied the owner's 2026-11-10 zero-bias amendment (`W = 34,649` steps/seed, per-seed `|I| < 0.03 A` passing contract) and followed Stage D's Decision Gate (reverted `wallRestitution` to `0.35`, kept Stages A, B, and B2 plus the passing wave, zero-bias, and wire edge-density contracts, and registered the pad edge-density contract as an `it.fails` physics target).
+- **Suspected cause:** Existing Tier 2 lesson thresholds (`L02` Ohmic scaling `<= 2.15`, `L03` neck heating `> 0.30 eV`, `L04` RC decay `< 0.5x` and reversal `< -1.5 V`) were calibrated under `wallRestitution = 0.35` (inelastic wall energy sink), and `L02` runs with `fermiPressure = 0` so single-seed `L02 --step 0` `padRatio` (`1.145`) and `wireRatio` at `0.35` (`1.106` on Dawn seed 1) exceed `1.10`.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-0C` / `PHYS-0D` / `PHYS-2`) → Defer contact-pad edge-density (`padRatio <= 1.10`) to `PHYS-0D` (where `DEFAULT_WORLD.fermiPressure` and the energy-consistent Fermi force are calibrated) or recalibrate the affected Tier 2 thresholds jointly with `wallRestitution = 1.0`.
+- **Status:** open
+
 
 

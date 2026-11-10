@@ -1,10 +1,10 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe GPU replay collector for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `WINDOW_STEPS`, `BOUNDED_VOLTMETER_LABELS`, `ChannelContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `mean`, `sampleSd`, `planPresetSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, `webgpu`, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
- * - THE collector SHALL replay every requested preset across every requested seed using `warm` warmup steps and `window` averaging steps through `SimulationController` and `replayLessonSteps`.
- * - THE collector SHALL run the `f7-silicon-temperature` sweep and `f5-inductor` open-switch transient only when their boolean options are enabled and their preset is in `presetIds`, setting the corresponding artifact field to `null` otherwise.
+ * - THE collector SHALL replay every requested preset across every requested seed using `warm` warmup steps and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
+ * - THE collector SHALL run the `f7-silicon-temperature` sweep, `f5-inductor` open-switch transient, `f1-wide-vs-narrow` Step 1 6,000-step PSU wave trace (`psuWaveContract`), and `f2-field-before-flow` Step 0 34,649-step zero-bias replay (`zeroBiasContract`) only when their boolean options are enabled and their preset is in `presetIds`, setting the corresponding artifact field to `null` otherwise.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -46,10 +46,31 @@ export function sampleSd(values: readonly number[]): number {
   return Math.sqrt(sumSq / (values.length - 1));
 }
 
+export function sampleFano(values: readonly number[]): number {
+  if (values.length <= 1) return Number.NaN;
+  const m = mean(values);
+  if (!(m > 0)) return Number.NaN;
+  let sumSq = 0;
+  for (let i = 0; i < values.length; i++) {
+    const d = values[i]! - m;
+    sumSq += d * d;
+  }
+  const s2 = sumSq / (values.length - 1);
+  return s2 / m;
+}
+
 export const SEEDS = [1, 2, 3] as const;
 export const WARM_STEPS = 400;
 export const WINDOW_STEPS = 600;
+export const ZERO_BIAS_WINDOW_STEPS = 34_649;
+export const PSU_WAVE_WARM_STEPS = 1_000;
+export const PSU_WAVE_WINDOW_STEPS = 5_000;
 export const BOUNDED_VOLTMETER_LABELS = new Set(['V_bar', 'V_wire', 'V_cap', 'V_diode']);
+export const EDGE_DENSITY_PRESET_IDS = new Set([
+  'f2-field-before-flow',
+  'f1-wide-vs-narrow',
+  'f4-capacitor',
+]);
 
 export interface ChannelContractSummary {
   label: string;
@@ -60,11 +81,27 @@ export interface ChannelContractSummary {
   gpuHudMean: number;
 }
 
+export interface EdgeDensityContractSummary {
+  padEdgeSeedMeans: number[];
+  padInteriorSeedMeans: number[];
+  padRatioSeedMeans: Array<number | null>;
+  wireEdgeSeedMeans: number[];
+  wireInteriorSeedMeans: number[];
+  wireRatioSeedMeans: Array<number | null>;
+  padEdge: number;
+  padInterior: number;
+  padRatio: number | null;
+  wireEdge: number;
+  wireInterior: number;
+  wireRatio: number | null;
+}
+
 export interface StepContractSummary {
   presetId: string;
   stepIndex: number;
   sourceVoltage: number;
   channels: Record<string, ChannelContractSummary>;
+  edges?: EdgeDensityContractSummary;
 }
 
 export interface InductorTransientSummary {
@@ -85,6 +122,42 @@ export interface SiliconTempSweepSummary {
   iT065Mean: number;
 }
 
+export interface PsuWaveBlockSummary {
+  blockIndex: number;
+  startStep: number;
+  endStep: number;
+  sampleCount: number;
+  mu: number;
+  fano: number;
+}
+
+export interface PsuWaveSeedSummary {
+  seed: number;
+  sampleCount: number;
+  overallMu: number;
+  overallFano: number;
+  maxBlockFano: number;
+  minBlockMu: number;
+  blocks: PsuWaveBlockSummary[];
+}
+
+export interface PsuWaveContractSummary {
+  presetId: string;
+  stepIndex: number;
+  totalSteps: number;
+  seeds: PsuWaveSeedSummary[];
+}
+
+export interface ZeroBiasContractSummary {
+  presetId: string;
+  stepIndex: number;
+  warmSteps: number;
+  windowSteps: number;
+  seedMeans: number[];
+  mean: number;
+  sd: number;
+}
+
 export interface LessonContractsArtifact {
   generatedAt: string;
   adapter: string;
@@ -96,6 +169,8 @@ export interface LessonContractsArtifact {
   steps: StepContractSummary[];
   siliconTempSweep: SiliconTempSweepSummary | null;
   inductorTransient: InductorTransientSummary | null;
+  psuWaveContract: PsuWaveContractSummary | null;
+  zeroBiasContract: ZeroBiasContractSummary | null;
 }
 
 export interface PlannedStep {
@@ -113,6 +188,9 @@ export interface CollectLessonContractsOptions {
   includeSiliconSweep?: boolean;
   includeInductorTransient?: boolean;
   includeSandboxSmoke?: boolean;
+  includeEdgeDensity?: boolean;
+  includePsuWaveContract?: boolean;
+  includeZeroBiasContract?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
 
@@ -182,6 +260,7 @@ export async function runSingleReplay(
   temperatureOverride?: number,
   warmSteps: number = WARM_STEPS,
   windowSteps: number = WINDOW_STEPS,
+  collectEdges = false,
 ): Promise<StepWindow[]> {
   const session = new SimulationSession(preset.id);
   session.scene.seed = seed;
@@ -201,6 +280,8 @@ export async function runSingleReplay(
       lastStep,
       warm: warmSteps,
       window: windowSteps,
+      edges: collectEdges,
+      pumpSeries: false,
       afterApply: () => {
         if (temperatureOverride !== undefined) {
           session.world.surroundingsTemperature = temperatureOverride;
@@ -320,6 +401,96 @@ export async function runInductorTransientSeed(
   }
 }
 
+export async function runPsuWaveSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<PsuWaveSeedSummary> {
+  const session = new SimulationSession('f1-wide-vs-narrow');
+  session.scene.seed = seed;
+  const controller = new SimulationController({ session });
+  try {
+    await controller.rebuildEngines(device);
+    session.running = true;
+    const windows = await replayLessonSteps(controller, {
+      lastStep: 1,
+      warm: PSU_WAVE_WARM_STEPS,
+      window: PSU_WAVE_WINDOW_STEPS,
+      dwell: WARM_STEPS,
+      edges: true,
+      pumpSeries: true,
+    });
+    const win1 = windows[windows.length - 1]!;
+    const post1000Samples = (win1.pumpSeries ?? []).filter((p) => p.step > PSU_WAVE_WARM_STEPS);
+    const allTransfers = post1000Samples.map((p) => p.transfers);
+    const overallMu = mean(allTransfers);
+    const overallFano = sampleFano(allTransfers);
+    const blocks: PsuWaveBlockSummary[] = [];
+    for (let b = 0; b + 25 <= post1000Samples.length; b += 25) {
+      const slice = post1000Samples.slice(b, b + 25);
+      const transfers = slice.map((p) => p.transfers);
+      blocks.push({
+        blockIndex: b / 25,
+        startStep: slice[0]!.step,
+        endStep: slice[slice.length - 1]!.step,
+        sampleCount: transfers.length,
+        mu: mean(transfers),
+        fano: sampleFano(transfers),
+      });
+    }
+    return {
+      seed,
+      sampleCount: allTransfers.length,
+      overallMu,
+      overallFano,
+      maxBlockFano: blocks.length > 0 ? Math.max(...blocks.map((b) => b.fano)) : Number.NaN,
+      minBlockMu: blocks.length > 0 ? Math.min(...blocks.map((b) => b.mu)) : Number.NaN,
+      blocks,
+    };
+  } finally {
+    controller.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+export async function runZeroBiasSeed(
+  seed: number,
+  device: GPUDevice,
+  warmSteps: number = WARM_STEPS,
+  windowSteps: number = ZERO_BIAS_WINDOW_STEPS,
+): Promise<number> {
+  const session = new SimulationSession('f2-field-before-flow');
+  session.scene.seed = seed;
+  const controller = new SimulationController({ session });
+  try {
+    await controller.rebuildEngines(device);
+    session.running = true;
+    const windows = await replayLessonSteps(controller, {
+      lastStep: 0,
+      warm: warmSteps,
+      window: windowSteps,
+      afterApply: () => {
+        if (!session.probes.some((p) => p.id === 'I')) {
+          session.probes.push({
+            id: 'I',
+            type: 'ammeter',
+            label: 'I',
+            x0: 35,
+            y0: 20,
+            x1: 35,
+            y1: 26,
+          });
+          controller.syncGpuProbes();
+        }
+      },
+    });
+    const ch = windows[0]?.channels.find((c) => c.label === 'I');
+    return ch ? ch.raw : Number.NaN;
+  } finally {
+    controller.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
 export async function collectLessonContracts(
   device: GPUDevice,
   opts: CollectLessonContractsOptions = {},
@@ -334,6 +505,9 @@ export async function collectLessonContracts(
   const includeSandboxSmoke = opts.includeSandboxSmoke ?? true;
   const includeSiliconSweep = opts.includeSiliconSweep ?? true;
   const includeInductorTransient = opts.includeInductorTransient ?? true;
+  const includeEdgeDensity = opts.includeEdgeDensity ?? true;
+  const includePsuWaveContract = opts.includePsuWaveContract ?? true;
+  const includeZeroBiasContract = opts.includeZeroBiasContract ?? true;
 
   const summaryByPresetStep = new Map<string, StepContractSummary>();
   const allStepSummaries: StepContractSummary[] = [];
@@ -341,10 +515,19 @@ export async function collectLessonContracts(
   for (const preset of selectedPresets) {
     const plannedSteps = planPresetSteps(preset);
     const gpuWindowsBySeed: StepWindow[][] = [];
+    const collectEdgesForPreset = includeEdgeDensity && EDGE_DENSITY_PRESET_IDS.has(preset.id);
 
     for (const seed of seeds) {
       gpuWindowsBySeed.push(
-        await runSingleReplay(preset, seed, device, undefined, warmSteps, windowSteps),
+        await runSingleReplay(
+          preset,
+          seed,
+          device,
+          undefined,
+          warmSteps,
+          windowSteps,
+          collectEdgesForPreset,
+        ),
       );
     }
 
@@ -373,11 +556,45 @@ export async function collectLessonContracts(
         };
       }
 
+      let edgesSummary: EdgeDensityContractSummary | undefined;
+      if (collectEdgesForPreset) {
+        const stepEdges = seeds.map((_, k) => gpuWindowsBySeed[k]![sIdx]?.edges);
+        if (stepEdges.every((e) => e !== undefined)) {
+          const padEdgeSeedMeans = stepEdges.map((e) => e!.padEdge);
+          const padInteriorSeedMeans = stepEdges.map((e) => e!.padInterior);
+          const padRatioSeedMeans = stepEdges.map((e) => e!.padRatio);
+          const wireEdgeSeedMeans = stepEdges.map((e) => e!.wireEdge);
+          const wireInteriorSeedMeans = stepEdges.map((e) => e!.wireInterior);
+          const wireRatioSeedMeans = stepEdges.map((e) => e!.wireRatio);
+          const padEdge = mean(padEdgeSeedMeans);
+          const padInterior = mean(padInteriorSeedMeans);
+          const wireEdge = mean(wireEdgeSeedMeans);
+          const wireInterior = mean(wireInteriorSeedMeans);
+          const hasPadInterior = padRatioSeedMeans.some((r) => r !== null) && padInterior > 0;
+          const hasWireInterior = wireRatioSeedMeans.some((r) => r !== null) && wireInterior > 0;
+          edgesSummary = {
+            padEdgeSeedMeans,
+            padInteriorSeedMeans,
+            padRatioSeedMeans,
+            wireEdgeSeedMeans,
+            wireInteriorSeedMeans,
+            wireRatioSeedMeans,
+            padEdge,
+            padInterior,
+            padRatio: hasPadInterior ? padEdge / padInterior : null,
+            wireEdge,
+            wireInterior,
+            wireRatio: hasWireInterior ? wireEdge / wireInterior : null,
+          };
+        }
+      }
+
       const stepSummary: StepContractSummary = {
         presetId: preset.id,
         stepIndex: planned.stepIndex,
         sourceVoltage: planned.sourceVoltage,
         channels,
+        ...(edgesSummary ? { edges: edgesSummary } : {}),
       };
       summaryByPresetStep.set(`${preset.id}:${planned.stepIndex}`, stepSummary);
       allStepSummaries.push(stepSummary);
@@ -432,6 +649,37 @@ export async function collectLessonContracts(
     };
   }
 
+  let psuWaveContract: PsuWaveContractSummary | null = null;
+  if (includePsuWaveContract && selectedPresets.some((p) => p.id === 'f1-wide-vs-narrow')) {
+    const waveSeeds: PsuWaveSeedSummary[] = [];
+    for (const seed of seeds) {
+      waveSeeds.push(await runPsuWaveSeed(seed, device));
+    }
+    psuWaveContract = {
+      presetId: 'f1-wide-vs-narrow',
+      stepIndex: 1,
+      totalSteps: PSU_WAVE_WARM_STEPS + PSU_WAVE_WINDOW_STEPS,
+      seeds: waveSeeds,
+    };
+  }
+
+  let zeroBiasContract: ZeroBiasContractSummary | null = null;
+  if (includeZeroBiasContract && selectedPresets.some((p) => p.id === 'f2-field-before-flow')) {
+    const seedMeans: number[] = [];
+    for (const seed of seeds) {
+      seedMeans.push(await runZeroBiasSeed(seed, device, warmSteps, ZERO_BIAS_WINDOW_STEPS));
+    }
+    zeroBiasContract = {
+      presetId: 'f2-field-before-flow',
+      stepIndex: 0,
+      warmSteps,
+      windowSteps: ZERO_BIAS_WINDOW_STEPS,
+      seedMeans,
+      mean: mean(seedMeans),
+      sd: sampleSd(seedMeans),
+    };
+  }
+
   return {
     generatedAt: new Date().toISOString(),
     adapter: getAdapterString(device, opts.adapterInfo),
@@ -443,5 +691,7 @@ export async function collectLessonContracts(
     steps: allStepSummaries,
     siliconTempSweep,
     inductorTransient,
+    psuWaveContract,
+    zeroBiasContract,
   };
 }

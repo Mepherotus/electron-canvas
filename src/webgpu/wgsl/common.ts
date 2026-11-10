@@ -4,7 +4,7 @@
  * @anti-scope Must never define WGSL structs without explicit byte offset/size/stride annotations and 16-byte multiple strides; must never import runtime WebGPU or UI modules.
  * @invariants
  * - THE wgsl/common module SHALL maintain exact byte-offset parity between `WGSL_STRUCTS` declarations and the binary packing functions in `src/webgpu/layout.ts`.
- * - THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramRibbonTransfer`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
+ * - THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramContactUnsticking`, `paramPumpInteriorReplenish`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramRibbonTransfer`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
  * - THE wgsl/common module SHALL scale fixed-point atomic accumulations by `CHARGE_SCALE = 131072.0` ($2^{17}$) for charge/current and `FORCE_SCALE = 65536.0` ($2^{16}$) for nuclear reaction forces.
  * - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -52,7 +52,7 @@ struct SimParams {
   plusCentroid: vec2<f32>,   // offset 120, size 8
   minusSiteCount: u32,       // offset 128, size 4
   plusSiteCount: u32,        // offset 132, size 4
-  _pad0: u32,                // offset 136, size 4 (flag word: bit0 usePinnedPhi; bits1-5 regime overrides vs coreRadius > 0.3001; bit6 + bits8-23 wallRestitution; bit7 pumpReverseRegulation; bit24 hasElectrodes; see packSimFlags)
+  _pad0: u32,                // offset 136, size 4 (flag word: bit0 usePinnedPhi; bits1-5 regime overrides vs coreRadius > 0.3001; bit6 + bits8-23 wallRestitution; bit7 pumpReverseRegulation; bit24 hasElectrodes; bit25 contactUnsticking; bit26 pumpInteriorReplenish; see packSimFlags)
   fermiPressure: f32,        // offset 140, size 4 -> total stride: 144 bytes
 };
 
@@ -137,6 +137,12 @@ fn paramUsePinnedPhi() -> bool {
 }
 fn paramHasElectrodes() -> bool {
   return (params._pad0 & (1u << 24u)) != 0u;
+}
+fn paramContactUnsticking() -> bool {
+  return (params._pad0 & (1u << 25u)) != 0u;
+}
+fn paramPumpInteriorReplenish() -> bool {
+  return (params._pad0 & (1u << 26u)) != 0u;
 }
 fn paramDampedWall() -> bool {
   return paramRegimeFlag(2u);

@@ -1,9 +1,9 @@
 /**
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
- * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, and a 3-seed open-switch transient on `f5-inductor`.
- * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
+ * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
+ * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`).
+ * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (Tier 2 pad edge-density owned by `PHYS-0C`/`PHYS-0D`, `L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -11,6 +11,7 @@
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
+ * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, and SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1).
  * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -25,21 +26,32 @@ import { runChromeLessonContracts, type AdapterInfoSummary } from '../../scripts
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
 import {
+  ZERO_BIAS_WINDOW_STEPS,
   collectLessonContracts,
   planPresetSteps,
   type ChannelContractSummary,
+  type EdgeDensityContractSummary,
   type InductorTransientSummary,
   type LessonContractsArtifact,
+  type PsuWaveBlockSummary,
+  type PsuWaveContractSummary,
+  type PsuWaveSeedSummary,
   type SiliconTempSweepSummary,
   type StepContractSummary,
+  type ZeroBiasContractSummary,
 } from './helpers/lessonContractsCollect.js';
 
 export type {
   ChannelContractSummary,
+  EdgeDensityContractSummary,
   InductorTransientSummary,
   LessonContractsArtifact,
+  PsuWaveBlockSummary,
+  PsuWaveContractSummary,
+  PsuWaveSeedSummary,
   SiliconTempSweepSummary,
   StepContractSummary,
+  ZeroBiasContractSummary,
 };
 
 export interface RestatementEntry {
@@ -316,8 +328,18 @@ const allStepSummaries: StepContractSummary[] = [];
 let sandboxSmokeFinite = false;
 let siliconTempSweep: SiliconTempSweepSummary;
 let inductorTransient: InductorTransientSummary;
+let psuWaveContract: PsuWaveContractSummary;
+let zeroBiasContract: ZeroBiasContractSummary;
 
 // Cached scalars verified in passing it(...) tests for companion it.fails(...) tests (rule G3-2)
+let tier2PadEdgeRatios:
+  | {
+      l02Step0: number;
+      l02Step1: number;
+      l03Step1: number;
+      l04Step0: number;
+    }
+  | undefined;
 let l04Step1LeakageCurrent: number | undefined;
 let l05MaxKickVCoil: number | undefined;
 
@@ -343,6 +365,8 @@ beforeAll(async () => {
   sandboxSmokeFinite = artifact.sandboxSmokeFinite;
   siliconTempSweep = artifact.siliconTempSweep!;
   inductorTransient = artifact.inductorTransient!;
+  psuWaveContract = artifact.psuWaveContract!;
+  zeroBiasContract = artifact.zeroBiasContract!;
 
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -454,6 +478,85 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(ratio14Over8).toBeGreaterThanOrEqual(1.35);
     expect(ratio14Over8).toBeLessThanOrEqual(2.15);
   });
+
+  it('L02 (f2-field-before-flow) Step 0 3-seed zero-bias equilibrium contract: every seed |I| < 0.03 A over W = 34,649 steps', () => {
+    expect(zeroBiasContract).toBeDefined();
+    expect(zeroBiasContract.windowSteps).toBe(ZERO_BIAS_WINDOW_STEPS);
+    expect(zeroBiasContract.seedMeans).toHaveLength(3);
+    for (const seedMean of zeroBiasContract.seedMeans) {
+      expect(Number.isFinite(seedMean)).toBe(true);
+      expect(Math.abs(seedMean)).toBeLessThan(0.03);
+    }
+  });
+
+  it('L03 (f1-wide-vs-narrow) Step 1 3-seed PSU emission-wave contract: shot-noise Fano bound <= 1.27 over steps 1000..6000 and <= 1.87 with mu > 0 in every 500-step block', () => {
+    expect(psuWaveContract).toBeDefined();
+    expect(psuWaveContract.seeds).toHaveLength(3);
+    for (const seedRes of psuWaveContract.seeds) {
+      expect(seedRes.sampleCount).toBe(250);
+      expect(seedRes.overallMu).toBeGreaterThan(0);
+      expect(seedRes.overallFano).toBeLessThanOrEqual(1.27);
+      expect(seedRes.blocks).toHaveLength(10);
+      for (const b of seedRes.blocks) {
+        expect(b.sampleCount).toBe(25);
+        expect(b.mu).toBeGreaterThan(0);
+        expect(b.fano).toBeLessThanOrEqual(1.87);
+      }
+      expect(seedRes.minBlockMu).toBeGreaterThan(0);
+      expect(seedRes.maxBlockFano).toBeLessThanOrEqual(1.87);
+    }
+  });
+
+  it('Tier 2 3-seed wire edge-density contract (wireRatio <= 1.10 where wireInterior > 0) and finite positive padRatio companion norms on L02 steps 0..1, L03 step 1, and L04 step 0', () => {
+    const l02s0 = summaryByPresetStep.get('f2-field-before-flow:0')?.edges;
+    const l02s1 = summaryByPresetStep.get('f2-field-before-flow:1')?.edges;
+    const l03s1 = summaryByPresetStep.get('f1-wide-vs-narrow:1')?.edges;
+    const l04s0 = summaryByPresetStep.get('f4-capacitor:0')?.edges;
+
+    expect(l02s0).toBeDefined();
+    expect(l02s1).toBeDefined();
+    expect(l03s1).toBeDefined();
+    expect(l04s0).toBeDefined();
+
+    expect(l02s0!.wireRatio).not.toBeNull();
+    expect(l02s0!.wireRatio!).toBeGreaterThan(0);
+    expect(l02s0!.wireRatio!).toBeLessThanOrEqual(1.10);
+
+    expect(l02s1!.wireRatio).not.toBeNull();
+    expect(l02s1!.wireRatio!).toBeGreaterThan(0);
+    expect(l02s1!.wireRatio!).toBeLessThanOrEqual(1.10);
+
+    expect(l03s1!.wireRatio).not.toBeNull();
+    expect(l03s1!.wireRatio!).toBeGreaterThan(0);
+    expect(l03s1!.wireRatio!).toBeLessThanOrEqual(1.10);
+
+    expect(l04s0!.wireInterior).toBe(0);
+    expect(l04s0!.wireRatio).toBeNull();
+
+    // Verify positive finite companion norms for the PHYS-0C pad edge-density it.fails target outside it.fails (rule G3-2)
+    for (const e of [l02s0!, l02s1!, l03s1!, l04s0!]) {
+      expect(e.padRatio !== null && Number.isFinite(e.padRatio) && e.padRatio > 0).toBe(true);
+    }
+    tier2PadEdgeRatios = {
+      l02Step0: l02s0!.padRatio!,
+      l02Step1: l02s1!.padRatio!,
+      l03Step1: l03s1!.padRatio!,
+      l04Step0: l04s0!.padRatio!,
+    };
+  });
+
+  // Known physical failure owned by PHYS-0C / PHYS-0D:
+  // At wallRestitution = 0.35 (kept after 1.0 missed Tier 2 Ohmic/heating/RC contracts), 3-seed padRatio measures 1.18..1.80, above <= 1.10.
+  it.fails(
+    'Tier 2 3-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0 (owned by PHYS-0C / PHYS-0D)',
+    () => {
+      expect(tier2PadEdgeRatios).toBeDefined();
+      expect(tier2PadEdgeRatios!.l02Step0).toBeLessThanOrEqual(1.10);
+      expect(tier2PadEdgeRatios!.l02Step1).toBeLessThanOrEqual(1.10);
+      expect(tier2PadEdgeRatios!.l03Step1).toBeLessThanOrEqual(1.10);
+      expect(tier2PadEdgeRatios!.l04Step0).toBeLessThanOrEqual(1.10);
+    },
+  );
 
   it('L03 (f1-wide-vs-narrow) 3-seed Tier 2 contract: series continuity on Steps 0..3 and monotonic constriction Joule heating on Steps 2..3', () => {
     for (let s = 0; s < 4; s++) {

@@ -697,6 +697,49 @@ describe('Experiment Share & Storage Codec', () => {
         expect(validateSerializedExperimentState(parsed), `lesson file ${file}`).not.toBeNull();
       }
     });
+
+    it('preserves boolean contactUnsticking and pumpInteriorReplenish in worldOverrides and reproduces legacy bits when omitted', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const baseState: SerializedExperimentState = {
+        v: 2,
+        presetId: 'f1-wide-vs-narrow',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+        worldOverrides: {
+          fermiPressure: 0.6,
+          contactUnsticking: false,
+          pumpInteriorReplenish: true,
+        },
+      };
+
+      const hash = encodeExperimentHash(baseState);
+      const decoded = decodeExperimentHash(hash);
+      expect(decoded).not.toBeNull();
+      expect(decoded!.worldOverrides?.fermiPressure).toBe(0.6);
+      expect(decoded!.worldOverrides?.contactUnsticking).toBe(false);
+      expect(decoded!.worldOverrides?.pumpInteriorReplenish).toBe(true);
+
+      // Legacy snapshot lacking the boolean fields reproduces today's fermiPressure > 0 default
+      const legacyState: SerializedExperimentState = {
+        v: 2,
+        presetId: 'f1-wide-vs-narrow',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+        worldOverrides: {
+          fermiPressure: 0.6,
+        },
+      };
+      const decodedLegacy = decodeExperimentHash(encodeExperimentHash(legacyState));
+      expect(decodedLegacy).not.toBeNull();
+      expect(decodedLegacy!.worldOverrides?.contactUnsticking).toBeUndefined();
+      expect(decodedLegacy!.worldOverrides?.pumpInteriorReplenish).toBeUndefined();
+      const effectiveFlag =
+        decodedLegacy!.worldOverrides?.contactUnsticking ??
+        (decodedLegacy!.worldOverrides?.fermiPressure ?? 0) > 0;
+      expect(effectiveFlag).toBe(true);
+    });
   });
 });
 

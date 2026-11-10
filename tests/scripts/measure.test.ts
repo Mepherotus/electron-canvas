@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest';
 import type { CdpEventListener, VisualCheckTransport } from '../../scripts/cdp-visual-check.mjs';
 import {
   formatMeasureReport,
+  isConductorMaterialCode,
+  isSemiconductorMaterialCode,
   parseMeasureArgs,
   parseWithNonFinite,
   replayLessonSteps,
@@ -291,6 +293,90 @@ describe('runAppMeasurement', () => {
     expect(windows).toHaveLength(2);
     expect(windows[0].stepIndex).toBe(0);
     expect(windows[1].stepIndex).toBe(1);
+  });
+
+  it('computes edges (with null for zero interior count) and pumpSeries when --edges is passed, and mirrors Switch conductor rules', async () => {
+    expect(isConductorMaterialCode(MaterialCode.Switch, false)).toBe(true);
+    expect(isConductorMaterialCode(MaterialCode.Switch, true)).toBe(false);
+    expect(isConductorMaterialCode(MaterialCode.Metal, false)).toBe(true);
+    expect(isSemiconductorMaterialCode(MaterialCode.Silicon)).toBe(true);
+    expect(isSemiconductorMaterialCode(MaterialCode.Insulator)).toBe(false);
+
+    let snapCall = 0;
+    const capReport = await runAppMeasurement(
+      parseMeasureArgs([
+        '--preset', 'f4-capacitor',
+        '--step', '0',
+        '--edges',
+        '--warm', '8',
+        '--window', '12',
+      ]),
+      {
+        createGpuEngine: () =>
+          createFakeGpuEngine({
+            readSnapshotImpl: async () => {
+              snapCall++;
+              return {
+                electrons: {
+                  x: new Float32Array([6.5, 8.5, 16.5]),
+                  y: new Float32Array([21.5, 21.5, 31.5]),
+                  vx: new Float32Array(3),
+                  vy: new Float32Array(3),
+                  oldX: new Float32Array(3),
+                  oldY: new Float32Array(3),
+                  bound: new Uint32Array([0, 0, 0]),
+                  slot: new Int32Array([-1, -1, -1]),
+                },
+                nuclei: {
+                  x: new Float32Array(0),
+                  y: new Float32Array(0),
+                  vx: new Float32Array(0),
+                  vy: new Float32Array(0),
+                  siteX: new Float32Array(0),
+                  siteY: new Float32Array(0),
+                  oldX: new Float32Array(0),
+                  oldY: new Float32Array(0),
+                  charge: new Float32Array(0),
+                  mass: new Float32Array(0),
+                  siteIndex: new Uint32Array(0),
+                  contactShielded: new Uint32Array(0),
+                  spots: new Int32Array(0),
+                },
+                slotOccupant: new Int32Array(0),
+                ex: new Float32Array(0),
+                ey: new Float32Array(0),
+                bz: new Float32Array(0),
+                jx: new Float32Array(0),
+                jy: new Float32Array(0),
+                rho: new Float32Array(0),
+                phi: new Float32Array(0),
+                stepState: {
+                  step: snapCall * 20,
+                  transfers: snapCall === 1 ? 10 : 14,
+                  lastTransferStep: 0,
+                  hasSmoothed: 1,
+                  smoothedVoltage: 4,
+                  lastVMeas: 4,
+                },
+                counters: new Int32Array(0),
+              };
+            },
+          }).engine,
+      },
+    );
+    expect(capReport.options.edges).toBe(true);
+    expect(capReport.edges).toBeDefined();
+    expect(capReport.edges!.wireInterior).toBe(0);
+    expect(capReport.edges!.wireRatio).toBeNull();
+    expect(capReport.pumpSeries).toEqual([
+      {
+        step: 20,
+        transfers: 4,
+        minusFill: expect.any(Number),
+        plusFill: expect.any(Number),
+      },
+    ]);
+    expect(formatMeasureReport(capReport)).toContain('wireRatio=n/a');
   });
 });
 
