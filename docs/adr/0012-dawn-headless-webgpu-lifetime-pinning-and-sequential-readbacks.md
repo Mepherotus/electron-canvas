@@ -17,3 +17,8 @@ Running automated WebGPU compute tests in headless Node.js using Dawn (`webgpu` 
 ## Consequences & Invariants
 - Any script or test helper utilizing Dawn must pin the `GPU` object until after device destruction.
 - Multi-buffer GPU readbacks must never execute parallel `mapAsync` calls on Dawn.
+
+## Amendment (November 2026) — On-Demand Chrome Session Backend
+- **Supersedes:** Applies the headless GPU lifetime and teardown rules to the on-demand Windows Chrome backend (`withChromeSession` in `scripts/gpu-session.mjs` and `runInChromeTab` in `scripts/measure.ts`), alongside the Dawn rules above.
+- The Chrome backend (`--backend chrome` in `scripts/measure.ts` and `npm run test:long:rtx` in `tests/long/lesson-contracts.test.ts`) creates no Dawn `wgpu::Instance` and pins no Node `GPU` object; instead, each adapter profile (`C:\temp\ec-session-<adapter>`) is serialized by an exclusive `flock` on `/tmp/electron-canvas-chrome-<adapter>.lock` (`acquireChromeLock` in `scripts/gpu-session.mjs`) and never acquires `/tmp/electron-canvas-gpu.lock`.
+- Teardown order for every injected Chrome session is strictly: close the target page (`/json/close/<id>` in `runInChromeTab`), issue `Browser.close` over the browser CDP socket, and sweep remaining processes matching the profile path via `Get-CimInstance Win32_Process` (`stopChromeSession` in `scripts/gpu-session.mjs`).

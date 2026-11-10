@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 /**
- * @module scripts/gpu-session.mjs — Runs a command against an on-demand GPU: llvmpipe in place, or a headless Windows Chrome bound to the Intel iGPU or the RTX 3070, torn down on exit.
- * @scope Owns `parseSessionArgs`, `chromeArguments`, `runSession` and the `npm run gpu:session` entry point. Passes the session to the command through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
- * @anti-scope Must never touch the operator's Chrome on port 9222 or its profile, never use `--gpu-preference` (it has no effect), and never stop a process that does not carry this session's `--user-data-dir`.
+ * @module scripts/gpu-session.mjs — Runs a command or async callback against an on-demand GPU: llvmpipe in place, or a headless Windows Chrome bound to the Intel iGPU or the RTX 3070, serialized per profile and torn down on exit.
+ * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
+ * @anti-scope Must never touch the operator's Chrome on port 9222 or its profile, never use `--gpu-preference` (it has no effect), never call `process.exit` inside `withChromeSession`, and never stop a process that does not carry this session's `--user-data-dir`.
  * @invariants
- * - IF the requested port is 9222 or already serving, THEN THE session SHALL refuse without spawning anything.
+ * - IF the requested port is 9222 or already serving, THEN THE session SHALL throw `PortBusyError` (or exit 2 from the CLI) without spawning anything.
+ * - BEFORE spawning or touching a profile, `withChromeSession` SHALL acquire `/tmp/electron-canvas-chrome-<adapter>.lock` via a held `flock` child (re-entrant when `ELECTRON_CANVAS_CHROME_LOCK_HELD=1`), throwing `ChromeLockTimeoutError` (CLI exit 75) on timeout.
  * - THE session SHALL keep separate `C:\temp\ec-session-intel` and `C:\temp\ec-session-nvidia` profiles, so each GPU keeps its own persistent shader cache.
- * - WHEN the adapter is `nvidia`, THE session SHALL pass `--force_high_performance_gpu`; Chrome binds one adapter per process and ignores `powerPreference` afterwards.
- * - IF the adapter Chrome reports is not the requested vendor, THEN THE session SHALL tear down and exit 3 without running the command.
- * - WHEN the command exits, fails, or a signal arrives, THE session SHALL send CDP `Browser.close` and confirm by command line that no process with its profile remains.
+ * - WHEN the adapter is `nvidia`, THE session SHALL pass `--force_high_performance_gpu` alongside `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, and `--disable-backgrounding-occluded-windows`.
+ * - IF the adapter Chrome reports is not the requested vendor, THEN `withChromeSession` SHALL tear down and throw `WrongAdapterError` (CLI exit 3) without running the callback or command.
+ * - WHEN the callback or command finishes, throws, or a signal runs the shared LIFO cleanup stack, THE session SHALL send CDP `Browser.close` and confirm by command line that no process with its profile remains.
  * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  * @see ./headless_chrome_debug.sh
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -26,12 +27,168 @@ const READY_TIMEOUT_MS = 30_000;
 const CLOSE_TIMEOUT_MS = 6_000;
 const VENDOR_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
+const EXIT_REFUSED = 2;
 const EXIT_WRONG_ADAPTER = 3;
 const EXIT_NOT_READY = 4;
-const EXIT_REFUSED = 2;
+const EXIT_LOCK_TIMEOUT = 75;
 const ADAPTERS = ['llvmpipe', 'intel', 'nvidia'];
+const CHROME_ADAPTERS = ['intel', 'nvidia'];
+
+let hasFlock = null;
+const cleanupStack = [];
+let defaultSignalsRegistered = false;
+
+export class PortBusyError extends Error {
+  constructor(port, message = `[gpu-session] Port ${port} is already serving; refusing to share it.`) {
+    super(message);
+    this.name = 'PortBusyError';
+    this.port = port;
+    this.exitCode = EXIT_REFUSED;
+  }
+}
+
+export class ChromeNotReadyError extends Error {
+  constructor(port, message = `[gpu-session] Chrome did not answer on port ${port}.`) {
+    super(message);
+    this.name = 'ChromeNotReadyError';
+    this.port = port;
+    this.exitCode = EXIT_NOT_READY;
+  }
+}
+
+export class WrongAdapterError extends Error {
+  constructor(expected, actual, message = `[gpu-session] Asked for ${expected}, but Chrome reports ${actual}.`) {
+    super(message);
+    this.name = 'WrongAdapterError';
+    this.expected = expected;
+    this.actual = actual;
+    this.exitCode = EXIT_WRONG_ADAPTER;
+  }
+}
+
+export class ChromeLockTimeoutError extends Error {
+  constructor(
+    adapter,
+    timeoutS,
+    message = `[gpu-session] Timed out after ${timeoutS}s waiting for /tmp/electron-canvas-chrome-${adapter}.lock.`,
+  ) {
+    super(message);
+    this.name = 'ChromeLockTimeoutError';
+    this.adapter = adapter;
+    this.timeoutS = timeoutS;
+    this.exitCode = EXIT_LOCK_TIMEOUT;
+  }
+}
 
 export const profileFor = (adapter) => `C:\\temp\\ec-session-${adapter}`;
+export const lockFileFor = (adapter) => `/tmp/electron-canvas-chrome-${adapter}.lock`;
+
+export function signalExitCode(signal) {
+  if (signal === 'SIGINT') return 130;
+  if (signal === 'SIGTERM') return 143;
+  if (signal === 'SIGHUP') return 129;
+  return 1;
+}
+
+/**
+ * Pushes an async cleanup callback onto the shared LIFO cleanup stack and returns an unregister function.
+ */
+export function registerCleanup(fn) {
+  cleanupStack.push(fn);
+  return () => {
+    const idx = cleanupStack.lastIndexOf(fn);
+    if (idx !== -1) cleanupStack.splice(idx, 1);
+  };
+}
+
+/**
+ * Runs all registered cleanup callbacks in LIFO order (most recently registered first).
+ */
+export async function runCleanupStack() {
+  const fns = cleanupStack.splice(0, cleanupStack.length).reverse();
+  for (const fn of fns) {
+    try {
+      await fn();
+    } catch {
+      // Keep running remaining cleanups even if one fails.
+    }
+  }
+}
+
+/**
+ * Runs the shared LIFO cleanup stack for a signal and returns its exit code (`130` SIGINT, `143` SIGTERM, `129` SIGHUP).
+ * Calls `exitFn(code)` only when provided.
+ */
+export async function handleSignal(signal, exitFn) {
+  await runCleanupStack();
+  const code = signalExitCode(signal);
+  if (exitFn) exitFn(code);
+  return code;
+}
+
+function ensureProcessSignalHandlers() {
+  if (defaultSignalsRegistered) return;
+  defaultSignalsRegistered = true;
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.once(sig, () => {
+      void handleSignal(sig, (code) => process.exit(code));
+    });
+  }
+}
+
+/**
+ * Holds `/tmp/electron-canvas-chrome-<adapter>.lock` via a `flock` child until `release()`.
+ * Re-entrant when `ELECTRON_CANVAS_CHROME_LOCK_HELD === '1'`.
+ */
+export function acquireChromeLock(adapter, timeoutS = Number(process.env.GPU_LOCK_TIMEOUT ?? 600)) {
+  if (process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD === '1') {
+    return Promise.resolve({ ok: true, release: async () => {} });
+  }
+  hasFlock ??= spawnSync('sh', ['-c', 'command -v flock'], { encoding: 'utf8' }).status === 0;
+  if (!hasFlock) {
+    return Promise.resolve({ ok: true, release: async () => {} });
+  }
+  const lockFile = lockFileFor(adapter);
+  return new Promise((resolve) => {
+    const child = spawn(
+      'flock',
+      ['--timeout', String(timeoutS), '--conflict-exit-code', '75', lockFile, 'sh', '-c', 'echo locked; cat >/dev/null'],
+      {
+        detached: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      },
+    );
+    let settled = false;
+    const closed = new Promise((done) => child.on('close', (code) => done(code)));
+    child.on('error', () => {
+      if (!settled) {
+        settled = true;
+        resolve({ ok: false, release: async () => {} });
+      }
+    });
+    closed.then(() => {
+      if (!settled) {
+        settled = true;
+        resolve({ ok: false, release: async () => {} });
+      }
+    });
+    child.stdout.once('data', () => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        ok: true,
+        release: async () => {
+          try {
+            child.stdin.end();
+          } catch {
+            // ignore
+          }
+          await closed;
+        },
+      });
+    });
+  });
+}
 
 export function parseSessionArgs(argv) {
   const split = argv.indexOf('--');
@@ -46,7 +203,7 @@ export function parseSessionArgs(argv) {
   }
   if (!ADAPTERS.includes(adapter)) throw new Error(`--adapter must be one of ${ADAPTERS.join(', ')}.`);
   if (!Number.isInteger(port) || port <= 0) throw new Error('--port must be a port number.');
-  if (port === OPERATOR_PORT) throw new Error('Port 9222 belongs to the operator\'s Chrome.');
+  if (port === OPERATOR_PORT) throw new Error("Port 9222 belongs to the operator's Chrome.");
   if (command.length === 0) throw new Error('Pass the command to run after --.');
   return { adapter, port, command };
 }
@@ -61,6 +218,9 @@ export function chromeArguments(adapter, port) {
     '--no-default-browser-check',
     '--enable-unsafe-webgpu',
     '--ignore-gpu-blocklist',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
     ...(adapter === 'nvidia' ? ['--force_high_performance_gpu'] : []),
     'about:blank',
   ];
@@ -126,6 +286,7 @@ function runPowerShell(script) {
 const processFilter = (profile) => `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' }`;
 
 const realDeps = {
+  acquireLock: acquireChromeLock,
   fetchVersion,
   queryVendor,
   spawnChrome: (args) => spawn(CHROME_EXE, args, { stdio: 'ignore', detached: true }).unref(),
@@ -140,51 +301,124 @@ const realDeps = {
     }),
 };
 
-/** Starts the session, runs the command, always tears down, and returns the exit code. */
-export async function runSession({ adapter, port, command }, deps = realDeps, onSignal = (handler) => ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((s) => process.once(s, () => handler(s)))) {
-  if (adapter === 'llvmpipe') return deps.runCommand(command, { EC_GPU_ADAPTER: 'llvmpipe' });
-  if (await deps.fetchVersion(port)) {
-    console.error(`[gpu-session] Port ${port} is already serving; refusing to share it.`);
-    return EXIT_REFUSED;
+/**
+ * Starts a headless Chrome session for `adapter` (`'intel' | 'nvidia'`), runs `fn(cdpBase)`,
+ * and always tears down in `finally`. Never calls `process.exit`.
+ */
+export async function withChromeSession(
+  { adapter, port = DEFAULT_PORT, lockTimeoutS = Number(process.env.GPU_LOCK_TIMEOUT ?? 600) },
+  fn,
+  deps = realDeps,
+  onSignal,
+) {
+  if (!CHROME_ADAPTERS.includes(adapter)) {
+    throw new Error(`withChromeSession requires adapter "intel" or "nvidia", got "${adapter}".`);
   }
-  const profile = profileFor(adapter);
-  let tornDown = null;
-  let version = null;
-  const teardown = () => {
-    tornDown ??= (async () => {
-      if (version) await Promise.race([deps.closeBrowser(version), sleep(CLOSE_TIMEOUT_MS)]);
-      const deadline = Date.now() + CLOSE_TIMEOUT_MS;
-      while ((await deps.fetchVersion(port)) && Date.now() < deadline) await sleep(POLL_MS);
-      if ((await deps.countProcesses(profile)) > 0) {
-        await deps.stopProcesses(profile);
-        console.error(`[gpu-session] Stopped processes left on ${profile}.`);
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new Error('--port must be a port number.');
+  }
+  if (port === OPERATOR_PORT) {
+    throw new PortBusyError(port, "Port 9222 belongs to the operator's Chrome.");
+  }
+
+  const resolvedDeps = { ...realDeps, ...deps };
+  const prevLockHeld = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+  const lock = await resolvedDeps.acquireLock(adapter, lockTimeoutS);
+  if (!lock.ok) {
+    throw new ChromeLockTimeoutError(adapter, lockTimeoutS);
+  }
+  process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = '1';
+
+  let lockReleased = null;
+  const releaseLockOnce = () => {
+    lockReleased ??= (async () => {
+      if (prevLockHeld === undefined) {
+        delete process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+      } else {
+        process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = prevLockHeld;
       }
+      await lock.release();
     })();
-    return tornDown;
+    return lockReleased;
   };
-  onSignal(async (signal) => {
-    await teardown();
-    process.exit(signal === 'SIGINT' ? 130 : 143);
-  });
+
   try {
-    deps.spawnChrome(chromeArguments(adapter, port));
-    const deadline = Date.now() + READY_TIMEOUT_MS;
-    while (!version && Date.now() < deadline) {
-      version = await deps.fetchVersion(port);
-      if (!version) await sleep(POLL_MS);
+    if (await resolvedDeps.fetchVersion(port)) {
+      throw new PortBusyError(port);
     }
-    if (!version) {
-      console.error(`[gpu-session] Chrome did not answer on port ${port}.`);
-      return EXIT_NOT_READY;
+
+    const profile = profileFor(adapter);
+    let tornDown = null;
+    let version = null;
+    const teardown = () => {
+      tornDown ??= (async () => {
+        try {
+          if (version) await Promise.race([resolvedDeps.closeBrowser(version), sleep(CLOSE_TIMEOUT_MS)]);
+          const deadline = Date.now() + CLOSE_TIMEOUT_MS;
+          while ((await resolvedDeps.fetchVersion(port)) && Date.now() < deadline) await sleep(POLL_MS);
+          if ((await resolvedDeps.countProcesses(profile)) > 0) {
+            await resolvedDeps.stopProcesses(profile);
+            console.error(`[gpu-session] Stopped processes left on ${profile}.`);
+          }
+        } finally {
+          await releaseLockOnce();
+        }
+      })();
+      return tornDown;
+    };
+
+    const unregisterCleanup = registerCleanup(teardown);
+    if (onSignal) {
+      onSignal((signal) => handleSignal(signal));
+    } else {
+      ensureProcessSignalHandlers();
     }
-    const vendor = await deps.queryVendor(port);
-    if (vendor !== adapter) {
-      console.error(`[gpu-session] Asked for ${adapter}, but Chrome reports ${vendor}.`);
-      return EXIT_WRONG_ADAPTER;
+
+    try {
+      resolvedDeps.spawnChrome(chromeArguments(adapter, port));
+      const deadline = Date.now() + READY_TIMEOUT_MS;
+      while (!version && Date.now() < deadline) {
+        version = await resolvedDeps.fetchVersion(port);
+        if (!version) await sleep(POLL_MS);
+      }
+      if (!version) {
+        throw new ChromeNotReadyError(port);
+      }
+      const vendor = await resolvedDeps.queryVendor(port);
+      if (vendor !== adapter) {
+        throw new WrongAdapterError(adapter, vendor);
+      }
+      return await fn(`http://127.0.0.1:${port}`);
+    } finally {
+      unregisterCleanup();
+      await teardown();
     }
-    return await deps.runCommand(command, { EC_GPU_ADAPTER: adapter, EC_GPU_SESSION_CDP: `http://127.0.0.1:${port}` });
   } finally {
-    await teardown();
+    await releaseLockOnce();
+  }
+}
+
+/** Starts the session, runs the command, always tears down, and returns the exit code. */
+export async function runSession({ adapter, port, command }, deps = realDeps, onSignal) {
+  if (adapter === 'llvmpipe') return deps.runCommand(command, { EC_GPU_ADAPTER: 'llvmpipe' });
+  try {
+    return await withChromeSession(
+      { adapter, port },
+      (cdpBase) => deps.runCommand(command, { EC_GPU_ADAPTER: adapter, EC_GPU_SESSION_CDP: cdpBase }),
+      deps,
+      onSignal,
+    );
+  } catch (err) {
+    if (
+      err instanceof PortBusyError ||
+      err instanceof ChromeNotReadyError ||
+      err instanceof WrongAdapterError ||
+      err instanceof ChromeLockTimeoutError
+    ) {
+      console.error(err.message);
+      return err.exitCode;
+    }
+    throw err;
   }
 }
 

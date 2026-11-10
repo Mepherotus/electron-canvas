@@ -83,10 +83,34 @@ const GRAPH = {
 };
 
 let repo: TmpRepo | null = null;
+const spawnedDaemonPids = new Set<number>();
+
+function killDaemonPid(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // ignore
+  }
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    // ignore
+  }
+}
+
 afterEach(() => {
+  if (repo && existsSync(join(repo.root, '.graphify-watch.pid'))) {
+    const rawPid = Number(readFileSync(join(repo.root, '.graphify-watch.pid'), 'utf8').trim());
+    if (Number.isInteger(rawPid) && rawPid > 0) spawnedDaemonPids.add(rawPid);
+  }
   if (repo && existsSync(join(repo.root, 'scripts/graphify-daemon.mjs'))) {
     spawnSync(process.execPath, [join(repo.root, 'scripts/graphify-daemon.mjs'), 'stop'], { cwd: repo.root, env: childEnv() });
   }
+  for (const pid of spawnedDaemonPids) {
+    killDaemonPid(pid);
+  }
+  spawnedDaemonPids.clear();
   repo?.cleanup();
   repo = null;
 });
@@ -749,15 +773,23 @@ describe('graphify daemon', () => {
 
     expect(daemon('start').status).toBe(0);
     const pid = readFileSync(join(r.root, '.graphify-watch.pid'), 'utf8').trim();
-    rmSync(join(r.root, '.graphify-watch.pid'));
-    expect(daemon('status').stdout).toMatch(new RegExp(`RUNNING \\(pid ${pid}\\)`));
-    expect(daemon('start').stdout).toMatch(new RegExp(`already running \\(pid ${pid}\\)`));
-    expect(readFileSync(join(r.root, '.graphify-watch.pid'), 'utf8').trim()).toBe(pid);
-    expect(watchers()).toEqual([pid]);
+    const numericPid = Number(pid);
+    spawnedDaemonPids.add(numericPid);
+    try {
+      rmSync(join(r.root, '.graphify-watch.pid'));
+      expect(daemon('status').stdout).toMatch(new RegExp(`RUNNING \\(pid ${pid}\\)`));
+      expect(daemon('start').stdout).toMatch(new RegExp(`already running \\(pid ${pid}\\)`));
+      expect(readFileSync(join(r.root, '.graphify-watch.pid'), 'utf8').trim()).toBe(pid);
+      expect(watchers()).toEqual([pid]);
 
-    rmSync(join(r.root, '.graphify-watch.pid'));
-    expect(daemon('stop').stdout).toMatch(new RegExp(`stopped \\(pid ${pid}\\)`));
-    expect(await waitFor(() => watchers().length === 0, 5_000)).toBe(true);
+      rmSync(join(r.root, '.graphify-watch.pid'));
+      expect(daemon('stop').stdout).toMatch(new RegExp(`stopped \\(pid ${pid}\\)`));
+      killDaemonPid(numericPid);
+      expect(await waitFor(() => watchers().length === 0, 5_000)).toBe(true);
+      expect(watchers()).toEqual([]);
+    } finally {
+      killDaemonPid(numericPid);
+    }
   }, 60_000);
 
   it('rebuilds on change, holds rebuilds while the mutation lock exists, and rebuilds once after', async () => {

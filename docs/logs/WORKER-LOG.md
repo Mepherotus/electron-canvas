@@ -225,4 +225,15 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** N/A
 - **Status:** rejected: no friction reported (drift audit of GPU-ONLY-6)
 
+### 2026-11-10 | TOOLS-2 | minor | tooling
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Executing `TOOLS-2` (`scripts/measure-core.ts`, `scripts/measure.ts --backend chrome`, `withChromeSession` in `scripts/gpu-session.mjs`, `tests/long/helpers/lessonContractsCollect.ts`, `npm run test:long:rtx`, and on-demand `scripts/cdp-visual-check.mjs`).
+- **Friction:** During the cold-start `scripts/cdp-visual-check.mjs` exit-criteria run, the operator's `serve.js --lan` server (`pid: 2198`) was already listening on `0.0.0.0:8124`, so an uninjected `runCli` call would reuse `127.0.0.1:8124` rather than exercising `startOnDemandServer()`.
+- **Impact:** ~1 minute to wrap the cold-start visual check in a small harness (`probeUrl: async () => false` + backup/restore of the operator's `.server-info.json`) so `startOnDemandServer()` spawned `serve.js --local-only` on `127.0.0.1:8126` and tore it down without touching `pid: 2198`.
+- **Workaround:** Used `runCli(['--label', 'tools2-cold'], { probeUrl: async () => false })` while preserving and restoring the operator's `.server-info.json` after verifying that the spawned `8126` server removed its own `.server-info.json` and stopped answering on `127.0.0.1:8126/`.
+- **Suspected cause:** `SERVER_INFO_FILE` is a single repo-root `.server-info.json` shared between a persistent LAN server on `8124` and an on-demand `--local-only` server.
+- **Proposed fix:** `scripts/cdp-visual-check.mjs` → Add an optional `--cold-server` CLI flag (or `startOnDemandServer` export, already exported in `TOOLS-2`) when a caller explicitly wants a fresh `--local-only` instance even if `8124` is serving.
+- **Status:** open
+
+
 

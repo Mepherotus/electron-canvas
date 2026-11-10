@@ -16,7 +16,7 @@
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
  * - WHEN `complete_goldfish` finds an Evidence citation whose file is missing, whose line is past the file's end, or whose quoted code is not at that line, THE repo tools SHALL list it in `unverifiedCitations`, and the Worker SHALL need operator approval, as for a missing mutant snippet.
  * - WHEN stage files `phase-<ID>-goldfish-G<n>.md` exist, THE repo tools SHALL join them byte for byte into the report, so no model rewrites a stage's evidence.
- * - WHEN `resolve_goldfish` records findings, THE repo tools SHALL append one consolidated ladder note carrying every REJECT reason, plus one note per DEFER, and keep the per-finding table in `phase-<ID>-goldfish-resolution.json`.
+ * - WHEN `resolve_goldfish` records findings, THE repo tools SHALL append one consolidated ladder note carrying every REJECT reason, plus one note per DEFER, skip appending any resolution note that already exists, and keep the per-finding table in `phase-<ID>-goldfish-resolution.json`.
  * - WHEN `resolve_goldfish` records a DEFER that names `targetPhase` or `deferTo`, THE repo tools SHALL append its note to that phase, and SHALL refuse a phase the ladder does not hold before writing any note.
  * - WHEN `complete_worker` passes and the ladder marks the phase `DONE`, THE repo tools SHALL delete that phase's `.agent/tmp/` files, so finished phases cannot reach a later review.
  * - WHEN `dispatch_goldfish` starts a review, or `complete_worker` deletes a finished phase's files, THE repo tools SHALL also delete every other phase's `phase-<ID>-*` files, except a phase with a live Goldfish lock, a phase `IN_PROGRESS`, or an unfinished phase holding a gate file.
@@ -680,7 +680,7 @@ export function createRepoTools({
 
   /** Starts a Claude Goldfish detached in a `tmux` PTY with `--remote-control`: a review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
   const launchClaudeGoldfish = ({ id, model, sessionId, mode }) => {
-    const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says. You run on Claude Code as a single-session coordinator: use Read and Grep where the contract says read_file and grep_search, give Grep and Glob a path inside src/, tests/, scripts/, bench/, feasibility/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts (Read also works directly on cited docs/audits/*-mutants.json files), skip codegraph_explore, run the stages in order in this session to write .agent/tmp/phase-${id}-goldfish-G1.md through G5.md (tallying headings before Write so the final count line is exact on the first pass), and then append your friction entry to docs/logs/GOLDFISH-LOG.md before finishing.`;
+    const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says. You run on Claude Code as a single-session coordinator: use Read and Grep where the contract says read_file and grep_search, give Grep and Glob a path inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts (Read also works directly on cited docs/audits/*-mutants.json files), skip codegraph_explore, run the stages in order in this session to write .agent/tmp/phase-${id}-goldfish-G1.md through G5.md (tallying headings before Write so the final count line is exact on the first pass), and then append your friction entry to docs/logs/GOLDFISH-LOG.md before finishing.`;
     const claudeBin = resolveClaudeBin();
     const tmuxSession = goldfishTmuxSession(id);
     const claude = [
@@ -968,16 +968,36 @@ export function createRepoTools({
       if (r.decision === 'DEFER' && !phaseExists(requirePhase(deferTarget(r, id)))) throw new Error(`${r.finding}: DEFER target ${deferTarget(r, id)} is not in the ladder.`);
     }
     const table = resolutions.map((r) => ({ ...r, severity: gate.findings.find((f) => f.id === r.finding).severity }));
+    const prev = readJson(tmp(`phase-${id}-goldfish-resolution.json`));
+    const prevTable = Array.isArray(prev?.resolutions) ? prev.resolutions : [];
+    const prevIds = (decision) => prevTable.filter((r) => r.decision === decision);
+    const prevSummary = [
+      prevIds('FIX').length > 0 ? `FIX ${prevIds('FIX').map((r) => r.finding).join(', ')}` : null,
+      ...prevIds('REJECT').map((r) => `REJECT ${r.finding}: ${r.note}`),
+    ].filter(Boolean);
+    const prevNotes = new Set([
+      ...prevIds('DEFER').map((r) => {
+        const target = deferTarget(r, id);
+        return `${target}::Goldfish ${r.finding} ${r.severity} DEFER${target === id ? '' : ` from ${id}`}: ${r.note}`;
+      }),
+      ...(prevSummary.length > 0 ? [`${id}::Goldfish resolved: ${prevSummary.join('; ')}`] : []),
+    ]);
+    const appendNoteIfAbsent = (target, text) => {
+      const existingBlock = ladderPhases().find((p) => p.id === target)?.block ?? '';
+      if (prevNotes.has(`${target}::${text}`) || existingBlock.includes(text)) return;
+      ladder('note', target, text);
+      prevNotes.add(`${target}::${text}`);
+    };
     const ids = (decision) => table.filter((r) => r.decision === decision);
     for (const r of ids('DEFER')) {
       const target = deferTarget(r, id);
-      ladder('note', target, `Goldfish ${r.finding} ${r.severity} DEFER${target === id ? '' : ` from ${id}`}: ${r.note}`);
+      appendNoteIfAbsent(target, `Goldfish ${r.finding} ${r.severity} DEFER${target === id ? '' : ` from ${id}`}: ${r.note}`);
     }
     const summary = [
       ids('FIX').length > 0 ? `FIX ${ids('FIX').map((r) => r.finding).join(', ')}` : null,
       ...ids('REJECT').map((r) => `REJECT ${r.finding}: ${r.note}`),
     ].filter(Boolean);
-    if (summary.length > 0) ladder('note', id, `Goldfish resolved: ${summary.join('; ')}`);
+    if (summary.length > 0) appendNoteIfAbsent(id, `Goldfish resolved: ${summary.join('; ')}`);
     const registry = readRegistry();
     const homoModel = registry.activeDispatches.goldfish?.family === elephantFamily(registry);
     const requiresOperatorApproval = homoModel || resolutions.some((r) => r.decision !== 'FIX') || !gate.auditClean || gate.missingSnippets?.length > 0 || gate.unverifiedCitations?.length > 0;

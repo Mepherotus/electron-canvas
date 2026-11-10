@@ -30,7 +30,8 @@ export interface VisualCheckTransport {
   connectWebSocket(wsUrl: string): Promise<CdpSession>;
   writeFile?(filePath: string, data: Buffer): Promise<void> | void;
   sleep?(ms: number): Promise<void>;
-  now?(): number;
+  now?(
+  ): number;
 }
 
 export interface VisualCheckOptions {
@@ -43,6 +44,7 @@ export interface VisualCheckOptions {
   pollIntervalMs?: number;
   viewports?: readonly Viewport[];
   reload?: boolean;
+  session?: 'nvidia' | 'intel';
 }
 
 export interface ParsedCliArgs {
@@ -51,6 +53,7 @@ export interface ParsedCliArgs {
   out: string;
   label: string;
   timeoutMs: number;
+  session: 'nvidia' | 'intel';
 }
 
 export interface VisualCheckResult {
@@ -67,16 +70,28 @@ export interface VisualCheckResult {
   summary: string;
 }
 
+export interface OnDemandServerHandle {
+  url: string;
+  pid: number | undefined;
+  stop(): Promise<void>;
+}
+
 export interface CliRunDependencies {
   transport?: VisualCheckTransport;
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
+  withChromeSession?: <T>(
+    options: { adapter: string; port?: number },
+    fn: (cdpBase: string) => Promise<T>,
+  ) => Promise<T>;
+  probeUrl?: (url: string) => Promise<boolean>;
+  startServer?: () => Promise<OnDemandServerHandle>;
 }
 
 export const DEFAULT_VIEWPORTS: readonly Viewport[];
 
 export function assertLoopback127(rawUrl: string, flagName?: string, allowWs?: boolean): URL;
-export function parseArgs(argv: readonly string[]): ParsedCliArgs;
+export function parseArgs(argv?: readonly string[]): ParsedCliArgs;
 export function waitForAppReady(
   session: CdpSession,
   opts: {
@@ -87,6 +102,7 @@ export function waitForAppReady(
   },
 ): Promise<ReadinessState>;
 export function createDefaultTransport(): VisualCheckTransport;
+export function startOnDemandServer(): Promise<OnDemandServerHandle>;
 export function runVisualCheck(
   options?: VisualCheckOptions,
   transport?: VisualCheckTransport,

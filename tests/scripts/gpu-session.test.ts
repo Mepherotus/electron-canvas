@@ -1,22 +1,58 @@
 /**
  * @module tests/scripts/gpu-session.test.ts — Unit tests for the on-demand GPU session (`scripts/gpu-session.mjs`).
- * @scope Covers argument parsing, Chrome flags, port refusal, the vendor assertion, the command environment, and teardown after success, failure and a signal, with a fake browser.
+ * @scope Covers argument parsing, Chrome flags, port refusal, per-profile lock re-entrancy and timeout, the vendor assertion, the command environment, and LIFO teardown after success, failure and a signal, with a fake browser.
  * @anti-scope Must never spawn Chrome or touch a real GPU; every process and CDP step is injected.
  * @invariants
  * - THE tests SHALL fail if port 9222 is accepted, if a serving port does not refuse, or if a wrong vendor reaches the command.
- * - THE tests SHALL fail if any exit path skips teardown, or if leftover processes on the session profile are not stopped.
+ * - THE tests SHALL fail if any exit path skips teardown, if LIFO signal cleanup runs out of order, or if leftover processes on the session profile are not stopped.
  * @see ../../scripts/gpu-session.mjs
  */
 
+import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { chromeArguments, parseSessionArgs, profileFor, runSession, type SessionDeps } from '../../scripts/gpu-session.mjs';
+import {
+  ChromeLockTimeoutError,
+  PortBusyError,
+  WrongAdapterError,
+  acquireChromeLock,
+  chromeArguments,
+  handleSignal,
+  lockFileFor,
+  parseSessionArgs,
+  profileFor,
+  registerCleanup,
+  runSession,
+  signalExitCode,
+  withChromeSession,
+  type SessionDeps,
+} from '../../scripts/gpu-session.mjs';
 
 const VERSION = { webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/browser/x' };
 
-function fakes(over: Partial<SessionDeps> & { vendor?: string | null; leftovers?: number; busy?: boolean; command?: () => Promise<number> } = {}) {
+function fakes(
+  over: Partial<SessionDeps> & {
+    vendor?: string | null;
+    leftovers?: number;
+    busy?: boolean;
+    lockOk?: boolean;
+    command?: () => Promise<number>;
+  } = {},
+) {
   const log: string[] = [];
   let up = over.busy ?? false;
   const deps: SessionDeps = {
+    acquireLock:
+      over.acquireLock ??
+      (async (adapter, timeoutS) => {
+        if (over.lockOk === false) {
+          log.push(`lock-fail ${adapter} ${timeoutS}`);
+          return { ok: false, release: async () => {} };
+        }
+        return {
+          ok: true,
+          release: async () => {},
+        };
+      }),
     fetchVersion: async () => (up ? VERSION : null),
     queryVendor: async () => (over.vendor === undefined ? 'intel' : over.vendor),
     spawnChrome: (args) => {
@@ -57,8 +93,12 @@ describe('parseSessionArgs', () => {
 });
 
 describe('chromeArguments', () => {
-  it('forces the RTX only for nvidia and never uses --gpu-preference', () => {
-    expect(chromeArguments('nvidia', 9333)).toContain('--force_high_performance_gpu');
+  it('forces the RTX only for nvidia, disables background throttling, and never uses --gpu-preference', () => {
+    const nvArgs = chromeArguments('nvidia', 9333);
+    expect(nvArgs).toContain('--force_high_performance_gpu');
+    expect(nvArgs).toContain('--disable-background-timer-throttling');
+    expect(nvArgs).toContain('--disable-renderer-backgrounding');
+    expect(nvArgs).toContain('--disable-backgrounding-occluded-windows');
     expect(chromeArguments('intel', 9333)).not.toContain('--force_high_performance_gpu');
     expect(chromeArguments('intel', 9333).join(' ')).not.toContain('--gpu-preference');
   });
@@ -66,6 +106,113 @@ describe('chromeArguments', () => {
   it('keeps one profile per GPU', () => {
     expect(chromeArguments('intel', 1)).toContain('--user-data-dir=C:\\temp\\ec-session-intel');
     expect(chromeArguments('nvidia', 1)).toContain('--user-data-dir=C:\\temp\\ec-session-nvidia');
+  });
+});
+
+describe('withChromeSession and LIFO cleanup', () => {
+  it('refuses port 9222 with PortBusyError without spawning', async () => {
+    const { deps, log } = fakes();
+    await expect(
+      withChromeSession({ adapter: 'nvidia', port: 9222 }, async () => 'unreachable', deps, noSignals),
+    ).rejects.toThrow(PortBusyError);
+    expect(log).toEqual([]);
+  });
+
+  it('is re-entrant when ELECTRON_CANVAS_CHROME_LOCK_HELD=1 and restores env on exit', async () => {
+    const prev = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+    delete process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+    try {
+      let innerHeld: string | undefined;
+      let nestedAcquired = false;
+      const { deps } = fakes({
+        vendor: 'nvidia',
+        acquireLock: acquireChromeLock,
+      });
+      await withChromeSession(
+        { adapter: 'nvidia', port: 9333 },
+        async (cdpBase) => {
+          innerHeld = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+          expect(cdpBase).toBe('http://127.0.0.1:9333');
+          const nested = await acquireChromeLock('nvidia', 1);
+          nestedAcquired = nested.ok;
+          await nested.release();
+        },
+        deps,
+        noSignals,
+      );
+      expect(innerHeld).toBe('1');
+      expect(nestedAcquired).toBe(true);
+      expect(process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD).toBeUndefined();
+    } finally {
+      if (prev === undefined) delete process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+      else process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = prev;
+    }
+  });
+
+  it('throws ChromeLockTimeoutError (and runSession exits 75) when the profile lock is held externally', async () => {
+    const testAdapter = 'intel';
+    const lockFile = lockFileFor(testAdapter);
+    const holder = spawn('flock', [lockFile, 'sh', '-c', 'echo held; cat >/dev/null'], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const closed = new Promise<void>((resolve) => holder.on('close', () => resolve()));
+    await new Promise<void>((resolve) => holder.stdout.once('data', () => resolve()));
+    try {
+      const { deps } = fakes({ acquireLock: acquireChromeLock });
+      await expect(
+        withChromeSession({ adapter: testAdapter, port: 9333, lockTimeoutS: 1 }, async () => 1, deps, noSignals),
+      ).rejects.toThrow(ChromeLockTimeoutError);
+
+      const { deps: sessionDeps } = fakes({ lockOk: false });
+      await expect(runSession(session(testAdapter), sessionDeps, noSignals)).resolves.toBe(75);
+    } finally {
+      holder.stdin.end();
+      await closed;
+    }
+  });
+
+  it('tears down in LIFO order (inner server first, then Chrome) on injected signal without process.exit', async () => {
+    const { deps, log } = fakes({ vendor: 'nvidia' });
+    let capturedSignalHandler: ((signal: string) => Promise<number>) | undefined;
+    await withChromeSession(
+      { adapter: 'nvidia', port: 9333 },
+      async () => {
+        const unregisterServer = registerCleanup(async () => {
+          log.push('stop-visual-server');
+        });
+        try {
+          expect(capturedSignalHandler).toBeDefined();
+          const code = await capturedSignalHandler!('SIGINT');
+          expect(code).toBe(130);
+        } finally {
+          unregisterServer();
+        }
+      },
+      deps,
+      (h) => {
+        capturedSignalHandler = h;
+      },
+    );
+    expect(log).toEqual([
+      `spawn ${chromeArguments('nvidia', 9333).join(' ')}`,
+      'stop-visual-server',
+      'close',
+      `count ${profileFor('nvidia')}`,
+    ]);
+    expect(signalExitCode('SIGINT')).toBe(130);
+    expect(signalExitCode('SIGTERM')).toBe(143);
+    expect(signalExitCode('SIGHUP')).toBe(129);
+    const recordedExits: number[] = [];
+    await handleSignal('SIGTERM', (c) => recordedExits.push(c));
+    expect(recordedExits).toEqual([143]);
+  });
+
+  it('throws WrongAdapterError and tears down when Chrome reports another vendor', async () => {
+    const { deps, log } = fakes({ vendor: 'intel' });
+    await expect(
+      withChromeSession({ adapter: 'nvidia', port: 9333 }, async () => 'x', deps, noSignals),
+    ).rejects.toThrow(WrongAdapterError);
+    expect(log).toContain('close');
   });
 });
 
@@ -97,7 +244,11 @@ describe('runSession', () => {
   });
 
   it('tears down when the command throws', async () => {
-    const { deps, log } = fakes({ command: async () => { throw new Error('boom'); } });
+    const { deps, log } = fakes({
+      command: async () => {
+        throw new Error('boom');
+      },
+    });
     await expect(runSession(session('intel'), deps, noSignals)).rejects.toThrow('boom');
     expect(log).toContain('close');
   });

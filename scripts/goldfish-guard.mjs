@@ -13,7 +13,7 @@
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
  * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
  * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
- * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `bench/`, `feasibility/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`.
+ * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`.
  * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
@@ -47,7 +47,7 @@ const SEARCH_TOOL = /grep|search|find_by|^glob$|^ls$/i;
 const WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit|write_to_file|replace_file_content|multi_replace_file_content|write_file)$/;
 const GOLDFISH_LOG = 'docs/logs/GOLDFISH-LOG.md';
 const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
-const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|feasibility|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|\.github\/workflows|artifacts\/long)(?:\/|$)|^(?:package\.json|tsconfig(?:\.[A-Za-z0-9_-]+)?\.json|vitest(?:\.[A-Za-z0-9_-]+)?\.config\.[cm]?ts)$/;
+const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|\.github\/workflows|artifacts\/long)(?:\/|$)|^(?:package\.json|tsconfig(?:\.[A-Za-z0-9_-]+)?\.json|vitest(?:\.[A-Za-z0-9_-]+)?\.config\.[cm]?ts)$/;
 
 const isOwnSpill = (name, value, conversationId) =>
   name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
@@ -89,7 +89,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '';
     // A Glob's `pattern` is a path under `path`, so the two decide the scope together. A Grep's `pattern` is a regex and never widens it.
     const scope = /^glob$/i.test(name) && typeof args.pattern === 'string' ? relativeTo(path.join(String(target || '.'), args.pattern)) : relativeTo(target);
-    if (!SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, feasibility/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts.');
+    if (!SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts.');
   }
   return { decision: 'allow' };
 }

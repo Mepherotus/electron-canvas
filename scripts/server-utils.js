@@ -10,6 +10,7 @@
  * @invariants
  * - THE server-utils module SHALL enumerate only non-internal IPv4 network interfaces when constructing LAN URLs in `getNetworkAddresses` and `writeServerInfo`.
  * - WHEN `isServerProcessAlive(pid)` is called THE server-utils module SHALL probe process existence using signal `0` (`process.kill(pid, 0)`) without sending a termination signal, and treat `EPERM` as alive.
+ * - WHEN `removeServerInfo(filePath, expectedPid)` is called THE server-utils module SHALL unlink `.server-info.json` only when its recorded `pid` equals `expectedPid` (default `process.pid`).
  * - IF `.server-info.json` is missing or unreadable during `readServerInfo` or `removeServerInfo` THEN THE server-utils module SHALL catch the error and return `null` (or `false`) gracefully.
  * @see ../docs/adr/0016-lan-serving-protocol-and-runtime-state-cli.md
  */
@@ -108,14 +109,19 @@ export function writeServerInfo(info, filePath = SERVER_INFO_FILE) {
 }
 
 /**
- * Removes the server info file.
+ * Removes the server info file only when its recorded `pid` matches `expectedPid` (defaults to `process.pid`).
  */
-export function removeServerInfo(filePath = SERVER_INFO_FILE) {
+export function removeServerInfo(filePath = SERVER_INFO_FILE, expectedPid = process.pid) {
   try {
     if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+      const info = readServerInfo(filePath);
+      if (info && info.pid === expectedPid) {
+        fs.unlinkSync(filePath);
+        return true;
+      }
     }
   } catch {
     // Ignore error
   }
+  return false;
 }

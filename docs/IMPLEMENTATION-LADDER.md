@@ -72,8 +72,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `READY` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
-| **26** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **26** | **`GPU-ONLY-7`** | `READY` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **29** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
@@ -90,8 +90,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **40** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **41** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **42** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **43** | **`CI-2`** | `BLOCKED` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **44** | **`DOCS-2`** | `BLOCKED` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **43** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **44** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
 | **45** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **46** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
 | **47** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1` | Gemini 3.8 Flash | `Normal` | `High` |
@@ -1680,7 +1680,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `TOOLS-2`: On-Demand RTX Chrome Backend for measure and test:long
 
 * **Phase ID:** `TOOLS-2`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-6`
 * **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`
 * **Functional Description:**
@@ -1751,13 +1751,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Code-fit prototype 2026-11-10 (partial; full code-fit pass still owed before Goldfish): after GPU-ONLY-6, an esbuild IIFE (--platform=browser) of src/ui/sessionController.ts + src/webgpu/device.ts + src/ui/probes.ts bundles to 487 KB with 0 node: references. Injected via Runtime.evaluate into a tab on the session's own CDP origin (/json/version) under node scripts/gpu-session.mjs --adapter nvidia: adapter vendor nvidia, architecture ampere; SimulationController on f2-field-before-flow, seed 1: engine build 952 ms, 600 steps (150 frames with stepFrameSettled) in 1,616 ms, about 2.7 s per 1,000 steps vs 18 s on llvmpipe per PERF-1 (about 6.7x, unverified for long runs); whole session including Chrome start and teardown 11.3 s wall; profile-scoped chrome.exe count after exit 0. Not yet checked: measure.ts split line ranges, lesson-contracts line ranges, cdp-visual-check on-demand server path.
   * **[Handoff Note]:** Code-fit pass 2026-11-10: verified against post-GPU-ONLY-6 tree 7e6768b. scripts/measure.ts split points: node: imports lines 16-18, process use only in main/runMainWithEngine/isMainModule (865-935); everything from getAdapterString (30) to formatMeasureReport (815) is device-injected and Node-free apart from those imports. tests/long/lesson-contracts.test.ts collector half: mean/sampleSd 300-318, constants 320-323, artifact types 325-376, planPresetSteps 378, runSingleReplay 437, runSandboxSmoke 489, runInductorTransientSeed 519, beforeAll 593-698 (fs/path writes at its end stay in the test). Browser bundle of sessionController+device+probes: 487 KB, 0 node: refs (prototype in earlier note: RTX ampere, 600 steps 1.6 s, 11.3 s session, 0 survivors). scripts/gpu-session.mjs exports profileFor/parseSessionArgs/chromeArguments/runSession, 10 tests; scripts/cdp-visual-check.mjs exports runVisualCheck/runCli/createDefaultTransport/assertLoopback127, 14 tests. measure already parses --seeds/--step/--json, so the timing comparison needs only --backend. serve.js --local-only binds 127.0.0.1 and Windows Chrome reaches it (verified). Added shared-state caveat for .server-info.json/dist/app.js.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G2-1, G4-5, G5-1, G1-2, G2-3, G1-3, G2-5, G4-1, G4-2, G1-4, G2-6, G3-3, G4-4, G5-3, G1-5, G3-1, G1-6, G2-2, G4-3, G2-4, G3-5, G4-7, G5-2, G2-7, G3-2, G3-4, G4-6, G5-4; REJECT G5-5: Splitting would add a phase on the critical path; the workstreams share gpu-session.mjs and are each small, and the budget (< 100 tasks) covers them.
+  * **[Handoff Note]:** Exit-criteria runs verified (2026-11-10): (1) test:long:rtx (20m cap): adapter 'nvidia (ampere)' (vendor=nvidia, architecture=ampere), wall time 285.42 s (285,417 ms; Vitest 278.37 s), 25/25 tests passed (0 RTX-only contract failures), profile-scoped chrome.exe survivor count 0, port 9333 closed after exit. (2) Timing comparison (npm run measure -- --preset f2-field-before-flow --step 3 --seeds 1 --json): --backend dawn adapter 'llvmpipe: Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)' (vendor=mesa, architecture=software), wall time 28.86 s (28,855 ms); --backend chrome adapter 'nvidia (ampere)' (vendor=nvidia, architecture=ampere), wall time 11.71 s (11,708 ms end-to-end; 8.35 s to device destroy), Dawn/Chrome wall ratio 2.46x (3.46x to device destroy), profile-scoped chrome.exe survivor count 0. (3) Cold-start visual check (scripts/cdp-visual-check.mjs --label tools2-cold): adapter 'nvidia (ampere)' via withChromeSession, on-demand serve.js --local-only on http://127.0.0.1:8126/, wall time 8.17 s (8,170 ms), PASS (options=12, screenshots=2, errors=0), profile-scoped chrome.exe survivor count 0, port 9333 closed, spawned .server-info.json removed, and nothing answering on http://127.0.0.1:8126/ after exit.
 
 ---
 
 ## Phase `GPU-ONLY-7`: Open-Phase Rescope After CPU Retirement
 
 * **Phase ID:** `GPU-ONLY-7`
-* **Status:** BLOCKED (TOOLS-2)
+* **Status:** READY
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1`
 * **Functional Description:**
@@ -2668,7 +2669,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `CI-2`: GitHub Pages Deployment Workflow & Preview Channel
 
 * **Phase ID:** `CI-2`
-* **Status:** BLOCKED (TOOLS-2)
+* **Status:** READY
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `REL-0`
 * **Functional Description:**
@@ -2702,7 +2703,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `DOCS-2`: Public Roadmap Generated from the Ladder
 
 * **Phase ID:** `DOCS-2`
-* **Status:** BLOCKED (TOOLS-2)
+* **Status:** READY
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `REL-0`, `TOOLS-3`
 * **Functional Description:**

@@ -1,18 +1,26 @@
 /**
- * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation, and `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`.
+ * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, non-finite JSON encoding, and browser bundle safety.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration, and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
+ * - THE browser-bundle safety test SHALL fail if `scripts/measure-core.ts` or `tests/long/helpers/lessonContractsCollect.ts` imports `node:*`, `fs`, `path`, `webgpu`, or `vitest`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
 import { describe, expect, it } from 'vitest';
+import type { CdpEventListener, VisualCheckTransport } from '../../scripts/cdp-visual-check.mjs';
 import {
   formatMeasureReport,
   parseMeasureArgs,
+  parseWithNonFinite,
   replayLessonSteps,
   runAppMeasurement,
+  runInChromeTab,
+  stringifyWithNonFinite,
 } from '../../scripts/measure.js';
 import { DEFAULT_MATERIALS, MATERIALS, MaterialCode } from '../../src/sim/materials.js';
 import { getExperimentById } from '../../src/ui/experiments.js';
@@ -65,8 +73,19 @@ describe('parseMeasureArgs', () => {
       '--dwell', '8',
     ]);
     expect(o.engine).toBe('gpu');
+    expect(o.backend).toBe('dawn');
     expect(o.step).toBe(1);
     expect(o.dwell).toBe(8);
+
+    const withChromeBackend = parseMeasureArgs([
+      '--preset', 'f1-wide-vs-narrow',
+      '--backend', 'chrome',
+    ]);
+    expect(withChromeBackend.backend).toBe('chrome');
+
+    expect(() =>
+      parseMeasureArgs(['--preset', 'f1-wide-vs-narrow', '--backend', 'bogus']),
+    ).toThrow(/--backend: must be "dawn" or "chrome"/);
 
     const withGpuFlag = parseMeasureArgs([
       '--preset', 'f1-wide-vs-narrow',
@@ -272,5 +291,204 @@ describe('runAppMeasurement', () => {
     expect(windows).toHaveLength(2);
     expect(windows[0].stepIndex).toBe(0);
     expect(windows[1].stepIndex).toBe(1);
+  });
+});
+
+describe('stringifyWithNonFinite and parseWithNonFinite', () => {
+  it('round-trips NaN, Infinity, -Infinity, and -0 field-by-field alongside finite numbers and nested structures', () => {
+    const input = {
+      scalarNaN: Number.NaN,
+      posInf: Number.POSITIVE_INFINITY,
+      negInf: Number.NEGATIVE_INFINITY,
+      negZero: -0,
+      posZero: 0,
+      finite: 42.5,
+      arr: [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -0, 1],
+      nested: {
+        channels: {
+          I: {
+            gpuRawSeedMeans: [Number.NaN, -1.25, Number.POSITIVE_INFINITY],
+            gpuMean: Number.NaN,
+          },
+        },
+      },
+    };
+    const wire = stringifyWithNonFinite(input);
+    expect(wire).toContain('{"$num":"NaN"}');
+    expect(wire).toContain('{"$num":"Infinity"}');
+    expect(wire).toContain('{"$num":"-Infinity"}');
+    expect(wire).toContain('{"$num":"-0"}');
+
+    const revived = parseWithNonFinite<typeof input>(wire);
+    expect(Number.isNaN(revived.scalarNaN)).toBe(true);
+    expect(revived.posInf).toBe(Number.POSITIVE_INFINITY);
+    expect(revived.negInf).toBe(Number.NEGATIVE_INFINITY);
+    expect(Object.is(revived.negZero, -0)).toBe(true);
+    expect(Object.is(revived.posZero, +0)).toBe(true);
+    expect(revived.finite).toBe(42.5);
+    expect(Number.isNaN(revived.arr[0]!)).toBe(true);
+    expect(revived.arr[1]).toBe(Number.POSITIVE_INFINITY);
+    expect(revived.arr[2]).toBe(Number.NEGATIVE_INFINITY);
+    expect(Object.is(revived.arr[3], -0)).toBe(true);
+    expect(revived.arr[4]).toBe(1);
+    expect(Number.isNaN(revived.nested.channels.I.gpuRawSeedMeans[0]!)).toBe(true);
+    expect(revived.nested.channels.I.gpuRawSeedMeans[1]).toBe(-1.25);
+    expect(revived.nested.channels.I.gpuRawSeedMeans[2]).toBe(Number.POSITIVE_INFINITY);
+    expect(Number.isNaN(revived.nested.channels.I.gpuMean)).toBe(true);
+  });
+});
+
+describe('browser bundle safety for measure-core and lessonContractsCollect', () => {
+  it('bundles scripts/measure-core.ts and tests/long/helpers/lessonContractsCollect.ts with esbuild (platform: browser) with zero node:/fs/path/webgpu/vitest imports', async () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+    const forbiddenImports: string[] = [];
+    const forbiddenPattern = /^(?:node:|fs$|path$|webgpu$|vitest$)/;
+
+    for (const relEntry of ['scripts/measure-core.ts', 'tests/long/helpers/lessonContractsCollect.ts']) {
+      const res = await esbuild.build({
+        entryPoints: [path.join(repoRoot, relEntry)],
+        bundle: true,
+        platform: 'browser',
+        format: 'iife',
+        target: 'es2022',
+        write: false,
+        metafile: true,
+        logLevel: 'silent',
+        plugins: [
+          {
+            name: 'forbid-node-and-test-imports',
+            setup(build) {
+              build.onResolve({ filter: /.*/ }, (args) => {
+                if (forbiddenPattern.test(args.path) || args.path.includes('tests/gpu/helpers/device')) {
+                  forbiddenImports.push(`${relEntry} -> ${args.path}`);
+                  return { path: args.path, external: true };
+                }
+                return null;
+              });
+            },
+          },
+        ],
+      });
+      expect(res.outputFiles?.length).toBe(1);
+      const code = res.outputFiles![0]!.text;
+      expect(code.length).toBeGreaterThan(1000);
+      expect(code).not.toMatch(/\bnode:(?:fs|path|child_process|url|process)\b/);
+    }
+    expect(forbiddenImports).toEqual([]);
+  });
+});
+
+describe('runInChromeTab CDP runner', () => {
+  it('opens /json/version tab, polls WebGPU readiness, injects without awaiting, streams console, revives non-finite JSON, and closes tab in finally', async () => {
+    const events: string[] = [];
+    const consoleLines: string[] = [];
+    let listener: CdpEventListener | null = null;
+    let readyCalls = 0;
+    let statusCalls = 0;
+
+    const fakeTransport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        events.push(`http:${method}:${url}`);
+        if (method === 'PUT') {
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: 'tab-42',
+              webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/page/tab-42',
+            },
+          };
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket(wsUrl) {
+        events.push(`ws:connect:${wsUrl}`);
+        return {
+          onEvent(cb) {
+            listener = cb;
+          },
+          async send(method, params) {
+            if (method === 'Runtime.enable') {
+              events.push('cdp:Runtime.enable');
+              return {};
+            }
+            if (method === 'Runtime.evaluate') {
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('document.readyState === "complete"')) {
+                readyCalls++;
+                events.push(`cdp:ready:${readyCalls}`);
+                return { result: { value: readyCalls >= 2 } };
+              }
+              if (expr === '(() => { globalThis.__ecBrowserRun = { status: "running" }; })()') {
+                events.push(`cdp:inject:awaitPromise=${String(params?.awaitPromise)}`);
+                listener?.('Runtime.consoleAPICalled', {
+                  type: 'info',
+                  args: [{ value: 'step 1 done' }],
+                });
+                return { result: { value: undefined } };
+              }
+              if (expr.includes('globalThis.__ecBrowserRun ?')) {
+                statusCalls++;
+                events.push(`cdp:poll:${statusCalls}`);
+                return {
+                  result: {
+                    value: statusCalls >= 2 ? { status: 'done' } : { status: 'running' },
+                  },
+                };
+              }
+              if (expr === 'globalThis.__ecBrowserRun.json') {
+                events.push('cdp:fetch-json');
+                return {
+                  result: {
+                    value: stringifyWithNonFinite({
+                      adapterInfo: { vendor: 'nvidia', architecture: 'ampere', description: '' },
+                      missingChannel: Number.NaN,
+                    }),
+                  },
+                };
+              }
+            }
+            return {};
+          },
+          async close() {
+            events.push('ws:close');
+          },
+        };
+      },
+      async sleep() {},
+      now: (() => {
+        let t = 0;
+        return () => (t += 10);
+      })(),
+    };
+
+    const out = await runInChromeTab<{
+      adapterInfo: { vendor: string; architecture: string; description: string };
+      missingChannel: number;
+    }>(
+      'http://127.0.0.1:9333',
+      '(() => { globalThis.__ecBrowserRun = { status: "running" }; })()',
+      {
+        transport: fakeTransport,
+        onConsole: (line) => consoleLines.push(line),
+      },
+    );
+
+    expect(out.adapterInfo.vendor).toBe('nvidia');
+    expect(Number.isNaN(out.missingChannel)).toBe(true);
+    expect(consoleLines).toEqual(['[chrome:info] step 1 done']);
+    expect(events).toEqual([
+      'http:PUT:http://127.0.0.1:9333/json/new?http%3A%2F%2F127.0.0.1%3A9333%2Fjson%2Fversion',
+      'ws:connect:ws://127.0.0.1:9333/devtools/page/tab-42',
+      'cdp:Runtime.enable',
+      'cdp:ready:1',
+      'cdp:ready:2',
+      'cdp:inject:awaitPromise=false',
+      'cdp:poll:1',
+      'cdp:poll:2',
+      'cdp:fetch-json',
+      'ws:close',
+      'http:GET:http://127.0.0.1:9333/json/close/tab-42',
+    ]);
   });
 });

@@ -71,7 +71,14 @@ describe('Server Utilities & LAN Discovery', () => {
     const read = readServerInfo(testInfoPath);
     expect(read).toEqual(sampleInfo);
 
-    removeServerInfo(testInfoPath);
+    // Does not remove when recorded pid differs from process.pid
+    writeServerInfo({ ...sampleInfo, pid: process.pid + 100000 }, testInfoPath);
+    expect(removeServerInfo(testInfoPath)).toBe(false);
+    expect(readServerInfo(testInfoPath)).not.toBeNull();
+
+    // Removes when recorded pid matches process.pid
+    writeServerInfo(sampleInfo, testInfoPath);
+    expect(removeServerInfo(testInfoPath)).toBe(true);
     expect(readServerInfo(testInfoPath)).toBeNull();
   });
 });

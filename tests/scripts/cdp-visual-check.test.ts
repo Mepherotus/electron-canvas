@@ -149,6 +149,7 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       out: 'artifacts/visual',
       label: 'visual',
       timeoutMs: 20000,
+      session: 'nvidia',
     });
 
     expect(
@@ -162,6 +163,8 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
         'ux2-before',
         '--timeout-ms',
         '15000',
+        '--session',
+        'intel',
       ]),
     ).toEqual({
       url: 'http://127.0.0.1:8124/?step=2',
@@ -169,7 +172,10 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       out: 'artifacts/ux2',
       label: 'ux2-before',
       timeoutMs: 15000,
+      session: 'intel',
     });
+
+    expect(() => parseArgs(['--session', 'bogus'])).toThrow(/expected nvidia or intel/);
   });
 });
 
@@ -365,5 +371,174 @@ describe('cdp-visual-check: tab cleanup & page error handling', () => {
       expect(errLines.join('\n')).toContain(tc.expectedSubstring);
       expect(steps.at(-1)).toBe('HTTP GET /json/close/TAB-42');
     }
+  });
+});
+
+describe('cdp-visual-check: on-demand session and server management in runCli', () => {
+  it('reuses an already-answering server without starting serve.js, while launching Chrome via withChromeSession', async () => {
+    const lifecycle: string[] = [];
+    const { transport, steps } = createFakeTransport({
+      wsUrl: 'ws://127.0.0.1:9333/devtools/page/TAB-42',
+    });
+
+    const code = await runCli(['--label', 'reuse-test'], {
+      transport,
+      stdout: () => {},
+      stderr: () => {},
+      withChromeSession: async (opts, fn) => {
+        lifecycle.push(`session:start:${opts.adapter}`);
+        try {
+          return await fn('http://127.0.0.1:9333');
+        } finally {
+          lifecycle.push('session:stop');
+        }
+      },
+      probeUrl: async (url) => {
+        lifecycle.push(`probe:${url}`);
+        return true;
+      },
+      startServer: async () => {
+        lifecycle.push('server:start');
+        return {
+          url: 'http://127.0.0.1:8125/',
+          pid: 12345,
+          stop: async () => {
+            lifecycle.push('server:stop');
+          },
+        };
+      },
+    });
+
+    expect(code).toBe(0);
+    expect(lifecycle).toEqual([
+      'session:start:nvidia',
+      'probe:http://127.0.0.1:8124/',
+      'session:stop',
+    ]);
+    expect(steps).toContain('CDP Page.navigate http://127.0.0.1:8124/');
+  });
+
+  it('starts an on-demand server when 8124 does not answer and stops it before tearing down Chrome', async () => {
+    const lifecycle: string[] = [];
+    const { transport, steps } = createFakeTransport({
+      wsUrl: 'ws://127.0.0.1:9333/devtools/page/TAB-42',
+    });
+
+    const code = await runCli(['--session', 'intel', '--label', 'cold-start'], {
+      transport,
+      stdout: () => {},
+      stderr: () => {},
+      withChromeSession: async (opts, fn) => {
+        lifecycle.push(`session:start:${opts.adapter}`);
+        try {
+          return await fn('http://127.0.0.1:9333');
+        } finally {
+          lifecycle.push('session:stop');
+        }
+      },
+      probeUrl: async (url) => {
+        lifecycle.push(`probe:${url}`);
+        return false;
+      },
+      startServer: async () => {
+        lifecycle.push('server:start');
+        return {
+          url: 'http://127.0.0.1:8125/',
+          pid: 54321,
+          stop: async () => {
+            lifecycle.push('server:stop');
+          },
+        };
+      },
+    });
+
+    expect(code).toBe(0);
+    expect(lifecycle).toEqual([
+      'session:start:intel',
+      'probe:http://127.0.0.1:8124/',
+      'server:start',
+      'server:stop',
+      'session:stop',
+    ]);
+    expect(steps).toContain('CDP Storage.clearDataForOrigin http://127.0.0.1:8125 (all)');
+    expect(steps).toContain('CDP Page.navigate http://127.0.0.1:8125/');
+  });
+
+  it('stops the on-demand server and tears down Chrome when runVisualCheck throws', async () => {
+    const lifecycle: string[] = [];
+    const errLines: string[] = [];
+    const { transport } = createFakeTransport({
+      wsUrl: 'ws://127.0.0.1:9333/devtools/page/TAB-42',
+      failOnCdpMethod: 'Page.captureScreenshot',
+    });
+
+    const code = await runCli(['--label', 'fail-cleanup'], {
+      transport,
+      stdout: () => {},
+      stderr: (line) => errLines.push(line),
+      withChromeSession: async (opts, fn) => {
+        lifecycle.push(`session:start:${opts.adapter}`);
+        try {
+          return await fn('http://127.0.0.1:9333');
+        } finally {
+          lifecycle.push('session:stop');
+        }
+      },
+      probeUrl: async () => {
+        lifecycle.push('probe');
+        return false;
+      },
+      startServer: async () => {
+        lifecycle.push('server:start');
+        return {
+          url: 'http://127.0.0.1:8126/',
+          pid: 99999,
+          stop: async () => {
+            lifecycle.push('server:stop');
+          },
+        };
+      },
+    });
+
+    expect(code).toBe(1);
+    expect(errLines.join('\n')).toContain('Simulated CDP failure on Page.captureScreenshot');
+    expect(lifecycle).toEqual([
+      'session:start:nvidia',
+      'probe',
+      'server:start',
+      'server:stop',
+      'session:stop',
+    ]);
+  });
+
+  it('attaches to an existing Chrome without calling withChromeSession when --cdp is passed, and skips server management when --url is passed', async () => {
+    const lifecycle: string[] = [];
+    const { transport } = createFakeTransport({
+      wsUrl: 'ws://127.0.0.1:9222/devtools/page/TAB-42',
+    });
+
+    const code = await runCli(
+      ['--cdp', 'http://127.0.0.1:9222', '--url', 'http://127.0.0.1:8129/', '--label', 'attach-only'],
+      {
+        transport,
+        stdout: () => {},
+        stderr: () => {},
+        withChromeSession: async (_opts, fn) => {
+          lifecycle.push('session:start');
+          return fn('http://127.0.0.1:9333');
+        },
+        probeUrl: async () => {
+          lifecycle.push('probe');
+          return false;
+        },
+        startServer: async () => {
+          lifecycle.push('server:start');
+          return { url: 'http://127.0.0.1:8125/', pid: 1, stop: async () => {} };
+        },
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(lifecycle).toEqual([]);
   });
 });

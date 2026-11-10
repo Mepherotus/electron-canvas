@@ -548,13 +548,17 @@ describe('repo tools', () => {
       expect(e.calls.map((c) => c[0])).toContain('handoff');
     });
 
-    it('holds a REJECT or DEFER until the operator approves', async () => {
+    it('holds a REJECT or DEFER until the operator approves, and does not duplicate the resolution note on the approval call', async () => {
       const e = setup();
       await finishGoldfish(e);
+      const before = e.calls.length;
       await expect(resolve(e, 'REJECT')).resolves.toMatchObject({ requiresOperatorApproval: true });
       const held = await worker(e);
       expect(held.blockers.join(' ')).toMatch(/needs operator approval/);
       await resolve(e, 'REJECT', { operatorApproved: true });
+      expect(e.calls.slice(before).filter((c) => c[0] === 'note')).toEqual([
+        ['note', ID, 'Goldfish resolved: REJECT G1-1: done'],
+      ]);
       await expect(worker(e)).resolves.toMatchObject({ dispatched: true });
     });
 
@@ -1194,7 +1198,7 @@ describe('goldfishDecision', () => {
     const search = (SearchPath: string) => goldfishDecision({ name: 'grep_search', args: { SearchPath } }, lock, '/repo').decision;
     expect(search('/repo/src')).toBe('allow');
     expect(search('/repo/bench')).toBe('allow');
-    expect(search('/repo/feasibility')).toBe('allow');
+    expect(search('/repo/feasibility')).toBe('deny');
     expect(search('/repo/docs/adr')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md')).toBe('allow');
     expect(search('/repo/.github/workflows/ci.yml')).toBe('allow');
@@ -1238,7 +1242,7 @@ describe('goldfishDecision on Claude Code tools', () => {
   it('confines Grep, Glob and LS to the searchable roots', () => {
     expect(verdict('Grep', { pattern: 'x', path: 'src' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'bench' })).toBe('allow');
-    expect(verdict('Grep', { pattern: 'x', path: 'feasibility' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'feasibility' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x', path: 'package.json' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'tsconfig.json' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'vitest.config.ts' })).toBe('allow');
@@ -1251,7 +1255,7 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Glob', { pattern: 'docs/**' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/audits/*.json' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'bench/*.ts' })).toBe('allow');
-    expect(verdict('Glob', { pattern: 'feasibility/**/*.ts' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'feasibility/**/*.ts' })).toBe('deny');
     expect(verdict('Glob', { pattern: '**/*.ts', path: 'src' })).toBe('allow');
     expect(verdict('Glob', { pattern: '../docs/*', path: 'src' })).toBe('deny');
     expect(verdict('LS', { path: 'docs' })).toBe('deny');

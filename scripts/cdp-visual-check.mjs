@@ -1,22 +1,28 @@
 #!/usr/bin/env node
 /**
- * @module scripts/cdp-visual-check.mjs — Reusable Chrome DevTools Protocol (CDP) visual check helper for clean-origin dual-viewport screenshot verification.
- * @scope Owns `DEFAULT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `runVisualCheck`, and `runCli`.
- * @anti-scope Must never clear storage on `localhost` or any non-`127.0.0.1` origin, must never add third-party npm dependencies (uses Node built-in `fetch` and `WebSocket`), and must never modify application source code.
+ * @module scripts/cdp-visual-check.mjs — Reusable Chrome DevTools Protocol (CDP) visual check helper for clean-origin dual-viewport screenshot verification with on-demand Chrome session and local dev server management.
+ * @scope Owns `DEFAULT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`.
+ * @anti-scope Must never clear storage on `localhost` or any non-`127.0.0.1` origin, must never stop the operator's Chrome on port 9222 or a pre-existing dev server, must never add third-party npm dependencies (uses Node built-in `fetch` and `WebSocket`), and must never modify application source code.
  * @invariants
  * - WHEN `--url`, `--cdp`, or target `webSocketDebuggerUrl` does not have hostname `127.0.0.1`, THE helper SHALL refuse and throw before sending any request to that endpoint.
  * - WHEN running a visual check, THE helper SHALL open `about:blank` via `PUT /json/new?about:blank`, activate the tab via `GET /json/activate/<id>`, clear origin storage via `Storage.clearDataForOrigin` while still on `about:blank`, and only then navigate to `--url`.
  * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
  * - WHEN the check finishes or throws after tab creation, THE helper SHALL always close the CDP session and invoke `GET /json/close/<id>` in `finally`.
+ * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `nvidia`) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
  * @see ../AGENTS.md
  * @see ../docs/UI-UX-SPEC.md
+ * @see ./gpu-session.mjs
+ * @see ./server-utils.js
  */
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { registerCleanup, withChromeSession } from './gpu-session.mjs';
+import { SERVER_INFO_FILE, readServerInfo, removeServerInfo } from './server-utils.js';
 
 export const DEFAULT_VIEWPORTS = Object.freeze([
   Object.freeze({ width: 1920, height: 1080 }),
@@ -29,6 +35,12 @@ const DEFAULT_OUT = 'artifacts/visual';
 const DEFAULT_LABEL = 'visual';
 const DEFAULT_TIMEOUT_MS = 20000;
 const DEFAULT_POLL_INTERVAL_MS = 50;
+const DEFAULT_SESSION_ADAPTER = 'nvidia';
+const SESSION_ADAPTERS = new Set(['nvidia', 'intel']);
+const SERVER_READY_TIMEOUT_MS = 20_000;
+const SERVER_STOP_TIMEOUT_MS = 5_000;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SERVE_SCRIPT = path.join(REPO_ROOT, 'scripts', 'serve.js');
 
 const READINESS_EXPRESSION = `(() => {
   const select = document.querySelector('#experiment-select');
@@ -59,7 +71,7 @@ export function assertLoopback127(rawUrl, flagName = '--url', allowWs = false) {
 }
 
 /**
- * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`).
+ * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--session`, `--adapter`).
  */
 export function parseArgs(argv = []) {
   const out = {
@@ -68,6 +80,7 @@ export function parseArgs(argv = []) {
     out: DEFAULT_OUT,
     label: DEFAULT_LABEL,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    session: DEFAULT_SESSION_ADAPTER,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -95,6 +108,12 @@ export function parseArgs(argv = []) {
         throw new Error(`Invalid --timeout-ms value: ${String(parsed)}`);
       }
       out.timeoutMs = parsed;
+    } else if (key === '--session' || key === '--adapter') {
+      const val = nextVal();
+      if (!SESSION_ADAPTERS.has(val)) {
+        throw new Error(`Invalid ${key} value: ${val} (expected nvidia or intel)`);
+      }
+      out.session = val;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -425,15 +444,142 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
   };
 }
 
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function defaultProbeUrl(url) {
+  try {
+    assertLoopback127(url, '--url');
+    const res = await fetch(url, { signal: AbortSignal.timeout(1000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * CLI runner that parses flags, runs the visual check, prints paths and summary, and returns an exit code.
+ * Spawns `node scripts/serve.js --local-only`, waits for `.server-info.json` and `/` to answer,
+ * and returns `{ url, pid, stop }` where `stop()` sends `SIGTERM`, waits up to 5 s, then sends `SIGKILL`,
+ * and removes `.server-info.json` only if its `pid` still matches the spawned PID.
+ */
+export async function startOnDemandServer() {
+  const child = spawn(process.execPath, [SERVE_SCRIPT, '--local-only'], {
+    cwd: REPO_ROOT,
+    stdio: ['ignore', 'ignore', 'ignore'],
+  });
+  const spawnedPid = child.pid;
+  let exited = false;
+  const exitPromise = new Promise((resolve) => {
+    child.on('exit', () => {
+      exited = true;
+      resolve();
+    });
+    child.on('error', () => {
+      exited = true;
+      resolve();
+    });
+  });
+
+  let stopPromise = null;
+  const stop = () => {
+    stopPromise ??= (async () => {
+      if (!exited && spawnedPid) {
+        try {
+          process.kill(spawnedPid, 'SIGTERM');
+        } catch {
+          // Process already gone
+        }
+        await Promise.race([exitPromise, defaultSleep(SERVER_STOP_TIMEOUT_MS)]);
+        if (!exited) {
+          try {
+            process.kill(spawnedPid, 'SIGKILL');
+          } catch {
+            // Process already gone
+          }
+          await Promise.race([exitPromise, defaultSleep(500)]);
+        }
+      }
+      if (spawnedPid) {
+        removeServerInfo(SERVER_INFO_FILE, spawnedPid);
+      }
+    })();
+    return stopPromise;
+  };
+
+  try {
+    const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
+    let boundUrl = null;
+    while (Date.now() < deadline && !exited) {
+      const info = readServerInfo(SERVER_INFO_FILE);
+      if (info && info.pid === spawnedPid && info.status === 'running' && Number.isInteger(info.port)) {
+        const candidate = `http://127.0.0.1:${info.port}/`;
+        if (await defaultProbeUrl(candidate)) {
+          boundUrl = candidate;
+          break;
+        }
+      }
+      await defaultSleep(100);
+    }
+    if (!boundUrl) {
+      throw new Error('Timed out waiting for on-demand local server (scripts/serve.js --local-only) to answer');
+    }
+    return { url: boundUrl, pid: spawnedPid, stop };
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+}
+
+/**
+ * CLI runner that parses flags, manages on-demand Chrome (`withChromeSession`) and local server (`serve.js --local-only`),
+ * runs the visual check, prints paths and summary, and returns an exit code.
  */
 export async function runCli(argv = process.argv.slice(2), deps = {}) {
   const stdout = deps.stdout ?? ((line) => console.log(line));
   const stderr = deps.stderr ?? ((line) => console.error(line));
   try {
     const parsed = parseArgs(argv);
-    const result = await runVisualCheck(parsed, deps.transport);
+    const hasExplicitCdp = argv.some((a) => String(a) === '--cdp' || String(a).startsWith('--cdp='));
+    const hasExplicitUrl = argv.some((a) => String(a) === '--url' || String(a).startsWith('--url='));
+
+    const sessionRunner =
+      deps.withChromeSession ??
+      (deps.transport && !deps.probeUrl && !deps.startServer
+        ? async (_opts, fn) => fn(parsed.cdp)
+        : withChromeSession);
+    const probeUrl =
+      deps.probeUrl ??
+      (deps.transport && !deps.withChromeSession && !deps.startServer ? async () => true : defaultProbeUrl);
+    const startServer = deps.startServer ?? startOnDemandServer;
+
+    const executeWithCdp = async (cdpBase) => {
+      let targetUrl = parsed.url;
+      let spawnedServer = null;
+      let unregisterServerCleanup = null;
+
+      try {
+        if (!hasExplicitUrl) {
+          const alreadyUp = await probeUrl(DEFAULT_URL);
+          if (!alreadyUp) {
+            spawnedServer = await startServer();
+            targetUrl = spawnedServer.url;
+            unregisterServerCleanup = registerCleanup(() => spawnedServer.stop());
+          }
+        }
+        return await runVisualCheck({ ...parsed, url: targetUrl, cdp: cdpBase }, deps.transport);
+      } finally {
+        if (unregisterServerCleanup) {
+          unregisterServerCleanup();
+        }
+        if (spawnedServer) {
+          await spawnedServer.stop();
+        }
+      }
+    };
+
+    const result = hasExplicitCdp
+      ? await executeWithCdp(parsed.cdp)
+      : await sessionRunner({ adapter: parsed.session }, executeWithCdp);
+
     for (const shot of result.screenshots) {
       stdout(shot);
     }

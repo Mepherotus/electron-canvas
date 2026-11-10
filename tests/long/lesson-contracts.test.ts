@@ -1,16 +1,18 @@
 /**
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
- * - Exports `RestatementEntry` and `KNOWN_GAP_RESTATEMENTS` (all 36 retired CPU-comparison entries restated onto Tier 1 scenarios, Tier 2 GPU contracts, or owning `PHYS-*` / `6A-R` phases).
- * - Replays all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `SimulationController` + `replayLessonSteps`, plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, and a 3-seed open-switch transient on `f5-inductor`.
- * - Writes `artifacts/long/lesson-contracts.json` and enforces per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
+ * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
+ * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, and a 3-seed open-switch transient on `f5-inductor`.
+ * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
  * @invariants
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
+ * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
  * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test.
+ * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
@@ -19,16 +21,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getAdapterString, replayLessonSteps, type StepWindow } from '../../scripts/measure.js';
-import { resetMaterialsToDefault } from '../../src/sim/materials.js';
-import {
-  STAGE1_EXPERIMENTS,
-  getExperimentById,
-  type ExperimentPreset,
-} from '../../src/ui/experiments.js';
-import { evaluateProbe, type Probe } from '../../src/ui/probes.js';
-import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
+import { runChromeLessonContracts, type AdapterInfoSummary } from '../../scripts/measure.js';
+import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
+import {
+  collectLessonContracts,
+  planPresetSteps,
+  type ChannelContractSummary,
+  type InductorTransientSummary,
+  type LessonContractsArtifact,
+  type SiliconTempSweepSummary,
+  type StepContractSummary,
+} from './helpers/lessonContractsCollect.js';
+
+export type {
+  ChannelContractSummary,
+  InductorTransientSummary,
+  LessonContractsArtifact,
+  SiliconTempSweepSummary,
+  StepContractSummary,
+};
 
 export interface RestatementEntry {
   source: 'lesson-parity' | 'feasibility-parity' | 'feasibility-lesson';
@@ -297,287 +309,8 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   },
 ];
 
-function mean(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  let sum = 0;
-  for (let i = 0; i < values.length; i++) {
-    sum += values[i]!;
-  }
-  return sum / values.length;
-}
-
-function sampleSd(values: readonly number[]): number {
-  if (values.length <= 1) return 0;
-  const m = mean(values);
-  let sumSq = 0;
-  for (let i = 0; i < values.length; i++) {
-    const d = values[i]! - m;
-    sumSq += d * d;
-  }
-  return Math.sqrt(sumSq / (values.length - 1));
-}
-
-const SEEDS = [1, 2, 3] as const;
-const WARM_STEPS = 400;
-const WINDOW_STEPS = 600;
-const BOUNDED_VOLTMETER_LABELS = new Set(['V_bar', 'V_wire', 'V_cap', 'V_diode']);
-
-export interface ChannelContractSummary {
-  label: string;
-  gpuRawSeedMeans: number[];
-  gpuHudSeedMeans: number[];
-  gpuMean: number;
-  gpuSd: number;
-  gpuHudMean: number;
-}
-
-export interface StepContractSummary {
-  presetId: string;
-  stepIndex: number;
-  sourceVoltage: number;
-  channels: Record<string, ChannelContractSummary>;
-}
-
-export interface InductorTransientSummary {
-  steadyClosedISeedMeans: number[];
-  steadyClosedVSwitchSeedMeans: number[];
-  maxOpenVSwitchSeedMeans: number[];
-  maxKickVCoilSeedMeans: number[];
-  steadyClosedIMean: number;
-  steadyClosedVSwitchMean: number;
-  maxOpenVSwitchMean: number;
-  maxKickVCoilMean: number;
-}
-
-export interface SiliconTempSweepSummary {
-  iT025SeedMeans: number[];
-  iT065SeedMeans: number[];
-  iT025Mean: number;
-  iT065Mean: number;
-}
-
-export interface LessonContractsArtifact {
-  generatedAt: string;
-  adapter: string;
-  seeds: readonly number[];
-  warmSteps: number;
-  windowSteps: number;
-  sandboxSmokeFinite: boolean;
-  steps: StepContractSummary[];
-  siliconTempSweep: SiliconTempSweepSummary;
-  inductorTransient: InductorTransientSummary;
-}
-
-interface PlannedStep {
-  stepIndex: number;
-  sourceVoltage: number;
-  probeLabels: string[];
-  boundedVoltmeters: string[];
-}
-
-function planPresetSteps(preset: ExperimentPreset): PlannedStep[] {
-  const steps = preset.steps ?? [];
-  let currentProbes: Probe[] = preset.defaultProbes.map((p) => ({ ...p }));
-  const ensureF2Ammeter = (list: Probe[]): void => {
-    if (preset.id === 'f2-field-before-flow' && !list.some((p) => p.id === 'I')) {
-      list.push({
-        id: 'I',
-        type: 'ammeter',
-        label: 'I',
-        x0: 35,
-        y0: 20,
-        x1: 35,
-        y1: 26,
-      });
-    }
-  };
-  ensureF2Ammeter(currentProbes);
-
-  let currentVSource = preset.buildScene().source?.voltage ?? 0;
-
-  if (steps.length === 0) {
-    const labels = currentProbes.map((p) => p.label);
-    const bounded = currentProbes
-      .filter((p) => p.type === 'voltmeter' && BOUNDED_VOLTMETER_LABELS.has(p.label))
-      .map((p) => p.label);
-    return [
-      {
-        stepIndex: -1,
-        sourceVoltage: currentVSource,
-        probeLabels: labels,
-        boundedVoltmeters: Math.abs(currentVSource) > 0 ? bounded : [],
-      },
-    ];
-  }
-
-  const planned: PlannedStep[] = [];
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i]!;
-    if (typeof step.sourceVoltage === 'number') {
-      currentVSource = step.sourceVoltage;
-    }
-    if (step.probes && step.probes.length > 0) {
-      currentProbes = step.probes.map((p) => ({ ...p }));
-    }
-    ensureF2Ammeter(currentProbes);
-    const labels = currentProbes.map((p) => p.label);
-    const bounded = currentProbes
-      .filter((p) => p.type === 'voltmeter' && BOUNDED_VOLTMETER_LABELS.has(p.label))
-      .map((p) => p.label);
-    planned.push({
-      stepIndex: i,
-      sourceVoltage: currentVSource,
-      probeLabels: labels,
-      boundedVoltmeters: Math.abs(currentVSource) > 0 ? bounded : [],
-    });
-  }
-  return planned;
-}
-
-async function runSingleReplay(
-  preset: ExperimentPreset,
-  seed: number,
-  device: GPUDevice,
-  temperatureOverride?: number,
-): Promise<StepWindow[]> {
-  const session = new SimulationSession(preset.id);
-  session.scene.seed = seed;
-  if (temperatureOverride !== undefined) {
-    session.world.surroundingsTemperature = temperatureOverride;
-  }
-  const controller = new SimulationController({ session });
-  try {
-    await controller.rebuildEngines(device);
-    if (temperatureOverride !== undefined) {
-      session.world.surroundingsTemperature = temperatureOverride;
-      controller.syncGpuParams();
-    }
-    session.running = true;
-    const lastStep = preset.steps && preset.steps.length > 0 ? preset.steps.length - 1 : -1;
-    return await replayLessonSteps(controller, {
-      lastStep,
-      warm: WARM_STEPS,
-      window: WINDOW_STEPS,
-      afterApply: () => {
-        if (temperatureOverride !== undefined) {
-          session.world.surroundingsTemperature = temperatureOverride;
-          controller.syncGpuParams();
-        }
-        if (preset.id === 'f2-field-before-flow' && !session.probes.some((p) => p.id === 'I')) {
-          session.probes.push({
-            id: 'I',
-            type: 'ammeter',
-            label: 'I',
-            x0: 35,
-            y0: 20,
-            x1: 35,
-            y1: 26,
-          });
-          controller.syncGpuProbes();
-        }
-      },
-    });
-  } finally {
-    if (controller.gpuEngine) {
-      controller.gpuEngine.destroy();
-      controller.gpuEngine = null;
-    }
-    resetMaterialsToDefault();
-  }
-}
-
-async function runSandboxSmoke(device: GPUDevice): Promise<boolean> {
-  const session = new SimulationSession('sandbox-editor');
-  session.scene.seed = 1;
-  session.probes.push({
-    id: 'v-sandbox',
-    type: 'voltmeter',
-    label: 'V_sandbox',
-    ax: 8,
-    ay: 10,
-    bx: 24,
-    by: 10,
-  });
-  const controller = new SimulationController({ session });
-  try {
-    await controller.rebuildEngines(device);
-    controller.syncGpuProbes();
-    session.running = true;
-    const windows = await replayLessonSteps(controller, {
-      lastStep: -1,
-      warm: 100,
-      window: 100,
-    });
-    const ch = windows[0]?.channels[0];
-    return Boolean(ch && Number.isFinite(ch.raw) && Number.isFinite(ch.hud));
-  } finally {
-    controller.gpuEngine?.destroy();
-    resetMaterialsToDefault();
-  }
-}
-
-async function runInductorTransientSeed(
-  seed: number,
-  device: GPUDevice,
-): Promise<{
-  steadyClosedI: number;
-  steadyClosedVSwitch: number;
-  maxOpenVSwitch: number;
-  maxKickVCoil: number;
-}> {
-  const session = new SimulationSession('f5-inductor');
-  session.scene.seed = seed;
-  session.probes.push({
-    id: 'v-coil',
-    type: 'voltmeter',
-    label: 'V_coil',
-    ax: 16,
-    ay: 17,
-    bx: 48,
-    by: 17,
-  });
-  const ctrl = new SimulationController({ session });
-  try {
-    await ctrl.rebuildEngines(device);
-    ctrl.syncGpuProbes();
-    ctrl.session.running = true;
-
-    const iCoilIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_coil');
-    const vSwitchIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_switch');
-    const vCoilIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_coil');
-    const pICoil = ctrl.session.probes[iCoilIdx]!;
-    const pVSwitch = ctrl.session.probes[vSwitchIdx]!;
-    const pVCoil = ctrl.session.probes[vCoilIdx]!;
-
-    let steadyClosedI = 0;
-    let steadyClosedVSwitch = 0;
-    for (let f = 0; f < 75; f++) {
-      const diag = await ctrl.stepFrameSettled();
-      if (f === 74) {
-        steadyClosedI = Math.abs(evaluateProbe(pICoil, ctrl.state, diag, iCoilIdx));
-        steadyClosedVSwitch = Math.abs(evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx));
-      }
-    }
-
-    ctrl.setSwitchOpen(true);
-    let maxOpenVSwitch = 0;
-    let maxKickVCoil = 0;
-    for (let f = 0; f < 20; f++) {
-      const diag = await ctrl.stepFrameSettled();
-      const vSw = Math.abs(evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx));
-      const vCoil = Math.abs(evaluateProbe(pVCoil, ctrl.state, diag, vCoilIdx));
-      if (vSw > maxOpenVSwitch) maxOpenVSwitch = vSw;
-      if (vCoil > maxKickVCoil) maxKickVCoil = vCoil;
-    }
-
-    return { steadyClosedI, steadyClosedVSwitch, maxOpenVSwitch, maxKickVCoil };
-  } finally {
-    ctrl.gpuEngine?.destroy();
-    resetMaterialsToDefault();
-  }
-}
-
-let device: GPUDevice;
+let device: GPUDevice | null = null;
+let adapterInfo: AdapterInfoSummary = { vendor: '', architecture: '', description: '' };
 const summaryByPresetStep = new Map<string, StepContractSummary>();
 const allStepSummaries: StepContractSummary[] = [];
 let sandboxSmokeFinite = false;
@@ -591,114 +324,36 @@ let l05MaxKickVCoil: number | undefined;
 const interactivePresets = STAGE1_EXPERIMENTS.filter((p) => p.id !== 'sandbox-editor');
 
 beforeAll(async () => {
-  device = await getTestDevice();
-
-  for (const preset of interactivePresets) {
-    const plannedSteps = planPresetSteps(preset);
-    const gpuWindowsBySeed: StepWindow[][] = [];
-
-    for (const seed of SEEDS) {
-      gpuWindowsBySeed.push(await runSingleReplay(preset, seed, device));
-    }
-
-    for (let sIdx = 0; sIdx < plannedSteps.length; sIdx++) {
-      const planned = plannedSteps[sIdx]!;
-      const channels: Record<string, ChannelContractSummary> = {};
-
-      for (const label of planned.probeLabels) {
-        const gpuRawSeedMeans: number[] = [];
-        const gpuHudSeedMeans: number[] = [];
-
-        for (let k = 0; k < SEEDS.length; k++) {
-          const gpuWin = gpuWindowsBySeed[k]![sIdx];
-          const gpuCh = gpuWin?.channels.find((c) => c.label === label);
-          gpuRawSeedMeans.push(gpuCh ? gpuCh.raw : Number.NaN);
-          gpuHudSeedMeans.push(gpuCh ? gpuCh.hud : Number.NaN);
-        }
-
-        channels[label] = {
-          label,
-          gpuRawSeedMeans,
-          gpuHudSeedMeans,
-          gpuMean: mean(gpuRawSeedMeans),
-          gpuSd: sampleSd(gpuRawSeedMeans),
-          gpuHudMean: mean(gpuHudSeedMeans),
-        };
-      }
-
-      const stepSummary: StepContractSummary = {
-        presetId: preset.id,
-        stepIndex: planned.stepIndex,
-        sourceVoltage: planned.sourceVoltage,
-        channels,
-      };
-      summaryByPresetStep.set(`${preset.id}:${planned.stepIndex}`, stepSummary);
-      allStepSummaries.push(stepSummary);
-    }
+  const cdpBase = process.env.EC_GPU_SESSION_CDP;
+  let artifact: LessonContractsArtifact;
+  if (cdpBase) {
+    artifact = await runChromeLessonContracts(cdpBase);
+  } else {
+    device = await getTestDevice();
+    artifact = await collectLessonContracts(device);
   }
 
-  sandboxSmokeFinite = await runSandboxSmoke(device);
-
-  // L06 (f7-silicon-temperature) 3-seed T = 0.25 eV (from replay) vs T = 0.65 eV sweep
-  const f7Preset = getExperimentById('f7-silicon-temperature');
-  const f7T025Summary = summaryByPresetStep.get('f7-silicon-temperature:-1')!;
-  const iT025SeedMeans = f7T025Summary.channels['I_silicon']!.gpuRawSeedMeans.map((v) =>
-    Math.abs(v),
-  );
-  const iT065SeedMeans: number[] = [];
-  for (const seed of SEEDS) {
-    const wins = await runSingleReplay(f7Preset, seed, device, 0.65);
-    const ch = wins[0]?.channels.find((c) => c.label === 'I_silicon');
-    iT065SeedMeans.push(ch ? Math.abs(ch.raw) : Number.NaN);
+  adapterInfo = artifact.adapterInfo;
+  summaryByPresetStep.clear();
+  allStepSummaries.length = 0;
+  for (const stepSummary of artifact.steps) {
+    summaryByPresetStep.set(`${stepSummary.presetId}:${stepSummary.stepIndex}`, stepSummary);
+    allStepSummaries.push(stepSummary);
   }
-  siliconTempSweep = {
-    iT025SeedMeans,
-    iT065SeedMeans,
-    iT025Mean: mean(iT025SeedMeans),
-    iT065Mean: mean(iT065SeedMeans),
-  };
-
-  // L05 (f5-inductor) 3-seed open-switch transient
-  const steadyClosedISeedMeans: number[] = [];
-  const steadyClosedVSwitchSeedMeans: number[] = [];
-  const maxOpenVSwitchSeedMeans: number[] = [];
-  const maxKickVCoilSeedMeans: number[] = [];
-  for (const seed of SEEDS) {
-    const res = await runInductorTransientSeed(seed, device);
-    steadyClosedISeedMeans.push(res.steadyClosedI);
-    steadyClosedVSwitchSeedMeans.push(res.steadyClosedVSwitch);
-    maxOpenVSwitchSeedMeans.push(res.maxOpenVSwitch);
-    maxKickVCoilSeedMeans.push(res.maxKickVCoil);
-  }
-  inductorTransient = {
-    steadyClosedISeedMeans,
-    steadyClosedVSwitchSeedMeans,
-    maxOpenVSwitchSeedMeans,
-    maxKickVCoilSeedMeans,
-    steadyClosedIMean: mean(steadyClosedISeedMeans),
-    steadyClosedVSwitchMean: mean(steadyClosedVSwitchSeedMeans),
-    maxOpenVSwitchMean: mean(maxOpenVSwitchSeedMeans),
-    maxKickVCoilMean: mean(maxKickVCoilSeedMeans),
-  };
+  sandboxSmokeFinite = artifact.sandboxSmokeFinite;
+  siliconTempSweep = artifact.siliconTempSweep!;
+  inductorTransient = artifact.inductorTransient!;
 
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const artifact: LessonContractsArtifact = {
-    generatedAt: new Date().toISOString(),
-    adapter: getAdapterString(device),
-    seeds: SEEDS,
-    warmSteps: WARM_STEPS,
-    windowSteps: WINDOW_STEPS,
-    sandboxSmokeFinite,
-    steps: allStepSummaries,
-    siliconTempSweep,
-    inductorTransient,
-  };
   fs.writeFileSync(outPath, JSON.stringify(artifact, null, 2), 'utf-8');
 }, 3_600_000);
 
 afterAll(() => {
-  releaseTestDevice();
+  if (device) {
+    releaseTestDevice();
+    device = null;
+  }
 });
 
 function getChannelMean(presetId: string, stepIndex: number, label: string): number {
@@ -710,6 +365,15 @@ function getChannelMean(presetId: string, stepIndex: number, label: string): num
 }
 
 describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restatements', () => {
+  it('reports the expected GPU adapter vendor when EC_GPU_ADAPTER is set (failing closed on missing vendor)', () => {
+    expect(adapterInfo).toBeDefined();
+    const expectedAdapter = process.env.EC_GPU_ADAPTER;
+    if (expectedAdapter) {
+      expect(adapterInfo.vendor.length).toBeGreaterThan(0);
+      expect(adapterInfo.vendor).toBe(expectedAdapter);
+    }
+  });
+
   it('restates all 36 retired CPU-comparison KNOWN_GAPS entries onto Tier 1, Tier 2, or owning phases', () => {
     expect(KNOWN_GAP_RESTATEMENTS).toHaveLength(36);
     const lessonParityCount = KNOWN_GAP_RESTATEMENTS.filter(
