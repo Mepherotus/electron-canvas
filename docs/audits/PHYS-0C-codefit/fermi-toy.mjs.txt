@@ -1,0 +1,44 @@
+// Disposable prototype for the PHYS-0C code-fit pass: which Fermi force conserves what.
+// Periodic 2D box, CIC deposit, leapfrog, Fermi force only. n_g = sum_p W / dx^2.
+//  E: F_p = -dU/dx_p with U = K/2 sum_g n_g^2 dx^2   (shape-derivative gather of n)
+//  M: F_p = -K * CIC-gather(central difference of n)
+//  S: present code: F_p = -K * n(x_p) * CIC-gather(Sobel grad n), optional clamp
+function rngF(seed){let s=seed>>>0;return()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(2*Math.PI*r())}
+function mk(G,dx,K){
+  const md=(a)=>((a%G)+G)%G, at=(n,i,j)=>n[md(j)*G+md(i)];
+  function deposit(xs){const n=new Float64Array(G*G);for(let p=0;p<xs.length;p+=2){const u=xs[p]/dx,v=xs[p+1]/dx,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
+    n[md(j)*G+md(i)]+=(1-fx)*(1-fy);n[md(j)*G+md(i+1)]+=fx*(1-fy);n[md(j+1)*G+md(i)]+=(1-fx)*fy;n[md(j+1)*G+md(i+1)]+=fx*fy}
+    for(let k=0;k<n.length;k++)n[k]/=dx*dx;return n}
+  function force(scheme,n,x,y,clamp){const u=x/dx,v=y/dx,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
+    const w=[(1-fx)*(1-fy),fx*(1-fy),(1-fx)*fy,fx*fy],c=[[i,j],[i+1,j],[i,j+1],[i+1,j+1]];
+    if(scheme==='E'||scheme==='P'){const o=scheme==='P'?1/(dx*dx):0;const n00=at(n,i,j)-o*w[0],n10=at(n,i+1,j)-o*w[1],n01=at(n,i,j+1)-o*w[2],n11=at(n,i+1,j+1)-o*w[3];
+      return[-K*((n10-n00)*(1-fy)+(n11-n01)*fy)/dx,-K*((n01-n00)*(1-fx)+(n11-n10)*fx)/dx]}
+    let gx=0,gy=0,nl=0;for(let k=0;k<4;k++){const[a,b]=c[k];nl+=w[k]*at(n,a,b);
+      if(scheme==='M'){gx+=w[k]*(at(n,a+1,b)-at(n,a-1,b))/(2*dx);gy+=w[k]*(at(n,a,b+1)-at(n,a,b-1))/(2*dx)}
+      else{gx+=w[k]*((at(n,a+1,b-1)-at(n,a-1,b-1))+2*(at(n,a+1,b)-at(n,a-1,b))+(at(n,a+1,b+1)-at(n,a-1,b+1)))/(8*dx);
+           gy+=w[k]*((at(n,a-1,b+1)-at(n,a-1,b-1))+2*(at(n,a,b+1)-at(n,a,b-1))+(at(n,a+1,b+1)-at(n,a+1,b-1)))/(8*dx)}}
+    let F=scheme==='M'?[-K*gx,-K*gy]:[-K*nl*gx,-K*nl*gy];
+    if(clamp){const m=Math.hypot(F[0],F[1]);if(m>clamp)F=[F[0]*clamp/m,F[1]*clamp/m]}return F}
+  return{deposit,force}}
+function run(scheme,{K=0.6,dx=0.5,L=16,N=600,steps=2000,dt=0.025,seed=1,clamp=0,T=0.25}={}){
+  const G=Math.round(L/dx),{deposit,force}=mk(G,dx,K),r=rngF(seed);
+  const xs=new Float64Array(2*N),vs=new Float64Array(2*N);
+  for(let p=0;p<N;p++){xs[2*p]=r()*L;xs[2*p+1]=L/2+(r()-0.5)*L*0.5;vs[2*p]=gauss(r)*Math.sqrt(T);vs[2*p+1]=gauss(r)*Math.sqrt(T)}
+  const Uof=(n)=>{let s=0;for(const a of n)s+=scheme==='S'?a*a*a/3:a*a;let U=K/2*s*dx*dx;
+    if(scheme==='P'){let self=0;for(let p=0;p<N;p++){const u=xs[2*p]/dx,v=xs[2*p+1]/dx,fx=u-Math.floor(u),fy=v-Math.floor(v);self+=((1-fx)**2+fx**2)*((1-fy)**2+fy**2)}U-=K/2*self/(dx*dx)}return U};
+  let n=deposit(xs);for(let p=0;p<N;p++){const F=force(scheme,n,xs[2*p],xs[2*p+1],clamp);vs[2*p]-=0.5*dt*F[0];vs[2*p+1]-=0.5*dt*F[1]}
+  let E0,P0,U0,k0,maxdE=0,maxdP=0,nmax=0;
+  for(let s=0;s<=steps;s++){n=deposit(xs);let kin=0,px=0,py=0;
+    for(let p=0;p<N;p++){const F=force(scheme,n,xs[2*p],xs[2*p+1],clamp);const vx=vs[2*p]+dt*F[0],vy=vs[2*p+1]+dt*F[1];
+      const cx=0.5*(vx+vs[2*p]),cy=0.5*(vy+vs[2*p+1]);kin+=0.5*(cx*cx+cy*cy);px+=vx;py+=vy;vs[2*p]=vx;vs[2*p+1]=vy}
+    const E=kin+Uof(n);if(s===0){E0=E;P0=[px,py];U0=Uof(n);k0=kin}
+    maxdE=Math.max(maxdE,Math.abs(E-E0));maxdP=Math.max(maxdP,Math.abs(px-P0[0]),Math.abs(py-P0[1]));
+    for(const a of n)nmax=Math.max(nmax,a);
+    for(let p=0;p<N;p++){xs[2*p]=((xs[2*p]+dt*vs[2*p])%L+L)%L;xs[2*p+1]=((xs[2*p+1]+dt*vs[2*p+1])%L+L)%L}}
+  return`${scheme} dt=${dt} clamp=${clamp} | max|dE|/E0=${(maxdE/E0).toExponential(2)} | U0/kin0=${(U0/k0).toFixed(2)} | max|dP|/(N*vth)=${(maxdP/(N*Math.sqrt(T))).toExponential(2)} | n_mean=${(N/(L*L)).toFixed(2)} n_max=${nmax.toFixed(1)}`}
+const T=process.argv[2]?+process.argv[2]:0.25;
+for(const sc of['E','P','M','S'])for(const dt of[0.025,0.0125,0.00625])console.log('1 e-/site',run(sc,{N:256,L:16,steps:Math.round(50/dt),dt,T}));
+for(const sc of['P','M','S']){const dx=0.5,G=8,K=0.6,{deposit,force}=mk(G,dx,K),out=[];
+  for(const f of[0.05,0.2,0.35,0.5,0.65,0.8,0.95]){const x=1+f*dx,y=1+0.3*dx;out.push(force(sc,deposit([x,y]),x,y,0)[0].toFixed(3))}
+  console.log('self-force',sc,out.join(' '))}

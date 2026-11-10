@@ -1,0 +1,16 @@
+[base] f2-field-before-flow V=0 K=0: pad edge/int 1.802 wire edge/int 1.095
+  seed 1: pad e/i 2.023 wire e/i 1.113 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 2: pad e/i 1.525 wire e/i 1.130 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 3: pad e/i 1.886 wire e/i 1.042 (sites padE 64 padI 134 wireE 80 wireI 80)
+[base] f2-field-before-flow V=0 K=0.6: pad edge/int 1.246 wire edge/int 1.072
+  seed 1: pad e/i 1.268 wire e/i 1.065 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 2: pad e/i 1.205 wire e/i 1.079 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 3: pad e/i 1.266 wire e/i 1.071 (sites padE 64 padI 134 wireE 80 wireI 80)
+[base] f2-field-before-flow V=4 K=0: pad edge/int 1.586 wire edge/int 1.040
+  seed 1: pad e/i 1.718 wire e/i 1.028 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 2: pad e/i 1.425 wire e/i 1.077 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 3: pad e/i 1.624 wire e/i 1.015 (sites padE 64 padI 134 wireE 80 wireI 80)
+[base] f2-field-before-flow V=4 K=0.6: pad edge/int 1.287 wire edge/int 1.055
+  seed 1: pad e/i 1.369 wire e/i 1.006 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 2: pad e/i 1.272 wire e/i 1.061 (sites padE 64 padI 134 wireE 80 wireI 80)
+  seed 3: pad e/i 1.222 wire e/i 1.100 (sites padE 64 padI 134 wireE 80 wireI 80)

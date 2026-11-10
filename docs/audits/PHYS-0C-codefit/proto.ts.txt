@@ -1,0 +1,87 @@
+// Disposable PHYS-0C code-fit measurement. Usage: tsx proto.ts edges <preset> <V> <fermi> | box <fermi> <steps>
+import { getTestDevice, releaseTestDevice } from './tests/gpu/helpers/device.js';
+import { closedBox, vacuumBox } from './tests/gpu/helpers/microScenes.js';
+import { MaterialCode } from './src/sim/materials.js';
+import { buildSimState } from './src/sim/simState.js';
+import { SimulationController, SimulationSession } from './src/ui/sessionController.js';
+import { WebGPUEngine } from './src/webgpu/engine.js';
+import { evaluatorContext, snapshotEnergy, snapshotMomentum } from './src/webgpu/evaluators.js';
+
+const [mode, ...a] = process.argv.slice(2); const mode0 = mode;
+const device = await getTestDevice();
+const isCond = (m: number) => m === 1 || m === 6 || m === 7 || m === 3 || m === 4 || m === 5;
+if (mode === 'edges') {
+  const [preset, V, K] = [a[0], Number(a[1]), Number(a[2])];
+  const rows: string[] = [];
+  const acc = { padE: 0, padI: 0, wireE: 0, wireI: 0, I: 0 };
+  for (const seed of [1, 2, 3]) {
+    const session = new SimulationSession(preset);
+    Object.assign(session.world, { fermiPressure: K }, JSON.parse(process.env.WORLD ?? '{}'));
+    session.scene.seed = seed;
+    const c = new SimulationController({ session, device });
+    await c.rebuildEngines(device);
+    session.running = true;
+    c.setSource(V, true);
+    const sc = session.scene, W = sc.width, H = sc.height;
+    const cls = new Int8Array(W * H); // 0 none, 1 padEdge, 2 padInt, 3 wireEdge, 4 wireInt
+    const n = [0, 0, 0, 0, 0];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const m = sc.materials[j * W + i];
+      if (m !== 1 && m !== 6 && m !== 7) continue;
+      const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+        const x = i + dx, y = j + dy;
+        return x < 0 || y < 0 || x >= W || y >= H || !isCond(sc.materials[y * W + x]);
+      });
+      const k = m === 1 ? (nb ? 3 : 4) : (nb ? 1 : 2);
+      cls[j * W + i] = k; n[k]++;
+    }
+    const cnt = [0, 0, 0, 0, 0]; let snaps = 0; let iSum = 0, iN = 0;
+    for (let f = 0; f < 200; f++) { // 4 steps per frame -> 800 steps
+      const d = await c.stepFrameSettled();
+      if (f >= 100 && d) { const v = c.probes?.latestValues?.values?.().next().value; if (typeof v === 'number') { iSum += v; iN++; } }
+      if (f >= 100 && f % 10 === 0) {
+        const s = await c.gpuEngine!.readSnapshot(); snaps++;
+        for (let p = 0; p < s.electrons.x.length; p++) {
+          if (s.electrons.bound[p] !== 0) continue;
+          const i = Math.floor(s.electrons.x[p]), j = Math.floor(s.electrons.y[p]);
+          if (i >= 0 && j >= 0 && i < W && j < H) cnt[cls[j * W + i]]++;
+        }
+      }
+    }
+    const d = (k: number) => cnt[k] / (snaps * Math.max(1, n[k]));
+    acc.padE += d(1) / 3; acc.padI += d(2) / 3; acc.wireE += d(3) / 3; acc.wireI += d(4) / 3;
+    rows.push(`seed ${seed}: pad e/i ${(d(1) / d(2)).toFixed(3)} wire e/i ${(d(3) / d(4)).toFixed(3)} (sites padE ${n[1]} padI ${n[2]} wireE ${n[3]} wireI ${n[4]})`);
+    c.gpuEngine?.destroy();
+  }
+  console.log(`[${process.env.TAG ?? 'base'}] ${preset} V=${V} K=${K}: pad edge/int ${(acc.padE / acc.padI).toFixed(3)} wire edge/int ${(acc.wireE / acc.wireI).toFixed(3)}\n  ` + rows.join('\n  '));
+} else {
+  const K = Number(a[0]), steps = Number(a[1]);
+  for (const seed of [11, 12, 13]) {
+    const state = mode0 === 'vac' ? buildSimState(vacuumBox(32, 32, 'conducting', seed), { heatExchangeRate: 0, fermiPressure: K, coreRepulsion: 0 }) : buildSimState(closedBox(20, 20, seed), { heatExchangeRate: 0, fermiPressure: K, ...(process.env.DT ? { dt: Number(process.env.DT) } : {}) });
+    if (mode0 === 'vac') { const N = Number(process.env.NE ?? 300); for (let i = 0; i < N; i++) state.electrons.add(8 + 16 * state.rng.next(), 8 + 16 * state.rng.next(), 0.5 * (state.rng.next() - 0.5), 0.5 * (state.rng.next() - 0.5)); }
+    const ctx = evaluatorContext(state);
+    const gpu = await WebGPUEngine.create(device, state);
+    const mode = process.env.EC_PAIR ?? '';
+    const UF = (sn: Awaited<ReturnType<typeof gpu.readSnapshot>>): number => {
+      if (!mode || K === 0) return 0; const g = state.grid, dx = g.dx, st = g.nx + 1; let U = 0;
+      const on = (v: number) => mode === 'P3' || -v > 0;
+      for (let k = 0; k < sn.rho.length; k++) if (on(sn.rho[k])) U += sn.rho[k] * sn.rho[k];
+      U *= 0.5 * K * dx * dx; let self = 0;
+      for (let p = 0; p < sn.electrons.x.length; p++) { if (sn.electrons.bound[p] !== 0) continue;
+        const u = Math.round(sn.electrons.x[p] / dx * 256) / 256, v = Math.round(sn.electrons.y[p] / dx * 256) / 256, i = Math.floor(u), j = Math.floor(v), fx = u - i, fy = v - j;
+        if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;
+        const w = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], ix = [j * st + i, j * st + i + 1, (j + 1) * st + i, (j + 1) * st + i + 1];
+        for (let c = 0; c < 4; c++) if (on(sn.rho[ix[c]])) self += w[c] * w[c]; }
+      if (process.env.EC_NUCR === '1') for (let k = 0; k < sn.nuclei.x.length; k++) { const q = sn.nuclei.charge[k];
+        const u = Math.round(sn.nuclei.x[k] / dx * 256) / 256, v = Math.round(sn.nuclei.y[k] / dx * 256) / 256, fx = u - Math.floor(u), fy = v - Math.floor(v);
+        self += q * q * (((1 - fx) * (1 - fy)) ** 2 + (fx * (1 - fy)) ** 2 + ((1 - fx) * fy) ** 2 + (fx * fy) ** 2); }
+      return U - 0.5 * K * self / (dx * dx); };
+    const s0 = await gpu.readSnapshot(); const e0 = snapshotEnergy(s0, ctx); e0.total += UF(s0); const uf0 = UF(s0); const p0 = snapshotMomentum(s0, ctx);
+    let maxd = 0; const tr: string[] = []; const kin: string[] = [];
+    for (let k = 0; k < steps / 250; k++) { gpu.step(250); const sn = await gpu.readSnapshot(); const e = snapshotEnergy(sn, ctx); e.total += UF(sn); const d = e.total / e0.total - 1; maxd = Math.max(maxd, Math.abs(d)); tr.push(d.toFixed(4)); kin.push(((e.kineticElectrons + e.kineticNuclei) / (e0.kineticElectrons + e0.kineticNuclei)).toFixed(3)); }
+    const s1 = await gpu.readSnapshot(); const p1 = snapshotMomentum(s1, ctx);
+    console.log(`[${process.env.TAG ?? 'base'}] closedBox(20,20,${seed}) K=${K} steps=${steps}: drift trace ${tr.join(' ')} | kinetic/kin0 ${kin.join(' ')} | max ${maxd.toFixed(4)} | U_F0/E0 ${(uf0 / e0.total).toFixed(3)} | dP_total (${(p1.pxElectrons + p1.pxNuclei - p0.pxElectrons - p0.pxNuclei).toFixed(3)}, ${(p1.pyElectrons + p1.pyNuclei - p0.pyElectrons - p0.pyNuclei).toFixed(3)}) N_e=${s0.electrons.x.length}`);
+    gpu.destroy();
+  }
+}
+releaseTestDevice();

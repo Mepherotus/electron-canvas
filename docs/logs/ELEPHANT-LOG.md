@@ -701,3 +701,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `TOOLS-2` scoped the RTX path to the existing suite only.
 - **Proposed fix:** In the `PHYS-0B` code-fit pass, give `collectLessonContracts` and the `test:long:rtx` script a subset option (for example an environment variable that selects a contract group), and reuse it in `6.0` and `6D`. Add the three measure channels once, in `PHYS-0C` Stage A (the first phase to run), not three times.
 - **Status:** (1) scheduled → `PHYS-0B`; (2) scheduled → `PHYS-3`; (3) scheduled → `PHYS-0C`, `PHYS-0`, `PHYS-0B`
+
+### 2026-11-10 | PHYS-0C | major | spec-quality
+- **Agent:** elephant · Claude Code / Claude Fable 5.2
+- **Task:** Code-fit pass on `PHYS-0C` after the `GPU-ONLY-7` rescope.
+- **Friction:** (1) I recommended a replacement Fermi force (pair energy on net `rho`) from a lattice-free toy integrator, and the owner chose it. The real shader then failed it: `rho` contains the vibrating nuclei, which the toy did not model. (2) The spec carried three claims from the retired solver that did not hold on the GPU: a joint energy-and-momentum target, H2 as the cause of bunching, and the `L02` zero-bias failure. (3) The session scratchpad lost one directory between turns, and a chained shell command then recorded a ladder note and commit although the spec edit before it had failed.
+- **Impact:** One owner decision taken on a wrong recommendation and reversed the same day; one commit holding a note without its spec change, followed by a correcting commit.
+- **Workaround:** Prototyped five force variants and four pump variants in a disposable copy of the engine, moved the Fermi-force work to a new phase `PHYS-0D`, and saved the prototype patch, scripts and logs in `docs/audits/PHYS-0C-codefit/`.
+- **Suspected cause:** (1) A toy model was treated as sufficient for a recommendation. (2) `GPU-ONLY-7` carried CPU-era evidence into the rescoped spec as leads, which is all a rescope can do. (3) `python3 ... && ladder note && git commit` continues past a non-zero exit when the steps are joined with `;`.
+- **Proposed fix:** (1) Elephant contract §1 item 7: a prototype that backs a recommendation to the owner must run in the engine, not in a stand-in. (2) None needed; the code-fit pass is the control and it worked. (3) Join edit, note and commit with `&&` only.
+- **Status:** (1) open; (2) rejected: working as designed; (3) adopted → this session

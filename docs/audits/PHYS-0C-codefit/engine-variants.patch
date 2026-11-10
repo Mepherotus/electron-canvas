@@ -1,0 +1,198 @@
+diff -u a/src/sim/world.ts b/src/sim/world.ts
+--- a/src/sim/world.ts	2026-11-10 13:00:26.000000000 +0100
++++ b/src/sim/world.ts	2026-11-10 13:10:18.904217586 +0100
+@@ -118,7 +118,7 @@
+     dampedWall: w?.dampedWall ?? defaultRegime,
+     mirrorBoundaryCore: w?.mirrorBoundaryCore ?? defaultRegime,
+     wallRestitution:
+-      w?.wallRestitution ?? (defaultRegime ? 0.35 : 1.0),
++      w?.wallRestitution ?? (defaultRegime ? Number((globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env.EC_REST ?? 0.35) : 1.0),
+     ribbonTransfer: w?.ribbonTransfer ?? defaultRegime,
+     dirichletRelaxation: w?.dirichletRelaxation ?? defaultRegime,
+     junctionBarriers: w?.junctionBarriers ?? defaultRegime,
+diff -u a/src/webgpu/stages/pump.ts b/src/webgpu/stages/pump.ts
+--- a/src/webgpu/stages/pump.ts	2026-11-10 13:00:26.000000000 +0100
++++ b/src/webgpu/stages/pump.ts	2026-11-10 12:31:58.710658861 +0100
+@@ -22,6 +22,10 @@
+ import { WGSL_RNG } from '../wgsl/rng.js';
+ import { createComputePipelines } from '../compile.js';
+ 
++const REPL_GATE = ((globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).EC_REPL ?? '(params.fermiPressure > 0.0)';
++const PENV = ((globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {});
++const HIGH_KEEP = PENV.EC_HIGH ?? 'max(1, i32(floor(f32(highSites) * (1.0 - frac))))';
++const LOW_ALLOW = PENV.EC_LOW ?? 'i32(ceil(f32(lowSites) * (1.0 + frac)))';
+ export const WGSL_PUMP = `
+ ${WGSL_STRUCTS}
+ ${WGSL_GROUP0}
+@@ -179,8 +183,8 @@
+       let highFree = i32(totalCandidates);
+       let lowFree = i32(totalDestFree);
+       let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.30);
+-      let minHighKeep = max(1, i32(floor(f32(highSites) * (1.0 - frac))));
+-      let maxLowAllow = i32(ceil(f32(lowSites) * (1.0 + frac)));
++      let minHighKeep = ${HIGH_KEEP};
++      let maxLowAllow = ${LOW_ALLOW};
+       let availHigh = u32(max(0, highFree - minHighKeep));
+       let availLow = u32(max(0, maxLowAllow - lowFree));
+ 
+@@ -236,7 +240,7 @@
+           var nbrDx = 0;
+           var nbrDy = 0;
+           var hasConductorNbr = false;
+-          let needsInteriorReplenish = isPsu && params.fermiPressure > 0.0 && ((lowFree + i32(t)) < i32(floor(f32(lowSites) * 0.72)));
++          let needsInteriorReplenish = isPsu && ${REPL_GATE} && ((lowFree + i32(t)) < i32(floor(f32(lowSites) * 0.72)));
+ 
+           if (isPsu && !needsInteriorReplenish) {
+             if (destEdgeCount > 0u) {
+diff -u a/src/webgpu/stages/push.ts b/src/webgpu/stages/push.ts
+--- a/src/webgpu/stages/push.ts	2026-11-10 13:00:26.000000000 +0100
++++ b/src/webgpu/stages/push.ts	2026-11-10 12:54:28.455228566 +0100
+@@ -25,6 +25,84 @@
+ } from '../wgsl/common.js';
+ import { createComputePipelines } from '../compile.js';
+ 
++const PROTO_ENV = (globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
++const UNSTICK_GATE = PROTO_ENV.EC_UNSTICK ?? '(params.sourceOn != 0u && params.fermiPressure > 0.0)';
++const FERMI_GATE = PROTO_ENV.EC_FERMI ?? '(params.fermiPressure > 0.0)';
++const PAIR_MODE = PROTO_ENV.EC_PAIR ?? '';
++const pairM = (n: string, w: string): string =>
++  PAIR_MODE === 'P1' ? `max(${n} - ${w} * invA, 0.0)` : PAIR_MODE === 'P2' ? `select(0.0, ${n} - ${w} * invA, ${n} > 0.0)` : `(${n} - ${w} * invA)`;
++const PAIR_BLOCK = PAIR_MODE === '' ? '' : `
++    if (params.fermiPressure > 0.0) {
++      let us = round((e.pos.x / params.dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++      let vs = round((e.pos.y / params.dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++      let pi0 = i32(floor(us));
++      let pj0 = i32(floor(vs));
++      if (pi0 >= 0 && pi0 < i32(params.nx) && pj0 >= 0 && pj0 < i32(params.ny)) {
++        let pfx = us - f32(pi0);
++        let pfy = vs - f32(pj0);
++        let invA = 1.0 / (params.dx * params.dx);
++        let pstride = params.nx + 1u;
++        let prow0 = u32(pj0) * pstride;
++        let prow1 = u32(pj0 + 1) * pstride;
++        let pn00 = -rho[prow0 + u32(pi0)];
++        let pn10 = -rho[prow0 + u32(pi0) + 1u];
++        let pn01 = -rho[prow1 + u32(pi0)];
++        let pn11 = -rho[prow1 + u32(pi0) + 1u];
++        let pm00 = ${pairM('pn00', '((1.0 - pfx) * (1.0 - pfy))')};
++        let pm10 = ${pairM('pn10', '(pfx * (1.0 - pfy))')};
++        let pm01 = ${pairM('pn01', '((1.0 - pfx) * pfy)')};
++        let pm11 = ${pairM('pn11', '(pfx * pfy)')};
++        let kd = params.fermiPressure / params.dx;
++        fe = fe - kd * vec2<f32>(
++          (pm10 - pm00) * (1.0 - pfy) + (pm11 - pm01) * pfy,
++          (pm01 - pm00) * (1.0 - pfx) + (pm11 - pm10) * pfx
++        );
++      }
++    }`;
++const NUC_BLOCK = PROTO_ENV.EC_NUCR === 'P1' ? `
++  if (params.fermiPressure > 0.0) {
++    let us = round((nuc.pos.x / params.dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++    let vs = round((nuc.pos.y / params.dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++    let pi0 = i32(floor(us));
++    let pj0 = i32(floor(vs));
++    if (pi0 >= 0 && pi0 < i32(params.nx) && pj0 >= 0 && pj0 < i32(params.ny)) {
++      let pfx = us - f32(pi0);
++      let pfy = vs - f32(pj0);
++      let pstride = params.nx + 1u;
++      let prow0 = u32(pj0) * pstride;
++      let prow1 = u32(pj0 + 1) * pstride;
++      let m00 = max(-rho[prow0 + u32(pi0)], 0.0);
++      let m10 = max(-rho[prow0 + u32(pi0) + 1u], 0.0);
++      let m01 = max(-rho[prow1 + u32(pi0)], 0.0);
++      let m11 = max(-rho[prow1 + u32(pi0) + 1u], 0.0);
++      F = F + (params.fermiPressure * q / params.dx) * vec2<f32>(
++        (m10 - m00) * (1.0 - pfy) + (m11 - m01) * pfy,
++        (m01 - m00) * (1.0 - pfx) + (m11 - m10) * pfx
++      );
++    }
++  }` : PROTO_ENV.EC_NUCR !== '1' ? '' : `
++  if (params.fermiPressure > 0.0) {
++    let us = round((nuc.pos.x / params.dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++    let vs = round((nuc.pos.y / params.dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++    let pi0 = i32(floor(us));
++    let pj0 = i32(floor(vs));
++    if (pi0 >= 0 && pi0 < i32(params.nx) && pj0 >= 0 && pj0 < i32(params.ny)) {
++      let pfx = us - f32(pi0);
++      let pfy = vs - f32(pj0);
++      let invA = 1.0 / (params.dx * params.dx);
++      let pstride = params.nx + 1u;
++      let prow0 = u32(pj0) * pstride;
++      let prow1 = u32(pj0 + 1) * pstride;
++      let m00 = rho[prow0 + u32(pi0)] - q * (1.0 - pfx) * (1.0 - pfy) * invA;
++      let m10 = rho[prow0 + u32(pi0) + 1u] - q * pfx * (1.0 - pfy) * invA;
++      let m01 = rho[prow1 + u32(pi0)] - q * (1.0 - pfx) * pfy * invA;
++      let m11 = rho[prow1 + u32(pi0) + 1u] - q * pfx * pfy * invA;
++      F = F - (params.fermiPressure * q / params.dx) * vec2<f32>(
++        (m10 - m00) * (1.0 - pfy) + (m11 - m01) * pfy,
++        (m01 - m00) * (1.0 - pfx) + (m11 - m10) * pfx
++      );
++    }
++  }`;
+ export const WGSL_PUSH = `
+ ${WGSL_STRUCTS}
+ ${WGSL_GROUP0}
+@@ -624,7 +702,8 @@
+       }
+     }
+ 
+-    if (params.fermiPressure > 0.0) {
++${PAIR_BLOCK}
++    if (${FERMI_GATE}) {
+       let u = e.pos.x / params.dx;
+       let v = e.pos.y / params.dx;
+       let i0 = i32(floor(u));
+@@ -728,7 +807,7 @@
+         let mR = select(0, siteAt(si + 1, sj).x, si + 1 < i32(params.sceneW));
+         if (!(isConductorCode(mR) || isSemiconductorCode(mR))) {
+           eSample.x = 0.0;
+-        } else if (mR != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
++        } else if (mR != eMat && ${UNSTICK_GATE} && localRho > 0.45) {
+           if (eSample.x < 0.0) {
+             eSample.x = 0.0;
+           }
+@@ -738,7 +817,7 @@
+         let mL = select(0, siteAt(si - 1, sj).x, si - 1 >= 0);
+         if (!(isConductorCode(mL) || isSemiconductorCode(mL))) {
+           eSample.x = 0.0;
+-        } else if (mL != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
++        } else if (mL != eMat && ${UNSTICK_GATE} && localRho > 0.45) {
+           if (eSample.x > 0.0) {
+             eSample.x = 0.0;
+           }
+@@ -749,7 +828,7 @@
+         let mU = select(0, siteAt(si, sj + 1).x, sj + 1 < i32(params.sceneH));
+         if (!(isConductorCode(mU) || isSemiconductorCode(mU))) {
+           eSample.y = 0.0;
+-        } else if (mU != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
++        } else if (mU != eMat && ${UNSTICK_GATE} && localRho > 0.45) {
+           if (eSample.y < 0.0) {
+             eSample.y = 0.0;
+           }
+@@ -759,7 +838,7 @@
+         let mD = select(0, siteAt(si, sj - 1).x, sj - 1 >= 0);
+         if (!(isConductorCode(mD) || isSemiconductorCode(mD))) {
+           eSample.y = 0.0;
+-        } else if (mD != eMat && params.sourceOn != 0u && params.fermiPressure > 0.0 && localRho > 0.45) {
++        } else if (mD != eMat && ${UNSTICK_GATE} && localRho > 0.45) {
+           if (eSample.y > 0.0) {
+             eSample.y = 0.0;
+           }
+@@ -827,6 +906,7 @@
+ 
+   var nuc = nuclei[k];
+   nuc.oldPos = nuc.pos;
++${PROTO_ENV.EC_FREEZE === '1' ? '  nuc.vel = vec2<f32>(0.0, 0.0); nuclei[k] = nuc; return;' : ''}
+ 
+   let q = nuc.charge;
+   let M = nuc.mass;
+@@ -836,7 +916,8 @@
+ 
+   let fSpring = -params.nucleusSpring * (nuc.pos - nuc.site);
+ 
+-  let F = q * E + fSpring + Fn;
++  var F = q * E + fSpring + Fn;
++${NUC_BLOCK}
+ 
+   let dt = params.dt;
+   nuc.vel = nuc.vel + (F / M) * dt;

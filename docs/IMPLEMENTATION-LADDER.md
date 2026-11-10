@@ -22,7 +22,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **Gate time (owner decision, 2026-11-10):** no run in any gate exceeds 20 minutes. The long contract gate is `timeout 20m npm run test:long:rtx` (285 s at the `TOOLS-2` exit run), never the full `npm run test:long` on `llvmpipe` (18–22 minutes). A phase whose long targets do not fit splits them into named subsets; it never cuts steps, seeds or cases to fit.
 
-**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6.0` → `6D` (RC filters only), the `TOOLS-4` → `UX-0` → `UX-1` track, then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. `HOTFIX-3` is closed: `GPU-ONLY-4A` delivered it. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `UX-3` (mobile layout), `PERF-1` (test speed); v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones.
+**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6.0` → `6D` (RC filters only), the `TOOLS-4` → `UX-0` → `UX-1` track, then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. `HOTFIX-3` is closed: `GPU-ONLY-4A` delivered it. After `7A`: v2.1 = `PHYS-0D` (energy-consistent Fermi force, design still open) → `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `UX-3` (mobile layout), `PERF-1` (test speed); v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones.
 
 | Milestone | Target (estimate, 2026-11-10) |
 | :--- | :--- |
@@ -36,11 +36,11 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the migration `GPU-ONLY-1` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7`.
 
-1. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it changes the Fermi pressure setup that `L02` depends on, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
+1. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it fixes the PSU emission waves and the pad-edge bunching that `L02` and `L03` show, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
    **In parallel** with step 1, because they share no source file with it: `TOOLS-4` → `UX-0`, `CI-2`, and `DOCS-2`. **`TOOLS-3`** changes the ladder tooling every worker uses, so it runs between two physics phases, never during one.
 2. **`6B` → `6.0` → `6D`**: one at a time. `6B` and `6D` both edit `src/ui/experiments.ts`, and `6B` and `6.0` both extend the long-contract collector. `6.0` needs the `PHYS-0B` dielectric. **`UX-1`** runs after `6A-R` and `UX-0`; it edits lesson chrome, so not alongside `6B` or `6D`.
 3. **`REL-0` → `7A`**: v2.0.
-4. **`PHYS-1` → `PHYS-2` → `PHYS-3` → `6C`**: v2.1. `UX-2`, `UX-3` and `PERF-1` run any time after `7A`, when capacity allows; `PERF-1` not alongside a `PHYS-*` phase, because it moves the tests they re-measure.
+4. **`PHYS-0D` → `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C`**: v2.1. `PHYS-0D` needs an Elephant design pass and an owner decision before it can be specified for a worker. `UX-2`, `UX-3` and `PERF-1` run any time after `7A`, when capacity allows; `PERF-1` not alongside a `PHYS-*` phase, because it moves the tests they re-measure.
 5. **`8.1`**: v3.0. **`DOCS-3`** any time after `7A`.
 
 ## Master Execution Matrix
@@ -73,30 +73,31 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
 | **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4` | Gemini Argon | `Normal` | `High` |
 | **26** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
-| **27** | **`PHYS-0C`** | `READY` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **27** | **`PHYS-0C`** | `READY` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **29** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **30** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **31** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
 | **32** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **33** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
-| **34** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
-| **35** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
-| **36** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
-| **37** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **38** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
-| **39** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **40** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **41** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **42** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **43** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **44** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **45** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
-| **46** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **47** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **48** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
-| **49** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **50** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+| **33** | **`PHYS-0D`** | `BLOCKED` | Energy-Consistent Fermi Pressure | `PHYS-0C`, `7A` | `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **34** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
+| **35** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
+| **36** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
+| **37** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
+| **38** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **39** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
+| **40** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **41** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **42** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **43** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **44** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **45** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **46** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **47** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **48** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **49** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`, `PHYS-0D` | Gemini 3.8 Flash | `Normal` | `High` |
+| **50** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **51** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -1066,6 +1067,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
   * **Checkpoint `PHYS-0-1`:** Confirm in `src/webgpu/stages/fields.ts` whether equipotential contact sites zero `Bz` (H3).
   * **Checkpoint `PHYS-0-2`:** Run order. `PHYS-0C` lands first, because both phases edit the contact logic of `pushElectrons`; re-measure after it. This phase must land before any lesson puts more than one `Switch` in a scene, because the global gate (H4) would couple independent switches. No v2.0 lesson does.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: the evidence block measured on the retired solver became leads for Stage A; the GPU state is the 2.39 V peak at 8 V and the L05 it.fails. Hook points moved to the GPU (effectiveOffset, transitionDeltaMat and crossMaterialBoundary in stages/push.ts; couplePhiToE; SetupGrid.setConductingSites). Stage A adds core-Bz, crossing-count and per-step channels to npm run measure, because the GPU-only CLI has none. Targets: Tier 2 L05 interruption, flux collapse and kick; Tier 1 bifilar hairpin control rebuilt from git history; a Tier 1 discrete Faraday residual, unprototyped. Bit-for-bit wording replaced by predicate-only branches plus a live same-seed comparison. Status annotation corrected to BLOCKED (PHYS-0C). Folded 6 notes. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** From the PHYS-0C code-fit, 2026-11-10: PHYS-0C no longer changes the Fermi force (that is PHYS-0D, post-release). It still edits the contact logic of pushElectrons (explicit flags for the localRho unsticking branches), removes the pump's minus-pad cap, and may make the damped-regime wall elastic (Stage D, behind a decision gate), which would change L05's closed-switch current. Re-measure Stage A after it lands.
 
 ---
 
@@ -1787,99 +1789,142 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 
 ---
 
-## Phase `PHYS-0C`: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure
+## Phase `PHYS-0C`: Contact-Edge Charge Bunching & PSU Emission Waves
 
 * **Phase ID:** `PHYS-0C`
 * **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-1`, `7A`
+* **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A`
 * **Functional Description:**
-  * **Problem (owner reports and Elephant review, November 2026):** electrons visibly bunch along conductor edges, the owner asked why Fermi pressure is not on by default, and on 2026-11-10 the owner saw the PSU of `L03` emit electrons in waves after some time.
-  * **Where Fermi pressure is on today:** `DEFAULT_FERMI_PRESSURE` is active in every preset through `CANONICAL_LESSON_WORLD`, except `L02` (`f2-field-before-flow`), which sets `fermiPressure: 0` explicitly (commit `2e95996`, 2026-10-30). `DEFAULT_WORLD.fermiPressure = 0` (required by `AGENTS.md` §4 and §8 for closed-box energy tests), so every Tier 1 scene built on `DEFAULT_WORLD` runs without it.
-  * **Evidence on the GPU (code-fit, 2026-11-10; `llvmpipe`, seeds 1–3; the prototypes were disposable, so their inputs are given):**
-    * **Edge bunching, `L02`.** Free electrons per site, edge sites against interior sites, where an edge site is a Metal or contact site with a 4-neighbour that is neither conductor nor semiconductor; 800 steps, a snapshot every 40 steps from step 400. Pad edge/interior is 1.80 at 0 V and 1.59 at 4 V with `fermiPressure = 0`, against 1.25 and 1.29 at `0.6`. Wire edge/interior is 1.04–1.10 either way. So the bunching sits on the contact pads, and the wire already meets a 1.10 bound within noise.
-    * **Closed-box energy.** `closedBox(20, 20, seed)`, `heatExchangeRate: 0`, 2,000 steps, seeds 11–13: `max |E / E0 - 1|` is 0.019–0.027 with `fermiPressure = 0` and 0.16–0.21 with `0.6`, rising monotonically. The Fermi force heats a closed box.
-    * **Zero-bias current, `L02` Step 1, ammeter `(35, 20)–(35, 26)`, 400 + 600 steps.** Per-seed means spread over 0.06–0.17 A in every variant (for example −0.002, +0.053, −0.064 at `0.6`; −0.039, −0.166, −0.109 at `0`). The earlier claim that `L02` fails its zero-bias target only with Fermi pressure on was not reproduced, and this window cannot resolve a 0.03 A bound.
-    * **PSU emission waves, `L03` (`f1-wide-vs-narrow`) Step 2, 8 V, 6,000 steps, sampled every 20 steps.** The minus pad fills to 1.27 free electrons per site and sits at the pump's reserve cap (`maxLowAllow`, from `frac` in `src/webgpu/stages/pump.ts`), while the plus pad sits at its floor (`minHighKeep`). Each time the pad reaches the cap the pump stops for about 80 steps and then moves 15–20 electrons within 60 steps. The electron count is fixed (312), so no GPU buffer overflows; the limit is the reserve cap. With the Fermi force disabled the stalls last more than 500 steps, the plus pad climbs to 1.7–1.9 per site, and the bursts run at the rate cap. So the Fermi force is what keeps the waves mild today.
-  * **Hypotheses after the code-fit pass:**
-    * **H1 — Not a conservative force: confirmed.** The Fermi block of `pushElectrons` (`src/webgpu/stages/push.ts`) applies $F = -K\,n\,\nabla n$ from the net charge density `rho` (nuclei and bound electrons included), only where `rho < 0`, with a Sobel gradient, a clamp at `MAX_FERMI_FORCE`, and no potential in `snapshotEnergy` (`src/webgpu/evaluators.ts`).
-    * **H2 — One knob drives unrelated mechanisms: true in code, but not the cause of the bunching.** `params.fermiPressure > 0.0` also gates `needsInteriorReplenish` in `src/webgpu/stages/pump.ts` and the four `localRho` unsticking branches of `pushElectrons`, both also behind `params.sourceOn`. Toggled independently at 0 V, neither changes the pad ratio (1.80 with both on and the force off; 1.22 with the force alone). `needsInteriorReplenish` needs the minus pad below 0.72 of its sites and the pad runs at 1.27, so it is unreachable in steady state. The decoupling stays in scope as hygiene.
-    * **H3 — Residual pad-edge accumulation with Fermi pressure on (1.25–1.29):** candidates are the inelastic damped walls (`wallRestitution`), zeroed sampled `E` components on faces next to non-conductors (`dampedWall`), pump placement on boundary sites (the edge offset in `src/webgpu/stages/pump.ts`), and the pad overfill of H4.
-    * **H4 — Pump reserve-cap hysteresis: confirmed, and fixed here (owner decision, 2026-11-10).** In PSU mode the pump has no voltage regulation, so the two reserve limits are its only regulator, and the minus-pad cap `maxLowAllow` switches it on and off. Prototyped in a disposable copy on `L03` at 8 V: with the cap removed, samples with zero transfers fall from 3–14 per 25 to 0–2 per 25 over 6,000 steps, the variance-to-mean ratio of transfers per 20-step sample falls from 0.9–4.1 to 0.55–0.75, the mean transfer rate is unchanged (2.2–2.5 per sample), and `tests/gpu/lessons-tier2.test.ts` and `tests/gpu/pump.test.ts` pass 23 of 23. The minus pad stays overfilled (about 1.3 per site), bounded by the plus-pad floor.
+  * **Scope (owner decisions, 2026-11-10):** this phase fixes the PSU emission waves, decouples two contact mechanisms from the Fermi-pressure knob, and removes the residual pad-edge bunching. It keeps the present Fermi force. The energy-consistent Fermi force and the Fermi-on default moved to `PHYS-0D` (post-release), because every replacement force prototyped in the code-fit pass failed in the engine.
+  * **Problem (owner reports and Elephant review, November 2026):** electrons visibly bunch along conductor edges, and on 2026-11-10 the owner saw the PSU of `L03` emit electrons in waves after some time.
+  * **Evidence on the GPU (code-fit, 2026-11-10; `llvmpipe`; the prototype copy, its switches and the logs are in `docs/audits/PHYS-0C-codefit/`):**
+    * **Edge bunching, `L02`, seeds 1–3.** Free electrons per site, edge sites against interior sites, where an edge site is a Metal or contact site with a 4-neighbour that is neither conductor nor semiconductor; 800 steps, a snapshot every 40 steps from step 400. Pad edge/interior is 1.80 at 0 V and 1.59 at 4 V with `fermiPressure = 0`, against 1.25 and 1.29 at `0.6`. Wire edge/interior is 1.04–1.10 either way. So the bunching sits on the contact pads.
+    * **The inelastic wall causes the pad bunching.** With `fermiPressure = 0.6` and Stage B2 applied, the pad ratio at 4 V is 1.29 at the regime's `wallRestitution` (0.35, set in `resolveWorldSettings`, `src/sim/world.ts`), 1.12 at 0.7 and 1.00 at 1.0 (0.98 at 0 V). An electron that loses speed at a wall lingers there.
+    * **PSU emission waves, `L03` (`f1-wide-vs-narrow`) Step 2, 8 V, 6,000 steps, one seed, sampled every 20 steps.** The minus pad fills to 1.27 free electrons per site and sits at the pump's reserve cap (`maxLowAllow`, from `frac` in `src/webgpu/stages/pump.ts`), while the plus pad sits at its floor (`minHighKeep`). In PSU mode the pump has no voltage regulation, so these two limits are its only regulator. Each time the pad reaches the cap the pump stops for about 80 steps and then moves 15–20 electrons within 60 steps. The electron count is fixed (312), so no GPU buffer overflows. With the Fermi force disabled the stalls last more than 500 steps and the plus pad climbs to 1.7–1.9 per site, so the present Fermi force is what keeps the waves mild.
+    * **Zero-bias current, `L02` Step 1, ammeter `(35, 20)–(35, 26)`, 400 + 600 steps, seeds 1–3.** Per-seed means spread over 0.06–0.17 A in every variant (−0.002, +0.053, −0.064 at `0.6`; −0.039, −0.166, −0.109 at `0`). The earlier claim that `L02` fails its zero-bias target only with Fermi pressure on was not reproduced, and this window cannot resolve a 0.03 A bound.
+  * **Hypotheses, as the code-fit pass left them:**
+    * **H1 — The Fermi force is not conservative: confirmed, moved to `PHYS-0D`.**
+    * **H2 — One knob drives unrelated mechanisms: true in code, not the cause of the bunching.** `params.fermiPressure > 0.0` also gates `needsInteriorReplenish` in `src/webgpu/stages/pump.ts` and the four `localRho` unsticking branches of `pushElectrons` (`src/webgpu/stages/push.ts`), both also behind `params.sourceOn`. At 0 V neither changes the pad ratio. `needsInteriorReplenish` needs the minus pad below 0.72 of its sites and the pad runs at 1.27, so it cannot fire in steady state. But with both switched off, 2 of 23 tests failed on one seed (`L04` reversal −1.25 V against −1.5 V; the collective-drift check 0.053 against 0.06), so they cannot simply be retired.
+    * **H3 — Residual pad-edge accumulation: the inelastic wall, confirmed** (evidence above). The other candidates (zeroed `E` on faces next to non-conductors, pump placement on boundary sites) were not needed to explain it.
+    * **H4 — Pump reserve-cap hysteresis causes the waves: confirmed.**
   * **Targets** (`WebGPUEngine`, 3 seeds):
-    * **Energy (Tier 1, oracle rank 1):** closed-box energy drift with Fermi pressure on stays within the same bound as with it off, with the Fermi potential counted in `snapshotEnergy`. `F6.1` stays `it.fails` under `PHYS-1` unless this change makes it pass; never edit its seed or bound.
-    * **No self-force (Tier 1, rank 2, deterministic):** a single electron in an otherwise empty box feels zero Fermi force at every in-cell position.
-    * **Fermi oracle (Tier 1, rank 2, ADR-0021 Decision 7):** `tests/gpu/tier1-fermi.test.ts` asserts the new force on a smooth synthetic density, and keeps the ensemble variance monotonicity test.
-    * **Momentum:** not a target with Fermi pressure on. The code-fit prototype showed that no CIC force conserves both energy and momentum (Stage C). The existing momentum test in `tests/gpu/evaluators.test.ts` runs with `fermiPressure = 0` and stays.
-    * **Edge density:** pad edge/interior free-electron density at most 1.10 at 0 V and at the preset voltage; the wire ratio stays at most 1.10.
-    * **Zero-bias equilibrium (Tier 2, `L02`):** `|I| < 0.01 A` (3-seed mean), every seed `< 0.03 A`, with Fermi pressure on. Stage A first sizes the window that can resolve it.
-    * **No emission waves (`L03` Step 2, 8 V, 6,000 steps):** a steady current of discrete carriers fluctuates at most like shot noise, so the variance-to-mean ratio of pump transfers per 20-step sample is at most 1 in every 500-step block after the first 1,000 steps, on each seed. It holds after Stage B2 and still holds after Stage C. Today it reaches 4.1.
+    * **No emission waves (`L03` Step 2, 8 V, 6,000 steps):** a steady current of discrete carriers fluctuates at most like shot noise, so the variance-to-mean ratio of pump transfers per 20-step sample is at most 1 in every 500-step block after the first 1,000 steps, on each seed. Today it reaches 4.1.
+    * **Edge density:** pad edge/interior free-electron density at most 1.10 at 0 V and at the preset voltage, on every preset with a source; the wire ratio stays at most 1.10.
+    * **Zero-bias equilibrium (Tier 2, `L02`):** `|I| < 0.01 A` (3-seed mean), every seed `< 0.03 A`. Stage A first sizes the window that can resolve it.
+    * **Contracts hold:** every Tier 2 contract that passes today still passes on 3 seeds, unchanged.
 * **Architectural / Design Description:**
-  * **Stage A — Measure:** add an `--edges` option to `npm run measure` (in `scripts/measure-core.ts`, browser-safe, read from `GpuSnapshot`) that reports pad and wire edge/interior density with the definition above, and a pump-transfer series (`stepState.transfers` per sample) with pad fill. Size the zero-bias window: the per-seed spread at 600 steps is 0.06–0.17 A and falls as $1/\sqrt{\text{window}}$, so derive the window from a measured standard deviation and state the formula. One edge configuration (3 seeds, 800 steps) took about a minute on `llvmpipe`.
-  * **Stage B — Decouple (H2):** give contact unsticking and pump interior replenishment their own explicit world settings, or retire them; `needsInteriorReplenish` is unreachable in steady state, so retiring it is the first option to test. Neither may be gated on `fermiPressure` or on the global `sourceOn`. `SIM_FLAG_PUMP_REVERSE_REGULATION` and bits 25–31 of the flag word in `src/webgpu/layout.ts` are unused. `PHYS-1` later replaces the tuned `localRho` threshold and `PHYS-2` the pump heuristics, so add flags here, not new constants.
-  * **Stage B2 — Pump reserve cap (H4):** in `src/webgpu/stages/pump.ts`, remove the minus-pad cap (`maxLowAllow` and `availLow`) from the PSU transfer count. Keep the plus-pad floor (`minHighKeep`), the rate cap and the cooldown; they stay with `PHYS-2`. Update the `@invariants` header of the file and append an amendment to ADR-0006. Run this stage before Stage C, so the new force is measured on the corrected pump.
-    * **Do not adopt the neutral-pad rule here.** Keeping the plus pad neutral (returning each electron as it arrives, no `frac` at all) also removed the waves and held both pads at 1.00 per site, but the `L04` capacitor then charged more slowly (`V_cap` 1.71 V against the `> 0.5 × 4.0 V` contract) and 5 tests in `tests/gpu/pump.test.ts` that rely on the reserve transferred nothing. That contract is not to be lowered; the rule and its measurement go to `PHYS-2`.
-  * **Stage C — Energy-consistent Fermi force (H1). The earlier text ("gather with the same CIC kernel, no self-force, conserves energy and momentum") cannot be met as written.** A disposable prototype (periodic 2D box, CIC deposit, leapfrog, Fermi force only, `K = 0.6`, `dx = 0.5`, one electron per site, `T = 0.25`, `dt` = 0.025, 0.0125, 0.00625 over 50 time units) gave:
+  * **Stage A — Measure:** add an `--edges` option to `npm run measure` (in `scripts/measure-core.ts`, browser-safe, read from `GpuSnapshot`) that reports pad and wire edge/interior density with the definition above, and a pump-transfer series (`stepState.transfers` per sample) with pad fill. Size the zero-bias window: the per-seed spread at 600 steps is 0.06–0.17 A and falls as $1/\sqrt{\text{window}}$, so derive the window from a measured standard deviation and state the formula. Repeat the wave trace on 3 seeds. One edge configuration (3 seeds, 800 steps) took about a minute on `llvmpipe`.
+  * **Stage B — Decouple (H2):** give contact unsticking and pump interior replenishment their own explicit `WorldSettings` flags, on by default, so behaviour does not change. Neither may read `fermiPressure` or the global `sourceOn` afterwards. Bits 25–31 of the flag word in `src/webgpu/layout.ts` are unused. Old snapshots and share links lack the new fields and resolve to the defaults; add a field-by-field round-trip test next to the existing world-settings tests. `PHYS-1` later replaces the tuned `localRho` threshold and `PHYS-2` the pump heuristics, so add flags here, not new constants.
+  * **Stage B2 — Pump reserve cap (H4):** in `src/webgpu/stages/pump.ts`, remove the minus-pad cap (`maxLowAllow` and `availLow`) from the PSU transfer count. Keep the plus-pad floor (`minHighKeep`), the rate cap and the cooldown; they stay with `PHYS-2`. Update the `@invariants` header of the file and append an amendment to ADR-0006.
+    * **Prototype result (one seed):** samples with zero transfers fall from 3–14 per 25 to 0–2 per 25 over 6,000 steps, the variance-to-mean ratio falls from 0.9–4.1 to 0.55–0.75, the mean transfer rate is unchanged (2.2–2.5 per sample), and `tests/gpu/lessons-tier2.test.ts` and `tests/gpu/pump.test.ts` pass 23 of 23. The minus pad stays overfilled (about 1.3 per site), bounded by the plus-pad floor.
+    * **Do not adopt the neutral-pad rule here.** Keeping the plus pad neutral (returning each electron as it arrives, no `frac` at all) also removed the waves and held both pads at 1.00 per site, but the `L04` capacitor then charged more slowly (`V_cap` 1.71 V against the `> 0.5 × 4.0 V` contract) and 5 tests in `tests/gpu/pump.test.ts` that rely on the reserve transferred nothing. That contract is not to be lowered; the rule and its measurement are noted on `PHYS-2`.
+  * **Stage D — Pad bunching (H3):** replace the inelastic wall of the damped regime with an elastic one (`wallRestitution` 1.0 in `resolveWorldSettings`), which removes a tuned energy sink rather than adding a constant. Run it after B2.
+    * **Prototype result (one seed, with B2):** the pad ratio falls to 1.00, but 3 of 23 tests miss narrowly: the `L02` Ohmic ratio 2.17 against `<= 2.15`, `L03` neck heating 0.291 against `> 0.30`, `L04` reversal −1.41 V against `< −1.5 V`. At 0.7 the ratio is 1.12 and 4 of 23 miss.
+    * **Decision gate:** re-measure on 3 seeds. If every contract holds, keep the elastic wall, update ADR-0009 or the ADR that set the restitution (find it at the code-fit rerun) and the `@invariants` of `src/sim/world.ts`. If a contract fails on the 3-seed mean, do not change the contract and do not pick an intermediate restitution to pass: record the measurements, leave the wall as it is, set the phase `BLOCKED` and stop for Elephant review. Stages A, B and B2 are still committed in that case.
+  * **Out of scope:** the Fermi force and `DEFAULT_WORLD.fermiPressure` (`PHYS-0D`); lumped corrections; clamping `rho`/`phi`; every pump constant other than the minus-pad cap (`PHYS-2`); snapping particle positions or ad-hoc velocity kicks.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Read this handoff file (Phase PHYS-0C: Scope, Evidence, Hypotheses, Targets, Stages A, B, B2, D, Out of scope) and implement **Phase PHYS-0C: Contact-Edge Charge Bunching & PSU Emission Waves**. Measure on `WebGPUEngine` only. Do not change the Fermi force.
+
+  1. Stage A: add `--edges` and the pump-transfer series to `npm run measure`, re-measure the evidence on 3 seeds (`--backend chrome` for long runs), size the zero-bias window, and record the results via `npm run ladder note PHYS-0C "<text>"`.
+  2. Stage B: add the two explicit world flags, default on, with the round-trip test. Behaviour must not change.
+  3. Stage B2: remove the minus-pad cap and confirm the wave target on 3 seeds.
+  4. Stage D: try the elastic wall and follow its decision gate exactly.
+  5. Add the wave, edge-density and zero-bias targets as Tier 2 contracts (single-seed in `tests/gpu/lessons-tier2.test.ts`, 3-seed through `collectLessonContracts`). Never weaken a threshold or tune a constant to pass. Update the `@invariants` headers and append ADR amendments for every changed contract.
+  6. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `timeout 20m npm run test:long:rtx`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-0C-1`:** The evidence is from `L02` and `L03`. Re-measure every lesson step with the storyboard replay (`npm run measure -- --preset <id> --step <n>`) before closing.
+  * **Checkpoint `PHYS-0C-2`:** Resolved. The owner folded the PSU emission-wave fix into this phase (2026-11-10); see Stage B2.
+  * **Checkpoint `PHYS-0C-3`:** Resolved. The owner chose the pair-energy Fermi force (2026-11-10); it failed in the engine, and the owner then moved the Fermi-force work to `PHYS-0D`.
+  * **Goldfish Focus:** Stage D's decision gate (is an elastic wall a removal of a tuned constant or a new tuning?), the shot-noise wave target, and whether Stage B's default-on flags really leave behaviour unchanged.
+  * **[Handoff Note]:** History of this spec, 2026-11-10: GPU-ONLY-7 rescoped it to GPU-only gates; the code-fit pass then confirmed H1, H3 and H4, rejected H2 as the cause of bunching, withdrew the joint energy-and-momentum target, and tested four pump and five Fermi-force variants in a disposable copy (docs/audits/PHYS-0C-codefit/). Fermi-force work (former Stages C and E) is now PHYS-0D.
+  * **[Handoff Note]:** Code-fit pass 2026-11-10 (reduced scope: Stages A, B, B2, D; present Fermi force kept): verified every named symbol in src/webgpu/stages/push.ts, src/webgpu/stages/pump.ts, src/webgpu/layout.ts, src/sim/world.ts and the L02/L03 tests. Measured on llvmpipe in a disposable copy (docs/audits/PHYS-0C-codefit/): edge metric and wave trace (Stage A), the two gates switched independently (Stage B: no effect on bunching, but 2 of 23 tests fail with both off, so the flags default on), the minus-pad cap removed (Stage B2: 23 of 23 pass, stalls gone), and wallRestitution 0.7 and 1.0 (Stage D: pad ratio 1.12 and 1.00; 4 and 3 of 23 miss narrowly on one seed). Not checked: Stage B's default-on flags as code (behaviour-preserving by construction), any stage on 3 seeds or on the RTX, and which ADR set the restitution.
+
+---
+
+## Phase `PHYS-0D`: Energy-Consistent Fermi Pressure
+
+* **Phase ID:** `PHYS-0D`
+* **Status:** BLOCKED (PHYS-0C, 7A)
+* **Depends On (Upstream):** `PHYS-0C`, `7A`
+* **Depended On By (Downstream):** `PHYS-1`
+* **Functional Description:**
+  * **Status of the design: open.** This phase is not ready for a worker. It needs an Elephant design pass that starts from the results below, then an owner decision (Checkpoint `PHYS-0D-1`), then its own code-fit pass and Goldfish review. It is post-release (v2.1).
+  * **Problem:** the Fermi degeneracy force heats a closed system, which is why `DEFAULT_WORLD.fermiPressure = 0` and `L02` runs with it off. The owner asked for Fermi pressure on by default and pre-approved that change (November 2026) once the force conserves energy.
+  * **The present force:** the Fermi block of `pushElectrons` (`src/webgpu/stages/push.ts`) applies $F = -K\,n\,\nabla n$ to free electrons, where $n$ is minus the net charge density `rho` (nuclei and bound electrons included), only where `rho < 0`, with the 3x3 Sobel gradient of ADR-0019 Decision 2, a clamp at `MAX_FERMI_FORCE`, and no potential in `snapshotEnergy` (`src/webgpu/evaluators.ts`).
+  * **What it does today (code-fit of `PHYS-0C`, 2026-11-10, `llvmpipe`; rerun recipe in `docs/audits/PHYS-0C-codefit/`):**
+    * It heats: on `closedBox(20, 20, seed)`, `heatExchangeRate: 0`, seeds 11–13, `max |E / E0 - 1|` over 2,000 steps is 0.16–0.21 at `fermiPressure = 0.6` against 0.019–0.027 at `0`.
+    * It is useful: it cuts `L02` pad-edge bunching from 1.80 to 1.25, and it damps the PSU emission waves on `L03`.
+  * **Toy model (no lattice; periodic 2D box, CIC deposit, leapfrog, Fermi force only, `K = 0.6`, `dx = 0.5`, one electron per site, `T = 0.25`, `dt` = 0.025, 0.0125, 0.00625 over 50 time units):**
 
     | Force | Energy error against `dt` | Total momentum | Single-particle self-force |
     | :--- | :--- | :--- | :--- |
     | Present: $-K\,n\,\nabla n$, Sobel | 0.94, 0.95, 0.99 (does not converge) | drifts | 0 |
     | $-\partial U/\partial \mathbf{x}_p$ with $U = \tfrac{K}{2}\sum n^2\,\Delta x^2$ (CIC shape derivative) | 0.105, 0.036, 0.011 (converges) | drifts | up to ±2.5 across a cell |
-    | The same with the particle's own deposit removed (pair energy only) | 0.038, 0.009, 0.006 (converges) | drifts | 0 |
+    | The same with the particle's own deposit removed ("pair energy") | 0.038, 0.009, 0.006 (converges) | drifts | 0 |
     | $-K \times$ CIC gather of the centred difference of $n$ | 0.61, 0.61, 0.66 (does not converge) | exact (1e-16) | 0 |
 
-    * The plain shape-derivative force is the 1-cell gradient that ADR-0019 Decision 2 rejected for its single-node self-force, and the prototype reproduces that self-force. Do not implement it.
-    * **In the real engine the pair-energy form fails (code-fit, 2026-11-10; the owner chose it the same day, on the toy result).** Implemented in a disposable copy of `pushElectrons` on the net `rho`, `K = 0.6`, `dt = 0.025`, seeds 11–13 for the box and 1–3 for `L02`. Drift is the growth of `E / E0` between steps 250 and 4,000 on `closedBox(20, 20, seed)` with the Fermi potential counted:
+    So no CIC force conserves both energy and momentum. The plain shape-derivative force is the 1-cell gradient ADR-0019 Decision 2 rejected for its self-force. The pair-energy force per electron is $-K\,\nabla n$, the 2D degenerate-gas form.
+  * **The pair-energy force in the real engine (owner's choice of 2026-11-10; it failed).** Implemented on the net `rho`, `K = 0.6`, `dt = 0.025`. Drift is the growth of `E / E0` between steps 250 and 4,000 on `closedBox(20, 20, seed)` with the Fermi potential counted; the contracts ran on one seed:
 
-      | Force on net `rho` | Closed-box drift | `L02` pad edge/interior (0 V, 4 V) | `tests/gpu/lessons-tier2.test.ts` |
-      | :--- | :--- | :--- | :--- |
-      | None | 0.075 | 1.80, 1.59 | 8 of 8 |
-      | Present Sobel force | 0.42 | 1.25, 1.29 | 8 of 8 |
-      | Pair energy, excess only (`rho < 0`, own deposit removed) | 0.24–0.37 | 1.58, 1.58 | 6 of 8 (`L03` neck heating, `L04` reversal) |
-      | Pair energy, all charge, no reaction on nuclei | 0.48–0.54 | not run | not run |
-      | Pair energy, all charge, matching reaction force on nuclei | 0.13–0.15; at `dt / 2` 0.04–0.07 against 0.058 with no force | 1.01, 1.04 | 4 of 8: 81% of conduction electrons localise on nuclei and metal conduction collapses |
+    | Force on net `rho` | Closed-box drift | `L02` pad edge/interior (0 V, 4 V) | `tests/gpu/lessons-tier2.test.ts` |
+    | :--- | :--- | :--- | :--- |
+    | None | 0.075 | 1.80, 1.59 | 8 of 8 |
+    | Present Sobel force | 0.42 | 1.25, 1.29 | 8 of 8 |
+    | Pair energy, excess only (`rho < 0`, own deposit removed) | 0.24–0.37 | 1.58, 1.58 | 6 of 8 (`L03` neck heating, `L04` reversal) |
+    | The same, with the matching reaction force on nuclei | 0.29–0.34 | not run | not run |
+    | Pair energy, all charge, no reaction on nuclei | 0.48–0.54 | not run | not run |
+    | Pair energy, all charge, matching reaction force on nuclei | 0.13–0.15; at `dt / 2` 0.04–0.07 against 0.058 with no force | 1.01, 1.04 | 4 of 8: 81% of conduction electrons localise on nuclei and metal conduction collapses |
 
-    * **Reading:** `rho` holds the vibrating nuclei, which feel no reaction, so any force built on it pumps energy unless every deposited species gets the matching force. The one variant that does conserve energy (it converges with `dt`) also attracts electrons to nuclei and destroys conduction. The excess-only variant neither conserves energy nor keeps the bunching benefit of the present force. With nuclei frozen, the excess-only variant drifts 0.10–0.14 against 0.08, so a lattice-free density is the open lead.
-    * **Not yet prototyped:** a free-electron density kept as a second region of the existing `rho` buffer (no new buffer or binding, so the 8-buffer limit holds), with the pair-energy force on it. In the toy model it conserves energy. It is a uniform pressure, so it may push electrons toward conductor edges, and bond capture and freeing would change its energy in steps.
-    * **Checkpoint `PHYS-0C-3` therefore stays open, and Stage C is not ready for a worker.**
-    * **Constraints found:** `pushElectrons` already binds 8 storage buffers, the Dawn limit. Deposition snaps positions to `1 / DEPOSIT_SNAP` of a cell, so an own-weight subtraction uses the same snapped position. `src/webgpu/AGENTS.md` ("Fermi smoothing") prescribes the 3x3 gradient and names a function `electronForces` that does not exist; amend it with whatever force lands. A new force needs amendments to ADR-0019 (Decision 2) and ADR-0021 (Decision 7 wording).
-    * Whatever force lands: no clamp, and its potential goes into `snapshotEnergy`. Mutants `R1`–`R4` of `docs/audits/GPU-ONLY-3-mutants.json` all target lines this stage replaces (sign, Sobel scale, density factor, stencil): rewrite all four, and rewrite the affine oracle in `tests/gpu/tier1-fermi.test.ts`, which asserts $-K\,n\,\nabla n$ today.
-  * **Stage D — Residual pad bunching (H3):** test each candidate one at a time against the Targets. Never snap particle positions or add ad-hoc velocity kicks.
-  * **Stage E — Defaults (pre-approved by the owner, November 2026, conditional on Stage C):** once the energy-consistent Fermi force passes every Target:
-    1. Set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE` in `src/sim/world.ts` and remove `L02`'s `fermiPressure: 0` override. `checkStability` adds a Fermi term to `v_max`, so re-check every `DEFAULT_WORLD` scene against it. Set the `#setting-fermi` default in `index.html` to match.
-    2. Re-run `npm test`, `bash scripts/test-gpu.sh` and `timeout 20m npm run test:long:rtx`. `tests/gpu` and `tests/webgpu` hold 129 `buildSimState` calls, few of which set `fermiPressure`. For each failure decide whether the test's premise named `fermiPressure = 0` (set it explicitly in that scene, and say so with `npm run ladder note PHYS-0C "<test>: <reason>"`) or the code regressed (fix the code). A threshold never moves to a measured value, and no conservation assertion (`snapshotTotalCharge`, energy, momentum, Gauss's law) is deleted or loosened.
-    3. Amend `AGENTS.md` §4 (the Fermi pressure bullet) and §8 (the `DEFAULT_WORLD.fermiPressure` Never-list item), update the `@invariants` headers of `src/sim/world.ts`, `src/webgpu/stages/push.ts` and `src/webgpu/stages/pump.ts`, and append the ADR amendments.
-    If Stage C does not reach energy conservation, skip Stage E entirely and leave the defaults as they are.
-  * **Out of scope:** lumped corrections, clamping `rho`/`phi`, raising `MAX_FERMI_FORCE` or `K` as tuning knobs, and every pump constant other than the minus-pad cap of Stage B2 (`PHYS-2`).
+    With nuclei frozen the drifts are 0.08 (none), 0.34 (Sobel), 0.10–0.14 (excess only) and 0.26 (all charge).
+  * **Reading:**
+    * `rho` contains the vibrating nuclei. A force built on it pumps energy unless every deposited species feels the matching force.
+    * The all-charge form with a reaction on nuclei is the only conservative one (it converges with `dt`), and it removes the bunching. But it is a contact attraction between electrons and nuclei, and it localises the conduction electrons. It is also stiff: at the lesson `dt` its drift is twice the baseline.
+    * The excess-only form has no exact energy functional once the own deposit is removed inside the clip. It neither conserves energy nor keeps the bunching benefit.
+    * The frozen-lattice result points at a density without the lattice in it.
+  * **Leads not yet tried:**
+    * **Free-electron density.** Keep a second region in the existing `rho` buffer for free electrons only (no new buffer and no new binding: `pushElectrons` already binds 8 storage buffers, the Dawn limit), and apply the pair-energy force to it. It conserves energy in the toy model. Risks: it is a uniform pressure, so it may push electrons toward conductor edges, where the present excess-charge force pulls them back; and bond capture and freeing change the free density in steps, so the potential jumps at those events.
+    * **All-charge form without the electron–nucleus term.** Not separable from `rho` alone; it needs the same second region.
+    * **Smaller `K` or sub-stepping for the stiff conservative form.** `K` is not a tuning knob (`AGENTS.md` §8 spirit); only a derivation of `K` from the 2D density of states would justify changing it.
+  * **Targets, once a design is chosen** (`WebGPUEngine`, 3 seeds):
+    * **Energy (Tier 1, oracle ranks 1 and 3):** with the Fermi potential in `snapshotEnergy`, the closed-box drift attributable to the force falls at least 2 times when `dt` is halved, and at the default `dt` it stays within the bound of `F6.2` in `tests/gpu/tier1-conservation.test.ts`. "The same drift as with the force off" was the earlier wording; the prototype shows it is a `dt`-convergence statement, not an equality at one `dt`.
+    * **No self-force (Tier 1, rank 2, deterministic):** a single electron in an otherwise empty box feels zero Fermi force at every in-cell position.
+    * **Fermi oracle (Tier 1, rank 2, ADR-0021 Decision 7):** `tests/gpu/tier1-fermi.test.ts` asserts the new force on a smooth synthetic density and keeps the ensemble variance monotonicity test.
+    * **Momentum:** not a target with Fermi pressure on (toy table). The momentum test in `tests/gpu/evaluators.test.ts` runs with `fermiPressure = 0` and stays.
+    * **No regression:** the `PHYS-0C` edge-density and emission-wave targets and every Tier 2 contract still hold.
+* **Architectural / Design Description:**
+  * **Hook points:** the Fermi block of `pushElectrons` (`src/webgpu/stages/push.ts`); the `rho` deposit and convert in `src/webgpu/stages/deposit.ts` if a second region is added (positions are snapped to `1 / DEPOSIT_SNAP` of a cell, so an own-weight subtraction must use the same snapped position); `snapshotEnergy` in `src/webgpu/evaluators.ts`; `GpuSnapshot` in `src/webgpu/state.ts` if the buffer grows.
+  * **Rules that must be amended with the change:** `src/webgpu/AGENTS.md` ("Fermi smoothing") prescribes the 3x3 gradient and names a function `electronForces` that does not exist; ADR-0019 Decision 2 (the Sobel gradient); ADR-0021 Decision 7 (the oracle wording).
+  * **Tests that change:** mutants `R1`–`R4` of `docs/audits/GPU-ONLY-3-mutants.json` all target lines of the present block (sign, Sobel scale, density factor, stencil) and must be rewritten; the affine oracle in `tests/gpu/tier1-fermi.test.ts` asserts $-K\,n\,\nabla n$ today.
+  * **No clamp** in the new force, and its potential goes into `snapshotEnergy`.
+  * **Defaults (pre-approved by the owner, November 2026, only if the energy target holds):**
+    1. Set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE` in `src/sim/world.ts` and remove `L02`'s `fermiPressure: 0` override. `checkStability` adds a Fermi term to `v_max`, so re-check every `DEFAULT_WORLD` scene. Set the `#setting-fermi` default in `index.html` to match.
+    2. Re-run the suites. `tests/gpu` and `tests/webgpu` hold 129 `buildSimState` calls, few of which set `fermiPressure`. For each failure decide whether the test's premise named `fermiPressure = 0` (set it explicitly in that scene and say so in a ladder note) or the code regressed (fix the code). A threshold never moves to a measured value, and no conservation assertion is deleted or loosened.
+    3. Amend `AGENTS.md` §4 (the Fermi pressure bullet) and §8 (the `DEFAULT_WORLD.fermiPressure` Never-list item), and the `@invariants` headers of `src/sim/world.ts` and `src/webgpu/stages/push.ts`.
+  * **Out of scope:** lumped corrections, clamping `rho`/`phi`, raising `MAX_FERMI_FORCE` or `K` as tuning knobs.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Read this handoff file (Phase PHYS-0C: Problem, Evidence, Hypotheses H1–H4, Targets, Stages A–E, Out of scope) and implement **Phase PHYS-0C: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure**. Measure on `WebGPUEngine` only.
-
-  1. Stage A: add `--edges` and the pump-transfer series to `npm run measure`, re-measure the evidence on 3 seeds (`--backend chrome` for long runs), size the zero-bias window and fix the burst metric, and record the results via `npm run ladder note PHYS-0C "<text>"`.
-  2. Stages B–D: decouple the gates from `fermiPressure` and `sourceOn`; remove the minus-pad cap (Stage B2) and confirm the wave target; implement the Stage C force the owner chose under Checkpoint PHYS-0C-3 in WGSL, prototyping it on net `rho` first, with its energy term in `snapshotEnergy`; then address any residual pad-edge bunching. Re-run the Targets after each stage.
-  3. Stage E (owner pre-approved, conditional): only if Stage C is energy-conserving and every Target holds, set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE`, remove the L02 override, and amend AGENTS.md §4/§8, the file headers and the ADR exactly as Stage E lists.
-  4. Never weaken thresholds or tune constants to pass. Update the `@invariants` headers and append ADR amendments for every changed contract.
-  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `timeout 20m npm run test:long:rtx`.
+  Not ready for a worker. An Elephant design pass comes first: read the result tables in this phase and `docs/audits/PHYS-0C-codefit/README.md`, prototype the free-electron-density lead in a disposable copy, and put the outcome to the owner under Checkpoint `PHYS-0D-1`. This prompt is rewritten after that decision.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-0C-1`:** The evidence is from `L02` and `L03`. Re-measure every lesson step with the storyboard replay (`npm run measure -- --preset <id> --step <n>`) before closing.
-  * **Checkpoint `PHYS-0C-2`:** Resolved. The owner folded the PSU emission-wave fix into this phase (2026-11-10); see Stage B2.
-  * **Checkpoint `PHYS-0C-3` (owner decision, open again):** the owner chose the pair-energy form on 2026-11-10, and the real-engine prototype then failed it on net `rho` (Stage C table). Options: (A) prototype the free-electron-density variant before this phase is handed off; (B) move Stages C and E to a new phase and run this one with the present force (Stages A, B, B2, D).
-  * **Goldfish Focus:** Stage C. Check the prototype table's reading (energy and momentum cannot both hold), the pair-energy form on net charge with the `rho < 0` restriction, and the conflict with ADR-0019 Decision 2.
-  * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: hook points moved to the GPU; the Fermi force is implemented in WGSL only; targets restated by oracle rank; gate gains timeout 20m npm run test:long:rtx.
-  * **[Handoff Note]:** Code-fit findings 2026-11-10, pass NOT complete (handoff stays closed): verified every named symbol in push.ts, pump.ts, evaluators.ts, world.ts and tier1-fermi.test.ts; measured the evidence on llvmpipe with 3 seeds; prototyped Stage A (edge metric), Stage B (three gates toggled through a disposable copy) and four Fermi-force schemes in a toy integrator. Spec corrected: H1 confirmed, H2 rejected as the cause of bunching, the zero-bias claim not reproduced, the joint energy-and-momentum target withdrawn, PSU emission waves added as H4 from the owner report. Still owed before a Code-fit pass note: owner decisions PHYS-0C-2 and PHYS-0C-3, then a WGSL prototype of the chosen Stage C force on net rho, and Stage D and Stage E dry runs.
-  * **[Handoff Note]:** Owner decision 2026-11-10: the PSU emission-wave fix is folded into this phase as Stage B2 (remove the minus-pad cap maxLowAllow), prototyped in a disposable copy: stalls gone over 6,000 steps on L03 at 8 V, 23 of 23 tests in lessons-tier2 and pump pass, edge bunching unchanged (pad 1.29). Checkpoint PHYS-0C-3 (Stage C force) is still open, so the code-fit pass stays incomplete.
-  * **[Handoff Note]:** Code-fit findings 2026-11-10, Stage C (pass still NOT complete): the pair-energy force the owner chose was prototyped in a disposable copy of the real shader on net rho and fails. Excess-only form: closed-box drift 0.24-0.37 (present force 0.42, none 0.075), L02 pad bunching 1.58 (present 1.25), 6 of 8 lesson contracts. All-charge form with a reaction force on nuclei: conservative (drift converges with dt) and bunching 1.01-1.04, but electrons localise on nuclei and conduction collapses (4 of 8). Cause: rho includes the vibrating nuclei. My recommendation rested on a toy model without a lattice and was wrong for the engine. Checkpoint PHYS-0C-3 is open again.
+  * **Checkpoint `PHYS-0D-1` (owner decision, open):** which Fermi force to build, after the design pass has prototyped the free-electron-density lead. If no conservative force keeps conduction and the bunching benefit, the alternative is to keep the present force, leave the default off, and record the heating as an accepted limit in `docs/KNOWN-INCONSISTENCIES.md`.
+  * **Checkpoint `PHYS-0D-2`:** Run order. This phase and `PHYS-1` both edit `pushElectrons`, and `PHYS-1` re-baselines every lesson, so this phase runs first in v2.1.
+  * **Goldfish Focus:** whether the chosen force has an exact energy functional on the density it reads, and what happens to that energy at bond capture and freeing.
+  * **[Handoff Note]:** Created 2026-11-10 from the PHYS-0C code-fit pass (owner decision the same day). The Elephant's first recommendation, the pair-energy form on net rho, rested on the lattice-free toy model and was wrong for the engine; do not repeat it without a lattice in the prototype.
 
 ---
 
 ## Phase `PHYS-1`: Tier 1 Magic-Number Elimination — Relativistic Boris Push, Unified `relaxCoupling` & Contact/Turn-On De-Tuning
 
 * **Phase ID:** `PHYS-1`
-* **Status:** BLOCKED (6B, PHYS-0, PHYS-0C, 7A)
-* **Depends On (Upstream):** `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`
+* **Status:** BLOCKED (6B, PHYS-0, PHYS-0C, PHYS-0D, 7A)
+* **Depends On (Upstream):** `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D`
 * **Depended On By (Downstream):** `PHYS-2`
 * **Functional Description:**
   * Eliminates the Tier 1 redundant speed clamps and dead parameters accumulated during earlier calibration loops without altering macroscopic lesson behavior.
@@ -2842,13 +2887,13 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `7A`
 * **Status:** BLOCKED
 * **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`
-* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`
+* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`, `PHYS-0D`
 * **Functional Description:**
   * **Scope (owner decisions, 2026-11-10; tidied by `GPU-ONLY-7`):**
     * **Release rule:** v2.0 ships only lessons whose Tier-2 contracts pass on `WebGPUEngine` with no `it.fails`; a lesson that fails is fixed by a scheduled phase or held back from `lessons/index.json`, never shipped with a weakened contract. Known tuned constants that remain (owned by `PHYS-1`–`PHYS-3`, see `docs/KNOWN-INCONSISTENCIES.md`) are listed in the release notes.
     * **`REL-0` owns** `LICENSE`, SPDX headers, the §13 notice, third-party notices, the leak audit, making the repository public and enabling Pages. Do not redo them here.
     * **This phase** writes the public docs (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`), states the lessons actually shipped (v2.0: Block A, Block B, RC filters; not `L01`–`L15`), and tags `v2.0.0`, which deploys the release site through `CI-2`. On the same day the pipeline repository from `TOOLS-3` gets its first release tag, and each README links to the other.
-    * **Post-release (v2.1):** `PHYS-1`–`PHYS-3`, `6C` (MOSFET), `UX-2`, `UX-3`, `PERF-1`; **v3.0:** `8.1`; **decision:** `DOCS-3`.
+    * **Post-release (v2.1):** `PHYS-0D`, `PHYS-1`–`PHYS-3`, `6C` (MOSFET), `UX-2`, `UX-3`, `PERF-1`; **v3.0:** `8.1`; **decision:** `DOCS-3`.
 * **Architectural / Design Description:**
   * **Public docs:** `README.md` (mission, the 2D Maxwell-PIC and covalent-bond architecture on a single WebGPU engine, the lessons listed in `lessons/index.json` rather than an assumed count, controls, build and test commands), `CONTRIBUTING.md` (including the Worker Contract rules) and `CITATION.cff`. Keep the CI badge that `CI-1` put at the top of `README.md`.
   * **Clean static bundle:** `dist/app.js` bundles zero external runtime dependencies, and the tree passes a clean check (`git status`, plus the `REL-0` path and PII scan run again).
