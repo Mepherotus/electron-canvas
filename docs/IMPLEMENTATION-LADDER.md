@@ -72,13 +72,13 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
 | **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4` | Gemini Argon | `Normal` | `High` |
-| **26** | **`GPU-ONLY-7`** | `READY` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
-| **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **26** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
+| **27** | **`PHYS-0C`** | `READY` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **29** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **30** | **`PHYS-0B`** | `BLOCKED` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **30** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **31** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **32** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **32** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **33** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
 | **34** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
 | **35** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
@@ -421,7 +421,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `6.0`: GPU RC-Filter Feasibility Check (`L12` / `L13`)
 
 * **Phase ID:** `6.0`
-* **Status:** BLOCKED (GPU-ONLY-7, PHYS-0B)
+* **Status:** BLOCKED (PHYS-0B)
 * **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B`
 * **Depended On By (Downstream):** `6D`, `7A`
 * **Functional Description:**
@@ -733,7 +733,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** BLOCKED (GPU-ONLY-7)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`, `REL-0`
 * **Functional Description:**
@@ -1754,7 +1754,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `GPU-ONLY-7`: Open-Phase Rescope After CPU Retirement
 
 * **Phase ID:** `GPU-ONLY-7`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1`
 * **Functional Description:**
@@ -1790,7 +1790,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `PHYS-0C`: Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure
 
 * **Phase ID:** `PHYS-0C`
-* **Status:** BLOCKED (GPU-ONLY-7)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-1`, `7A`
 * **Functional Description:**
@@ -1934,7 +1934,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `PHYS-0B`: Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor
 
 * **Phase ID:** `PHYS-0B`
-* **Status:** BLOCKED (GPU-ONLY-7)
+* **Status:** READY
 * **Depends On (Upstream):** `6A`, `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`, `REL-0`
 * **Functional Description:**
@@ -2626,7 +2626,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `PERF-1`: Test Suite Speed
 
 * **Phase ID:** `PERF-1`
-* **Status:** BLOCKED (GPU-ONLY-7, 7A)
+* **Status:** BLOCKED (7A)
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `7A`
 * **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**
