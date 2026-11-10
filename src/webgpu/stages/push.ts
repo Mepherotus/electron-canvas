@@ -6,7 +6,7 @@
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back (with `atomicExchange` zeroing) in `pushNuclei`.
  * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) and apply conductor-facing interface unsticking (`localRho > 0.45`) when `params.sourceOn != 0u && paramContactUnsticking()` inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary`, scale reflected velocity components by `paramWallRestitution()` (defaulting to `0.35` when `paramDampedWall()` is true and `1.0` when false, matching `src/sim/engine.ts`), and when `paramDampedWall()` is true enforce work-function boundary confinement (`confineToMaterial`) so electrons inside a solid material (`code > 0`) cannot escape into `Vacuum` (`code <= 0`) cells and any electron in a `Vacuum` cell adjacent to a material cell is clamped back inside the material boundary with damped outward normal velocity.
- * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and bilinearly interpolate the 3x3 Sobel-smoothed centered charge gradients at the 4 corners of cell `(i0, j0)` with clamped neighbor coordinates.
+ * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
@@ -282,6 +282,11 @@ fn handleYCrossing(
     }
   }
   return res;
+}
+
+fn fermiSitePass(i: i32, j: i32) -> f32 {
+  let code = siteAt(i, j).x;
+  return select(0.0, 1.0, isConductorCode(code) || isSemiconductorCode(code));
 }
 
 fn crossMaterialBoundary(
@@ -625,76 +630,63 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     if (params.fermiPressure > 0.0) {
-      let u = e.pos.x / params.dx;
-      let v = e.pos.y / params.dx;
-      let i0 = i32(floor(u));
-      let j0 = i32(floor(v));
-      if (i0 >= 0 && i0 < i32(params.nx) && j0 >= 0 && j0 < i32(params.ny)) {
-        let fx = u - f32(i0);
-        let fy = v - f32(j0);
-        let stride = params.nx + 1u;
-        let u0 = u32(i0);
-        let u1 = u0 + 1u;
-        let row0 = u32(j0) * stride;
-        let row1 = u32(j0 + 1) * stride;
-        let r00 = rho[row0 + u0];
-        let r10 = rho[row0 + u1];
-        let r01 = rho[row1 + u0];
-        let r11 = rho[row1 + u1];
-        let w00 = (1.0 - fx) * (1.0 - fy);
-        let w10 = fx * (1.0 - fy);
-        let w01 = (1.0 - fx) * fy;
-        let w11 = fx * fy;
-        let localRho = w00 * r00 + w10 * r10 + w01 * r01 + w11 * r11;
-        if (localRho < 0.0) {
-          let um1 = u32(max(0, i0 - 1));
-          let up2 = min(params.nx, u1 + 1u);
-          let rowM1 = u32(max(0, j0 - 1)) * stride;
-          let row2 = min(params.ny, u32(j0 + 2)) * stride;
-
-          let rmm = rho[rowM1 + um1];
-          let r0m = rho[rowM1 + u0];
-          let r1m = rho[rowM1 + u1];
-          let r2m = rho[rowM1 + up2];
-
-          let rm0 = rho[row0 + um1];
-          let r20 = rho[row0 + up2];
-
-          let rm1 = rho[row1 + um1];
-          let r21 = rho[row1 + up2];
-
-          let rm2 = rho[row2 + um1];
-          let r02 = rho[row2 + u0];
-          let r12 = rho[row2 + u1];
-          let r22 = rho[row2 + up2];
-
-          let gx00 = (r1m - rmm) + 2.0 * (r10 - rm0) + (r11 - rm1);
-          let gy00 = (rm1 - rmm) + 2.0 * (r01 - r0m) + (r11 - r1m);
-
-          let gx10 = (r2m - r0m) + 2.0 * (r20 - r00) + (r21 - r01);
-          let gy10 = (r01 - r0m) + 2.0 * (r11 - r1m) + (r21 - r2m);
-
-          let gx01 = (r10 - rm0) + 2.0 * (r11 - rm1) + (r12 - rm2);
-          let gy01 = (rm2 - rm0) + 2.0 * (r02 - r00) + (r12 - r10);
-
-          let gx11 = (r20 - r00) + 2.0 * (r21 - r01) + (r22 - r02);
-          let gy11 = (r02 - r00) + 2.0 * (r12 - r10) + (r22 - r20);
-
-          let inv8Dx = 1.0 / (8.0 * params.dx);
-          let drhoDx = (w00 * gx00 + w10 * gx10 + w01 * gx01 + w11 * gx11) * inv8Dx;
-          let drhoDy = (w00 * gy00 + w10 * gy10 + w01 * gy01 + w11 * gy11) * inv8Dx;
-          var fDeg = vec2<f32>(
-            params.fermiPressure * (-localRho) * drhoDx,
-            params.fermiPressure * (-localRho) * drhoDy
-          );
-          let fDegSq = dot(fDeg, fDeg);
-          let MAX_FERMI_FORCE: f32 = 0.5;
-          if (fDegSq > MAX_FERMI_FORCE * MAX_FERMI_FORCE) {
-            fDeg = fDeg * (MAX_FERMI_FORCE / sqrt(fDegSq));
-          }
-          fe = fe + fDeg;
-        }
-      }
+      let kN = max(2, i32(round(1.0 / params.dx)));
+      let fk = f32(kN);
+      let u = e.pos.x * fk;
+      let v = e.pos.y * fk;
+      let i0 = clamp(i32(floor(u)), 0, i32(params.nx) - 1);
+      let j0 = clamp(i32(floor(v)), 0, i32(params.ny) - 1);
+      let fx = u - f32(i0);
+      let fy = v - f32(j0);
+      let sfx = round(fx * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+      let sfy = round(fy * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+      let ws00 = (1.0 - sfx) * (1.0 - sfy);
+      let ws10 = sfx * (1.0 - sfy);
+      let ws01 = (1.0 - sfx) * sfy;
+      let ws11 = sfx * sfy;
+      let fStride = params.nx + 1u;
+      let fBase = (params.nx + 1u) * (params.ny + 1u);
+      let fRow0 = fBase + u32(j0) * fStride;
+      let fRow1 = fRow0 + fStride;
+      let qF00 = rho[fRow0 + u32(i0)];
+      let qF10 = rho[fRow0 + u32(i0) + 1u];
+      let qF01 = rho[fRow1 + u32(i0)];
+      let qF11 = rho[fRow1 + u32(i0) + 1u];
+      let qx0 = select((i0 - 1) / kN, -1, i0 <= 0);
+      let qx1 = i0 / kN;
+      let qx2 = (i0 + 1) / kN;
+      let qy0 = select((j0 - 1) / kN, -1, j0 <= 0);
+      let qy1 = j0 / kN;
+      let qy2 = (j0 + 1) / kN;
+      let sxA = qx0;
+      let sxB = qx0 + 1;
+      let syC = qy0;
+      let syD = qy0 + 1;
+      let pAC = fermiSitePass(sxA, syC);
+      let pBC = fermiSitePass(sxB, syC);
+      let pAD = fermiSitePass(sxA, syD);
+      let pBD = fermiSitePass(sxB, syD);
+      // Quadrant multiplicities: node i0 has quadrants in sites qx0, qx1; node i0+1 in qx1, qx2
+      let cx0A = 1.0 + select(0.0, 1.0, qx1 == qx0);
+      let cx0B = select(0.0, 1.0, qx1 == sxB);
+      let cx1A = select(0.0, 1.0, qx1 == qx0) + select(0.0, 1.0, qx2 == qx0);
+      let cx1B = select(0.0, 1.0, qx1 == sxB) + select(0.0, 1.0, qx2 == sxB);
+      let cy0C = 1.0 + select(0.0, 1.0, qy1 == qy0);
+      let cy0D = select(0.0, 1.0, qy1 == syD);
+      let cy1C = select(0.0, 1.0, qy1 == qy0) + select(0.0, 1.0, qy2 == qy0);
+      let cy1D = select(0.0, 1.0, qy1 == syD) + select(0.0, 1.0, qy2 == syD);
+      let m00 = cx0A * cy0C * pAC + cx0B * cy0C * pBC + cx0A * cy0D * pAD + cx0B * cy0D * pBD;
+      let m10 = cx1A * cy0C * pAC + cx1B * cy0C * pBC + cx1A * cy0D * pAD + cx1B * cy0D * pBD;
+      let m01 = cx0A * cy1C * pAC + cx0B * cy1C * pBC + cx0A * cy1D * pAD + cx0B * cy1D * pBD;
+      let m11 = cx1A * cy1C * pAC + cx1B * cy1C * pBC + cx1A * cy1D * pAD + cx1B * cy1D * pBD;
+      let invQ = 4.0 * fk * fk;
+      let n00 = (qF00 - ws00) * select(0.0, invQ / max(m00, 1.0), m00 > 0.0);
+      let n10 = (qF10 - ws10) * select(0.0, invQ / max(m10, 1.0), m10 > 0.0);
+      let n01 = (qF01 - ws01) * select(0.0, invQ / max(m01, 1.0), m01 > 0.0);
+      let n11 = (qF11 - ws11) * select(0.0, invQ / max(m11, 1.0), m11 > 0.0);
+      let dnx = ((1.0 - fy) * (n10 - n00) + fy * (n11 - n01)) * fk;
+      let dny = ((1.0 - fx) * (n01 - n00) + fx * (n11 - n10)) * fk;
+      fe = fe - params.fermiPressure * vec2<f32>(dnx, dny);
     }
   }
 

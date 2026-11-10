@@ -104,7 +104,7 @@ describe('Tier 1 Relational Oracles on uniformStrip (F1, F2)', () => {
       for (const seed of [1, 2, 3]) {
         const scene = uniformStrip(L, H, V, seed);
         scene.source = { voltage: V, on: false };
-        const state = buildSimState(scene, CANONICAL_LESSON_WORLD);
+        const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD, wallRestitution: 1.0 });
         const dt = state.world.dt;
         const maxTFar = (5 * L) / state.world.c;
 

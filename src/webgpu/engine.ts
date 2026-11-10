@@ -1,10 +1,11 @@
 /**
  * @module src/webgpu/engine.ts — Orchestrates the multi-stage WGSL compute pipeline (`WebGPUEngine`) and autonomous diagnostic reductions.
- * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `readSnapshot`, `syncTo`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `destroy`).
+ * @scope Owns `StageName`, `FULL_STEP`, and `WebGPUEngine` (`create`, `step`, `runStages`, `refreshFreeDensity`, `syncMorphedState`, `readSnapshot`, `syncTo`, `setSource`, `setSwitchOpen`, `uploadPhi`, `uploadElectrodePhi`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `destroy`).
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package.
  * @invariants
  * - WHEN `step(count)` is called, THE webgpu/engine module SHALL encode all `count` iterations of `FULL_STEP` into a single `GPUCommandEncoder` submission without intermediate CPU synchronization.
  * - THE webgpu/engine module SHALL execute compute passes in the exact order `['halfB', 'push', 'bondEvents', 'pump', 'deposit', 'advanceE', 'halfB', 'thermostat', 'finishStep']`.
+ * - WHEN `WebGPUEngine.create` completes or `syncMorphedState(engine)` succeeds in place (`needsRebuild === false`), THE webgpu/engine module SHALL call `refreshFreeDensity()` so `rho[nRho .. 2 * nRho)` holds the snapped free-electron weights before the next `push`; WHEN `syncMorphedState` returns `true` (`needsRebuild`), IT SHALL skip `refreshFreeDensity()` and return `true` so the caller rebuilds; and WHEN a caller invokes `state.uploadParticles` with `fermiPressure > 0`, IT SHALL call `refreshFreeDensity()` before stepping.
  * - WHEN `pollDiagnostics()` is called, THE webgpu/engine module SHALL initiate an asynchronous staging copy into a free slot in the 2-buffer staging ring without blocking or awaiting on the animation loop.
  * - WHEN `updateProbes(probes)` is called with ammeter line segments, THE webgpu/engine module SHALL synchronize active counter lines into `buffers.counterLines` and configure `params.counterCount`.
  * - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
@@ -83,12 +84,20 @@ export class WebGPUEngine {
     engine.registerStage('advanceE', { encode: (pass) => fields.encodeAdvanceE(pass) });
     engine.registerStage('thermostat', { encode: (pass) => thermostat.encodeThermostat(pass) });
     engine.registerStage('finishStep', { encode: (pass) => thermostat.encodeFinishStep(pass) });
+    engine.depositStage = deposit;
+    engine.refreshFreeDensity();
     return engine;
   }
 
   readonly state: GpuState;
   private readonly stages: Partial<Record<StageName, GpuStage>> = {};
   thermostatStage?: ThermostatStage;
+  depositStage?: DepositStage;
+
+  refreshFreeDensity(): void {
+    const d = this.depositStage;
+    if (d) this.state.runPass((pass) => d.encodeFreeRefresh(pass));
+  }
   activeProbes: GpuProbeDef[] = [];
   private diagnosticSeq = 0;
   private lastReceivedDiagnosticSeq = 0;
@@ -371,8 +380,12 @@ export class WebGPUEngine {
     this.state.updatePumpContacts(pump);
   }
 
-  syncMorphedState(engine: SimState): void {
-    this.state.syncMorphedState(engine);
+  syncMorphedState(engine: SimState): boolean {
+    const needsRebuild = this.state.syncMorphedState(engine);
+    if (!needsRebuild) {
+      this.refreshFreeDensity();
+    }
+    return needsRebuild;
   }
 
   /**

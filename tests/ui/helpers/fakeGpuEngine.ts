@@ -1,6 +1,6 @@
 /**
  * @module tests/ui/helpers/fakeGpuEngine.ts — Lightweight Dawn-free `WebGPUEngine` test double for UI and session-controller plumbing tests.
- * @scope Owns `createFakeGpuEngine` and `FakeGpuEngine`, stubbing all `WebGPUEngine` host-facing methods (`step`, `syncTo`, `syncMorphedState`, `updateMaterialTable`, `updateSiteMaterials`, `setSurroundingsTemperature`, `setSwitchOpen`, `setSource`, `uploadPhi`, `updatePumpContacts`, `setWorldParams`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `readSnapshot`, `destroy`), `state.params.usePinnedPhi`, and `device.queue.onSubmittedWorkDone`.
+ * @scope Owns `createFakeGpuEngine` and `FakeGpuEngine`, stubbing all `WebGPUEngine` host-facing methods (`step`, `syncTo`, `syncMorphedState`, `refreshFreeDensity`, `updateMaterialTable`, `updateSiteMaterials`, `setSurroundingsTemperature`, `setSwitchOpen`, `setSource`, `uploadPhi`, `updatePumpContacts`, `setWorldParams`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `readSnapshot`, `destroy`), `state.params.usePinnedPhi`, and `device.queue.onSubmittedWorkDone`.
  * @anti-scope Must never allocate a Dawn `GPU` or `GPUDevice` instance or import `src/sim/engine.ts`.
  * @invariants
  * - WHEN `createFakeGpuEngine(overrides)` is called, THE fakeGpuEngine helper module SHALL return a `vi.fn()`-backed `WebGPUEngine` double recording `stepCalls` and defaulting `syncTo`, `flushDiagnostics`, `readSnapshot`, and `device.queue.onSubmittedWorkDone` to resolved promises.
@@ -29,6 +29,7 @@ export interface FakeGpuEngine {
   step: ReturnType<typeof vi.fn>;
   syncTo: ReturnType<typeof vi.fn>;
   syncMorphedState: ReturnType<typeof vi.fn>;
+  refreshFreeDensity: ReturnType<typeof vi.fn>;
   updateMaterialTable: ReturnType<typeof vi.fn>;
   updateSiteMaterials: ReturnType<typeof vi.fn>;
   setSurroundingsTemperature: ReturnType<typeof vi.fn>;
@@ -53,7 +54,8 @@ export function createFakeGpuEngine(options: FakeGpuEngineOptions = {}): FakeGpu
   const syncTo = vi.fn(
     options.syncToImpl ?? (async (_target: SimState): Promise<void> => undefined),
   );
-  const syncMorphedState = vi.fn();
+  const syncMorphedState = vi.fn(() => false);
+  const refreshFreeDensity = vi.fn();
   const updateMaterialTable = vi.fn();
   const updateSiteMaterials = vi.fn();
   const setSurroundingsTemperature = vi.fn();
@@ -123,6 +125,7 @@ export function createFakeGpuEngine(options: FakeGpuEngineOptions = {}): FakeGpu
     step,
     syncTo,
     syncMorphedState,
+    refreshFreeDensity,
     updateMaterialTable,
     updateSiteMaterials,
     setSurroundingsTemperature,
@@ -154,6 +157,7 @@ export function createFakeGpuEngine(options: FakeGpuEngineOptions = {}): FakeGpu
     step,
     syncTo,
     syncMorphedState,
+    refreshFreeDensity,
     updateMaterialTable,
     updateSiteMaterials,
     setSurroundingsTemperature,

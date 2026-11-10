@@ -9,7 +9,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_BOND_HELPERS` | `src/webgpu/stages/bonds.ts:25` | 0 | 0 |
 | `WGSL_FREEING` | `src/webgpu/stages/bonds.ts:122` | 1 | 7 |
 | `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:337` | 5 | 8 |
-| `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:18` | 2 | 5 |
+| `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:19` | 4 | 5 |
 | `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:22` | 10 | 8 |
 | `WGSL_PUMP` | `src/webgpu/stages/pump.ts:25` | 1 | 6 |
 | `WGSL_PUSH` | `src/webgpu/stages/push.ts:28` | 2 | 8 |
@@ -89,7 +89,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `capturePartnerOf`, `latticeSinkPairs`, `claimNucleus`, `wonNucleus`, `pairKickNuclei`
 
-## `WGSL_DEPOSIT` — `src/webgpu/stages/deposit.ts:18`
+## `WGSL_DEPOSIT` — `src/webgpu/stages/deposit.ts:19`
 
 - Host: `src/webgpu/stages/deposit.ts::WGSL_DEPOSIT` in [src/webgpu/stages/deposit.ts](../../src/webgpu/stages/deposit.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`
@@ -97,6 +97,8 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 ### Entry points of `WGSL_DEPOSIT`
 
 - `depositParticles` — `@compute @workgroup_size(64)`
+- `depositFreeOnly` — `@compute @workgroup_size(64)`
+- `convertFreeOnly` — `@compute @workgroup_size(64)`
 - `depositConvert` — `@compute @workgroup_size(64)`
 
 ### Bindings of `WGSL_DEPOSIT`
@@ -111,7 +113,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Functions of `WGSL_DEPOSIT`
 
-`shape1D`, `ribbonCharge`, `depositLinearPath`
+`shape1D`, `ribbonCharge`, `depositLinearPath`, `depositFreeWeights`
 
 ## `WGSL_FIELDS` — `src/webgpu/stages/fields.ts:22`
 
@@ -218,7 +220,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Functions of `WGSL_PUSH`
 
-`borisPush`, `computeDelta`, `isConductorCode`, `isSemiconductorCode`, `isPAcceptorCode`, `isIntrinsicSemiconductorCode`, `isPDopedSite`, `effectiveOffset`, `transitionDeltaMat`, `transitionDelta`, `handleXCrossing`, `handleYCrossing`, `crossMaterialBoundary`, `reflectDomain`, `siteMatSafe`, `confineToMaterial`, `recordCrossing`
+`borisPush`, `computeDelta`, `isConductorCode`, `isSemiconductorCode`, `isPAcceptorCode`, `isIntrinsicSemiconductorCode`, `isPDopedSite`, `effectiveOffset`, `transitionDeltaMat`, `transitionDelta`, `handleXCrossing`, `handleYCrossing`, `fermiSitePass`, `crossMaterialBoundary`, `reflectDomain`, `siteMatSafe`, `confineToMaterial`, `recordCrossing`
 
 ## `WGSL_THERMOSTAT` — `src/webgpu/stages/thermostat.ts:19`
 

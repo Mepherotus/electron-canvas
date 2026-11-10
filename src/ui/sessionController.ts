@@ -19,7 +19,7 @@
  * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `state.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
  * - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
- * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural, and when `gpuEngine` and `gpuWarmupFrame` are provided on a warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized (skipping warmup when `gpuEngine` is absent).
+ * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping subsequent `gpuEngine` calls (including warmup) when any material patch is structural or when `gpuEngine.syncMorphedState(state)` returns `true` (`needsRebuild`), and when `gpuEngine` and `gpuWarmupFrame` are provided on a warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized (skipping warmup when `gpuEngine` is absent).
  * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
@@ -1999,7 +1999,10 @@ export class SimulationSession {
       morphSceneCells(this.state, step.cellPatches);
       this.sceneVersion++;
       if (!structuralMaterialChange) {
-        options?.gpuEngine?.syncMorphedState(this.state);
+        if (options?.gpuEngine?.syncMorphedState(this.state)) {
+          structuralMaterialChange = true;
+          this.sceneDirtyForRebuild = true;
+        }
       }
     }
 
@@ -2698,7 +2701,24 @@ export class SimulationController {
     this.probeManager.refresh(this.session.probes, this.state, d);
   }
 
+  private pendingRebuild: Promise<void> | null = null;
+
   async rebuildEngines(device?: GPUDevice | null): Promise<void> {
+    if (this.pendingRebuild) {
+      await this.pendingRebuild.catch(() => {});
+    }
+    const run = this.doRebuildEngines(device);
+    this.pendingRebuild = run;
+    try {
+      await run;
+    } finally {
+      if (this.pendingRebuild === run) {
+        this.pendingRebuild = null;
+      }
+    }
+  }
+
+  private async doRebuildEngines(device?: GPUDevice | null): Promise<void> {
     if (device !== undefined) {
       this.device = device;
     }

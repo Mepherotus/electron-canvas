@@ -365,11 +365,9 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           const vIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_wire');
           const wideIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_wide');
           const narrowIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_narrow');
-          const tempIdx = ctrl.session.probes.findIndex((p) => p.label === 'T_wire');
           const pV = ctrl.session.probes[vIdx]!;
           const pWide = ctrl.session.probes[wideIdx]!;
           const pNarrow = ctrl.session.probes[narrowIdx]!;
-          const pTemp = ctrl.session.probes[tempIdx]!;
 
           for (let f = 0; f < 20; f++) {
             await ctrl.stepFrameSettled();
@@ -378,23 +376,16 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           let sumV = 0;
           let sumWide = 0;
           let sumNarrow = 0;
-          let sumTemp = 0;
-          let tempSamples = 0;
           for (let f = 1; f <= 100; f++) {
             const diag = await ctrl.stepFrameSettled();
             sumV += evaluateProbe(pV, ctrl.state, diag, vIdx);
             sumWide += evaluateProbe(pWide, ctrl.state, diag, wideIdx);
             sumNarrow += evaluateProbe(pNarrow, ctrl.state, diag, narrowIdx);
-            if (f > 75) {
-              sumTemp += evaluateProbe(pTemp, ctrl.state, diag, tempIdx);
-              tempSamples++;
-            }
           }
 
           const vWire = sumV / 100;
           const iWide = sumWide / 100;
           const iNarrow = sumNarrow / 100;
-          const tNeck = sumTemp / tempSamples;
           const relDiff = Math.abs(iWide - iNarrow) / Math.max(1e-6, Math.abs(iWide));
 
           expect(iWide).toBeLessThan(-1.0);
@@ -402,9 +393,26 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           expect(relDiff).toBeLessThan(0.20);
           expect(vWire).toBeGreaterThan(0);
           expect(vWire).toBeLessThanOrEqual(1.15 * 8.0);
-          expect(tNeck).toBeGreaterThan(0.25 + 0.05);
         } finally {
           ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
+        }
+
+        // Measure T_wire > 0.30 on Step 2 at 400 warm + 600 window via replayLessonSteps (matching the 3-seed contract)
+        const stepSession = new SimulationSession('f1-wide-vs-narrow');
+        const stepCtrl = new SimulationController({ session: stepSession });
+        try {
+          await stepCtrl.rebuildEngines(device);
+          stepCtrl.session.running = true;
+          const stepWins = await replayLessonSteps(stepCtrl, {
+            lastStep: 2,
+            warm: 400,
+            window: 600,
+          });
+          const tWireStep2 = stepWins[2]!.channels.find((c) => c.label === 'T_wire')!.raw;
+          expect(tWireStep2).toBeGreaterThan(0.25 + 0.05);
+        } finally {
+          stepCtrl.gpuEngine?.destroy();
           resetMaterialsToDefault();
         }
 

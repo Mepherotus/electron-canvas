@@ -1,10 +1,10 @@
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
- * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
+ * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `fermiEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames; must never apply `poissonResidual` to a stepped field where incremental `phi` coupling and `jAlpha` apply.
  * @invariants
- * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world` and `bonds` via live getters on `state` so a context created before `morphSceneCells` reflects the morphed bond topology.
- * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate `kineticElectrons`, `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
+ * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
+ * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate `kineticElectrons`, `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
  * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons.
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return separate electron and nuclear momentum components excluding `Inactive` electrons.
  * - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
@@ -16,12 +16,15 @@
 
 import { slotAnchor, type BondTopology } from '../sim/bonds.js';
 import { ElectronBoundState } from '../sim/particles.js';
+import { MATERIALS, MaterialCode } from '../sim/scene.js';
 import type { SimState } from '../sim/simState.js';
 import type { WorldSettings } from '../sim/world.js';
 import type { GpuSnapshot } from './state.js';
 
 export interface EvaluatorContext {
   world: WorldSettings;
+  materials?: Uint8Array;
+  switchOpen?: boolean;
   width: number;
   height: number;
   bonds: Pick<BondTopology, 'spotCount' | 'spotA' | 'spotB' | 'spotDir' | 'spotStiffness' | 'spotFreeingEnergy'>;
@@ -31,6 +34,8 @@ export interface EvaluatorContext {
 export function evaluatorContext(state: SimState): EvaluatorContext {
   return {
     get world() { return state.world; },
+    get materials() { return state.scene.materials; },
+    get switchOpen() { return state.scene.switchOpen; },
     width: state.scene.width,
     height: state.scene.height,
     get bonds() { return state.bonds; },
@@ -45,6 +50,7 @@ export interface SnapshotEnergy {
   bondPotential: number;
   corePotential: number;
   field: number;
+  fermi: number;
   total: number;
 }
 
@@ -183,7 +189,9 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
   const cellArea = world.dx * world.dx;
   const field = (0.5 * eps0 * (sumEx2 + sumEy2) + (0.5 / mu0) * sumBz2) * cellArea;
 
+  const fermi = fermiEnergy(snap, ctx);
   const total =
+    fermi +
     kineticElectrons +
     kineticNuclei +
     nucleusSprings +
@@ -198,6 +206,7 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
     bondPotential,
     corePotential,
     field,
+    fermi,
     total,
   };
 }
@@ -283,4 +292,74 @@ export function continuityResidual(
     }
   }
   return maxRes;
+}
+
+const roundHalfEven = (x: number): number => {
+  const r = Math.round(x);
+  return Math.abs(x - Math.trunc(x)) === 0.5 ? (r % 2 === 0 ? r : r - 1) : r;
+};
+
+function fermiSitePassTs(code: number, switchOpen: boolean): boolean {
+  if (code <= 0) return false;
+  const mat = MATERIALS[code as MaterialCode];
+  if (!mat) return false;
+  const conductor =
+    !(code === MaterialCode.Switch && switchOpen) &&
+    Boolean(mat.hasNucleus) &&
+    mat.bondSlots === 0 &&
+    mat.valenceElectrons > 0;
+  const semi = mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.0;
+  return conductor || semi;
+}
+
+/**
+ * Evaluates the free-electron pair Fermi energy `U_F = K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)`
+ * in Float64 using snapped CIC weights and walkable dual node areas `A_g = m_g / (4 * kN^2)`.
+ */
+export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): number {
+  const K = ctx.world.fermiPressure ?? 0;
+  if (!(K > 0) || !ctx.materials) return 0;
+  const dx = ctx.world.dx;
+  const kN = Math.max(2, Math.round(1 / dx));
+  const W = ctx.width;
+  const H = ctx.height;
+  const nx = Math.round(W / dx);
+  const ny = Math.round(H / dx);
+  const stride = nx + 1;
+  const pass = (I: number, J: number): number =>
+    I < 0 || J < 0 || I >= W || J >= H ? 0 : fermiSitePassTs(ctx.materials![J * W + I]!, !!ctx.switchOpen) ? 1 : 0;
+  const invQ = 4 * kN * kN;
+  const invA = new Float64Array(stride * (ny + 1));
+  for (let j = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const L = i <= 0 ? -1 : Math.floor((i - 1) / kN), R = Math.floor(i / kN);
+      const B = j <= 0 ? -1 : Math.floor((j - 1) / kN), T = Math.floor(j / kN);
+      const m = pass(L, B) + pass(R, B) + pass(L, T) + pass(R, T);
+      invA[j * stride + i] = m > 0 ? invQ / m : 0;
+    }
+  }
+  const Q = new Float64Array(stride * (ny + 1));
+  let self = 0;
+  const { electrons } = snap;
+  for (let p = 0; p < electrons.x.length; p++) {
+    if (electrons.bound[p] !== ElectronBoundState.Free) continue;
+    const u1 = roundHalfEven(Math.fround(Math.fround(electrons.x[p]! * kN) * 256)) / 256;
+    const v1 = roundHalfEven(Math.fround(Math.fround(electrons.y[p]! * kN) * 256)) / 256;
+    const i0 = Math.floor(u1);
+    const j0 = Math.floor(v1);
+    const fx = u1 - i0;
+    const fy = v1 - j0;
+    const w = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+    for (let k = 0; k < 4; k++) {
+      const ii = i0 + (k & 1);
+      const jj = j0 + (k >> 1);
+      if (ii < 0 || jj < 0 || ii > nx || jj > ny) continue;
+      const g = jj * stride + ii;
+      Q[g] += w[k]!;
+      self += w[k]! * w[k]! * invA[g]!;
+    }
+  }
+  let sum = 0;
+  for (let g = 0; g < Q.length; g++) sum += Q[g]! * Q[g]! * invA[g]!;
+  return 0.5 * K * (sum - self);
 }

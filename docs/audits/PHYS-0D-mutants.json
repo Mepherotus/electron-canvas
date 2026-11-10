@@ -58,8 +58,8 @@
       "targetFile": "src/webgpu/stages/push.ts",
       "targetTest": "tests/gpu/tier1-fermi.test.ts",
       "archetype": "fermi-gradient-weights",
-      "originalSnippet": "let dnx = ((1.0 - fy) * (n10 - n00) + fy * (n11 - n01)) / params.dx;",
-      "mutatedSnippet": "let dnx = ((1.0 - fx) * (n10 - n00) + fx * (n11 - n01)) / params.dx;",
+      "originalSnippet": "let dnx = ((1.0 - fy) * (n10 - n00) + fy * (n11 - n01)) * fk;",
+      "mutatedSnippet": "let dnx = ((1.0 - fx) * (n10 - n00) + fx * (n11 - n01)) * fk;",
       "failureMode": "The x-gradient is interpolated along the wrong axis; an affine density hides it.",
       "analyticalOracle": "Force-energy consistency at positions where n_f varies in both axes."
     },
@@ -98,8 +98,8 @@
       "targetFile": "src/webgpu/engine.ts",
       "targetTest": "tests/gpu/tier1-fermi.test.ts",
       "archetype": "free-morph-refresh",
-      "originalSnippet": "    this.state.syncMorphedState(engine);\n    this.refreshFreeDensity();",
-      "mutatedSnippet": "    this.state.syncMorphedState(engine);",
+      "originalSnippet": "    if (!needsRebuild) {\n      this.refreshFreeDensity();\n    }",
+      "mutatedSnippet": "    if (false) {\n      this.refreshFreeDensity();\n    }",
       "failureMode": "After a lesson-step morph the free region holds the old electrons.",
       "analyticalOracle": "Free-region oracle right after syncMorphedState."
     },

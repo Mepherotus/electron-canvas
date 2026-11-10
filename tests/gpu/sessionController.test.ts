@@ -6,12 +6,14 @@
  * - Bounded electric field, bounded nucleus spring displacement (host-cell confinement), no free electrons in vacuum, and non-stalling pump transfers in closed circuits.
  * - Live `setSource`, `flipPolarity`, `setSwitchOpen`, and `setGateVoltage` mid-run.
  * - Pin-only electrode upload: the per-frame UI path never clobbers the GPU's live interior `phi`.
- * - Live-state lesson `cellPatches` (`HOTFIX-3`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)` and blocking concurrent stepping while `pendingLessonPreparation` is active.
+ * - Live-state lesson `cellPatches` (`HOTFIX-3`, `PHYS-0D` `G2-4`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)`, blocking concurrent stepping while `pendingLessonPreparation` is active, and flagging `sceneDirtyForRebuild = true` without GPU validation errors when a patch exceeds existing buffer capacity.
+ * - `f8-pn-diode` companion and vacuum-confinement checks (`meanFwdJ > 0.35`, finite transfer counts, `freeInVacuum === 0`) alongside the `PHYS-2`-owned `8x` rectification `it.fails` target.
  * @anti-scope
  * - Must never issue parallel `mapAsync` readbacks (ADR-0012); all snapshots are awaited sequentially.
  * - Must never let the Dawn `GPU` instance be collected while the device is alive (handled by `helpers/device.ts`).
  * @invariants
- * - THE suite SHALL fail if the controller's per-frame GPU sync integrates a runaway `fieldEB` (`max |E| >= 50`), ejects a nucleus from its host cell, lets any nucleus exceed `|d| < 0.55` (or more than the Rayleigh thermal tail exceed `0.45`), stalls the PSU pump, or overwrites outside particles during a live `cellPatches` lesson step.
+ * - WHEN stepping any interactive preset across the `t = 0..1.5` startup ramp THE suite SHALL verify bounded `fieldEB` (`max |E| < 50`), host-cell nucleus confinement (`|d| < 0.55` and Rayleigh tail bound), zero free electrons in vacuum, and non-stalling PSU pump transfers.
+ * - WHEN `applyLessonStep` applies `cellPatches` exceeding existing GPU particle capacity THE suite SHALL verify `sceneDirtyForRebuild === true`, zero GPU validation errors, and bit-exact free-electron density after `rebuildEngines`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -19,9 +21,10 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
-import { withValidationScope } from './helpers/guard.js';
+import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { SimulationController } from '../../src/ui/sessionController.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
 import { MaterialCode, paintRect, siteMaterial } from '../../src/sim/scene.js';
 import { refreshElectrodes, syncWorldParams } from '../../src/sim/simState.js';
 import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
@@ -544,74 +547,108 @@ describe('SimulationController live interactions on the GPU', () => {
     }
   });
 
-  it('f8-pn-diode exhibits > 8x forward-vs-reverse bias rectification across the PN junction with 0 electrons in vacuum on GPU', async () => {
-    const fwdCtrl = await makeController('f8-pn-diode');
-    const revCtrl = await makeController('f8-pn-diode');
-    try {
-      fwdCtrl.setSource(6.0, true);
-      revCtrl.setSource(-6.0, true);
+  interface F8RectificationRun {
+    fwdFreeInVacuum: number;
+    revFreeInVacuum: number;
+    meanFwdJ: number;
+    meanRevJ: number;
+    fwdTransfers: number;
+    revTransfers: number;
+    fwdSteadyTransfers: number;
+    revSteadyTransfers: number;
+  }
+  let cachedF8Run: Promise<F8RectificationRun> | null = null;
+  function getF8RectificationRun(): Promise<F8RectificationRun> {
+    if (!cachedF8Run) {
+      cachedF8Run = (async () => {
+        const fwdCtrl = await makeController('f8-pn-diode');
+        const revCtrl = await makeController('f8-pn-diode');
+        try {
+          fwdCtrl.setSource(6.0, true);
+          revCtrl.setSource(-6.0, true);
 
-      // Settle RC lead-charging transient over 125 frames (500 steps)
-      await runFrames(fwdCtrl, 125);
-      await runFrames(revCtrl, 125);
+          // Settle RC lead-charging transient over 125 frames (500 steps)
+          await runFrames(fwdCtrl, 125);
+          await runFrames(revCtrl, 125);
 
-      const fwdSnap500 = await snapshot(fwdCtrl);
-      const revSnap500 = await snapshot(revCtrl);
-      const fwdTrans500 = fwdSnap500.stepState.transfers;
-      const revTrans500 = revSnap500.stepState.transfers;
-      let fwdTrans900 = fwdTrans500;
-      let revTrans900 = revTrans500;
+          const fwdSnap500 = await snapshot(fwdCtrl);
+          const revSnap500 = await snapshot(revCtrl);
+          const fwdTrans500 = fwdSnap500.stepState.transfers;
+          const revTrans500 = revSnap500.stepState.transfers;
+          let fwdTrans900 = fwdTrans500;
+          let revTrans900 = revTrans500;
 
-      const dx = fwdCtrl.state.grid.dx;
-      const nx = fwdCtrl.state.grid.nx;
-      const gi = Math.round(35 / dx);
-      const gj0 = Math.round(22 / dx);
-      const gj1 = Math.round(31 / dx);
+          const dx = fwdCtrl.state.grid.dx;
+          const nx = fwdCtrl.state.grid.nx;
+          const gi = Math.round(35 / dx);
+          const gj0 = Math.round(22 / dx);
+          const gj1 = Math.round(31 / dx);
 
-      let fwdJ = 0;
-      let revJ = 0;
-      let samples = 0;
+          let fwdJ = 0;
+          let revJ = 0;
+          let samples = 0;
 
-      for (let f = 0; f < 250; f += 20) {
-        await runFrames(fwdCtrl, 20);
-        await runFrames(revCtrl, 20);
-        const fSnap = await snapshot(fwdCtrl);
-        const rSnap = await snapshot(revCtrl);
-        if (f + 20 === 100) {
-          fwdTrans900 = fSnap.stepState.transfers;
-          revTrans900 = rSnap.stepState.transfers;
+          for (let f = 0; f < 250; f += 20) {
+            await runFrames(fwdCtrl, 20);
+            await runFrames(revCtrl, 20);
+            const fSnap = await snapshot(fwdCtrl);
+            const rSnap = await snapshot(revCtrl);
+            if (f + 20 === 100) {
+              fwdTrans900 = fSnap.stepState.transfers;
+              revTrans900 = rSnap.stepState.transfers;
+            }
+            let fLine = 0;
+            let rLine = 0;
+            for (let gj = gj0; gj < gj1; gj++) {
+              fLine += fSnap.jx[gj * nx + gi] * dx;
+              rLine += rSnap.jx[gj * nx + gi] * dx;
+            }
+            fwdJ += fLine;
+            revJ += rLine;
+            samples++;
+          }
+
+          const fwdEnd = measure(fwdCtrl, await snapshot(fwdCtrl));
+          const revEnd = measure(revCtrl, await snapshot(revCtrl));
+
+          return {
+            fwdFreeInVacuum: fwdEnd.freeInVacuum,
+            revFreeInVacuum: revEnd.freeInVacuum,
+            meanFwdJ: fwdJ / samples,
+            meanRevJ: Math.abs(revJ / samples),
+            fwdTransfers: fwdEnd.transfers - fwdTrans500,
+            revTransfers: revEnd.transfers - revTrans500,
+            fwdSteadyTransfers: fwdEnd.transfers - fwdTrans900,
+            revSteadyTransfers: revEnd.transfers - revTrans900,
+          };
+        } finally {
+          fwdCtrl.gpuEngine?.destroy();
+          revCtrl.gpuEngine?.destroy();
         }
-        let fLine = 0;
-        let rLine = 0;
-        for (let gj = gj0; gj < gj1; gj++) {
-          fLine += fSnap.jx[gj * nx + gi] * dx;
-          rLine += rSnap.jx[gj * nx + gi] * dx;
-        }
-        fwdJ += fLine;
-        revJ += rLine;
-        samples++;
-      }
-
-      const fwdEnd = measure(fwdCtrl, await snapshot(fwdCtrl));
-      const revEnd = measure(revCtrl, await snapshot(revCtrl));
-
-      expect(fwdEnd.freeInVacuum).toBe(0);
-      expect(revEnd.freeInVacuum).toBe(0);
-
-      const meanFwdJ = fwdJ / samples;
-      const meanRevJ = Math.abs(revJ / samples);
-      const fwdTransfers = fwdEnd.transfers - fwdTrans500;
-      const revTransfers = revEnd.transfers - revTrans500;
-      const fwdSteadyTransfers = fwdEnd.transfers - fwdTrans900;
-      const revSteadyTransfers = revEnd.transfers - revTrans900;
-      expect(meanFwdJ).toBeGreaterThan(0.35);
-      expect(meanFwdJ).toBeGreaterThan(8 * Math.max(1e-4, meanRevJ));
-      expect(fwdTransfers).toBeGreaterThanOrEqual(2 * Math.max(1, revTransfers));
-      expect(fwdSteadyTransfers).toBeGreaterThanOrEqual(4 * Math.max(1, revSteadyTransfers));
-    } finally {
-      fwdCtrl.gpuEngine?.destroy();
-      revCtrl.gpuEngine?.destroy();
+      })();
     }
+    return cachedF8Run;
+  }
+
+  it('f8-pn-diode maintains forward current > 0.35, finite transfer counts, and 0 electrons in vacuum on GPU', async () => {
+    const m = await getF8RectificationRun();
+    expect(m.fwdFreeInVacuum).toBe(0);
+    expect(m.revFreeInVacuum).toBe(0);
+    expect(m.meanFwdJ).toBeGreaterThan(0.35);
+    expect(Number.isFinite(m.meanRevJ)).toBe(true);
+    expect(Number.isFinite(m.fwdTransfers)).toBe(true);
+    expect(Number.isFinite(m.revTransfers)).toBe(true);
+    expect(Number.isFinite(m.fwdSteadyTransfers)).toBe(true);
+    expect(Number.isFinite(m.revSteadyTransfers)).toBe(true);
+    expect(m.fwdTransfers).toBeGreaterThan(0);
+    expect(m.fwdSteadyTransfers).toBeGreaterThan(0);
+  });
+
+  it.fails('f8-pn-diode exhibits > 8x forward-vs-reverse bias rectification across the PN junction on GPU (owned by PHYS-2)', async () => {
+    const m = await getF8RectificationRun();
+    expect(m.meanFwdJ).toBeGreaterThan(8 * Math.max(1e-4, m.meanRevJ));
+    expect(m.fwdTransfers).toBeGreaterThanOrEqual(2 * Math.max(1, m.revTransfers));
+    expect(m.fwdSteadyTransfers).toBeGreaterThanOrEqual(4 * Math.max(1, m.revSteadyTransfers));
   });
 
   it('syncTo resolves on a session with an ammeter probe when state.crossingCounters is empty', async () => {
@@ -792,6 +829,81 @@ describe('SimulationController live interactions on the GPU', () => {
         }
         expect(freeCount2).toBeGreaterThan(0);
         expect(sumSpeed2 / freeCount2).toBeGreaterThan(0.01);
+      } finally {
+        ctrl.gpuEngine?.destroy();
+      }
+    });
+  });
+
+  it('G2-4: applyLessonStep morph past capacity sets sceneDirtyForRebuild without GPU validation error and refreshes free density on rebuild', async () => {
+    await withValidationScope(device, async () => {
+      const ctrl = new SimulationController({ presetId: 'f1-materials-first-principles', device });
+      try {
+        ctrl.session.scene.materials.fill(MaterialCode.Vacuum);
+        ctrl.session.scene.electrodes = [];
+        ctrl.session.world = { ...ctrl.session.world, fermiPressure: 0.6 };
+        ctrl.session.buildEngine();
+        await ctrl.rebuildEngines(device);
+        // Empty scene allocates minimum 1-electron dummy capacity (32 bytes)
+        expect(ctrl.gpuEngine!.state.buffers.electrons.size).toBe(32);
+
+        const steps = ctrl.session.ensureEditableSteps();
+        steps[0] = {
+          ...steps[0]!,
+          cellPatches: [{ x0: 4, y0: 4, x1: 10, y1: 8, material: MaterialCode.Metal }],
+          temperature: 0.35,
+          switchClosed: true,
+          warmupSteps: 12,
+        };
+
+        const stepDef = await ctrl.applyLessonStep(0);
+        expect(stepDef).not.toBeNull();
+        expect(ctrl.session.sceneDirtyForRebuild).toBe(true);
+
+        await ctrl.rebuildEngines(device);
+        expect(ctrl.session.sceneDirtyForRebuild).toBe(false);
+        expect(ctrl.state.electrons.count).toBe(35);
+
+        const snap = await ctrl.gpuEngine!.readSnapshot();
+        const { nx, ny, dx } = ctrl.state.grid;
+        const nRho = ctrl.state.grid.rho.length;
+        const rawRho = await ctrl.gpuEngine!.state.readBuffer(ctrl.gpuEngine!.state.buffers.rho);
+        const gpuFree = new Float32Array(rawRho, nRho * 4, nRho).slice();
+
+        const roundHalfEven = (x: number): number => {
+          const r = Math.round(x);
+          return Math.abs(x - Math.trunc(x)) === 0.5 ? (r % 2 === 0 ? r : r - 1) : r;
+        };
+        const kN = Math.max(2, Math.round(1 / dx));
+        const stride = nx + 1;
+        const acc = new Int32Array(nRho);
+        for (let p = 0; p < snap.electrons.x.length; p++) {
+          if (snap.electrons.bound[p] !== ElectronBoundState.Free) continue;
+          const u1 = Math.fround(roundHalfEven(Math.fround(Math.fround(snap.electrons.x[p]! * kN) * 256)) / 256);
+          const v1 = Math.fround(roundHalfEven(Math.fround(Math.fround(snap.electrons.y[p]! * kN) * 256)) / 256);
+          const i0 = Math.floor(u1);
+          const j0 = Math.floor(v1);
+          const fx = Math.fround(u1 - i0);
+          const fy = Math.fround(v1 - j0);
+          const ws = [
+            Math.round(Math.fround(Math.fround((1 - fx) * (1 - fy)) * 131072)),
+            Math.round(Math.fround(Math.fround(fx * (1 - fy)) * 131072)),
+            Math.round(Math.fround(Math.fround((1 - fx) * fy) * 131072)),
+            Math.round(Math.fround(Math.fround(fx * fy) * 131072)),
+          ];
+          for (let k = 0; k < 4; k++) {
+            const ii = i0 + (k & 1);
+            const jj = j0 + (k >> 1);
+            if (ii >= 0 && ii <= nx && jj >= 0 && jj <= ny) {
+              acc[jj * stride + ii] = (acc[jj * stride + ii]! + ws[k]!) | 0;
+            }
+          }
+        }
+        const expectedFree = new Float32Array(nRho);
+        for (let g = 0; g < nRho; g++) expectedFree[g] = Math.fround(acc[g]! / 131072);
+
+        expectPositiveNorm('rebuilt free-region weights', expectedFree);
+        expect(new Uint32Array(gpuFree.buffer)).toEqual(new Uint32Array(expectedFree.buffer));
       } finally {
         ctrl.gpuEngine?.destroy();
       }

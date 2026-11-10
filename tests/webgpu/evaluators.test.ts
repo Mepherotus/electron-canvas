@@ -4,12 +4,13 @@
  * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
  * @invariants
  * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
- * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
+ * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json` and `docs/audits/PHYS-0D-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 import { describe, it, expect } from 'vitest';
 import {
+  evaluatorContext,
   snapshotEnergy,
   snapshotTotalCharge,
   snapshotMomentum,
@@ -19,6 +20,8 @@ import {
 } from '../../src/webgpu/evaluators.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
 import { ElectronBoundState } from '../../src/sim/particles.js';
+import { MaterialCode, createScene, paintRect } from '../../src/sim/scene.js';
+import { buildSimState } from '../../src/sim/simState.js';
 import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
 import { expectPositiveNorm, withValidationScope } from '../gpu/helpers/guard.js';
 
@@ -300,6 +303,142 @@ describe('snapshotEnergy closed-form oracles', () => {
     const eE = snapshotEnergy(snapE, ctxE);
     const N = snapE.ex.length;
     expect(eE.field).toBeCloseTo(0.5 * 1 * N * 0.25, 10);
+  });
+
+  it('D11 & D12: evaluates snapshotEnergy.fermi to 0 for a single electron and matches K/2 sum_g invA_g (Q_g^2 - sum_p w_pg^2) for two sharing electrons in Metal', () => {
+    const K = 0.6;
+    const materials = new Uint8Array(16).fill(MaterialCode.Metal);
+
+    // 1. Single free electron at (2.25, 2.25) -> exact self-pair cancellation (kills D12)
+    const { snap: singleSnap, ctx: singleCtx } = makeEmptyFixture({
+      world: { dx: 0.5, fermiPressure: K, electronMass: 1 },
+      width: 4,
+      height: 4,
+      eCount: 1,
+    });
+    singleCtx.materials = materials;
+    singleSnap.electrons.bound[0] = ElectronBoundState.Free;
+    singleSnap.electrons.x[0] = 2.25;
+    singleSnap.electrons.y[0] = 2.25;
+    const singleE = snapshotEnergy(singleSnap, singleCtx);
+    expect(singleE.fermi).toBe(0);
+    expect(singleE.total).toBe(0);
+
+    // 2. Two free electrons sharing interior Metal nodes (4..5, 4..5) at dx = 0.5 (kills D11):
+    // e0 at (2.25, 2.25) -> w0 = [1/4, 1/4, 1/4, 1/4]; e1 at (2.125, 2.375) -> sum w1 = 1; invA_g = 4 on all 4 nodes.
+    // U_F = K * sum_g invA_g * w0_g * w1_g = 0.6 * 4 * (1/4) * 1 = 0.6; plus KE(e0) = 0.5 * 1 * 4 = 2.0 -> total = 2.6.
+    const { snap: pairSnap, ctx: pairCtx } = makeEmptyFixture({
+      world: { dx: 0.5, fermiPressure: K, electronMass: 1 },
+      width: 4,
+      height: 4,
+      eCount: 4,
+      nCount: 1,
+      spotCount: 1,
+    });
+    pairCtx.materials = materials;
+    pairCtx.bonds.spotStiffness[0] = 0;
+    pairCtx.bonds.spotFreeingEnergy[0] = 0;
+    pairSnap.electrons.bound[0] = ElectronBoundState.Free;
+    pairSnap.electrons.x[0] = 2.25;
+    pairSnap.electrons.y[0] = 2.25;
+    pairSnap.electrons.vx[0] = 2.0;
+
+    pairSnap.electrons.bound[1] = ElectronBoundState.Free;
+    pairSnap.electrons.x[1] = 2.125;
+    pairSnap.electrons.y[1] = 2.375;
+
+    // Bound and Inactive electrons at the same spot must not contribute to U_F
+    pairSnap.electrons.bound[2] = ElectronBoundState.Bound;
+    pairSnap.electrons.slot[2] = 0;
+    pairSnap.electrons.x[2] = 2.25;
+    pairSnap.electrons.y[2] = 2.25;
+    pairSnap.electrons.bound[3] = ElectronBoundState.Inactive;
+    pairSnap.electrons.x[3] = 2.25;
+    pairSnap.electrons.y[3] = 2.25;
+
+    const pairE = snapshotEnergy(pairSnap, pairCtx);
+    expectPositiveNorm('pair snapshotEnergy.fermi', pairE.fermi);
+    expect(pairE.fermi).toBeCloseTo(0.6, 12);
+    expect(pairE.total).toBeCloseTo(2.6, 12);
+
+    // Without materials, fermi is 0
+    delete pairCtx.materials;
+    expect(snapshotEnergy(pairSnap, pairCtx).fermi).toBe(0);
+  });
+
+  it('D13: evaluates walkable dual-area normalization next to a vertical Metal|Vacuum wall at x = I >= 1, at a convex corner, and across evaluatorContext switchOpen', () => {
+    const K = 0.6;
+    const width = 6;
+    const height = 6;
+    const materials = new Uint8Array(width * height).fill(MaterialCode.Vacuum);
+    for (let j = 2; j < 5; j++) {
+      for (let i = 2; i < 5; i++) {
+        materials[j * width + i] = MaterialCode.Metal;
+      }
+    }
+
+    // 1. Vertical wall at x = 2 (I = 2 >= 1) at dx = 0.25 (kN = 4, invQ = 64):
+    // Both electrons at (2.125, 3.25) -> u = 8.5, v = 13.0 -> nodes (8, 13) [wall, m = 2, invA = 32, w = 0.5]
+    // and (9, 13) [interior, m = 4, invA = 16, w = 0.5]. U_F = 0.6 * (32 * 0.25 + 16 * 0.25) = 7.2.
+    const { snap: wallSnap, ctx: wallCtx } = makeEmptyFixture({
+      world: { dx: 0.25, fermiPressure: K },
+      width,
+      height,
+      eCount: 2,
+    });
+    wallCtx.materials = materials;
+    wallSnap.electrons.bound[0] = ElectronBoundState.Free;
+    wallSnap.electrons.bound[1] = ElectronBoundState.Free;
+    wallSnap.electrons.x[0] = 2.125;
+    wallSnap.electrons.y[0] = 3.25;
+    wallSnap.electrons.x[1] = 2.125;
+    wallSnap.electrons.y[1] = 3.25;
+
+    const wallE = snapshotEnergy(wallSnap, wallCtx);
+    expectPositiveNorm('wall snapshotEnergy.fermi', wallE.fermi);
+    expect(wallE.fermi).toBeCloseTo(7.2, 12);
+
+    // 2. Convex corner at (2, 2) at dx = 0.5 (kN = 2, invQ = 16):
+    // Both electrons at (2.125, 2.125) -> fx = 0.25, fy = 0.25 -> w = [9/16, 3/16, 3/16, 1/16]
+    // on nodes (4,4)[m=1, invA=16], (5,4)[m=2, invA=8], (4,5)[m=2, invA=8], (5,5)[m=4, invA=4].
+    // sum_g invA_g * w_g^2 = 81/16 + 9/32 + 9/32 + 1/64 = 361/64 -> U_F = 0.6 * 361 / 64 = 3.384375.
+    const { snap: cornerSnap, ctx: cornerCtx } = makeEmptyFixture({
+      world: { dx: 0.5, fermiPressure: K },
+      width,
+      height,
+      eCount: 2,
+    });
+    cornerCtx.materials = materials;
+    cornerSnap.electrons.bound[0] = ElectronBoundState.Free;
+    cornerSnap.electrons.bound[1] = ElectronBoundState.Free;
+    cornerSnap.electrons.x[0] = 2.125;
+    cornerSnap.electrons.y[0] = 2.125;
+    cornerSnap.electrons.x[1] = 2.125;
+    cornerSnap.electrons.y[1] = 2.125;
+
+    const cornerE = snapshotEnergy(cornerSnap, cornerCtx);
+    expectPositiveNorm('convex corner snapshotEnergy.fermi', cornerE.fermi);
+    expect(cornerE.fermi).toBeCloseTo(3.384375, 12);
+
+    // 3. Live switchOpen getter on evaluatorContext(state) toggles Switch walkability
+    const swScene = createScene(4, 4, 1);
+    paintRect(swScene, 1, 1, 3, 3, MaterialCode.Switch);
+    swScene.switchOpen = false;
+    const swState = buildSimState(swScene, { dx: 0.5, fermiPressure: K, coreRepulsion: 0 });
+    const liveCtx = evaluatorContext(swState);
+    const { snap: swSnap } = makeEmptyFixture({ world: swState.world, width: 4, height: 4, eCount: 2 });
+    swSnap.electrons.bound[0] = ElectronBoundState.Free;
+    swSnap.electrons.bound[1] = ElectronBoundState.Free;
+    swSnap.electrons.x[0] = 2.0;
+    swSnap.electrons.y[0] = 2.0;
+    swSnap.electrons.x[1] = 2.0;
+    swSnap.electrons.y[1] = 2.0;
+
+    const closedSwitchFermi = snapshotEnergy(swSnap, liveCtx).fermi;
+    expectPositiveNorm('closed-switch fermi', closedSwitchFermi);
+    expect(closedSwitchFermi).toBeCloseTo(2.4, 12); // node (4, 4) interior of [1,3)x[1,3): m=4, invA=4 -> 0.6 * 4 = 2.4
+    swState.scene.switchOpen = true;
+    expect(snapshotEnergy(swSnap, liveCtx).fermi).toBe(0);
   });
 });
 

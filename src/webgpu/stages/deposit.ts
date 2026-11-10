@@ -1,11 +1,12 @@
 /**
- * @module src/webgpu/stages/deposit.ts — Executes exact fixed-point charge-conserving Cloud-in-Cell and Esirkepov current deposition on the GPU.
- * @scope Owns `WGSL_DEPOSIT` (`depositParticles`, `depositConvert`) and `DepositStage`.
- * @anti-scope Must never use non-atomic floating-point writes during parallel particle deposition; must never omit `DEPOSIT_SNAP` position snapping before evaluating Esirkepov shape products.
+ * @module src/webgpu/stages/deposit.ts — Executes exact fixed-point charge-conserving Cloud-in-Cell, Esirkepov current, and free-electron density deposition on the GPU.
+ * @scope Owns `WGSL_DEPOSIT` (`depositParticles`, `depositConvert`, `depositFreeOnly`, `convertFreeOnly`) and `DepositStage` (including `encodeFreeRefresh`).
+ * @anti-scope Must never use non-atomic floating-point writes during parallel particle deposition; must never omit `DEPOSIT_SNAP` position snapping before evaluating Esirkepov shape products; must never divide the `rho[nRho .. 2 * nRho)` free-electron weight slice by `dx^2`.
  * @invariants
- * - THE stages/deposit module SHALL snap particle coordinates to `1 / DEPOSIT_SNAP` (`1/256` cell) and scale weights by `CHARGE_SCALE` (`131072.0`) into `atomic<i32>` accumulators so discrete charge continuity holds identically across threads.
+ * - THE stages/deposit module SHALL convert particle coordinates to field-node units via exact integer multiplication (`pos * f32(max(2, i32(round(1.0 / params.dx))))`), snap to `1 / DEPOSIT_SNAP` (`1/256` cell), and scale weights by `CHARGE_SCALE` (`131072.0`) into `atomic<i32>` accumulators so discrete charge continuity and single-particle free-weight cancellation hold identically across threads.
+ * - WHEN `depositParticles` processes a free electron (`bound == 0u`), THE stages/deposit module SHALL also accumulate its positive snapped CIC weights (`round(w * CHARGE_SCALE)`) into the free region `accum[nJ + nRho .. nJ + 2 * nRho)`.
  * - WHEN `paramRibbonTransfer()` is enabled and an electron's single-step displacement satisfies `dx^2 + dy^2 > 2.25`, THE stages/deposit module SHALL decompose the current across 16 horizontal ribbons (`M = 16`) matching `depositRibbonTransfer`.
- * - WHEN `depositConvert` completes, THE stages/deposit module SHALL divide fixed-point integer totals by `CHARGE_SCALE` into `fieldJ` (`Jx`, `Jy`) and `rho` while zeroing `accum` via `atomicExchange`.
+ * - WHEN `depositConvert` completes, THE stages/deposit module SHALL divide fixed-point integer totals into `fieldJ` (`Jx`, `Jy`), `rho[0 .. nRho)` (`f32(accRho) / (CHARGE_SCALE * dx * dx)`), and raw `rho[nRho .. 2 * nRho)` (`f32(accF) / CHARGE_SCALE`) while zeroing `accum`, and `depositFreeOnly` / `convertFreeOnly` SHALL refresh only the free region on demand without modifying `fieldJ` or `rho[0 .. nRho)`.
  * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
  * @see ../../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
@@ -163,12 +164,14 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
   var q: f32;
   var p0: vec2<f32>;
   var p1: vec2<f32>;
+  var isFree = false;
 
   if (p < params.electronCount) {
     let e = electrons[p];
     if (e.bound == 2u) {
       return;
     }
+    isFree = e.bound == 0u;
     q = -1.0;
     p0 = e.oldPos;
     p1 = e.pos;
@@ -185,17 +188,19 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   let dx = params.dx;
+  let kN = max(2, i32(round(1.0 / dx)));
+  let fk = f32(kN);
   let nx = params.nx;
   let ny = params.ny;
   let nEx = nx * (ny + 1u);
   let nEy = (nx + 1u) * ny;
   let rhoBase = nEx + nEy;
 
-  // Snap old and new positions in field-cell units
-  let u0 = round((p0.x / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
-  let v0 = round((p0.y / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
-  let u1 = round((p1.x / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
-  let v1 = round((p1.y / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  // Snap old and new positions in field-cell units via exact integer multiply
+  let u0 = round((p0.x * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  let v0 = round((p0.y * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  let u1 = round((p1.x * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  let v1 = round((p1.y * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
 
   let moveSq = dot(p1 - p0, p1 - p0);
   if (p < params.electronCount && paramRibbonTransfer() && moveSq > 2.25) {
@@ -207,7 +212,7 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
     let M: i32 = 16;
     for (var m: i32 = 0; m < M; m = m + 1) {
       let ym = yMin + ((f32(m) + 0.5) / 16.0) * (yMax - yMin);
-      let vm = round((ym / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+      let vm = round((ym * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
       depositLinearPath(u0, v0, u0, vm, q, m, M, dx, nx, ny, nEx);
       depositLinearPath(u0, vm, u1, vm, q, m, M, dx, nx, ny, nEx);
       depositLinearPath(u1, vm, u1, v1, q, m, M, dx, nx, ny, nEx);
@@ -243,6 +248,63 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
     let idx = rhoBase + u32(j0 + 1) * (nx + 1u) + u32(i0 + 1);
     atomicAdd(&accum[idx], w11);
   }
+  if (isFree) {
+    depositFreeWeights(u1, v1, rhoBase + (nx + 1u) * (ny + 1u), nx, ny);
+  }
+}
+
+fn depositFreeWeights(u1: f32, v1: f32, freeBase: u32, nx: u32, ny: u32) {
+  let i0 = i32(floor(u1));
+  let j0 = i32(floor(v1));
+  let fx = u1 - f32(i0);
+  let fy = v1 - f32(j0);
+  var ws = array<i32, 4>(
+    i32(round((1.0 - fx) * (1.0 - fy) * CHARGE_SCALE)),
+    i32(round(fx * (1.0 - fy) * CHARGE_SCALE)),
+    i32(round((1.0 - fx) * fy * CHARGE_SCALE)),
+    i32(round(fx * fy * CHARGE_SCALE))
+  );
+  for (var k = 0; k < 4; k = k + 1) {
+    let ii = i0 + (k & 1);
+    let jj = j0 + (k >> 1u);
+    if (ii >= 0 && ii <= i32(nx) && jj >= 0 && jj <= i32(ny)) {
+      atomicAdd(&accum[freeBase + u32(jj) * (nx + 1u) + u32(ii)], ws[k]);
+    }
+  }
+}
+
+@compute @workgroup_size(64)
+fn depositFreeOnly(@builtin(global_invocation_id) id: vec3<u32>) {
+  let p = id.x;
+  if (p >= params.electronCount) {
+    return;
+  }
+  let e = electrons[p];
+  if (e.bound != 0u) {
+    return;
+  }
+  let nx = params.nx;
+  let ny = params.ny;
+  let kN = max(2, i32(round(1.0 / params.dx)));
+  let fk = f32(kN);
+  let nJ = nx * (ny + 1u) + (nx + 1u) * ny;
+  let u1 = round((e.pos.x * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  let v1 = round((e.pos.y * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  depositFreeWeights(u1, v1, nJ + (nx + 1u) * (ny + 1u), nx, ny);
+}
+
+@compute @workgroup_size(64)
+fn convertFreeOnly(@builtin(global_invocation_id) id: vec3<u32>) {
+  let idx = id.x;
+  let nx = params.nx;
+  let ny = params.ny;
+  let nRho = (nx + 1u) * (ny + 1u);
+  let nJ = nx * (ny + 1u) + (nx + 1u) * ny;
+  if (idx < nRho) {
+    let a = atomicLoad(&accum[nJ + nRho + idx]);
+    rho[nRho + idx] = f32(a) / CHARGE_SCALE;
+    atomicStore(&accum[nJ + nRho + idx], 0);
+  }
 }
 
 @compute @workgroup_size(64)
@@ -265,6 +327,9 @@ fn depositConvert(@builtin(global_invocation_id) id: vec3<u32>) {
     let accRho = atomicLoad(&accum[nJ + idx]);
     rho[idx] = f32(accRho) / (CHARGE_SCALE * params.dx * params.dx);
     atomicStore(&accum[nJ + idx], 0);
+    let accF = atomicLoad(&accum[nJ + nRho + idx]);
+    rho[nRho + idx] = f32(accF) / CHARGE_SCALE;
+    atomicStore(&accum[nJ + nRho + idx], 0);
   }
 }
 `;
@@ -326,7 +391,7 @@ export class DepositStage {
       'deposit',
       WGSL_DEPOSIT,
       pipelineLayout,
-      ['depositParticles', 'depositConvert'],
+      ['depositParticles', 'depositConvert', 'depositFreeOnly', 'convertFreeOnly'],
     );
 
     return new DepositStage(
@@ -334,6 +399,8 @@ export class DepositStage {
       group1,
       pipelines.depositParticles,
       pipelines.depositConvert,
+      pipelines.depositFreeOnly,
+      pipelines.convertFreeOnly,
     );
   }
 
@@ -341,17 +408,40 @@ export class DepositStage {
   readonly group1: GPUBindGroup;
   readonly pipelineParticles: GPUComputePipeline;
   readonly pipelineConvert: GPUComputePipeline;
+  readonly pipelineFree: GPUComputePipeline;
+  readonly pipelineFreeConvert: GPUComputePipeline;
 
   constructor(
     state: GpuState,
     group1: GPUBindGroup,
     pipelineParticles: GPUComputePipeline,
     pipelineConvert: GPUComputePipeline,
+    pipelineFree: GPUComputePipeline,
+    pipelineFreeConvert: GPUComputePipeline,
   ) {
     this.state = state;
     this.group1 = group1;
     this.pipelineParticles = pipelineParticles;
     this.pipelineConvert = pipelineConvert;
+    this.pipelineFree = pipelineFree;
+    this.pipelineFreeConvert = pipelineFreeConvert;
+  }
+
+  encodeFreeRefresh(pass: GPUComputePassEncoder): void {
+    const ne = this.state.params.electronCount;
+    if (ne > 0) {
+      pass.setPipeline(this.pipelineFree);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(Math.ceil(ne / 64));
+    }
+    const nRho = this.state.layout.nRho;
+    if (nRho > 0) {
+      pass.setPipeline(this.pipelineFreeConvert);
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
+      pass.dispatchWorkgroups(Math.ceil(nRho / 64));
+    }
   }
 
   encodeParticles(pass: GPUComputePassEncoder): void {
