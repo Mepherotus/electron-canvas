@@ -149,7 +149,7 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       out: 'artifacts/visual',
       label: 'visual',
       timeoutMs: 20000,
-      session: 'nvidia',
+      session: 'intel',
     });
 
     expect(
@@ -411,7 +411,7 @@ describe('cdp-visual-check: on-demand session and server management in runCli', 
 
     expect(code).toBe(0);
     expect(lifecycle).toEqual([
-      'session:start:nvidia',
+      'session:start:intel',
       'probe:http://127.0.0.1:8124/',
       'session:stop',
     ]);
@@ -503,7 +503,7 @@ describe('cdp-visual-check: on-demand session and server management in runCli', 
     expect(code).toBe(1);
     expect(errLines.join('\n')).toContain('Simulated CDP failure on Page.captureScreenshot');
     expect(lifecycle).toEqual([
-      'session:start:nvidia',
+      'session:start:intel',
       'probe',
       'server:start',
       'server:stop',

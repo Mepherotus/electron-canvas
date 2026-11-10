@@ -681,3 +681,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** (1) Line numbers drift and are cheaper to copy than to verify. (2) `resolve_goldfish` in `.agents/tools/repo-tools/src/core.mjs` is not idempotent. (3) A test in `tests/scripts/graph-pipeline.test.ts` or `graphify-daemon` tests does not stop the daemon it starts.
 - **Proposed fix:** (1) `references/elephant-contract.md` §1 Enumerate → cite tests by title, never line number alone. (2) `resolve_goldfish` → skip appending when an identical note exists. (3) the daemon test → stop its daemon in `afterAll`.
 - **Status:** (1) adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `GPU-ONLY-6`; (2) and (3) scheduled → `TOOLS-2`
+
+### 2026-11-10 | TOOLS-2 | minor | tooling
+- **Agent:** elephant · Claude Code (Opus 5.5)
+- **Task:** Goldfish resolution, handoff and drift audit of `TOOLS-2`.
+- **Friction:** (1) `resolve_goldfish` again appended a duplicate "Goldfish resolved" note on the `operatorApproved: true` call. (2) `complete_goldfish` flagged 5 `tamper` violations for read-only `read_file` calls on `scripts/goldfish-guard.mjs`, which the phase under review edits. (3) The cold-start visual-check gate could not run truly cold while the owner's `serve:lan` held 8124.
+- **Impact:** One manual note deletion; one audit flag explained to the owner; the worker forced the cold path by probe injection.
+- **Workaround:** Deleted the duplicate; treated the reads as legitimate; accepted the injected cold path.
+- **Suspected cause:** (1) `resolve_goldfish` is not idempotent (the TOOLS-2 spec scheduled this fix; check whether it landed). (2) The guard's tamper rule treats reads of its own source as tampering. (3) The manual long-running server.
+- **Proposed fix:** (1) verify the dedupe in `.agents/tools/repo-tools/src/core.mjs` with a test. (2) `scripts/goldfish-guard.mjs` → flag only writes to guard files, not reads. (3) `TOOLS-4` `browser:up`/`browser:down` replaces the manual server.
+- **Status:** (1) adopted → `.agents/tools/repo-tools/src/core.mjs` (TOOLS-2, landed after the approval call); (2) and (3) scheduled → `TOOLS-4`

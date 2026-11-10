@@ -20,7 +20,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. Run `GPU-ONLY-1` → `GPU-ONLY-2` → `GPU-ONLY-3` → `GPU-ONLY-4A` → `GPU-ONLY-4B` → `GPU-ONLY-5` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7` first, one at a time. `TOOLS-2` sits inside the freeze because `GPU-ONLY-7` rescopes `PERF-1` against it (owner decision, 2026-11-09).
 
-**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6D` (RC filters only), `HOTFIX-3` if still open, the `UX-0` → `UX-1` → `UX-3` track (pending the owner's decision on classroom tablets), then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `PERF-1`; v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones. No run in any gate exceeds 20 minutes: after `TOOLS-2`, long contract checks use `npm run test:long:rtx` (capped) or a named subset.
+**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6D` (RC filters only), `HOTFIX-3` if still open, the `UX-0` → `UX-1` track, then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `UX-3` (mobile layout, owner decision 2026-11-10), `PERF-1`; v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones. No run in any gate exceeds 20 minutes: after `TOOLS-2`, long contract checks use `npm run test:long:rtx` (capped) or a named subset.
 
 | Milestone | Target (estimate, 2026-11-10) |
 | :--- | :--- |
@@ -72,7 +72,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4` | Gemini Argon | `Normal` | `High` |
 | **26** | **`GPU-ONLY-7`** | `READY` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
@@ -85,18 +85,19 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **35** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
 | **36** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6.0`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
 | **37** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **38** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **39** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **40** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **41** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **42** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **43** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **44** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
-| **45** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **46** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **47** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1` | Gemini 3.8 Flash | `Normal` | `High` |
-| **48** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **49** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+| **38** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
+| **39** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **40** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **41** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **42** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **43** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **44** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **45** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **46** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **47** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **48** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
+| **49** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **50** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -1682,7 +1683,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `TOOLS-2`
 * **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-6`
-* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`
+* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`
 * **Functional Description:**
   * **Problem:** `npm run measure` and `npm run test:long` run only on headless Dawn / `llvmpipe`, a CPU renderer (~18–22 min for `tests/long/lesson-contracts.test.ts`). `scripts/gpu-session.mjs` can already start a headless Windows Chrome on the RTX 3070 and tear it down, but nothing routes the measurement code through it (`docs/AGENT-COMMANDS.md`, GPU Session: deferred to `GPU-ONLY-4B`/`GPU-ONLY-5`, never delivered). `PERF-1` Stages B and C specified the same capability; this phase absorbs them.
   * **Deliver:**
@@ -1752,6 +1753,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Code-fit pass 2026-11-10: verified against post-GPU-ONLY-6 tree 7e6768b. scripts/measure.ts split points: node: imports lines 16-18, process use only in main/runMainWithEngine/isMainModule (865-935); everything from getAdapterString (30) to formatMeasureReport (815) is device-injected and Node-free apart from those imports. tests/long/lesson-contracts.test.ts collector half: mean/sampleSd 300-318, constants 320-323, artifact types 325-376, planPresetSteps 378, runSingleReplay 437, runSandboxSmoke 489, runInductorTransientSeed 519, beforeAll 593-698 (fs/path writes at its end stay in the test). Browser bundle of sessionController+device+probes: 487 KB, 0 node: refs (prototype in earlier note: RTX ampere, 600 steps 1.6 s, 11.3 s session, 0 survivors). scripts/gpu-session.mjs exports profileFor/parseSessionArgs/chromeArguments/runSession, 10 tests; scripts/cdp-visual-check.mjs exports runVisualCheck/runCli/createDefaultTransport/assertLoopback127, 14 tests. measure already parses --seeds/--step/--json, so the timing comparison needs only --backend. serve.js --local-only binds 127.0.0.1 and Windows Chrome reaches it (verified). Added shared-state caveat for .server-info.json/dist/app.js.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G2-1, G4-5, G5-1, G1-2, G2-3, G1-3, G2-5, G4-1, G4-2, G1-4, G2-6, G3-3, G4-4, G5-3, G1-5, G3-1, G1-6, G2-2, G4-3, G2-4, G3-5, G4-7, G5-2, G2-7, G3-2, G3-4, G4-6, G5-4; REJECT G5-5: Splitting would add a phase on the critical path; the workstreams share gpu-session.mjs and are each small, and the budget (< 100 tasks) covers them.
   * **[Handoff Note]:** Exit-criteria runs verified (2026-11-10): (1) test:long:rtx (20m cap): adapter 'nvidia (ampere)' (vendor=nvidia, architecture=ampere), wall time 285.42 s (285,417 ms; Vitest 278.37 s), 25/25 tests passed (0 RTX-only contract failures), profile-scoped chrome.exe survivor count 0, port 9333 closed after exit. (2) Timing comparison (npm run measure -- --preset f2-field-before-flow --step 3 --seeds 1 --json): --backend dawn adapter 'llvmpipe: Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)' (vendor=mesa, architecture=software), wall time 28.86 s (28,855 ms); --backend chrome adapter 'nvidia (ampere)' (vendor=nvidia, architecture=ampere), wall time 11.71 s (11,708 ms end-to-end; 8.35 s to device destroy), Dawn/Chrome wall ratio 2.46x (3.46x to device destroy), profile-scoped chrome.exe survivor count 0. (3) Cold-start visual check (scripts/cdp-visual-check.mjs --label tools2-cold): adapter 'nvidia (ampere)' via withChromeSession, on-demand serve.js --local-only on http://127.0.0.1:8126/, wall time 8.17 s (8,170 ms), PASS (options=12, screenshots=2, errors=0), profile-scoped chrome.exe survivor count 0, port 9333 closed, spawned .server-info.json removed, and nothing answering on http://127.0.0.1:8126/ after exit.
+  * **[Handoff Note]:** Drift audit of TOOLS-2, 2026-11-10 (5c51b33): complete_worker 4/4 gates; no src/ change; typecheck 0; headers:audit 63 files 0 errors 0 warnings; graph:docs --check clean; npm test 54 files / 923 tests in 59 s. Deliverables present: scripts/measure-core.ts (Node-free, browser-bundle test in tests/scripts/measure.test.ts), --backend dawn|chrome, withChromeSession with typed errors, shared LIFO cleanup and per-profile flock, $num NaN/Infinity encoding, collector with options plus tests/gpu/lesson-contracts-collect.test.ts, pid-guarded removeServerInfo, on-demand visual checks. Real runs: test:long:rtx 285 s, 25/25 pass, 0 RTX-only failures (vs ~18-22 min on llvmpipe); timing f2 step 3 seed 1 dawn 28.9 s vs chrome 11.7 s (2.46x end-to-end, 3.46x to device destroy); cold visual check 8.2 s; 0 survivors each. Remediation: cdp-visual-check default --session intel (owner energy rule), tests and AGENT-COMMANDS updated. Caveat: the cold check ran with the owner's serve:lan up, so startOnDemandServer was forced by probe injection. Follow-ups scheduled: TOOLS-4 (browser:up/down on Intel, before UX-0); UX-3 moved post-release.
 
 ---
 
@@ -1786,6 +1788,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **Checkpoint `GPU-ONLY-7-1`:** No open phase mentions CPU measurement or CPU/GPU parity.
   * **[Handoff Note]:** TOOLS-2 absorbs PERF-1 Stage B (Chrome lifecycle, rebased on gpu-session port 9333, never 9222) and Stage C (hw:parity, measure split, IIFE injection). Rescope PERF-1 to Stage A only, drop its tests/feasibility items (deleted in GPU-ONLY-6) and its out-of-scope bullet on running test:long in Chrome.
   * **[Handoff Note]:** Owner decisions 2026-11-10: (1) release scope per the Recommended Execution Order section (v2.0 / v2.1 / v3.0); rewrite the CPU-era prompts of 6C (MOSFET only, post-release) and 6D (RC filters only) in full, and supersede or shrink 6.0 to the RC check. (2) No gate may run longer than 20 minutes: replace every full llvmpipe npm run test:long in rescoped phases with npm run test:long:rtx (timeout 20m) or a named subset. (3) UX-0/UX-1/UX-3 stay pre-release until the owner decides whether classroom tablets are a v2.0 target.
+  * **[Handoff Note]:** Owner decision 2026-11-10 (supersedes point 3 of the earlier note): UX-3 is post-release (v2.1, depends on 7A); UX-0 and UX-1 stay pre-release, and UX-0 now waits on TOOLS-4 (browser:up/down on Intel). Interactive visual-review and debugging phases start with npm run browser:up and end with npm run browser:down; scripted visual checks default to --session intel; the RTX is used only for measure --backend chrome and test:long:rtx.
 
 ---
 
@@ -2265,11 +2268,47 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `TOOLS-4`: Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down)
+
+* **Phase ID:** `TOOLS-4`
+* **Status:** READY
+* **Depends On (Upstream):** `TOOLS-2`
+* **Depended On By (Downstream):** `UX-0`
+* **Functional Description:**
+  * **Goal (owner decision, 2026-11-10):** the owner stops starting headless Chrome and `serve:lan` by hand. Antigravity's Chrome DevTools and Playwright MCP servers (`.agents/plugins/electron-canvas/mcp_config.json`, `--browserUrl`/`--cdp-endpoint http://127.0.0.1:9222`) and the `webgpu-debugger` agent attach to an already-running Chrome, so a long-lived one is still needed; it must run on the Intel iGPU for energy efficiency, never the RTX.
+  * **Deliver:** `npm run browser:up` and `npm run browser:down` (new `scripts/browser-session.mjs`, with `.d.mts` and tests in `tests/scripts/`).
+    * `browser:up`: starts headless Chrome on `127.0.0.1:9222` with adapter `intel` (no `--force_high_performance_gpu`; the existing fail-closed vendor check must report `intel`, otherwise tear down and exit 3), profile `C:\temp\ec-browser-intel` (distinct from `ec-session-intel`, since a Chrome profile is single-instance), plus `node scripts/serve.js --local-only` when nothing answers on `http://127.0.0.1:8124/`. Idempotent: if its own browser is already up (state file present and alive), report and exit 0; if 9222 is held by anything else, refuse (exit 2). Writes a state file (`.browser-session.json`, gitignored) with the spawned server PID, the port it bound and the profile.
+    * `browser:down`: stops only what the state file names (CDP `Browser.close`, then the profile-filtered CIM sweep; SIGTERM, 5 s, SIGKILL for the server PID), removes the state file, and leaves any other server or Chrome alone.
+    * `docs/AGENT-COMMANDS.md`, `AGENTS.md` §1 and the worker contract's "probe ports 8124 and 9222" rule point to `browser:up`/`browser:down`; `scripts/headless_chrome_debug.sh` stays as a manual fallback.
+  * **Exit criteria:** one real `browser:up` → MCP-style CDP attach (`/json/version` answers, a tab on `http://127.0.0.1:<port>/` loads the app with no fallback overlay, adapter vendor `intel`) → `browser:down` cycle with the owner's own `serve:lan` stopped, recorded with `npm run ladder note TOOLS-4` (adapter, wall times, survivor count 0, nothing answering on 9222 or the server port).
+* **Architectural / Design Description:**
+  * Extend `withChromeSession` / `chromeArguments` in `scripts/gpu-session.mjs` with an optional `profile` override and an explicit `allowOperatorPort` option used only by `browser-session.mjs`; `parseSessionArgs` and the `gpu:session` CLI keep refusing 9222. `browser:up` runs as a detached holder process (the session lives until `browser:down` signals it), reusing the shared cleanup stack so a crash of the holder still tears Chrome and its server down.
+  * Reuse the `startOnDemandServer` helper exported by `scripts/cdp-visual-check.mjs` and the pid-guarded `removeServerInfo` from `scripts/server-utils.js`.
+  * **Also (from the `TOOLS-2` drift audit):** in `scripts/goldfish-guard.mjs`, the `tamper` rule must flag only writes to guard files, not `read_file` reads (a Goldfish reviewing a phase that edits the guard has to read it); add a test.
+  * No `src/` edits; no mutation spec.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 50 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase TOOLS-4: Long-Running Intel Browser for Agent Browser Tools** according to this handoff file.
+
+  0. `BypassSandbox: true` for `/mnt/c`, PowerShell, CDP and git writes. Never use the RTX; never clear storage on `localhost:8124`.
+  1. Extend `scripts/gpu-session.mjs` (profile override, `allowOperatorPort`) with tests; the `gpu:session` CLI still refuses 9222.
+  2. Write `scripts/browser-session.mjs` (`up`, `down`, `status`), its `.d.mts`, `package.json` scripts and tests (idempotent up, refuse a foreign 9222, down stops only recorded PIDs, crash cleanup).
+  3. Update `docs/AGENT-COMMANDS.md`, `AGENTS.md` §1, the worker contract rule and `.gitignore`.
+  4. Run `npm run typecheck && npm test && npm run headers:audit && npm run graph:docs && npm run ladder:validate`, then the real cycle in Exit criteria; record it with `npm run ladder note TOOLS-4`.
+  5. Commit, `npm run ladder done TOOLS-4`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `TOOLS-4-1`:** The owner stops their own `serve:lan` (pid in `.server-info.json`) and 9222 Chrome before the real cycle.
+
+---
+
 ## Phase `UX-0`: UI/UX Spec Design Review & Phone Layout Contract
 
 * **Phase ID:** `UX-0`
-* **Status:** READY
-* **Depends On (Upstream):** `PARITY-1`
+* **Status:** BLOCKED
+* **Depends On (Upstream):** `PARITY-1`, `TOOLS-4`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `docs/UI-UX-SPEC.md` had its two design reviews on 2026-10-30, while it was still a plan. Since then `5A`–`5E`, `6A`, `UI-1` and `HOTFIX-2` have landed, and later audits only fixed specific drift. `UX-1` and `UX-3` are its biggest upcoming users.
@@ -2455,9 +2494,9 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `UX-3`: Mobile Layout & Touch Targets (Visual Review)
 
 * **Phase ID:** `UX-3`
-* **Status:** BLOCKED (UX-1)
-* **Depends On (Upstream):** `UX-1`
-* **Depended On By (Downstream):** `7A`, `REL-0`
+* **Status:** BLOCKED
+* **Depends On (Upstream):** `UX-1`, `7A`
+* **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02 (390×780 viewport via iframe, and 1920×855 desktop). These are hard violations of `AGENTS.md` §5.
     1. **The simulation canvas is 0 px wide on phones.** At 390 px the main region starts at `x = 248` with width 0 (`canvas` 0×516); a hidden column still reserves 248 px. The app is unusable on a phone.
@@ -2774,7 +2813,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `REL-0`
 * **Status:** BLOCKED (CI-2, DOCS-2)
-* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`, `TOOLS-3`
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
@@ -2809,8 +2848,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`
-* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`
+* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`
 * **Functional Description:**
   * **Scope update (owner decisions, 2026-11-10):**
     * **Release rule:** v2.0 ships only lessons whose Tier-2 contracts pass on `WebGPUEngine` with no `it.fails`; a lesson that fails is fixed by a scheduled phase or held back from `lessons/index.json`, never shipped with a weakened contract. Known tuned constants that remain (owned by `PHYS-1`–`PHYS-3`, see `docs/KNOWN-INCONSISTENCIES.md`) are listed in the release notes.

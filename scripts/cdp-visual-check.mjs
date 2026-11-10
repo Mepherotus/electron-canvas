@@ -9,7 +9,7 @@
  * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
  * - WHEN the check finishes or throws after tab creation, THE helper SHALL always close the CDP session and invoke `GET /json/close/<id>` in `finally`.
- * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `nvidia`) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
+ * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `intel`: screenshots are light work, so the RTX stays parked) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
  * @see ../AGENTS.md
  * @see ../docs/UI-UX-SPEC.md
  * @see ./gpu-session.mjs
@@ -35,7 +35,7 @@ const DEFAULT_OUT = 'artifacts/visual';
 const DEFAULT_LABEL = 'visual';
 const DEFAULT_TIMEOUT_MS = 20000;
 const DEFAULT_POLL_INTERVAL_MS = 50;
-const DEFAULT_SESSION_ADAPTER = 'nvidia';
+const DEFAULT_SESSION_ADAPTER = 'intel';
 const SESSION_ADAPTERS = new Set(['nvidia', 'intel']);
 const SERVER_READY_TIMEOUT_MS = 20_000;
 const SERVER_STOP_TIMEOUT_MS = 5_000;

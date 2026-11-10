@@ -233,7 +233,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Used `runCli(['--label', 'tools2-cold'], { probeUrl: async () => false })` while preserving and restoring the operator's `.server-info.json` after verifying that the spawned `8126` server removed its own `.server-info.json` and stopped answering on `127.0.0.1:8126/`.
 - **Suspected cause:** `SERVER_INFO_FILE` is a single repo-root `.server-info.json` shared between a persistent LAN server on `8124` and an on-demand `--local-only` server.
 - **Proposed fix:** `scripts/cdp-visual-check.mjs` → Add an optional `--cold-server` CLI flag (or `startOnDemandServer` export, already exported in `TOOLS-2`) when a caller explicitly wants a fresh `--local-only` instance even if `8124` is serving.
-- **Status:** open
+- **Status:** rejected: the on-demand server starts only when nothing answers on 8124, so in normal use it never coexists with an operator server; the owner is retiring the manual serve:lan (TOOLS-4 browser:up), and removeServerInfo is now pid-guarded (drift audit of TOOLS-2)
 
 
 

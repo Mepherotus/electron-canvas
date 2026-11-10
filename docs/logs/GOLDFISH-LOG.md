@@ -211,4 +211,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** `docs/logs/README.md` → Keep the five-stage subagent coordination flow unchanged.
-- **Status:** open
+- **Status:** rejected: no friction reported; the 5 'tamper' audit flags were reads of scripts/goldfish-guard.mjs, a file the TOOLS-2 spec edits (drift audit of TOOLS-2)
