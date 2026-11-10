@@ -35,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { goldfishDecision, readLock } from '../../../../scripts/goldfish-guard.mjs';
 
-export const MODEL_ALLOWLIST = ['gemini-4-argon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium'];
+export const MODEL_ALLOWLIST = ['gemini-4-argon-high', 'gemini-4-carbon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium'];
 const SEMANTIC_COMMAND = 'npm run graph:semantic';
 const LS_RPC = 'exa.language_server_pb.LanguageServerService';
 const CONVERSATION_POLL_MS = 3000;
@@ -95,6 +95,14 @@ export const CONFIG = {
       estBurn: { elephant: { window5hPct: 3.0, weeklyPct: 0.8 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 4.0, weeklyPct: 1.0 } },
       capabilities: { physicsMath: 0.95, adversarialAudit: 0.88, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.75 },
       semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'drift-audit', 'gpu-evaluators', 'simstate'],
+    },
+    'gemini-4-carbon-high': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2,
+      /** Registered 2026-11-10 for an operator-chosen Goldfish. Same Gemini 4 family as argon, scored below it, so routing is unchanged unless `model` names carbon. Estimates, not measurements. */
+      roleSuitability: { elephant: 0.8, goldfish: 0.8, worker: 0.8 },
+      estBurn: { elephant: { window5hPct: 3.0, weeklyPct: 0.8 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 4.0, weeklyPct: 1.0 } },
+      capabilities: { physicsMath: 0.8, adversarialAudit: 0.8, codebaseBreadth: 0.8, toolEndurance: 0.8, speed: 0.7 },
+      semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'code-fit-verification'],
     },
     'claude-fable-5-2': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 3, cliModel: 'claude-fable-5-2[1m]',

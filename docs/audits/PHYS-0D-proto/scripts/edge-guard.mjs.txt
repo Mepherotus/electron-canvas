@@ -1,0 +1,26 @@
+// f32 check of the two push-side index schemes against deposit.ts, focused on round-up cases.
+const f = Math.fround;
+const rne = (x) => { const r = Math.round(x); return (Math.abs(x % 1) === 0.5) ? (r % 2 === 0 ? r : r - 1) : r; }; // WGSL round = half-to-even
+const snapU = (u) => f(f(rne(f(u * 256))) / 256);
+function dep(x, nx){ const u1 = snapU(f(x / 0.5)); const i0 = Math.floor(u1); const fx = f(u1 - i0);
+  const out = new Map(); const w = [f(1 - fx), fx]; for (let a = 0; a < 2; a++) if (i0 + a <= nx) out.set(i0 + a, w[a]); return out; }
+function pushA(x, nx){ // operator: i0 = clamp(floor(uSnap), 0, nx-1); fxSnap = uSnap - i0; fx = clamp(u - i0, 0, 1)
+  const u = f(x / 0.5), us = snapU(u); const i0 = Math.min(Math.max(Math.floor(us), 0), nx - 1); const fs = f(us - i0);
+  return { i0, w: [f(1 - fs), fs], fx: Math.min(Math.max(f(u - i0), 0), 1), cell: Math.floor(u) }; }
+function pushB(x, nx){ // mine: i0 = clamp(floor(u), 0, nx-1); fxSnap = snap(u - i0)
+  const u = f(x / 0.5); const i0 = Math.min(Math.max(Math.floor(u), 0), nx - 1); const fs = snapU(f(u - i0));
+  return { i0, w: [f(1 - fs), fs], fx: f(u - i0), cell: Math.floor(u) }; }
+const W = 20, nx = 2 * W; let xs = [];
+for (let k = 0; k < 400000; k++) xs.push(f(Math.random() * W));
+for (let i = 0; i <= nx; i++) for (const d of [-1/512, -1/1024, -1e-4, -1e-6, 0, 1e-6, 1/1024, 1/512]) { const x = f((i + d) * 0.5); if (x >= 0 && x < W) xs.push(x); }
+xs.push(f(W - 1e-6), f(W - 2e-6), f(W - 0.5 / 512), f(W - 0.5 / 1024));
+for (const [name, P] of [['operator', pushA], ['floor(u)+snap(fx)', pushB]]) {
+  let bad = 0, oob = 0, wrongCell = 0, fxOut = 0;
+  for (const x of xs) { const d = dep(x, nx), p = P(x, nx);
+    if (p.i0 + 1 > nx || p.i0 < 0) oob++;
+    if (p.fx < 0 || p.fx > 1) fxOut++;
+    if (p.i0 !== Math.min(p.cell, nx - 1)) wrongCell++;
+    for (const [node, wv] of d) { const k = node - p.i0; const pw = (k === 0 || k === 1) ? p.w[k] : 0; if (f(wv - pw) !== 0) bad++; }
+    for (let k = 0; k < 2; k++) { const node = p.i0 + k; const dv = d.has(node) ? d.get(node) : 0; if (f(dv - p.w[k]) !== 0) bad++; } }
+  console.log(`${name}: ${xs.length} positions, weight mismatches ${bad}, out-of-bounds ${oob}, fx outside [0,1] ${fxOut}, gradient cell != floor(u) ${wrongCell}`);
+}

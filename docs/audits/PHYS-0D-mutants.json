@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-0D",
+  "note": "Snippets are written against the PHYS-0D prototype (docs/audits/PHYS-0D-proto/, stage C). The worker ports the design, so a snippet that no longer matches is INVALID and must be updated to the ported code, keeping its archetype and oracle.",
+  "mutants": [
+    {
+      "id": "D1",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-self-weight",
+      "originalSnippet": "let n00 = (qF00 - ws00) * select(0.0, invQ / max(m00, 1.0), m00 > 0.0);",
+      "mutatedSnippet": "let n00 = qF00 * select(0.0, invQ / max(m00, 1.0), m00 > 0.0);",
+      "failureMode": "The electron feels its own deposit on one node: a self-force appears.",
+      "analyticalOracle": "One free electron in an empty Metal box: |F| = 0 exactly at every in-cell position."
+    },
+    {
+      "id": "D2",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-dual-area",
+      "originalSnippet": "let n10 = (qF10 - ws10) * select(0.0, invQ / max(m10, 1.0), m10 > 0.0);",
+      "mutatedSnippet": "let n10 = (qF10 - ws10) * select(0.0, invQ / 4.0, m10 > 0.0);",
+      "failureMode": "A wall node is divided by the full cell area, so a uniform gas is pushed into the wall.",
+      "analyticalOracle": "Uniform walkable density Q_g = n0 A_g on a pad with walls and corners: zero force on every electron to 1e-6."
+    },
+    {
+      "id": "D3",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-empty-node-guard",
+      "originalSnippet": "let n11 = (qF11 - ws11) * select(0.0, invQ / max(m11, 1.0), m11 > 0.0);",
+      "mutatedSnippet": "let n11 = (qF11 - ws11) * (invQ / max(m11, 1.0));",
+      "failureMode": "A node with no walkable quadrant gets full weight, so electrons in Insulator or Vacuum see a force U_F does not contain.",
+      "analyticalOracle": "Force-energy consistency: the shader force equals minus the finite difference of the CPU U_F at positions next to and inside an Insulator slab."
+    },
+    {
+      "id": "D4",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-nodes-per-site",
+      "originalSnippet": "let kN = max(2, i32(round(1.0 / params.dx)));",
+      "mutatedSnippet": "let kN = 2;",
+      "failureMode": "The walkable lookup assumes two nodes per site, so at dx = 0.25 the wrong sites are read near walls.",
+      "analyticalOracle": "Uniform walkable density and force-energy consistency at dx = 0.25."
+    },
+    {
+      "id": "D5",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-sign",
+      "originalSnippet": "fe = fe - params.fermiPressure * vec2<f32>(dnx, dny);",
+      "mutatedSnippet": "fe = fe + params.fermiPressure * vec2<f32>(dnx, dny);",
+      "failureMode": "The force points up the density gradient.",
+      "analyticalOracle": "Affine n_f: F = -K grad n to 1e-6."
+    },
+    {
+      "id": "D6",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "fermi-gradient-weights",
+      "originalSnippet": "let dnx = ((1.0 - fy) * (n10 - n00) + fy * (n11 - n01)) / params.dx;",
+      "mutatedSnippet": "let dnx = ((1.0 - fx) * (n10 - n00) + fx * (n11 - n01)) / params.dx;",
+      "failureMode": "The x-gradient is interpolated along the wrong axis; an affine density hides it.",
+      "analyticalOracle": "Force-energy consistency at positions where n_f varies in both axes."
+    },
+    {
+      "id": "D7",
+      "targetFile": "src/webgpu/stages/deposit.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "free-deposit-selection",
+      "originalSnippet": "isFree = e.bound == 0u;",
+      "mutatedSnippet": "isFree = e.bound == 1u;",
+      "failureMode": "The per-step deposit fills the free region with bound electrons.",
+      "analyticalOracle": "Free-region oracle: after one full step the region equals the snapped CIC deposit of the bound == 0 electrons, bit for bit."
+    },
+    {
+      "id": "D8",
+      "targetFile": "src/webgpu/stages/deposit.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "free-convert-scale",
+      "originalSnippet": "rho[nRho + idx] = f32(accF) / CHARGE_SCALE;",
+      "mutatedSnippet": "rho[nRho + idx] = f32(accF) / (CHARGE_SCALE * params.dx * params.dx);",
+      "failureMode": "The free region stores a density, so Q_f no longer cancels the own weight after the first step.",
+      "analyticalOracle": "Free-region oracle after one step; self-force after one step."
+    },
+    {
+      "id": "D9",
+      "targetFile": "src/webgpu/engine.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "free-init-refresh",
+      "originalSnippet": "    engine.refreshFreeDensity();\n    return engine;",
+      "mutatedSnippet": "    return engine;",
+      "failureMode": "The free region is empty until the first deposit, so the first push sees a negative density.",
+      "analyticalOracle": "Free-region oracle right after WebGPUEngine.create; self-force before any step."
+    },
+    {
+      "id": "D10",
+      "targetFile": "src/webgpu/engine.ts",
+      "targetTest": "tests/gpu/tier1-fermi.test.ts",
+      "archetype": "free-morph-refresh",
+      "originalSnippet": "    this.state.syncMorphedState(engine);\n    this.refreshFreeDensity();",
+      "mutatedSnippet": "    this.state.syncMorphedState(engine);",
+      "failureMode": "After a lesson-step morph the free region holds the old electrons.",
+      "analyticalOracle": "Free-region oracle right after syncMorphedState."
+    },
+    {
+      "id": "D11",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "fermi-energy-term",
+      "originalSnippet": "const fermi = fermiEnergy(snap, ctx);",
+      "mutatedSnippet": "const fermi = 0;",
+      "failureMode": "snapshotEnergy omits the Fermi potential, so the closed-box energy test reads the conservative force as heating.",
+      "analyticalOracle": "Two free electrons sharing nodes in an all-Metal snapshot: fermi = K/2 sum_g invA_g (Q_g^2 - sum_p w_pg^2) computed by hand."
+    },
+    {
+      "id": "D12",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "fermi-energy-self",
+      "originalSnippet": "return 0.5 * K * (sum - self);",
+      "mutatedSnippet": "return 0.5 * K * sum;",
+      "failureMode": "The energy keeps each electron's self-pair, so one electron has nonzero U_F.",
+      "analyticalOracle": "One free electron: fermi === 0."
+    },
+    {
+      "id": "D13",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "fermi-energy-sites",
+      "originalSnippet": "const L = i <= 0 ? -1 : Math.floor((i - 1) / kN), R = Math.floor(i / kN);",
+      "mutatedSnippet": "const L = i <= 0 ? -1 : Math.floor(i / kN), R = Math.floor(i / kN);",
+      "failureMode": "The left quadrant of a node on a site boundary is counted in the wrong site, so wall nodes get the wrong area.",
+      "analyticalOracle": "Hand-computed U_F for electrons next to a Metal|Vacuum wall and a convex corner."
+    },
+    {
+      "id": "D14",
+      "targetFile": "src/sim/world.ts",
+      "targetTest": "tests/sim/world.test.ts",
+      "archetype": "dx-commensurability",
+      "originalSnippet": "if (!(kNodes >= 2) || Math.abs(1 / w.dx - kNodes) > 1e-6 * kNodes) {",
+      "mutatedSnippet": "if (!(kNodes >= 1) || Math.abs(1 / w.dx - kNodes) > 1e-6 * kNodes) {",
+      "failureMode": "dx = 1.0 passes checkStability although a node cell then spans three sites.",
+      "analyticalOracle": "checkStability reports the commensurability violation for dx = 1.0, 0.35 and 0.4, and none for 0.5, 0.25, 0.2, 0.125 and 0.1."
+    },
+    {
+      "id": "D15",
+      "targetFile": "src/sim/world.ts",
+      "targetTest": "tests/sim/world.test.ts",
+      "archetype": "wall-restitution-default",
+      "originalSnippet": "w?.wallRestitution ?? (defaultRegime ? 1.0 : 1.0),",
+      "mutatedSnippet": "w?.wallRestitution ?? (defaultRegime ? 0.35 : 1.0),",
+      "failureMode": "The damped regime keeps the inelastic wall that cold-traps electrons at pad edges.",
+      "analyticalOracle": "resolveWorldSettings with coreRadius > 0.3001 and no wallRestitution gives 1.0."
+    }
+  ]
+}

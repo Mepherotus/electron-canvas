@@ -1,0 +1,14 @@
+adapter nvidia (ampere) nvidia
+edges f2-field-before-flow:0 pad seeds ['1.119', '1.049', '1.128'] mean 1.099 | wire seeds ['0.994', '1.049', '1.041'] mean 1.028
+edges f2-field-before-flow:1 pad seeds ['1.006', '1.012', '1.011'] mean 1.010 | wire seeds ['0.986', '1.015', '1.007'] mean 1.003
+edges f1-wide-vs-narrow:1 pad seeds ['0.909', '0.974', '0.939'] mean 0.940 | wire seeds ['0.968', '1.006', '0.973'] mean 0.982
+edges f4-capacitor:0 pad seeds ['1.048', '1.085', '1.088'] mean 1.074 | wire seeds ['n/a', 'n/a', 'n/a'] mean n/a
+wave seed 1: overallFano 1.045 maxBlockFano 1.343 minBlockMu 1.72 overallMu 1.860
+wave seed 2: overallFano 0.912 maxBlockFano 1.624 minBlockMu 1.56 overallMu 1.808
+wave seed 3: overallFano 0.781 maxBlockFano 1.250 minBlockMu 1.40 overallMu 1.840
+zero-bias seedMeans [-0.00188, 0.0026, -0.00273] mean -0.00067
+LOG × Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restatements > Tier 2 3-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0 (owned by PHYS-0C / PHYS-0D) 6ms
+LOG ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+LOG FAIL  tests/long/lesson-contracts.test.ts > Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restatements > Tier 2 3-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0 (owned by PHYS-0C / PHYS-0D)
+LOG Test Files  1 failed (1)
+LOG Tests  1 failed | 28 passed (29)

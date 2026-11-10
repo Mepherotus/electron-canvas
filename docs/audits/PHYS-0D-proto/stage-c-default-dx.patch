@@ -1,0 +1,98 @@
+diff --git a/src/sim/world.ts b/src/sim/world.ts
+index 84703e5..ad76adb 100644
+--- a/src/sim/world.ts
++++ b/src/sim/world.ts
+@@ -89,7 +89,7 @@ export const DEFAULT_WORLD: WorldSettings = {
+   surroundingsTemperature: 0.5,
+   heatExchangeRate: 0.001,
+   pumpRate: 1,
+-  fermiPressure: 0,
++  fermiPressure: DEFAULT_FERMI_PRESSURE,
+ };
+ 
+ export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
+@@ -158,6 +158,12 @@ export function checkStability(
+   const violations: string[] = [];
+   const warnings: string[] = [];
+ 
++  // 0. Grid commensurability: 1 / dx must be an integer k >= 2 so node quadrants never straddle sites
++  const kNodes = Math.round(1 / w.dx);
++  if (!(kNodes >= 2) || Math.abs(1 / w.dx - kNodes) > 1e-6 * kNodes) {
++    violations.push(`grid commensurability violated: 1/dx = ${(1 / w.dx).toFixed(4)} is not an integer >= 2`);
++  }
++
+   // 1. 2D Yee-grid light Courant condition: c * dt * sqrt(1/dx^2 + 1/dy^2) <= 1
+   const courant = (w.c * w.dt * Math.SQRT2) / w.dx;
+   if (courant > 1.0) {
+diff --git a/src/webgpu/evaluators.ts b/src/webgpu/evaluators.ts
+index 800ca62..3f3b57a 100644
+--- a/src/webgpu/evaluators.ts
++++ b/src/webgpu/evaluators.ts
+@@ -314,14 +314,15 @@ export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): number {
+   const K = ctx.world.fermiPressure ?? 0;
+   if (!(K > 0) || !ctx.materials) return 0;
+   const dx = ctx.world.dx;
++  const kN = Math.max(2, Math.round(1 / dx));
+   const W = ctx.width, H = ctx.height;
+   const nx = Math.round(W / dx), ny = Math.round(H / dx), stride = nx + 1;
+   const pass = (I: number, J: number): number =>
+     I < 0 || J < 0 || I >= W || J >= H ? 0 : fermiSitePassTs(ctx.materials![J * W + I]!, !!ctx.switchOpen) ? 1 : 0;
+   const invA = new Float64Array(stride * (ny + 1));
+   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+-    const L = i <= 0 ? -1 : Math.floor((i - 1) / 2), R = Math.floor(i / 2);
+-    const B = j <= 0 ? -1 : Math.floor((j - 1) / 2), T = Math.floor(j / 2);
++    const L = i <= 0 ? -1 : Math.floor((i - 1) / kN), R = Math.floor(i / kN);
++    const B = j <= 0 ? -1 : Math.floor((j - 1) / kN), T = Math.floor(j / kN);
+     const m = pass(L, B) + pass(R, B) + pass(L, T) + pass(R, T);
+     invA[j * stride + i] = m > 0 ? 4 / (dx * dx * m) : 0;
+   }
+diff --git a/src/webgpu/stages/push.ts b/src/webgpu/stages/push.ts
+index 8f11b45..124af4e 100644
+--- a/src/webgpu/stages/push.ts
++++ b/src/webgpu/stages/push.ts
+@@ -651,25 +651,30 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
+       let qF10 = rho[fRow0 + u32(i0) + 1u];
+       let qF01 = rho[fRow1 + u32(i0)];
+       let qF11 = rho[fRow1 + u32(i0) + 1u];
+-      let evenX = (i0 & 1) == 0;
+-      let evenY = (j0 & 1) == 0;
+-      let sxA = select(i0 / 2, select((i0 - 1) / 2, -1, i0 <= 0), evenX);
+-      let sxB = select(i0 / 2 + 1, i0 / 2, evenX);
+-      let syC = select(j0 / 2, select((j0 - 1) / 2, -1, j0 <= 0), evenY);
+-      let syD = select(j0 / 2 + 1, j0 / 2, evenY);
++      let kN = max(2, i32(round(1.0 / params.dx)));
++      let qx0 = select((i0 - 1) / kN, -1, i0 <= 0);
++      let qx1 = i0 / kN;
++      let qx2 = (i0 + 1) / kN;
++      let qy0 = select((j0 - 1) / kN, -1, j0 <= 0);
++      let qy1 = j0 / kN;
++      let qy2 = (j0 + 1) / kN;
++      let sxA = qx0;
++      let sxB = qx0 + 1;
++      let syC = qy0;
++      let syD = qy0 + 1;
+       let pAC = fermiSitePass(sxA, syC);
+       let pBC = fermiSitePass(sxB, syC);
+       let pAD = fermiSitePass(sxA, syD);
+       let pBD = fermiSitePass(sxB, syD);
+-      // quadrant multiplicities: node i0 / i0+1 against sites A / B (same for y with C / D)
+-      let cx0A = select(2.0, 1.0, evenX);
+-      let cx0B = select(0.0, 1.0, evenX);
+-      let cx1A = select(1.0, 0.0, evenX);
+-      let cx1B = select(1.0, 2.0, evenX);
+-      let cy0C = select(2.0, 1.0, evenY);
+-      let cy0D = select(0.0, 1.0, evenY);
+-      let cy1C = select(1.0, 0.0, evenY);
+-      let cy1D = select(1.0, 2.0, evenY);
++      // quadrant multiplicities: node i0 has quadrants in sites qx0, qx1; node i0+1 in qx1, qx2
++      let cx0A = 1.0 + select(0.0, 1.0, qx1 == qx0);
++      let cx0B = select(0.0, 1.0, qx1 == sxB);
++      let cx1A = select(0.0, 1.0, qx1 == qx0) + select(0.0, 1.0, qx2 == qx0);
++      let cx1B = select(0.0, 1.0, qx1 == sxB) + select(0.0, 1.0, qx2 == sxB);
++      let cy0C = 1.0 + select(0.0, 1.0, qy1 == qy0);
++      let cy0D = select(0.0, 1.0, qy1 == syD);
++      let cy1C = select(0.0, 1.0, qy1 == qy0) + select(0.0, 1.0, qy2 == qy0);
++      let cy1D = select(0.0, 1.0, qy1 == syD) + select(0.0, 1.0, qy2 == syD);
+       let m00 = cx0A * cy0C * pAC + cx0B * cy0C * pBC + cx0A * cy0D * pAD + cx0B * cy0D * pBD;
+       let m10 = cx1A * cy0C * pAC + cx1B * cy0C * pBC + cx1A * cy0D * pAD + cx1B * cy0D * pBD;
+       let m01 = cx0A * cy1C * pAC + cx0B * cy1C * pBC + cx0A * cy1D * pAD + cx0B * cy1D * pBD;

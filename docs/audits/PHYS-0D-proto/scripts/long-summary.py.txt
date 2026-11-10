@@ -1,0 +1,21 @@
+import json, re, sys
+art, log = sys.argv[1], sys.argv[2]
+d = json.load(open(art))
+print('adapter', d.get('adapter'), d.get('adapterInfo', {}).get('vendor'))
+for s in d['steps']:
+    e = s.get('edges')
+    if e and (s['presetId'], s['stepIndex']) in {('f2-field-before-flow', 0), ('f2-field-before-flow', 1), ('f1-wide-vs-narrow', 1), ('f4-capacitor', 0)}:
+        pr = e['padRatioSeedMeans']; wr = e['wireRatioSeedMeans']
+        f = lambda v: 'n/a' if v is None else f'{v:.3f}'
+        print(f"edges {s['presetId']}:{s['stepIndex']} pad seeds {[f(x) for x in pr]} mean {f(e['padRatio'])} | wire seeds {[f(x) for x in wr]} mean {f(e['wireRatio'])}")
+w = d.get('psuWaveContract')
+if w:
+    for sd in w['seeds']:
+        print(f"wave seed {sd['seed']}: overallFano {sd['overallFano']:.3f} maxBlockFano {sd['maxBlockFano']:.3f} minBlockMu {sd['minBlockMu']:.2f} overallMu {sd['overallMu']:.3f}")
+z = d.get('zeroBiasContract')
+if z:
+    print(f"zero-bias seedMeans {[round(x, 5) for x in z['seedMeans']]} mean {z['mean']:.5f}")
+txt = open(log, errors='replace').read()
+for line in txt.splitlines():
+    if re.search(r'(✓|×|FAIL|Test Files|Tests |AssertionError|expected .* to)', line):
+        print('LOG', line.strip()[:260])

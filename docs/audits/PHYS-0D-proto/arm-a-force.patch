@@ -1,0 +1,456 @@
+diff --git a/src/ui/experiments.ts b/src/ui/experiments.ts
+index 6862b1e..3b5bd80 100644
+--- a/src/ui/experiments.ts
++++ b/src/ui/experiments.ts
+@@ -662,7 +662,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
+         'An electric circuit is driven by the electromagnetic field, not mechanical domino collisions. The field wave propagates along the wire at the speed of light and exerts an immediate longitudinal force on the degenerate electron sea at every location it reaches, initiating smooth collective drift across the entire wire while individual electrons drift at a fraction of the wave speed.',
+     },
+     buildScene: () => buildF2Scene(1, 4.0),
+-    worldOverrides: { ...CANONICAL_LESSON_WORLD, fermiPressure: 0 },
++    worldOverrides: { ...CANONICAL_LESSON_WORLD },
+     defaultLayers: {
+       freeElectrons: true,
+       electricField: true,
+diff --git a/src/webgpu/engine.ts b/src/webgpu/engine.ts
+index e0d050b..cf0bf66 100644
+--- a/src/webgpu/engine.ts
++++ b/src/webgpu/engine.ts
+@@ -83,12 +83,20 @@ export class WebGPUEngine {
+     engine.registerStage('advanceE', { encode: (pass) => fields.encodeAdvanceE(pass) });
+     engine.registerStage('thermostat', { encode: (pass) => thermostat.encodeThermostat(pass) });
+     engine.registerStage('finishStep', { encode: (pass) => thermostat.encodeFinishStep(pass) });
++    engine.depositStage = deposit;
++    engine.refreshFreeDensity();
+     return engine;
+   }
+ 
+   readonly state: GpuState;
+   private readonly stages: Partial<Record<StageName, GpuStage>> = {};
+   thermostatStage?: ThermostatStage;
++  depositStage?: DepositStage;
++
++  refreshFreeDensity(): void {
++    const d = this.depositStage;
++    if (d) this.state.runPass((pass) => d.encodeFreeRefresh(pass));
++  }
+   activeProbes: GpuProbeDef[] = [];
+   private diagnosticSeq = 0;
+   private lastReceivedDiagnosticSeq = 0;
+@@ -373,6 +381,7 @@ export class WebGPUEngine {
+ 
+   syncMorphedState(engine: SimState): void {
+     this.state.syncMorphedState(engine);
++    this.refreshFreeDensity();
+   }
+ 
+   /**
+diff --git a/src/webgpu/evaluators.ts b/src/webgpu/evaluators.ts
+index 17c1e88..800ca62 100644
+--- a/src/webgpu/evaluators.ts
++++ b/src/webgpu/evaluators.ts
+@@ -16,12 +16,15 @@
+ 
+ import { slotAnchor, type BondTopology } from '../sim/bonds.js';
+ import { ElectronBoundState } from '../sim/particles.js';
++import { MATERIALS, MaterialCode } from '../sim/scene.js';
+ import type { SimState } from '../sim/simState.js';
+ import type { WorldSettings } from '../sim/world.js';
+ import type { GpuSnapshot } from './state.js';
+ 
+ export interface EvaluatorContext {
+   world: WorldSettings;
++  materials?: Uint8Array;
++  switchOpen?: boolean;
+   width: number;
+   height: number;
+   bonds: Pick<BondTopology, 'spotCount' | 'spotA' | 'spotB' | 'spotDir' | 'spotStiffness' | 'spotFreeingEnergy'>;
+@@ -31,6 +34,8 @@ export interface EvaluatorContext {
+ export function evaluatorContext(state: SimState): EvaluatorContext {
+   return {
+     get world() { return state.world; },
++    get materials() { return state.scene.materials; },
++    get switchOpen() { return state.scene.switchOpen; },
+     width: state.scene.width,
+     height: state.scene.height,
+     get bonds() { return state.bonds; },
+@@ -45,6 +50,7 @@ export interface SnapshotEnergy {
+   bondPotential: number;
+   corePotential: number;
+   field: number;
++  fermi: number;
+   total: number;
+ }
+ 
+@@ -183,7 +189,9 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
+   const cellArea = world.dx * world.dx;
+   const field = (0.5 * eps0 * (sumEx2 + sumEy2) + (0.5 / mu0) * sumBz2) * cellArea;
+ 
++  const fermi = fermiEnergy(snap, ctx);
+   const total =
++    fermi +
+     kineticElectrons +
+     kineticNuclei +
+     nucleusSprings +
+@@ -198,6 +206,7 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
+     bondPotential,
+     corePotential,
+     field,
++    fermi,
+     total,
+   };
+ }
+@@ -284,3 +293,56 @@ export function continuityResidual(
+   }
+   return maxRes;
+ }
++
++
++const roundHalfEven = (x: number): number => {
++  const r = Math.round(x);
++  return Math.abs(x - Math.trunc(x)) === 0.5 ? (r % 2 === 0 ? r : r - 1) : r;
++};
++
++function fermiSitePassTs(code: number, switchOpen: boolean): boolean {
++  if (code <= 0) return false;
++  const mat = MATERIALS[code as MaterialCode];
++  if (!mat) return false;
++  const conductor = !(code === MaterialCode.Switch && switchOpen) && Boolean(mat.hasNucleus) && mat.bondSlots === 0 && mat.valenceElectrons > 0;
++  const semi = mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.0;
++  return conductor || semi;
++}
++
++/** PHYS-0D prototype: U_F = K/2 sum_g invA_g (Q_g^2 - sum_p w_pg^2), free electrons, snapped CIC weights. */
++export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): number {
++  const K = ctx.world.fermiPressure ?? 0;
++  if (!(K > 0) || !ctx.materials) return 0;
++  const dx = ctx.world.dx;
++  const W = ctx.width, H = ctx.height;
++  const nx = Math.round(W / dx), ny = Math.round(H / dx), stride = nx + 1;
++  const pass = (I: number, J: number): number =>
++    I < 0 || J < 0 || I >= W || J >= H ? 0 : fermiSitePassTs(ctx.materials![J * W + I]!, !!ctx.switchOpen) ? 1 : 0;
++  const invA = new Float64Array(stride * (ny + 1));
++  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
++    const L = i <= 0 ? -1 : Math.floor((i - 1) / 2), R = Math.floor(i / 2);
++    const B = j <= 0 ? -1 : Math.floor((j - 1) / 2), T = Math.floor(j / 2);
++    const m = pass(L, B) + pass(R, B) + pass(L, T) + pass(R, T);
++    invA[j * stride + i] = m > 0 ? 4 / (dx * dx * m) : 0;
++  }
++  const Q = new Float64Array(stride * (ny + 1));
++  let self = 0;
++  const { electrons } = snap;
++  for (let p = 0; p < electrons.x.length; p++) {
++    if (electrons.bound[p] !== ElectronBoundState.Free) continue;
++    const u1 = roundHalfEven(Math.fround(Math.fround(electrons.x[p]! / dx) * 256)) / 256;
++    const v1 = roundHalfEven(Math.fround(Math.fround(electrons.y[p]! / dx) * 256)) / 256;
++    const i0 = Math.floor(u1), j0 = Math.floor(v1), fx = u1 - i0, fy = v1 - j0;
++    const w = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
++    for (let k = 0; k < 4; k++) {
++      const ii = i0 + (k & 1), jj = j0 + (k >> 1);
++      if (ii < 0 || jj < 0 || ii > nx || jj > ny) continue;
++      const g = jj * stride + ii;
++      Q[g] += w[k]!;
++      self += w[k]! * w[k]! * invA[g]!;
++    }
++  }
++  let sum = 0;
++  for (let g = 0; g < Q.length; g++) sum += Q[g]! * Q[g]! * invA[g]!;
++  return 0.5 * K * (sum - self);
++}
+diff --git a/src/webgpu/stages/deposit.ts b/src/webgpu/stages/deposit.ts
+index 61dc128..91ba1ac 100644
+--- a/src/webgpu/stages/deposit.ts
++++ b/src/webgpu/stages/deposit.ts
+@@ -163,12 +163,14 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
+   var q: f32;
+   var p0: vec2<f32>;
+   var p1: vec2<f32>;
++  var isFree = false;
+ 
+   if (p < params.electronCount) {
+     let e = electrons[p];
+     if (e.bound == 2u) {
+       return;
+     }
++    isFree = e.bound == 0u;
+     q = -1.0;
+     p0 = e.oldPos;
+     p1 = e.pos;
+@@ -243,6 +245,62 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
+     let idx = rhoBase + u32(j0 + 1) * (nx + 1u) + u32(i0 + 1);
+     atomicAdd(&accum[idx], w11);
+   }
++  if (isFree) {
++    depositFreeWeights(u1, v1, rhoBase + (nx + 1u) * (ny + 1u), nx, ny);
++  }
++}
++
++fn depositFreeWeights(u1: f32, v1: f32, freeBase: u32, nx: u32, ny: u32) {
++  let i0 = i32(floor(u1));
++  let j0 = i32(floor(v1));
++  let fx = u1 - f32(i0);
++  let fy = v1 - f32(j0);
++  var ws = array<i32, 4>(
++    i32(round((1.0 - fx) * (1.0 - fy) * CHARGE_SCALE)),
++    i32(round(fx * (1.0 - fy) * CHARGE_SCALE)),
++    i32(round((1.0 - fx) * fy * CHARGE_SCALE)),
++    i32(round(fx * fy * CHARGE_SCALE))
++  );
++  for (var k = 0; k < 4; k = k + 1) {
++    let ii = i0 + (k & 1);
++    let jj = j0 + (k >> 1u);
++    if (ii >= 0 && ii <= i32(nx) && jj >= 0 && jj <= i32(ny)) {
++      atomicAdd(&accum[freeBase + u32(jj) * (nx + 1u) + u32(ii)], ws[k]);
++    }
++  }
++}
++
++@compute @workgroup_size(64)
++fn depositFreeOnly(@builtin(global_invocation_id) id: vec3<u32>) {
++  let p = id.x;
++  if (p >= params.electronCount) {
++    return;
++  }
++  let e = electrons[p];
++  if (e.bound != 0u) {
++    return;
++  }
++  let nx = params.nx;
++  let ny = params.ny;
++  let dx = params.dx;
++  let nJ = nx * (ny + 1u) + (nx + 1u) * ny;
++  let u1 = round((e.pos.x / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++  let v1 = round((e.pos.y / dx) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++  depositFreeWeights(u1, v1, nJ + (nx + 1u) * (ny + 1u), nx, ny);
++}
++
++@compute @workgroup_size(64)
++fn convertFreeOnly(@builtin(global_invocation_id) id: vec3<u32>) {
++  let idx = id.x;
++  let nx = params.nx;
++  let ny = params.ny;
++  let nRho = (nx + 1u) * (ny + 1u);
++  let nJ = nx * (ny + 1u) + (nx + 1u) * ny;
++  if (idx < nRho) {
++    let a = atomicLoad(&accum[nJ + nRho + idx]);
++    rho[nRho + idx] = f32(a) / CHARGE_SCALE;
++    atomicStore(&accum[nJ + nRho + idx], 0);
++  }
+ }
+ 
+ @compute @workgroup_size(64)
+@@ -265,6 +323,9 @@ fn depositConvert(@builtin(global_invocation_id) id: vec3<u32>) {
+     let accRho = atomicLoad(&accum[nJ + idx]);
+     rho[idx] = f32(accRho) / (CHARGE_SCALE * params.dx * params.dx);
+     atomicStore(&accum[nJ + idx], 0);
++    let accF = atomicLoad(&accum[nJ + nRho + idx]);
++    rho[nRho + idx] = f32(accF) / CHARGE_SCALE;
++    atomicStore(&accum[nJ + nRho + idx], 0);
+   }
+ }
+ `;
+@@ -326,21 +387,43 @@ export class DepositStage {
+       'deposit',
+       WGSL_DEPOSIT,
+       pipelineLayout,
+-      ['depositParticles', 'depositConvert'],
++      ['depositParticles', 'depositConvert', 'depositFreeOnly', 'convertFreeOnly'],
+     );
+ 
+-    return new DepositStage(
++    const stage = new DepositStage(
+       state,
+       group1,
+       pipelines.depositParticles,
+       pipelines.depositConvert,
+     );
++    stage.pipelineFree = pipelines.depositFreeOnly;
++    stage.pipelineFreeConvert = pipelines.convertFreeOnly;
++    return stage;
+   }
+ 
+   readonly state: GpuState;
+   readonly group1: GPUBindGroup;
+   readonly pipelineParticles: GPUComputePipeline;
+   readonly pipelineConvert: GPUComputePipeline;
++  pipelineFree!: GPUComputePipeline;
++  pipelineFreeConvert!: GPUComputePipeline;
++
++  encodeFreeRefresh(pass: GPUComputePassEncoder): void {
++    const ne = this.state.params.electronCount;
++    if (ne > 0) {
++      pass.setPipeline(this.pipelineFree);
++      pass.setBindGroup(0, this.state.group0);
++      pass.setBindGroup(1, this.group1);
++      pass.dispatchWorkgroups(Math.ceil(ne / 64));
++    }
++    const nRho = this.state.layout.nRho;
++    if (nRho > 0) {
++      pass.setPipeline(this.pipelineFreeConvert);
++      pass.setBindGroup(0, this.state.group0);
++      pass.setBindGroup(1, this.group1);
++      pass.dispatchWorkgroups(Math.ceil(nRho / 64));
++    }
++  }
+ 
+   constructor(
+     state: GpuState,
+diff --git a/src/webgpu/stages/push.ts b/src/webgpu/stages/push.ts
+index 4c1623d..8f11b45 100644
+--- a/src/webgpu/stages/push.ts
++++ b/src/webgpu/stages/push.ts
+@@ -284,6 +284,11 @@ fn handleYCrossing(
+   return res;
+ }
+ 
++fn fermiSitePass(i: i32, j: i32) -> f32 {
++  let code = siteAt(i, j).x;
++  return select(0.0, 1.0, isConductorCode(code) || isSemiconductorCode(code));
++}
++
+ fn crossMaterialBoundary(
+   xOld: f32,
+   yOld: f32,
+@@ -625,76 +630,58 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
+     }
+ 
+     if (params.fermiPressure > 0.0) {
++      // PHYS-0D prototype: A_g-normalized free-electron pair-energy force, F = -K grad n_f (own deposit removed).
+       let u = e.pos.x / params.dx;
+       let v = e.pos.y / params.dx;
+-      let i0 = i32(floor(u));
+-      let j0 = i32(floor(v));
+-      if (i0 >= 0 && i0 < i32(params.nx) && j0 >= 0 && j0 < i32(params.ny)) {
+-        let fx = u - f32(i0);
+-        let fy = v - f32(j0);
+-        let stride = params.nx + 1u;
+-        let u0 = u32(i0);
+-        let u1 = u0 + 1u;
+-        let row0 = u32(j0) * stride;
+-        let row1 = u32(j0 + 1) * stride;
+-        let r00 = rho[row0 + u0];
+-        let r10 = rho[row0 + u1];
+-        let r01 = rho[row1 + u0];
+-        let r11 = rho[row1 + u1];
+-        let w00 = (1.0 - fx) * (1.0 - fy);
+-        let w10 = fx * (1.0 - fy);
+-        let w01 = (1.0 - fx) * fy;
+-        let w11 = fx * fy;
+-        let localRho = w00 * r00 + w10 * r10 + w01 * r01 + w11 * r11;
+-        if (localRho < 0.0) {
+-          let um1 = u32(max(0, i0 - 1));
+-          let up2 = min(params.nx, u1 + 1u);
+-          let rowM1 = u32(max(0, j0 - 1)) * stride;
+-          let row2 = min(params.ny, u32(j0 + 2)) * stride;
+-
+-          let rmm = rho[rowM1 + um1];
+-          let r0m = rho[rowM1 + u0];
+-          let r1m = rho[rowM1 + u1];
+-          let r2m = rho[rowM1 + up2];
+-
+-          let rm0 = rho[row0 + um1];
+-          let r20 = rho[row0 + up2];
+-
+-          let rm1 = rho[row1 + um1];
+-          let r21 = rho[row1 + up2];
+-
+-          let rm2 = rho[row2 + um1];
+-          let r02 = rho[row2 + u0];
+-          let r12 = rho[row2 + u1];
+-          let r22 = rho[row2 + up2];
+-
+-          let gx00 = (r1m - rmm) + 2.0 * (r10 - rm0) + (r11 - rm1);
+-          let gy00 = (rm1 - rmm) + 2.0 * (r01 - r0m) + (r11 - r1m);
+-
+-          let gx10 = (r2m - r0m) + 2.0 * (r20 - r00) + (r21 - r01);
+-          let gy10 = (r01 - r0m) + 2.0 * (r11 - r1m) + (r21 - r2m);
+-
+-          let gx01 = (r10 - rm0) + 2.0 * (r11 - rm1) + (r12 - rm2);
+-          let gy01 = (rm2 - rm0) + 2.0 * (r02 - r00) + (r12 - r10);
+-
+-          let gx11 = (r20 - r00) + 2.0 * (r21 - r01) + (r22 - r02);
+-          let gy11 = (r02 - r00) + 2.0 * (r12 - r10) + (r22 - r20);
+-
+-          let inv8Dx = 1.0 / (8.0 * params.dx);
+-          let drhoDx = (w00 * gx00 + w10 * gx10 + w01 * gx01 + w11 * gx11) * inv8Dx;
+-          let drhoDy = (w00 * gy00 + w10 * gy10 + w01 * gy01 + w11 * gy11) * inv8Dx;
+-          var fDeg = vec2<f32>(
+-            params.fermiPressure * (-localRho) * drhoDx,
+-            params.fermiPressure * (-localRho) * drhoDy
+-          );
+-          let fDegSq = dot(fDeg, fDeg);
+-          let MAX_FERMI_FORCE: f32 = 0.5;
+-          if (fDegSq > MAX_FERMI_FORCE * MAX_FERMI_FORCE) {
+-            fDeg = fDeg * (MAX_FERMI_FORCE / sqrt(fDegSq));
+-          }
+-          fe = fe + fDeg;
+-        }
+-      }
++      let i0 = clamp(i32(floor(u)), 0, i32(params.nx) - 1);
++      let j0 = clamp(i32(floor(v)), 0, i32(params.ny) - 1);
++      let fx = u - f32(i0);
++      let fy = v - f32(j0);
++      let sfx = round(fx * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++      let sfy = round(fy * DEPOSIT_SNAP) / DEPOSIT_SNAP;
++      let ws00 = (1.0 - sfx) * (1.0 - sfy);
++      let ws10 = sfx * (1.0 - sfy);
++      let ws01 = (1.0 - sfx) * sfy;
++      let ws11 = sfx * sfy;
++      let fStride = params.nx + 1u;
++      let fBase = (params.nx + 1u) * (params.ny + 1u);
++      let fRow0 = fBase + u32(j0) * fStride;
++      let fRow1 = fRow0 + fStride;
++      let qF00 = rho[fRow0 + u32(i0)];
++      let qF10 = rho[fRow0 + u32(i0) + 1u];
++      let qF01 = rho[fRow1 + u32(i0)];
++      let qF11 = rho[fRow1 + u32(i0) + 1u];
++      let evenX = (i0 & 1) == 0;
++      let evenY = (j0 & 1) == 0;
++      let sxA = select(i0 / 2, select((i0 - 1) / 2, -1, i0 <= 0), evenX);
++      let sxB = select(i0 / 2 + 1, i0 / 2, evenX);
++      let syC = select(j0 / 2, select((j0 - 1) / 2, -1, j0 <= 0), evenY);
++      let syD = select(j0 / 2 + 1, j0 / 2, evenY);
++      let pAC = fermiSitePass(sxA, syC);
++      let pBC = fermiSitePass(sxB, syC);
++      let pAD = fermiSitePass(sxA, syD);
++      let pBD = fermiSitePass(sxB, syD);
++      // quadrant multiplicities: node i0 / i0+1 against sites A / B (same for y with C / D)
++      let cx0A = select(2.0, 1.0, evenX);
++      let cx0B = select(0.0, 1.0, evenX);
++      let cx1A = select(1.0, 0.0, evenX);
++      let cx1B = select(1.0, 2.0, evenX);
++      let cy0C = select(2.0, 1.0, evenY);
++      let cy0D = select(0.0, 1.0, evenY);
++      let cy1C = select(1.0, 0.0, evenY);
++      let cy1D = select(1.0, 2.0, evenY);
++      let m00 = cx0A * cy0C * pAC + cx0B * cy0C * pBC + cx0A * cy0D * pAD + cx0B * cy0D * pBD;
++      let m10 = cx1A * cy0C * pAC + cx1B * cy0C * pBC + cx1A * cy0D * pAD + cx1B * cy0D * pBD;
++      let m01 = cx0A * cy1C * pAC + cx0B * cy1C * pBC + cx0A * cy1D * pAD + cx0B * cy1D * pBD;
++      let m11 = cx1A * cy1C * pAC + cx1B * cy1C * pBC + cx1A * cy1D * pAD + cx1B * cy1D * pBD;
++      let invQ = 4.0 / (params.dx * params.dx);
++      let n00 = (qF00 - ws00) * select(0.0, invQ / max(m00, 1.0), m00 > 0.0);
++      let n10 = (qF10 - ws10) * select(0.0, invQ / max(m10, 1.0), m10 > 0.0);
++      let n01 = (qF01 - ws01) * select(0.0, invQ / max(m01, 1.0), m01 > 0.0);
++      let n11 = (qF11 - ws11) * select(0.0, invQ / max(m11, 1.0), m11 > 0.0);
++      let dnx = ((1.0 - fy) * (n10 - n00) + fy * (n11 - n01)) / params.dx;
++      let dny = ((1.0 - fx) * (n01 - n00) + fx * (n11 - n10)) / params.dx;
++      fe = fe - params.fermiPressure * vec2<f32>(dnx, dny);
+     }
+   }
+ 
+diff --git a/src/webgpu/state.ts b/src/webgpu/state.ts
+index 589fcaf..92a153c 100644
+--- a/src/webgpu/state.ts
++++ b/src/webgpu/state.ts
+@@ -293,10 +293,10 @@ export class GpuState {
+       (layout.nEx + layout.nEy + layout.nBz) * 4,
+     );
+     const fieldJBufSize = Math.max(16, (layout.nEx + layout.nEy) * 4);
+-    const rhoBufSize = Math.max(16, layout.nRho * 4);
++    const rhoBufSize = Math.max(16, 2 * layout.nRho * 4);
+     const accumBufSize = Math.max(
+       16,
+-      (layout.nEx + layout.nEy + layout.nRho) * 4,
++      (layout.nEx + layout.nEy + 2 * layout.nRho) * 4,
+     );
+     const nucleusForceBufSize = Math.max(16, 2 * maxNucleiCap * 4);
+     const murPrevBufSize = Math.max(16, (4 * layout.ny + 4 * layout.nx) * 4);

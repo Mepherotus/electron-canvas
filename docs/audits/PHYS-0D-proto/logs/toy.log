@@ -1,0 +1,21 @@
+V4.2 f32 self-cancellation over 2000000 random positions: max |qF - ws| = 0, nonzero deposit weight outside push's 2x2 = 0
+
+V4.3 uniform sub-site lattice (spacing 0.25), max |F| at t=0:
+  16 e-/site, Ag=true: max|F| within dx of a wall = 1.008e+1, interior = 2.121e+0
+  16 e-/site, Ag=false: max|F| within dx of a wall = 1.120e+1, interior = 2.121e+0
+
+V4.3 reflecting box, specular walls, energy error max|dE|/E0 over 50 time units (seeds 1-3):
+  Ag=true snap=0: dt=0.025 5.11e-2/3.78e-2/7.46e-2 | 0.0125 1.87e-2/2.50e-2/1.86e-2 | 0.00625 6.88e-3/4.61e-3/2.52e-3
+  Ag=true snap=256: dt=0.025 6.09e-2/8.58e-2/3.30e-2 | 0.0125 1.01e-2/1.70e-2/1.83e-2 | 0.00625 3.93e-3/6.23e-3/2.32e-3
+  Ag=false snap=0: dt=0.025 3.39e-2/2.25e-2/4.48e-2 | 0.0125 1.17e-2/6.46e-3/1.63e-2 | 0.00625 2.52e-3/5.64e-3/3.53e-3
+  Ag=false snap=256: dt=0.025 6.59e-2/5.76e-2/5.04e-2 | 0.0125 2.09e-2/1.72e-2/6.08e-3 | 0.00625 7.65e-3/3.24e-3/6.84e-3
+
+V4.3 edge-site / interior-site free density, Langevin T=0.25 rate 0.1, no Coulomb (second half of 100 time units, dt=0.025, seeds 1-3):
+  rest=1 Ag=true K=0: 1.092 0.973 1.004
+  rest=1 Ag=true K=0.6: 1.060 1.079 1.094
+  rest=1 Ag=false K=0: 1.092 0.973 1.004
+  rest=1 Ag=false K=0.6: 1.106 1.171 1.192
+  rest=0.35 Ag=true K=0: 1.951 2.061 1.746
+  rest=0.35 Ag=true K=0.6: 1.461 1.529 1.531
+  rest=0.35 Ag=false K=0: 1.951 2.061 1.746
+  rest=0.35 Ag=false K=0.6: 1.683 1.675 1.664

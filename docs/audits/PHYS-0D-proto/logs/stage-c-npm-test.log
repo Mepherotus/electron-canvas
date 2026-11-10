@@ -1,0 +1,12 @@
+   × SimParams packing > roundtrips packSimParams -> unpackSimParams with f32 precision 15ms
+   × SimParams packing > round-trips regime flags decoupled from coreRadius through the _pad0 flag word 1ms
+   × SimulationSession sceneVersion Counter (Task 2.4) > populateWorldSettingsModal populates setting-fermi with 0 when fermiPressure is 0 89ms
+   × SimulationSession sceneVersion Counter (Task 2.4) > applyWorldSettingsModal triggers rebuildEngines when dx changes 94ms
+   × BrowserApp World Settings Modal & Validation Gate (Task 4) > applyWorldSettingsModal > accepts valid settings with changed dx, updates session.world, calls rebuildEngines(false), closes dialog, and returns true 112ms
+   × Curated Lessons JSON Corpus (lessons/) > contains a valid, schema-compliant JSON file for each lesson preset 113ms
+   × world settings and stability gate > defaults are exactly the planned values 34ms
+   × world settings and stability gate > resolveWorldSettings > defaults all regime flags to true and wallRestitution to 0.35 when coreRadius > 0.3001 3ms
+   × world settings and stability gate > resolveWorldSettings > defaults regime flags from explicit dampedWall when provided 1ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  5 failed | 49 passed (54)
+      Tests  9 failed | 918 passed (927)

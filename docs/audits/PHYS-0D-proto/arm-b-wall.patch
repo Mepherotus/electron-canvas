@@ -1,0 +1,61 @@
+diff --git a/src/sim/world.ts b/src/sim/world.ts
+index fdc9d9a..84703e5 100644
+--- a/src/sim/world.ts
++++ b/src/sim/world.ts
+@@ -122,7 +122,7 @@ export function resolveWorldSettings(
+     dampedWall: w?.dampedWall ?? defaultRegime,
+     mirrorBoundaryCore: w?.mirrorBoundaryCore ?? defaultRegime,
+     wallRestitution:
+-      w?.wallRestitution ?? (defaultRegime ? 0.35 : 1.0),
++      w?.wallRestitution ?? (defaultRegime ? 1.0 : 1.0),
+     ribbonTransfer: w?.ribbonTransfer ?? defaultRegime,
+     dirichletRelaxation: w?.dirichletRelaxation ?? defaultRegime,
+     junctionBarriers: w?.junctionBarriers ?? defaultRegime,
+diff --git a/src/webgpu/layout.ts b/src/webgpu/layout.ts
+index 048944a..e86544f 100644
+--- a/src/webgpu/layout.ts
++++ b/src/webgpu/layout.ts
+@@ -151,7 +151,7 @@ export function packSimFlags(v: SimParamsValues): number {
+   if ((v.ribbonTransfer ?? def) !== def) flags |= SIM_FLAG_RIBBON_TRANSFER;
+   if ((v.dirichletRelaxation ?? def) !== def) flags |= SIM_FLAG_DIRICHLET_RELAXATION;
+   if ((v.junctionBarriers ?? def) !== def) flags |= SIM_FLAG_JUNCTION_BARRIERS;
+-  const defaultRestitution = damped ? 0.35 : 1.0;
++  const defaultRestitution = damped ? 1.0 : 1.0;
+   if (v.wallRestitution !== undefined && v.wallRestitution !== defaultRestitution) {
+     const q = Math.round(Math.min(1, Math.max(0, v.wallRestitution)) * 65535);
+     flags |= SIM_FLAG_WALL_RESTITUTION | (q << SIM_FLAG_WALL_RESTITUTION_SHIFT);
+@@ -219,7 +219,7 @@ export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
+     (flags & SIM_FLAG_WALL_RESTITUTION) !== 0
+       ? ((flags >>> SIM_FLAG_WALL_RESTITUTION_SHIFT) & 0xffff) / 65535
+       : dampedWall
+-        ? 0.35
++        ? 1.0
+         : 1.0;
+   const result: SimParamsValues = {
+     sceneW: dv.getUint32(0, true),
+diff --git a/src/webgpu/state.ts b/src/webgpu/state.ts
+index 92a153c..6e372ed 100644
+--- a/src/webgpu/state.ts
++++ b/src/webgpu/state.ts
+@@ -246,7 +246,7 @@ export class GpuState {
+         engine.world.pumpInteriorReplenish ?? ((engine.world.fermiPressure ?? 0) > 0),
+       dampedWall: !!engine.world.dampedWall,
+       mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
+-      wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 0.35 : 1.0),
++      wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 1.0 : 1.0),
+       ribbonTransfer: !!engine.world.ribbonTransfer,
+       dirichletRelaxation: !!engine.world.dirichletRelaxation,
+       junctionBarriers: !!engine.world.junctionBarriers,
+diff --git a/src/webgpu/wgsl/common.ts b/src/webgpu/wgsl/common.ts
+index 90bb657..c26ff72 100644
+--- a/src/webgpu/wgsl/common.ts
++++ b/src/webgpu/wgsl/common.ts
+@@ -163,7 +163,7 @@ fn paramWallRestitution() -> f32 {
+   if ((params._pad0 & 64u) != 0u) {
+     return f32((params._pad0 >> 8u) & 0xFFFFu) / 65535.0;
+   }
+-  return select(1.0, 0.35, paramDampedWall());
++  return select(1.0, 1.0, paramDampedWall());
+ }
+ fn matEnergyOffset(mat: u32) -> f32 {
+   return materials.m[min(mat, 8u)].x;

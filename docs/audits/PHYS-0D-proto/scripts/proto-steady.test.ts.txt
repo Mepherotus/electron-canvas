@@ -1,0 +1,51 @@
+/**
+ * @module tests/gpu/proto-steady.test.ts — Disposable PHYS-0D steady-state single-seed window study (not a repo test).
+ * @scope L03 Step 2 T_wire and L04 Step 1 V_cap at 400 warm + 600 window, L05 closed-switch V_switch window means, seeds 1..5.
+ * @anti-scope Never committed to the tracked tree.
+ * @invariants
+ * - WHEN run, THE study SHALL only print measurements.
+ * @see ../../docs/IMPLEMENTATION-LADDER.md
+ */
+import { describe, it, beforeAll, afterAll } from 'vitest';
+import { getTestDevice, releaseTestDevice } from './helpers/device.js';
+import { resetMaterialsToDefault } from '../../src/sim/materials.js';
+import { evaluateProbe } from '../../src/ui/probes.js';
+import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
+import { replayLessonSteps } from '../../scripts/measure-core.js';
+
+let device: GPUDevice;
+beforeAll(async () => { device = await getTestDevice(); });
+afterAll(() => { releaseTestDevice(); });
+const TAG = process.env.PROTO_TAG ?? '?';
+
+async function replay(preset: string, seed: number, lastStep: number) {
+  const session = new SimulationSession(preset);
+  session.scene.seed = seed;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    return await replayLessonSteps(ctrl, { lastStep, warm: 400, window: 600 });
+  } finally { ctrl.gpuEngine?.destroy(); resetMaterialsToDefault(); }
+}
+const ch = (w: { channels: { label: string; raw: number }[] }, l: string) => w.channels.find((c) => c.label === l)!.raw;
+
+describe('steady windows', () => {
+  it('L03 / L04 / L05 on seeds 1..5', async () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const l03 = await replay('f1-wide-vs-narrow', seed, 2);
+      const l04 = await replay('f4-capacitor', seed, 1);
+      const session = new SimulationSession('f5-inductor');
+      session.scene.seed = seed;
+      const ctrl = new SimulationController({ session });
+      let vSigned = 0, vAbs = 0, n = 0, iMean = 0;
+      try {
+        await ctrl.rebuildEngines(device); ctrl.syncGpuProbes(); ctrl.session.running = true;
+        const vi = ctrl.session.probes.findIndex((p) => p.label === 'V_switch'); const ii = ctrl.session.probes.findIndex((p) => p.label === 'I_coil');
+        const pV = ctrl.session.probes[vi]!; const pI = ctrl.session.probes[ii]!;
+        for (let f = 0; f < 250; f++) { const d = await ctrl.stepFrameSettled(); if (f >= 100) { const v = evaluateProbe(pV, ctrl.state, d, vi); vSigned += v; vAbs += Math.abs(v); iMean += Math.abs(evaluateProbe(pI, ctrl.state, d, ii)); n++; } }
+      } finally { ctrl.gpuEngine?.destroy(); resetMaterialsToDefault(); }
+      console.log(`STEADY ${TAG} seed=${seed} L03 T_wire(step2)=${ch(l03[2]!, 'T_wire').toFixed(4)} T_wire(step0)=${ch(l03[0]!, 'T_wire').toFixed(4)} | L04 V_cap(step1)=${ch(l04[1]!, 'V_cap').toFixed(3)} V_cap(step0)=${ch(l04[0]!, 'V_cap').toFixed(3)} I_in(step0)=${ch(l04[0]!, 'I_in').toFixed(3)} | L05 |mean V_switch|=${Math.abs(vSigned / n).toFixed(3)} mean|V_switch|=${(vAbs / n).toFixed(3)} mean|I_coil|=${(iMean / n).toFixed(3)}`);
+    }
+  }, 1_800_000);
+});
