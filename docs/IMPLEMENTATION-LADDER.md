@@ -20,7 +20,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **ADR-0021 freeze (November 2026):** no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts until the `GPU-ONLY` phases have retired the pure-CPU and CPU/GPU comparison tests and decoupled `WebGPUEngine`. Run `GPU-ONLY-1` → `GPU-ONLY-2` → `GPU-ONLY-3` → `GPU-ONLY-4A` → `GPU-ONLY-4B` → `GPU-ONLY-5` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7` first, one at a time. `TOOLS-2` sits inside the freeze because `GPU-ONLY-7` rescopes `PERF-1` against it (owner decision, 2026-11-09).
 
-**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6D` (RC filters only), `HOTFIX-3` if still open, the `UX-0` → `UX-1` → `UX-3` track (pending the owner's decision on classroom tablets), then `CI-2` and `DOCS-2` → `REL-0` → `7A`. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `PERF-1`; v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones. No run in any gate exceeds 20 minutes: after `TOOLS-2`, long contract checks use `npm run test:long:rtx` (capped) or a named subset.
+**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6D` (RC filters only), `HOTFIX-3` if still open, the `UX-0` → `UX-1` → `UX-3` track (pending the owner's decision on classroom tablets), then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `PERF-1`; v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones. No run in any gate exceeds 20 minutes: after `TOOLS-2`, long contract checks use `npm run test:long:rtx` (capped) or a named subset.
 
 | Milestone | Target (estimate, 2026-11-10) |
 | :--- | :--- |
@@ -72,7 +72,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `READY` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2` | Gemini Argon | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `READY` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
 | **26** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
@@ -91,11 +91,12 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **41** | **`HOTFIX-3`** | `BLOCKED` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **42** | **`PERF-1`** | `BLOCKED` | Test Suite Speed, Chrome Lifecycle & Hardware Parity Check | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **43** | **`CI-2`** | `BLOCKED` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **44** | **`DOCS-2`** | `BLOCKED` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **45** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **46** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1` | Gemini 3.8 Flash | `Normal` | `High` |
-| **47** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **48** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+| **44** | **`DOCS-2`** | `BLOCKED` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **45** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **46** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **47** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `UX-3`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1` | Gemini 3.8 Flash | `Normal` | `High` |
+| **48** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **49** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -1681,7 +1682,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `TOOLS-2`
 * **Status:** READY
 * **Depends On (Upstream):** `GPU-ONLY-6`
-* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`
+* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`
 * **Functional Description:**
   * **Problem:** `npm run measure` and `npm run test:long` run only on headless Dawn / `llvmpipe`, a CPU renderer (~18–22 min for `tests/long/lesson-contracts.test.ts`). `scripts/gpu-session.mjs` can already start a headless Windows Chrome on the RTX 3070 and tear it down, but nothing routes the measurement code through it (`docs/AGENT-COMMANDS.md`, GPU Session: deferred to `GPU-ONLY-4B`/`GPU-ONLY-5`, never delivered). `PERF-1` Stages B and C specified the same capability; this phase absorbs them.
   * **Deliver:**
@@ -2688,7 +2689,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Phase ID:** `DOCS-2`
 * **Status:** BLOCKED (TOOLS-2)
 * **Depends On (Upstream):** `TOOLS-2`
-* **Depended On By (Downstream):** `REL-0`
+* **Depended On By (Downstream):** `REL-0`, `TOOLS-3`
 * **Functional Description:**
   * **Goal:** GitHub visitors see what ships in each release and when, generated from `docs/IMPLEMENTATION-LADDER.md`, never hand-edited.
   * **Deliver:** a `* **Release:**` field on every phase (`v2.0`, `v2.1`, `v3.0` or `internal`), enforced by `npm run ladder validate`; `npm run roadmap`, which writes a Mermaid roadmap between `<!-- roadmap:start -->` and `<!-- roadmap:end -->` in `README.md` and a full `docs/ROADMAP.md`; a CI check (`npm run roadmap -- --check`, like `graph:docs -- --check`).
@@ -2714,17 +2715,56 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 
 ---
 
+## Phase `TOOLS-3`: Extract the Elephant Ladder Pipeline into a Separate MIT Repository
+
+* **Phase ID:** `TOOLS-3`
+* **Status:** BLOCKED (TOOLS-2, DOCS-2)
+* **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`
+* **Depended On By (Downstream):** `REL-0`
+* **Functional Description:**
+  * **Goal (owner decision, 2026-11-10):** publish the Elephant / Goldfish / Worker ladder pipeline as its own MIT-licensed repository, released on the same day as Electron Canvas v2.0. Electron Canvas then consumes it as a dependency instead of carrying its own copy.
+  * **Deliver:**
+    * A new repository (working name `Mepherotus/elephant-ladder`; owner confirms the name) containing the generic pipeline, an MIT `LICENSE`, a README with a quickstart on a toy project, and its own CI (typecheck, tests).
+    * Electron Canvas wired to it (npm package from the git URL or a tagged release; git submodule only if packaging fails) with its project rules supplied as configuration, and every existing command (`npm run ladder`, `elephant:pack`, `mutation:*`, `models:*`, `goldfish:*`, `worker:*`, `elephant:*`) still working.
+  * **Exit criteria:** both repositories pass their own CI; Electron Canvas `npm test` (including `tests/scripts/`) passes against the extracted package; a toy project in the new repository runs `scaffold` → `validate` → `export-slice` → `handoff` → `done` end to end; no Electron Canvas physics, lesson or path-specific content remains in the new repository.
+* **Architectural / Design Description:**
+  * **Candidate contents (classify each at the code-fit pass as generic, project-specific, or split):**
+    * Generic core: `scripts/ladder.ts` (its `CONFIG` object is already the project seam: "Everything below this object is generic ladder machinery"), `scripts/elephant-pack.ts`, `scripts/mutation-runner.mjs`, `scripts/mutation-precheck.mjs`, `scripts/goldfish-guard.mjs`, `scripts/export-audit-artifacts.mjs`, `.agents/tools/repo-tools/` (MCP server, model registry, quota gate, dispatchers), the role contracts and skills under `.agents/plugins/electron-canvas/skills/external-elephant-ladder/` and `.../ladder/` (and their `.claude/skills/` mirrors), `docs/EXTERNAL-ELEPHANT-WORKFLOW.md`, the generic parts of `docs/AGENT-COMMANDS.md`, the log templates in `docs/logs/`.
+    * Their tests: `tests/scripts/{ladder-cli,ladder-mutation-gate,mutation-runner,mutation-precheck,repo-tools,export-audit-artifacts}.test.ts` and `tests/scripts/helpers/`.
+    * Project-specific (stay in Electron Canvas, supplied as config): `forbiddenImportRules`, `stalenessExcludeGlobs`, `typecheckInputs`, the GPU lock path and Dawn pool routing (`/tmp/electron-canvas-gpu.lock`, `vitest.gpu.config.ts`), the model registry contents and quota pools, search roots in the Goldfish guard, physics-specific phase-demand tags, `docs/IMPLEMENTATION-LADDER.md` itself, the logs' contents. `scripts/gpu-session.mjs`, `scripts/cdp-visual-check.mjs`, Graphify and CodeGraph tooling stay in Electron Canvas unless the code-fit pass shows they are generic.
+  * **Licensing:** the owner is the sole copyright holder, so the extracted files can be relicensed MIT in the new repository while their copies in Electron Canvas history stay AGPL. Confirm at the code-fit pass that no file to be extracted contains third-party code under a copyleft license, and record each dependency's license in the new repository.
+  * **History:** extract with `git filter-repo --path ...` in a disposable clone so the new repository keeps the pipeline's history; run the same secret and personal-path scan as `REL-0` Stage B on the extracted history before anything is pushed. If the scan cannot be made clean, start the new repository from a single squashed commit instead.
+  * **Genericization:** strip hard-coded Electron Canvas names, paths (`/home/...`, `C:\\temp\\...`), the `electron-canvas` plugin namespace and physics vocabulary from the extracted code and docs; replace them with config keys and neutral examples. Electron Canvas keeps a thin config file (e.g. `ladder.config.ts`) holding its rules.
+  * **Sequenced after `TOOLS-2` and `DOCS-2`** because both edit `scripts/ladder.ts`, and before `REL-0`, which checks and publishes both repositories together. Creating the GitHub repository is outward-facing: the worker stops and asks the owner before `gh repo create` and before the first push, and the new repository stays private until `REL-0` Stage C.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase TOOLS-3: Extract the Elephant Ladder Pipeline into a Separate MIT Repository** according to this handoff file.
+
+  1. Classify every candidate file (generic / project-specific / split) and record the table with `npm run ladder note TOOLS-3 "<table>"`.
+  2. In a disposable clone, extract the generic files with history (`git filter-repo`), genericize them, add MIT `LICENSE`, README quickstart, toy example project and CI; run the secret and personal-path scan on the result.
+  3. STOP and ask the owner to confirm the repository name and approve `gh repo create --private`; push only after approval.
+  4. In Electron Canvas, replace the extracted files with the dependency plus `ladder.config.ts`; keep every npm script name working; run `npm run typecheck && npm test && npm run ladder:validate && npm run build`.
+  5. Run the toy project end to end in the new repository and record the result with `npm run ladder note TOOLS-3`.
+  6. Commit both repositories, then `npm run ladder done TOOLS-3`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `TOOLS-3-1`:** Owner confirms the new repository name and that the shared ladder tooling (the Hub, Antigravity and Claude dispatch) may be documented publicly; any part the owner wants private stays in Electron Canvas.
+
+---
+
 ## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
 
 * **Phase ID:** `REL-0`
 * **Status:** BLOCKED (CI-2, DOCS-2)
-* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `UX-3`, `TOOLS-3`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
   * **Stage A, AGPL-3.0 compliance (absorbs the licensing items formerly in `7A`):** canonical AGPLv3 text in `LICENSE`; `"license": "AGPL-3.0-or-later"` in `package.json`; `SPDX-License-Identifier: AGPL-3.0-or-later` in the entry points (`src/webgpu/engine.ts`, `src/ui/app.ts`, `index.html`); `THIRD-PARTY-NOTICES.md` listing every dependency that ships in `dist/app.js`, with its license verified compatible (dev-only tools listed separately); the §13 notice `#agpl-source-notice` inside `#dialog-why-world` linking to `https://github.com/Mepherotus/electron-canvas` and naming the commit SHA of the deployed build (from `CI-2`).
   * **Stage B, leak check:** no tracked file or `_site/` file contains `.agent/`, `artifacts/`, `.graphify_*`, `graphify-out/` caches, personal paths (`/home/<user>`, `C:\\Users\\<user>`), e-mail addresses or tokens; scan the full git history for secrets (e.g. `gitleaks` run in a disposable clone); confirm `.gitignore` covers agent scratch. Findings are fixed (or history rewritten only with the owner's explicit decision) before Stage C.
-  * **Stage C, go public (owner action, stop and ask first):** make `Mepherotus/electron-canvas` public.
+  * **Stage C, go public (owner action, stop and ask first):** make `Mepherotus/electron-canvas` public, and on the same day the pipeline repository from `TOOLS-3`. Stages A and B also run on the pipeline repository, with MIT in place of AGPL (MIT `LICENSE`, dependency licenses, leak and secret scan of its history).
   * **Stage D, enable Pages (owner approval, stop and ask first):** `gh api -X POST repos/Mepherotus/electron-canvas/pages -f build_type=workflow`; run the `CI-2` workflow once; verify the site root and `/preview/` load in a WebGPU browser (`scripts/cdp-visual-check.mjs` cannot target a non-`127.0.0.1` host, so the owner or a manual Chrome check confirms the live URLs).
   * **Exit criteria:** Stage A tests pass; Stage B report is empty; the repo is public; both Pages URLs load the app with no fallback overlay; `npm run ladder note REL-0` records the URLs.
 * **Architectural / Design Description:**
@@ -2758,7 +2798,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Functional Description:**
   * **Scope update (owner decisions, 2026-11-10):**
     * **Release rule:** v2.0 ships only lessons whose Tier-2 contracts pass on `WebGPUEngine` with no `it.fails`; a lesson that fails is fixed by a scheduled phase or held back from `lessons/index.json`, never shipped with a weakened contract. Known tuned constants that remain (owned by `PHYS-1`–`PHYS-3`, see `docs/KNOWN-INCONSISTENCIES.md`) are listed in the release notes.
-    * **Moved to `REL-0`:** `LICENSE`, SPDX headers, the §13 notice, third-party notices, the leak audit, making the repository public and enabling Pages. This phase writes the public docs (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`), states the lessons actually shipped (v2.0: Block A, Block B, RC filters; not `L01`–`L15`), and tags `v2.0.0`, which deploys the release site through `CI-2`.
+    * **Moved to `REL-0`:** `LICENSE`, SPDX headers, the §13 notice, third-party notices, the leak audit, making the repository public and enabling Pages. This phase writes the public docs (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`), states the lessons actually shipped (v2.0: Block A, Block B, RC filters; not `L01`–`L15`), and tags `v2.0.0`, which deploys the release site through `CI-2`; on the same day the pipeline repository from `TOOLS-3` gets its first release tag, and each README links to the other.
     * **Post-release (v2.1):** `PHYS-1`–`PHYS-3`, `6C` (MOSFET), `UX-2`, `PERF-1`; **v3.0:** `8.1`; **decision:** `DOCS-3`. Text below that names `src/sim/engine.ts` (deleted in `GPU-ONLY-6`) or a 15-lesson curriculum is superseded.
   * Prepares **Electron Canvas** for public open-source release under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)**.
   * Adds the canonical GNU AGPLv3 `LICENSE` file, `THIRD-PARTY-NOTICES.md`, `CONTRIBUTING.md`, `CITATION.cff`, and a comprehensive public `README.md` documenting the first-principles physics engine, 15-lesson curriculum (`L01`–`L15`), and local development/test workflows.
