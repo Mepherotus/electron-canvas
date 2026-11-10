@@ -201,4 +201,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** `.agent/tmp/phase-GPU-ONLY-6-goldfish-prompt.md § Output` → keep the current five-subagent stage delegation contract unchanged.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of GPU-ONLY-6)

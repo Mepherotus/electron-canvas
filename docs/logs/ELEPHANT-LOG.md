@@ -671,3 +671,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Status:** adopted → `scripts/goldfish-guard.mjs`, `.claude/settings.json`, `.agents/tools/repo-tools/src/core.mjs`, `.agents/tools/repo-tools/src/index.mjs`, `references/goldfish-contract.md`, `scripts/test-gpu.sh`, `scripts/mutation-runner.mjs`
 
 
+
+### 2026-11-10 | GPU-ONLY-6 | minor | workflow
+- **Agent:** elephant · Claude Code (Opus 5.5), taking over from an Antigravity elephant code-fit run
+- **Task:** Pre-flight, Goldfish resolution, handoff and drift audit of `GPU-ONLY-6`.
+- **Friction:** (1) The Antigravity code-fit pass wrote per-file test verdicts as line numbers that did not match the live files (`tests/sim/bonds.test.ts` kept 5 bond-dynamics tests; `tests/sim/pump.test.ts` rewrote 2 `transfers` assertions that become vacuous); the Goldfish caught both as blockers. (2) A second `resolve_goldfish` call with `operatorApproved: true` appended a duplicate "Goldfish resolved" note, which had to be removed before `handoff`. (3) Two `scripts/graphify-daemon.mjs run` processes from `/tmp/ec-script-test-*` copies stayed alive after `npm test`.
+- **Impact:** One extra resolution pass (20 FIX), one manual note de-duplication and handoff re-run, two orphan processes.
+- **Workaround:** Restated verdicts by test title; deleted the duplicate note; left the orphans running.
+- **Suspected cause:** (1) Line numbers drift and are cheaper to copy than to verify. (2) `resolve_goldfish` in `.agents/tools/repo-tools/src/core.mjs` is not idempotent. (3) A test in `tests/scripts/graph-pipeline.test.ts` or `graphify-daemon` tests does not stop the daemon it starts.
+- **Proposed fix:** (1) `references/elephant-contract.md` §1 Enumerate → cite tests by title, never line number alone. (2) `resolve_goldfish` → skip appending when an identical note exists. (3) the daemon test → stop its daemon in `afterAll`.
+- **Status:** (1) adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `GPU-ONLY-6`; (2) and (3) scheduled → `TOOLS-2`

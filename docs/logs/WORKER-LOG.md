@@ -223,6 +223,6 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** N/A
 - **Suspected cause:** N/A
 - **Proposed fix:** N/A
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of GPU-ONLY-6)
 
 
