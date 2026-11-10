@@ -1,14 +1,14 @@
 import { describe, test, expect } from 'vitest';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
-import { FieldGrid } from '../../src/sim/field.js';
+import { SetupGrid } from '../../src/sim/setupGrid.js';
 import { relaxDirichletPhi } from '../../src/sim/poisson.js';
 
 describe('poisson relaxation (unclamped rho)', () => {
   const w = DEFAULT_WORLD;
 
   test('relaxDirichletPhi responds linearly to large positive rho beyond +4.0', () => {
-    const g1 = new FieldGrid(10, 10, w, 'conducting');
-    const g2 = new FieldGrid(10, 10, w, 'conducting');
+    const g1 = new SetupGrid(10, 10, w, 'absorbing');
+    const g2 = new SetupGrid(10, 10, w, 'absorbing');
 
     const midI = 10;
     const midJ = 10;
@@ -26,8 +26,8 @@ describe('poisson relaxation (unclamped rho)', () => {
   });
 
   test('relaxDirichletPhi responds linearly to large negative rho beyond -4.0', () => {
-    const g1 = new FieldGrid(10, 10, w, 'conducting');
-    const g2 = new FieldGrid(10, 10, w, 'conducting');
+    const g1 = new SetupGrid(10, 10, w, 'absorbing');
+    const g2 = new SetupGrid(10, 10, w, 'absorbing');
 
     const midI = 10;
     const midJ = 10;
@@ -49,7 +49,7 @@ describe('curl-preserving potential coupling (phiPrev)', () => {
   const w = DEFAULT_WORLD;
 
   test('preserves > 95% solenoidal circulation when phi is at steady state', () => {
-    const grid = new FieldGrid(20, 20, w, 'conducting');
+    const grid = new SetupGrid(20, 20, w, 'absorbing');
     expect(grid.phiPrev).toBeDefined();
     grid.phi.fill(0);
     grid.phiPrev.fill(0);
@@ -85,7 +85,7 @@ describe('curl-preserving potential coupling (phiPrev)', () => {
   });
 
   test('transfers 100% of incremental gradient -grad(phi - phiPrev) into Ex and Ey', () => {
-    const grid = new FieldGrid(20, 20, w, 'conducting');
+    const grid = new SetupGrid(20, 20, w, 'absorbing');
     const midI = 10;
     const midJ = 10;
     const idx = grid.indexRho(midI, midJ);
@@ -115,18 +115,9 @@ describe('4-color 9-point isotropic Mehrstellen stencil', () => {
   const w = DEFAULT_WORLD;
 
   test('couples axial (weight 4/20) and diagonal (weight 1/20) neighbors isotropically in 1 sweep', () => {
-    const gAxial = new FieldGrid(10, 10, w, 'conducting');
-    const gDiag = new FieldGrid(10, 10, w, 'conducting');
+    const gAxial = new SetupGrid(10, 10, w, 'absorbing');
+    const gDiag = new SetupGrid(10, 10, w, 'absorbing');
 
-    // Pin an electrode node at (6, 6) -> color = 0 (updated after color 1 and 2)
-    // Wait: node (5, 6) has color 1, node (5, 5) has color 3.
-    // If we pin node (6, 6) as electrode 1 with V = 20.0:
-    // Its axial neighbor (6, 5) has color = (6 & 1) | ((5 & 1) << 1) = 2.
-    // Its diagonal neighbor (5, 5) has color = (5 & 1) | ((5 & 1) << 1) = 3.
-    // Wait: in colorOrder [1, 2, 0, 3], color 2 updates before color 3, so when color 3 updates (5, 5), (6, 5) and (5, 6) already updated!
-    // To test pure single-update weights before neighbor propagation, check color 1 node (5, 6) adjacent to pinned electrode!
-    // Pinned electrode at (6, 6) (axial neighbor of (5, 6)) vs pinned electrode at (6, 7) (diagonal neighbor of (5, 6)):
-    // Since color 1 runs FIRST in [1, 2, 0, 3], when (5, 6) updates in color 1, all other non-electrode neighbors are still 0!
     const pinAxialIdx = gAxial.indexRho(6, 6);
     gAxial.nodeElectrodeId[pinAxialIdx] = 1;
     gAxial.electrodeVoltages[1] = 20.0;
@@ -147,7 +138,7 @@ describe('4-color 9-point isotropic Mehrstellen stencil', () => {
   });
 
   test('relaxes point charge density rho with 6 * dx^2 * rho / (20 * eps0) scaling on first sub-pass', () => {
-    const g = new FieldGrid(10, 10, w, 'conducting');
+    const g = new SetupGrid(10, 10, w, 'absorbing');
     // Node (5, 6) has color = 1 (first sub-pass in [1, 2, 0, 3])
     const idx = g.indexRho(5, 6);
     g.rho[idx] = 10.0;
@@ -159,7 +150,7 @@ describe('4-color 9-point isotropic Mehrstellen stencil', () => {
   });
 
   test('pins electrode nodes on outer boundary while resetting non-electrode outer boundary nodes to 0', () => {
-    const g = new FieldGrid(8, 8, w, 'conducting');
+    const g = new SetupGrid(8, 8, w, 'absorbing');
     const pinBoundaryIdx = g.indexRho(0, 4);
     const unpinnedBoundaryIdx = g.indexRho(0, 5);
 
@@ -173,6 +164,3 @@ describe('4-color 9-point isotropic Mehrstellen stencil', () => {
     expect(g.phi[unpinnedBoundaryIdx]).toBe(0);
   });
 });
-
-
-

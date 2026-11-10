@@ -1,5 +1,5 @@
 /**
- * @module tests/webgpu/stages.test.ts — Headless Dawn WebGPU verification of unified pump stage active-terminal matching and live-phi contact pad coloring.
+ * @module tests/gpu/stages.test.ts — Headless Dawn WebGPU verification of unified pump stage active-terminal matching and live-phi contact pad coloring.
  * @scope Verifies `WGSL_RENDER_GRID` live-`phi` contact pad sampling and inverted-polarity `PumpStage` active terminal transfers on `buildSimState` scenes.
  * @anti-scope Must never import `Engine`.
  * @invariants
@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
-import { withValidationScope, expectPositiveNorm } from '../gpu/helpers/guard.js';
+import { getTestDevice, releaseTestDevice } from './helpers/device.js';
+import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { buildSimState, syncElectrodes } from '../../src/sim/simState.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';

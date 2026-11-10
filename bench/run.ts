@@ -13,7 +13,7 @@
  * @see ../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
-import { createF7Scene, createF5SpiralScene } from '../feasibility/scenes.js';
+import { createF7Scene, createF5SpiralScene } from './scenes.js';
 import { buildSimState, setSource } from '../src/sim/simState.js';
 import { WebGPUEngine } from '../src/webgpu/engine.js';
 

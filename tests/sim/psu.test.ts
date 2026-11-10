@@ -1,14 +1,12 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createScene, paintRect, MaterialCode, type ElectrodeConfig } from '../../src/sim/scene.js';
 import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
-import { Engine } from '../../src/sim/engine.js';
+import { buildSimState, advanceClock, refreshElectrodes } from '../../src/sim/simState.js';
 import {
   discoverElectrodes,
   evaluateElectrodeVoltage,
   syncElectrodesFromSourceVoltage,
 } from '../../src/sim/psu.js';
-import * as poisson from '../../src/sim/poisson.js';
-import { getExperimentById } from '../../src/ui/experiments.js';
 
 describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
   it('discovers contiguous electrodes with flood-fill, boundaries, centroids and configs', () => {
@@ -113,16 +111,16 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
       dt: 0.02,
     };
 
-    const engine = new Engine(scene, world);
+    const state = buildSimState(scene, world);
 
     // Initial Dirichlet potential should be solved on grid.phi
-    const phiCenterPlus = engine.grid.samplePhi(5.5, 5.5);
-    const phiCenterMinus = engine.grid.samplePhi(17.5, 5.5);
+    const phiCenterPlus = state.grid.samplePhi(5.5, 5.5);
+    const phiCenterMinus = state.grid.samplePhi(17.5, 5.5);
     expect(phiCenterPlus).toBeGreaterThan(0.5);
     expect(phiCenterMinus).toBeLessThan(-0.5);
 
     // Configure PSU #1 with AC waveform
-    const psu1 = engine.scene.electrodes?.find((e) => e.id === 1);
+    const psu1 = state.scene.electrodes?.find((e) => e.id === 1);
     expect(psu1).toBeDefined();
     if (psu1) {
       psu1.mode = 'ac';
@@ -131,137 +129,32 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
       psu1.phase = 0.0;
     }
 
-    // Run engine and verify oscillation of potential at PSU #1
+    // Advance clock and refresh electrodes to verify oscillation of potential at PSU #1
     let foundPositive = false;
     let foundNegative = false;
 
     for (let step = 0; step < 250; step++) {
-      engine.step();
-      const phi1 = engine.grid.samplePhi(5.5, 5.5);
+      advanceClock(state, 1);
+      refreshElectrodes(state);
+      const phi1 = state.grid.samplePhi(5.5, 5.5);
       if (phi1 > 1.0) foundPositive = true;
       if (phi1 < -1.0) foundNegative = true;
 
-      // Interior of PSU #1 electrode cells: check that Ex, Ey, and Bz remain 0
-      const cellI = Math.floor(5.5 / engine.grid.dx);
-      const cellJ = Math.floor(5.5 / engine.grid.dx);
-      const bzInterior = Math.abs(engine.grid.bz[engine.grid.indexBz(cellI, cellJ)]);
-      expect(bzInterior).toBe(0);
+      // Interior of PSU #1 electrode cells: check that Ex and Ey remain 0
+      const cellI = Math.floor(5.5 / state.grid.dx);
+      const cellJ = Math.floor(5.5 / state.grid.dx);
 
       // Ex inside interior edge of electrode: between cell (cellI, cellJ - 1) and cell (cellI, cellJ) -> both in electrode
-      const exInterior = Math.abs(engine.grid.ex[engine.grid.indexEx(cellI, cellJ)]);
+      const exInterior = Math.abs(state.grid.ex[state.grid.indexEx(cellI, cellJ)]);
       expect(exInterior).toBe(0);
 
       // Ey inside interior edge of electrode: between cell (cellI - 1, cellJ) and cell (cellI, cellJ) -> both in electrode
-      const eyInterior = Math.abs(engine.grid.ey[engine.grid.indexEy(cellI, cellJ)]);
+      const eyInterior = Math.abs(state.grid.ey[state.grid.indexEy(cellI, cellJ)]);
       expect(eyInterior).toBe(0);
     }
 
     expect(foundPositive).toBe(true);
     expect(foundNegative).toBe(true);
-  });
-
-  it('performs self-regulating field emission without discrete magnetic shocks (|Bz| < 1.5)', () => {
-    const scene = createScene(32, 16, 42);
-    // Closed-loop circuit with PSU electrodes and metal
-    paintRect(scene, 4, 6, 8, 10, MaterialCode.ContactPlus);
-    paintRect(scene, 24, 6, 28, 10, MaterialCode.ContactMinus);
-    paintRect(scene, 8, 6, 24, 10, MaterialCode.Metal);
-
-    scene.source = { voltage: 2.0, on: true };
-
-    const world: WorldSettings = {
-      ...DEFAULT_WORLD,
-      coreRadius: 0.5, // dampedWall = true
-      c: 5.0,
-      pumpRate: 2,
-      surroundingsTemperature: 0.25,
-    };
-
-    const engine = new Engine(scene, world);
-    let maxBz = 0;
-
-    for (let s = 0; s < 200; s++) {
-      engine.step();
-      for (let idx = 0; idx < engine.grid.bz.length; idx++) {
-        const val = Math.abs(engine.grid.bz[idx]);
-        if (val > maxBz) {
-          maxBz = val;
-        }
-      }
-    }
-
-    // Transfers occur via self-regulating field emission
-    expect(engine.pump.transfers).toBeGreaterThan(0);
-    // Field emission with zero teleportation displacement produces low magnetic noise (|Bz| < 1.5)
-    expect(maxBz).toBeLessThan(1.5);
-
-    // When work function is raised above emission drive, emission halts completely
-    const sceneHighWf = createScene(32, 16, 42);
-    paintRect(sceneHighWf, 4, 6, 8, 10, MaterialCode.ContactPlus);
-    paintRect(sceneHighWf, 24, 6, 28, 10, MaterialCode.ContactMinus);
-    paintRect(sceneHighWf, 8, 6, 24, 10, MaterialCode.Metal);
-    sceneHighWf.source = { voltage: 2.0, on: true };
-    const disc = discoverElectrodes(sceneHighWf);
-    for (const el of disc.electrodes) {
-      el.config.workFunction = 50.0;
-    }
-    sceneHighWf.electrodes = disc.electrodes.map((e) => e.config);
-
-    const engineHighWf = new Engine(sceneHighWf, world);
-    for (let s = 0; s < 50; s++) {
-      engineHighWf.step();
-    }
-    expect(engineHighWf.pump.transfers).toBe(0);
-  });
-
-  it('sustains non-stalling DC current and attracts free electrons into ContactPlus over 900 steps', () => {
-    const exp = getExperimentById('f1-wide-vs-narrow')!;
-    const scene = exp.buildScene();
-    const world: WorldSettings = {
-      ...DEFAULT_WORLD,
-      ...exp.worldOverrides,
-      coreRadius: 0.5,
-      c: 5.0,
-    };
-    const engine = new Engine(scene, world);
-
-    for (let step = 0; step < 300; step++) {
-      engine.step();
-    }
-    const transfers300 = engine.pump.transfers;
-    expect(transfers300).toBeGreaterThan(10);
-
-    for (let step = 300; step < 600; step++) {
-      engine.step();
-    }
-    const transfers600 = engine.pump.transfers;
-    expect(transfers600).toBeGreaterThanOrEqual(transfers300);
-
-    const tempE = { x: 0, y: 0 };
-    let sumEx = 0;
-    let sampleSteps = 0;
-    for (let step = 600; step < 900; step++) {
-      engine.step();
-      let stepEx = 0;
-      let count = 0;
-      for (let y = 23.5; y < 28.5; y += 0.5) {
-        engine.grid.sampleE(57.5, y, tempE);
-        stepEx += tempE.x;
-        count++;
-      }
-      sumEx += stepEx / count;
-      sampleSteps++;
-    }
-    const transfers900 = engine.pump.getState().transfers;
-    expect(transfers900).toBeGreaterThanOrEqual(transfers600);
-
-    // Verify electric field outside ContactPlus points out of ContactPlus into the wire
-    // In f1-wide-vs-narrow, ContactPlus is at [58, 66) x [23, 29), wire to its left.
-    // Sampling at x = 57.5 across the lead cross-section, E_x = -dphi/dx < 0
-    // (pointing out of ContactPlus into the wire, pushing electrons rightwards into the pad).
-    const avgEx = sumEx / sampleSteps;
-    expect(avgEx).toBeLessThan(0);
-
   });
 
   it('evaluates insulated gate AC and DC voltages with 1.0 ramp without startup dampening', () => {
@@ -297,135 +190,4 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
     // Source off always returns 0
     expect(evaluateElectrodeVoltage(acCfg, 0, false, true)).toBe(0);
   });
-
-  it('updates electrode voltages and transfers electrons in stagePump without invoking relaxDirichletPhi', () => {
-    const scene = createScene(24, 16, 42);
-    paintRect(scene, 4, 4, 8, 8, MaterialCode.ContactPlus);
-    paintRect(scene, 16, 4, 20, 8, MaterialCode.ContactMinus);
-    paintRect(scene, 8, 5, 16, 7, MaterialCode.Metal);
-    scene.source = { voltage: 4.0, on: true };
-
-    const world: WorldSettings = {
-      ...DEFAULT_WORLD,
-      coreRadius: 0.5,
-      c: 5.0,
-      dt: 0.02,
-    };
-
-    const engine = new Engine(scene, world);
-    engine.grid.electrodeVoltages.fill(0);
-
-    const relaxSpy = vi.spyOn(poisson, 'relaxDirichletPhi');
-    relaxSpy.mockClear();
-
-    try {
-      engine.stagePump();
-
-      // Verify electrode voltages were evaluated and updated
-      expect(engine.grid.electrodeVoltages[1]).toBeCloseTo(0.7, 2);
-      expect(engine.grid.electrodeVoltages[2]).toBeCloseTo(-0.7, 2);
-
-      // Verify relaxDirichletPhi was NOT called during stagePump
-      expect(relaxSpy).not.toHaveBeenCalled();
-    } finally {
-      relaxSpy.mockRestore();
-    }
-  });
-
-  it('sustains steady-state wire electric field, current, and contact populations (>= 60 of 99) on f2-field-before-flow at 20.0 V over 2000 steps with polarity flip', () => {
-    const preset = getExperimentById('f2-field-before-flow');
-    const scene = preset.buildScene();
-    const world: WorldSettings = { ...DEFAULT_WORLD, ...preset.worldOverrides };
-    scene.source = { voltage: 20.0, on: true };
-    const engine = new Engine(scene, world);
-    engine.setSource(20.0, true);
-
-    // Flip polarity at start so PSU #1 = +10 V and PSU #2 = -10 V
-    for (let i = 0; i < scene.materials.length; i++) {
-      if (scene.materials[i] === MaterialCode.ContactPlus) {
-        scene.materials[i] = MaterialCode.ContactMinus;
-      } else if (scene.materials[i] === MaterialCode.ContactMinus) {
-        scene.materials[i] = MaterialCode.ContactPlus;
-      }
-    }
-    for (const cfg of scene.electrodes ?? []) {
-      cfg.dcVoltage = -cfg.dcVoltage;
-    }
-    engine.refreshElectrodes();
-
-    for (let s = 0; s < 1000; s++) {
-      engine.step();
-    }
-
-    // Flip polarity at step 1000 and back at step 1200, then run to step 2000
-    for (const cfg of scene.electrodes ?? []) {
-      cfg.dcVoltage = -cfg.dcVoltage;
-    }
-    engine.refreshElectrodes();
-    for (let s = 1000; s < 1200; s++) {
-      engine.step();
-    }
-    for (const cfg of scene.electrodes ?? []) {
-      cfg.dcVoltage = -cfg.dcVoltage;
-    }
-    engine.refreshElectrodes();
-    for (let s = 1200; s < 1500; s++) {
-      engine.step();
-    }
-
-    const xferAt1500 = engine.pump.getState().transfers;
-    let sumExLeft = 0;
-    let sumExRight = 0;
-    let sampleCount = 0;
-    const nx = engine.grid.nx;
-
-    for (let s = 1500; s < 2000; s++) {
-      engine.step();
-      if ((s + 1) % 50 === 0) {
-        let exLeft = 0;
-        let nLeft = 0;
-        for (let gj = 42; gj < 50; gj++) {
-          for (let gi = 32; gi < 70; gi++) {
-            exLeft += engine.grid.ex[gj * nx + gi];
-            nLeft++;
-          }
-        }
-        let exRight = 0;
-        let nRight = 0;
-        for (let gj = 42; gj < 50; gj++) {
-          for (let gi = 70; gi < 108; gi++) {
-            exRight += engine.grid.ex[gj * nx + gi];
-            nRight++;
-          }
-        }
-        sumExLeft += exLeft / nLeft;
-        sumExRight += exRight / nRight;
-        sampleCount++;
-      }
-    }
-
-    const xferAt2000 = engine.pump.getState().transfers;
-    expect(xferAt2000 - xferAt1500).toBeGreaterThan(20);
-    expect(sumExLeft / sampleCount).toBeGreaterThan(0.02);
-    expect(sumExRight / sampleCount).toBeGreaterThan(0.02);
-
-    let free1 = 0;
-    let free2 = 0;
-    const w = scene.width;
-    const h = scene.height;
-    const eIdMap = engine.pump.electrodeIdOfSite;
-    for (let i = 0; i < engine.electrons.count; i++) {
-      if (engine.electrons.bound[i] !== 0) continue;
-      const si = Math.floor(engine.electrons.x[i]);
-      const sj = Math.floor(engine.electrons.y[i]);
-      if (si >= 0 && si < w && sj >= 0 && sj < h) {
-        const eid = eIdMap[sj * w + si];
-        if (eid === 1) free1++;
-        else if (eid === 2) free2++;
-      }
-    }
-    expect(free1).toBeGreaterThanOrEqual(60);
-    expect(free2).toBeGreaterThanOrEqual(60);
-  });
 });
-

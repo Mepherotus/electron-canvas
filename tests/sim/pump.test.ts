@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
-import { Engine } from '../../src/sim/engine.js';
+import { buildSimState, refreshElectrodes } from '../../src/sim/simState.js';
 import { ElectronPump } from '../../src/sim/pump.js';
 
 describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
@@ -121,118 +121,6 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     }
   });
 
-  it('sinks electrons at positive terminal and sources at negative terminal when polarity is inverted', () => {
-    const scene = createScene(32, 16, 42);
-    // Electrode 1: MaterialCode.ContactPlus at [4..8) x [6..10)
-    paintRect(scene, 4, 6, 8, 10, MaterialCode.ContactPlus);
-    // Electrode 2: MaterialCode.ContactMinus at [24..28) x [6..10)
-    paintRect(scene, 24, 6, 28, 10, MaterialCode.ContactMinus);
-    // Metal bridge
-    paintRect(scene, 8, 6, 24, 10, MaterialCode.Metal);
-
-    scene.source = { voltage: 8.0, on: true };
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
-
-    // Invert polarity manually: Electrode 1 is -5.0 V, Electrode 2 is +5.0 V
-    const disc = engine.pump.electrodes;
-    disc[0].config.dcVoltage = -5.0;
-    disc[1].config.dcVoltage = +5.0;
-    engine.grid.electrodeVoltages[disc[0].config.id] = -5.0;
-    engine.grid.electrodeVoltages[disc[1].config.id] = +5.0;
-
-    // Run 100 steps
-    for (let s = 0; s < 100; s++) {
-      engine.step();
-    }
-
-    // Transfers must occur even though Electrode 2 is ContactMinus with positive voltage
-    expect(engine.pump.transfers).toBeGreaterThan(0);
-
-    // Ensure no giant pileup on Electrode 2: maximum free electrons on any site in Electrode 2 <= 5
-    let maxSiteElectrons = 0;
-    const siteCounts = new Map<number, number>();
-    for (let i = 0; i < engine.electrons.count; i++) {
-      if (engine.electrons.bound[i] === 0) {
-        const si = Math.floor(engine.electrons.x[i]);
-        const sj = Math.floor(engine.electrons.y[i]);
-        const idx = sj * scene.width + si;
-        siteCounts.set(idx, (siteCounts.get(idx) ?? 0) + 1);
-      }
-    }
-    for (const s of disc[1].sites) {
-      const count = siteCounts.get(s.j * scene.width + s.i) ?? 0;
-      if (count > maxSiteElectrons) maxSiteElectrons = count;
-    }
-    expect(maxSiteElectrons).toBeLessThanOrEqual(5);
-  });
-
-  it('reverses current direction and transfers without deadband stall under negative source voltage', () => {
-    const scene = createScene(32, 16, 42);
-    paintRect(scene, 4, 6, 8, 10, MaterialCode.ContactPlus);
-    paintRect(scene, 24, 6, 28, 10, MaterialCode.ContactMinus);
-    paintRect(scene, 8, 6, 24, 10, MaterialCode.Metal);
-    scene.source = { voltage: -6.0, on: true };
-
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
-
-    for (let s = 0; s < 200; s++) {
-      engine.step();
-    }
-
-    // Must sustain continuous pumping throughout 200 steps at physical Ohmic drift rate
-    expect(engine.pump.transfers).toBeGreaterThan(5);
-  });
-
-  it('multi-electrode scenes with 3+ terminals correctly select global Vmax as sink and Vmin as source', () => {
-    const scene = createScene(40, 16, 42);
-    paintRect(scene, 2, 6, 6, 10, MaterialCode.ContactPlus);
-    paintRect(scene, 18, 6, 22, 10, MaterialCode.ContactPlus);
-    paintRect(scene, 34, 6, 38, 10, MaterialCode.ContactMinus);
-    paintRect(scene, 6, 7, 34, 9, MaterialCode.Metal);
-
-    scene.source = { voltage: 8.0, on: true };
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
-
-    // Electrode 1 = +4 V, Electrode 2 = 0 V, Electrode 3 = -4 V
-    engine.pump.electrodes[0].config.dcVoltage = 4.0;
-    engine.pump.electrodes[1].config.dcVoltage = 0.0;
-    engine.pump.electrodes[2].config.dcVoltage = -4.0;
-    engine.grid.electrodeVoltages[engine.pump.electrodes[0].config.id] = 4.0;
-    engine.grid.electrodeVoltages[engine.pump.electrodes[1].config.id] = 0.0;
-    engine.grid.electrodeVoltages[engine.pump.electrodes[2].config.id] = -4.0;
-
-    for (let s = 0; s < 100; s++) {
-      engine.step();
-    }
-    expect(engine.pump.transfers).toBeGreaterThan(0);
-  });
-
-  it('AC waveform sign reversal smoothly inverts sink and source roles without stalling', () => {
-    const scene = createScene(32, 16, 42);
-    paintRect(scene, 4, 6, 8, 10, MaterialCode.ContactPlus);
-    paintRect(scene, 24, 6, 28, 10, MaterialCode.ContactMinus);
-    paintRect(scene, 8, 6, 24, 10, MaterialCode.Metal);
-
-    scene.source = { voltage: 8.0, on: true };
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2, dt: 0.02 };
-    const engine = new Engine(scene, world);
-
-    // Configure AC mode on electrode 1
-    engine.pump.electrodes[0].config.mode = 'ac';
-    engine.pump.electrodes[0].config.acAmplitude = 6.0;
-    engine.pump.electrodes[0].config.frequency = 0.25; // period = 4s = 200 steps
-    engine.pump.electrodes[1].config.dcVoltage = 0.0;
-
-    // Run through 1.5 AC periods (300 steps)
-    for (let s = 0; s < 300; s++) {
-      engine.step();
-    }
-    expect(engine.pump.transfers).toBeGreaterThan(8);
-  });
-
   it('insulated gate electrodes are strictly excluded from pump sink and source roles regardless of VG magnitude', () => {
     const scene = createScene(32, 20, 42);
     paintRect(scene, 4, 8, 6, 12, MaterialCode.ContactMinus);
@@ -246,20 +134,25 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
 
     scene.source = { voltage: 2.0, on: true };
     const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
+    const state = buildSimState(scene, world);
 
-    const gate = engine.pump.electrodes.find((e) => e.isInsulatedGate)!;
-    gate.config.dcVoltage = 20.0;
-    engine.grid.electrodeVoltages[gate.config.id] = 20.0;
+    state.lastGateVoltage = 20.0;
+    refreshElectrodes(state);
 
-    for (let s = 0; s < 100; s++) {
-      engine.step();
-    }
+    const gate = state.pump.electrodes.find((e) => e.isInsulatedGate)!;
+    const source = state.pump.electrodes.find((e) => !e.isInsulatedGate && !e.isPlusSeed)!;
+    const drain = state.pump.electrodes.find((e) => !e.isInsulatedGate && e.isPlusSeed)!;
+    expect(gate.config.dcVoltage).toBe(20.0);
 
-    // Verify gate never accumulated or lost electrons
+    // Verify active terminals remain the conduction source and drain, never the gate
+    expect(state.pump.activeLowId).toBe(source.config.id);
+    expect(state.pump.activeHighId).toBe(drain.config.id);
+    expect(state.pump.activeLowSites).toBe(source.sites);
+    expect(state.pump.activeHighSites).toBe(drain.sites);
+
     for (const s of gate.sites) {
       const idx = s.j * scene.width + s.i;
-      expect(engine.pump.isActivePumpSite(idx)).toBe(false);
+      expect(state.pump.isActivePumpSite(idx)).toBe(false);
     }
   });
 
@@ -272,101 +165,23 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     scene.source = { voltage: 4.0, on: true };
 
     const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
+    const state = buildSimState(scene, world);
 
     // Initially id=1 is -2V (low), id=2 is +2V (high)
-    expect(engine.pump.activeLowId).toBe(1);
-    expect(engine.pump.activeHighId).toBe(2);
-    expect(engine.pump.activeLowCentroid.x).toBeCloseTo(6.0, 2);
-    expect(engine.pump.activeHighCentroid.x).toBeCloseTo(26.0, 2);
+    expect(state.pump.activeLowId).toBe(1);
+    expect(state.pump.activeHighId).toBe(2);
+    expect(state.pump.activeLowCentroid.x).toBeCloseTo(6.0, 2);
+    expect(state.pump.activeHighCentroid.x).toBeCloseTo(26.0, 2);
 
     // Invert electrode voltages directly and refreshElectrodes
     scene.electrodes![0].dcVoltage = +6.0;
     scene.electrodes![1].dcVoltage = -6.0;
-    engine.refreshElectrodes();
+    refreshElectrodes(state);
 
-    expect(engine.pump.activeLowId).toBe(2);
-    expect(engine.pump.activeHighId).toBe(1);
-    expect(engine.pump.activeLowCentroid.x).toBeCloseTo(26.0, 2);
-    expect(engine.pump.activeHighCentroid.x).toBeCloseTo(6.0, 2);
-  });
-
-  it('does not self-transfer when conduction electrodes have equal voltage (Vmax === Vmin) despite non-zero source.voltage', () => {
-    const scene = createScene(32, 16, 42);
-    paintRect(scene, 4, 6, 8, 10, MaterialCode.ContactMinus);
-    paintRect(scene, 24, 6, 28, 10, MaterialCode.ContactPlus);
-    paintRect(scene, 8, 6, 24, 10, MaterialCode.Metal);
-    scene.source = { voltage: 8.0, on: true };
-
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
-
-    scene.electrodes![0].dcVoltage = 5.0;
-    scene.electrodes![1].dcVoltage = 5.0;
-    engine.refreshElectrodes();
-
-    for (let s = 0; s < 50; s++) {
-      engine.step();
-    }
-    expect(engine.pump.transfers).toBe(0);
-  });
-
-  it('never teleports wire electrons outside highElec.sites when highElec is below neutrality threshold', () => {
-    const scene = createScene(20, 10, 42);
-    paintRect(scene, 2, 3, 5, 6, MaterialCode.ContactMinus); // 3x3 = 9 sites
-    paintRect(scene, 5, 3, 15, 6, MaterialCode.Metal);
-    paintRect(scene, 15, 3, 18, 6, MaterialCode.ContactPlus); // 3x3 = 9 sites
-    scene.source = { voltage: 4.0, on: true };
-
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
-
-    // Move all ContactPlus free electrons into the adjacent metal wire [12, 15)
-    for (let i = 0; i < engine.electrons.count; i++) {
-      if (engine.electrons.bound[i] === 0 && engine.electrons.x[i] >= 15) {
-        engine.electrons.x[i] = 13.5;
-        engine.setElectronOldPos(i, 13.5, engine.electrons.y[i]);
-      }
-    }
-
-    const beforeX = Float64Array.from(engine.electrons.x);
-    const beforeY = Float64Array.from(engine.electrons.y);
-    engine.stagePump();
-
-    expect(engine.pump.transfers).toBe(0);
-    for (let i = 0; i < engine.electrons.count; i++) {
-      expect(engine.electrons.x[i]).toBe(beforeX[i]);
-      expect(engine.electrons.y[i]).toBe(beforeY[i]);
-    }
-  });
-
-  it('never snatches wire electrons outside 12..25 site contact pads at high voltage (deltaV >= 3.5 V)', () => {
-    const scene = createScene(24, 10, 42);
-    paintRect(scene, 2, 3, 7, 6, MaterialCode.ContactMinus); // 5x3 = 15 sites
-    paintRect(scene, 7, 3, 15, 6, MaterialCode.Metal);
-    paintRect(scene, 15, 3, 20, 6, MaterialCode.ContactPlus); // 5x3 = 15 sites
-    scene.source = { voltage: 8.0, on: true };
-
-    const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
-
-    // Move all ContactPlus free electrons right into the boundary entrance cell (x = 14.3, d^2 < 6.25)
-    for (let i = 0; i < engine.electrons.count; i++) {
-      if (engine.electrons.bound[i] === 0 && engine.electrons.x[i] >= 15) {
-        engine.electrons.x[i] = 14.3;
-        engine.setElectronOldPos(i, 14.3, engine.electrons.y[i]);
-      }
-    }
-
-    const beforeX = Float64Array.from(engine.electrons.x);
-    const beforeY = Float64Array.from(engine.electrons.y);
-    engine.stagePump();
-
-    expect(engine.pump.transfers).toBe(0);
-    for (let i = 0; i < engine.electrons.count; i++) {
-      expect(engine.electrons.x[i]).toBe(beforeX[i]);
-      expect(engine.electrons.y[i]).toBe(beforeY[i]);
-    }
+    expect(state.pump.activeLowId).toBe(2);
+    expect(state.pump.activeHighId).toBe(1);
+    expect(state.pump.activeLowCentroid.x).toBeCloseTo(26.0, 2);
+    expect(state.pump.activeHighCentroid.x).toBeCloseTo(6.0, 2);
   });
 
   it('syncContactShielded shields all electrode nuclei (excluding semiconductors) and zero wire sites outside the electrode', () => {
@@ -377,18 +192,18 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     scene.source = { voltage: 4.0, on: true };
 
     const world: WorldSettings = { ...DEFAULT_WORLD, coreRadius: 0.5, c: 5.0, pumpRate: 2 };
-    const engine = new Engine(scene, world);
+    const state = buildSimState(scene, world);
+    refreshElectrodes(state);
 
-    for (let k = 0; k < engine.nuclei.count; k++) {
-      const si = Math.floor(engine.nuclei.siteX[k]);
-      const sj = Math.floor(engine.nuclei.siteY[k]);
-      const eId = engine.pump.electrodeIdOfSite[sj * scene.width + si];
+    for (let k = 0; k < state.nuclei.count; k++) {
+      const si = Math.floor(state.nuclei.siteX[k]);
+      const sj = Math.floor(state.nuclei.siteY[k]);
+      const eId = state.pump.electrodeIdOfSite[sj * scene.width + si];
       if (eId > 0) {
-        expect(engine.nuclei.contactShielded[k]).toBe(1);
+        expect(state.nuclei.contactShielded[k]).toBe(1);
       } else {
-        expect(engine.nuclei.contactShielded[k]).toBe(0);
+        expect(state.nuclei.contactShielded[k]).toBe(0);
       }
     }
   });
 });
-

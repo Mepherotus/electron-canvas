@@ -6,9 +6,6 @@ export default defineConfig({
     exclude: [
       'tests/gpu/**',
       'tests/long/**',
-      'tests/webgpu/fields.test.ts',
-      'tests/webgpu/stages.test.ts',
-      'tests/webgpu/diagnostics.test.ts',
       'node_modules/**',
     ],
   },

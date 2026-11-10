@@ -1,8 +1,8 @@
 /**
- * @module src/ui/sessionController.ts — Headless simulation session coordinator, state machine, step-aware divergence detector, dual-engine lifecycle, and undo/redo history manager.
+ * @module src/ui/sessionController.ts — Headless simulation session coordinator, state machine, step-aware divergence detector, GPU engine lifecycle, and undo/redo history manager.
  * @scope
  * - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, electrode management, undo/redo history stack, and URL hash / JSON serialization.
- * - `SimulationController`: dual-engine execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping (`stepFrame`, `stepFrameSettled`).
+ * - `SimulationController`: GPU simulation execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping (`stepFrame`, `stepFrameSettled`).
  * - `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, `buildGpuWarmupHooks`, `GpuWarmupHookContext`, and `resizeSceneNonDestructive`.
  * @anti-scope
  * - Must never query or bind to DOM elements directly (`document.getElementById`, `document.querySelector`, `window`, `HTMLElement`);
@@ -11,20 +11,20 @@
  * - Must never import from `src/ui/app.ts` or `src/ui/workspaceEvents.ts`;
  * - Must never reside in `src/sim/` (preserves `src/sim/` layer purity).
  * @invariants
- * - WHEN the simulation frame advances while `session.running === true`, THE sessionController module SHALL advance `gpuEngine.step(session.stepsPerFrame)` and poll diagnostics when `gpuEngine` is active, advancing `advanceClock(state, session.stepsPerFrame)` for clock and AC phase synchronization; IF `gpuEngine` is inactive (headless tests and workers; the browser always has one), IT SHALL advance `cpuEngine.step()` across frame sub-steps.
+ * - WHEN the simulation frame advances while `session.running === true` and `gpuEngine` is active, THE sessionController module SHALL advance `gpuEngine.step(session.stepsPerFrame)`, poll diagnostics, and advance `advanceClock(state, session.stepsPerFrame)` for clock and AC phase synchronization; WHEN `gpuEngine` is inactive, `stepFrame`, `stepFrameSettled`, and `singleStep` SHALL return without stepping or advancing `simTime`.
  * - WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode pin targets to the GPU (`refreshElectrodes(state, false)` then `gpuEngine.uploadPhi(phi, true)`, after `setSource` and before `updatePumpContacts`) and SHALL NEVER overwrite the GPU's live interior `phi` / `phiPrev` with the host grid potential (whose `rho` is frozen).
- * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL await any active `pendingLessonPreparation`, dispose any active `gpuEngine`, re-instantiate `Engine` and `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
+ * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL await any active `pendingLessonPreparation`, dispose any active `gpuEngine`, rebuild `SimState` via `buildEngine()` and instantiate `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
  * - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
  * - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
  * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `state.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
  * - WHEN `SimulationSession` is constructed or `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` before `buildEngine()` so modified runtime material parameters never leak across presets or resets.
- * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural, and when `gpuWarmupFrame` is provided on a GPU warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized with CPU warmup.
+ * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping `gpuEngine` calls when any material patch is structural, and when `gpuEngine` and `gpuWarmupFrame` are provided on a warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized (skipping warmup when `gpuEngine` is absent).
  * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
  * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL preserve saved per-electrode configurations across `buildEngine()` and call `refreshElectrodes(session.state)`.
- * - WHEN `SimulationSession.buildEngine()` constructs `Engine`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `new Engine`, call `setSurroundingsTemperature(this.state, requested)` when `requested < lessonT`, and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured, so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `state.world.surroundingsTemperature`.
+ * - WHEN `SimulationSession.buildEngine()` constructs `SimState`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `buildSimState`, call `setSurroundingsTemperature(this.state, requested)` when `requested < lessonT`, and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured, so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `state.world.surroundingsTemperature`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `state.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -32,9 +32,9 @@
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
 
-import { Engine } from '../sim/engine.js';
 import {
   type SimState,
+  buildSimState,
   refreshElectrodes,
   setSource,
   setSwitchOpen,
@@ -391,30 +391,30 @@ export interface ElectrodeConfigUIFeedback {
  */
 export function applyElectrodeConfigPatch(
   session: SimulationSession,
-  cpuEngine: SimState,
+  state: SimState,
   gpuEngine: WebGPUEngine | undefined,
   id: number,
   patch: Partial<ElectrodeConfig>,
   feedback?: ElectrodeConfigUIFeedback,
 ): number {
   session.updateElectrodeConfig(id, patch);
-  cpuEngine.pump.syncFromScene(session.scene);
-  const voltages = cpuEngine.pump.computeVoltages(
-    cpuEngine.time,
+  state.pump.syncFromScene(session.scene);
+  const voltages = state.pump.computeVoltages(
+    state.time,
     session.scene.source.on,
   );
-  cpuEngine.grid.setElectrodes(
-    cpuEngine.pump.electrodeIdOfSite,
+  state.grid.setElectrodes(
+    state.pump.electrodeIdOfSite,
     voltages,
   );
-  cpuEngine.grid.setConductingSites?.(
+  state.grid.setConductingSites?.(
     session.scene.materials,
     session.scene.switchOpen,
   );
-  relaxDirichletPhi(cpuEngine.grid, 16, true, cpuEngine.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+  relaxDirichletPhi(state.grid, 16, true, state.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
   const effectiveV = computeEffectivePSUVoltage(
-    cpuEngine,
+    state,
     session.scene.source.voltage,
   );
   session.scene.source.voltage = effectiveV;
@@ -429,8 +429,8 @@ export function applyElectrodeConfigPatch(
   // it with electrode pin targets only (live GPU interior phi is preserved),
   // and updatePumpContacts then packs the active pinned terminals.
   gpuEngine?.setSource(effectiveV, session.scene.source.on);
-  gpuEngine?.uploadPhi(cpuEngine.grid.phi, true);
-  gpuEngine?.updatePumpContacts?.(cpuEngine.pump);
+  gpuEngine?.uploadPhi(state.grid.phi, true);
+  gpuEngine?.updatePumpContacts?.(state.pump);
 
   persistSession(session);
   feedback?.updateUI?.();
@@ -831,12 +831,8 @@ export class SimulationSession {
   activeSpotlightRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
   visitedSteps: Set<number> = new Set([0]);
   stepPage: number = 0;
-  engine: Engine;
+  state: SimState;
   pendingLessonPreparation: Promise<void> | null = null;
-
-  get state(): SimState {
-    return this.engine;
-  }
 
   readonly history: SceneHistoryStack = new SceneHistoryStack(32);
   private strokeSnapshot: CanvasSnapshot | null = null;
@@ -964,7 +960,7 @@ export class SimulationSession {
     this.activeSpotlightRect = this.steps[0]?.spotlightRect
       ? { ...this.steps[0].spotlightRect }
       : null;
-    this.engine = this.buildEngine();
+    this.state = this.buildEngine();
   }
 
   loadPreset(presetId: string): void {
@@ -2111,23 +2107,20 @@ export class SimulationSession {
       !structuralMaterialChange &&
       step.warmupSteps &&
       step.warmupSteps > 0 &&
-      !options?.skipWarmup
+      !options?.skipWarmup &&
+      options?.gpuEngine
     ) {
-      if (options?.gpuEngine) {
-        if (options.gpuWarmupFrame) {
-          options.gpuWarmupStart?.();
-          let remaining = step.warmupSteps;
-          const spf = Math.max(1, this.stepsPerFrame);
-          while (remaining > 0) {
-            const chunk = Math.min(spf, remaining);
-            options.gpuWarmupFrame(chunk);
-            remaining -= chunk;
-          }
-        } else {
-          options.gpuEngine.step(step.warmupSteps);
+      if (options.gpuWarmupFrame) {
+        options.gpuWarmupStart?.();
+        let remaining = step.warmupSteps;
+        const spf = Math.max(1, this.stepsPerFrame);
+        while (remaining > 0) {
+          const chunk = Math.min(spf, remaining);
+          options.gpuWarmupFrame(chunk);
+          remaining -= chunk;
         }
       } else {
-        this.engine.run(step.warmupSteps);
+        options.gpuEngine.step(step.warmupSteps);
       }
     }
 
@@ -2293,13 +2286,13 @@ export class SimulationSession {
     return true;
   }
 
-  buildEngine(): Engine {
+  buildEngine(): SimState {
     const requested = this.world.surroundingsTemperature;
     const lessonT =
       this.preset.worldOverrides?.surroundingsTemperature ??
       DEFAULT_WORLD.surroundingsTemperature;
     const buildT = Math.max(requested, lessonT);
-    this.engine = new Engine(this.scene, {
+    this.state = buildSimState(this.scene, {
       ...this.world,
       surroundingsTemperature: buildT,
     });
@@ -2311,7 +2304,7 @@ export class SimulationSession {
     if (gateVoltage !== undefined) {
       setGateVoltage(this.state, gateVoltage);
     }
-    return this.engine;
+    return this.state;
   }
 
   toSerializedState(): SerializedExperimentState {
@@ -2606,12 +2599,11 @@ export interface SimulationControllerOptions {
 }
 
 /**
- * Headless simulation coordinator managing dual CPU/GPU simulation engine lifecycles,
+ * Headless simulation coordinator managing GPU simulation engine lifecycles,
  * frame stepping, uniform synchronization, and undo/redo snapshot restoration without DOM bindings.
  */
 export class SimulationController {
   session: SimulationSession;
-  cpuEngine: Engine;
   gpuEngine: WebGPUEngine | null = null;
   probeManager: ProbeManager;
   probeRings: Map<string, TimeSeriesRing>;
@@ -2637,7 +2629,7 @@ export class SimulationController {
       this.device = options?.device ?? null;
       this.createGpuEngine = options?.createGpuEngine;
     }
-    this.cpuEngine = this.session.buildEngine();
+    this.session.buildEngine();
     this.probeManager = new ProbeManager(this.scopeAveragingWindow);
     this.probeRings = this.probeManager.rings;
     this.latestProbeValues = this.probeManager.latestValues;
@@ -2665,19 +2657,13 @@ export class SimulationController {
         return null;
       }
     }
-    const prevTime = this.state.time;
     const warmupHooks = buildGpuWarmupHooks({
-      getCpuEngine: () => {
-        this.cpuEngine = this.session.engine;
-        return this.state;
-      },
+      getCpuEngine: () => this.state,
       getGpuEngine: () => this.gpuEngine,
       syncGpuParams: () => {
-        this.cpuEngine = this.session.engine;
         this.syncGpuParams();
       },
       refreshGpuElectrodes: () => {
-        this.cpuEngine = this.session.engine;
         this.refreshGpuElectrodes();
       },
       advanceSimTime: (dt) => {
@@ -2693,13 +2679,9 @@ export class SimulationController {
       safeRect,
       skipWarmup,
     });
-    this.cpuEngine = this.session.engine;
     if (this.session.sceneDirtyForRebuild) {
       void this.rebuildEngines(this.device);
     } else {
-      if (this.gpuEngine === null) {
-        this.simTime += Math.max(0, this.state.time - prevTime);
-      }
       this.syncGpuParams();
       this.syncGpuProbes();
       this.refreshProbeValues();
@@ -2730,7 +2712,7 @@ export class SimulationController {
     this.probeRings.clear();
     this.probeManager.clear();
     this.simTime = 0;
-    this.cpuEngine = this.session.buildEngine();
+    this.session.buildEngine();
     if (this.createGpuEngine) {
       this.gpuEngine = await this.createGpuEngine(this.state);
       this.syncGpuProbes();
@@ -2835,9 +2817,6 @@ export class SimulationController {
   flipPolarity(): boolean {
     const swapped = this.session.flipPolarity();
     if (swapped) {
-      if (this.cpuEngine !== this.session.engine) {
-        refreshElectrodes(this.state);
-      }
       this.gpuEngine?.updateSiteMaterials(this.session.scene.materials);
       this.pushGpuElectrodeState(true);
     }
@@ -2857,48 +2836,30 @@ export class SimulationController {
   }
 
   stepFrame(): void {
-    if (this.session.pendingLessonPreparation || !this.session.running) return;
+    if (this.session.pendingLessonPreparation || !this.session.running || !this.gpuEngine) return;
 
-    if (this.gpuEngine) {
-      this.advanceGpuFrame();
-      const diag = this.gpuEngine.pollDiagnostics();
-      this.probeManager.sample(this.session.probes, this.simTime, this.state, diag);
-    } else {
-      for (let s = 0; s < this.session.stepsPerFrame; s++) {
-        this.cpuEngine.step();
-        this.simTime += this.state.world.dt;
-      }
-      this.probeManager.sample(this.session.probes, this.simTime, this.state);
-    }
+    this.advanceGpuFrame();
+    const diag = this.gpuEngine.pollDiagnostics();
+    this.probeManager.sample(this.session.probes, this.simTime, this.state, diag);
   }
 
   async stepFrameSettled(): Promise<DecodedDiagnostics | null> {
-    if (this.session.pendingLessonPreparation || !this.session.running) return null;
+    if (this.session.pendingLessonPreparation || !this.session.running || !this.gpuEngine) return null;
 
-    if (this.gpuEngine) {
-      this.advanceGpuFrame();
-      const diag = await this.gpuEngine.flushDiagnostics();
-      this.probeManager.sample(this.session.probes, this.simTime, this.state, diag);
-      return diag;
-    } else {
-      this.stepFrame();
-      return null;
-    }
+    this.advanceGpuFrame();
+    const diag = await this.gpuEngine.flushDiagnostics();
+    this.probeManager.sample(this.session.probes, this.simTime, this.state, diag);
+    return diag;
   }
 
   async singleStep(): Promise<void> {
-    if (this.session.pendingLessonPreparation) return;
-    if (this.gpuEngine) {
-      this.refreshGpuElectrodes();
-      this.gpuEngine.step(1);
-      advanceClock(this.state, 1);
-      await this.gpuEngine.flushDiagnostics();
-      const diag = this.gpuEngine.pollDiagnostics();
-      this.refreshProbeValues(diag);
-    } else {
-      this.cpuEngine.step();
-      this.refreshProbeValues();
-    }
+    if (this.session.pendingLessonPreparation || !this.gpuEngine) return;
+    this.refreshGpuElectrodes();
+    this.gpuEngine.step(1);
+    advanceClock(this.state, 1);
+    await this.gpuEngine.flushDiagnostics();
+    const diag = this.gpuEngine.pollDiagnostics();
+    this.refreshProbeValues(diag);
   }
 
   async undo(): Promise<boolean> {

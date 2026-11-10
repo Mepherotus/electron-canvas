@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/audit-headers.ts — Checks every `@module` contract header for the format the generated contracts index and agents rely on, and flags header claims that no longer match the code.
- * @scope Owns `HeaderFinding`, `auditHeaderSource`, `auditHeaders`, and the `npm run headers:audit` entry point over `listContractFiles()` (`src/`, `scripts/`, `feasibility/`, `bench/`).
+ * @scope Owns `HeaderFinding`, `auditHeaderSource`, `auditHeaders`, and the `npm run headers:audit` entry point over `listContractFiles()` (`src/`, `scripts/`, `bench/`).
  * @anti-scope Must never rewrite source files; it only reports. Must never treat a heuristic warning as proof: a `warn` finding means "verify against the code", and fixing it is the auditor's job.
  * @invariants
  * - THE audit SHALL report an `error` for a missing header, a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.

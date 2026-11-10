@@ -7,7 +7,7 @@ description: Numerical Particle-in-Cell (PIC) simulation algorithms and semicond
 
 Use this skill when designing numerical algorithms, discretization stencils, physical stability criteria, and device models for passive components and semiconductor devices.
 
-`src/webgpu/` is the only time-stepping solver (ADR-0021). `src/sim/` paths below name shared setup or the frozen CPU solver, kept until the `GPU-ONLY` phases delete it; active behaviour lives in `src/webgpu/stages/`.
+`src/webgpu/` is the only time-stepping solver (ADR-0021). `src/sim/` holds the shared TypeScript schema and setup layer; active time-stepping behaviour lives in `src/webgpu/stages/`.
 
 ## 1. The Electromagnetic PIC Algorithm Cycle (Maxwell FDTD + Curl-Preserving Relaxation)
 
@@ -84,7 +84,7 @@ $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\r
 
 ### Nine-Point Isotropic Mehrstellen Stencil & Iterative Relaxation (ADR-0019):
 - Cold start (`syncElectrodes`) runs **`max(40, round(40 * extent / 70))` 4-color Mehrstellen sweeps** (`extent` = larger scene dimension in sites) to establish equilibrium electrostatic potential.
-- During active stepping (`stageAdvanceE`), copy $\phi_{\text{prev}} \leftarrow \phi$ and run **`max(6, round(6 * extent / 70))` warm-started 4-color 9-point isotropic Mehrstellen sweeps** on CPU (`src/sim/poisson.ts`) or GPU (`src/webgpu/stages/fields.ts`). (2-color Red-Black is strictly forbidden for 9-point stencils on GPU due to diagonal read-write data races).
+- During active stepping (`advanceE`), copy $\phi_{\text{prev}} \leftarrow \phi$ and run **`max(6, round(6 * extent / 70))` warm-started 4-color 9-point isotropic Mehrstellen sweeps** in `src/webgpu/stages/fields.ts` (matching cold-start `relaxDirichletPhi` in `src/sim/poisson.ts`). (2-color Red-Black is strictly forbidden for 9-point stencils on GPU due to diagonal read-write data races).
 - Pinned electrode nodes (`nodeElectrodeId > 0`) hold their assigned DC, AC, or Gate potentials; interior nodes relax with **unclamped** $\phi$ and $\rho$ so inductive back-EMF spikes and junction space-charge layers are never artificially clipped.
 - **Curl-Preserving Incremental Coupling**: To keep the longitudinal electric field consistent with electrode potentials and space charge without damping out the rotational Faraday induction component ($\nabla \times \mathbf{E}_{\text{rot}} = -\partial_t \mathbf{B}$), couple only the incremental gradient $-\nabla(\phi - \phi_{\text{prev}})$:
   $$\mathbf{E} \leftarrow (1 - \alpha)\bigl(\mathbf{E} + \nabla\phi_{\text{prev}}\bigr) - \nabla\phi, \quad \alpha = 0.55 \text{ (electrode boundaries)}, \; \alpha = 0.0 \text{ (interior)}$$
@@ -95,21 +95,21 @@ $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\r
 ### A. Passive Components & Continuous Kernels
 1. **Resistor (Emergent Resistance & Continuous Gaussian Core Potential)**:
    - Resistance arises directly from electron–nucleus core interaction, with energy transferred into lattice vibration (phonons / heat). No artificial Drude collision-rate parameters are used.
-   - **Continuous Potential Kernel Invariant**: The repulsive/attractive nuclear core potential $U(r) = U_0 \exp(-r^2 / 2\sigma^2)$ must be evaluated smoothly across the full $3 \times 3$ neighbor stencil (`src/sim/forces.ts`, `src/sim/engine.ts`). Never impose a hard Heaviside step cutoff at $r = \sigma$ (`if (distSq >= rCoreSq) continue;`), which creates an infinite gradient impulse at the boundary and breaks symplectic energy conservation in closed conducting boxes.
+   - **Continuous Potential Kernel Invariant**: The repulsive/attractive nuclear core potential $U(r) = U_0 \exp(-r^2 / 2\sigma^2)$ must be evaluated smoothly across the full $3 \times 3$ neighbor stencil (`src/webgpu/stages/push.ts`, `src/webgpu/evaluators.ts`). Never impose a hard Heaviside step cutoff at $r = \sigma$ (`if (distSq >= rCoreSq) continue;`), which creates an infinite gradient impulse at the boundary and breaks symplectic energy conservation in closed conducting boxes.
 2. **Capacitor (Dielectric Polarization & Displacement Current)**:
    - Plates accumulate charge driven by circulating current from the electron pump contacts.
    - Dielectric region (`Insulator`) between plates polarizes as bound electrons shift within their harmonic bond spots under the electric field, demonstrating Maxwell displacement current $\varepsilon_0 \partial_t \mathbf{E}$ and capacitance increase.
 3. **Inductor (Hollow Magnetic Core & Natural Open-Switch Barrier)**:
    - Inductive behavior emerges self-consistently from the coil's own out-of-plane magnetic field $B_z$ and Faraday's law ($\nabla \times \mathbf{E} = -\partial_t \mathbf{B}$). Lumped circuit ODE coupling ($V = L \frac{dI}{dt}$) is forbidden.
    - **Hollow Core Requirement**: Multi-cell PSU terminals (`ContactPlus`, `ContactMinus`) represent equipotential conductors and enforce $\mathbf{E} = 0, B_z = 0$ inside their footprint. Inductor coils must wrap around a **hollow `Vacuum` or dielectric core** so $B_z$ builds freely inside the loop, with PSU contacts attached exclusively to the outer lead terminals.
-   - **Symmetric Open-Switch Barrier**: An open switch (`MaterialCode.Switch` when `scene.switchOpen === true`) imposes a symmetric **interface barrier** (`materialTransitionDelta` in `src/sim/forces.ts`, `transitionDeltaMat` in `src/webgpu/stages/push.ts`) across `mFrom !== mTo` and **$0.0\text{ eV}$** within the switch (`mFrom === mTo`). Electrons cannot enter an open switch, and any electrons inside are not accelerated across intra-switch cell boundaries, eliminating any need for non-physical BFS particle teleportation.
+   - **Symmetric Open-Switch Barrier**: An open switch (`MaterialCode.Switch` when `scene.switchOpen === true`) imposes a symmetric **interface barrier** (`transitionDeltaMat` in `src/webgpu/stages/push.ts`) across `mFrom !== mTo` and **$0.0\text{ eV}$** within the switch (`mFrom === mTo`). Electrons cannot enter an open switch, and any electrons inside are not accelerated across intra-switch cell boundaries, eliminating any need for non-physical BFS particle teleportation.
 
 ### B. Semiconductor Devices
 1. **Bond Slots, Free Electrons, and Vacancies**:
    - Carriers are mobile free electrons plus vacancies in bond slots (holes are empty bond slots `slotOccupant[slot] === -1`, never independent positive particles).
    - Freeing an electron costs a material-specific energy $E_f$, leaving behind an empty bond slot. Bound electrons hop into adjacent empty bond slots via harmonic attraction without coordinate snapping.
-   - **First-Principles Band-Offset Interface Release (`src/sim/bondDynamics.ts`)**: When a valence electron releases adjacent to a lower-affinity conductor ($\Delta \Phi = \Phi_{\text{semicond}} - \Phi_{\text{metal}} > 0$), accelerate it continuously along the interface normal by $v_{\text{inject}} = \sqrt{2 \max(0, \Delta \Phi) / m_e}$ without snapping `(x, y)` coordinates, and impart an equal-and-opposite recoil velocity $\Delta \mathbf{v}_n = -\frac{m_e}{M_A} \Delta \mathbf{v}_e$ to the host nucleus.
-   - **2DEG Pauli Degeneracy Pressure (`src/sim/forces.ts`)**: Models quantum incompressibility in high-density conduction channels via $\mathbf{F}_{\text{deg}} = +K_{\text{deg}} (-\rho) \nabla \rho$ (`fermiDegeneracyForce`, `DEFAULT_FERMI_PRESSURE = 0.60`, acoustic CFL ceiling $c_s \Delta t / \Delta x \le 0.5$). `DEFAULT_WORLD.fermiPressure` remains `0` for closed-box conservation benchmarks.
+   - **First-Principles Band-Offset Interface Release (`src/webgpu/stages/bonds.ts`)**: When a valence electron releases adjacent to a lower-affinity conductor ($\Delta \Phi = \Phi_{\text{semicond}} - \Phi_{\text{metal}} > 0$), accelerate it continuously along the interface normal by $v_{\text{inject}} = \sqrt{2 \max(0, \Delta \Phi) / m_e}$ without snapping `(x, y)` coordinates, and impart an equal-and-opposite recoil velocity $\Delta \mathbf{v}_n = -\frac{m_e}{M_A} \Delta \mathbf{v}_e$ to the host nucleus.
+   - **2DEG Pauli Degeneracy Pressure (`src/webgpu/stages/push.ts`)**: Models quantum incompressibility in high-density conduction channels via $\mathbf{F}_{\text{deg}} = +K_{\text{deg}} (-\rho) \nabla \rho$ (`electronForces`, `DEFAULT_FERMI_PRESSURE = 0.60`, acoustic CFL ceiling $c_s \Delta t / \Delta x \le 0.5$). `DEFAULT_WORLD.fermiPressure` remains `0` for closed-box conservation benchmarks.
 2. **Sparse Percolating Dopant Sub-Lattice (`Donor` & `Acceptor`)**:
    - Painted extrinsic regions (`sameNeighbors >= 2`) place static dopant ions on a **25% sparse sub-lattice** (`i % 2 === 0 && j % 2 === 0`), while the remaining **75% of sites** are host `Silicon` atoms (`isDopantIon` / `isHostSilicon` in `src/sim/bonds.ts`).
    - This guarantees a 100% 4-connected percolating host Silicon bond network around donor ($Z = +1$ loose conduction electron) and acceptor ($Z = -1$ valence vacancy) sites.
@@ -123,6 +123,5 @@ $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\r
 
 ## 4. Zero-Allocation Hot-Path Engineering
 To sustain $> 60\text{ FPS}$ ($4$ sub-steps/frame) without garbage-collection pauses:
-- **Electron Pump (`src/sim/pump.ts`)**: Use a preallocated `Int32Array` `candidateBuffer` with $O(1)$ swap-and-pop removal instead of per-transfer `.push()` / `.splice()` allocations, and rely on `stageAdvanceE()` for potential relaxation rather than calling `relaxDirichletPhi` inside `pump.apply()`.
-- **Vacancy Capture (`src/sim/bondDynamics.ts`)**: Pre-filter vacant spots (`slotOccupant === -1`) into module-scoped typed arrays and compute an expanded bounding box `[minX, maxX] × [minY, maxY]` at the start of `applyCapture`. Return `0` immediately when `vacantCount === 0`, and cache typed array references (`t.slotOccupant`, `t.spotCapacity`, `n.x`, `n.y`) in local variables.
-- **Deposition & Crossings (`src/sim/deposit.ts`, `src/sim/forces.ts`)**: Reuse module-scoped `Float64Array(16)` segment scratch buffers in `depositCurrent` and a module-scoped `{ x: 0, y: 0 }` vector in `reflectVelocity`.
+- **Potential Relaxation (`src/sim/poisson.ts`)**: Cache typed-array references (`phi`, `rho`, `nodeElectrodeId`, `electrodeVoltages`) in local variables inside `relaxDirichletPhi`, with zero per-sweep heap allocations or material-table branching.
+- **Grid Interpolation (`src/sim/setupGrid.ts`)**: Mutate the caller-supplied `out` vector in `sampleE(x, y, out)` without allocating heap objects.

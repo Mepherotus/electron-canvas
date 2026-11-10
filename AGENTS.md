@@ -14,10 +14,10 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - Read `src/sim/AGENTS.md` or `src/webgpu/AGENTS.md` before editing those directories.
 - Imports point inward only: `src/ui/ -> src/webgpu/ -> src/sim/`. `src/sim/` never imports `src/webgpu/`, `src/ui/`, DOM APIs or `webgpu`; `src/webgpu/` never imports `src/ui/` (shared render types and `packRenderUniforms`: `src/webgpu/renderContracts.ts`).
 - `src/webgpu/`: the only time-stepping engine (ADR-0021): WGSL compute stages, zero-readback render passes.
-- `src/sim/`: shared schema and setup, plus the frozen CPU solver until the `GPU-ONLY` phases delete it.
+- `src/sim/`: shared schema and setup (no time-stepping solver; ADR-0021).
 - `src/ui/`: browser shell, session controller, probes, HUD. Keep `SimulationSession`, `flipBatteryPolarity` and `mountApp` exported from `src/ui/app.ts`.
 - `lessons/`: generated from `src/ui/experiments.ts`; edit the TypeScript, never the JSON.
-- `tests/`: Vitest (`sim`, `ui`, `webgpu`, `gpu`, `e2e`, `scripts`, `long`). `feasibility/`: legacy CPU suite, not ported. `bench/`: throughput runners. `scripts/`: tooling. `docs/`: `architecture.md`, `adr/`, `UI-UX-SPEC.md`, `IMPLEMENTATION-LADDER.md`.
+- `tests/`: Vitest (`sim`, `ui`, `webgpu`, `gpu`, `scripts`, `long`). `bench/`: throughput runners. `scripts/`: tooling. `docs/`: `architecture.md`, `adr/`, `UI-UX-SPEC.md`, `IMPLEMENTATION-LADDER.md`.
 - Coordinates are continuous and y-up: `j = 0` is the bottom row; cell `(i, j)` spans `[i, i+1) x [j, j+1)`.
 
 ## 3. Code Invariants
@@ -32,7 +32,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - **Assets:** relative `./` paths only; persistence is URL hash, `localStorage` and `IndexedDB`, so `file://` works offline.
 
 ## 4. Physics
-- **Verification (ADR-0021):** discrete conservation, then closed-form or manufactured solutions, then GPU self-convergence. Tier 1 tests are geometry-minimal micro-scenarios with no lesson presets. Tier 2 contracts cover only lessons on the new architecture in trusted regimes; others get smoke checks or a deferred contract. The freeze: no open `PHYS-*`, `HOTFIX-3`, `6A-R`, `6.0`, `6B` or `PERF-1` phase starts before the `GPU-ONLY` phases finish.
+- **Verification (ADR-0021):** discrete conservation, then closed-form or manufactured solutions, then GPU self-convergence. Tier 1 tests are geometry-minimal micro-scenarios with no lesson presets. Tier 2 contracts cover only lessons on the new architecture in trusted regimes; others get smoke checks or a deferred contract.
 - **Stability (`checkStability`, `src/sim/world.ts`):** check before changing grid or `dt`: `dt < dx / v_max`, `dx <= lambda_D`, `omega_p * dt <= 0.2`, and for FDTD `c * dt * sqrt(2) / dx <= 1`.
 - **Fields:** `Ex`, `Ey`, `Bz` evolve by 2D Maxwell FDTD. 1st-order Mur ABC on open edges. `phi` relaxes with the 4-color 9-point Mehrstellen stencil, Dirichlet at electrodes (`nodeElectrodeId > 0`) and outer boundaries. Couple only `-grad(phi - phi_prev)`, with `alpha` nonzero only at electrode faces (0.0 in the interior). Known exception: the longitudinal replenishment in `couplePhiToE` (unnamed `0.05` literal in `src/webgpu/stages/fields.ts`, `jAlpha` in `src/sim/poisson.ts`), owned by `PHYS-1` and `PHYS-2`; do not copy or tune it.
 - **Emergent behaviour:** holes are empty valence slots (`slotOccupant == -1`, ADR-0005). Inductance comes from the coil's own `Bz` flux, resistance from electron-lattice interaction. Back-EMF may exceed the source voltage.
@@ -51,8 +51,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 ## 8. Never
 - Bypass a failing test, linter or typecheck by weakening config, or delete conservation assertions (`totalCharge()`, energy, momentum, Gauss's law). No `any` in production code.
 - Violate a module's `@anti-scope`, or rewrite a pattern tagged `@see docs/adr/...` without reading that ADR.
-- Add a CPU/GPU parity requirement, change the frozen CPU solver's behaviour, or close a physics gap because its CPU comparison was retired (ADR-0021).
-- Delete `src/sim/engine.ts` before GPU evaluators for `energy()`, `totalCharge()` and momentum exist.
+- Add a CPU/GPU parity requirement, reintroduce a CPU time-stepping solver, or close a physics gap because its CPU comparison was retired (ADR-0021).
 - Commit Empirical / Golden-Value Output Snapshots of Coupled Simulations in a file, test constant or gate; deterministic initial-buffer bytes during a setup refactor are allowed.
 - Damp total `E` toward `-grad(phi)`, clamp `phi` to rails or `rho` to ranges, or truncate continuous potential kernels with hard cutoffs.
 - Snap or teleport particle coordinates, or apply ad-hoc velocity kicks, during bond freeing, hopping or interface release.

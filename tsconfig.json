@@ -10,5 +10,5 @@
     "isolatedModules": true,
     "types": ["node", "@webgpu/types"]
   },
-  "include": ["src/**/*", "tests/**/*", "feasibility/**/*", "bench/**/*", "scripts/**/*.ts"]
+  "include": ["src/**/*", "tests/**/*", "bench/**/*", "scripts/**/*.ts"]
 }

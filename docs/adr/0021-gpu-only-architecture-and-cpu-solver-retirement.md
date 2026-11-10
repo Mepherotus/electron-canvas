@@ -1,5 +1,5 @@
 # ADR-0021: GPU-Only Architecture and CPU Solver Retirement
-- **Status:** Accepted (Transition Staged) (November 2026). Supersedes what remains of [ADR-0002](./0002-dual-engine-lockstep-and-zero-readback-rendering.md) and amends Decisions 3–6 of [ADR-0017](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md).
+- **Status:** Accepted (November 2026). Supersedes what remains of [ADR-0002](./0002-dual-engine-lockstep-and-zero-readback-rendering.md) and amends Decisions 3–6 of [ADR-0017](./0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md).
 - **Source Modules:** `src/webgpu/engine.ts`, `src/webgpu/state.ts`, `src/webgpu/layout.ts`, `src/ui/sessionController.ts`, `src/ui/app.ts`, `src/sim/`, `feasibility/`, `scripts/measure.ts`, `tests/gpu/`, `tests/long/`
 
 ## Context
@@ -86,3 +86,6 @@ This ADR takes effect now for reviews and new work, while the code changes land 
 
 ## Amendment (November 2026) — New retained setup files
 `GPU-ONLY-2` added `src/sim/simState.ts` (`SimState`, `buildSimState`, `refreshElectrodes`, `advanceClock`) and `src/sim/setupGrid.ts` (`SetupGrid`). Both join the keep-whole group of Decision 3, which this amendment extends. `SetupGrid` takes the array storage and electrode maps out of `FieldGrid`, so `src/sim/field.ts` can still be deleted whole. `Engine` composes this layer until `GPU-ONLY-6`.
+
+## Amendment (November 2026) — Split keep-lists after GPU-ONLY-6
+Supersedes the Split row of Decision 3. poisson.ts also keeps gaussError, an isolated static Gauss residual used by Tier-1 tests. pump.ts keeps ElectronPump without apply(), because src/webgpu/state.ts reads its state and centroids. diagnostics.ts keeps Rect, regionTemperature, voltmeterSampleCount, voltageBetween, lineCurrent and CrossingCounter: they read setup arrays and never advance time, and evaluateProbe and Tier-1 helpers use them. GPU-ONLY-2 mutants S1 and S2 moved to tests/sim/simState.test.ts. docs/audits/VER-5F-mutants.json can no longer run; its regression consumer FIX-5F is DONE, and the files stay as a record. The Consequences line on --engine gpu has been obsolete since GPU-ONLY-4B: npm run measure is GPU-only. Transition ends: Status Accepted.

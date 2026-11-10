@@ -63,7 +63,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **21** | **`GPU-ONLY-4A`** | `DONE` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
-| **24** | **`GPU-ONLY-6`** | `READY` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
+| **24** | **`GPU-ONLY-6`** | `IN_PROGRESS` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
 | **25** | **`TOOLS-2`** | `BLOCKED` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7` | Gemini Argon | `Normal` | `High` |
 | **26** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -1622,7 +1622,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `GPU-ONLY-6`: Delete the CPU Solver & Legacy Suites, Unify Test Routing
 
 * **Phase ID:** `GPU-ONLY-6`
-* **Status:** READY
+* **Status:** IN_PROGRESS
 * **Depends On (Upstream):** `GPU-ONLY-5`
 * **Depended On By (Downstream):** `TOOLS-2`
 * **Functional Description:**

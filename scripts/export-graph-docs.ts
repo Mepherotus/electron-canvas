@@ -209,7 +209,7 @@ export function parseModuleHeader(file: string, source: string): ModuleHeader | 
 const TAG_TITLES: Record<string, string> = { scope: 'Scope', 'anti-scope': 'Anti-scope', invariants: 'Invariants', see: 'See' };
 
 /** Directories whose TypeScript files carry `@module` contract headers (indexed here and checked by `scripts/audit-headers.ts`). */
-export const CONTRACT_SOURCE_DIRS: readonly string[] = ['src', 'scripts', 'feasibility', 'bench'];
+export const CONTRACT_SOURCE_DIRS: readonly string[] = ['src', 'scripts', 'bench'];
 
 /** Every TypeScript file under `CONTRACT_SOURCE_DIRS`, excluding `.d.ts` declarations and build output. */
 export function listContractFiles(): string[] {
@@ -221,7 +221,7 @@ export function listContractFiles(): string[] {
 export function renderContractsIndex(files: readonly string[] = listContractFiles()): string {
   const lines = HEADER(
     'Module Contracts Index',
-    'The `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `src/`, `scripts/`, `feasibility/` and `bench/`. These EARS contracts are specification text that lives inside code comments. CodeGraph indexes the code itself in real time, but does not connect these contracts to the ADRs and docs they cite; this index gives the knowledge graph that link. For the current source, query CodeGraph with the file path.',
+    'The `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `src/`, `scripts/` and `bench/`. These EARS contracts are specification text that lives inside code comments. CodeGraph indexes the code itself in real time, but does not connect these contracts to the ADRs and docs they cite; this index gives the knowledge graph that link. For the current source, query CodeGraph with the file path.',
   );
   const headers = files.map((f) => parseModuleHeader(f, readFileSync(f, 'utf8'))).filter((h): h is ModuleHeader => h !== null);
   const missing = files.length - headers.length;

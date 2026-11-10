@@ -1,5 +1,5 @@
 /**
- * @module tests/webgpu/diagnostics.test.ts — Headless Dawn WebGPU verification of GPU-native diagnostic reductions and non-blocking double-buffered staging readbacks.
+ * @module tests/gpu/diagnostics.test.ts — Headless Dawn WebGPU verification of GPU-native diagnostic reductions and non-blocking double-buffered staging readbacks.
  * @scope Verifies GPU voltmeter line integrals on prescribed fields, thermometer kinetic temperature against the `(N / (N - 1)) * m * <v^2> / 2` closed form on zero-mean velocities, ammeter crossing counters (`diag.counters[0]` and `snap.counters[0]`) on prescribed crossing trajectories, simultaneous mixed-probe reductions, and non-blocking 2-buffer staging ring transitions on `buildSimState` scenes.
  * @anti-scope Must never import `Engine`, `voltageBetween`, `regionTemperature`, or `evaluateProbe`.
  * @invariants
@@ -11,8 +11,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
-import { withValidationScope, expectPositiveNorm } from '../gpu/helpers/guard.js';
+import { getTestDevice, releaseTestDevice } from './helpers/device.js';
+import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { buildSimState } from '../../src/sim/simState.js';
 import { CrossingCounter } from '../../src/sim/diagnostics.js';

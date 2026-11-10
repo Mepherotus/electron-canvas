@@ -19,7 +19,7 @@ Electron Canvas lets students, educators, and engineers explore circuit theory a
   - Particle and field storage buffers bind directly into the render passes; there are no GPU-to-CPU readbacks for drawing.
   - Voltmeter, ammeter, and thermometer readings are reduced in VRAM and read back asynchronously through a double-buffered staging ring ([ADR-0017](docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)).
 - **Single WebGPU Engine**:
-  - WebGPU is the only time-stepping engine ([ADR-0021](docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)). `src/sim/` holds the shared TypeScript schema and setup code, plus a frozen CPU solver that is being retired. There is no browser fallback: without WebGPU the app shows a "WebGPU required" notice.
+  - WebGPU is the only time-stepping engine ([ADR-0021](docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)). `src/sim/` holds the shared TypeScript schema and setup code (it never advances simulated time). There is no browser fallback: without WebGPU the app shows a "WebGPU required" notice.
 - **Interactive Didactic Instruments**:
   - Voltmeter, ammeter with Gaussian spatial band averaging ([ADR-0013](docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)), thermometer, dual-axis oscilloscope, and a live 1D band/potential profile.
   - Grid-paint brushes (conductors, insulators, intrinsic silicon, N/P dopants, contacts, switches) with stroke interpolation, box and stamp modes.
@@ -63,7 +63,7 @@ Open `http://localhost:8124/` in your browser.
 ```bash
 npm run typecheck   # TypeScript, no emit
 npm run build       # esbuild bundle -> dist/app.js
-npm test            # Vitest: CPU physics, UI, e2e and feasibility suites
+npm test            # Vitest: setup, UI, WebGPU contract and script suites
 npm run test:gpu    # Headless Dawn WebGPU suites (serialized with a lock)
 npm run test:all    # all of the above
 ```
@@ -101,19 +101,18 @@ Imports point strictly inward: `src/ui/` → `src/webgpu/` → `src/sim/`.
 
 ```
 src/
-├── sim/                 # Shared schema and setup, plus the frozen CPU solver (no DOM, no WebGPU imports)
-│   ├── engine.ts        # Engine.step() stage sequence, energy and conservation accounting
-│   ├── field.ts         # Yee-grid Maxwell FDTD (Ex, Ey, Bz), Mur ABC and Bz sponge
-│   ├── poisson.ts       # 4-color 9-point Mehrstellen potential relaxation
-│   ├── forces.ts        # Boris push, Gaussian core and Fermi-pressure forces, barriers
-│   ├── deposit.ts       # Esirkepov charge-conserving deposition and ribbon transfers
-│   ├── bonds.ts, bondDynamics.ts  # Bond topology, capture, freeing, vacancy hopping
-│   ├── psu.ts, pump.ts  # Electrode discovery and the contact recirculator (PSU)
-│   ├── thermostat.ts    # Ornstein-Uhlenbeck lattice/electron thermostat
+├── sim/                 # Shared schema and setup (no time-stepping solver, no DOM or WebGPU imports)
+│   ├── simState.ts, setupGrid.ts  # SimState assembly, clock/electrode sync, staggered setup grid
+│   ├── poisson.ts       # 4-color 9-point Mehrstellen cold-start potential relaxation
+│   ├── deposit.ts       # Bilinear vertex charge deposition for initial setup
+│   ├── bonds.ts, particles.ts  # Bond topology, initial lattice population, particle arrays
+│   ├── psu.ts, pump.ts  # Electrode discovery, waveforms, and contact site geometry
+│   ├── morph.ts, rng.ts # Live cell morphing and deterministic Mulberry32 PRNG
 │   ├── materials.ts, scene.ts, world.ts  # Material table, grid scene, WorldSettings + stability gate
-│   └── diagnostics.ts   # Probe line integrals
+│   └── diagnostics.ts   # Static probe line-integral and sample-count helpers
 ├── webgpu/              # WebGPU compute and zero-readback rendering
 │   ├── engine.ts        # WebGPUEngine: FULL_STEP dispatch, diagnostics polling, syncTo
+│   ├── evaluators.ts    # Snapshot conservation and residual evaluators (energy, charge, momentum)
 │   ├── stages/          # push, bonds, pump, deposit, fields, thermostat (+ diagnostic reductions)
 │   ├── layout.ts, state.ts  # Byte layouts, SimParams packing, GPU buffers
 │   ├── renderer.ts, renderContracts.ts  # Render passes and shared camera/uniform contracts

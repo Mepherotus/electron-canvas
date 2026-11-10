@@ -1,38 +1,25 @@
 /**
- * @module src/sim/pump.ts — Implements the emergent electron pump and non-stalling PSU contact injection between positive and negative circuit terminals.
- * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `apply`, `getState`, `setState`, `updateActiveTerminals`, `syncContactShielded`).
- * @anti-scope Must never create or destroy total electron count (conserves particle count); must never import UI, DOM, or WebGPU modules; must never snatch wires outside `highElec.sites`; must never consume dormant reservoir electrons (`bound === 2`) in two-terminal circuits; must never scan global circuit topology or sniff diodes.
+ * @module src/sim/pump.ts — Discovers and tracks PSU electrode terminal geometry, active sink/source terminal sets, instantaneous electrode voltages, and contact-shielded nucleus flags for `SimState` and `WebGPUEngine`.
+ * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `getState`, `setState`, `updateActiveTerminals`, `syncFromScene`, `computeVoltages`, `syncContactShielded`).
+ * @anti-scope Must never import UI, DOM, or WebGPU modules; time-stepped electron pump recirculation lives in `src/webgpu/stages/pump.ts`.
  * @invariants
- * - THE pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free (`bound === 0`) electrons strictly within `highElec.sites` to `lowElec` boundary sites in two-terminal conduction circuits (`conduction.length >= 2`), forbidding wire-snatching outside `highElec.sites` and forbidding `bound === 2` reservoir consumption.
- * - THE pump module SHALL depend strictly on local contact site fields and potentials, forbidding global topology sniffing or P/N centroid scanning.
- * - WHEN transferring an electron in PSU mode, THE pump module SHALL replenish a uniformly chosen interior site of `lowElec` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `lowFree + t < lowSites`, and otherwise place the electron on a conductor-facing boundary site of `lowElec` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, deltaV)))`, `setElectronOldPos` synced).
- * - THE `apply` method SHALL perform zero heap allocations per step during simulation.
- * - WHEN `syncContactShielded` runs, THE pump module SHALL shield all nuclei whose own site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero wire sites outside the electrode; `Engine.refreshElectrodes()` calls it so flags exist at construction.
+ * - WHEN `rebuild` partitions `Scene` contacts, THE pump module SHALL exclude insulated gate electrodes (`isInsulatedGate === true`) from `conductionElectrodes`, `minusSites`, `plusSites`, and `activePumpMask` whenever at least one conduction-connected electrode exists, falling back to all discovered electrodes only when zero conduction-connected electrodes exist.
+ * - WHEN `updateActiveTerminals` evaluates `conductionElectrodes` with `conduction.length >= 2`, THE pump module SHALL select the global minimum-voltage conduction electrode as `activeLowSites`/`activeLowId` and the global maximum-voltage conduction electrode as `activeHighSites`/`activeHighId` whenever `Vmax - Vmin > 1e-4`, and otherwise fall back to `minusSites`/`plusSites` with `activeLowId = 0` and `activeHighId = 0`.
+ * - WHEN `syncContactShielded` runs in the `dampedWall` regime, THE pump module SHALL shield all nuclei whose rest site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero all non-electrode sites.
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
 import type { Scene } from './scene.js';
 import { siteMaterial, MaterialCode } from './scene.js';
-import type { Engine } from './engine.js';
 import type { SimState } from './simState.js';
-import type { Rng } from './rng.js';
 import { resolveWorldSettings } from './world.js';
-import { voltageBetween } from './diagnostics.js';
 import {
   discoverElectrodes,
   evaluateElectrodeVoltage,
   type DiscoveredElectrode,
 } from './psu.js';
-
-const DIRS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-] as const;
-
-const TEMP_E = { x: 0, y: 0 };
 
 export interface ContactSite {
   i: number;
@@ -73,19 +60,7 @@ export class ElectronPump {
   private currentHighElecId: number = -1;
   private activePumpMask: Uint8Array = new Uint8Array(0);
   private width: number = 0;
-  private candidateBuffer: Int32Array = new Int32Array(256);
   private contactShieldedSynced = false;
-
-  private ensureCandidateBuffer(minCapacity: number): Int32Array {
-    if (this.candidateBuffer.length < minCapacity) {
-      let nextCap = Math.max(256, this.candidateBuffer.length * 2);
-      while (nextCap < minCapacity) {
-        nextCap *= 2;
-      }
-      this.candidateBuffer = new Int32Array(nextCap);
-    }
-    return this.candidateBuffer;
-  }
 
   get minusSiteCount(): number {
     return this.minusSites.length;
@@ -362,10 +337,10 @@ export class ElectronPump {
    * Flags lattice nuclei whose own cell `(si, sj)` is an electrode site
    * (`this.electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`,
    * `Donor`, and `Acceptor`) as contact-shielded (`shielded[k] = 1`), and
-   * zeros all non-electrode wire sites. Called from `Engine.refreshElectrodes()`
-   * so the flags exist before the first `packNuclei` upload, and lazily from
-   * `apply()` as a fallback. Classification uses the nucleus' rest site
-   * (`siteX`, `siteY`), not its instantaneous thermal position.
+   * zeros all non-electrode wire sites. Called from `refreshElectrodes(state)`
+   * so the flags exist before the first `packNuclei` upload. Classification
+   * uses the nucleus' rest site (`siteX`, `siteY`), not its instantaneous
+   * thermal position.
    */
   syncContactShielded(state: Pick<SimState, 'nuclei' | 'world' | 'scene'>): void {
     if (!state.nuclei) return;
@@ -403,394 +378,6 @@ export class ElectronPump {
           }
         }
         this.contactShieldedSynced = true;
-      }
-    }
-  }
-
-  apply(engine: Engine, rng: Rng): void {
-    this.syncContactShielded(engine);
-
-    const dampedRegime = !!(engine.world.dampedWall ?? resolveWorldSettings(engine.world).dampedWall);
-    if (!dampedRegime) {
-      // Legacy path (!dampedWall) untouched for 100% backward compatibility
-      if (!engine.scene.source.on) {
-        this.hasSmoothed = false;
-        return;
-      }
-      if (this.minusSites.length === 0 || this.plusSites.length === 0) {
-        return;
-      }
-
-      const rate = Math.max(0, Math.floor(engine.world.pumpRate));
-      if (rate === 0) {
-        return;
-      }
-
-      const targetV = engine.scene.source.voltage;
-      if (Math.abs(targetV) < 1e-9) {
-        return;
-      }
-      const forward = targetV >= 0;
-      const effectiveTarget = Math.abs(targetV);
-
-      // Measure V_meas = φ(+) − φ(−)
-      const vMeas = voltageBetween(
-        engine.grid,
-        this.minusCentroid.x,
-        this.minusCentroid.y,
-        this.plusCentroid.x,
-        this.plusCentroid.y,
-      );
-
-      const alpha = 0.1;
-      if (!this.hasSmoothed) {
-        this.smoothedVoltage = vMeas;
-        this.hasSmoothed = true;
-      } else {
-        this.smoothedVoltage = (1 - alpha) * this.smoothedVoltage + alpha * vMeas;
-      }
-
-      const effectiveSmoothed = forward ? this.smoothedVoltage : -this.smoothedVoltage;
-      const effectiveVMeas = forward ? vMeas : -vMeas;
-
-      const cooldown = 5;
-      if (engine.stepCount - this.lastTransferStep < cooldown) {
-        return;
-      }
-
-      const threshold = Math.min(0.28, 0.5 * effectiveTarget);
-      if (effectiveSmoothed >= effectiveTarget - threshold) {
-        return;
-      }
-
-      if (effectiveVMeas >= effectiveTarget) {
-        return;
-      }
-
-      const sourceMat = forward ? MaterialCode.ContactPlus : MaterialCode.ContactMinus;
-      const candBuf = this.ensureCandidateBuffer(engine.electrons.count);
-      let candidateCount = 0;
-      for (let i = 0; i < engine.electrons.count; i++) {
-        if (engine.electrons.bound[i] === 0) {
-          const si = Math.floor(engine.electrons.x[i]);
-          const sj = Math.floor(engine.electrons.y[i]);
-          if (si >= 0 && si < engine.scene.width && sj >= 0 && sj < engine.scene.height) {
-            const idx = sj * engine.scene.width + si;
-            const mat = siteMaterial(engine.scene, si, sj);
-            if (mat === sourceMat && this.isActivePumpSite(idx)) {
-              candBuf[candidateCount++] = i;
-            }
-          }
-        }
-      }
-
-      if (candidateCount === 0) {
-        return;
-      }
-
-      const T = engine.world.surroundingsTemperature;
-      const sigmaE = T > 0 ? Math.sqrt(T / engine.world.electronMass) : 0;
-      const toTransfer = Math.min(rate, candidateCount);
-      const destSites = forward ? this.minusSites : this.plusSites;
-
-      for (let k = 0; k < toTransfer; k++) {
-        const pickOffset = Math.floor(rng.next() * candidateCount);
-        const electronIdx = candBuf[pickOffset];
-        candBuf[pickOffset] = candBuf[--candidateCount];
-
-        const site = destSites[Math.floor(rng.next() * destSites.length)];
-        const destX = site.i + rng.next();
-        const destY = site.j + rng.next();
-        const vx = rng.normal() * sigmaE;
-        const vy = rng.normal() * sigmaE;
-
-        engine.electrons.x[electronIdx] = destX;
-        engine.electrons.y[electronIdx] = destY;
-        engine.electrons.vx[electronIdx] = vx;
-        engine.electrons.vy[electronIdx] = vy;
-
-        this.transfers++;
-      }
-
-      if (toTransfer > 0) {
-        this.lastTransferStep = engine.stepCount;
-      }
-      return;
-    }
-
-    // PSU Field-Emission path (dampedWall enabled)
-    const sourceOn = engine.grid.sourceOn ?? engine.scene.source.on;
-    for (let i = 0; i < this.electrodes.length; i++) {
-      const e = this.electrodes[i];
-      const isExcludedGate =
-        e.isInsulatedGate &&
-        e.sites.length > 0 &&
-        !this.isActivePumpSite(e.sites[0].j * this.width + e.sites[0].i);
-      engine.grid.electrodeVoltages[e.config.id] = evaluateElectrodeVoltage(
-        e.config,
-        engine.time,
-        sourceOn,
-        isExcludedGate,
-      );
-    }
-
-    this.updateActiveTerminals(engine.grid.electrodeVoltages);
-
-    const conduction = this.conductionElectrodes;
-    if (conduction.length >= 2) {
-      let highElec = conduction[0];
-      let lowElec = conduction[0];
-      let Vmax = engine.grid.electrodeVoltages[highElec.config.id];
-      let Vmin = Vmax;
-
-      for (let i = 1; i < conduction.length; i++) {
-        const e = conduction[i];
-        const v = engine.grid.electrodeVoltages[e.config.id];
-        if (v > Vmax) {
-          Vmax = v;
-          highElec = e;
-        }
-        if (v < Vmin) {
-          Vmin = v;
-          lowElec = e;
-        }
-      }
-
-      const spanV = Vmax - Vmin;
-      const srcV = Math.abs(engine.scene.source.voltage);
-      const deltaV = srcV > 1e-4 ? Math.max(srcV, spanV) : spanV;
-      if (spanV <= 1e-4 || highElec === lowElec || deltaV <= 1e-4 || !engine.scene.source.on || !sourceOn) {
-        this.hasSmoothed = false;
-        return;
-      }
-
-      const vMeas = voltageBetween(
-        engine.grid,
-        lowElec.centroid.x,
-        lowElec.centroid.y,
-        highElec.centroid.x,
-        highElec.centroid.y,
-      );
-      this.lastVMeas = vMeas;
-      const alpha = 0.1;
-      if (!this.hasSmoothed) {
-        this.smoothedVoltage = vMeas;
-        this.hasSmoothed = true;
-      } else {
-        this.smoothedVoltage = (1 - alpha) * this.smoothedVoltage + alpha * vMeas;
-      }
-
-      const lowId = lowElec.config.id;
-      const highId = highElec.config.id;
-      const highSites = highElec.sites.length;
-      const lowSites = lowElec.sites.length;
-      let lowFree = 0;
-      let highFree = 0;
-      let candidateCount = 0;
-      const candBuf = this.ensureCandidateBuffer(engine.electrons.count);
-
-      for (let i = 0; i < engine.electrons.count; i++) {
-        if (engine.electrons.bound[i] === 0) {
-          const si = Math.floor(engine.electrons.x[i]);
-          const sj = Math.floor(engine.electrons.y[i]);
-          if (si >= 0 && si < engine.scene.width && sj >= 0 && sj < engine.scene.height) {
-            const idx = sj * engine.scene.width + si;
-            if (this.isActivePumpSite(idx)) {
-              const eId = this.electrodeIdOfSite[idx];
-              if (eId === lowId) {
-                lowFree++;
-              } else if (eId === highId) {
-                highFree++;
-                candBuf[candidateCount++] = i;
-              }
-            }
-          }
-        }
-      }
-
-      const cooldown = 5;
-      if (engine.stepCount - this.lastTransferStep < cooldown) {
-        return;
-      }
-
-      if (deltaV <= lowElec.config.workFunction) {
-        return;
-      }
-
-      const rate = Math.max(0, Math.floor(engine.world.pumpRate));
-      if (rate === 0) {
-        return;
-      }
-
-      // First-principles Neutral Ohmic Contact Recirculator:
-      // Maintain voltage-scaled charge-neutral contact capacitance bounds strictly inside the contact pad across all contact sizes (1..N).
-      const frac = Math.min(0.30, Math.max(0.10, 0.06 + 0.06 * deltaV));
-      const minHighKeep = Math.max(1, Math.floor(highSites * (1 - frac)));
-      const maxLowAllow = Math.ceil(lowSites * (1 + frac));
-      const availHigh = Math.max(0, highFree - minHighKeep);
-      const availLow = Math.max(0, maxLowAllow - lowFree);
-      const maxSmoothRate =
-        deltaV > 10.0 ? Math.min(rate, 3) : deltaV > 1.5 ? Math.min(rate, 2) : Math.min(rate, 1);
-      const toTransfer = Math.min(maxSmoothRate, availHigh, availLow, candidateCount);
-      if (toTransfer <= 0) {
-        return;
-      }
-
-      const destSites = lowElec.sites;
-      const T = engine.world.surroundingsTemperature;
-      const sigmaE = T > 0 ? Math.sqrt(T / engine.world.electronMass) : 0;
-
-      for (let t = 0; t < toTransfer; t++) {
-        const pickOffset = Math.floor(rng.next() * candidateCount);
-        const electronIdx = candBuf[pickOffset];
-        candBuf[pickOffset] = candBuf[--candidateCount];
-
-        let chosenSite = destSites[Math.floor(rng.next() * destSites.length)];
-        let nbrDx = 0;
-        let nbrDy = 0;
-        let hasConductorNbr = false;
-        const needsInteriorReplenish =
-          (engine.world.fermiPressure ?? 0) > 0 &&
-          lowFree + t < Math.floor(lowSites * 0.72);
-
-        if (!needsInteriorReplenish) {
-          if (lowElec.boundaryEdges && lowElec.boundaryEdges.length > 0) {
-            const edge = lowElec.boundaryEdges[Math.floor(rng.next() * lowElec.boundaryEdges.length)];
-            chosenSite = { i: edge.i, j: edge.j };
-            nbrDx = edge.nx;
-            nbrDy = edge.ny;
-            hasConductorNbr = true;
-          } else {
-            for (let attempt = 0; attempt < 8; attempt++) {
-              const candSite = destSites[Math.floor(rng.next() * destSites.length)];
-              for (const [di, dj] of DIRS) {
-                const ni = candSite.i + di;
-                const nj = candSite.j + dj;
-                if (ni >= 0 && ni < engine.scene.width && nj >= 0 && nj < engine.scene.height) {
-                  const code = siteMaterial(engine.scene, ni, nj);
-                  if (
-                    code === MaterialCode.Metal ||
-                    code === MaterialCode.Silicon ||
-                    code === MaterialCode.Donor ||
-                    code === MaterialCode.Acceptor ||
-                    (code === MaterialCode.Switch && !engine.scene.switchOpen)
-                  ) {
-                    chosenSite = candSite;
-                    nbrDx = di;
-                    nbrDy = dj;
-                    hasConductorNbr = true;
-                    break;
-                  }
-                }
-              }
-              if (hasConductorNbr) break;
-            }
-          }
-        }
-
-        const offsetDist = 0.42;
-        const destX = hasConductorNbr
-          ? chosenSite.i + 0.5 + offsetDist * nbrDx + (rng.next() - 0.5) * 0.1
-          : chosenSite.i + 0.15 + rng.next() * 0.7;
-        const destY = hasConductorNbr
-          ? chosenSite.j + 0.5 + offsetDist * nbrDy + (rng.next() - 0.5) * 0.1
-          : chosenSite.j + 0.15 + rng.next() * 0.7;
-        const vDrift = Math.min(1.2, 0.35 * Math.sqrt(Math.max(0.1, deltaV)));
-        const normX = rng.normal();
-        const normY = rng.normal();
-        let vx = normX * sigmaE + (hasConductorNbr ? vDrift * nbrDx : 0);
-        let vy = normY * sigmaE + (hasConductorNbr ? vDrift * nbrDy : 0);
-        if (hasConductorNbr) {
-          if (nbrDx !== 0 && vx * nbrDx < 0.5 * vDrift) {
-            vx = (0.5 * Math.abs(normX) * sigmaE + vDrift) * nbrDx;
-          }
-          if (nbrDy !== 0 && vy * nbrDy < 0.5 * vDrift) {
-            vy = (0.5 * Math.abs(normY) * sigmaE + vDrift) * nbrDy;
-          }
-        }
-
-        engine.electrons.x[electronIdx] = destX;
-        engine.electrons.y[electronIdx] = destY;
-        engine.electrons.vx[electronIdx] = vx;
-        engine.electrons.vy[electronIdx] = vy;
-        engine.electrons.bound[electronIdx] = 0;
-        engine.electrons.slot[electronIdx] = -1;
-        engine.setElectronOldPos(electronIdx, destX, destY);
-
-        this.transfers++;
-        this.lastTransferStep = engine.stepCount;
-      }
-      return;
-    }
-
-    // Single electrode / vacuum field-emission fallback
-    let Vmax = -Infinity;
-    for (let i = 0; i < this.electrodes.length; i++) {
-      const v = engine.grid.electrodeVoltages[this.electrodes[i].config.id];
-      if (v > Vmax) Vmax = v;
-    }
-    const candBuf = this.ensureCandidateBuffer(engine.electrons.count);
-    let reservoirCount = 0;
-    for (let i = 0; i < engine.electrons.count; i++) {
-      if (engine.electrons.bound[i] === 2) {
-        candBuf[reservoirCount++] = i;
-      }
-    }
-
-    if (this.electrodes.length === 1 && Vmax > 0.02) {
-      for (let i = 0; i < engine.electrons.count; i++) {
-        if (engine.electrons.bound[i] === 0) {
-          const si = Math.floor(engine.electrons.x[i]);
-          const sj = Math.floor(engine.electrons.y[i]);
-          if (si >= 0 && si < engine.scene.width && sj >= 0 && sj < engine.scene.height) {
-            if (this.electrodeIdOfSite[sj * engine.scene.width + si] === this.electrodes[0].config.id) {
-              engine.electrons.bound[i] = 2;
-              engine.electrons.vx[i] = 0;
-              engine.electrons.vy[i] = 0;
-              engine.setElectronOldPos(i, engine.electrons.x[i], engine.electrons.y[i]);
-              break;
-            }
-          }
-        }
-      }
-      return;
-    }
-
-    const T = engine.world.surroundingsTemperature;
-    const sigmaE = T > 0 ? Math.sqrt(T / engine.world.electronMass) : 0;
-
-    for (const e of this.electrodes) {
-      if (e.isInsulatedGate) continue;
-      const Vk = engine.grid.electrodeVoltages[e.config.id];
-      if (Vk >= -0.02) continue;
-
-      for (const edge of e.boundaryEdges) {
-        const sampleX = edge.i + 0.5 + 0.5 * edge.nx;
-        const sampleY = edge.j + 0.5 + 0.5 * edge.ny;
-        engine.grid.sampleE(sampleX, sampleY, TEMP_E);
-        const eOutward = -(TEMP_E.x * edge.nx + TEMP_E.y * edge.ny);
-        const eEmit = eOutward + 0.35 * Math.max(0, Vmax - Vk);
-
-        if (eEmit <= e.config.workFunction) continue;
-        if (reservoirCount === 0) break;
-
-        const resIdx = candBuf[--reservoirCount];
-        const destX = edge.i + 0.5 + 0.35 * edge.nx + (rng.next() - 0.5) * 0.25;
-        const destY = edge.j + 0.5 + 0.35 * edge.ny + (rng.next() - 0.5) * 0.25;
-
-        engine.electrons.x[resIdx] = destX;
-        engine.electrons.y[resIdx] = destY;
-        engine.electrons.bound[resIdx] = 0;
-        engine.electrons.slot[resIdx] = -1;
-        engine.setElectronOldPos(resIdx, destX, destY);
-
-        const vDrift = Math.min(1.2, 0.35 * Math.sqrt(Math.max(0.1, Vmax - Vk)));
-        engine.electrons.vx[resIdx] = edge.nx * vDrift + rng.normal() * sigmaE;
-        engine.electrons.vy[resIdx] = edge.ny * vDrift + rng.normal() * sigmaE;
-
-        this.transfers++;
-        this.lastTransferStep = engine.stepCount;
-        return;
       }
     }
   }

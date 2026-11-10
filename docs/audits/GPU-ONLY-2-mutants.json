@@ -5,22 +5,22 @@
     {
       "id": "S1",
       "targetFile": "src/sim/simState.ts",
-      "targetTest": "tests/sim/engineStages.test.ts",
+      "targetTest": "tests/sim/simState.test.ts",
       "archetype": "rng-seed",
       "originalSnippet": "const rng = new Rng(scene.seed);",
       "mutatedSnippet": "const rng = new Rng(scene.seed + 1);",
       "failureMode": "The setup draws a different lattice, so every lesson silently changes.",
-      "analyticalOracle": "Unchanged Engine state hashes in tests/sim/engineStages.test.ts."
+      "analyticalOracle": "Replay populate(scene, state.world, new Rng(scene.seed)) on a metal scene and compare initial electrons.x and electrons.y exactly, with companion expectPositiveNorm('state.electrons.x', state.electrons.x)."
     },
     {
       "id": "S2",
       "targetFile": "src/sim/simState.ts",
-      "targetTest": "tests/sim/engineStages.test.ts",
+      "targetTest": "tests/sim/simState.test.ts",
       "archetype": "poisson-init",
       "originalSnippet": "solvePoissonInit(grid);",
       "mutatedSnippet": "void solvePoissonInit;",
       "failureMode": "The cold start uploads no initial field.",
-      "analyticalOracle": "Unchanged Engine state hashes in tests/sim/engineStages.test.ts."
+      "analyticalOracle": "Metal scene with DEFAULT_WORLD (dirichletRelaxation: false): expectPositiveNorm on rho, phi and ex, and gaussError(state.grid) < 1e-9."
     },
     {
       "id": "S3",

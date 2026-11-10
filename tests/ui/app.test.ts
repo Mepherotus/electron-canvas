@@ -1791,12 +1791,12 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
   });
 
   it('SimulationController.applyLessonStep steps GPU engine during warmupSteps and advances simTime on CPU and GPU', async () => {
-    // 1. CPU branch: f8-pn-diode step 0 has warmupSteps = 120
+    // 1. No-GPU branch: f8-pn-diode step 0 has warmupSteps = 120, which is a no-op without gpuEngine
     const cpuSession = new SimulationSession('f8-pn-diode');
     const cpuCtrl = new SimulationController({ session: cpuSession });
     expect(cpuCtrl.simTime).toBe(0);
     expect(await cpuCtrl.applyLessonStep(0)).toBeTruthy();
-    expect(cpuCtrl.simTime).toBeCloseTo(120 * cpuSession.world.dt, 8);
+    expect(cpuCtrl.simTime).toBe(0);
 
     // 2. GPU branch with mock gpuEngine
     const gpuSession = new SimulationSession('f8-pn-diode');

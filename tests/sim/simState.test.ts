@@ -3,6 +3,9 @@ import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
 import { SetupGrid } from '../../src/sim/setupGrid.js';
 import { depositCharge } from '../../src/sim/deposit.js';
+import { populate } from '../../src/sim/bonds.js';
+import { Rng } from '../../src/sim/rng.js';
+import { gaussError } from '../../src/sim/poisson.js';
 import {
   buildSimState,
   refreshElectrodes,
@@ -12,6 +15,28 @@ import { morphSceneCells } from '../../src/sim/morph.js';
 import { expectPositiveNorm } from '../gpu/helpers/guard.js';
 
 describe('SimState setup layer extraction', () => {
+  it('S1: buildSimState seeds lattice population with new Rng(scene.seed)', () => {
+    const scene = createScene(10, 8, 13);
+    paintRect(scene, 2, 2, 8, 6, MaterialCode.Metal);
+    const state = buildSimState(scene, DEFAULT_WORLD);
+    const replayed = populate(scene, state.world, new Rng(scene.seed));
+
+    expectPositiveNorm('state.electrons.x', state.electrons.x);
+    expect(state.electrons.x).toEqual(replayed.electrons.x);
+    expect(state.electrons.y).toEqual(replayed.electrons.y);
+  });
+
+  it('S2: buildSimState runs solvePoissonInit on non-dirichletRelaxation scenes to satisfy Gauss law', () => {
+    const scene = createScene(10, 8, 19);
+    paintRect(scene, 2, 2, 8, 6, MaterialCode.Metal);
+    const state = buildSimState(scene, DEFAULT_WORLD);
+
+    expectPositiveNorm('state.grid.rho', state.grid.rho);
+    expectPositiveNorm('state.grid.phi', state.grid.phi);
+    expectPositiveNorm('state.grid.ex', state.grid.ex);
+    expect(gaussError(state.grid)).toBeLessThan(1e-9);
+  });
+
   it('S3: neutral metal scene deposits negative electron charges so net integrated rho is zero', () => {
     const scene = createScene(10, 8, 17);
     paintRect(scene, 2, 2, 8, 6, MaterialCode.Metal);

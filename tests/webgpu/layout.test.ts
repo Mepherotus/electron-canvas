@@ -40,8 +40,12 @@ import {
 } from '../../src/webgpu/layout.js';
 import { Electrons, Nuclei } from '../../src/sim/particles.js';
 import { type BondTopology } from '../../src/sim/bonds.js';
-import { MATERIALS, MaterialCode } from '../../src/sim/materials.js';
-import { withMaterialOverrides } from '../../feasibility/materialOverrides.js';
+import {
+  MATERIALS,
+  MaterialCode,
+  updateMaterialSpec,
+  resetMaterialsToDefault,
+} from '../../src/sim/materials.js';
 
 describe('Layout constants & sizes', () => {
   it('has struct strides and sizes that divide by 16 bytes', () => {
@@ -526,16 +530,19 @@ describe('MaterialTable packing', () => {
     }
   });
 
-  it('reflects withMaterialOverrides dynamically at call time', () => {
+  it('reflects updateMaterialSpec dynamically at call time', () => {
     const originalBuf = packMaterialTable();
     const origF32 = new Float32Array(originalBuf);
     expect(origF32[MaterialCode.Silicon * 4 + 0]).toBeCloseTo(MATERIALS[MaterialCode.Silicon].energyOffset);
 
-    withMaterialOverrides({ Silicon: { energyOffset: 99.0 } }, () => {
+    try {
+      updateMaterialSpec(MaterialCode.Silicon, { energyOffset: 99.0 });
       const overriddenBuf = packMaterialTable();
       const overriddenF32 = new Float32Array(overriddenBuf);
       expect(overriddenF32[MaterialCode.Silicon * 4 + 0]).toBeCloseTo(99.0);
-    });
+    } finally {
+      resetMaterialsToDefault();
+    }
 
     // Check restored
     const restoredBuf = packMaterialTable();

@@ -1,7 +1,7 @@
 /**
- * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI and `feasibility/run.ts` flag parser.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation, `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, and `feasibility/run.ts` `--lesson-world` parsing.
- * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts` and `tests/sim/`.
+ * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation, and `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`.
+ * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -14,8 +14,6 @@ import {
   replayLessonSteps,
   runAppMeasurement,
 } from '../../scripts/measure.js';
-import { parseArgs as parseFeasibilityArgs } from '../../feasibility/run.js';
-import { LESSON_WORLD_OVERRIDES } from '../../feasibility/types.js';
 import { DEFAULT_MATERIALS, MATERIALS, MaterialCode } from '../../src/sim/materials.js';
 import { getExperimentById } from '../../src/ui/experiments.js';
 import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
@@ -274,12 +272,5 @@ describe('runAppMeasurement', () => {
     expect(windows).toHaveLength(2);
     expect(windows[0].stepIndex).toBe(0);
     expect(windows[1].stepIndex).toBe(1);
-  });
-
-  it('feasibility parseArgs applies LESSON_WORLD_OVERRIDES on --lesson-world and lets --set override it', () => {
-    const opts = parseFeasibilityArgs(['--lesson-world', '--set', 'c=8']);
-    expect(opts.overrides.dampedWall).toBe(LESSON_WORLD_OVERRIDES.dampedWall);
-    expect(opts.overrides.fermiPressure).toBe(LESSON_WORLD_OVERRIDES.fermiPressure);
-    expect(opts.overrides.c).toBe(8);
   });
 });

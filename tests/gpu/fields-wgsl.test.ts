@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
+import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { WGSL_FIELDS, FIELDS_WGSL } from '../../src/webgpu/stages/fields.js';
 
 let device: GPUDevice;
