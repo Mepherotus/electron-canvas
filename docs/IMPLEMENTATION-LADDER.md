@@ -63,8 +63,8 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 | **21** | **`GPU-ONLY-4A`** | `DONE` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
-| **24** | **`GPU-ONLY-6`** | `IN_PROGRESS` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `BLOCKED` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7` | Gemini Argon | `Normal` | `High` |
+| **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `READY` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7` | Gemini Argon | `Normal` | `High` |
 | **26** | **`GPU-ONLY-7`** | `BLOCKED` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **27** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & Energy-Consistent Fermi Pressure | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -1622,7 +1622,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 ## Phase `GPU-ONLY-6`: Delete the CPU Solver & Legacy Suites, Unify Test Routing
 
 * **Phase ID:** `GPU-ONLY-6`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-5`
 * **Depended On By (Downstream):** `TOOLS-2`
 * **Functional Description:**
@@ -1683,13 +1683,14 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
   * **[Handoff Note]:** Spec repaired 2026-11-09 from opus pre-flight: GPU-ONLY-2/4B/5 handoff notes folded into Functional/Architectural; crossingCounters narrowing withdrawn (applySnapshot writes electronCount).
   * **[Handoff Note]:** Code-fit pass 2026-11-09: verified B1-B8 and M1-M6 against live tree 0bbf0a2 (import surface for engine/field/forces/bondDynamics/thermostat/deposit/poisson/pump/diagnostics/feasibility/tests-sim-helpers; as unknown as casts only WebGPUEngine fakes; @see sweep clean; listFiles ENOENT on missing feasibility/; tests/gpu/fields.test.ts collision; mutation overlap S1/S2/S11/M12/N1/N2/U1/U2/GPU-ONLY-3 S1-S3; reports fresh at 5ca0c54). Prototyped in disposable worktree /tmp/ec-proto: (a) sessionController no-GPU no-ops (keeping getCpuEngine on GpuWarmupHookContext for src/ui/app.ts:1598 and removing :967/:2700-2702/:2838-2840): tests/ui/canvas-divergence.test.ts 34/34 passed in 17.20s (:327-354 in 1463ms), full npm test uncovered tests/ui/app.test.ts:1793-1800 asserting old CPU warmup simTime (86/86 pass once updated to expect cpuCtrl.simTime === 0) and tsc order dependency on 4 doomed files; (b) S1 and S2 retargeted to tests/sim/simState.test.ts: S2 is KILLED (not equivalent) on metal scene with DEFAULT_WORLD (expectPositiveNorm rho/phi/ex + gaussError < 1e-9), mutation:baseline 13/13 KILLED | 0 SURVIVED | 0 INVALID.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G2-8, G2-9, G3-1, G3-2, G3-3, G5-1, G5-2
+  * **[Handoff Note]:** Closeout (commit a456012): Deleted CPU solver modules (src/sim/{engine,bondDynamics,forces,thermostat,field}.ts), feasibility/**, bench/cpu-step.ts, and legacy CPU/e2e/feasibility/parity test suites. Salvaged createF5SpiralScene and createF7Scene into bench/scenes.ts. Finished module splits (deposit.ts: depositCharge; poisson.ts: solvePoissonInit, relaxDirichletPhi, gaussError; pump.ts: ContactSite, PumpState, ElectronPump without apply(); diagnostics.ts: Rect, regionTemperature, voltmeterSampleCount, voltageBetween, lineCurrent, CrossingCounter). Removed Engine and cpuEngine from src/ui/sessionController.ts (buildEngine -> buildSimState; no-GPU stepping and warmup are no-ops; getCpuEngine retained on GpuWarmupHookContext). Moved Dawn tests tests/webgpu/{fields->fields-wgsl,stages,diagnostics}.test.ts into tests/gpu/ and unified vitest.config.ts and vitest.gpu.config.ts. Retargeted GPU-ONLY-2 S1 and S2 to tests/sim/simState.test.ts. Closeout table of removed assertions -> GPU counterparts: (1) deposit.test.ts Esirkepov continuity & segment Gauss -> tests/gpu/deposit.test.ts, tests/gpu/evaluators.test.ts (continuityResidual), tests/gpu/tier1-fields.test.ts; (2) diagnostics.test.ts pump setpoint/Gauss/switch/low-V/extreme-V, Poynting flux/theorem, regionCharge/fieldEnergyIn/gridJoulePower, ribbon Gauss, Bz sponge -> tests/gpu/pump.test.ts, tests/gpu/engine.test.ts (Gauss with pump), tests/gpu/diagnostics.test.ts, tests/gpu/tier1-fields.test.ts (D'Alembert & Mur ABC), tests/gpu/tier1-probes.test.ts, PHYS-2 (Poynting balance); (3) pump.test.ts & psu.test.ts active transfer assertions -> tests/gpu/pump.test.ts, tests/gpu/stages.test.ts; (4) bonds.test.ts & bondDynamics.test.ts freeing/capture/hop energy & momentum conservation, slot invariants, interface release -> tests/gpu/bonds.test.ts, tests/gpu/evaluators.test.ts (snapshotEnergy, snapshotMomentum, snapshotTotalCharge); (5) engine.test.ts, engineStages.test.ts, forces.test.ts, field.test.ts, fermi.test.ts -> tests/gpu/{engine,push,fields,thermostat,tier1-particles,tier1-fields,tier1-fermi,tier1-conservation,tier1-convergence}.test.ts; (6) high-voltage.test.ts, inductor-spike.test.ts, mosfet.test.ts, pn-junction.test.ts, voltmeterCalibration.test.ts, tests/e2e/tier*.test.ts, tests/feasibility/** -> tests/gpu/{adversarial-limits,tier1-probes,tier1-relations,lessons-tier2,lesson-parity-smoke}.test.ts, tests/long/lesson-contracts.test.ts, and deferred owners PHYS-0 (inductor back-EMF), PHYS-0B (dielectric leakage), PHYS-1 (F6.1 energy & R(T)), PHYS-2 (F1 width scaling & F3 Poynting), PHYS-3 (semiconductor PN/MOSFET), 6A-R (L01); (7) evaluators-port.test.ts & setup-upload.test.ts -> retired temporary transition checks (covered by tests/webgpu/evaluators.test.ts, tests/gpu/evaluators.test.ts, tests/gpu/state.test.ts). Verification: typecheck 0 errors; npm test 54/54 files (911/911 tests); test:gpu 29/29 files (188/188 tests); test:gpu:ci 19/19 files (107/107 tests); test:long 1/1 file (24/24 tests); headers:audit 62 files, 0 errors, 0 warnings; build 818.4kb; ladder:validate clean. Mutation hardened at a456012: GPU-ONLY-1 14/14 KILLED, GPU-ONLY-2 13/13 KILLED, GPU-ONLY-3 37/37 KILLED (0 SURVIVED, 0 INVALID).
 
 ---
 
 ## Phase `TOOLS-2`: On-Demand RTX Chrome Backend for measure and test:long
 
 * **Phase ID:** `TOOLS-2`
-* **Status:** BLOCKED (GPU-ONLY-6)
+* **Status:** READY
 * **Depends On (Upstream):** `GPU-ONLY-6`
 * **Depended On By (Downstream):** `GPU-ONLY-7`
 * **Functional Description:**
@@ -1735,6 +1736,7 @@ The DAG allows many orders. This one is approved; follow it unless the owner cha
 * **Missing Information / TODOs:**
   * **Checkpoint `TOOLS-2-1`:** Code-fit pass after `GPU-ONLY-6` lands: re-read the `src/ui/sessionController.ts` import graph (the browser bundle must not reach `src/sim/engine.ts`), the `scripts/measure.ts` split points and the `tests/long/lesson-contracts.test.ts` line ranges; prototype one injected preset step on the RTX.
   * **Goldfish Focus:** G2: no contact with `8124`, `9222`, `localhost:8124`, `dist/` or `.server-info.json`; `scripts/measure-core.ts` and the collector import nothing Node-only. G3: the assertion set is identical across `--backend dawn` and Chrome; `NaN` survives the JSON round trip; the vendor check fails closed. G4: teardown on throw, on SIGINT/SIGTERM and on a lock timeout; two concurrent sessions on one profile serialize instead of killing each other.
+  * **[Handoff Note]:** Upstream GPU-ONLY-6 complete: CPU solver and legacy suites deleted; scripts/measure.ts and vitest.long.config.ts (tests/long/lesson-contracts.test.ts) are strictly GPU-only.
 
 ---
 

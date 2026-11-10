@@ -215,3 +215,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Proposed fix:** `tests/gpu/lessons-tier2.test.ts` → Keep `session.setSourceVoltage(8.0)` before `rebuildEngines(device)` when overriding a preset's initial voltage without `applyLessonStep`, and sample `V_cap` over the second half of short RC transition windows.
 - **Status:** adopted → `tests/gpu/lessons-tier2.test.ts`
 
+### 2026-11-10 | GPU-ONLY-6 | none | tooling
+- **Agent:** Worker · Antigravity / Gemini Argon (High)
+- **Task:** Executing `GPU-ONLY-6` (deleting CPU solver & legacy suites, splitting setup modules, unifying test routing, and running mutation hardening on `GPU-ONLY-1`, `GPU-ONLY-2`, and `GPU-ONLY-3`).
+- **Friction:** None. All handoff code-fit notes (`SetupGrid` 4-arg constructor `'absorbing'` in `tests/sim/{deposit,diagnostics,poisson}.test.ts`, `S1`/`S2` retargeted to `tests/sim/simState.test.ts`, `getCpuEngine` retained on `GpuWarmupHookContext`) matched the repository cleanly.
+- **Impact:** 0 blocked steps.
+- **Workaround:** N/A
+- **Suspected cause:** N/A
+- **Proposed fix:** N/A
+- **Status:** open
+
+

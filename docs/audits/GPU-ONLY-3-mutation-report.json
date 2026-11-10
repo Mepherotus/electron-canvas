@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/GPU-ONLY-3-mutants.json",
   "mutantsSha256": "abbf8e6b92999c5a36898e3769b1b768f6353b8998346925f114e51e54c49fc4",
-  "gitHead": "5ca0c54aa8dcb0ee637cbcef7f50051314cbde2f",
-  "updatedAt": "2026-11-09T21:28:07.016Z",
+  "gitHead": "a456012f9caa47fc4908ace18127f2810f1e5f5e",
+  "updatedAt": "2026-11-10T00:17:17.922Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -426,7 +426,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-11-09T21:28:07.016Z",
+      "timestamp": "2026-11-10T00:17:17.922Z",
       "typecheckRan": true,
       "counts": {
         "total": 37,
@@ -444,7 +444,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.1786143825166665e+33 to be less than 0.053906249999999996 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:92:51 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | ",
-          "durationMs": 8654
+          "durationMs": 6768
         },
         {
           "id": "F2",
@@ -455,7 +455,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.2348385453224182 to be less than 0.053906249999999996 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:92:51 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /",
-          "durationMs": 8631
+          "durationMs": 6482
         },
         {
           "id": "F3",
@@ -466,7 +466,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.1786143825166665e+33 to be less than 0.053906249999999996 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:92:51 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | ",
-          "durationMs": 12407
+          "durationMs": 6636
         },
         {
           "id": "F4",
@@ -477,7 +477,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.025000000186264516 to be less than 1e-7 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:213:55 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherot",
-          "durationMs": 8757
+          "durationMs": 6494
         },
         {
           "id": "F5",
@@ -488,7 +488,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:150:52 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projec",
-          "durationMs": 6647
+          "durationMs": 6453
         },
         {
           "id": "F6",
@@ -499,7 +499,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.9946447014808655 to be less than 0.01 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:189:23 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus",
-          "durationMs": 7123
+          "durationMs": 6648
         },
         {
           "id": "F7",
@@ -510,7 +510,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.3333393931388855 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:268:50 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
-          "durationMs": 11450
+          "durationMs": 6406
         },
         {
           "id": "F8",
@@ -521,7 +521,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.19608354568481445 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:268:50 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
-          "durationMs": 14358
+          "durationMs": 6580
         },
         {
           "id": "F9",
@@ -532,7 +532,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 67.55495521426201 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:351:52 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotu",
-          "durationMs": 11823
+          "durationMs": 6569
         },
         {
           "id": "F10",
@@ -543,7 +543,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:313:47 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/Ele",
-          "durationMs": 10954
+          "durationMs": 6506
         },
         {
           "id": "C1",
@@ -554,7 +554,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.06250001788139348 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:262:42 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
-          "durationMs": 5763
+          "durationMs": 3982
         },
         {
           "id": "C2",
@@ -565,7 +565,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0018742275981235915 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:287:49 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/",
-          "durationMs": 4453
+          "durationMs": 3864
         },
         {
           "id": "P1",
@@ -576,7 +576,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.00009849826015595475 to be less than 0.000002 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:80:38 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/",
-          "durationMs": 10257
+          "durationMs": 3304
         },
         {
           "id": "P2",
@@ -587,7 +587,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected -0.9997769594192505 to be greater than 0 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:66:39 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
-          "durationMs": 6288
+          "durationMs": 3333
         },
         {
           "id": "P3",
@@ -598,7 +598,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.050005126409208914 to be less than 0.001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:123:41 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
-          "durationMs": 5731
+          "durationMs": 3362
         },
         {
           "id": "P4",
@@ -609,7 +609,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: meanVy: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:49:74) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.tes",
-          "durationMs": 7414
+          "durationMs": 3994
         },
         {
           "id": "P5",
@@ -620,7 +620,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:180:55 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/",
-          "durationMs": 7726
+          "durationMs": 3583
         },
         {
           "id": "P6",
@@ -631,7 +631,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.050000011920928955 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:181:54 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/m",
-          "durationMs": 8541
+          "durationMs": 3496
         },
         {
           "id": "P7",
@@ -642,7 +642,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.014899864196777912 to be less than 0.000002 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:182:59 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/m",
-          "durationMs": 6102
+          "durationMs": 3331
         },
         {
           "id": "R1",
@@ -653,7 +653,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0281026601718912 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:136:30 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
-          "durationMs": 7945
+          "durationMs": 5515
         },
         {
           "id": "R2",
@@ -664,7 +664,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.014051382740601814 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:136:30 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephe",
-          "durationMs": 18710
+          "durationMs": 10717
         },
         {
           "id": "R3",
@@ -675,7 +675,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.004567857284647516 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:136:30 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephe",
-          "durationMs": 20113
+          "durationMs": 12417
         },
         {
           "id": "R4",
@@ -686,7 +686,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0013274583041204533 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:136:30 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
-          "durationMs": 17711
+          "durationMs": 13733
         },
         {
           "id": "D1",
@@ -697,7 +697,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:313:39 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/E",
-          "durationMs": 10003
+          "durationMs": 3971
         },
         {
           "id": "D2",
@@ -708,7 +708,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.125 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:313:39 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projec",
-          "durationMs": 8820
+          "durationMs": 4130
         },
         {
           "id": "D3",
@@ -719,7 +719,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 792 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/deposit.test.ts:150:28 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/",
-          "durationMs": 6130
+          "durationMs": 3236
         },
         {
           "id": "T1",
@@ -730,7 +730,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0012454989842851038 to be less than or equal to 0.000006875000000000002 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/thermostat.test.ts:91:26 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.",
-          "durationMs": 10280
+          "durationMs": 6290
         },
         {
           "id": "T2",
@@ -741,7 +741,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2 to be 1 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/thermostat.test.ts:196:42 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/",
-          "durationMs": 9566
+          "durationMs": 5027
         },
         {
           "id": "U1",
@@ -752,7 +752,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2 to be 1 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:108:47 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/Electr",
-          "durationMs": 7449
+          "durationMs": 6022
         },
         {
           "id": "U2",
@@ -763,7 +763,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.8000000059604645 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:78:65 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projec",
-          "durationMs": 10762
+          "durationMs": 5132
         },
         {
           "id": "B1",
@@ -774,7 +774,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0035097394179504264 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/bonds.test.ts:103:23 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/P",
-          "durationMs": 9585
+          "durationMs": 3952
         },
         {
           "id": "N1",
@@ -785,7 +785,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2.8036582181053458 to be less than or equal to 0.13622996681239835 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/evaluators.test.ts:144:29 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:",
-          "durationMs": 9487
+          "durationMs": 5283
         },
         {
           "id": "N2",
@@ -796,7 +796,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 412.31678416840623 to be less than 0.02 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/evaluators.test.ts:172:26 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/P",
-          "durationMs": 9036
+          "durationMs": 6178
         },
         {
           "id": "S1",
@@ -807,7 +807,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: snap.ey: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:49:74) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/state.test.ts:62:9",
-          "durationMs": 7728
+          "durationMs": 4860
         },
         {
           "id": "S2",
@@ -818,7 +818,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.25 to be -0.3499999940395355 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/state.test.ts:100:30 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
-          "durationMs": 4229
+          "durationMs": 5057
         },
         {
           "id": "S3",
@@ -829,7 +829,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: snap.bz: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:49:74) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/state.test.ts:63:9",
-          "durationMs": 6573
+          "durationMs": 3295
         },
         {
           "id": "S4",
@@ -840,7 +840,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: meanVy: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:49:74) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.tes",
-          "durationMs": 4692
+          "durationMs": 3159
         }
       ]
     }
