@@ -30,13 +30,13 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 | v2.1 | not yet estimated |
 | v3.0 | not yet estimated |
 
-**Basis of the v2.0 estimate:** 15 phases remain (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`, `6B`, `6.0`, `6D`, `TOOLS-4`, `UX-0`, `UX-1`, `CI-2`, `DOCS-2`, `TOOLS-3`, `REL-0`, `7A`). The 16 phases from `HOTFIX-1` to `TOOLS-2` took 7 calendar days (2026-11-04 to 2026-11-10), but they were mostly tooling and migration. The critical path is the serial physics and curriculum chain of 7 phases, each with a measure stage, a fix and a decision gate. At 2 to 3 working days each that is 14 to 21 working days from 2026-11-11, so 2026-11-30 to 2026-12-09, with the tools, UX and release-preparation tracks running alongside; `REL-0` → `7A` then adds 2 days. Each decision gate that blocks (`PHYS-0C`, `PHYS-0`, `PHYS-0B`, `6.0`, or a `6B` lesson) adds about a week for a fix phase, or holds a lesson back under the `7A` release rule.
+**Basis of the v2.0 estimate:** 16 phases remain (`PHYS-0C`, `TOOLS-5`, `6A-R`, `PHYS-0`, `PHYS-0B`, `6B`, `6.0`, `6D`, `TOOLS-4`, `UX-0`, `UX-1`, `CI-2`, `DOCS-2`, `TOOLS-3`, `REL-0`, `7A`). The 16 phases from `HOTFIX-1` to `TOOLS-2` took 7 calendar days (2026-11-04 to 2026-11-10), but they were mostly tooling and migration. The critical path is the serial physics and curriculum chain of 7 phases, each with a measure stage, a fix and a decision gate. At 2 to 3 working days each that is 14 to 21 working days from 2026-11-11, so 2026-11-30 to 2026-12-09, with the tools, UX and release-preparation tracks running alongside; `REL-0` → `7A` then adds 2 days. Each decision gate that blocks (`PHYS-0C`, `PHYS-0`, `PHYS-0B`, `6.0`, or a `6B` lesson) adds about a week for a fix phase, or holds a lesson back under the `7A` release rule.
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
 Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the migration `GPU-ONLY-1` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7`.
 
-1. **`PHYS-0C` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it fixes the PSU emission waves and the pad-edge bunching that `L02` and `L03` show, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
+1. **`PHYS-0C` → `TOOLS-5` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time; `TOOLS-5` (parallel seeds in the RTX long suite) sits after `PHYS-0C` because both edit the long-contract collector, and it speeds every later gate, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it fixes the PSU emission waves and the pad-edge bunching that `L02` and `L03` show, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
    **In parallel** with step 1, because they share no source file with it: `TOOLS-4` → `UX-0`, `CI-2`, and `DOCS-2`. **`TOOLS-3`** changes the ladder tooling every worker uses, so it runs between two physics phases, never during one.
 2. **`6B` → `6.0` → `6D`**: one at a time. `6B` and `6D` both edit `src/ui/experiments.ts`, and `6B` and `6.0` both extend the long-contract collector. `6.0` needs the `PHYS-0B` dielectric. **`UX-1`** runs after `6A-R` and `UX-0`; it edits lesson chrome, so not alongside `6B` or `6D`.
 3. **`REL-0` → `7A`**: v2.0.
@@ -71,33 +71,34 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4` | Gemini Argon | `Normal` | `High` |
-| **26** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
-| **27** | **`PHYS-0C`** | `READY` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **28** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **29** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **30** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **31** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **32** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **33** | **`PHYS-0D`** | `BLOCKED` | Energy-Consistent Fermi Pressure | `PHYS-0C`, `7A` | `PHYS-1` | Gemini Argon | `Normal` | `High` |
-| **34** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
-| **35** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
-| **36** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
-| **37** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
-| **38** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **39** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
-| **40** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **41** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **42** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **43** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **44** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **45** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **46** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
-| **47** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **48** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **49** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`, `PHYS-0D` | Gemini 3.8 Flash | `Normal` | `High` |
-| **50** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **51** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5` | Gemini Argon | `Normal` | `High` |
+| **26** | **`TOOLS-5`** | `READY` | Parallel Seeds in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
+| **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
+| **28** | **`PHYS-0C`** | `IN_PROGRESS` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **30** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **31** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **32** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **33** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **34** | **`PHYS-0D`** | `BLOCKED` | Energy-Consistent Fermi Pressure | `PHYS-0C`, `7A` | `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **35** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
+| **36** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
+| **37** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
+| **38** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
+| **39** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **40** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
+| **41** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **42** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **43** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **44** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **45** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **46** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **47** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **48** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **49** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **50** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`, `PHYS-0D` | Gemini 3.8 Flash | `Normal` | `High` |
+| **51** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **52** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -1679,7 +1680,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `TOOLS-2`
 * **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-6`
-* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`
+* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5`
 * **Functional Description:**
   * **Problem:** `npm run measure` and `npm run test:long` run only on headless Dawn / `llvmpipe`, a CPU renderer (~18–22 min for `tests/long/lesson-contracts.test.ts`). `scripts/gpu-session.mjs` can already start a headless Windows Chrome on the RTX 3070 and tear it down, but nothing routes the measurement code through it (`docs/AGENT-COMMANDS.md`, GPU Session: deferred to `GPU-ONLY-4B`/`GPU-ONLY-5`, never delivered). `PERF-1` Stages B and C specified the same capability; this phase absorbs them.
   * **Deliver:**
@@ -1753,6 +1754,77 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 
 ---
 
+## Phase `TOOLS-5`: Parallel Seeds in the RTX Long Suite
+
+* **Phase ID:** `TOOLS-5`
+* **Status:** READY
+* **Depends On (Upstream):** `TOOLS-2`
+* **Depended On By (Downstream):** None (tooling; see the approved order)
+* **Functional Description:**
+  * **Goal (owner request, 2026-11-10):** `npm run test:long:rtx` keeps the RTX at about 20–30 % utilisation, because `collectLessonContracts` (`tests/long/helpers/lessonContractsCollect.ts`) runs its seeds one after another on one device in one Chrome tab. Every per-seed loop awaits each replay: the preset replays, the `f7-silicon-temperature` `T = 0.65` sweep and the `f5-inductor` transient, plus whatever per-seed runs `PHYS-0C` adds. Each engine is small and syncs often, so the GPU idles between syncs. Run the seeds concurrently on the RTX and keep every result identical.
+  * **Why now:** `PHYS-0C` adds a 6,000-step wave run and a zero-bias run of up to tens of thousands of steps per seed to the same collector, under the 20-minute gate cap. Phases `6A-R`, `PHYS-0` and `PHYS-0B` gate on the same suite.
+  * **Constraint — no change to ADR-0012:** run one seed per Chrome tab. Each tab requests its own `GPUDevice` and keeps its readbacks sequential, so the rule against parallel `mapAsync` (ADR-0012, `AGENTS.md` §8) still holds inside every device. Concurrency lives in Node, across `runInChromeTab` calls. The Dawn path (`npm run test:long`, `tests/gpu/lesson-contracts-collect.test.ts`) stays sequential: `llvmpipe` is a CPU renderer, and ADR-0012 binds it.
+  * **Targets:**
+    * **Identical results:** each seed's raw and HUD window means, silicon-sweep means and inductor values are bit-identical (`Object.is`) between `EC_SEED_TABS=1` and `EC_SEED_TABS=3`. The artifact keeps today's shape and seed order.
+    * **Speed:** the full `npm run test:long:rtx` wall time with 3 tabs is at most 0.67 of the 1-tab time (a 1.5× speed-up), both measured on the same day and the same machine.
+* **Architectural / Design Description:**
+  * **Stage A — Measure first (prototype in a disposable copy; commit none of it):** in one RTX session (`node scripts/gpu-session.mjs --adapter nvidia -- …`), time `collectLessonContracts` with `presetIds: ['f2-field-before-flow', 'f1-wide-vs-narrow']` and 3 seeds, in three modes:
+    * (a) sequential in one tab, run twice;
+    * (b) one tab with the seed loop under `Promise.all`, as a data point only;
+    * (c) three tabs, one seed each, started together from Node.
+
+    Record the wall time of each mode and the per-seed equality of (b) and (c) against (a), in `docs/audits/TOOLS-5-measure/` with a rerun recipe. If the two (a) runs are not bit-identical, stop: the engine is not run-to-run deterministic on the RTX, which is a finding in itself. Record it, set `BLOCKED` and stop for Elephant review.
+  * **Decision gate:** build (c) if it is at least 1.5× faster than (a) and bit-identical. Mode (b) breaks ADR-0012 §2 inside one device, so it needs an ADR amendment and the owner's approval. If (b) is more than 1.3× faster than (c), record both and stop for an owner decision before building anything. If (c) misses 1.5×, record the measurements, set `BLOCKED` and stop for Elephant review. Do not tune step counts, windows or seeds to reach the target.
+  * **Stage B — Split the collector (browser-safe; no `fs`, `path`, `vitest` or `webgpu` import, as today):**
+    * `collectSeedReplay(device, seed, opts): Promise<SeedReplayResult>` runs every per-seed replay for one seed, in today's order: preset windows per `planPresetSteps`, the `f7` `T = 0.65` window, the `f5` transient, and any per-seed run `PHYS-0C` added. It returns per-seed values only.
+    * `summarizeLessonContracts(results: readonly SeedReplayResult[], meta): LessonContractsArtifact` is pure. It builds `gpuRawSeedMeans`, `gpuHudSeedMeans`, `mean`, `sampleSd`, `siliconTempSweep` and `inductorTransient` exactly as the loops in `collectLessonContracts` do now, in the order of `results`.
+    * `collectLessonContracts(device, opts)` becomes `for (const seed of seeds) results.push(await collectSeedReplay(...))`, then `runSandboxSmoke` once, then `summarizeLessonContracts`. Its behaviour and output on Dawn do not change.
+    * Update the file's `@module` header (`@scope` and `@invariants`): the seed split, sequential per device, and the pure merge.
+  * **Stage C — Tabs per seed (`scripts/measure.ts`):**
+    * `runChromeLessonContracts(cdpBase, collectOpts, runnerOpts, { seedTabs })`:
+      * With `seedTabs <= 1`, it runs today's single bundle.
+      * Otherwise it starts up to `seedTabs` concurrent `runInChromeTab` calls. Each bundle requests its own device, runs `collectSeedReplay` for one seed and returns a `SeedReplayResult`. The tab for the first seed also runs `runSandboxSmoke`.
+      * Node merges the results with `summarizeLessonContracts`, in seed order, whatever order the tabs finish in.
+    * Every tab's `adapterInfo` must name the same vendor; otherwise throw.
+    * Add `signal?: AbortSignal` to `BrowserRunnerOptions`. The poll loop in `runInChromeTab` checks it and throws; its `finally` already closes the tab. On the first tab failure, abort the others, wait for them to close, then rethrow the first error. No tab may outlive the call.
+    * No edit to `scripts/gpu-session.mjs`: all tabs share the one session and its lock (`TOOLS-4` edits that file).
+  * **Stage D — Wire and document:**
+    * `tests/long/lesson-contracts.test.ts` reads `EC_SEED_TABS`: default 3, and 1 restores one tab. It passes the value to `runChromeLessonContracts` and makes no other change. Its `beforeAll`-only replay invariant still holds.
+    * Note the variable and the new wall time in `docs/AGENT-COMMANDS.md`, and update the RTX duration ("about 5 min") in `AGENTS.md` §1.
+  * **Tests:**
+    * `tests/gpu/lesson-contracts-collect.test.ts` (Dawn): `summarizeLessonContracts` over separately collected `collectSeedReplay` results deep-equals `collectLessonContracts` on one preset with short `warm`/`window` and 2 seeds, within the existing test timeout.
+    * `tests/scripts/measure.test.ts` (fake transport):
+      * `seedTabs: 3` opens 3 tabs, and results merge in seed order when the tabs finish out of order.
+      * One failing tab aborts and closes the others, and the error propagates.
+      * Mismatched adapters throw.
+      * `seedTabs: 1` opens exactly one tab.
+  * **Out of scope:**
+    * Parallel seeds in `npm run measure --seeds` (`scripts/measure-core.ts`): a later phase can reuse `collectSeedReplay`'s pattern.
+    * Any Dawn or `llvmpipe` concurrency.
+    * Several devices in one tab.
+    * Changing step counts, windows, seeds or thresholds.
+    * `src/` edits; no mutation spec.
+  * **GPU use:** only Stage A and the exit runs use the RTX (owner request 2026-11-10). No run exceeds 20 minutes.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase TOOLS-5: Parallel Seeds in the RTX Long Suite** according to this handoff file. Do not start while `PHYS-0C` is `IN_PROGRESS`: both edit `tests/long/helpers/lessonContractsCollect.ts`.
+
+  0. `BypassSandbox: true` for `/mnt/c`, PowerShell, CDP and git writes. Use the RTX only for Stage A and the exit runs.
+  1. Stage A: measure modes (a), (b) and (c) in a disposable copy, save the logs and recipe in `docs/audits/TOOLS-5-measure/`, record them with `npm run ladder note TOOLS-5 "<text>"`, and follow the decision gate exactly.
+  2. Stage B: split the collector into `collectSeedReplay` and `summarizeLessonContracts`; add the Dawn equality test; Dawn output unchanged.
+  3. Stage C: tabs per seed in `runChromeLessonContracts`, `AbortSignal` in `runInChromeTab`, adapter check, fake-transport tests.
+  4. Stage D: `EC_SEED_TABS` in `tests/long/lesson-contracts.test.ts`; update `docs/AGENT-COMMANDS.md`, `AGENTS.md` §1 and the `@module` headers.
+  5. Run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run headers:audit && npm run build`. Then run `EC_SEED_TABS=1 timeout 20m npm run test:long:rtx` and `EC_SEED_TABS=3 timeout 20m npm run test:long:rtx`, keeping a copy of `artifacts/long/lesson-contracts.json` from each. Compare them per seed (bit-identical apart from `generatedAt`) and record both wall times with `npm run ladder note TOOLS-5`.
+  6. Commit, then `npm run ladder done TOOLS-5`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `TOOLS-5-1`:** Start only after the `PHYS-0C` worker session ends (`DONE` or `BLOCKED`). Fold any per-seed runs `PHYS-0C` added into `collectSeedReplay`.
+  * **Goldfish Focus:** is the merge in `summarizeLessonContracts` exactly today's arithmetic and order (including `f7:-1` and the sandbox smoke)? Does tab abort leave no tab or device alive? Is the 1.5× target and its same-day measurement sound?
+  * **[Handoff Note]:** Code-fit pass 2026-11-10: verified collectLessonContracts and its sequential seed loops (preset replays, f7 T=0.65 sweep, f5 transient), runSingleReplay, runSandboxSmoke, planPresetSteps, SEEDS in tests/long/helpers/lessonContractsCollect.ts; runChromeLessonContracts (one tab, one device) and runInChromeTab (poll loop, finally closes the tab) in scripts/measure.ts; withChromeSession in scripts/gpu-session.mjs (one session, one lock; not edited, TOOLS-4 owns it); ADR-0012 sequential-readback rule (Dawn); the beforeAll replay invariant of tests/long/lesson-contracts.test.ts; tests/scripts/measure.test.ts and tests/gpu/lesson-contracts-collect.test.ts exist. Not measured: any speed-up (Stage A), and the per-seed runs PHYS-0C will add.
+
+---
 ## Phase `GPU-ONLY-7`: Open-Phase Rescope After CPU Retirement
 
 * **Phase ID:** `GPU-ONLY-7`
@@ -1792,7 +1864,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `PHYS-0C`: Contact-Edge Charge Bunching & PSU Emission Waves
 
 * **Phase ID:** `PHYS-0C`
-* **Status:** READY
+* **Status:** IN_PROGRESS
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A`
 * **Functional Description:**
@@ -1865,6 +1937,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
   * **[Handoff Note]:** Code-fit pass 2026-11-10 (reduced scope: Stages A, B, B2, D; present Fermi force kept): verified every named symbol in src/webgpu/stages/push.ts, src/webgpu/stages/pump.ts, src/webgpu/layout.ts, src/sim/world.ts and the L02/L03 tests. Measured on llvmpipe in a disposable copy (docs/audits/PHYS-0C-codefit/): edge metric and wave trace (Stage A), the two gates switched independently (Stage B: no effect on bunching, but 2 of 23 tests fail with both off, so the flags default on), the minus-pad cap removed (Stage B2: 23 of 23 pass, stalls gone), and wallRestitution 0.7 and 1.0 (Stage D: pad ratio 1.12 and 1.00; 4 and 3 of 23 miss narrowly on one seed). Not checked: Stage B's default-on flags as code (behaviour-preserving by construction), any stage on 3 seeds or on the RTX, and which ADR set the restitution.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G2-1, G3-1, G4-3, G5-4, G1-2, G2-2, G1-6, G2-3, G3-3, G4-7, G3-2, G4-1, G4-2, G5-1, G5-2, G3-6, G4-5, G5-3, G1-4, G2-6, G1-3, G2-5, G4-6, G3-4, G1-5, G3-5, G4-4, G5-5, G2-4, G1-7, G5-6
   * **[Handoff Note]:** Code-fit rerun 2026-11-10 after the Goldfish resolution (items the edit touches): verified packSimFlags/unpackSimParams and the absolute-bit pattern (bit 7, bit 24), free bits 25-31, paramDampedWall/paramWallRestitution in src/webgpu/wgsl/common.ts, the params build in src/webgpu/state.ts, WebGPUEngine.setWorldParams, the sourceOn==0 early exit in pump.ts, the five 0.35 restitution sites and their test expectations, isConductorCode/isSemiconductorCode in push.ts, ADR-0010 and ADR-0018, and the L02/L03/L04 storyboard step ids. Not measured: zero-bias sigma600 and RTX ms per step (Stage A).
+  * **[Handoff Note]:** Stage A baseline (RTX Chrome nvidia ampere, seeds 1-3): (1) L02 edges (400+400): V=0,K=0 padRatio=1.801 wireRatio=1.072; V=0,K=0.6 padRatio=1.247 wireRatio=1.052; V=4,K=0 padRatio=1.575 wireRatio=1.045; V=4,K=0.6 padRatio=1.301 wireRatio=1.073. (2) L03 --step 1 6000-step waves (post-1000, N=250, 10x25 blocks): seed1 overallMu=2.236 overallFano=1.866 maxBlockFano=2.991 minBlockMu=1.920 (max 11/25 zeros); seed2 overallMu=2.224 overallFano=1.353 maxBlockFano=2.833 minBlockMu=1.760 (max 11/25 zeros); seed3 overallMu=2.280 overallFano=1.403 maxBlockFano=2.748 minBlockMu=1.840 (max 10/25 zeros). (3) L02 --step 0 zero-bias batch means (400 warm + 9600 window, 48x600-step blocks): seedMeans9600=[+0.00378, -0.00237, -0.01336] A, grandMean=-0.00398 A, sigma600=0.07599 A, 3*sigma600/sqrt(48)=0.03291 A (|-0.00398| <= 0.03291 -> isStaticBias=false), W=103946 steps/seed, rtxMsPerStep=2.904 ms/step (87120.4 ms / 30000 steps; 3*(400+103946)=313038 steps = 909.1 s = 15.15 min alone + ~6 min rest of suite > 20m gate cap). (4) Checkpoint PHYS-0C-1 baseline padRatio/wireRatio (400+600): L01 s0=1.172/1.017 s1=1.328/1.063 s2=1.091/1.058 s3=1.336/1.030; L02 s0=1.801/1.072 s1=1.404/0.996 s2=1.479/0.989 s3=1.445/0.911; L03 s0=1.734/0.977 s1=1.734/0.939 s2=1.584/0.965 s3=1.574/1.010; f3=1.478/1.041; L04 s0=1.177/null s1=1.165/null s2=1.270/null s3=1.220/null; L05 s0=1.243/1.075 s1=1.167/1.069 s2=0.988/1.059 s3=1.036/1.077; f6=1.457/1.052; L06(f7)=1.351/1.049; L07(f7b)=1.120/0.974; L08 s0=1.326/1.039 s1=1.276/1.053 s2=1.321/1.064 s3=1.298/1.089; L09(f9)=1.371/null; sandbox=1.264/1.036.
 
 ---
 
