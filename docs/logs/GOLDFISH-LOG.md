@@ -222,3 +222,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** `.agent/tmp/phase-PHYS-0C-goldfish-prompt.md § Output` → Keep current multi-stage subagent workflow unchanged.
 - **Status:** open
+
+### 2026-11-10 | PHYS-0D | minor | workflow
+- **Agent:** goldfish · Antigravity / Gemini Argon (High)
+- **Task:** Single-session sequential Goldfish review (stages G1–G5 without subagents) of `.agent/tmp/phase-PHYS-0D-slice.md`.
+- **Friction:** (1) `.agent/tmp/phase-PHYS-0D-goldfish-prompt.md:19` states `"The Worker Contract sits outside the slice, so its absence is not a finding"` without listing `references/worker-contract.md` in the `"Never open ..."` list, while `AGENTS.md:3` and `.agent/tmp/phase-PHYS-0D-slice.md:116` cite `references/worker-contract.md`, resulting in one denied `read_file` call (`Goldfish lock on PHYS-0D: the Worker Contract is outside this review`) during G4 when checking whether `mutation:baseline` ordering is governed by the Worker Contract; (2) in a single-session 5-stage review of a 7-stage physics/UI/mutation slice, reading all cited ADRs, prototype patches/scripts, shaders, and test files in one context window triggered mid-review context compaction after G2, requiring re-verifying exact `read_file` line quotes for G3 before writing `G3.md`.
+- **Impact:** 1 denied `read_file` call and 1 batched `read_file` pass after context compaction (~30 seconds); all five stage files written cleanly on the first pass without rewriting any stage file.
+- **Workaround:** Relied on `scripts/mutation-runner.mjs` and `scripts/ladder.ts` instead of `worker-contract.md`, and re-verified every quoted `<file>:<line>` via `read_file` in the post-compaction window before writing `G3.md`–`G5.md`.
+- **Suspected cause:** `references/goldfish-contract.md § Inputs` omits `references/worker-contract.md` from the explicit `"Never open"` sentence, and running all five stages in one session accumulates full prototype + shader + test context across stages.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md § Inputs` → add `references/worker-contract.md` explicitly to the `"Never open ..."` sentence alongside `docs/IMPLEMENTATION-LADDER.md` and elephant packs.
+- **Status:** open
