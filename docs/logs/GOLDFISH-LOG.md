@@ -212,3 +212,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** `docs/logs/README.md` → Keep the five-stage subagent coordination flow unchanged.
 - **Status:** rejected: no friction reported; the 5 'tamper' audit flags were reads of scripts/goldfish-guard.mjs, a file the TOOLS-2 spec edits (drift audit of TOOLS-2)
+
+### 2026-11-10 | PHYS-0C | none | workflow
+- **Agent:** Goldfish coordinator · Antigravity / Gemini
+- **Task:** Coordinated five parallel subagent stages (G1–G5) for the Phase PHYS-0C Goldfish review.
+- **Friction:** None; all five stage subagents completed cleanly and wrote `.agent/tmp/phase-PHYS-0C-goldfish-G1.md` through `G5.md` on the first pass.
+- **Impact:** None (0 retries).
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** `.agent/tmp/phase-PHYS-0C-goldfish-prompt.md § Output` → Keep current multi-stage subagent workflow unchanged.
+- **Status:** open

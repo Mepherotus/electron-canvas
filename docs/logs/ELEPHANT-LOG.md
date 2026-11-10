@@ -711,3 +711,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** (1) A toy model was treated as sufficient for a recommendation. (2) `GPU-ONLY-7` carried CPU-era evidence into the rescoped spec as leads, which is all a rescope can do. (3) `python3 ... && ladder note && git commit` continues past a non-zero exit when the steps are joined with `;`.
 - **Proposed fix:** (1) Elephant contract §1 item 7: a prototype that backs a recommendation to the owner must run in the engine, not in a stand-in. (2) None needed; the code-fit pass is the control and it worked. (3) Join edit, note and commit with `&&` only.
 - **Status:** (1) open; (2) rejected: working as designed; (3) adopted → this session
+
+### 2026-11-10 | PHYS-0C | minor | tooling
+- **Agent:** elephant · Claude Code (Opus 5.5)
+- **Task:** Goldfish resolution of `PHYS-0C` (Gemini Argon, 32 findings, all FIX).
+- **Friction:** (1) `complete_goldfish` flagged every evidence citation `quote-not-at-line` (77 entries), and `resolve_goldfish` then required operator approval. The Goldfish wrote each quote as `` `"…"` ``; `unverifiedCitations` in `.agents/tools/repo-tools/src/core.mjs` squeezes only backticks and whitespace, so the leading `"` never matches the source line. A spot check of 13 citations matched the live code (one, `push.ts:101`, was one line off). (2) `npm run --silent ladder note <ID> "<text>"` printed nothing and appended no note; `npx tsx scripts/ladder.ts note …` worked.
+- **Impact:** One extra owner approval; one silently lost note, caught by listing the notes.
+- **Workaround:** Verified the citations by hand; reran the note through `npx tsx`.
+- **Suspected cause:** (1) The squeeze does not strip wrapping straight or curly quotes. (2) Unknown; possibly `npm run --silent` with a long quoted argument.
+- **Proposed fix:** (1) Strip leading and trailing `"`, `'`, `“` and `”` from the captured quote in `unverifiedCitations`, with a test on a quoted citation. (2) Reproduce, then fix in `scripts/ladder.ts` or document `npx tsx` for notes in `docs/AGENT-COMMANDS.md`.
+- **Status:** (1) open; (2) open
