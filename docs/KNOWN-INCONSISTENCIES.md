@@ -60,7 +60,7 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 |---|---|---|
 | Inductor flyback | `f5-inductor` / `L05` open-switch peak is about 0.21–0.24 × V_source (`~2.39 V` on the `8 V` storyboard replay, `0.30 × 8 V`) with no flux collapse; the spec and skills promised `peak |V_coil| > |V_source| = 8.0 V` (and `> 1.5 × V_source`). | `PHYS-0` |
 | Dielectric leakage | About 2 A DC through the `L04` capacitor at 10 V after ~2,500 steps; at 4 V in the storyboard replay (steps 1000..2000) steady residual current is `-0.0667 A` (exceeding the `< 0.005 A` steady-state blocking invariant). | `PHYS-0B` |
-| Lesson heating and generation | Storyboard replay was resolved by `PARITY-1`. The GPU `f7` lattice ran about 25% hotter than the CPU, and no first-principles target has settled which value is right. Measure GPU heating against a physical target. | Needs a `GPU-ONLY` target; was `PARITY-1` |
+| Lesson heating and generation | Storyboard replay was resolved by `PARITY-1`. The GPU `f7` lattice ran about 25% hotter than the CPU, and no first-principles target has settled which value is right. Measure GPU heating against a physical target. | `PHYS-2` (with the `F3` energy balance; assigned by `GPU-ONLY-7`, 2026-11-10) |
 | Temperatures below the stability floor | `L01` storyboard steps run at `T = 0.15` and `0.05 eV`, below the `T ≥ 0.25 eV` Debye floor that `checkStability` enforces at `dx = 0.5`. Steps and `#slider-temp` lower a running engine past that check, and `SimulationSession.buildEngine` builds at the lesson temperature and then applies the lower value, so a rebuild does not throw. | `6A-R` |
 | Older `v: 1` snapshots | A `v: 1` state has no step index. A snapshot of an untouched lesson saved after step 0 can show a false `May be outdated` badge (Reset clears it), and an edited `spotlightRect` in its `steps` is ignored on load. Because `v: 1` snapshots lack `scene.electrodes`, electrode `dcVoltage` is derived from `source.voltage` on restore, whereas `v: 2` snapshots preserve saved per-electrode `dcVoltage`. | None; accepted |
 | Dead `relaxCoupling` | `WorldSettings.relaxCoupling` is accepted but discarded: `relaxDirichletPhi` (`src/sim/poisson.ts`) has `void relaxCoupling;`, and `couplePhiToE` hard-codes `0.05` instead (§2.3). `PARITY-1` hid its World Settings card and removed its warning; the session field and saved values remain. | `PHYS-1` |
@@ -71,7 +71,7 @@ Measured problems where the app or tests do not yet do what the specs and lesson
 | Live hover telemetry | In GPU mode the status bar prints `φ = — V · |E| = — V/cell`, because a live value needs a diagnostics slot that does not exist yet. | Unowned; decide with `UX-1` |
 
 ### 2.5 Lesson Classification for Tier 2 Contracts (ADR-0021)
-Confirmed from `src/ui/experiments.ts` at the `GPU-ONLY-5` code-fit pass (2026-11-09): there are 18 lessons (`12` presets in `STAGE1_EXPERIMENTS` and `6` planned in `6C`/`6D`). "New architecture" means a preset with storyboard `steps` (`6` presets: `L01`–`L05`, `L08`, each with `4` steps).
+Confirmed from `src/ui/experiments.ts` at the `GPU-ONLY-5` code-fit pass (2026-11-09): there are 18 lessons (`12` presets in `STAGE1_EXPERIMENTS` and `6` planned: `L12` and `L13` in `6D`, the rest in `8.1`; `6C` authors the storyboard of the existing `L10` preset). "New architecture" means a preset with storyboard `steps` (`6` presets: `L01`–`L05`, `L08`, each with `4` steps).
 
 | Lesson | Preset | Storyboard | Classification | Why | Owner of the contract |
 |---|---|---|---|---|---|
@@ -87,7 +87,8 @@ Confirmed from `src/ui/experiments.ts` at the `GPU-ONLY-5` code-fit pass (2026-1
 | None | `f3-energy-through-field` | No | Smoke only (`it.fails` Poynting balance in `PHYS-2`) | Legacy stepless layout | `PHYS-2` (energy balance) |
 | None | `f6-metal-temperature` | No | Smoke only (`it.fails` `displacementOnly` `R(T)` in `PHYS-1`) | Legacy stepless layout | `PHYS-1` (`R(T)`) |
 | None | `sandbox-editor` | No | Smoke only | No curriculum claim | None |
-| `L09`, `L11`–`L15` | Not implemented | No | No test yet | 6 planned lessons | `6C`, `6D` |
+| `L12`, `L13` | Not implemented | No | No test yet | RC filters, v2.0; feasibility in `6.0` | `6D` |
+| `L09`, `L11`, `L14`, `L15` | Not implemented | No | No test yet | BJT, JFET, flip-flop, astable; v3.0 | `8.1` |
 
 ---
 

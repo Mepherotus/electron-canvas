@@ -691,3 +691,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** (1) `resolve_goldfish` is not idempotent (the TOOLS-2 spec scheduled this fix; check whether it landed). (2) The guard's tamper rule treats reads of its own source as tampering. (3) The manual long-running server.
 - **Proposed fix:** (1) verify the dedupe in `.agents/tools/repo-tools/src/core.mjs` with a test. (2) `scripts/goldfish-guard.mjs` → flag only writes to guard files, not reads. (3) `TOOLS-4` `browser:up`/`browser:down` replaces the manual server.
 - **Status:** (1) adopted → `.agents/tools/repo-tools/src/core.mjs` (TOOLS-2, landed after the approval call); (2) and (3) scheduled → `TOOLS-4`
+
+### 2026-11-10 | GPU-ONLY-7 | minor | tooling
+- **Agent:** elephant · Claude Code / Claude Fable 5.2
+- **Task:** Rescoping the open phases to GPU-only gates under the 20-minute cap.
+- **Friction:** (1) `npm run test:long:rtx` names one file (`tests/long/lesson-contracts.test.ts`), so a new file under `tests/long/` runs only on `llvmpipe`, and the collector has no subset selector, although the owner rule asks for "a named subset" when a gate would exceed 20 minutes. (2) `KNOWN_GAP_RESTATEMENTS` in `tests/long/lesson-contracts.test.ts` cites `tests/gpu/tier1-bonds.test.ts` for `F7`, which does not exist. (3) GPU-only `npm run measure` has no core `Bz`, crossing-count or region channel, which `PHYS-0`, `PHYS-0B` and `PHYS-0C` all need for their Stage A.
+- **Impact:** Three rescoped specs (`PHYS-0B`, `6.0`, `6D`) can only say "split into named subsets" without naming the mechanism; each defers it to its code-fit pass.
+- **Workaround:** Wrote the split as a requirement with its sizing inputs (steps, seeds, ms per step) and left the mechanism to the first phase that needs it.
+- **Suspected cause:** `TOOLS-2` scoped the RTX path to the existing suite only.
+- **Proposed fix:** In the `PHYS-0B` code-fit pass, give `collectLessonContracts` and the `test:long:rtx` script a subset option (for example an environment variable that selects a contract group), and reuse it in `6.0` and `6D`. Add the three measure channels once, in `PHYS-0C` Stage A (the first phase to run), not three times.
+- **Status:** (1) scheduled → `PHYS-0B`; (2) scheduled → `PHYS-3`; (3) scheduled → `PHYS-0C`, `PHYS-0`, `PHYS-0B`

@@ -1,5 +1,5 @@
 # Electron Canvas
-> Interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamic physics simulation running on WebGPU as its single time-stepping engine; the CPU solver in `src/sim/` is frozen and being retired under ADR-0021. Covers Stage 1 basic circuits, Stage 2 semiconductors (intrinsic, extrinsic N/P doping, PN junction diode), Stage 3 MOSFET transistors, and teacher lesson authoring.
+> Interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamic physics simulation running on WebGPU as its single time-stepping engine; the CPU solver was retired under ADR-0021, and `src/sim/` is the shared schema and setup layer. Covers Stage 1 basic circuits, Stage 2 semiconductors (intrinsic, extrinsic N/P doping, PN junction diode), Stage 3 MOSFET transistors, and teacher lesson authoring.
 
 All links below are relative to this `docs/` directory.
 
