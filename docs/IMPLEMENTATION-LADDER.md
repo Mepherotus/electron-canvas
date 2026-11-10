@@ -22,7 +22,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **Gate time (owner decision, 2026-11-10):** no run in any gate exceeds 20 minutes. The long contract gate is `timeout 20m npm run test:long:rtx` (285 s at the `TOOLS-2` exit run), never the full `npm run test:long` on `llvmpipe` (18–22 minutes). A phase whose long targets do not fit splits them into named subsets; it never cuts steps, seeds or cases to fit.
 
-**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6.0` → `6D` (RC filters only), the `TOOLS-4` → `UX-0` → `UX-1` track, then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. `HOTFIX-3` is closed: `GPU-ONLY-4A` delivered it. After `7A`: v2.1 = `PHYS-0D` (energy-consistent Fermi force, design still open) → `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `UX-3` (mobile layout), `PERF-1` (test speed); v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones.
+**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `PHYS-0D`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6.0` → `6D` (RC filters only), the `TOOLS-4` → `UX-0` → `UX-1` track, then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. `HOTFIX-3` is closed: `GPU-ONLY-4A` delivered it. `PHYS-0D` (energy-consistent Fermi force and Fermi pressure on in `DEFAULT_WORLD`, design still open) moved into v2.0 by the owner on 2026-11-10, as the next phase after `PHYS-0C`. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `UX-3` (mobile layout), `PERF-1` (test speed); v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones.
 
 | Milestone | Target (estimate, 2026-11-10) |
 | :--- | :--- |
@@ -30,17 +30,17 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 | v2.1 | not yet estimated |
 | v3.0 | not yet estimated |
 
-**Basis of the v2.0 estimate:** 16 phases remain (`PHYS-0C`, `TOOLS-5`, `6A-R`, `PHYS-0`, `PHYS-0B`, `6B`, `6.0`, `6D`, `TOOLS-4`, `UX-0`, `UX-1`, `CI-2`, `DOCS-2`, `TOOLS-3`, `REL-0`, `7A`). The 16 phases from `HOTFIX-1` to `TOOLS-2` took 7 calendar days (2026-11-04 to 2026-11-10), but they were mostly tooling and migration. The critical path is the serial physics and curriculum chain of 7 phases, each with a measure stage, a fix and a decision gate. At 2 to 3 working days each that is 14 to 21 working days from 2026-11-11, so 2026-11-30 to 2026-12-09, with the tools, UX and release-preparation tracks running alongside; `REL-0` → `7A` then adds 2 days. Each decision gate that blocks (`PHYS-0C`, `PHYS-0`, `PHYS-0B`, `6.0`, or a `6B` lesson) adds about a week for a fix phase, or holds a lesson back under the `7A` release rule.
+**Basis of the v2.0 estimate:** 16 phases remain (`PHYS-0D`, `TOOLS-5`, `6A-R`, `PHYS-0`, `PHYS-0B`, `6B`, `6.0`, `6D`, `TOOLS-4`, `UX-0`, `UX-1`, `CI-2`, `DOCS-2`, `TOOLS-3`, `REL-0`, `7A`). The 16 phases from `HOTFIX-1` to `TOOLS-2` took 7 calendar days (2026-11-04 to 2026-11-10), but they were mostly tooling and migration. The critical path is the serial physics and curriculum chain of 7 phases, each with a measure stage, a fix and a decision gate. At 2 to 3 working days each that is 14 to 21 working days from 2026-11-11, so 2026-11-30 to 2026-12-09, with the tools, UX and release-preparation tracks running alongside; `REL-0` → `7A` then adds 2 days. Not recomputed for `PHYS-0D` (2026-11-10): its force design is open and needs a prototype, an owner decision, a code-fit pass and a Goldfish review before its worker, so the dates above slip by at least that phase's length. Each decision gate that blocks (`PHYS-0D`, `PHYS-0`, `PHYS-0B`, `6.0`, or a `6B` lesson) adds about a week for a fix phase, or holds a lesson back under the `7A` release rule.
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
 Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the migration `GPU-ONLY-1` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7`.
 
-1. **`PHYS-0C` → `TOOLS-5` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time; `TOOLS-5` (parallel seeds in the RTX long suite) sits after `PHYS-0C` because both edit the long-contract collector, and it speeds every later gate, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it fixes the PSU emission waves and the pad-edge bunching that `L02` and `L03` show, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
+1. **`PHYS-0C` (done) → `PHYS-0D` → `TOOLS-5` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time. `PHYS-0D` is next (owner decision 2026-11-10): it turns Fermi pressure on in `DEFAULT_WORLD` and removes `L02`'s override, which every later phase re-measures. `TOOLS-5` (parallel seeds in the RTX long suite) follows; it edits the long-contract collector, and it speeds every later gate, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it fixes the PSU emission waves and the pad-edge bunching that `L02` and `L03` show, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
    **In parallel** with step 1, because they share no source file with it: `TOOLS-4` → `UX-0`, `CI-2`, and `DOCS-2`. **`TOOLS-3`** changes the ladder tooling every worker uses, so it runs between two physics phases, never during one.
 2. **`6B` → `6.0` → `6D`**: one at a time. `6B` and `6D` both edit `src/ui/experiments.ts`, and `6B` and `6.0` both extend the long-contract collector. `6.0` needs the `PHYS-0B` dielectric. **`UX-1`** runs after `6A-R` and `UX-0`; it edits lesson chrome, so not alongside `6B` or `6D`.
 3. **`REL-0` → `7A`**: v2.0.
-4. **`PHYS-0D` → `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C`**: v2.1. `PHYS-0D` needs an Elephant design pass and an owner decision before it can be specified for a worker. `UX-2`, `UX-3` and `PERF-1` run any time after `7A`, when capacity allows; `PERF-1` not alongside a `PHYS-*` phase, because it moves the tests they re-measure.
+4. **`PHYS-1` → `PHYS-2` → `PHYS-3` → `6C`**: v2.1. `UX-2`, `UX-3` and `PERF-1` run any time after `7A`, when capacity allows; `PERF-1` not alongside a `PHYS-*` phase, because it moves the tests they re-measure.
 5. **`8.1`**: v3.0. **`DOCS-3`** any time after `7A`.
 
 ## Master Execution Matrix
@@ -74,13 +74,13 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5` | Gemini Argon | `Normal` | `High` |
 | **26** | **`TOOLS-5`** | `READY` | Parallel Seeds in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
 | **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
-| **28** | **`PHYS-0C`** | `BLOCKED` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **30** | **`PHYS-0`** | `BLOCKED` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`6A-R`** | `READY` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **30** | **`PHYS-0`** | `READY` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **31** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **32** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
 | **33** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **34** | **`PHYS-0D`** | `BLOCKED` | Energy-Consistent Fermi Pressure | `PHYS-0C`, `7A` | `PHYS-1` | Gemini Argon | `Normal` | `High` |
+| **34** | **`PHYS-0D`** | `READY` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **35** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
 | **36** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
 | **37** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
@@ -96,7 +96,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **47** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
 | **48** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **49** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **50** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`, `PHYS-0D` | Gemini 3.8 Flash | `Normal` | `High` |
+| **50** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`, `PHYS-0D` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
 | **51** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **52** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
@@ -1017,7 +1017,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `PHYS-0`: Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric
 
 * **Phase ID:** `PHYS-0`
-* **Status:** BLOCKED (PHYS-0C)
+* **Status:** READY
 * **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`
 * **Depended On By (Downstream):** `PHYS-1`, `7A`, `REL-0`
 * **Functional Description:**
@@ -1823,6 +1823,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
   * **Checkpoint `TOOLS-5-1`:** Start only after the `PHYS-0C` worker session ends (`DONE` or `BLOCKED`). Fold any per-seed runs `PHYS-0C` added into `collectSeedReplay`.
   * **Goldfish Focus:** is the merge in `summarizeLessonContracts` exactly today's arithmetic and order (including `f7:-1` and the sandbox smoke)? Does tab abort leave no tab or device alive? Is the 1.5× target and its same-day measurement sound?
   * **[Handoff Note]:** Code-fit pass 2026-11-10: verified collectLessonContracts and its sequential seed loops (preset replays, f7 T=0.65 sweep, f5 transient), runSingleReplay, runSandboxSmoke, planPresetSteps, SEEDS in tests/long/helpers/lessonContractsCollect.ts; runChromeLessonContracts (one tab, one device) and runInChromeTab (poll loop, finally closes the tab) in scripts/measure.ts; withChromeSession in scripts/gpu-session.mjs (one session, one lock; not edited, TOOLS-4 owns it); ADR-0012 sequential-readback rule (Dawn); the beforeAll replay invariant of tests/long/lesson-contracts.test.ts; tests/scripts/measure.test.ts and tests/gpu/lesson-contracts-collect.test.ts exist. Not measured: any speed-up (Stage A), and the per-seed runs PHYS-0C will add.
+  * **[Handoff Note]:** 2026-11-10: order changed by the owner: PHYS-0D runs before this phase. Checkpoint TOOLS-5-1 now waits for PHYS-0D's worker as well; fold its per-seed runs into collectSeedReplay. PHYS-0C's per-seed runs (zeroBiasContract, psuWaveContract, edge contracts in tests/long/helpers/lessonContractsCollect.ts, commit 1cabfee) are in; the code-fit pass reruns against them.
 
 ---
 ## Phase `GPU-ONLY-7`: Open-Phase Rescope After CPU Retirement
@@ -1864,7 +1865,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `PHYS-0C`: Contact-Edge Charge Bunching & PSU Emission Waves
 
 * **Phase ID:** `PHYS-0C`
-* **Status:** BLOCKED
+* **Status:** DONE
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A`
 * **Functional Description:**
@@ -1969,18 +1970,20 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 - zeroBiasContract (L02 f2-field-before-flow --step 0, warm=400, window=34649, seeds 1..3): seedMeans=[-0.002977, +0.001374, -0.003437] A (every seed |I| < 0.03 A; 3-seed mean=-0.001680 A, sd=0.002655 A).
 - psuWaveContract (L03 f1-wide-vs-narrow --step 1, 6000 steps, post-1000 N=250, 10x500-step blocks, seeds 1..3): seed1 overallMu=2.268 overallFano=0.671 maxBlockFano=1.023 minBlockMu=1.96; seed2 overallMu=2.284 overallFano=0.701 maxBlockFano=1.042 minBlockMu=2.00; seed3 overallMu=2.272 overallFano=0.706 maxBlockFano=0.978 minBlockMu=2.08 (all overallFano <= 1.27 and maxBlockFano <= 1.87).
 - Per Stage D Decision Gate: wallRestitution reverted to 0.35 after 1.0 failed 3 single-seed Dawn Tier 2 contracts and 3-seed L04 Step 1 RC current decay; wire edge-density contracts added as passing tests, pad edge-density contracts registered as it.fails physics targets with finite positive companion norms, and phase set to BLOCKED for Elephant review.
+  * **[Handoff Note]:** Elephant drift audit 2026-11-10 (commit 1cabfee): PASS with two recorded deviations. Verified against the spec: Stage B flags (WorldSettings, SimParamsValues, bits 25/26 absolute, packSimFlags defaults from fermiPressure > 0, set in state.ts and setWorldParams, sourceOn kept on the 4 push branches, needsInteriorReplenish on paramPumpInteriorReplenish); Stage B2 (maxLowAllow and availLow removed, pump.ts PSU invariant rewritten, ADR-0006 amended); Stage D gate followed (elastic wall missed L02 Ohmic 2.169, L03 neck 0.291, L04 reversal -1.415 V single-seed and L04 RC decay 3-seed; all five 0.35 sites unchanged in the diff); wave and zero-bias contracts in the long suite only, passing on 3 seeds (test:long:rtx 29/29, 731 s). Rerun here: typecheck and npm test 54 files, 927 tests pass; complete_worker gates pass. Deviation 1: the single-seed L02 step 0 wireRatio (1.106 on seed 1) sits inside the pad it.fails, because the spec's 'wire stays passing' cannot hold single-seed at 0.35; the 3-seed wire contract passes (1.088). Accepted, no threshold moved. Deviation 2: the pad it.fails names two owners ('PHYS-0C / PHYS-0D'); owner is now PHYS-0D, which relabels or retires it. Pad target unmet (3-seed 1.18-1.80): moved to PHYS-0D, which turns Fermi pressure on and re-runs the elastic-wall gate. Phase closed DONE on this basis.
 
 ---
 
 ## Phase `PHYS-0D`: Energy-Consistent Fermi Pressure
 
 * **Phase ID:** `PHYS-0D`
-* **Status:** BLOCKED (PHYS-0C, 7A)
-* **Depends On (Upstream):** `PHYS-0C`, `7A`
-* **Depended On By (Downstream):** `PHYS-1`
+* **Status:** READY
+* **Depends On (Upstream):** `PHYS-0C`
+* **Depended On By (Downstream):** `PHYS-1`, `7A`
 * **Functional Description:**
-  * **Status of the design: open.** This phase is not ready for a worker. It needs an Elephant design pass that starts from the results below, then an owner decision (Checkpoint `PHYS-0D-1`), then its own code-fit pass and Goldfish review. It is post-release (v2.1).
+  * **Status of the design: open.** This phase is not ready for a worker. It needs an Elephant design pass that starts from the results below, then an owner decision (Checkpoint `PHYS-0D-1`), then its own code-fit pass and Goldfish review. **Owner decision 2026-11-10 (binding):** this phase is in v2.0 and is the next phase after `PHYS-0C`, ahead of `TOOLS-5`; its goal is Fermi pressure on in `DEFAULT_WORLD`, with every rule, default and test premise that pins it to 0 removed across the repository (inventory under *Defaults*).
   * **Problem:** the Fermi degeneracy force heats a closed system, which is why `DEFAULT_WORLD.fermiPressure = 0` and `L02` runs with it off. The owner asked for Fermi pressure on by default and pre-approved that change (November 2026) once the force conserves energy.
+  * **Inherited from `PHYS-0C` (closed 2026-11-10, commit `1cabfee`):** the pad edge-density target (`padRatio <= 1.10` on `L02` `--step 0`/`1`, `L03` `--step 1`, `L04` `--step 0`) is unmet at the damped wall (`wallRestitution` 0.35; 3-seed 1.18–1.80) and is registered as `it.fails` in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`, labelled "owned by PHYS-0C / PHYS-0D". This phase owns it: relabel it `PHYS-0D`, and after the Fermi-on default lands, re-run the `PHYS-0C` Stage D elastic-wall gate (all five `0.35` sites, single-seed and 3-seed, same rules). The elastic wall reached pad 0.99–1.04 on 3 seeds but missed `L02` Ohmic 2.169 (`<= 2.15`), `L03` neck heating 0.291 (`> 0.30`), `L04` reversal −1.415 V (`< −1.5 V`) single-seed at `L02`'s `fermiPressure = 0`, and `L04` RC decay on 3 seeds. Under the `7A` release rule a lesson with an `it.fails` does not ship, so this target gates Block A.
   * **The present force:** the Fermi block of `pushElectrons` (`src/webgpu/stages/push.ts`) applies $F = -K\,n\,\nabla n$ to free electrons, where $n$ is minus the net charge density `rho` (nuclei and bound electrons included), only where `rho < 0`, with the 3x3 Sobel gradient of ADR-0019 Decision 2, a clamp at `MAX_FERMI_FORCE`, and no potential in `snapshotEnergy` (`src/webgpu/evaluators.ts`).
   * **What it does today (code-fit of `PHYS-0C`, 2026-11-10, `llvmpipe`; rerun recipe in `docs/audits/PHYS-0C-codefit/`):**
     * It heats: on `closedBox(20, 20, seed)`, `heatExchangeRate: 0`, seeds 11–13, `max |E / E0 - 1|` over 2,000 steps is 0.16–0.21 at `fermiPressure = 0.6` against 0.019–0.027 at `0`.
@@ -2031,6 +2034,13 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
     1. Set `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE` in `src/sim/world.ts` and remove `L02`'s `fermiPressure: 0` override. `checkStability` adds a Fermi term to `v_max`, so re-check every `DEFAULT_WORLD` scene. Set the `#setting-fermi` default in `index.html` to match.
     2. Re-run the suites. `tests/gpu` and `tests/webgpu` hold 129 `buildSimState` calls, few of which set `fermiPressure`. For each failure decide whether the test's premise named `fermiPressure = 0` (set it explicitly in that scene and say so in a ladder note) or the code regressed (fix the code). A threshold never moves to a measured value, and no conservation assertion is deleted or loosened.
     3. Amend `AGENTS.md` §4 (the Fermi pressure bullet) and §8 (the `DEFAULT_WORLD.fermiPressure` Never-list item), and the `@invariants` headers of `src/sim/world.ts` and `src/webgpu/stages/push.ts`.
+  * **Remove every Fermi-off constraint (owner decision 2026-11-10).** Steps 1–3 are not the whole list. When the phase ends, nothing in the repository pins `DEFAULT_WORLD.fermiPressure` to 0 or states that it is 0. Elephant inventory of 2026-11-10 (line numbers drift; the code-fit pass re-checks it, and the worker searches again with `graphify query` and `codegraph_explore` before closing):
+    * **Code defaults:** `DEFAULT_WORLD.fermiPressure: 0` (`src/sim/world.ts`) and the module's `@invariants`; `L02`'s `{ ...CANONICAL_LESSON_WORLD, fermiPressure: 0 }` (`src/ui/experiments.ts`); `CANONICAL_WORLD_SETTINGS_DEFAULTS.fermiPressure: 0` (`src/ui/sessionController.ts`), the Settings reset value, which steps 1–3 missed; `#setting-fermi` `value="0"` and its reset button's "Reset to default (0)" title (`index.html`).
+    * **`?? 0` fallbacks:** `world.fermiPressure ?? 0` in `GpuState` params (`src/webgpu/state.ts`), `WebGPUEngine.setWorldParams` (`src/webgpu/engine.ts`), `packSimFlags` (`src/webgpu/layout.ts`) and `checkStability` (`src/sim/world.ts`). Decide in the code-fit pass whether each falls back to `DEFAULT_WORLD.fermiPressure` or stays 0 for a partial world that omits the field, and say which.
+    * **The two `PHYS-0C` contact flags:** `contactUnsticking` and `pumpInteriorReplenish` default to `fermiPressure > 0` at pack time, so flipping the default also switches both on in every `DEFAULT_WORLD` scene. The spec must state the intended value for `DEFAULT_WORLD` before the handoff: either set them explicitly in `DEFAULT_WORLD`, or accept them on and measure the effect in the Tier 1 suites.
+    * **Rules and docs:** `AGENTS.md` §4 and §8; `src/webgpu/AGENTS.md` ("Fermi smoothing"); `docs/KNOWN-INCONSISTENCIES.md` (row "Fermi force heats a closed system", closed by this phase); amendments to ADR-0019 Decision 2 and ADR-0021 Decision 7, and a check of the Fermi text in ADR-0006 and ADR-0009; `.agents/plugins/electron-canvas/skills/pic-semiconductor-physics/SKILL.md`; `docs/llms.txt`; `docs/generated/` through `npm run graph:docs` (`scripts/export-graph-docs.ts` reads `DEFAULT_WORLD.fermiPressure`).
+    * **Tests that assert the Fermi-off default:** `tests/sim/world.test.ts` (`fermiPressure: 0` in the expected `DEFAULT_WORLD`); `tests/ui/appWorldSettings.test.ts` and `tests/ui/app.test.ts` (Settings reset and restore); `tests/ui/share.test.ts` and `tests/webgpu/layout.test.ts` (flag defaults at `fermiPressure` 0); `RF1` in `tests/gpu/sessionController.test.ts`.
+    * **Premise, not constraint:** a test that needs the force off to test what it tests (the momentum test in `tests/gpu/evaluators.test.ts`, and any scene the re-run in step 2 shows) sets `fermiPressure: 0` in its own scene with a ladder note. That is allowed and is not a pin on the default.
   * **Out of scope:** lumped corrections, clamping `rho`/`phi`, raising `MAX_FERMI_FORCE` or `K` as tuning knobs.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
@@ -2039,10 +2049,11 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   Not ready for a worker. An Elephant design pass comes first: read the result tables in this phase and `docs/audits/PHYS-0C-codefit/README.md`, prototype the free-electron-density lead in a disposable copy, and put the outcome to the owner under Checkpoint `PHYS-0D-1`. This prompt is rewritten after that decision.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-0D-1` (owner decision, open):** which Fermi force to build, after the design pass has prototyped the free-electron-density lead. If no conservative force keeps conduction and the bunching benefit, the alternative is to keep the present force, leave the default off, and record the heating as an accepted limit in `docs/KNOWN-INCONSISTENCIES.md`.
-  * **Checkpoint `PHYS-0D-2`:** Run order. This phase and `PHYS-1` both edit `pushElectrons`, and `PHYS-1` re-baselines every lesson, so this phase runs first in v2.1.
+  * **Checkpoint `PHYS-0D-1` (owner decision, open):** which Fermi force to build, after the design pass has prototyped the free-electron-density lead. If no conservative force keeps conduction and the bunching benefit, the alternative is to keep the present force, leave the default off, and record the heating as an accepted limit in `docs/KNOWN-INCONSISTENCIES.md`. That fallback conflicts with the owner decision of 2026-11-10 (Fermi pressure on in `DEFAULT_WORLD`); if no force passes, put both options to the owner (accept the heating as a known limit with the default on, or keep it off) rather than taking either.
+  * **Checkpoint `PHYS-0D-2`:** Run order. This phase and `PHYS-1` both edit `pushElectrons`, and `PHYS-1` re-baselines every lesson, so this phase runs first. Since 2026-11-10 it is also ahead of `TOOLS-5`, `6A-R`, `PHYS-0` and `PHYS-0B`, which re-measure `L02`–`L05` after the default changes.
   * **Goldfish Focus:** whether the chosen force has an exact energy functional on the density it reads, and what happens to that energy at bond capture and freeing.
   * **[Handoff Note]:** Created 2026-11-10 from the PHYS-0C code-fit pass (owner decision the same day). The Elephant's first recommendation, the pair-energy form on net rho, rested on the lattice-free toy model and was wrong for the engine; do not repeat it without a lattice in the prototype.
+  * **[Handoff Note]:** Owner decision 2026-11-10 (binding): PHYS-0D moves into v2.0 as the next phase after PHYS-0C, ahead of TOOLS-5; its upstream 7A is dropped and 7A now depends on it. Scope: Fermi pressure on in DEFAULT_WORLD, and every rule, default and test that pins it to 0 removed across the repository (inventory under Defaults). It also owns the PHYS-0C pad edge-density it.fails. The design pass (prototype the free-electron-density lead in the engine, then Checkpoint PHYS-0D-1) comes before the code-fit pass and the Goldfish review.
 
 ---
 
@@ -2330,7 +2341,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `6A-R`: Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard
 
 * **Phase ID:** `6A-R`
-* **Status:** BLOCKED (PHYS-0C)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`
 * **Depended On By (Downstream):** `UX-1`, `7A`, `REL-0`
 * **Functional Description:**
@@ -2363,6 +2374,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `6A-R-1`:** Resolved. The owner chose option B for `L02` (November 2026); see the Deliverables.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: measurement is WebGPU only; the L02 decision (option B) is folded into the Deliverables; L01 Metal and Insulator steps become binding Tier 2 contracts while its Silicon steps stay deferred to PHYS-3; gate gains timeout 20m npm run test:long:rtx; status annotation corrected to BLOCKED (PHYS-0C). Folded 4 notes. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** 2026-11-10: PHYS-0D now runs before this phase and removes L02's fermiPressure: 0 override (Fermi pressure on in DEFAULT_WORLD). Do the code-fit pass after PHYS-0D is DONE, and re-measure L02 on the new default.
 
 
 ---
@@ -3013,14 +3025,14 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`
-* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`, `PHYS-0D`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`, `PHYS-0D`
+* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`
 * **Functional Description:**
   * **Scope (owner decisions, 2026-11-10; tidied by `GPU-ONLY-7`):**
     * **Release rule:** v2.0 ships only lessons whose Tier-2 contracts pass on `WebGPUEngine` with no `it.fails`; a lesson that fails is fixed by a scheduled phase or held back from `lessons/index.json`, never shipped with a weakened contract. Known tuned constants that remain (owned by `PHYS-1`–`PHYS-3`, see `docs/KNOWN-INCONSISTENCIES.md`) are listed in the release notes.
     * **`REL-0` owns** `LICENSE`, SPDX headers, the §13 notice, third-party notices, the leak audit, making the repository public and enabling Pages. Do not redo them here.
     * **This phase** writes the public docs (`README.md`, `CONTRIBUTING.md`, `CITATION.cff`), states the lessons actually shipped (v2.0: Block A, Block B, RC filters; not `L01`–`L15`), and tags `v2.0.0`, which deploys the release site through `CI-2`. On the same day the pipeline repository from `TOOLS-3` gets its first release tag, and each README links to the other.
-    * **Post-release (v2.1):** `PHYS-0D`, `PHYS-1`–`PHYS-3`, `6C` (MOSFET), `UX-2`, `UX-3`, `PERF-1`; **v3.0:** `8.1`; **decision:** `DOCS-3`.
+    * **Post-release (v2.1):** `PHYS-1`–`PHYS-3`, `6C` (MOSFET), `UX-2`, `UX-3`, `PERF-1`; **v3.0:** `8.1`; **decision:** `DOCS-3`.
 * **Architectural / Design Description:**
   * **Public docs:** `README.md` (mission, the 2D Maxwell-PIC and covalent-bond architecture on a single WebGPU engine, the lessons listed in `lessons/index.json` rather than an assumed count, controls, build and test commands), `CONTRIBUTING.md` (including the Worker Contract rules) and `CITATION.cff`. Keep the CI badge that `CI-1` put at the top of `README.md`.
   * **Clean static bundle:** `dist/app.js` bundles zero external runtime dependencies, and the tree passes a clean check (`git status`, plus the `REL-0` path and PII scan run again).
