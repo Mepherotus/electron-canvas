@@ -23,7 +23,7 @@
  * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
- * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL preserve saved per-electrode configurations across `buildEngine()` and call `refreshElectrodes(session.state)`.
+ * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL sanitize any `world.dx` outside `[0.1, 0.125, 0.2, 0.25, 0.5]` before `buildEngine()` (recording a one-line `startupNotice`), preserve saved per-electrode configurations across `buildEngine()`, and call `refreshElectrodes(session.state)`.
  * - WHEN `SimulationSession.buildEngine()` constructs `SimState`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `buildSimState`, call `setSurroundingsTemperature(this.state, requested)` when `requested < lessonT`, and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured, so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `state.world.surroundingsTemperature`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `state.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
@@ -47,7 +47,10 @@ import {
 } from '../sim/simState.js';
 import {
   DEFAULT_WORLD,
+  DEFAULT_FERMI_PRESSURE,
   DEFAULT_RELAX_COUPLING,
+  checkStability,
+  resolveWorldSettings,
   type WorldSettings,
 } from '../sim/world.js';
 import {
@@ -59,6 +62,7 @@ import {
 } from '../sim/scene.js';
 import {
   DEFAULT_MATERIALS,
+  isBonded,
   updateMaterialSpec,
   resetMaterialsToDefault,
   type Material,
@@ -136,7 +140,7 @@ export const SETTING_KEY_TO_ID: Record<string, string> = {
 export const CANONICAL_WORLD_SETTINGS_DEFAULTS = {
   c: 10,
   heatExchangeRate: 0.01,
-  fermiPressure: 0,
+  fermiPressure: DEFAULT_FERMI_PRESSURE,
   dx: 0.5,
   dt: 0.025,
   coreRepulsion: 0.45,
@@ -828,6 +832,7 @@ export class SimulationSession {
   appliedStepIndex: number | null = null;
   loadedPresetHash?: string | null = undefined;
   snapshotDetached: boolean = false;
+  startupNotice: string | null = null;
   activeSpotlightRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
   visitedSteps: Set<number> = new Set([0]);
   stepPage: number = 0;
@@ -2562,6 +2567,55 @@ export class SimulationSession {
           updateMaterialSpec(code, patch);
         }
       }
+    }
+
+    const ALLOWED_DX = [0.1, 0.125, 0.2, 0.25, 0.5] as const;
+    const rawDx = session.world.dx;
+    if (!ALLOWED_DX.some((v) => Math.abs(rawDx - v) <= 1e-12)) {
+      const requestedT = session.world.surroundingsTemperature;
+      const lessonT =
+        session.preset.worldOverrides?.surroundingsTemperature ??
+        DEFAULT_WORLD.surroundingsTemperature;
+      const buildT = Math.max(requestedT, lessonT);
+      let nextDx = DEFAULT_WORLD.dx;
+      if (Number.isFinite(rawDx) && rawDx > 0) {
+        const clampedK = Math.min(10, Math.max(2, Math.round(1 / rawDx)));
+        const d = 1 / clampedK;
+        for (const cand of ALLOWED_DX) {
+          if (cand + 1e-12 < d) continue;
+          const candWorld = resolveWorldSettings({
+            ...session.world,
+            dx: cand,
+            surroundingsTemperature: buildT,
+          });
+          let maxDensity = 0;
+          const totalSites = session.scene.width * session.scene.height;
+          for (let idx = 0; idx < totalSites; idx++) {
+            const m = session.scene.materials[idx] as MaterialCode;
+            const mat = MATERIALS[m];
+            if (mat) {
+              const freeCapable = isBonded(m)
+                ? (candWorld.junctionBarriers
+                  ? (m === MaterialCode.Donor ? 1 : 0)
+                  : Math.max(0, mat.valence - 4))
+                : mat.valence;
+              if (freeCapable > maxDensity) {
+                maxDensity = freeCapable;
+              }
+            }
+          }
+          if (checkStability(candWorld, maxDensity).ok) {
+            nextDx = cand;
+            break;
+          }
+        }
+      }
+      session.world.dx = nextDx;
+      if (session.worldOverrides) {
+        session.worldOverrides.dx = nextDx;
+      }
+      const rawLabel = Number.isFinite(rawDx) ? String(rawDx) : 'invalid';
+      session.startupNotice = `Adjusted saved grid spacing dx (${rawLabel}) to ${nextDx} for grid commensurability.`;
     }
 
     const savedElectrodes = session.scene.electrodes?.map((e) => ({ ...e })) ?? [];

@@ -5,10 +5,12 @@
  * @invariants
  * - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
  * - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
+ * - WHEN `populateWorldSettingsModal` binds `#setting-dx` (`HTMLSelectElement`), THE modals module SHALL include `<option value="0.125">` iff `session.world.dx === 0.125`.
  */
 
 import {
   type WorldSettings,
+  DEFAULT_WORLD,
   DEFAULT_RELAX_COUPLING,
   checkStability,
   type StabilityReport,
@@ -57,10 +59,32 @@ export function populateWorldSettingsModal(
   }
   const settingFermi = targetDoc.getElementById('setting-fermi') as HTMLInputElement | null;
   if (settingFermi) {
-    settingFermi.value = (session.world.fermiPressure ?? 0).toString();
+    settingFermi.value = (
+      session.world.fermiPressure ??
+      DEFAULT_WORLD.fermiPressure ??
+      0
+    ).toString();
   }
-  const settingDx = targetDoc.getElementById('setting-dx') as HTMLInputElement | null;
+  const settingDx = targetDoc.getElementById('setting-dx') as HTMLSelectElement | null;
   if (settingDx) {
+    if (typeof settingDx.querySelector === 'function') {
+      const opt0125 = settingDx.querySelector('option[value="0.125"]');
+      if (session.world.dx === 0.125) {
+        if (!opt0125 && settingDx.ownerDocument && typeof settingDx.ownerDocument.createElement === 'function') {
+          const opt = settingDx.ownerDocument.createElement('option');
+          opt.value = '0.125';
+          opt.textContent = '0.125';
+          const opt01 = settingDx.querySelector('option[value="0.1"]');
+          if (opt01 && typeof settingDx.insertBefore === 'function') {
+            settingDx.insertBefore(opt, opt01);
+          } else if (typeof settingDx.appendChild === 'function') {
+            settingDx.appendChild(opt);
+          }
+        }
+      } else if (opt0125 && typeof opt0125.remove === 'function') {
+        opt0125.remove();
+      }
+    }
     settingDx.value = session.world.dx.toString();
   }
   const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
@@ -105,15 +129,16 @@ export function updateWorldSettingsLiveStatus(
     settingC = targetDoc.getElementById('setting-c') as (HTMLInputElement | { value: string }) | null;
     settingHeat = targetDoc.getElementById('setting-heat') as (HTMLInputElement | { value: string }) | null;
     settingFermi = targetDoc.getElementById('setting-fermi') as (HTMLInputElement | { value: string }) | null;
-    settingDx = targetDoc.getElementById('setting-dx') as (HTMLInputElement | { value: string }) | null;
+    settingDx = targetDoc.getElementById('setting-dx') as (HTMLSelectElement | { value: string }) | null;
     settingDt = targetDoc.getElementById('setting-dt') as (HTMLInputElement | { value: string }) | null;
     settingRepulsion = targetDoc.getElementById('setting-repulsion') as (HTMLInputElement | { value: string }) | null;
     settingCoupling = targetDoc.getElementById('setting-coupling') as (HTMLInputElement | { value: string }) | null;
   }
 
+  const defaultFermi = session.world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
   const parsedC = settingC && settingC.value && settingC.value.trim() !== '' ? parseFloat(settingC.value) : session.world.c;
   const parsedHeat = settingHeat && settingHeat.value && settingHeat.value.trim() !== '' ? parseFloat(settingHeat.value) : session.world.heatExchangeRate;
-  const parsedFermi = settingFermi && settingFermi.value && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : (session.world.fermiPressure ?? 0);
+  const parsedFermi = settingFermi && settingFermi.value && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : defaultFermi;
   const parsedDx = settingDx && settingDx.value && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : session.world.dx;
   const parsedDt = settingDt && settingDt.value && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : session.world.dt;
   const parsedRepulsion = settingRepulsion && settingRepulsion.value && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : session.world.coreRepulsion;
@@ -123,7 +148,7 @@ export function updateWorldSettingsLiveStatus(
     ...session.world,
     c: Number.isFinite(parsedC) ? parsedC : session.world.c,
     heatExchangeRate: Number.isFinite(parsedHeat) ? parsedHeat : session.world.heatExchangeRate,
-    fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : (session.world.fermiPressure ?? 0),
+    fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : defaultFermi,
     dx: Number.isFinite(parsedDx) ? parsedDx : session.world.dx,
     dt: Number.isFinite(parsedDt) ? parsedDt : session.world.dt,
     coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : session.world.coreRepulsion,
@@ -224,14 +249,14 @@ export function resetWorldSettingsModal(
   if (settingKey) {
     const inputId = (SETTING_KEY_TO_ID as Record<string, string>)[settingKey];
     if (inputId) {
-      const input = targetDoc.getElementById(inputId) as HTMLInputElement | null;
+      const input = targetDoc.getElementById(inputId) as (HTMLInputElement | HTMLSelectElement) | null;
       if (input) {
         input.value = CANONICAL_WORLD_SETTINGS_DEFAULTS[settingKey].toString();
       }
     }
   } else {
     for (const [key, id] of Object.entries(SETTING_KEY_TO_ID)) {
-      const input = targetDoc.getElementById(id) as HTMLInputElement | null;
+      const input = targetDoc.getElementById(id) as (HTMLInputElement | HTMLSelectElement) | null;
       if (input) {
         const val = CANONICAL_WORLD_SETTINGS_DEFAULTS[key as keyof typeof CANONICAL_WORLD_SETTINGS_DEFAULTS];
         input.value = val.toString();
@@ -252,14 +277,15 @@ export async function applyWorldSettingsModal(
   const settingC = targetDoc.getElementById('setting-c') as HTMLInputElement | null;
   const settingHeat = targetDoc.getElementById('setting-heat') as HTMLInputElement | null;
   const settingFermi = targetDoc.getElementById('setting-fermi') as HTMLInputElement | null;
-  const settingDx = targetDoc.getElementById('setting-dx') as HTMLInputElement | null;
+  const settingDx = targetDoc.getElementById('setting-dx') as HTMLSelectElement | null;
   const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
   const settingRepulsion = targetDoc.getElementById('setting-repulsion') as HTMLInputElement | null;
   const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
 
+  const fallbackFermi = app.session.world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
   const parsedC = settingC && settingC.value.trim() !== '' ? parseFloat(settingC.value) : app.session.world.c;
   const parsedHeat = settingHeat && settingHeat.value.trim() !== '' ? parseFloat(settingHeat.value) : app.session.world.heatExchangeRate;
-  const parsedFermi = settingFermi && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : (app.session.world.fermiPressure ?? 0);
+  const parsedFermi = settingFermi && settingFermi.value.trim() !== '' ? parseFloat(settingFermi.value) : fallbackFermi;
   const parsedDx = settingDx && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : app.session.world.dx;
   const parsedDt = settingDt && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : app.session.world.dt;
   const parsedRepulsion = settingRepulsion && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : app.session.world.coreRepulsion;
@@ -269,7 +295,7 @@ export async function applyWorldSettingsModal(
     ...app.session.world,
     c: Number.isFinite(parsedC) ? parsedC : app.session.world.c,
     heatExchangeRate: Number.isFinite(parsedHeat) ? parsedHeat : app.session.world.heatExchangeRate,
-    fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : (app.session.world.fermiPressure ?? 0),
+    fermiPressure: Number.isFinite(parsedFermi) ? parsedFermi : fallbackFermi,
     dx: Number.isFinite(parsedDx) ? parsedDx : app.session.world.dx,
     dt: Number.isFinite(parsedDt) ? parsedDt : app.session.world.dt,
     coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : app.session.world.coreRepulsion,

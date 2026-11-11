@@ -48,3 +48,10 @@ Three subtle numerical anisotropy and initialization artifacts affected grid-to-
 
 ## Amendment (November 2026) — CPU solver retirement
 `src/sim/forces.ts` and the stepping path of `src/sim/poisson.ts` are frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). Neutral initialization in `src/sim/bonds.ts` (`populate`) stays in the TypeScript setup layer. The `distSq <= 1e-24` coincidence guard shared by `Engine.energy()` and `pushElectrons` must carry over to the GPU energy evaluator that ADR-0021 requires.
+
+## Amendment (November 2026) — Walkable-area free-electron pair-energy Fermi force
+Supersedes Decision 2 (Step 2.2, 3x3 Sobel net-`rho` Fermi gradient):
+- The 3x3 Sobel gradient over net $\rho$ (including nuclei and bound electrons) and `MAX_FERMI_FORCE` were non-conservative, heating undriven closed boxes.
+- `depositParticles` and `depositConvert` (`src/webgpu/stages/deposit.ts`, plus on-demand `refreshFreeDensity` in `src/webgpu/engine.ts`) accumulate raw snapped CIC weights $Q_{f,g}$ of free electrons (`bound == 0u`) in `rho[nRho .. 2 * nRho)`, converting node coordinates via exact integer multiply `u = pos * f32(kN)` with `kN = max(2, i32(round(1.0 / params.dx)))` (`checkStability` in `src/sim/world.ts` enforces `1 / dx` integer $\ge 2$).
+- `pushElectrons` (`src/webgpu/stages/push.ts`) subtracts each electron's own snapped weights $w_{s,pg}$ from $Q_{f,g}$ (giving exact zero single-particle self-force in `f32`), normalizes each node by its walkable dual area $A_g = m_g / (4 k_N^2)$ over conducting/semiconducting quadrants ($0$ when $m_g = 0$), and differentiates with continuous in-cell weights: $\mathbf{F}_p = -K \nabla_{\mathbf{x}_p} \sum_g A_g^{-1} w_g(\mathbf{x}_p) (Q_{f,g} - w_{s,pg})$.
+- `snapshotEnergy` (`src/webgpu/evaluators.ts`) includes the matching pair energy $U_F = \frac{K}{2} \sum_g A_g^{-1} \bigl(Q_{f,g}^2 - \sum_p w_{s,pg}^2\bigr)$ in `fermi` and `total`, and `DEFAULT_WORLD.fermiPressure` (`src/sim/world.ts`) is enabled globally at `DEFAULT_FERMI_PRESSURE`.

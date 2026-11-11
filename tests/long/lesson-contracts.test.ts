@@ -3,7 +3,7 @@
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
  * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`).
- * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (Tier 2 pad edge-density owned by `PHYS-0C`/`PHYS-0D`, `L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
+ * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -11,7 +11,7 @@
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
- * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, and SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1).
+ * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), and SHALL assert `padRatio <= 1.10` on `L02` Steps 0..1, `L03` Step 1, and `L04` Step 0.
  * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -533,7 +533,6 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(l04s0!.wireInterior).toBe(0);
     expect(l04s0!.wireRatio).toBeNull();
 
-    // Verify positive finite companion norms for the PHYS-0C pad edge-density it.fails target outside it.fails (rule G3-2)
     for (const e of [l02s0!, l02s1!, l03s1!, l04s0!]) {
       expect(e.padRatio !== null && Number.isFinite(e.padRatio) && e.padRatio > 0).toBe(true);
     }
@@ -545,10 +544,8 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     };
   });
 
-  // Known physical failure owned by PHYS-0C / PHYS-0D:
-  // At wallRestitution = 0.35 (kept after 1.0 missed Tier 2 Ohmic/heating/RC contracts), 3-seed padRatio measures 1.18..1.80, above <= 1.10.
-  it.fails(
-    'Tier 2 3-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0 (owned by PHYS-0C / PHYS-0D)',
+  it(
+    'Tier 2 3-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0',
     () => {
       expect(tier2PadEdgeRatios).toBeDefined();
       expect(tier2PadEdgeRatios!.l02Step0).toBeLessThanOrEqual(1.10);

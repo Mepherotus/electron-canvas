@@ -1538,7 +1538,8 @@
       border-color: var(--accent-cyan);
     }
 
-    .setting-input-wrapper input[type="number"] {
+    .setting-input-wrapper input[type="number"],
+    .setting-input-wrapper select {
       width: 100%;
       min-height: var(--touch-min);
       height: var(--touch-min);
@@ -2508,8 +2509,8 @@
             <span class="setting-symbol">(K_deg)</span>
           </label>
           <div class="setting-input-wrapper">
-            <input type="number" id="setting-fermi" min="0" max="2.0" step="0.05" value="0" />
-            <button type="button" class="btn-reset-setting" data-setting="fermiPressure" title="Reset to default (0)" aria-label="Reset fermiPressure to default" style="min-width: 48px; min-height: 48px;">↺</button>
+            <input type="number" id="setting-fermi" min="0" max="2.0" step="0.05" value="0.6" />
+            <button type="button" class="btn-reset-setting" data-setting="fermiPressure" title="Reset to default (0.6)" aria-label="Reset fermiPressure to default" style="min-width: 48px; min-height: 48px;">↺</button>
           </div>
         </div>
         <p class="setting-description">Polytropic degeneracy pressure constant stand-in representing quantum Pauli exclusion to prevent unphysical carrier collapse into single grid cells.</p>
@@ -2531,7 +2532,12 @@
             <span class="setting-symbol">(Δx)</span>
           </label>
           <div class="setting-input-wrapper">
-            <input type="number" id="setting-dx" min="0.1" max="1.0" step="0.05" value="0.5" />
+            <select id="setting-dx">
+              <option value="0.5" selected>0.5</option>
+              <option value="0.25">0.25</option>
+              <option value="0.2">0.2</option>
+              <option value="0.1">0.1</option>
+            </select>
             <button type="button" class="btn-reset-setting" data-setting="dx" title="Reset to default (0.5)" aria-label="Reset dx to default" style="min-width: 48px; min-height: 48px;">↺</button>
           </div>
         </div>
@@ -2541,7 +2547,7 @@
           <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Finer spatial grid; sharpens resolution of pn junctions and Debye lengths, but severely constrains the maximum stable time step dt.</div>
         </div>
         <div class="setting-stability">
-          <div class="stability-badge"><strong>Stability:</strong> <code>Δx ≤ λ_D and Δx ≥ c · Δt · √2</code> &bull; Safe: 0.35 – 0.70</div>
+          <div class="stability-badge"><strong>Stability:</strong> <code>1/Δx ∈ ℤ≥2, Δx ≤ λ_D and Δx ≥ c · Δt · √2</code></div>
           <p class="stability-warning">Unphysical numerical grid self-heating and carrier thermal runaway if Δx &gt; λ_D; Maxwell field explosion if Δx &lt; c · Δt · √2.</p>
         </div>
       </article>

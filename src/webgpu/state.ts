@@ -20,6 +20,7 @@
 import type { SimState } from '../sim/simState.js';
 import type { ElectronPump, ContactSite } from '../sim/pump.js';
 import type { Scene } from '../sim/scene.js';
+import { DEFAULT_WORLD } from '../sim/world.js';
 import { contactBoundaryEdges } from '../sim/psu.js';
 import {
   fieldLayout,
@@ -208,6 +209,7 @@ export class GpuState {
       counts.spots > 0 && hasStiff ? Math.ceil(maxR + 1.62) : 0;
 
     const counterCount = Math.min(8, engine.crossingCounters.length);
+    const fermiPressure = engine.world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
 
     const params: SimParamsValues = {
       sceneW: engine.scene.width,
@@ -242,13 +244,13 @@ export class GpuState {
       plusCentroid: [highCentroid.x, highCentroid.y],
       minusSiteCount: lowSites.length,
       plusSiteCount: highSites.length,
-      fermiPressure: engine.world.fermiPressure ?? 0,
-      contactUnsticking: engine.world.contactUnsticking ?? ((engine.world.fermiPressure ?? 0) > 0),
+      fermiPressure,
+      contactUnsticking: engine.world.contactUnsticking ?? (fermiPressure > 0),
       pumpInteriorReplenish:
-        engine.world.pumpInteriorReplenish ?? ((engine.world.fermiPressure ?? 0) > 0),
+        engine.world.pumpInteriorReplenish ?? (fermiPressure > 0),
       dampedWall: !!engine.world.dampedWall,
       mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
-      wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 0.35 : 1.0),
+      wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 1.0 : 1.0),
       ribbonTransfer: !!engine.world.ribbonTransfer,
       dirichletRelaxation: !!engine.world.dirichletRelaxation,
       junctionBarriers: !!engine.world.junctionBarriers,

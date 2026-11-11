@@ -1,3 +1,13 @@
+/**
+ * @module tests/ui/worldSettingsDom.test.ts — Static DOM contract checks for `#dialog-world-settings` in `index.html`.
+ * @scope Verifies `#dialog-world-settings` numeric `<input>` controls, the `#setting-dx` commensurable `<select>` control (`0.5`, `0.25`, `0.2`, `0.1`), 48 px touch-target CSS rules, live stability banner ids, and educational setting cards.
+ * @anti-scope Does not mount a live browser DOM or run GPU simulations.
+ * @invariants
+ * - WHEN `index.html` defines `#dialog-world-settings`, THE dialog SHALL expose `#setting-fermi` defaulting to `0.6` (`DEFAULT_FERMI_PRESSURE`) and `#setting-dx` as a `<select>` with commensurable options `0.5` (selected), `0.25`, `0.2`, and `0.1` and no `"Safe: 0.35 – 0.70"` badge.
+ * - WHEN dialog controls are styled in `index.html`, THE stylesheet SHALL enforce 48 px touch targets on both `input[type="number"]` and `.setting-input-wrapper select`.
+ * @see ../../index.html
+ * @see ../../docs/UI-UX-SPEC.md
+ */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -47,17 +57,8 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
       min: '0',
       max: '2.0',
       step: '0.05',
-      value: '0',
+      value: '0.6',
       labelSubstring: 'Fermi',
-    },
-    {
-      id: 'setting-dx',
-      type: 'number',
-      min: '0.1',
-      max: '1.0',
-      step: '0.05',
-      value: '0.5',
-      labelSubstring: 'dx',
     },
     {
       id: 'setting-dt',
@@ -123,6 +124,20 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
     });
   }
 
+  it('contains select #setting-dx with commensurable options (0.5 selected, 0.25, 0.2, 0.1) and no legacy 0.35–0.70 badge', () => {
+    const selectMatch = dialogHtml.match(/<select[^>]*id=["']setting-dx["'][^>]*>([\s\S]*?)<\/select>/i);
+    expect(selectMatch, 'Select element #setting-dx not found in #dialog-world-settings').not.toBeNull();
+    const selectInner = selectMatch![1];
+    expect(selectInner).toMatch(/<option[^>]*value=["']0\.5["'][^>]*selected/i);
+    for (const val of ['0.5', '0.25', '0.2', '0.1']) {
+      expect(selectInner).toMatch(new RegExp(`<option[^>]*value=["']${val.replace('.', '\\.')}["']`, 'i'));
+    }
+    const labelMatch = dialogHtml.match(/<label[^>]*for=["']setting-dx["'][^>]*>([\s\S]*?)<\/label>/i);
+    expect(labelMatch, 'Label for #setting-dx not found in #dialog-world-settings').not.toBeNull();
+    expect(labelMatch![1]).toContain('dx');
+    expect(dialogHtml).not.toContain('0.35 – 0.70');
+  });
+
   it('contains the apply button #btn-apply-world-settings', () => {
     expect(dialogHtml).toMatch(/<button[^>]*id=["']btn-apply-world-settings["']/i);
   });
@@ -135,7 +150,8 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
       html.includes('min-height: 48px');
     expect(hasDialogInputMinHeight).toBe(true);
 
-    // Check that button has min touch target sizing
+    // Check that button and setting-input-wrapper select have min touch target sizing
+    expect(html).toContain('.setting-input-wrapper select');
     expect(html).toMatch(/button[^{]*\{[^}]*min-height:\s*var\(--touch-min\)/);
   });
 

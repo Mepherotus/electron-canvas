@@ -229,7 +229,7 @@ describe('SimParams packing', () => {
     expect(unpacked.usePinnedPhi).toBeUndefined();
     expect(unpacked.dampedWall).toBe(true);
     expect(unpacked.mirrorBoundaryCore).toBe(true);
-    expect(unpacked.wallRestitution).toBe(0.35);
+    expect(unpacked.wallRestitution).toBe(1.0);
     expect(unpacked.ribbonTransfer).toBe(true);
     expect(unpacked.dirichletRelaxation).toBe(true);
     expect(unpacked.junctionBarriers).toBe(true);
@@ -286,8 +286,8 @@ describe('SimParams packing', () => {
     expect(u2.ribbonTransfer).toBe(true);
     expect(u2.dirichletRelaxation).toBe(true);
     expect(u2.junctionBarriers).toBe(true);
-    // Default restitution follows the resolved dampedWall flag.
-    expect(u2.wallRestitution).toBe(0.35);
+    // Default restitution is elastic (1.0) in both regimes.
+    expect(u2.wallRestitution).toBe(1.0);
     expect(u2.pumpReverseRegulation).toBeUndefined();
   });
 

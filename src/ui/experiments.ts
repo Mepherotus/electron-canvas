@@ -662,7 +662,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'An electric circuit is driven by the electromagnetic field, not mechanical domino collisions. The field wave propagates along the wire at the speed of light and exerts an immediate longitudinal force on the degenerate electron sea at every location it reaches, initiating smooth collective drift across the entire wire while individual electrons drift at a fraction of the wave speed.',
     },
     buildScene: () => buildF2Scene(1, 4.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD, fermiPressure: 0 },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       electricField: true,

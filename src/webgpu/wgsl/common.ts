@@ -163,7 +163,7 @@ fn paramWallRestitution() -> f32 {
   if ((params._pad0 & 64u) != 0u) {
     return f32((params._pad0 >> 8u) & 0xFFFFu) / 65535.0;
   }
-  return select(1.0, 0.35, paramDampedWall());
+  return select(1.0, 1.0, paramDampedWall());
 }
 fn matEnergyOffset(mat: u32) -> f32 {
   return materials.m[min(mat, 8u)].x;

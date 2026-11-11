@@ -132,7 +132,11 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
     await withValidationScope(device, async () => {
       const scene = createScene(10, 10, 42);
       paintRect(scene, 0, 0, 10, 10, MaterialCode.Metal);
-      const state = buildSimState(scene, { heatExchangeRate: 0, coreRepulsion: 0 });
+      const state = buildSimState(scene, {
+        heatExchangeRate: 0,
+        coreRepulsion: 0,
+        fermiPressure: 0,
+      });
       state.grid.ex.fill(0);
       state.grid.ey.fill(0);
       state.grid.bz.fill(0);
@@ -216,6 +220,7 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       const transState = buildSimState(transScene, {
         heatExchangeRate: 0,
         coreRepulsion: 0,
+        fermiPressure: 0,
         dampedWall: false,
       });
       transState.grid.ex.fill(0);
@@ -247,6 +252,7 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       const reflInsState = buildSimState(reflInsScene, {
         heatExchangeRate: 0,
         coreRepulsion: 0,
+        fermiPressure: 0,
         dampedWall: false,
       });
       reflInsState.grid.ex.fill(0);
@@ -279,6 +285,7 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       const reflVacState = buildSimState(reflVacScene, {
         heatExchangeRate: 0,
         coreRepulsion: 0,
+        fermiPressure: 0,
         dampedWall: false,
       });
       reflVacState.grid.ex.fill(0);
@@ -657,7 +664,11 @@ describe('Tier 5 Adversarial: Potential Relaxation Stability & Incremental Coupl
     await withValidationScope(device, async () => {
       const scene = createScene(12, 12, 88);
       paintRect(scene, 0, 0, 12, 12, MaterialCode.Metal);
-      const state = buildSimState(scene, { heatExchangeRate: 0, coreRepulsion: 0 });
+      const state = buildSimState(scene, {
+        heatExchangeRate: 0,
+        coreRepulsion: 0,
+        fermiPressure: 0,
+      });
       state.grid.ex.fill(0);
       state.grid.ey.fill(0);
       state.grid.bz.fill(0);

@@ -151,7 +151,7 @@ export function packSimFlags(v: SimParamsValues): number {
   if ((v.ribbonTransfer ?? def) !== def) flags |= SIM_FLAG_RIBBON_TRANSFER;
   if ((v.dirichletRelaxation ?? def) !== def) flags |= SIM_FLAG_DIRICHLET_RELAXATION;
   if ((v.junctionBarriers ?? def) !== def) flags |= SIM_FLAG_JUNCTION_BARRIERS;
-  const defaultRestitution = damped ? 0.35 : 1.0;
+  const defaultRestitution = damped ? 1.0 : 1.0;
   if (v.wallRestitution !== undefined && v.wallRestitution !== defaultRestitution) {
     const q = Math.round(Math.min(1, Math.max(0, v.wallRestitution)) * 65535);
     flags |= SIM_FLAG_WALL_RESTITUTION | (q << SIM_FLAG_WALL_RESTITUTION_SHIFT);
@@ -219,7 +219,7 @@ export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
     (flags & SIM_FLAG_WALL_RESTITUTION) !== 0
       ? ((flags >>> SIM_FLAG_WALL_RESTITUTION_SHIFT) & 0xffff) / 65535
       : dampedWall
-        ? 0.35
+        ? 1.0
         : 1.0;
   const result: SimParamsValues = {
     sceneW: dv.getUint32(0, true),

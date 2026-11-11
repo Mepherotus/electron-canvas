@@ -56,3 +56,6 @@ Keying macroscopic solver algorithms to a continuous physical parameter (`coreRa
 
 ## Amendment (November 2026) — CPU solver retirement
 The CPU `Engine` stops being a consumer of the regime flags under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). `resolveWorldSettings` (`src/sim/world.ts`) and explicit regime flags stay in the TypeScript setup layer and keep driving `src/webgpu/layout.ts` and `src/webgpu/state.ts`. "Bit-exact regression parity" in the Consequences refers to CPU history and sets no requirement on new work.
+
+## Amendment (November 2026) — Elastic wall default in the damped regime
+Supersedes Decision 1 and Decision 3 regarding the damped-regime `wallRestitution` default: `resolveWorldSettings` (`src/sim/world.ts`), `packSimFlags` and `unpackSimParams` (`src/webgpu/layout.ts`), `paramWallRestitution` (`src/webgpu/wgsl/common.ts`), and `GpuState.create` (`src/webgpu/state.ts`) now default `wallRestitution` to elastic unity (`1.0`) regardless of `dampedWall`, while preserving explicit `wallRestitution` overrides in `SimParams._pad0` (`SIM_FLAG_WALL_RESTITUTION` and `SIM_FLAG_WALL_RESTITUTION_SHIFT`).

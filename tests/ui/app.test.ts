@@ -909,6 +909,7 @@ describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
 
   it('populateWorldSettingsModal populates setting-fermi with 0 when fermiPressure is 0', () => {
     const session = new SimulationSession('f2-field-before-flow');
+    session.world.fermiPressure = 0;
     expect(session.world.fermiPressure).toBe(0);
 
     const mockInput = { value: '99' };
@@ -963,8 +964,8 @@ describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
         if (id === 'setting-c') return { value: '10' };
         if (id === 'setting-heat') return { value: '0.01' };
         if (id === 'setting-fermi') return { value: '0' };
-        if (id === 'setting-dx') return { value: '0.4' }; // dx changed
-        if (id === 'setting-dt') return { value: '0.02' }; // valid dt for Courant
+        if (id === 'setting-dx') return { value: '0.25' }; // dx changed
+        if (id === 'setting-dt') return { value: '0.015' }; // valid dt for Courant (c = 10: 0.8485 <= 1)
         if (id === 'setting-repulsion') return { value: '2.0' };
         if (id === 'setting-coupling') return { value: '0.02' };
         if (dialogWorldSettings(id)) return { close: () => {} };
@@ -978,7 +979,7 @@ describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
 
     const ok = await app.applyWorldSettingsModal(mockDoc as any);
     expect(ok).toBe(true);
-    expect(session.world.dx).toBe(0.4);
+    expect(session.world.dx).toBe(0.25);
     expect(rebuildCalled).toBe(true);
   });
 });
@@ -1082,7 +1083,7 @@ describe('Reset All and Reset Single World Settings to Defaults (Task 5)', () =>
     (app as any).resetWorldSettingsModal(mockDoc);
     expect(inputs['setting-c'].value).toBe('10');
     expect(inputs['setting-heat'].value).toBe('0.01');
-    expect(inputs['setting-fermi'].value).toBe('0');
+    expect(inputs['setting-fermi'].value).toBe('0.6');
     expect(inputs['setting-dx'].value).toBe('0.5');
     expect(inputs['setting-dt'].value).toBe('0.025');
     expect(inputs['setting-repulsion'].value).toBe('0.45');
@@ -1105,7 +1106,7 @@ describe('Reset All and Reset Single World Settings to Defaults (Task 5)', () =>
     };
 
     (app as any).resetWorldSettingsModal(mockDoc, 'fermiPressure');
-    expect(inputs['setting-fermi'].value).toBe('0');
+    expect(inputs['setting-fermi'].value).toBe('0.6');
     expect(inputs['setting-c'].value).toBe('18'); // Unchanged!
   });
 });

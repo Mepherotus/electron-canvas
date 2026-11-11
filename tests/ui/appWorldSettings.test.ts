@@ -59,7 +59,7 @@ function createWorldSettingsMockDoc() {
   getOrCreate('setting-c', 'input');
   getOrCreate('setting-heat', 'input');
   getOrCreate('setting-fermi', 'input');
-  getOrCreate('setting-dx', 'input');
+  getOrCreate('setting-dx', 'select');
   getOrCreate('setting-dt', 'input');
   getOrCreate('setting-repulsion', 'input');
   getOrCreate('setting-coupling', 'input');
@@ -126,6 +126,64 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(mockDoc.getElementById('setting-fermi')?.value).toBe('0.85');
       expect(mockDoc.getElementById('setting-coupling')?.value).toBe('0.05');
     });
+
+    it('renders #setting-dx as a <select> in index.html without "Safe: 0.35" and injects 0.125 only when session.world.dx === 0.125', () => {
+      const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+      expect(html).toMatch(/<select\s+id="setting-dx">/);
+      expect(html).not.toContain('Safe: 0.35');
+
+      const opts: Array<{ value: string; textContent: string; remove: () => void }> = [
+        { value: '0.5', textContent: '0.5', remove() {} },
+        { value: '0.25', textContent: '0.25', remove() {} },
+        { value: '0.2', textContent: '0.2', remove() {} },
+        { value: '0.1', textContent: '0.1', remove() {} },
+      ];
+      const ownerDoc = {
+        createElement(_tag: string) {
+          const created = {
+            value: '',
+            textContent: '',
+            remove() {
+              const idx = opts.indexOf(created);
+              if (idx >= 0) opts.splice(idx, 1);
+            },
+          };
+          return created;
+        },
+      };
+      const selectEl = {
+        value: '0.5',
+        ownerDocument: ownerDoc,
+        querySelector(sel: string) {
+          const m = /option\[value="([^"]+)"\]/.exec(sel);
+          return m ? opts.find((o) => o.value === m[1]) ?? null : null;
+        },
+        insertBefore(node: (typeof opts)[number], ref: (typeof opts)[number]) {
+          const idx = opts.indexOf(ref);
+          if (idx >= 0) opts.splice(idx, 0, node);
+          else opts.push(node);
+        },
+        appendChild(node: (typeof opts)[number]) {
+          opts.push(node);
+        },
+      };
+      const docWithSelect = {
+        getElementById(id: string) {
+          if (id === 'setting-dx') return selectEl;
+          return mockDoc.getElementById(id);
+        },
+      };
+
+      session.world.dx = 0.125;
+      browserApp.populateWorldSettingsModal(docWithSelect);
+      expect(opts.map((o) => o.value)).toEqual(['0.5', '0.25', '0.2', '0.125', '0.1']);
+      expect(selectEl.value).toBe('0.125');
+
+      session.world.dx = 0.25;
+      browserApp.populateWorldSettingsModal(docWithSelect);
+      expect(opts.map((o) => o.value)).toEqual(['0.5', '0.25', '0.2', '0.1']);
+      expect(selectEl.value).toBe('0.25');
+    });
   });
 
   describe('applyWorldSettingsModal', () => {
@@ -161,11 +219,11 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       dialog.showModal();
       expect(dialog.isOpen).toBe(true);
 
-      // Valid parameters with changed dx
+      // Valid parameters with changed dx (c = 8, dt = 0.02, dx = 0.25 => Courant = 0.905 <= 1.0)
       mockDoc.getElementById('setting-c')!.value = '8';
       mockDoc.getElementById('setting-heat')!.value = '0.02';
       mockDoc.getElementById('setting-fermi')!.value = '0.80';
-      mockDoc.getElementById('setting-dx')!.value = '0.4';
+      mockDoc.getElementById('setting-dx')!.value = '0.25';
       mockDoc.getElementById('setting-dt')!.value = '0.02';
       mockDoc.getElementById('setting-repulsion')!.value = '3.0';
       mockDoc.getElementById('setting-coupling')!.value = '0.04';
@@ -180,7 +238,7 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(session.world.c).toBe(8);
       expect(session.world.heatExchangeRate).toBe(0.02);
       expect(session.world.fermiPressure).toBe(0.80);
-      expect(session.world.dx).toBe(0.4);
+      expect(session.world.dx).toBe(0.25);
       expect(session.world.dt).toBe(0.02);
       expect(session.world.coreRepulsion).toBe(3.0);
       expect(session.world.relaxCoupling).toBe(0.04);

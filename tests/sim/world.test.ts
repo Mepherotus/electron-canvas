@@ -23,9 +23,9 @@ describe('world settings and stability gate', () => {
       surroundingsTemperature: 0.5,
       heatExchangeRate: 0.001,
       pumpRate: 1,
-      fermiPressure: 0,
+      fermiPressure: DEFAULT_FERMI_PRESSURE,
     });
-    expect(DEFAULT_WORLD.fermiPressure).toBe(0);
+    expect(DEFAULT_WORLD.fermiPressure).toBe(DEFAULT_FERMI_PRESSURE);
     expect(DEFAULT_FERMI_PRESSURE).toBe(0.60);
   });
 
@@ -68,6 +68,19 @@ describe('world settings and stability gate', () => {
     expect(r.violations.join(' ')).toMatch(/Debye/);
   });
 
+  test('enforces grid commensurability (1/dx integer >= 2)', () => {
+    for (const badDx of [1.0, 0.35, 0.4]) {
+      const r = checkStability({ ...DEFAULT_WORLD, dx: badDx, dt: 0.002 }, 1);
+      expect(r.ok).toBe(false);
+      expect(r.violations.join(' ')).toMatch(/grid commensurability violated/);
+    }
+    for (const goodDx of [0.5, 0.25, 0.2, 0.125, 0.1]) {
+      const r = checkStability({ ...DEFAULT_WORLD, dx: goodDx, dt: 0.002 }, 1);
+      expect(r.violations.join(' ')).not.toMatch(/grid commensurability violated/);
+      expect(r.ok).toBe(true);
+    }
+  });
+
   test('detects particle CFL violation', () => {
     // If temperature is high: T = 8, v_max = 4 * sqrt(8) = 11.31
     // v_max * dt / dx = 11.31 * 0.05 / 0.5 = 1.131 > 1
@@ -105,11 +118,11 @@ describe('world settings and stability gate', () => {
       expect(resolved.coreRadius).toBe(0.3);
     });
 
-    test('defaults all regime flags to true and wallRestitution to 0.35 when coreRadius > 0.3001', () => {
+    test('defaults all regime flags to true and wallRestitution to 1.0 when coreRadius > 0.3001', () => {
       const resolved = resolveWorldSettings({ coreRadius: 0.5 });
       expect(resolved.dampedWall).toBe(true);
       expect(resolved.mirrorBoundaryCore).toBe(true);
-      expect(resolved.wallRestitution).toBe(0.35);
+      expect(resolved.wallRestitution).toBe(1.0);
       expect(resolved.ribbonTransfer).toBe(true);
       expect(resolved.dirichletRelaxation).toBe(true);
       expect(resolved.junctionBarriers).toBe(true);
@@ -120,7 +133,7 @@ describe('world settings and stability gate', () => {
       const dampedTrue = resolveWorldSettings({ dampedWall: true });
       expect(dampedTrue.dampedWall).toBe(true);
       expect(dampedTrue.mirrorBoundaryCore).toBe(true);
-      expect(dampedTrue.wallRestitution).toBe(0.35);
+      expect(dampedTrue.wallRestitution).toBe(1.0);
       expect(dampedTrue.ribbonTransfer).toBe(true);
       expect(dampedTrue.dirichletRelaxation).toBe(true);
       expect(dampedTrue.junctionBarriers).toBe(true);

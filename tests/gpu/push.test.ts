@@ -109,6 +109,7 @@ describe('PushStage', () => {
         coreRadius: 0.5,
         latticeScattering: 'displacementOnly',
         heatExchangeRate: 0,
+        fermiPressure: 0,
       });
       state.grid.ex.fill(0);
       state.grid.ey.fill(0);
@@ -216,6 +217,7 @@ describe('PushStage', () => {
         coreRadius: 0.5,
         latticeScattering: 'displacementOnly',
         heatExchangeRate: 0,
+        fermiPressure: 0,
       });
       state.grid.ex.fill(0);
       state.grid.ey.fill(0);

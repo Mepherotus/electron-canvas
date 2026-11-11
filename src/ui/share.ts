@@ -9,7 +9,7 @@
  * @invariants
  * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
  * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
- * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) and reject any other version or malformed field.
+ * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`), coerce non-finite `worldOverrides.dx` values (`null`, `NaN`, `Infinity`, strings) to `NaN` so `fromSerializedState` can sanitize stale `dx` payloads without dropping the saved canvas, and reject any other version or malformed field.
  * - WHEN `computePresetHash(preset)` is called, THE share module SHALL return a deterministic 8-character lowercase hex 32-bit FNV-1a hash over the recursively key-sorted JSON of the preset's scene, probes, steps, guidance, prediction, UI profile, `worldOverrides`, title, and subtitle.
  * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -411,6 +411,7 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     return null;
   }
 
+  let coerceDxToNaN = false;
   if (s.worldOverrides !== undefined) {
     if (!s.worldOverrides || typeof s.worldOverrides !== 'object' || Array.isArray(s.worldOverrides)) {
       return null;
@@ -434,6 +435,10 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     ];
     for (const key of numericKeys) {
       if (wo[key] !== undefined && (typeof wo[key] !== 'number' || !Number.isFinite(wo[key]))) {
+        if (key === 'dx') {
+          coerceDxToNaN = true;
+          continue;
+        }
         return null;
       }
     }
@@ -583,6 +588,16 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
         }
       }
     }
+  }
+
+  if (coerceDxToNaN) {
+    return {
+      ...(data as SerializedExperimentState),
+      worldOverrides: {
+        ...((s.worldOverrides as Partial<WorldSettings>) ?? {}),
+        dx: Number.NaN,
+      },
+    };
   }
 
   return data as SerializedExperimentState;

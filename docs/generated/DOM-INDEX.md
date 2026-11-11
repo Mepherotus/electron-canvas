@@ -425,7 +425,7 @@ Every element with an `id` in `index.html`, grouped by its nearest identified an
 | `#setting-c` | `input[type=number]` | — |
 | `#setting-heat` | `input[type=number]` | — |
 | `#setting-fermi` | `input[type=number]` | — |
-| `#setting-dx` | `input[type=number]` | — |
+| `#setting-dx` | `select` | — |
 | `#setting-dt` | `input[type=number]` | — |
 | `#setting-repulsion` | `input[type=number]` | — |
 | `#setting-coupling` | `input[type=number]` | — |

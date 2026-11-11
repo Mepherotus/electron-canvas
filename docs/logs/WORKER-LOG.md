@@ -247,3 +247,22 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 
 
 
+### 2026-11-10 | PHYS-0D | minor | tooling
+- **Agent:** Worker · Antigravity / Gemini Carbon (High)
+- **Task:** Running `npm run mutation:verify -- docs/audits/PHYS-0D-mutants.json` at the Stage A–C intermediate commit (`f05f8dd`) per `PHYS-0D` Agent Prompt step 4.
+- **Friction:** `npm run mutation:verify -- docs/audits/PHYS-0D-mutants.json` without `--reference` exited 1 at the Stage A–C checkpoint because mutants `D14` and `D15` in `docs/audits/PHYS-0D-mutants.json` match Stage D (`checkStability` `1/dx` commensurability in `src/sim/world.ts`) and Stage E (`wallRestitution` default `1.0` in `src/sim/world.ts`), while step 4 keeps `DEFAULT_WORLD.fermiPressure = 0` and `wallRestitution = 0.35` until Stages D–F.
+- **Impact:** 1 extra precheck run (~16 s).
+- **Workaround:** Ran `npx tsx scripts/mutation-precheck.ts docs/audits/PHYS-0D-mutants.json --reference` (`D1`–`D13` `[OK]`, `D14`–`D15` `[SKIPPED]`) before the intermediate commit `f05f8dd`, then ran full `npm run mutation:verify -- docs/audits/PHYS-0D-mutants.json` (`15/15 [OK]`) after Stages D–E.
+- **Suspected cause:** `PHYS-0D` Agent Prompt step 4 asks for `npm run mutation:verify` on the full phase spec before Stages D–E introduce the targets of `D14` and `D15`.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` → When a phase splits into an intermediate commit before all mutant target snippets exist, specify `--reference` for the intermediate precheck and full `npm run mutation:verify` after all stages are applied.
+- **Status:** open
+
+### 2026-11-10 | PHYS-0D | blocker | spec
+- **Agent:** Worker · Antigravity / Gemini Carbon (High)
+- **Task:** Running the full `PHYS-0D` GPU verification gate (`bash scripts/test-gpu.sh` and `npm run test:long:rtx`) after completing Stages D–G.
+- **Friction:** `bash scripts/test-gpu.sh` passed `29/30` files (`195/196` tests) and `npm run test:long:rtx` passed `29/29` contracts, while `tests/gpu/lessons-tier2.test.ts:482` (`L04` Step 2 75-frame transient `expect(s2.vCap).toBeLessThan(-1.5)`) failed with `AssertionError: expected -1.4906985038205196 to be less than -1.5`. This reproduces `docs/audits/PHYS-0D-proto/logs/spread-B.log` line 1 (`s2.v=-1.491`, where 1/5 seeds met `< -1.5` on Arm B and 2/5 met `< -1.5` on base in `spread-base.log`); `stage-c-test-gpu.log` and `tier2-single-seed-B.log` never reached line 482 because line 474 (`expect(s1.vCap).toBeGreaterThan(2.8)`, `2.6845946645736696`) threw first inside the same `it` block. At `warm 400 + window 600` (`replayLessonSteps`), `L04` Step 2 `V_cap` measures `-3.1218 V` (`[-3.3961, -2.9101] V` on Dawn seeds 1–3) and `-2.9731 V` (`[-3.1504, -2.9254, -2.8435] V` on RTX Chrome seeds 1–3).
+- **Impact:** Phase `PHYS-0D` blocked at the final Dawn test gate pending Elephant/owner approval on the `L04` Step 2 single-seed window (`tests/gpu/lessons-tier2.test.ts:482`), with all Stages D–G edits, docs, lessons, visual checks, `npm test` (`54/54`), `mutation:verify` (`15/15`), and `test:long:rtx` (`29/29`) finished in the working tree.
+- **Workaround:** none — blocked (Worker Contract item 3 forbids changing the Step 2 window or moving `-1.5` when Stage G explicitly scoped the `L04` edit to Step 1 on a separate `replayLessonSteps` controller).
+- **Suspected cause:** Vitest stops at the first failed `expect` inside an `it` block, so `stage-c-test-gpu.log` and `tier2-single-seed-B.log` aborted at line 474 (`s1.vCap > 2.8`) during the `PHYS-0D` code-fit pass and hid line 482 (`s2.vCap < -1.5`, `-1.4907 V`) even though `spread-B.log` printed `s2.v=-1.491`.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-0D` Stage G) → Authorize measuring `L04` Step 2 `V_cap < -1.5 V` at `400 warm + 600 window` via `replayLessonSteps` (`lastStep: 2`, where `V_cap` is `-2.84` to `-3.40 V` across seeds 1–3 on Dawn and RTX) alongside Step 1, while keeping the short transient controller's `Math.abs(s2.vCap) <= 4.60`, `s2.iIn > 0.15`, and `|s2.iIn| > |s1.iIn|` checks.
+- **Status:** open

@@ -39,3 +39,6 @@ To prevent macroscopic Langmuir plasma oscillations ($\omega_p = \sqrt{n e^2 / (
 
 ## Amendment (November 2026) — CPU solver retirement
 `src/sim/forces.ts`, `src/sim/engine.ts` and `src/sim/thermostat.ts` are frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). Elastic boundary reflections and the Ornstein-Uhlenbeck thermostat stay binding on `src/webgpu/stages/push.ts` and `src/webgpu/stages/thermostat.ts`.
+
+## Amendment (November 2026) — Elastic wall default in the damped regime
+Supersedes the damped-regime inelastic `wallRestitution` default of the October 2026 and November 2026 documentation-audit amendments: `resolveWorldSettings` (`src/sim/world.ts`), `packSimFlags` and `unpackSimParams` (`src/webgpu/layout.ts`), `paramWallRestitution` (`src/webgpu/wgsl/common.ts`), and `GpuState.create` (`src/webgpu/state.ts`) now default `wallRestitution` to elastic unity (`1.0`) in both the damped and undamped regimes so walkable-area Fermi degeneracy pressure does not cold-trap conduction electrons against contact and wire boundaries; explicit `WorldSettings.wallRestitution` overrides remain supported via `_pad0` bit 6 and bits 8–23.

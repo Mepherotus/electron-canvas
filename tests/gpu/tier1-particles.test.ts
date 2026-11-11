@@ -136,6 +136,7 @@ describe('Tier 1 Rank 2: Particle Push, Stagger, Boundary & Deposit Oracles', ()
         electronMass: 0.5,
         coreRepulsion: 0,
         heatExchangeRate: 0,
+        fermiPressure: 0,
       });
       pureState.grid.ex.fill(0);
       pureState.grid.ey.fill(0);
@@ -161,6 +162,7 @@ describe('Tier 1 Rank 2: Particle Push, Stagger, Boundary & Deposit Oracles', ()
         c: 10,
         coreRepulsion: 0,
         heatExchangeRate: 0,
+        fermiPressure: 0,
       });
       bounceState.grid.ex.fill(0);
       bounceState.grid.ey.fill(0);
@@ -190,6 +192,7 @@ describe('Tier 1 Rank 2: Particle Push, Stagger, Boundary & Deposit Oracles', ()
       const domState = buildSimState(domScene, {
         coreRepulsion: 0,
         heatExchangeRate: 0,
+        fermiPressure: 0,
       });
       domState.grid.ex.fill(0);
       domState.grid.ey.fill(0);

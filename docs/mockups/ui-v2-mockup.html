@@ -695,7 +695,7 @@
       <div class="setting-card"><strong>2. Heavy Electrons &amp; Softened Nuclei:</strong> Resolves plasma oscillations (ω_p Δt ≤ 0.2) and thermal lattice vibrations at 60 FPS without femtosecond sub-stepping.</div>
       <div class="setting-card"><strong>3. 2D Dopant Sublattice (1:4):</strong> P-type Acceptor and N-type Donor ions sit on a sparse sublattice, so majority carriers and depletion dipoles can be counted by eye.</div>
       <div class="setting-card"><strong>4. Non-Particle Holes (Empty Bond Slots):</strong> Holes are emergent valence vacancies (<code>slotOccupant == -1</code>), never fictitious positive particles (ADR-0005).</div>
-      <div class="setting-card"><strong>5. 2DEG Fermi Degeneracy Pressure:</strong> Prevents artificial clumping in metallic leads, while closed-box energy conservation still holds when <code>fermiPressure = 0</code>.</div>
+      <div class="setting-card"><strong>5. 2DEG Fermi Degeneracy Pressure:</strong> Prevents artificial clumping in metallic leads while conserving energy through a walkable-area free-electron pair potential.</div>
       <div class="setting-card"><strong>6. Curl-Preserving Potential Coupling:</strong> Couples only the incremental −∇(φ − φ_prev) at electrode boundaries, so inductive Faraday back-EMF (−∂_t B) is never damped out.</div>
     </div>
   </dialog>
@@ -705,7 +705,7 @@
     <div id="world-settings-live-status" class="stability-banner">✓ STABLE — Courant: <span id="metric-courant">0.354</span> ≤ 1.00 | Debye Δx/λ_D: <span id="metric-debye">0.348</span> ≤ 1.00 | Plasma ω_pΔt: <span id="metric-plasma">0.025</span> ≤ 0.20</div>
     <div class="setting-grid">
       <div class="setting-card"><label>Speed of Light (c)</label><input id="setting-c" type="number" step="1" value="5" /></div>
-      <div class="setting-card"><label>Grid Spacing (Δx)</label><input id="setting-dx" type="number" step="0.05" value="0.5" /></div>
+      <div class="setting-card"><label>Grid Spacing (Δx)</label><select id="setting-dx"><option value="0.5" selected>0.5</option><option value="0.25">0.25</option><option value="0.2">0.2</option><option value="0.1">0.1</option></select></div>
       <div class="setting-card"><label>Time Step (Δt)</label><input id="setting-dt" type="number" step="0.005" value="0.025" /></div>
       <div class="setting-card"><label>Heat Exchange Rate</label><input id="setting-heat" type="number" step="0.01" value="0.1" /></div>
       <div class="setting-card"><label>Fermi Pressure</label><input id="setting-fermi" type="number" step="0.05" value="0.6" /></div>
@@ -2006,7 +2006,8 @@
     $('btn-close-world-settings').addEventListener('click', () => $('dialog-world-settings').close());
     $('btn-apply-world-settings').addEventListener('click', () => { $('dialog-world-settings').close(); toast('World constants applied'); });
     $('btn-reset-world-settings').addEventListener('click', () => { [['setting-c', 5], ['setting-dx', 0.5], ['setting-dt', 0.025], ['setting-heat', 0.1], ['setting-fermi', 0.6], ['setting-repulsion', 0.45], ['setting-coupling', 0.02]].forEach(([id, v]) => { $(id).value = v; }); updateStability(); });
-    ['setting-c', 'setting-dx', 'setting-dt'].forEach((id) => $(id).addEventListener('input', updateStability));
+    ['setting-c', 'setting-dt'].forEach((id) => $(id).addEventListener('input', updateStability));
+    $('setting-dx').addEventListener('change', updateStability);
     function updateStability() {
       const c = Number($('setting-c').value), dx = Number($('setting-dx').value), dt = Number($('setting-dt').value);
       const courant = c * dt * Math.SQRT2 / dx, debye = 0.348 * dx / 0.5, plasma = dt;

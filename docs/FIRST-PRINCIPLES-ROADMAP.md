@@ -1,7 +1,7 @@
 # First-Principles Refactoring Roadmap (4-Phase Plan)
 
 **Status:** Complete (Phases 1–4 Implemented October 2026)  
-**Historical note (November 2026):** This roadmap describes the code as it was in October 2026 (11 presets at the time; `f1-materials-first-principles` was added later). Where its quoted constants disagree with the code, the code wins. In particular the ammeter band weights are `[0.1, 0.2, 0.4, 0.2, 0.1]` on both engines, not the Gaussian values quoted in §2 below.  
+**Historical note (November 2026):** This roadmap describes the code as it was in October 2026 (11 presets at the time; `f1-materials-first-principles` was added later, and `DEFAULT_WORLD.fermiPressure` became `DEFAULT_FERMI_PRESSURE` globally in `PHYS-0D`). Where its quoted constants disagree with the code, the code wins. In particular the ammeter band weights are `[0.1, 0.2, 0.4, 0.2, 0.1]` on both engines, not the Gaussian values quoted in §2 below.  
 **Scope:** `src/sim/`, `src/webgpu/`, `src/ui/`, `lessons/*.json`
 
 ---

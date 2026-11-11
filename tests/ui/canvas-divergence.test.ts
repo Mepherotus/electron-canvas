@@ -23,6 +23,7 @@ import {
   loadLastPresetId,
   computePresetHash,
   encodeExperimentHash,
+  validateSerializedExperimentState,
   type StorageLike,
 } from '../../src/ui/share.js';
 import {
@@ -1189,6 +1190,107 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       const unstableSession = new SimulationSession('f2-field-before-flow');
       unstableSession.world.dt = 5.0;
       expect(() => unstableSession.buildEngine()).toThrow(StabilityError);
+    });
+
+    it('Phase PHYS-0D Stage D: validator coerces non-finite worldOverrides.dx to NaN and fromSerializedState + resolveStartupSession sanitize stale dx without clearing storage', () => {
+      const base = new SimulationSession('f2-field-before-flow').toSerializedState();
+
+      // Other non-finite numeric overrides remain strictly rejected
+      expect(
+        validateSerializedExperimentState({
+          ...base,
+          worldOverrides: { ...(base.worldOverrides ?? {}), c: null as unknown as number },
+        }),
+      ).toBeNull();
+
+      // Non-finite and non-positive dx values -> 0.5, startupNotice set, storage preserved
+      for (const badDx of [null, Number.NaN, Number.POSITIVE_INFINITY, 'bad', 0, -0.5]) {
+        const rawObj = {
+          ...base,
+          worldOverrides: { ...(base.worldOverrides ?? {}), dx: badDx as unknown as number },
+        };
+        const validated = validateSerializedExperimentState(rawObj);
+        expect(validated).not.toBeNull();
+        const directSession = SimulationSession.fromSerializedState(validated!);
+        expect(directSession.world.dx).toBe(0.5);
+        expect(typeof directSession.startupNotice).toBe('string');
+        expect(directSession.startupNotice!.length).toBeGreaterThan(0);
+        expect(directSession.startupNotice!.includes('\n')).toBe(false);
+
+        // Round-trip through JSON storage where stale dx is the ONLY override
+        const storage = createMemoryStorage();
+        storage.setItem(STORAGE_KEY, JSON.stringify(rawObj));
+        const startup = appModule.resolveStartupSession('', storage);
+        expect(startup.session.world.dx).toBe(0.5);
+        expect(typeof startup.session.startupNotice).toBe('string');
+        expect(storage.getItem(STORAGE_KEY)).not.toBeNull();
+      }
+
+      // 1e-5 -> first stable allowlist value >= 0.1:
+      // At c = 10, dt = 0.025 -> 0.5; at lesson c = 5, dt = 0.025 -> 0.2 (Courant 0.8839 <= 1)
+      {
+        const rawC10 = {
+          ...base,
+          worldOverrides: { ...(base.worldOverrides ?? {}), c: 10, dt: 0.025, dx: 1e-5 },
+        };
+        const storageC10 = createMemoryStorage();
+        storageC10.setItem(STORAGE_KEY, JSON.stringify(rawC10));
+        const startupC10 = appModule.resolveStartupSession('', storageC10);
+        expect(startupC10.session.world.dx).toBe(0.5);
+        expect(typeof startupC10.session.startupNotice).toBe('string');
+        expect(storageC10.getItem(STORAGE_KEY)).not.toBeNull();
+
+        const rawC5 = {
+          ...base,
+          worldOverrides: { ...(base.worldOverrides ?? {}), dx: 1e-5 },
+        };
+        const storageC5 = createMemoryStorage();
+        storageC5.setItem(STORAGE_KEY, JSON.stringify(rawC5));
+        const startupC5 = appModule.resolveStartupSession('', storageC5);
+        expect(startupC5.session.world.dx).toBe(0.2);
+        expect(typeof startupC5.session.startupNotice).toBe('string');
+        expect(storageC5.getItem(STORAGE_KEY)).not.toBeNull();
+      }
+
+      // 0.35 -> 0.5 (1/round(1/0.35) = 1/3, then upward) and 1.0 -> 0.5, without clearing storage
+      for (const staleDx of [0.35, 1 / 3, 1.0]) {
+        const rawStale = {
+          ...base,
+          worldOverrides: { ...(base.worldOverrides ?? {}), dx: staleDx },
+        };
+        const validated = validateSerializedExperimentState(JSON.parse(JSON.stringify(rawStale)));
+        expect(validated).not.toBeNull();
+        const fromSer = SimulationSession.fromSerializedState(validated!);
+        expect(fromSer.world.dx).toBe(0.5);
+        expect(typeof fromSer.startupNotice).toBe('string');
+
+        const storage = createMemoryStorage();
+        storage.setItem(STORAGE_KEY, JSON.stringify(rawStale));
+        const startup = appModule.resolveStartupSession('', storage);
+        expect(startup.session.world.dx).toBe(0.5);
+        expect(typeof startup.session.startupNotice).toBe('string');
+        expect(storage.getItem(STORAGE_KEY)).not.toBeNull();
+      }
+
+      // 0.125 unchanged where stable (e.g. dt = 0.005), startupNotice null, storage preserved
+      {
+        const raw0125 = {
+          ...base,
+          worldOverrides: { ...(base.worldOverrides ?? {}), dx: 0.125, dt: 0.005 },
+        };
+        const validated = validateSerializedExperimentState(JSON.parse(JSON.stringify(raw0125)));
+        expect(validated).not.toBeNull();
+        const fromSer = SimulationSession.fromSerializedState(validated!);
+        expect(fromSer.world.dx).toBe(0.125);
+        expect(fromSer.startupNotice).toBeNull();
+
+        const storage = createMemoryStorage();
+        storage.setItem(STORAGE_KEY, JSON.stringify(raw0125));
+        const startup = appModule.resolveStartupSession('', storage);
+        expect(startup.session.world.dx).toBe(0.125);
+        expect(startup.session.startupNotice).toBeNull();
+        expect(storage.getItem(STORAGE_KEY)).not.toBeNull();
+      }
     });
   });
 });

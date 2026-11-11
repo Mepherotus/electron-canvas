@@ -3,10 +3,10 @@
  * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
  * @anti-scope Must never import engine, particle, UI, or WebGPU modules; must never allow unstable `(dx, dt, c, T)` combinations to bypass `checkStability`.
  * @invariants
- * - THE world module SHALL verify four dimensionless stability ratios in `checkStability`: light Courant (`c * dt * sqrt(2) / dx <= 1.0`), plasma frequency (`omega_p * dt <= 0.2`), Debye length (`dx / lambda_D <= 1.0`), and particle CFL (`v_max * dt / dx < 1.0`).
+ * - THE world module SHALL verify grid commensurability (`1 / dx` integer `>= 2` within `1e-6 * round(1 / dx)`) and four dimensionless stability ratios in `checkStability`: light Courant (`c * dt * sqrt(2) / dx <= 1.0`), plasma frequency (`omega_p * dt <= 0.2`), Debye length (`dx / lambda_D <= 1.0`), and particle CFL (`v_max * dt / dx < 1.0`).
  * - IF any parameter (`dx`, `dt`, `c`, `epsilon0`, `electronMass`, `nucleusMass`) is non-positive or any stability ratio is violated, THEN THE world module SHALL report `ok: false` with explicit human-readable violation strings.
- * - WHEN `resolveWorldSettings` is called, THE world module SHALL resolve omitted regime properties (`dampedWall`, `mirrorBoundaryCore`, `wallRestitution`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) from `dampedWall` or `coreRadius > 0.3001`.
- * - WHEN `DEFAULT_WORLD` is exported, THE world module SHALL freeze the object via `Object.freeze` so baseline defaults can never be mutated at runtime.
+ * - WHEN `resolveWorldSettings` is called, THE world module SHALL resolve omitted regime properties (`dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) from `dampedWall` or `coreRadius > 0.3001`, and default `wallRestitution` to `1.0` in both regimes unless explicitly overridden.
+ * - WHEN `DEFAULT_WORLD` is exported, THE world module SHALL set `fermiPressure` to `DEFAULT_FERMI_PRESSURE` (`0.60`) and freeze the object via `Object.freeze` so baseline defaults can never be mutated at runtime.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../docs/adr/0018-explicit-solver-regime-configuration.md
@@ -41,13 +41,13 @@ export interface WorldSettings {
   pumpRate: number;
   /** Optional Poisson potential relaxation longitudinal E coupling factor (default 0.02) */
   relaxCoupling?: number;
-  /** Optional Fermi degeneracy pressure coupling constant (default 0.60 when enabled) */
+  /** Optional Fermi degeneracy pressure coupling constant (default DEFAULT_FERMI_PRESSURE = 0.60) */
   fermiPressure?: number;
   /** Optional damped wall reflection and boundary sponge flag */
   dampedWall?: boolean;
   /** Optional mirror boundary core repulsion flag */
   mirrorBoundaryCore?: boolean;
-  /** Optional wall velocity restitution multiplier (default 0.35 when damped, 1.0 when specular) */
+  /** Optional wall velocity restitution multiplier (default 1.0) */
   wallRestitution?: number;
   /** Optional 16-ribbon sheet current battery transfer flag */
   ribbonTransfer?: boolean;
@@ -64,7 +64,7 @@ export interface WorldSettings {
 export const DEFAULT_RELAX_COUPLING = 0.02;
 
 /**
- * Default Fermi degeneracy pressure coupling constant for interactive presets (`K_deg = 0.60`).
+ * Default Fermi degeneracy pressure coupling constant (`K_deg = 0.60`).
  *
  * CFL derivation in a 2D electron gas (2DEG) with degeneracy pressure equation of state
  * `P_deg = (1/2) * K_deg * rho^2`:
@@ -89,7 +89,7 @@ export const DEFAULT_WORLD: WorldSettings = {
   surroundingsTemperature: 0.5,
   heatExchangeRate: 0.001,
   pumpRate: 1,
-  fermiPressure: 0,
+  fermiPressure: DEFAULT_FERMI_PRESSURE,
 };
 
 export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
@@ -122,7 +122,7 @@ export function resolveWorldSettings(
     dampedWall: w?.dampedWall ?? defaultRegime,
     mirrorBoundaryCore: w?.mirrorBoundaryCore ?? defaultRegime,
     wallRestitution:
-      w?.wallRestitution ?? (defaultRegime ? 0.35 : 1.0),
+      w?.wallRestitution ?? (defaultRegime ? 1.0 : 1.0),
     ribbonTransfer: w?.ribbonTransfer ?? defaultRegime,
     dirichletRelaxation: w?.dirichletRelaxation ?? defaultRegime,
     junctionBarriers: w?.junctionBarriers ?? defaultRegime,
@@ -143,6 +143,7 @@ export interface StabilityReport {
 /**
  * Validates whether the given world settings satisfy numerical stability criteria
  * for 2D Yee FDTD Maxwell-PIC simulation at the given peak electron density:
+ * 0. Grid commensurability: 1 / dx is an integer k >= 2
  * 1. 2D Light Courant condition: c * dt * sqrt(2) / dx <= 1
  * 2. Plasma frequency resolution: omega_p * dt <= 0.2
  * 3. Debye length resolution: dx <= lambda_D (dx / lambda_D <= 1)
@@ -157,6 +158,14 @@ export function checkStability(
 ): StabilityReport {
   const violations: string[] = [];
   const warnings: string[] = [];
+
+  // 0. Grid commensurability: 1 / dx must be an integer k >= 2 so node quadrants never straddle sites
+  const kNodes = Math.round(1 / w.dx);
+  if (!(kNodes >= 2) || Math.abs(1 / w.dx - kNodes) > 1e-6 * kNodes) {
+    violations.push(
+      `grid commensurability violated: 1/dx = ${(1 / w.dx).toFixed(4)} is not an integer >= 2`,
+    );
+  }
 
   // 1. 2D Yee-grid light Courant condition: c * dt * sqrt(1/dx^2 + 1/dy^2) <= 1
   const courant = (w.c * w.dt * Math.SQRT2) / w.dx;
@@ -194,7 +203,10 @@ export function checkStability(
   }
 
   // 4. Particle / acoustic CFL condition: v_max = sqrt(16 * T / m_e + K_deg / m_e), v_max * dt / dx < 1
-  const cFermiSq = Math.max(0, (w.fermiPressure ?? 0) / w.electronMass);
+  const cFermiSq = Math.max(
+    0,
+    (w.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0) / w.electronMass,
+  );
   const vMax = Math.sqrt((16 * T) / w.electronMass + cFermiSq);
   const particleCfl = (vMax * w.dt) / w.dx;
   if (particleCfl >= 1.0) {

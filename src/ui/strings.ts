@@ -182,7 +182,7 @@ export const WORLD_SETTINGS_DESCRIPTIONS: Readonly<Record<string, WorldSettingDe
       violationSymptoms:
         'High-frequency acoustic shockwaves, carrier blow-off from electrodes, and numerical density checkerboarding.',
     },
-    defaultVal: 0,
+    defaultVal: 0.6,
   },
   dx: {
     id: 'setting-dx',
@@ -198,9 +198,9 @@ export const WORLD_SETTINGS_DESCRIPTIONS: Readonly<Record<string, WorldSettingDe
         'Finer spatial grid; sharpens resolution of pn junctions and Debye lengths, but severely constrains the maximum stable time step dt.',
     },
     stability: {
-      formula: 'Δx ≤ λ_D and Δx ≥ c · Δt · √2',
-      boundary: 'Debye length resolution (Δx / λ_D ≤ 1.0) and 2D Maxwell CFL limit.',
-      safeRange: '0.35 – 0.70',
+      formula: '1/Δx ∈ ℤ≥2, Δx ≤ λ_D and Δx ≥ c · Δt · √2',
+      boundary: 'Grid commensurability (1/Δx integer ≥ 2), Debye length resolution (Δx / λ_D ≤ 1.0), and 2D Maxwell CFL limit.',
+      safeRange: '0.1, 0.2, 0.25, 0.5',
       violationSymptoms:
         'Unphysical numerical grid self-heating and carrier thermal runaway if Δx > λ_D; Maxwell field explosion if Δx < c · Δt · √2.',
     },

@@ -16,7 +16,7 @@
 
 import type { SimState } from '../sim/simState.js';
 import type { ElectronPump } from '../sim/pump.js';
-import type { WorldSettings } from '../sim/world.js';
+import { DEFAULT_WORLD, type WorldSettings } from '../sim/world.js';
 import { GpuState, applySnapshot, type GpuSnapshot, type DiagnosticStagingSlot } from './state.js';
 import {
   MAX_PROBES,
@@ -327,7 +327,7 @@ export class WebGPUEngine {
     this.state.params.c = world.c;
     this.state.params.dt = world.dt;
     this.state.params.heatExchangeRate = world.heatExchangeRate;
-    const fermiPressure = world.fermiPressure ?? 0;
+    const fermiPressure = world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
     this.state.params.fermiPressure = fermiPressure;
     this.state.params.contactUnsticking = world.contactUnsticking ?? (fermiPressure > 0);
     this.state.params.pumpInteriorReplenish = world.pumpInteriorReplenish ?? (fermiPressure > 0);

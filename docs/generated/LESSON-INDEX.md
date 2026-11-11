@@ -7,7 +7,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | Preset | Title | Grid | Steps | Source voltages in steps | Temperatures in steps | Fermi pressure | `lessons/*.json` |
 | :--- | :--- | :--- | ---: | :--- | :--- | ---: | :--- |
 | `f1-materials-first-principles` | 0. Conductors, Insulators, Semiconductors & Semimetals | 70×40 | 4 | 0, 6, 4 | 0.15, 0.25, 0.05 | 0.6 | in sync |
-| `f2-field-before-flow` | 1. Field Before Flow (First Lesson) | 70×40 | 4 | 0, 8, 14 | 0.25 | 0 | in sync |
+| `f2-field-before-flow` | 1. Field Before Flow (First Lesson) | 70×40 | 4 | 0, 8, 14 | 0.25 | 0.6 | in sync |
 | `f1-wide-vs-narrow` | 2. Wide vs. Narrow Wire (Resistance & Heating) | 70×40 | 4 | 8 | — | 0.6 | in sync |
 | `f3-energy-through-field` | 3. Energy Travels Through the Field (Poynting Flow) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f4-capacitor` | 4. Capacitor & Dielectric Polarization | 70×40 | 4 | 4, -4, 8 | — | 0.6 | in sync |
@@ -43,7 +43,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Electromagnetic waves propagate much faster than electron drift
 - Scene: 70×40, preset source 4 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 160, Contact 99, ContactMinus 99
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
 - Visible brushes: none (guided); probes editable: no
 - Default probes: —
 - Prediction: When the battery is switched on, which electrons in the circuit start moving first?

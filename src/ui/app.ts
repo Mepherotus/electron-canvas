@@ -14,7 +14,7 @@
  * - WHEN `applyLessonStep` transitions between multi-step storyboard keyframes, THE ui/app module SHALL pull live GPU state via `prepareLessonStep` when `lessonStepNeedsLiveState` is true (rejecting concurrent `applyLessonStep` calls, returning `null` if `session.state` or `gpuEngine` is replaced while awaiting, and skipping `frame()` stepping, `#btn-step`, and `KeyS` while `pendingLessonPreparation` is active), snapshot the active oscilloscope trace into `session.ghostSeries`, apply `cellPatches` via `morphSceneCells` and `gpuEngine.syncMorphedState`, animate the camera to `step.cameraRect`, and update `#step-scrubber-bar`, `#callout-layer`, and `spotlightRect`.
  * - WHEN `applyLessonStep` sets `session.sceneDirtyForRebuild === true` due to a structural material override, THE ui/app module SHALL skip `syncGpuProbes` and `syncGpuParams`, pause the session, and invoke `rebuildEngines(false)`.
  * - WHEN `syncCanvasDiffBadge` updates `#canvas-diff-badge`, THE ui/app module SHALL apply precedence `stale === true` (`Outdated copy`, `data-diff-state="outdated"`) > `stale === 'unknown'` (`May be outdated`, `data-diff-state="unknown"`) > `structural.length > 0` (`Edited`, `data-diff-state="edited"`) > hidden `pristine` (`data-diff-state="pristine"`), formatting the tooltip as `[prefix, ...structural].join(' · ')`.
- * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty, THE ui/app module SHALL preserve the restored session and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
+ * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence and no `startupNotice`, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty or `startupNotice` is set, THE ui/app module SHALL preserve the restored session without clearing storage and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
  * - WHEN `resolveLoadedSession(raw, current)` parses an uploaded JSON file, THE ui/app module SHALL validate the payload with `validateSerializedExperimentState` and `getExperimentById` before constructing `SimulationSession` so `MATERIALS` and `current` remain untouched on failure, and SHALL copy `current.snapshotDetached` onto the returned session.
  * - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
  * - WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
@@ -345,7 +345,7 @@ export function resolveStartupSession(
     try {
       const restored = SimulationSession.fromSerializedState(saved);
       const { structural } = getCanvasDivergence(restored);
-      if (structural.length === 0) {
+      if (structural.length === 0 && !restored.startupNotice) {
         clearStorageState(storage ?? undefined);
         const fresh = new SimulationSession(saved.presetId);
         saveLastPresetId(fresh.preset.id, storage ?? undefined);
@@ -1538,6 +1538,12 @@ export async function initApp(): Promise<void> {
     }, 1800);
   }
 
+  if (session.startupNotice) {
+    console.warn(session.startupNotice);
+    showToast(session.startupNotice);
+    session.startupNotice = null;
+  }
+
   function snapshotCurrentScopeForGhost() {
     const colors = resolveProbeColors(session.probes);
     const snap = session.probes
@@ -2212,9 +2218,13 @@ export async function initApp(): Promise<void> {
   for (const id of worldSettingInputIds) {
     const input = document.getElementById(id);
     if (input) {
-      input.addEventListener('input', () => {
+      const updateLiveStatus = () => {
         browserApp.updateWorldSettingsLiveStatus();
-      });
+      };
+      input.addEventListener('input', updateLiveStatus);
+      if (id === 'setting-dx') {
+        input.addEventListener('change', updateLiveStatus);
+      }
     }
   }
 
