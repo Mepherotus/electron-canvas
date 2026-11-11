@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-1A",
+  "note": "Snippets are pinned verbatim in the PHYS-1A spec in docs/IMPLEMENTATION-LADDER.md so each originalSnippet matches exactly once (0 INVALID). Keep local variable names (strideEy, oneUlpBelow, crossBarrier4Mom, unProper, gammaNew, unSqNew, invG, gamma0, gammaEff, factor, scale, gamma) verbatim.",
+  "mutants": [
+    {
+      "id": "A1",
+      "targetFile": "src/webgpu/wgsl/common.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "adjoint-ex-s0-s1",
+      "originalSnippet": "let ex = (1.0 - fy) * fieldEB[j0 * nx + ix] + fy * fieldEB[j1 * nx + ix];",
+      "mutatedSnippet": "let ex = fieldEB[j0 * nx + ix];",
+      "failureMode": "sampleForceE drops linear S_1(y) interpolation on horizontal Ex edges, breaking discrete Esirkepov work-current adjointness along y.",
+      "analyticalOracle": "Across dx = 0.5, 0.25, 0.1 on interior and boundary Yee cells (fy not in {0, 1}), electron on 1/256-cell snap lattice with |v| * dt = dx / 256: |F_E(x0) . v + dx^2 sum E_e J_e| < 2e-5 (relative < 1e-4)."
+    },
+    {
+      "id": "A2",
+      "targetFile": "src/webgpu/wgsl/common.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "adjoint-ey-s1-s0",
+      "originalSnippet": "let ey = (1.0 - fx) * fieldEB[nEx + jy * strideEy + i0] + fx * fieldEB[nEx + jy * strideEy + i1];",
+      "mutatedSnippet": "let ey = fieldEB[nEx + jy * strideEy + i0];",
+      "failureMode": "sampleForceE drops linear S_1(x) interpolation on vertical Ey edges, breaking discrete Esirkepov work-current adjointness along x.",
+      "analyticalOracle": "Across dx = 0.5, 0.25, 0.1 on interior and boundary Yee cells (fx not in {0, 1}), electron on 1/256-cell snap lattice with |v| * dt = dx / 256: |F_E(x0) . v + dx^2 sum E_e J_e| < 2e-5 (relative < 1e-4)."
+    },
+    {
+      "id": "A3",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-conservation.test.ts",
+      "archetype": "push-uses-adjoint-gather",
+      "originalSnippet": "var eSample = sampleForceE(e.pos);",
+      "mutatedSnippet": "var eSample = sampleE(e.pos);",
+      "failureMode": "pushElectrons reverts to non-adjoint node-like sampleE for the Lorentz push, reintroducing ~7.9e-4 non-converging closed-box heating (F6.1 drifts to ~4.5% > 2%).",
+      "analyticalOracle": "F6.1 2,000-step closed-box relative energy drift < 0.02 at seed 11 and F6.3 |fineK.slope| < 2.0e-4 and |fineK.slope| <= 0.5 * |coarseK.slope| across seeds 11..13."
+    },
+    {
+      "id": "A4",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "upper-wall-one-ulp-guard",
+      "originalSnippet": "return upper - max(1e-7, abs(upper) * 1.1920929e-7);",
+      "mutatedSnippet": "return upper - 1e-2;",
+      "failureMode": "oneUlpBelow snaps upper-wall bounces inward by 1e-2 instead of 1-2 ULP, corrupting mirror positions on small overshoots and injecting spurious Esirkepov current pulses.",
+      "analyticalOracle": "Small-overshoot upper-wall bounce (x0 = 7.999, vx = 0.1, dt = 0.025 -> 7.9985 within 4e-6; mutated clamps to 7.99) and exact-edge bounce (x0 = 7.975, vx = 1.0, dt = 0.025 -> [8.0 - 4e-6, 8.0))."
+    },
+    {
+      "id": "A5",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "push-activates-relativistic-boris",
+      "originalSnippet": "e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt, params.c);",
+      "mutatedSnippet": "e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt, 0.0);",
+      "failureMode": "pushElectrons passes c = 0.0 to borisPush, disabling relativistic kinematics and allowing superluminal |v| >= c under strong electric fields.",
+      "analyticalOracle": "Explicit c = 5 relativistic cyclotron at v0 = (3, 0), B_z = 1.0, dt = 0.005 (gamma = 1.25, chord gyroradius 3.75 * sqrt(1 + tau^2) vs Newtonian 3.00) and high-E subluminal confinement (|v| < c)."
+    },
+    {
+      "id": "A6",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "boris-lorentz-gamma-rotation",
+      "originalSnippet": "let tz = (qmHalf * bz) / gammaMinus;",
+      "mutatedSnippet": "let tz = qmHalf * bz;",
+      "failureMode": "Magnetic Boris rotation omits 1 / gammaMinus, rotating proper velocity at non-relativistic q B / m instead of q B / (gamma m).",
+      "analyticalOracle": "Explicit c = 5 relativistic cyclotron at v0 = (3, 0), B_z = 1.0, dt = 0.005 (gamma = 1.25): single-step rotation angle 2 * atan(q B dt / (2 m gamma)) to 1e-6 and chord gyroradius 3.75 * sqrt(1 + tau^2) within 1e-3."
+    },
+    {
+      "id": "A7",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "barrier-4momentum-energy-step",
+      "originalSnippet": "let unSqNew = unProper * unProper + dGamma * (2.0 * gamma + dGamma) * c2;",
+      "mutatedSnippet": "let unSqNew = un * un - (2.0 * delta) / m;",
+      "failureMode": "crossBarrier4Mom uses Newtonian normal velocity shift instead of 4-momentum gamma' = gamma - dU / (m c^2), breaking relativistic energy conservation across steps.",
+      "analyticalOracle": "Explicit c = 5 upward (+4 eV) and steep downward (-40 eV, m c^2 = 25 eV) barrier crossings conserve Ke(v') + U_new == Ke(v) + U_old to 1e-4 with |v'| < c."
+    },
+    {
+      "id": "A8",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-particles.test.ts",
+      "archetype": "barrier-grazing-tir-guard",
+      "originalSnippet": "if (gammaNew <= 1.0 || unSqNew <= 0.0) {",
+      "mutatedSnippet": "if (gammaNew <= 1.0) {",
+      "failureMode": "Oblique incidence in crossBarrier4Mom with total energy above step (gammaNew > 1) but insufficient normal momentum (unSqNew <= 0) transmits instead of undergoing total internal reflection.",
+      "analyticalOracle": "Grazing upward step with Ke_total > dU (gammaNew > 1) and gamma' <= sqrt(1 + (u_t / c)^2) (unSqNew <= 0): particle reflects specularly (v_n -> -v_n, v_t unchanged)."
+    },
+    {
+      "id": "A9",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/bonds.test.ts",
+      "archetype": "bond-relativistic-electron-momentum",
+      "originalSnippet": "return (params.electronMass / invG) * v;",
+      "mutatedSnippet": "return params.electronMass * v;",
+      "failureMode": "electronMom omits Lorentz gamma (1 / invG), breaking relativistic total momentum conservation p_e + p_nuc during capture and P-contact/conductor freeing recoil.",
+      "analyticalOracle": "Relativistic (|v| = 3.5, c = 5, gamma ~ 1.40) bond capture and P-contact release momentum conservation in tests/gpu/bonds.test.ts: |(p_e + p_nuc)_after - (p_e + p_nuc)_before| < 1e-4."
+    },
+    {
+      "id": "A10",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "langevin-dunkel-hanggi-gamma0-drag",
+      "originalSnippet": "let gammaEff = params.heatExchangeRate / gamma0;",
+      "mutatedSnippet": "let gammaEff = params.heatExchangeRate;",
+      "failureMode": "Momentum-space OU thermostat omits 1 / gamma0 in damping rate, over-damping fast proper velocities (~12.7% virial deficit at T = 5, c = 5) instead of sampling Maxwell-Juettner.",
+      "analyticalOracle": "Stage-isolated 64x64 Metal free-electron gas (N = 4,096, 600 steps) at T = 5, m_e = 1, c = 5, dampedWall = true: 0.5 <p . v> == 5.0 within <= 3% and <K_e> == 35/6 within <= 3%."
+    },
+    {
+      "id": "A11",
+      "targetFile": "src/sim/bonds.ts",
+      "targetTest": "tests/sim/bonds.test.ts",
+      "archetype": "populate-maxwell-juettner-subluminal",
+      "originalSnippet": "const scale = (sigmaE * Math.sqrt(y * (1 + 0.5 * tau * y))) / (Math.sqrt(s) * gamma);",
+      "mutatedSnippet": "const scale = sigmaE;",
+      "failureMode": "sampleThermalElectronVel assigns Newtonian Gaussian draws directly to coordinate velocity v instead of exact 2D Maxwell-Juettner coordinate speed, producing ~8.2% superluminal |v| >= c electrons at T = 5, c = 5.",
+      "analyticalOracle": "64x64 Metal populate at T = 5, c = 5: every electron satisfies Math.hypot(vx, vy) < c, and 0.5 <p . v> == 5.0 and <K_e> == 35/6 within 5%."
+    },
+    {
+      "id": "A12",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "evaluator-relativistic-lorentz-factor",
+      "originalSnippet": "const gamma = 1 / Math.sqrt(Math.max(1e-7, 1 - v2 * invC2));",
+      "mutatedSnippet": "const gamma = 1;",
+      "failureMode": "snapshotEnergy sets gamma = 1, collapsing cancellation-free relativistic kinetic energy to Newtonian 0.5 * me * v^2.",
+      "analyticalOracle": "snapshotEnergy at f32-exact v = (3, 0), c = 5, me = 1 (gamma = 1.25): kineticElectrons === 6.25 to 1e-12 (mutated gives 4.5)."
+    },
+    {
+      "id": "A13",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "langevin-dunkel-hanggi-gamma0-noise",
+      "originalSnippet": "let factor = select((1.0 - damping * damping) * gamma0 * params.surroundingsT, 2.0 * params.heatExchangeRate * params.surroundingsT * dt, gDt < 0.02);",
+      "mutatedSnippet": "let factor = select((1.0 - damping * damping) * params.surroundingsT, 2.0 * gammaEff * params.surroundingsT * dt, gDt < 0.02);",
+      "failureMode": "Momentum-space OU thermostat omits gamma0 from per-step noise variance, sampling f(u) ~ gamma * exp(-m u^2 / (2 T)) (~15.1% virial deficit at T = 5, c = 5) instead of Maxwell-Juettner exp(-gamma m c^2 / T).",
+      "analyticalOracle": "Stage-isolated 64x64 Metal free-electron gas (N = 4,096, 600 steps) at T = 5, m_e = 1, c = 5, dampedWall = true: 0.5 <p . v> == 5.0 within <= 3% and <K_e> == 35/6 within <= 3%."
+    }
+  ]
+}

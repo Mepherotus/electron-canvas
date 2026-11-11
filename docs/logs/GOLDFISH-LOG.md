@@ -232,3 +232,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `references/goldfish-contract.md § Inputs` omits `references/worker-contract.md` from the explicit `"Never open"` sentence, and running all five stages in one session accumulates full prototype + shader + test context across stages.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md § Inputs` → add `references/worker-contract.md` explicitly to the `"Never open ..."` sentence alongside `docs/IMPLEMENTATION-LADDER.md` and elephant packs.
 - **Status:** open
+
+### 2026-11-11 | PHYS-1A | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase PHYS-1A.
+- **Friction:** G1, G3, G4 and G5 reported none. G2 reported that the `PreToolUse:Grep` hook blocked searches on `.agent/tmp` and `docs/audits`, so it could not Grep its own stage file to verify the counts line and tallied by hand (12 Major, 4 Nit; it did not read the file back). The GPU-ONLY-1 mutant lookups needed full-file Reads for the same reason. The coordinator's own Grep on `docs/logs/GOLDFISH-LOG.md` was also denied ("the coordinator starts the stages and searches nothing"), so it Read the whole file to append. All five stage files were written on the first pass with no restarts. Counts returned: G1 0/5/3, G2 0/12/4, G3 1/8/4, G4 2/10/2, G5 0/3/3 (Blocker/Major/Nit).
+- **Impact:** No restarts. G2's counts line is unchecked against its saved file. One extra full-file Read for the coordinator.
+- **Workaround:** G2 tallied headings by hand and used full-file Reads for `docs/audits/*-mutants.json`. The coordinator Read the log file directly.
+- **Suspected cause:** `scripts/goldfish-guard.mjs` search-root rule excludes `.agent/tmp` and `docs/audits`, and the lock also denies coordinator Grep on `docs/logs/`.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file, and on `docs/logs/` for the coordinator; or have the stage-file generator emit a verified counts-line template.
+- **Status:** open

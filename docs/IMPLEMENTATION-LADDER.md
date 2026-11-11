@@ -22,26 +22,23 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **Gate time (owner decision, 2026-11-10):** no run in any gate exceeds 20 minutes. The long contract gate is `timeout 20m npm run test:long:rtx` (285 s at the `TOOLS-2` exit run), never the full `npm run test:long` on `llvmpipe` (18–22 minutes). A phase whose long targets do not fit splits them into named subsets; it never cuts steps, seeds or cases to fit.
 
-**Release scope (owner decisions, 2026-11-10):** v2.0 = Block A fixes (`PHYS-0C`, `PHYS-0D`, `6A-R`, `PHYS-0`, `PHYS-0B`), `6B`, `6.0` → `6D` (RC filters only), the `TOOLS-4` → `UX-0` → `UX-1` track, then `CI-2` and `DOCS-2` → `TOOLS-3` (pipeline extraction, MIT) → `REL-0` → `7A`, releasing both repositories the same day. `HOTFIX-3` is closed: `GPU-ONLY-4A` delivered it. `PHYS-0D` (energy-consistent Fermi force and Fermi pressure on in `DEFAULT_WORLD`, design still open) moved into v2.0 by the owner on 2026-11-10, as the next phase after `PHYS-0C`. After `7A`: v2.1 = `PHYS-1` → `PHYS-2` → `PHYS-3` → `6C` (MOSFET only), `UX-2`, `UX-3` (mobile layout), `PERF-1` (test speed); v3.0 = `8.1` (BJT, JFET, flip-flop, astable); `DOCS-3` decides on GitHub milestones.
+**Physics-first spine rescope (owner decision, 2026-11-11; supersedes 2026-11-10 ordering):** all open physics inconsistencies are pulled to the front of the ladder ahead of curriculum copy (`6A-R`), curriculum authoring (`6.0`, `6B`, `6C`, `6D`), UI/UX (`UX-0`, `UX-1`), suite speed (`PERF-1`), and release (`REL-0` → `7A`), and reorganized into a 6-phase causal Hamiltonian spine: `PHYS-1A` (symplectic bulk electrodynamics, closed-box conservation & relativistic Boris) → `PHYS-1B` (pad-buffered continuous Thevenin electrodes, Poynting smoothness & `F1`/`L03` width scaling) → `PHYS-1C` (physical switch gap, `L05` wide-turn inductor geometry & Mur ABC audit, folding `PHYS-0`) → `PHYS-2A` (conservative valence-bond Hamiltonian, `WGSL_BONDS` `@binding(7)` `rho`, `L04` dielectric integrity folding `PHYS-0B`, & `F7`/`L06` thermal ionization) → `PHYS-2B` (heterojunction Fermi alignment & `L01`/`L07`/`L08`/`L10` semiconductor devices) → `PHYS-3` (world regime unification, legacy `!dampedWall` retirement, `F6` metal `R(T)` & `F8` vacancy drift). Because `PHYS-3` completes upstream of `6B`, `6C`, `6D` and `7A`, v2.0 ships on the fully de-calibrated first-principles solver; post-release (`7A+`) retains `6C` (if held after `7A` or shipped after `6B`), `UX-2`, `UX-3`, `8.1` and `DOCS-3`.
 
-| Milestone | Target (estimate, 2026-11-10) |
+| Milestone | Target (estimate, updated 2026-11-11) |
 | :--- | :--- |
-| v2.0 | week of 2026-12-07 (2026-12-02 at the earliest; about 2026-12-18 if one decision gate blocks) |
-| v2.1 | not yet estimated |
-| v3.0 | not yet estimated |
-
-**Basis of the v2.0 estimate:** 16 phases remain (`PHYS-0D`, `TOOLS-5`, `6A-R`, `PHYS-0`, `PHYS-0B`, `6B`, `6.0`, `6D`, `TOOLS-4`, `UX-0`, `UX-1`, `CI-2`, `DOCS-2`, `TOOLS-3`, `REL-0`, `7A`). The 16 phases from `HOTFIX-1` to `TOOLS-2` took 7 calendar days (2026-11-04 to 2026-11-10), but they were mostly tooling and migration. The critical path is the serial physics and curriculum chain of 7 phases, each with a measure stage, a fix and a decision gate. At 2 to 3 working days each that is 14 to 21 working days from 2026-11-11, so 2026-11-30 to 2026-12-09, with the tools, UX and release-preparation tracks running alongside; `REL-0` → `7A` then adds 2 days. Not recomputed for `PHYS-0D` (2026-11-10): its force design is open and needs a prototype, an owner decision, a code-fit pass and a Goldfish review before its worker, so the dates above slip by at least that phase's length. Each decision gate that blocks (`PHYS-0D`, `PHYS-0`, `PHYS-0B`, `6.0`, or a `6B` lesson) adds about a week for a fix phase, or holds a lesson back under the `7A` release rule.
+| v2.0 | late December 2026 (6-phase `PHYS-1A`–`PHYS-3` spine followed by `6A-R`, `6B` → `6.0` → `6D`, `UX-0` → `UX-1`, `PERF-1`, `REL-0` → `7A`) |
+| v2.1 | not yet estimated (`UX-2`, `UX-3`, `6C` if post-`7A`) |
+| v3.0 | not yet estimated (`8.1`) |
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
-Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the migration `GPU-ONLY-1` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7`.
+Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6` → `TOOLS-2` → `GPU-ONLY-7`, and `PHYS-0C` → `PHYS-0D`.
 
-1. **`PHYS-0C` (done) → `PHYS-0D` → `TOOLS-5` → `6A-R` → `PHYS-0` → `PHYS-0B`** (critical path): one at a time. `PHYS-0D` is next (owner decision 2026-11-10): it turns Fermi pressure on in `DEFAULT_WORLD` and removes `L02`'s override, which every later phase re-measures. `TOOLS-5` (parallel seeds in the RTX long suite) follows; it edits the long-contract collector, and it speeds every later gate, because each of these changes or re-measures shared physics and lessons. `PHYS-0C` goes first: it fixes the PSU emission waves and the pad-edge bunching that `L02` and `L03` show, and it edits the same contact logic in `pushElectrons` as `PHYS-0`. `6A-R` applies the `L02` decision (option B). `PHYS-0` is the flyback work, and `PHYS-0B` is the dielectric leak the owner reported.
-   **In parallel** with step 1, because they share no source file with it: `TOOLS-4` → `UX-0`, `CI-2`, and `DOCS-2`. **`TOOLS-3`** changes the ladder tooling every worker uses, so it runs between two physics phases, never during one.
-2. **`6B` → `6.0` → `6D`**: one at a time. `6B` and `6D` both edit `src/ui/experiments.ts`, and `6B` and `6.0` both extend the long-contract collector. `6.0` needs the `PHYS-0B` dielectric. **`UX-1`** runs after `6A-R` and `UX-0`; it edits lesson chrome, so not alongside `6B` or `6D`.
-3. **`REL-0` → `7A`**: v2.0.
-4. **`PHYS-1` → `PHYS-2` → `PHYS-3` → `6C`**: v2.1. `UX-2`, `UX-3` and `PERF-1` run any time after `7A`, when capacity allows; `PERF-1` not alongside a `PHYS-*` phase, because it moves the tests they re-measure.
-5. **`8.1`**: v3.0. **`DOCS-3`** any time after `7A`.
+1. **`PHYS-1A` → `PHYS-1B` → `PHYS-1C` → `PHYS-2A` → `PHYS-2B` → `PHYS-3`** (critical path, one at a time): the 6-phase Hamiltonian physics spine.
+   **In parallel** with step 1, because they share no `src/` physics files with it (never overlap a `mutation:*` run): `TOOLS-5` (parallel seeds in the RTX long suite), `TOOLS-4`, `CI-2`, and `DOCS-2` → `TOOLS-3` (run `TOOLS-3` between two physics phases, never during one).
+2. **`6A-R` → `6B` → `6.0` → `6D`**, **`UX-0` → `UX-1`**, and **`PERF-1`**: after `PHYS-3` is `DONE`, so every curriculum storyboard, UI review and suite-speed move runs once on the final physics. `6C` (`L10` MOSFET) unblocks once both `6B` and `PHYS-3` are `DONE`.
+3. **`REL-0` → `7A`**: v2.0 public release.
+4. **`UX-2`, `UX-3`, `8.1`, `DOCS-3`**: post-release (`7A+`).
 
 ## Master Execution Matrix
 
@@ -52,7 +49,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`–`5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
 | **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
-| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-0`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
+| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-1C`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
 | **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
 | **8** | **`HOTFIX-1`** | `DONE` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
@@ -60,10 +57,10 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
-| **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-0`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
+| **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-1C`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
 | **18** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
 | **19** | **`GPU-ONLY-2`** | `DONE` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
 | **20** | **`GPU-ONLY-3`** | `DONE` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
@@ -73,32 +70,33 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
 | **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5` | Gemini Argon | `Normal` | `High` |
 | **26** | **`TOOLS-5`** | `READY` | Parallel Seeds in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
-| **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
-| **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **29** | **`6A-R`** | `READY` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **30** | **`PHYS-0`** | `READY` | Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C` | `PHYS-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **31** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **32** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **33** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **34** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1`, `7A` | Gemini Carbon | `Normal` | `High` |
-| **35** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
-| **36** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
-| **37** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
-| **38** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
-| **39** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **40** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
-| **41** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
-| **42** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
-| **43** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **44** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **45** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **46** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **47** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
-| **48** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **49** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **50** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`, `PHYS-0D` | `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
-| **51** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **52** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+| **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
+| **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1A`, `7A` | Gemini Carbon | `Normal` | `High` |
+| **30** | **`PHYS-1A`** | `READY` | Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics | `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D` | `PHYS-1B` | Gemini Carbon | `Normal` | `High` |
+| **31** | **`PHYS-1B`** | `BLOCKED` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Poynting Smoothness & Width Scaling | `PHYS-1A` | `PHYS-1C` | Gemini Argon | `Normal` | `High` |
+| **32** | **`PHYS-1C`** | `BLOCKED` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B` | `PHYS-2A` | Gemini Argon | `Normal` | `High` |
+| **33** | **`PHYS-2A`** | `BLOCKED` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Argon | `Normal` | `High` |
+| **34** | **`PHYS-2B`** | `BLOCKED` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
+| **35** | **`PHYS-3`** | `BLOCKED` | World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Argon | `Normal` | `High` |
+| **36** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `Medium` |
+| **37** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **38** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **39** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
+| **40** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **41** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser for Agent Browser Tools (browser:up / browser:down) | `TOOLS-2` | `UX-0` | Gemini Argon | `Normal` | `High` |
+| **42** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **43** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **44** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **45** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **46** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | Gemini Argon | `Normal` | `High` |
+| **47** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **48** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **49** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **50** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **51** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
+| **52** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **53** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -396,7 +394,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `5F`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`, `5B`, `5C`, `5D`, `5E`
-* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `PHYS-0`, `7A`, `VER-5F`
+* **Depended On By (Downstream):** `6.0`, `6A`, `6B`, `6C`, `6D`, `PHYS-1C`, `7A`, `VER-5F`
 * **Functional Description:**
   * Eliminates the ~10x voltmeter over-voltage anomaly where discrete carrier shot-noise and longitudinal field updates ratchet `-\int E \cdot dl` far above the PSU `sourceVoltage`, while strictly preserving the >5x inductive Faraday flyback spike in `f5-inductor` when the switch opens.
 * **Architectural / Design Description:**
@@ -423,8 +421,8 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `6.0`: GPU RC-Filter Feasibility Check (`L12` / `L13`)
 
 * **Phase ID:** `6.0`
-* **Status:** BLOCKED (PHYS-0B)
-* **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B`
+* **Status:** BLOCKED (PHYS-3)
+* **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3`
 * **Depended On By (Downstream):** `6D`, `7A`
 * **Functional Description:**
   * **Scope (owner decision, 2026-11-10; shrunk by `GPU-ONLY-7`):** this phase is the GPU feasibility check for the two RC filter lessons that `6D` authors, and nothing else. The BJT, JFET, flip-flop and astable targets and the 2D wire-crossover question are in Phase `8.1`; the `L10` MOSFET check is Stage A of `6C`. The `feasibility/` harness and `tests/feasibility/` this phase was written against were deleted in `GPU-ONLY-6`.
@@ -455,6 +453,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Missing Information / TODOs:**
   * **Checkpoint `6.0-1`:** Before `6D` starts, the elephant reviews `docs/CURRICULUM-GEOMETRIES.md` and the measured table, and confirms that at least one period of the slow drive fits the oscilloscope window.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: shrunk to the GPU RC-filter feasibility check for L12/L13 and retitled. BJT, JFET, flip-flop, astable and the crossover question are in 8.1; the MOSFET check is Stage A of 6C. Upstream gains PHYS-0B (its capacitor needs the fixed dielectric); downstream is now 6D and 7A, so 6C and PHYS-1 no longer depend on it. Targets restated as rank-2 first-order RC relations plus the PHYS-0B DC-blocking criterion, run through the collector under timeout 20m npm run test:long:rtx. Folded 3 notes into the spec. Left for code-fit: whether acFreq is angular, the per-step cost on 112x64, and where the scene builders live. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** Spine rescope 2026-11-11: PHYS-0B folded into PHYS-2A and all physics phases (PHYS-1A..PHYS-3) pulled upstream of 6.0; every reference to PHYS-0B in this block now means PHYS-2A / PHYS-3.
 
 
 ---
@@ -464,7 +463,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `6A`
 * **Status:** DONE
 * **Depends On (Upstream):** `5A`–`5F`
-* **Depended On By (Downstream):** `6B`, `6C`, `6D`, `PHYS-0`, `PHYS-0B`, `PARITY-1`, `UI-1`, `UX-2`, `HOTFIX-1`, `DOCS-1`
+* **Depended On By (Downstream):** `6B`, `6C`, `6D`, `PHYS-1C`, `PHYS-2A`, `PARITY-1`, `UI-1`, `UX-2`, `HOTFIX-1`, `DOCS-1`
 * **Functional Description:**
   * **Lesson `L01`: Conductors, Insulators, Semiconductors & Semimetals (`f1-materials-first-principles`, Grid `70x40`)**
     * *Core Phenomenon:* How covalent bond slots (`bondSlots`) and binding energy ($E_b = E_C - E_V$) alone determine whether matter is a conductor, insulator, semiconductor, or semimetal.
@@ -576,7 +575,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `PARITY-1`
 * **Status:** DONE
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
-* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-0`, `PHYS-0B`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1`
+* **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1`
 * **Functional Description:**
   * **Problem (owner report and Elephant review, November 2026):** the numbers agents get in tests regularly differ from what the owner sees in the app. Agents test the CPU `Engine` built directly from a preset at a hand-picked voltage. The app runs `SimulationController` on the WebGPU engine, applies storyboard steps, and shows smoothed HUD values. Every phase's verification gate measures the first path, so a "passing" phase can still look wrong in the browser.
   * **Evidence (headless Dawn, seed 1, same preset / voltage / temperature / window on both paths; GPU through `new SimulationController({ presetId, device })` and `stepFrame()`, which follows the browser's frame loop but is not the same code; see F10):**
@@ -735,9 +734,9 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** READY
-* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `6C`, `6D`, `PHYS-1`, `REL-0`
+* **Status:** BLOCKED (PHYS-3)
+* **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3`
+* **Depended On By (Downstream):** `6C`, `6D`, `REL-0`
 * **Functional Description:**
   * **Lesson `L06`: Intrinsic Semiconductors, Band Gap & Thermal Activation (`f7-silicon-temperature`, Grid `70x40`)**
     * *Core Phenomenon:* Thermal phonon excitation across a finite bandgap ($E_b = 1.10\text{ eV}$) creates equal electron-hole pairs ($n = p$), causing resistance to drop exponentially with temperature (NTC thermistor), whereas collapsing $E_b \to 0$ turns the crystal into a semimetal.
@@ -789,6 +788,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Missing Information / TODOs:**
   * **Checkpoint `6B-1`:** Verify in `L08` Step 1 (`V = 0 V`) and Step 4 (`V = -6 V`) that the shaded depletion width $W_{\text{dep}}$ in `bandProfile.ts` visibly widens by $\ge 1.6\times$ when switching from `0 V` to `-6 V`.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: measurement is WebGPU only; targets move from tests/ui/lessons.test.ts to Tier 2 contracts (tests/gpu/lessons-tier2.test.ts and the collector behind tests/long/lesson-contracts.test.ts); baselines from the retired solver are dropped; gate gains timeout 20m npm run test:long:rtx. New untrusted-regime rule until PHYS-3: a target that holds is binding; one that is missed with its direction intact becomes it.fails owned by PHYS-3 and makes the lesson a hold-back candidate under the 7A release rule; one whose direction fails stops the phase. Folded 7 notes into the spec. Left for code-fit: the W_dep estimator on a GpuSnapshot. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** Spine rescope 2026-11-11: PHYS-1A..PHYS-3 now run upstream of 6B (status BLOCKED on PHYS-3; downstream PHYS-1 dropped), so when 6B runs the semiconductor regime is trusted, thermoScale is gone (Boltzmann wording allowed), and every L06–L08 Tier 2 contract is binding with no new it.fails.
 
 
 ---
@@ -835,8 +835,8 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 ## Phase `6D`: Curriculum Block D — RC Filters (`Lessons L12 – L13`)
 
 * **Phase ID:** `6D`
-* **Status:** BLOCKED (6.0, 6B, PHYS-0B)
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-0B`
+* **Status:** BLOCKED (6.0, 6B, PHYS-3)
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3`
 * **Depended On By (Downstream):** `7A`, `REL-0`
 * **Functional Description:**
   * **Scope (owner decision, 2026-11-10; rescoped by `GPU-ONLY-7`):** this phase ships only `L12` and `L13` (passive RC filters) in v2.0, on the geometries `6.0` verified, after `PHYS-0B`. `L14` (flip-flop) and `L15` (astable multivibrator) are in Phase `8.1`. Measure on `WebGPUEngine` only.
@@ -877,11 +877,12 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Missing Information / TODOs:**
   * **Checkpoint `6D-1`:** After completing Phase `6D`, run a browser walkthrough of every lesson shipped in v2.0 (`L01`–`L08`, `L12`, `L13`, minus any lesson held back under the `7A` release rule) at `1920x1080` to verify that every step's callout cards obey `protectRects` avoidance and never obscure active circuit branches.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: prompt rewritten in full for L12 and L13 only. Targets are binding Tier 2 contracts (metal and dielectric are trusted after PHYS-0B); 6.0 scene builders move into src/ui/experiments.ts; AC windows are sized from the drive period; gate is timeout 20m npm run test:long:rtx, split into named subsets if the added windows exceed 20 minutes. Checkpoint 6D-1 now covers the lessons shipped in v2.0. Folded 2 notes. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** Spine rescope 2026-11-11: PHYS-0B folded into PHYS-2A and PHYS-1A..PHYS-3 pulled upstream of 6D; references to PHYS-0B criteria in this block mean PHYS-2A / PHYS-3.
 
 
 ---
 
-# PART III: Phase PHYS — First-Principles Magic-Number Elimination & Solver De-Calibration (`PHYS-1` – `PHYS-3`)
+# PART III: Phase PHYS — Causal Hamiltonian Physics Spine (`PHYS-1A` – `PHYS-3`)
 
 ## Phase `VER-5F`: Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins
 
@@ -957,7 +958,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `FIX-5F`
 * **Status:** DONE
 * **Depends On (Upstream):** `VER-5F`
-* **Depended On By (Downstream):** `PARITY-1`, `PHYS-0`, `7A`
+* **Depended On By (Downstream):** `PARITY-1`, `PHYS-1C`, `7A`
 * **Functional Description:**
   * **Problem (Elephant audit, November 2026):** the CPU and WebGPU voltmeters disagree in two ways, measured on Dawn:
     * **`B1`, branch predicate:** when `|Δφ|` is below the `evaluateProbe` threshold with the switch closed, the CPU falls back to `-∫E·dl` based on `engine.electrodes.length`, and the GPU based on `params.sourceOn`. With no electrodes and the source on, CPU reads `-5` and GPU `0`. With electrodes and the source off, CPU reads `0` and GPU `-5`.
@@ -1011,67 +1012,6 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
   * **[Handoff Note]:** Elephant audit of VER-5F (2026-11-05): the spec above now flips four cases, because B2 CPU is pinned in both test files. C1-C3, G1-G4, B cases and static fixes all match the spec, and the report's gitHead is dde1377. The earlier code-fit pass stands for src/ hook points: VER-5F changed no src/ file.
   * **[Handoff Note]:** FIX-5F DONE (gitHead dd6a291): (1) B1 closed-switch GPU voltmeter predicate in src/webgpu/stages/thermostat.ts (reduceDiagnostics) changed from params.sourceOn != 0u to paramHasElectrodes() (bit 24 of SimParams._pad0 via SIM_FLAG_HAS_ELECTRODES in src/webgpu/layout.ts, set in GpuState.create and updatePumpContacts in src/webgpu/state.ts); B1a GPU reading on no-contact source-on phi=0 changed 0 -> -5.0 V (matching CPU -5.0 V), and B1b GPU probe 0 reading on contact scene with source off changed -5.0 -> 0.0 V (matching CPU 0.0 V). (2) B2 shared quadrature sample count voltmeterSampleCount(L) = max(200, ceil(8 * L)) added to src/sim/diagnostics.ts and wired into evaluateProbe (src/ui/probes.ts, replacing max(8, ceil(2 * L))) and packProbeDefs (src/webgpu/layout.ts, replacing flat 200 default when p.samples is omitted); B2 CPU open-switch sawtooth reading on L=3.1 changed -0.03125 (8 samples) -> -0.10725 (200 samples, matching GPU and N=200000 reference within 1e-3); tests/ui/probes.test.ts:304-344 voltmeter spy sample counts updated 8 -> 200 (L=2.5) and 40 -> 200 (L=20). (3) Flipped 4 VER-5F it.fails pins to it; VER-5F hardened mutation regression gate passed 8/8 KILLED (0 SURVIVED, 0 INVALID).
   * **[Handoff Note]:** Elephant drift audit (2026-11-05): PASS. The four flips, the probes.test.ts spy counts and the two new flag tests are the only test changes. Report gitHead dd6a291 matched HEAD f2d0657 for src/ and tests/ before this audit, at 8/8 KILLED. Correction to the completion note: B2 CPU moved -0.0310 -> -0.1070 against a reference of -0.1070, not -0.03125 -> -0.10725. Measured with Dawn on identical state: B2 CPU -0.10699 / GPU -0.10699; a 171.8-site probe at 1375 samples reads -8.18848 / -8.18846; real f5-inductor V_switch through flyback agrees within 7e-7. syncMorphedState and uploadPhi keep hasElectrodes correct. Comment-only audit edits to src/ and tests/ follow; they need a mutation:hardened rerun after commit. Pre-flight for Antigravity: npm run graph:semantic, because ADR-0017 changed.
-
----
-
-## Phase `PHYS-0`: Inductive Flyback Fidelity — Physical Switch Gap, Inner-Contact Flux Leak & Transit-Aware Flyback Metric
-
-* **Phase ID:** `PHYS-0`
-* **Status:** READY
-* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`
-* **Depended On By (Downstream):** `PHYS-1`, `7A`, `REL-0`
-* **Functional Description:**
-  * **Problem (Elephant review, November 2026):** The `L05` (`f5-inductor`) lesson and Checkpoints `5F-1` / `PHYS-2-1` promise an open-switch flyback of at least $5 \cdot |V_{\text{source}}|$. That target has never been met.
-  * **State on the GPU (`docs/KNOWN-INCONSISTENCIES.md` §2.4 and §2.5):** on the `8 V` storyboard replay the open-switch peak `|V_coil|` is about `2.39 V` (`0.30 × V_source`). The `L05` Tier 2 entry is a smoke check (`maxOpenVSwitch > 0.50 V`, `steadyClosedVSwitch < 0.50 V`) plus an `it.fails` for `peak |V_coil| > |V_source|`, in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`.
-  * **Leads to re-establish in Stage A.** They were observed on the retired solver and cannot be reproduced there, so treat them as leads, not evidence:
-    * Opening the switch did not interrupt the coil current, and core $B_z$ did not collapse. With no flux collapse there is no $-\partial_t B_z$ and therefore no Faraday kick.
-    * The peak of `V_switch` arrived hundreds of steps after the opening instant: a slow approach to the open-circuit voltage, not an inductive spike.
-    * Terminal to terminal, the open switch never held the DC source voltage within 800 steps.
-    * The closed-switch coil current did not scale with voltage. It looked pump-limited rather than ohmic, which caps the stored energy $\tfrac12 L I^2$ through the `PHYS-2` pump constants.
-    * A crossing counter across the switch and the `I_coil` ammeter disagreed by two orders of magnitude. Establish which one represents the series current before using either as the interruption metric.
-  * **Root-cause hypotheses, to be confirmed or rejected in Stage A:**
-    * **H1 — Leaky switch:** an open `Switch` is a finite energy offset (`effectiveOffset` in `src/sim/scene.ts` and its WGSL counterpart in `src/webgpu/stages/push.ts`), not an insulating gap. Electrons with enough energy cross it, so the switch cannot interrupt current and the gap voltage is capped near the barrier height.
-    * **H2 — Window shorter than the physics:** at `c = 5` the 3-turn coil (about 320 wire sites) takes about 2,560 steps for one end-to-end transit, and the core-crossing coupling between turns (about 20 sites) takes about 160 steps. A window shorter than one inter-turn coupling time sees a transmission line ($V \approx I Z_0$), not a lumped inductor.
-    * **H3 — Inner contact removes core flux:** the inner `ContactPlus` pad `[24..27) x [19..23)` touches the hollow core `[27..45) x [18..23)`. If electrode sites zero $B_z$ (Checkpoint `PHYS-0-1`), the pad acts as a flux-excluding slug on the core edge and lowers the effective inductance.
-    * **H4 — Global switch-state gate:** `SetupGrid.setConductingSites` (`src/sim/setupGrid.ts`) marks every site non-conducting while `switchOpen` is true, and `couplePhiToE` (`src/webgpu/stages/fields.ts`) gates on `params.switchOpen == 0u`. This global gate was added in `d9e305b` to stop the longitudinal replenishment erasing the Faraday EMF. It violates Strict Operator Locality: opening one switch changes field coupling everywhere, which matters as soon as a scene holds two switches.
-  * **Targets** (`WebGPUEngine`, 3-seed mean, terminal-to-terminal probe):
-    * **`L05` (`f5-inductor`, Tier 2):**
-      * **Interruption:** within 400 steps of opening, the net electron crossing rate through the switch cross-section falls below 5% of its closed-switch value.
-      * **Flux collapse:** within 800 steps of opening, $|B_z|$ at the core centre falls to at most 50% of its closed-switch mean.
-      * **Kick:** peak $|V_{\text{switch}}| \ge 2 \cdot |V_{\text{source}}|$ (floor), reached before the open-circuit settling time; the stretch goal is $5 \cdot |V_{\text{source}}|$. The existing `it.fails` (`peak |V_coil| > |V_source|`) becomes a passing contract.
-    * **Causality control (Tier 1, no lesson preset):** the same protocol on an equal-wire-length bifilar hairpin gives a peak of at most $1.1 \cdot |V_{\text{source}}|$, which proves the kick comes from coil flux rather than from charge pile-up. The scene was `feasibility/cases/f5-inductor.ts`, deleted in `GPU-ONLY-6`; rebuild it in `tests/gpu/helpers/microScenes.ts` (`git show a456012^:feasibility/cases/f5-inductor.ts` has the geometry).
-    * **Discrete Faraday law (Tier 1, oracle rank 2; unprototyped, so the code-fit pass prototypes it before it becomes a gate):** around a closed Yee loop enclosing a hollow core, $\oint \mathbf{E}\cdot d\mathbf{l} = -\Delta\Phi_B / \Delta t$ holds to `f32` rounding in the FDTD update. A coupling term that is not curl-free breaks it, and the residual measures by how much; that is the mechanism H4 was added to hide.
-* **Architectural / Design Description:**
-  * **Stage A — Diagnose before changing anything:** give `npm run measure` (`scripts/measure-core.ts`, browser-safe, `GpuSnapshot` reads only) the channels the GPU-only CLI lacks: a core $B_z$ sample, a crossing count through a cross-section, and per-step resolution for `--open-switch` (4 steps today). Log crossing current at the switch, core $B_z$, the terminal-to-terminal voltage and the in-switch voltage, at 6 V and 8 V, over at least 2,560 open-switch steps, on 3 seeds (`--backend chrome`). Run with no `src/` changes, record the H1–H4 outcomes with `npm run ladder note PHYS-0 "..."`, and keep the run as the regression harness by extending the `f5-inductor` open-switch transient of `collectLessonContracts` (`tests/long/helpers/lessonContractsCollect.ts`).
-  * **Stage B — Fixes, applied one at a time with the Stage A harness re-run after each:**
-    * **B1 Measurement (`src/ui/probes.ts`, `PROBE_TYPE_VOLTMETER` in `src/webgpu/stages/thermostat.ts`, the `f5-inductor` probes in `src/ui/experiments.ts`):** move `V_switch` to span terminal to terminal (from the Metal lead at `x ≈ 9.0` to the coil entrance at `x ≈ 13.0`), measure coil current with the channel Stage A showed to be the series current, and size every flyback test window from the computed transit times rather than hard-coded step counts.
-    * **B2 Physical gap (`effectiveOffset` in `src/sim/scene.ts`; `effectiveOffset`, `transitionDeltaMat` and `crossMaterialBoundary` in `src/webgpu/stages/push.ts`):** treat an open `Switch` as an insulating gap that free electrons cannot enter, using the same rule as the `Vacuum`/`Insulator` boundary (field emission only above `workFunction`). This replaces the hard-coded offset. Electrons already inside switch sites when it opens keep their phase-space state and drift out under the local field; never snap or teleport them.
-    * **B3 Locality (`SetupGrid.setConductingSites`, `couplePhiToE`):** replace the global gate with a local rule that excludes only open `Switch` sites and keeps the existing local opposing-EMF test in `couplePhiToE`. If the local rule damps the flyback again (the reason `d9e305b` added the global gate), keep the global gate, record it in `docs/KNOWN-INCONSISTENCIES.md`, and leave its removal to `PHYS-2`.
-    * **B4 Geometry (`buildF5SpiralScene` in `src/ui/experiments.ts`, only if H3 is confirmed):** keep at least one Metal site between the inner `ContactPlus` and the hollow `Vacuum` core, and shrink the pad if needed. The core must stay hollow `Vacuum`. Keep the `70x40` grid and update the `L05` storyboard `cameraRect`/`targetCell` values if coordinates move.
-  * **Out of scope / forbidden:** lumped $V = L\,dI/dt$ terms; clamping `phi`; damping total $\mathbf{E}$ toward $-\nabla\phi$; raising the switch barrier, `pumpRate`, `relaxCoupling`, `c` or `dt` as tuning knobs; changing the PSU pump constants or retiring the longitudinal replenishment (both `PHYS-2`).
-  * **No switch open, no change:** B2 and B3 must leave every other lesson unchanged, so their new branches are predicated on open `Switch` sites only. Verify with `npm run test:gpu` and `timeout 20m npm run test:long:rtx`; where proof is needed, compare two live same-seed runs behind a temporary world flag (nothing is stored, ADR-0021 Decision 6).
-  * **Stage C — Decision gate:**
-    * **If all floor targets are met:** replace the `L05` smoke check and `it.fails` in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts` with the Targets, add the Tier 1 scenarios, and update the `L05` rows of `docs/KNOWN-INCONSISTENCIES.md` §2.4 and §2.5. Rewrite the `L05` callouts with the measured ratio. Append `## Amendment (<Month YYYY>)` sections to the ADRs that describe the switch model (`docs/adr/0006`, `0018`, `0019` — check which apply), and update the `@invariants` headers of every touched file.
-    * **If a floor target cannot be met within the rules above:** do not tune. Record the measured values with `npm run ladder note PHYS-0 "..."`, still correct the `L05` callouts so they claim only measured behaviour, run `npm run ladder status-set PHYS-0 BLOCKED`, and stop for Elephant review. `L05` is then a hold-back candidate under the `7A` release rule.
-* **Prompt Metadata:**
-  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
-* **Prompt for the Implementation Agent:**
-  ```markdown
-  Read this handoff file (Phase PHYS-0: Problem, State, Leads, Hypotheses, Targets, Stages A–C, Out of scope) and implement **Phase PHYS-0: Inductive Flyback Fidelity** for `f5-inductor` (`L05`). Measure on `WebGPUEngine` only.
-
-  1. Stage A: add the measurement channels and run the diagnosis with NO `src/` changes. Record the H1–H4 verdicts and measured numbers via `npm run ladder note PHYS-0 "<text>"`.
-  2. Stage B: apply B1, then B2, then B3, then B4 (B4 only if H3 is confirmed), re-running the Stage A harness after each and keeping only the changes that move the Targets without breaking another lesson. WGSL keeps explicit struct offset comments; validate shaders with `npm run test:gpu`.
-  3. Stage C: follow the decision gate exactly. Never weaken a threshold, swap in an easier metric, or tune a constant to pass.
-  4. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `timeout 20m npm run test:long:rtx`.
-  ```
-* **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-0-1`:** Confirm in `src/webgpu/stages/fields.ts` whether equipotential contact sites zero `Bz` (H3).
-  * **Checkpoint `PHYS-0-2`:** Run order. `PHYS-0C` lands first, because both phases edit the contact logic of `pushElectrons`; re-measure after it. This phase must land before any lesson puts more than one `Switch` in a scene, because the global gate (H4) would couple independent switches. No v2.0 lesson does.
-  * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: the evidence block measured on the retired solver became leads for Stage A; the GPU state is the 2.39 V peak at 8 V and the L05 it.fails. Hook points moved to the GPU (effectiveOffset, transitionDeltaMat and crossMaterialBoundary in stages/push.ts; couplePhiToE; SetupGrid.setConductingSites). Stage A adds core-Bz, crossing-count and per-step channels to npm run measure, because the GPU-only CLI has none. Targets: Tier 2 L05 interruption, flux collapse and kick; Tier 1 bifilar hairpin control rebuilt from git history; a Tier 1 discrete Faraday residual, unprototyped. Bit-for-bit wording replaced by predicate-only branches plus a live same-seed comparison. Status annotation corrected to BLOCKED (PHYS-0C). Folded 6 notes. Needs its own code-fit pass and Goldfish review before handoff.
-  * **[Handoff Note]:** From the PHYS-0C code-fit, 2026-11-10: PHYS-0C no longer changes the Fermi force (that is PHYS-0D, post-release). It still edits the contact logic of pushElectrons (explicit flags for the localRho unsticking branches), removes the pump's minus-pad cap, and may make the damped-regime wall elastic (Stage D, behind a decision gate), which would change L05's closed-switch current. Re-measure Stage A after it lands.
-  * **[Handoff Note]:** From PHYS-0D (2026-11-10), L05 closed-switch voltage: at steady state (closed switch, 400 warm + 600 window) |V_switch| is 0.74-0.83 V on the base code and 0.57-0.80 V with the PHYS-0D force, on every seed 1-5; the < 0.5 V bound only holds in the first 300 steps (frame 74). PHYS-0D removes the single-seed frame-74 assertion and keeps the 3-seed frame-74 mean contract. Decide here whether the closed switch should drop under 0.5 V at steady state (docs/audits/PHYS-0D-proto/logs/steady-*.log).
-  * **[Handoff Note]:** From PHYS-0D (2026-11-10): closed-switch L05 (f5-inductor) steady-state V_switch is 0.57-0.83 V across seeds 1-5 on both base and PHYS-0D Arm B (RTX 3-seed Step 0 gpuMean 0.7813 V before, 0.7208 V after); the single-seed < 0.50 V check in tests/gpu/lessons-tier2.test.ts was removed in PHYS-0D while the 3-seed frame-74 steadyClosedVSwitchMean < 0.50 V contract in tests/long/lesson-contracts.test.ts (0.2899 V -> 0.3832 V) stays.
-  * **[Handoff Note]:** Correction to previous PHYS-0D note (2026-11-10): RTX 3-seed f5-inductor Step 0 V_switch gpuMean in artifacts/long/lesson-contracts.json is 0.7813 V before -> 0.6284 V after (seeds 0.5338, 0.7508, 0.6007).
 
 ---
 
@@ -1834,7 +1774,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `GPU-ONLY-7`
 * **Status:** DONE
 * **Depends On (Upstream):** `TOOLS-2`
-* **Depended On By (Downstream):** `PHYS-0C`, `PHYS-0B`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1`
+* **Depended On By (Downstream):** `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1`
 * **Functional Description:**
   * **Elephant phase, no worker.** Rescope all 18 phases that were open when this phase was written: remove CPU and parity instructions, and restate targets through the ADR-0021 oracle hierarchy and test tiers. At scaffold time those phases held 240 matches for `cpu`, `parity`, `both engines` or `src/sim`.
   * **`HOTFIX-3`:** close or rescope it against what `GPU-ONLY-4A` delivered.
@@ -1870,7 +1810,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 * **Phase ID:** `PHYS-0C`
 * **Status:** DONE
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `PHYS-0`, `6A-R`, `PHYS-0D`, `PHYS-1`, `7A`
+* **Depended On By (Downstream):** `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A`
 * **Functional Description:**
   * **Scope (owner decisions, 2026-11-10):** this phase fixes the PSU emission waves, decouples two contact mechanisms from the Fermi-pressure knob, and removes the residual pad-edge bunching. It keeps the present Fermi force. The energy-consistent Fermi force and the Fermi-on default moved to `PHYS-0D` (post-release), because every replacement force prototyped in the code-fit pass failed in the engine.
   * **Problem (owner reports and Elephant review, November 2026):** electrons visibly bunch along conductor edges, and on 2026-11-10 the owner saw the PSU of `L03` emit electrons in waves after some time.
@@ -1982,7 +1922,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Phase ID:** `PHYS-0D`
 * **Status:** DONE
 * **Depends On (Upstream):** `PHYS-0C`
-* **Depended On By (Downstream):** `PHYS-1`, `7A`
+* **Depended On By (Downstream):** `PHYS-1A`, `7A`
 * **Functional Description:**
   * **Status of the design: locked (Checkpoint `PHYS-0D-1`, owner, 2026-11-10).** Arm B of the prototype: (1) a free-electron pair-energy Fermi force normalized by each node's walkable dual area `A_g`; (2) an elastic wall in the damped regime (`wallRestitution` default `0.35 -> 1.0`); (3) `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE`; (4) a grid-commensurability rule for `dx`. Prototype, logs and rerun recipe: `docs/audits/PHYS-0D-proto/`. The external review that proposed `A_g` is archived there too (`external-review-response.md`).
   * **Owner decisions of 2026-11-10 (binding):** this phase is in v2.0, next after `PHYS-0C` and ahead of `TOOLS-5`. Its upstream `7A` is dropped and `7A` now depends on it. When it ends, nothing in the repository pins `DEFAULT_WORLD.fermiPressure` to 0 or states that it is 0 (inventory in Stage F); a test whose premise is "no Fermi force" sets `fermiPressure: 0` in its own scene (Stage F), which is not a pin on the default. One phase with an intermediate green commit and a `< 200`-task budget (Goldfish G5-2). Bond-event Fermi accounting and Metal–semiconductor Fermi alignment are out of scope (`PHYS-1`, `PHYS-2`). The four single-seed check changes of Stage G are approved.
@@ -2108,203 +2048,290 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 
 ---
 
-## Phase `PHYS-1`: Tier 1 Magic-Number Elimination — Relativistic Boris Push, Unified `relaxCoupling` & Contact/Turn-On De-Tuning
+## Phase `PHYS-1A`: Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics
 
-* **Phase ID:** `PHYS-1`
-* **Status:** BLOCKED (6B, PHYS-0, PHYS-0C, PHYS-0D, 7A)
-* **Depends On (Upstream):** `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D`
-* **Depended On By (Downstream):** `PHYS-2`
-* **Functional Description:**
-  * Eliminates the Tier 1 redundant speed clamps and dead parameters accumulated during earlier calibration loops without altering macroscopic lesson behavior.
-  * Retires `MAX_FREE_ELECTRON_SPEED` (`src/webgpu/stages/push.ts`) by activating the relativistic branch of `borisPush` (`u = gamma * v`), which bounds carrier speeds strictly below `world.c`.
-  * Makes `WorldSettings.relaxCoupling` live: it drives the longitudinal replenishment factor, an unnamed literal in `couplePhiToE` today, and the setup solve no longer discards it with `void relaxCoupling`.
-  * **No longer in this phase (`GPU-ONLY-7`):** engine unification, and the attribution of comparison rows. ADR-0021 Decision 12 turned those rows into GPU-versus-first-principles targets with their own owners (`KNOWN_GAP_RESTATEMENTS` in `tests/long/lesson-contracts.test.ts`).
-  * **Targets this phase owns:**
-    * **`F6.1` (Tier 1, oracle rank 1):** closed-box energy drift `< 0.02` over 2,000 steps at seed 11, `it.fails` in `tests/gpu/tier1-conservation.test.ts`. Never change its seed or bound.
-    * **Relativistic push (Tier 1, rank 2):** cyclotron radius and frequency match the closed form with $\gamma$ at speeds near `c`, and no particle reaches `c`.
-    * **Energy (rank 1):** `snapshotEnergy` (`src/webgpu/evaluators.ts`) uses $(\gamma - 1) m c^2$, and the conservation tests keep their bounds.
-    * **Metal `R(T)` (the retired `F6` criterion, unmet when last measured):** in `displacementOnly` scattering, resistance at the hot temperature is at least 1.3 times that at the cold one. Recover the protocol from `git show a456012^:feasibility/cases/f6-resistance-vs-temperature.ts` at the code-fit pass and restate it as a Tier 1 strip scenario. No item of this phase is known to fix it; diagnose it, and if it belongs elsewhere hand it on with the measurement.
-* **Architectural / Design Description:**
-  * **Relativistic Boris push (`borisPush` and its call in `pushElectrons`, `src/webgpu/stages/push.ts`):** pass `params.c` instead of `0.0`, and remove the post-push `MAX_FREE_ELECTRON_SPEED` clamp. Store proper velocity `u`, or rebuild $\gamma$ from `u`: rebuilding it from coordinate velocity cancels catastrophically in `f32` as $|v| \to c$. Keep the thermostat consistent with the stored quantity.
-  * **`relaxCoupling` (`couplePhiToE` in `src/webgpu/stages/fields.ts`, the `SimParams` packing in `src/webgpu/layout.ts`, `relaxDirichletPhi` in `src/sim/poisson.ts`):** drive the replenishment literal in `couplePhiToE` from `WorldSettings.relaxCoupling` and remove `void relaxCoupling;`. The setup solve holds its own `jAlpha` literal: drive it from the same setting, or delete that coupling if the code-fit pass shows the cold-start solve never reaches it. Then un-hide the World Settings control that `PARITY-1` F9 hid.
-  * **Contact unsticking threshold (the `localRho` branches of `pushElectrons`):** replace the tuned threshold with one derived from the grid, behind `PHYS-0C`'s explicit flags. Never re-introduce `fermiPressure` or the global `sourceOn` as a gate.
-  * **Transit-time PSU turn-on ramp (`evaluateElectrodeVoltage`, `src/sim/psu.ts`):** replace the hard-coded startup ramp with a smooth light-transit ramp parameterized by `c * time / max(width, height)`.
-  * **Before and after tables:** removing the clamp removes an energy sink every lesson was tuned with. Measure every shipped lesson step before and after (`npm run measure -- --preset <id> --step <n> --seeds 1-3 --backend chrome`) and record both in ladder notes. The tables are evidence; the gate is the Tier 1 scenarios and Tier 2 contracts.
-  * **`F6.1` diagnosis so far (2026-11-06, `llvmpipe`; `closedBox(20, 20, 11)`, `heatExchangeRate` 0, `fermiPressure` 0, 2,000 steps):** drift is 0.0266 at seed 11 and 0.0192 at seeds 12 and 13. It dips to about −0.02 by step 250, returns to about 0 at 1,000, then rises. The source is off and `dampedWall` and `dirichletRelaxation` are false, so the replenishment and `localRho` paths do not run, and the speed clamp never fires. Halving `dt` gives 0.0240, so it is not time-integration error. `DEPOSIT_SNAP` from 256 to 65536 stays inside the seed spread. Relativistic Boris is the only item of this phase on that path. The second candidate is the boundary: electrons reflect at the Metal/Vacuum edge of the inner block while `coreInteraction` acts across it within the 3x3 stencil. Diagnose before flipping the `it.fails`. If the drift traces to boundary core or field coupling, hand `F6.1` to `PHYS-2` with the measurement.
-* **Prompt Metadata:**
-  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
-* **Prompt for the Implementation Agent:**
-  ```markdown
-  Read this handoff file (the Worker Contract and Phase PHYS-1, including every `[Handoff Note]`) and implement **Phase PHYS-1: Tier 1 Magic-Number Elimination**. Measure on `WebGPUEngine` only.
-
-  1. **Baseline:** confirm `timeout 20m npm run test:long:rtx` is green, then record the before table of every shipped lesson step with `npm run ladder note PHYS-1 "<baseline>"`.
-  2. **Relativistic Boris push:** as specified, with the Tier 1 cyclotron scenario and `(gamma - 1) m c^2` in `snapshotEnergy`.
-  3. **`relaxCoupling`:** as specified, including the World Settings control.
-  4. **Contact unsticking threshold:** one grid-derived threshold behind `PHYS-0C`'s flags.
-  5. **PSU ramp:** the light-transit ramp.
-  6. **`F6.1` and metal `R(T)`:** diagnose each. Flip an `it.fails` only when it passes unchanged; otherwise record the measurement and name the phase that should own it.
-  7. **After:** record the after table and the before → after change per observable via `npm run ladder note PHYS-1 "<text>"`. Checkpoint PHYS-1-1 must hold.
-  8. Validate WGSL (`npm run test:gpu`, plus the wgsl-tools MCP when available), then run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx` and `npm run ladder done PHYS-1`.
-  ```
-* **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-1-1`:** Confirm that relativistic Boris integration at `c = 5` preserves every Tier 2 contract of the shipped lessons (`tests/gpu/lessons-tier2.test.ts`, `tests/long/lesson-contracts.test.ts`) with zero Courant or CFL violations.
-  * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: removed engine unification and the attribution of comparison rows (ADR-0021 Decision 12); upstream no longer includes 6.0; status annotation corrected. Hook points are GPU symbols (borisPush, MAX_FREE_ELECTRON_SPEED, couplePhiToE, localRho branches) plus the host-side setup solve and PSU ramp. Owned targets: F6.1, the relativistic cyclotron oracle, relativistic energy in snapshotEnergy, and the retired F6 metal R(T) criterion. Baseline is test:long:rtx plus before and after tables of shipped lesson steps. Folded 10 notes, keeping the F6.1 diagnosis in the spec. Left for code-fit: whether the setup solve still reaches its jAlpha coupling. Needs its own code-fit pass and Goldfish review before handoff.
-  * **[Handoff Note]:** DEFER from PHYS-0D (owner, 2026-11-10): (1) bond events and the Fermi energy: freeing and capture change U_F by about +mu_F / -mu_F (4 local node reads) and PHYS-0D leaves bondEvents untouched; the existing capture/freeing paths also change velocities (src/webgpu/stages/bonds.ts: vOut, vInject, e.vel = anc.vel) and the evaluator drops the bond term by Ef at a springU >= Ef freeing (min(springU, Ef), src/webgpu/evaluators.ts). Audit both for energy conservation. (2) F6.1 (2,000 steps, < 0.02, it.fails owned here) moves from 0.024-0.027 at K = 0 to 0.045-0.047 at K = 0.6 once Fermi pressure is on in DEFAULT_WORLD (docs/audits/PHYS-0D-proto/logs/closed-box.log); the K = 0 drift slope (about 7.7e-4 per time unit) does not shrink with dt.
-  * **[Handoff Note]:** From the PHYS-0D Goldfish (G5-4), 2026-11-10: PHYS-0D's F6.3 measures the Fermi force's dt convergence as slope(K = 0.6) minus slope(K = 0) at the same dt, because the K = 0 closed-box slope (about 7.7e-4 per time unit) does not shrink with dt and is larger than the Fermi part at dt = 0.0125. Once this phase removes that K = 0 heating, replace the subtraction in tests/gpu/tier1-conservation.test.ts F6.3 with direct slope convergence of the total.
-  * **[Handoff Note]:** From PHYS-0D (2026-11-10): F6.3 in tests/gpu/tier1-conservation.test.ts subtracts the K = 0 closed-box linear-fit E/E0 drift slope (~7.7e-4 per time unit, non-converging with dt) from the K = 0.6 slope until PHYS-1 fixes K = 0 closed-box heating.
-
-
----
-
-## Phase `PHYS-2`: Tier 2 Field & Contact De-Calibration — Helmholtz Longitudinal Projection, Field-Driven Ohmic Contacts & Boltzmann Bound Scaling
-
-* **Phase ID:** `PHYS-2`
-* **Status:** BLOCKED (PHYS-1)
-* **Depends On (Upstream):** `PHYS-1`
-* **Depended On By (Downstream):** `PHYS-3`
-* **Functional Description:**
-  * Eliminates the Tier 2 field-coupling and battery-pump magic numbers that were introduced to compensate for SOR potential lag and non-local carrier teleportation.
-  * Makes the longitudinal part of the Yee electric field consistent with `-grad(phi)` by construction, so `-int E · dl` and `phi(b) - phi(a)` agree without a one-way replenishment boost.
-  * **Targets this phase owns (ADR-0021 Decision 12; retiring the comparison closed none of them):**
-    * **Charge continuity through the pump (Tier 1, oracle rank 1):** with every pump transfer deposited as a ribbon current, `continuityResidual` (`src/webgpu/evaluators.ts`) is zero in integer units across a transfer.
-    * **Line integral against potential (Tier 1 and Checkpoint `PHYS-2-1`, rank 2):** `voltageBetween` and the `samplePhi` difference agree within 10%.
-    * **`F1` width scaling:** `I(H = 6) / I(H = 3)` in `[1.6, 2.4]` on `uniformStrip`, `it.fails` in `tests/gpu/tier1-relations.test.ts`, and the `L03` neck width scaling `it.fails` in `tests/gpu/lessons-tier2.test.ts`.
-    * **`F3` energy balance:** Poynting flux into a resistive strip against Joule power (the retired `F3` criterion, `balanceError <= 0.32`, unmet when last measured). Recover its definition from `git show a456012^:feasibility/cases/f3-energy-through-field.ts` at the code-fit pass and restate it as a Tier 1 scenario.
-    * **Lattice heating:** "Lesson heating and generation" in `docs/KNOWN-INCONSISTENCIES.md` §2.4 had no owner. It belongs with `F3`: the lattice heating rate of a driven strip equals the Joule power within the same balance.
-    * **`F6.1`**, if `PHYS-1` hands it over.
-* **Architectural / Design Description:**
-  * **Longitudinal-field consistency (`couplePhiToE` in `src/webgpu/stages/fields.ts`; the setup solve `relaxDirichletPhi` in `src/sim/poisson.ts`).** Deposition is already Esirkepov charge-conserving (ADR-0003), so FDTD preserves $\nabla\cdot\mathbf{E} = \rho/\varepsilon$ by itself. Longitudinal error comes only from non-conserving operations: pump transfers that are not deposited as current, Dirichlet electrode pins, and the electrode-face and replenishment couplings. An earlier draft asked for a "Helmholtz projection" from `phiPrev`; that was not a Helmholtz decomposition and is withdrawn. Do this instead:
-    * route every pump transfer through the ribbon deposit (`ribbonCharge` in `src/webgpu/stages/deposit.ts`, the `ribbonTransfer` regime flag), and treat electrodes as boundary conditions;
-    * optionally add Marder/Boris divergence cleaning (solve $\nabla^2 \delta\phi = \nabla\cdot\mathbf{E} - \rho/\varepsilon$, then $\mathbf{E} \mathrel{-}= \nabla\delta\phi$) as a safety net;
-    * retire the electrode-face factor and the replenishment in `couplePhiToE`, and their counterparts in the setup solve;
-    * remove the global `switchOpen` gate if `PHYS-0` kept it, and preserve the `L05` flyback metric `PHYS-0` verified.
-  * **Field-driven neutral ohmic contacts (`src/webgpu/stages/pump.ts`):** replace the pump heuristics with local charge-neutral replenishment driven by the boundary field `-grad(phi)`. The heuristics are the cooldown (`minCooldown`), the smoothed-rate cap (`maxSmoothRate`), the reserve fraction, the `0.72` interior threshold in `needsInteriorReplenish`, the `0.42` edge offset, `vDrift`, the `deadbandPassed` / `vMeasPassed` / `workFunctionPassed` gates, the interior placement `chosenSite + 0.15 + 0.7 * rng` and the position jitter. Mutants `U1` and `U2` of `docs/audits/GPU-ONLY-3-mutants.json` and `tests/gpu/pump.test.ts` guard the present pump; update them.
-  * **Boltzmann-derived bound-electron scaling:** replace `boundScale` in `src/webgpu/stages/thermostat.ts` and its setup counterpart `vScale` in `src/sim/bonds.ts` (including the `bindingEnergy < 3.0` branch) with a parameterless factor derived from `T / bindingEnergy`.
-  * **`F1` diagnosis so far (2026-11-06, `llvmpipe`; `uniformStrip(20, H, V, seed)`, seeds 1–2, `CANONICAL_LESSON_WORLD`, 500 warm + 1,000 window):** the ratio is 1.13–1.35 at 1, 2 and 4 V, while voltage scaling (about 2.0) and length scaling (about 0.59) hold. It is not pump-limited: transfers run at 0.044–0.116 e⁻/step against a cap of 0.40, and removing the cooldown, the rate cap or the reserve floor leaves the ratio at 1.08–1.36. The drive sags instead (mean `V_meas` falls well below the source at 2 V and 4 V), and raising the replenishment factor tenfold, as a diagnostic only, gave 1.36–1.59 with a voltage overshoot. So the sensitive term is the longitudinal replenishment, not pump supply. Separately, far-end drift starts at `t = 0.5` to `1.5` on `L = 40`, before `L / c = 8`, because the full-domain potential solve reaches the far end first.
-* **Prompt Metadata:**
-  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 160 tasks`
-* **Prompt for the Implementation Agent:**
-  ```markdown
-  Read this handoff file (the Worker Contract and Phase PHYS-2, including every `[Handoff Note]`) and implement **Phase PHYS-2: Tier 2 Field & Contact De-Calibration**. Measure on `WebGPUEngine` only.
-
-  1. **Baseline:** confirm `timeout 20m npm run test:long:rtx` is green and record the before table of every shipped lesson step (`npm run measure -- --preset <id> --step <n> --seeds 1-3 --backend chrome`) with `npm run ladder note PHYS-2 "<baseline>"`.
-  2. **Longitudinal-field consistency:** the four items of the spec, then Checkpoint PHYS-2-1.
-  3. **Field-driven ohmic contacts:** replace the listed pump heuristics, and update mutants `U1` and `U2`.
-  4. **Boltzmann bound scaling:** in `src/webgpu/stages/thermostat.ts` and `src/sim/bonds.ts`.
-  5. **Owned targets:** add the Tier 1 scenarios for pump continuity, `F3` and lattice heating. Flip the `F1` and `L03` `it.fails` only when they pass unchanged; otherwise record the measurement and stop for Elephant review.
-  6. **After:** record the after table and the before → after change via `npm run ladder note PHYS-2 "<text>"`.
-  7. Validate WGSL, then run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx` and `npm run ladder done PHYS-2`.
-  ```
-* **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-2-1`:** Verify that `voltageBetween` (`-int E · dl`) and `samplePhi(b) - samplePhi(a)` agree within `<= 10%` on a Tier 1 two-electrode box and strip and across the shipped lessons, and that `f5-inductor` keeps the flyback metric `PHYS-0` verified (terminal to terminal, 3 seeds, transit-aware window), not the old closed-switch-ratio test.
-  * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: hook points are GPU only (couplePhiToE, stages/pump.ts heuristics, boundScale) plus the setup counterparts in src/sim/poisson.ts and src/sim/bonds.ts; the withdrawn Helmholtz wording is replaced in the spec by the longitudinal-consistency list. Owned targets: pump continuity residual, line integral against potential, F1 width scaling and the L03 neck it.fails, the retired F3 energy balance, and lattice heating, which had no owner in docs/KNOWN-INCONSISTENCIES.md. Folded 6 notes, keeping the F1 diagnosis in the spec. Left for code-fit: the F3 definition from git history. Needs its own code-fit pass and Goldfish review before handoff.
-  * **[Handoff Note]:** From the PHYS-0C code-fit, 2026-11-10 (disposable copy, llvmpipe): a neutral-pad pump rule (transfer only while the plus pad holds more free electrons than sites, no cap on the minus pad, no frac) removed the L03 emission waves, held both pads at 1.00 free electrons per site and kept the L03 transfer rate at 2.1 to 2.5 per 20 steps. It failed the L04 contract V_cap(step 0) > 0.5 x 4.0 V (1.71 V: the reserve acts as a charge reservoir that charges the capacitor faster) and left 5 tests in tests/gpu/pump.test.ts with zero transfers. PHYS-0C removes only the minus-pad cap (maxLowAllow); the plus-pad floor, frac, the rate cap and the cooldown remain for this phase.
-  * **[Handoff Note]:** From PHYS-0C Stage B2: keeping the plus pad neutral (returning each electron as it arrives, no frac at all) also removed the PSU emission waves and held both pads at 1.00 free electrons per site, but the L04 capacitor then charged more slowly (V_cap 1.71 V against the > 0.5 * 4.0 V contract) and 5 tests in tests/gpu/pump.test.ts that rely on the reserve transferred nothing.
-  * **[Handoff Note]:** DEFER from PHYS-0D (owner, 2026-11-10): Metal-semiconductor Fermi alignment. PHYS-0D counts semiconductor sites as walkable for the Fermi dual area, so (1) at a Metal|Acceptor contact, where the crossing costs 6.0 (src/webgpu/stages/push.ts transitionDelta with junctionBarriers), the Acceptor side's low free density recreates an outward push toward the P-contact, and (2) at Metal|Silicon, where the crossing costs 0 in the damped regime, Metal's mu_F (about 0.6) pushes electrons into Silicon. A band-bottom reference or a separate channel belongs here. Measured shifts with the new force: L01 Silicon Step 2 -2.44 -> -1.99 A, Step 3 -0.34 -> -0.44 A; L08 3-seed forward/reverse ratio 6.5 -> 5.7 (bound 5); tests/gpu/sessionController.test.ts f8 8x rectification misses narrowly (see PHYS-0D Checkpoint PHYS-0D-3).
-  * **[Handoff Note]:** Owner decision 2026-11-10 (PHYS-0D Checkpoint PHYS-0D-3): PHYS-0D registers tests/gpu/sessionController.test.ts f8-pn-diode 8x forward-vs-reverse rectification as an it.fails physics target owned by this phase, with the 8x bound unchanged. Measured with the PHYS-0D force: single-seed current ratio 7.55 against 8 (Arm B); Arm A misses on steady transfers (31 against >= 32), a conductor-only walkable variant on 39 against >= 40; the 3-seed L08 forward/reverse ratio falls 6.5 -> 5.7 against its > 5 bound. Close it together with the Metal-semiconductor Fermi band-bottom alignment above, before the Block B (6B) release; under the 7A release rule L08 does not ship while it is open.
-  * **[Handoff Note]:** From PHYS-0D (2026-11-10): f8-pn-diode > 8x forward-vs-reverse rectification in tests/gpu/sessionController.test.ts (~7.55x under energy-consistent A_g Fermi + elastic wall; 3-seed L08 > 5x relation passes at 5.671x) is registered as an it.fails physics target owned by PHYS-2 for closure before the Block B release; companion/confinement checks run in a preceding passing it.
-
-
----
-
-## Phase `PHYS-0B`: Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor
-
-* **Phase ID:** `PHYS-0B`
+* **Phase ID:** `PHYS-1A`
 * **Status:** READY
-* **Depends On (Upstream):** `6A`, `PARITY-1`, `GPU-ONLY-7`
-* **Depended On By (Downstream):** `PHYS-3`, `6D`, `7A`, `REL-0`
+* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D`
+* **Depended On By (Downstream):** `PHYS-1B`
 * **Functional Description:**
-  * **Problem (owner report and Elephant review, November 2026):** in `L04` (`f4-capacitor`), the `Insulator` dielectric begins conducting a steady stream of electrons after a few thousand steps, so the capacitor stops blocking DC.
-  * **State on the GPU:** on the `±4 V` storyboard replay the steady residual current over steps 1,000–2,000 is `-0.0667 A` against the `< 0.005 A` blocking target (`docs/KNOWN-INCONSISTENCIES.md` §2.4); it is the `it.fails` `|I_in(step 1)| < 0.005 A` in `tests/long/lesson-contracts.test.ts`. `L04` Step 4 (8 V AC) replayed through `SimulationController` showed a DC mean `I_in` of about `-0.04 A` over steps 4,000–6,000. The 10 V DC case has not been measured on the GPU (Checkpoint `PHYS-0B-1`).
-  * **Leads to re-establish in Stage A.** They were observed on the retired solver, so treat them as leads, not evidence:
-    * At 10 V every seed leaked amperes of DC, `V_cap` sagged and free electrons sat in the gap. Bond-freeing events began only after about 2,000 steps, balanced by captures, and the gap lattice heated once leakage started.
-    * Mechanism, from classifying each crossing by bound state: (1) free electrons in the − plate are captured across the metal/insulator interface into insulator bond vacancies; (2) they are freed inside the insulator into its conduction band and drift across the gap; (3) they exit downhill into the + plate, and the PSU pump returns them to the − terminal.
-  * **Root-cause hypotheses:**
-    * **D1 — Harmonic freeing radius:** `Insulator` (`bondStiffness = 4.0`) fails the `k < 3.5` anharmonic test of the bond force in `pushElectrons` (`src/webgpu/stages/push.ts`), so its bond is a pure harmonic spring. It is freed in `src/webgpu/stages/bonds.ts` when the spring energy reaches $E_f$, i.e. at radius $d_b = \sqrt{2E_f/k} \approx 1.58$. A static field shifts the equilibrium by $d_0 = qE/k$, so the thermal energy still needed is only $\tfrac12 k (d_b - d_0)^2$. That drops from 5 eV toward about 2 eV at plate fields, which is far stronger field-assisted ionization than real barrier lowering (Poole–Frenkel, $\propto\sqrt{E}$).
-    * **D2 — Thermal runaway:** leakage Joule-heats the gap lattice, which increases anchor jitter and makes freeing easier still.
-    * **D3 — Onset delay:** no capture can happen until the first vacancy forms, which roughly matches the gap lattice warming to the bath temperature.
-    * **D4 — Spec vs shipped storyboard:** the `6A` spec puts `L04` Steps 1 and 3 at ±10 V, but the shipped storyboard (`src/ui/experiments.ts`) uses +4 V / +4 V / −4 V DC and an 8 V AC Step 4 (`acAmp = 8.0` on both electrodes). The AC step's peak voltage has never been checked for leakage.
-  * **Targets** (`WebGPUEngine`, 3-seed mean; `f4-capacitor` unless stated):
-    * **DC blocking with margin (Tier 2, `L04`; hardened at owner request, November 2026):** at ±4 V and ±10 V, run 12,000 steps and average over steps 6,000–12,000. Require `|I_in| < 0.005 A`, mid-gap crossing rate below 0.0002 e⁻/step, and `V_cap` at step 12,000 within 5% of its step-1,000 value (no sag).
-    * **Hot-lattice blocking:** the same ±4 V criteria hold with the bath at `T = 0.5`, because the leak is a thermal runaway (D2) and Joule heating from neighbouring lessons or a user's temperature slider must not trigger it.
-    * **Breakdown margin:** sweep the DC source upward (4, 6, 8, 10, 12, 14, 16, 20 V; 12,000 steps each) and record the leak-onset voltage `V_bd`, the first voltage where the 12,000-step leakage exceeds 0.005 A. Require `V_bd ≥ 2.5 × V_peak`, where `V_peak` is the largest `|V+ − V−|` the harness actually measures across the plates anywhere in the `L04` storyboard (including the Step 4 AC peak, not assumed from `acAmp`). Make this a regression test, so any later lesson that raises the voltage, or any physics change that lowers `V_bd`, fails it.
-    * **AC unchanged:** the `L04` displacement current `|I_AC,rms| > 0.15 A` (8 V, `acFreq = 0.25`) still holds, and the Step 4 DC mean meets the blocking bound.
-    * **Breakdown still possible (Tier 1, oracle rank 2; unprototyped, so the code-fit pass prototypes it):** in the Stage B well, a single bound electron at `T = 0` in a uniform field stays bound below the closed-form critical force $qE_{\text{crit}} = \sqrt{k E_b / e}$ (the maximum of $|\nabla U|$, reached at $r = \sqrt{E_b / k}$) and is freed above it. Deterministic, no shot noise. This shows the fix is physics, not a hard block.
-    * **Energy (Tier 1, rank 1):** closed-box energy drift with an `Insulator` block stays within the existing bound once `snapshotEnergy` uses the new well.
-    * **Dielectric charge ratio (Tier 1, rank 2; the retired `F4` criterion, unmet when last measured):** at equal voltage a plate pair with an `Insulator` gap stores at least 1.3 times the charge of the same pair with a `Vacuum` gap.
+  * Restores symplectic bulk particle-field electrodynamics and subluminal relativistic electron kinematics in closed and bulk domains before `PHYS-1B` replaces the electrode boundary stack.
+  * Eliminates the non-converging closed-box particle-grid heating (`~7.90e-4` relative drift per time unit at `K = 0`, `4.47%` 2,000-step drift on `F6.1`) by making the Lorentz electric-field gather adjoint to Esirkepov edge current deposition (`sampleForceE`) and removing `EDGE_EPS` position snapping on specular wall reflections (`oneUlpBelow`).
+  * Retires `MAX_FREE_ELECTRON_SPEED` (`3.4` in `src/webgpu/stages/push.ts`) by activating relativistic Boris push (`c = params.c`), exact 4-momentum potential-step crossings (`crossBarrier4Mom`), proper-velocity bond recoil/kicks, Dunkel–Hänggi relativistic Langevin thermostatting, exact 2D Maxwell–Jüttner initial thermal sampling (`sampleThermalElectronVel`), and cancellation-free relativistic kinetic energy and momentum evaluators.
+  * **Targets this phase owns:**
+    * **`F6.1` & `F6.3` closed-box conservation (Tier 1, oracle rank 1 & rank 3; `tests/gpu/tier1-conservation.test.ts`):** `closedBox` runs in the default undamped closed-box regime (`dampedWall = false`, `dirichletRelaxation = false`, `T = 0.25 eV` vs `6.0 eV` Metal work function -> `0` vacuum escapes; never set `dirichletRelaxation: true`, whose `couplePhiToE` field injection belongs to `PHYS-1B`). Flip `F6.1` (`closedBox(20, 20, 11)`, `heatExchangeRate: 0`, 2,000 steps, `|E_1 / E_0 - 1| < 0.02`) from `it.fails` to `it` with seed `11` and `< 0.02` unchanged, and upgrade `F6.3` (`closedBox(20, 20, seed)`, seeds `11..13`, `T_END = 50`, `dt = 0.025 -> 0.0125`) on `DEFAULT_WORLD` (`K = 0.6`, dropping the `coarse0`/`fine0` `K = 0` runs) to assert positive companion norms (`|coarseK.slope| > 0`, `uF0 > 0`) plus **both** `|fineK.slope| < 2.0e-4` and `|fineK.slope| <= 0.5 * |coarseK.slope|` on every seed. Failure policy: if any seed misses `< 0.02` or `F6.3`, record measured values via `npm run ladder note PHYS-1A`, set `BLOCKED`, and stop — never loosen bounds or change seeds.
+    * **Adjoint Esirkepov force gather (Tier 1, rank 2; `tests/gpu/tier1-particles.test.ts`):** across `dx = 0.5, 0.25, 0.1` on both interior and boundary Yee cells (exercising `0`/`nx`/`ny` index clamps), `sampleForceE` matches $(S_0(x)S_1(y) E_x,\; S_1(x)S_0(y) E_y)$ and, for an electron (`q = -1`) starting on the `1/256`-cell snap lattice with small step $|\mathbf{v}|\Delta t = \Delta x / 256$ per axis, satisfies discrete work-current duality $|\mathbf{F}_E(\mathbf{x}_0)\cdot\mathbf{v} + \Delta x^2 \sum_e E_e J_e| < 2\times 10^{-5}$ (relative `< 1e-4`).
+    * **Relativistic Boris & 4-momentum step crossings (Tier 1, rank 2; `tests/gpu/tier1-particles.test.ts`):** at explicit `c: 5`, cyclotron gyration (`B_z = 1.0, v_0 = (3, 0), dt = 0.005`, $\gamma = 1.25$) matches single-step $\theta = 2\arctan(q B \Delta t / (2 m \gamma))$ to `1e-6` and discrete Boris chord gyroradius $r_c\sqrt{1 + \tau^2}$ (`r_c = \gamma m v_0 / (|q| B) = 3.75` vs Newtonian `3.00`) within `1e-3`; extreme fields keep $|\mathbf{v}| < c$; upward (`+4 eV`) and steep downward ($\Delta U = -40\text{ eV}$ at $c = 5, m c^2 = 25\text{ eV}$) interface barriers conserve $u_t' = u_t$ and $K_e(\mathbf{v}') + U_{\text{new}} = K_e(\mathbf{v}) + U_{\text{old}}$ to `1e-4` with $|\mathbf{v}'| < c$ and total internal reflection whenever $\gamma' \le \sqrt{1 + (u_t / c)^2}$; small-overshoot (`x0 = 7.999, vx = 0.1, dt = 0.025 -> 7.9985` within `4e-6`) and exact-edge (`x0 = 7.975, vx = 1.0, dt = 0.025 -> [8.0 - 4e-6, 8.0)`) upper-wall bounces verify `oneUlpBelow`.
+    * **Cancellation-free relativistic evaluators & Maxwell–Jüttner equipartition (Tier 1, rank 1 & rank 2; `tests/webgpu/evaluators.test.ts`, `tests/gpu/thermostat.test.ts`, `tests/sim/bonds.test.ts`):** `snapshotEnergy` computes $K_e = \gamma^2 m_e |\mathbf{v}|^2 / (\gamma + 1) = m_e |\mathbf{u}|^2 / (\gamma + 1)$, `snapshotMomentum` computes $\mathbf{p}_e = \gamma m_e \mathbf{v}$, `populate` samples exact 2D Maxwell–Jüttner at $t = 0$ (`64x64` Metal, `T = 5, c = 5`: `max |v| < 5`, virial & `<K_e>` within `5%`), and a stage-isolated (`['thermostat', 'finishStep']`) `64x64` Metal free-electron gas (`N = 4,096`, `600` steps, built at `T = 0.25` then `setWorldParams({ c: 5, surroundingsTemperature: 5, heatExchangeRate: 2.0, dt: 0.025, coreRadius: 0.5, dampedWall: true })`) satisfies **both** $\tfrac12\langle\mathbf{p}\cdot\mathbf{v}\rangle = T = 5.0$ within **`<= 3%`** and $\langle K_e\rangle = T(1 + T / (m_e c^2 + T)) = 35/6 \approx 5.8333$ within **`<= 3%`** with $\max |\mathbf{v}| < c$.
+    * **Metal `R(T)` handoff (`F6`):** code-fit measurement on `f6-metal-temperature` (`T = 0.25, 0.65 eV`, Dawn `llvmpipe`) gives `I_metal(0.25) = -0.3386 A` vs `I_metal(0.65) = -0.5675 A` (`R(0.65)/R(0.25) = 0.597x < 1.3x`) because legacy `pump` + `couplePhiToE` inject extra hot carriers across contacts; `F6` metal `displacementOnly` `R(T) >= 1.3x` is assigned to `PHYS-3` (after `PHYS-1B` removes legacy electrode injection).
 * **Architectural / Design Description:**
-  * **Stage A — Reproduce (no `src/` changes):** measure ±4 V and ±10 V DC and the Step 4 AC drive on 3 seeds (`npm run measure -- --preset f4-capacitor --V 4,10 --seeds 1-3 --warm 4000 --window 2000 --probes V_cap,I_in --ammeter mid:35,15,35,25 --backend chrome`), add a gap free-electron count read from a `GpuSnapshot`, and record the baseline with `npm run ladder note PHYS-0B "..."`. Confirm or reject the leads on the GPU.
-  * **Stage B — Energy-based ionization, applied to insulator bond spots only (`spotFreeingEnergy >= 3.0`, the existing semiconductor/insulator split):**
-    * Replace the harmonic spring and freeing radius with the saturating orbital well planned for `PHYS-3`: $U(r) = E_b\,(1 - e^{-k r^2 / (2E_b)})$, with force $-\nabla U$. Free an electron only when its total energy relative to the anchor ($\tfrac12 m |\mathbf v - \mathbf v_{\text{anchor}}|^2 + U(r)$) reaches $E_b$. Under an applied field the combined potential $U(r) - qEr$ then has a real saddle, so barrier lowering emerges from the shape of the well.
-    * Hook points: the bond force in `pushElectrons` (`src/webgpu/stages/push.ts`), the freeing rule in `src/webgpu/stages/bonds.ts`, the spot setup in `src/sim/bonds.ts` if spot parameters change, and the bond potential term of `snapshotEnergy` (`src/webgpu/evaluators.ts`). Keep explicit WGSL struct offset comments.
-    * Semiconductor spots (`< 3.0`) must stay unchanged so the `6B` measurements hold: the new branch is predicated on insulator spots only. Verify with `npm run test:gpu` and `timeout 20m npm run test:long:rtx`; where proof is needed, compare two live same-seed runs behind a temporary world flag (nothing is stored).
-  * **Stage C — Tests:**
-    * **Tier 2:** flip the `L04` `it.fails` and add the hardened Targets through `collectLessonContracts`, so they run on the RTX. Sizing: DC blocking, hot lattice and the breakdown sweep are 14 voltage cases × 3 seeds × 12,000 steps, about 5 × 10^5 steps, which is 25 to 37 minutes at 3 to 4.4 ms per step (`TOOLS-2` exit runs). They cannot share one command. The code-fit pass measures the per-step cost on `f4-capacitor` and splits them into named subsets of under 20 minutes each. Never cut steps, seeds or voltages to fit.
-    * **`npm run test:gpu`** keeps a short single-seed smoke at ±4 V.
-    * **Tier 1:** the critical-field, energy and dielectric-ratio scenarios in `tests/gpu/`, built in `tests/gpu/helpers/microScenes.ts`.
-    * Update the `@invariants` headers of `src/webgpu/stages/bonds.ts` and `src/webgpu/stages/push.ts`, and append `## Amendment (<Month YYYY>)` to the ADR that governs bond events (`docs/adr/0008`, plus any ADR that defines the spring model).
-  * **Out of scope / forbidden:** raising `Insulator` `bindingEnergy`, `energyOffset` or `bondStiffness` as tuning knobs; blocking conductor-to-insulator capture outright (filling insulator holes from the metal is physical, since the insulator valence band lies below the metal Fermi level); clamping `rho` or `phi`; changing the capture gates (`efScale`, `0.54`, `dotDv`) or `thermoScale` (all `PHYS-3`).
-  * **Decision gate:** if the Targets cannot be met within these rules, record the measurements, set `PHYS-0B` to `BLOCKED`, and stop for Elephant review. Meanwhile the `L04` storyboard may only use voltages measured to be leak-free; do not hide the leak in the copy.
+  * **Mutation contract:** read `docs/audits/PHYS-1A-mutants.json` (`A1`–`A13`) alongside this spec; keep the local variable names quoted below verbatim so every mutant snippet matches once (`0 INVALID`).
+  * **Experiment 1 closed-box ablation (`closedBox(20, 20, 11)`, `heatExchangeRate: 0`, `dampedWall = false`, 2,000 steps):**
+    * Baseline `K = 0.6` (`F6.1`): `relDrift(0.025) = 4.47e-2`, `relDrift(0.0125) = 2.35e-2`, `slope: 1.15e-3 -> 7.17e-4`.
+    * Baseline `K = 0, dirichletRelaxation = false`: `relDrift(0.025) = 2.66e-2 -> 2.40e-2`, `slope: 7.90e-4 -> 7.55e-4` (non-converging).
+    * Baseline `K = 0, dirichletRelaxation = true`: `relDrift(0.025) = 2.23e-1` (`slope = 2.08e-3`, `+72.14` EM field injection from `couplePhiToE`, owned by `PHYS-1B`).
+    * `K = 0, pushOnly` (`no EM`, `core = 2.0` / `0.0`): `relDrift = 4.17e-4` / `4.07e-4`, `slope = -3.37e-5` / `-3.49e-7` (particle/wall/core integrator is already symplectic).
+    * `A1` only (1-ULP specular bounce without `EDGE_EPS`): `F6.1 relDrift = 4.47e-2`, `K = 0 slope = 7.90e-4`.
+    * `A1 + sampleForceE` (keeping `DEPOSIT_SNAP = 256`): `F6.1 relDrift = 1.36e-2 -> 5.20e-3`, `K = 0 slope = 1.38e-4 -> 7.90e-5` (`5.7x` reduction; removing `DEPOSIT_SNAP` gives `6.46e-3`, so `DEPOSIT_SNAP = 256` per ADR-0003/ADR-0007 stays untouched).
+    * Full `PHYS-1A` minus `sampleForceE` (reverting `pushElectrons` to `sampleE` -> mutant `A3`): `F6.1 relDrift(0.025) ~ 4.5e-2 > 0.02` (relativistic corrections are `< 1%` at `T = 0.25, c = 10`, so `A3` is cleanly killed by `F6.1`/`F6.3`).
+    * Full `PHYS-1A`: `F6.1` seeds `11, 12, 13` measure `relDrift(0.025) = 1.47e-2, 1.38e-2, 1.35e-2` (`< 0.02`), `fineK.slope` in `[-4.8e-5, +9.1e-5]` (`|fineK.slope| < 2.0e-4`), and `slope(0.0125)/slope(0.025) = 0.182x, -0.104x, 0.363x` (`|ratio| <= 0.5`).
+  * **Adjoint Esirkepov force interpolation (`sampleForceE` in `src/webgpu/wgsl/common.ts`, callers in `src/webgpu/stages/push.ts`):**
+    * Delete `const EDGE_EPS: f32 = 1e-4;` in `src/webgpu/wgsl/common.ts` (and remove `EDGE_EPS` from `common.ts`'s `@scope` header).
+    * Add `fn sampleForceE(p: vec2<f32>) -> vec2<f32>` in `WGSL_FIELD_SAMPLE` (`src/webgpu/wgsl/common.ts`) with `let nx = params.nx; let ny = params.ny; let nEx = nx * (ny + 1u); let strideEy = nx + 1u; let fk = f32(max(2, i32(round(1.0 / params.dx))));`:
+      * `Ex` (`S_0(x) S_1(y)`): `ix = u32(clamp(i32(floor(p.x * fk)), 0, i32(nx) - 1))`, `vy = clamp(p.y * fk, 0.0, f32(ny))`, `j0 = min(u32(floor(vy)), max(ny, 1u) - 1u)`, `j1 = min(j0 + 1u, ny)`, `fy = vy - f32(j0)`, `let ex = (1.0 - fy) * fieldEB[j0 * nx + ix] + fy * fieldEB[j1 * nx + ix];` (`A1`).
+      * `Ey` (`S_1(x) S_0(y)`): `ux = clamp(p.x * fk, 0.0, f32(nx))`, `i0 = min(u32(floor(ux)), max(nx, 1u) - 1u)`, `i1 = min(i0 + 1u, nx)`, `fx = ux - f32(i0)`, `jy = u32(clamp(i32(floor(p.y * fk)), 0, i32(ny) - 1))`, `let ey = (1.0 - fx) * fieldEB[nEx + jy * strideEy + i0] + fx * fieldEB[nEx + jy * strideEy + i1];` (`A2`).
+    * In `pushElectrons` (`src/webgpu/stages/push.ts`), change `var eSample = sampleE(e.pos);` to `var eSample = sampleForceE(e.pos);` (`A3`), and at the top of `if (eMat == 6 || eMat == 7)` re-sample `eSample = sampleE(e.pos);` (legacy contact-pad boundary reach while `fieldEB` is zeroed inside pads until `PHYS-1B`).
+    * In `pushNuclei` (`src/webgpu/stages/push.ts`), change `let eSample = sampleE(nuc.pos);` to `let eSample = sampleForceE(nuc.pos);`; `pushNuclei` stays Newtonian Euler (`M >= 200`, does not call `borisPush` or `crossMaterialBoundary`). Keep `sampleE` unchanged in `pump.ts` (`:83`, retired in `PHYS-1B`), `bonds.ts`, `thermostat.ts` (`reduceDiagnostics`), and `renderShaders.ts`.
+  * **1-ULP specular reflection & `dampedWall` vacuum confinement (`src/webgpu/stages/push.ts`):**
+    * Define pure-float `fn oneUlpBelow(upper: f32) -> f32 { return upper - max(1e-7, abs(upper) * 1.1920929e-7); }` (`A4`; `1–2 f32 ULP` below `upper` for `|upper| >= 1`, `1e-7` floor near `0`) and `fn reflectIntoCell(refl: f32, cellIdx: i32) -> f32 { return clamp(refl, f32(cellIdx), oneUlpBelow(f32(cellIdx + 1))); }`. Never use `bitcast<f32>(bitcast<u32>(upper) - 1u)` (triggers a Mesa `llvmpipe` LLVM vectorization bug on `0.0` / negative lanes).
+    * Replace all `EDGE_EPS` clamps in `handleXCrossing`, `handleYCrossing`, `crossMaterialBoundary`, and `reflectDomain` with `reflectIntoCell` on cell bounces and `clamp(-pos, 0.0, oneUlpBelow(sceneW|sceneH))` / `clamp(2.0 * (sceneW|sceneH) - pos, 0.0, oneUlpBelow(sceneW|sceneH))` on outer domain bounces. Leave `confineToMaterial` (`eps = 1e-3` fallback, owned by `PHYS-3`) untouched.
+    * Guard `MaterialCode.Vacuum` (`0` / `0u`) in `dampedWall` mode so un-clamped tail electrons ($K_e > 6.0\text{ eV}$) reflect specularly inside `crossMaterialBoundary`: add `if (dampedWall && mFrom > 0u && mTo == 0u) { return 1e30; }` in `transitionDeltaMat` and `if (paramDampedWall() && mFrom > 0 && mTo <= 0) { return 1e30; }` in `transitionDelta`.
+  * **Relativistic Boris push, `pump.ts` guard & single-helper 4-momentum barriers (`src/webgpu/stages/push.ts`, `src/webgpu/stages/pump.ts`):**
+    * In `borisPush` (`src/webgpu/stages/push.ts:60`), **change** `max(1e-6, ...)` to `let gamma0 = 1.0 / sqrt(max(1e-7, 1.0 - vSq * invCSq));` (matching `f32` resolution; `A6` `let tz = (qmHalf * bz) / gammaMinus;` stays intact). In `pushElectrons`, call `e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt, params.c);` (`A5`) and delete `MAX_FREE_ELECTRON_SPEED` and its speed-clamp block.
+    * In `src/webgpu/stages/pump.ts` (`:315`), map spawned `(vx, vy)` as proper velocity `let uSpawn = vec2<f32>(vx, vy); electrons[targetIdx].vel = select(uSpawn, uSpawn / sqrt(1.0 + dot(uSpawn, uSpawn) / (params.c * params.c)), params.c > 0.0);` so injected carriers satisfy $|\mathbf{v}| < c$ until `PHYS-1B` retires `pump.ts`.
+    * Define **one shared WGSL helper** `struct Barrier4MomResult { vel: vec2<f32>, reflected: u32, _pad: u32 }` (with byte offset/size comments) and `fn crossBarrier4Mom(vel: vec2<f32>, nHat: vec2<f32>, delta: f32, m: f32) -> Barrier4MomResult` called by both `handleXCrossing` (`nHat = vec2<f32>(select(-1.0, 1.0, res.vel.x >= 0.0), 0.0)`) and `handleYCrossing` (`nHat = vec2<f32>(0.0, select(-1.0, 1.0, res.vel.y >= 0.0))`) so `A7` and `A8` each match once:
+      * `let un = dot(vel, nHat); let vTang = vel - un * nHat;` (if `delta >= 1e20`, return reflected `vel - 2.0 * un * nHat` immediately).
+      * `let c2 = params.c * params.c; let invC2 = 1.0 / c2; let gamma = 1.0 / sqrt(max(1e-7, 1.0 - dot(vel, vel) * invC2));`
+      * `let unProper = gamma * un; let uTang = gamma * vTang; let dGamma = -delta / (m * c2); let gammaNew = gamma + dGamma;`
+      * `let unSqNew = unProper * unProper + dGamma * (2.0 * gamma + dGamma) * c2;` (`A7`).
+      * `if (gammaNew <= 1.0 || unSqNew <= 0.0) {` (`A8`) return reflected `vel - 2.0 * un * nHat`, `reflected = 1u`; else `let uNew = uTang + sqrt(unSqNew) * nHat; return Barrier4MomResult(uNew / sqrt(1.0 + dot(uNew, uNew) * invC2), 0u, 0u);`.
+    * In `crossMaterialBoundary`, define `let invC2 = 1.0 / (params.c * params.c); let gammaInit = 1.0 / sqrt(max(1e-7, 1.0 - dot(pv.vel, pv.vel) * invC2)); let initialEkin = (gammaInit * gammaInit * m * dot(pv.vel, pv.vel)) / (gammaInit + 1.0);` for the two-axis diagonal fallback (`if (deltaFinal > initialEkin)` -> reflect axis velocities and `reflectIntoCell`).
+  * **Proper-velocity bond kicks/recoil, Dunkel–Hänggi thermostat, 2D Maxwell–Jüttner `populate` & evaluators (`src/webgpu/stages/bonds.ts`, `src/webgpu/stages/thermostat.ts`, `src/sim/bonds.ts`, `src/webgpu/evaluators.ts`):**
+    * In `WGSL_BOND_HELPERS` (`src/webgpu/stages/bonds.ts`), add `fn electronMom(v: vec2<f32>) -> vec2<f32> { let invG = sqrt(max(1e-7, 1.0 - dot(v, v) / (params.c * params.c))); return (params.electronMass / invG) * v; }` (`A9`), `fn electronKe(v: vec2<f32>) -> f32`, `fn properSpeedFromKe(ke: f32) -> f32` ($c\sqrt{t(t+2)}$ with $t = \max(0, ke)/(m_e c^2)$), and `fn addProperVelKick(v: vec2<f32>, du: vec2<f32>) -> vec2<f32>` (`uNew = gamma * v + du`, `uNew / sqrt(1.0 + dot(uNew, uNew) / (params.c * params.c))`). Apply per site:
+      1. `freeing` branch 1 (`:231-232`): `uOut = max(0.5, properSpeedFromKe(dEneed))`, `e.vel = addProperVelKick(e.vel, uNorm * uOut)` (branch 1 has no nuclear momentum recoil today; deferred to `PHYS-2A`).
+      2. `freeing` P-contact (`:263-269`) and `!paramDampedWall()` `intoConductor` (`:319-328`): `uInject = properSpeedFromKe(max(0.0, deltaPhi))`, `vBefore = e.vel`, `e.vel = addProperVelKick(vBefore, dirVec * uInject)`, `nuc.vel -= (electronMom(e.vel) - electronMom(vBefore)) / nuc.mass`.
+      3. `captureApply` (`:683-795`): use `dPe = electronMom(anc.vel) - electronMom(e.vel)` across all 3 recoil branches (`dampedWall`, `!dampedWall && nB >= 0`, `!dampedWall && nB < 0`); in `dampedWall` compute lab-frame kinetic release `(electronKe(vBefore) + 0.5 * MA * dot(vNucBefore, vNucBefore)) - (electronKe(anc.vel) + 0.5 * MA * dot(nucA.vel, nucA.vel)) + bindingTerm`, and in `!dampedWall && nB >= 0` replace `0.5 * m * v^2` at `:733` and `:745` with `electronKe(...)`.
+      4. `hopChoose` (`:951-955`): `vBefore = e.vel`, `eMut.vel = addProperVelKick(vBefore, dv * bestVacU)`, `nuc.vel -= (electronMom(eMut.vel) - electronMom(vBefore)) / nuc.mass` (`vTarget` kick itself is retired in `PHYS-2A`).
+    * In `thermostatElectrons` (`src/webgpu/stages/thermostat.ts`), write exact Dunkel–Hänggi momentum-space OU (`D_u = eta * T / m_e`, stationary $\exp(-\gamma m_e c^2 / T)$):
+      * `let invC2 = 1.0 / (params.c * params.c); let gamma0 = 1.0 / sqrt(max(1e-7, 1.0 - dot(e.vel, e.vel) * invC2)); let u0 = gamma0 * e.vel;`
+      * `let gammaEff = params.heatExchangeRate / gamma0;` (`A10`), `let dt = params.dt; let gDt = gammaEff * dt; let damping = select(exp(-gDt), 1.0 - gDt, gDt < 0.02);`
+      * `let factor = select((1.0 - damping * damping) * gamma0 * params.surroundingsT, 2.0 * params.heatExchangeRate * params.surroundingsT * dt, gDt < 0.02);` (`A13` — includes `gamma0` so $\sigma_u^2 = D_u (1 - d^2) / (\eta/\gamma_0) = (1 - d^2)\gamma_0 T / m_e$).
+      * `let sigmaU = select(0.0, sqrt(factor / params.electronMass), factor > 0.0 && params.electronMass > 0.0);` (`boundScale` unchanged on `e.bound == 1u` until `PHYS-2A`; `sigma = select(sigmaU, sigmaU * boundScale, e.bound == 1u)`), `let u1 = u0 * damping + sigma * norm; e.vel = u1 / sqrt(1.0 + dot(u1, u1) * invC2);`. Nuclei stay Newtonian in `thermostatNuclei` and `reduceDiagnostics`.
+    * In `src/sim/bonds.ts` (`populate`), add one helper `sampleThermalElectronVel(rng, T, mass, c)` used at all 4 free-electron sites (`:657, :685, :746, :764`) and `addProperVel2D(anc.vx, anc.vy, dux, duy, w.c)` at the `T > 0`-guarded bound site (`:629-630`, preserving RNG call count at both `T > 0` and `T = 0`): draw `zx = rng.normal(), zy = rng.normal()`; if `!(T > 0) || !(mass > 0)` return `[0, 0]`; set `s = 0.5 * (zx * zx + zy * zy)`, `tau = (T / (mass * c * c))` (`0` if `!(c > 0 && Number.isFinite(c))`), solve 2D Maxwell–Jüttner radial survival $y - \ln(1 + \tau y / (1 + \tau)) = s$ from $y_0 = s + \ln(1 + \tau s / (1 + \tau))$ in 4 Newton steps, then `const gamma = 1 + tau * y; const scale = (sigmaE * Math.sqrt(y * (1 + 0.5 * tau * y))) / (Math.sqrt(s) * gamma);` (`A11`), returning `[scale * zx, scale * zy]`.
+    * In `src/webgpu/evaluators.ts`: in `snapshotEnergy`, `const invC2 = world.c > 0 ? 1 / (world.c * world.c) : 0;`, `const v2 = vx * vx + vy * vy;`, `const gamma = 1 / Math.sqrt(Math.max(1e-7, 1 - v2 * invC2));` (`A12`), `kineticElectrons += (gamma * gamma * me * v2) / (gamma + 1);` (`GPU-ONLY-1` `M1`); in `snapshotMomentum`, `const g = 1 / Math.sqrt(Math.max(1e-7, 1 - (vx * vx + vy * vy) * invC2));` and `if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += g * me * vx;` (`GPU-ONLY-1` `M11`, plus `pyElectrons += g * me * vy;`).
+  * **Existing tests, mutant specs, docs & gap restatements to update in lockstep:**
+    * **Explicit `c: 5` in fixtures:** pass `c: 5` explicitly in every fixture quoting $c = 5$ values (`DEFAULT_WORLD.c` is `10`).
+    * **`tests/gpu/tier1-fermi.test.ts` (relativistic single-step impulse):** at lines `393-394`, `498-499`, and `629-630`, 1 step of relativistic `borisPush` sets proper velocity $\mathbf{u} = \gamma \mathbf{v} = (\mathbf{F}/m_e)\Delta t$, so extract `gpuFx = (gamma * vx) / dt`, `gpuFy = (gamma * vy) / dt` with `gamma = 1 / Math.sqrt(1 - (vx * vx + vy * vy) / (state.world.c * state.world.c))`.
+    * `tests/gpu/push.test.ts`: in `'keeps all free electrons strictly inside conductor sites under high field and corner collisions'`, pass `{ dampedWall: true, c: 5 }` to `buildSimState` and assert `Math.hypot(vx, vy) < state.world.c`.
+    * `tests/gpu/adversarial-limits.test.ts`: update `@module`/`@scope` header (retiring `3.4` clamp prose); pass `{ c: 5, dampedWall: false, fermiPressure: 0, coreRepulsion: 0, heatExchangeRate: 0 }` in subcases 1–3 (`vx = 3, dU = 4 -> gamma' = 1.09, vx' = 5 * sqrt(1 - 1 / 1.09^2)`; subcase 3 `vx = 2.8`, $K_e \approx 5.175\text{ eV} < 6.0\text{ eV}$ reflects while `vx = 3.0`, $K_e = 6.25\text{ eV}$ transmits), add subcase 4 (`dampedWall: true, coreRadius: 0.5, c: 5`, `vx = 4.5` reflects at `MaterialCode.Vacuum`), and evaluate relativistic $K_e$ in the 100-grazing-reflections test.
+    * `tests/gpu/bonds.test.ts` & `tests/sim/bonds.test.ts`: add relativistic (`|v| = 3.5, c = 5`, $\gamma \approx 1.40$) capture and P-contact release momentum conservation tests (`|<p_e + p_nuc>_after - <p_e + p_nuc>_before| < 1e-4`, killing `A9`) in `tests/gpu/bonds.test.ts`, and `64x64` Metal `T = 5, c = 5` `populate` subluminal + MJ virial/`<K_e>` test (killing `A11`) in `tests/sim/bonds.test.ts`.
+    * `tests/gpu/thermostat.test.ts`: update `:210-250` single-step Dunkel–Hänggi variance check for `gamma0` / proper velocity, and add the `64x64` Metal `T = 5, c = 5` `<= 3%` MJ equipartition test (killing `A10` and `A13`).
+    * `tests/webgpu/evaluators.test.ts` & `docs/audits/GPU-ONLY-1-mutants.json`: add `docs/audits/PHYS-1A-mutants.json` to `@invariants` line 7; in `'M1: ...'` (`c: 5, me: 1`), use `f32`-exact `v = (3, 0)` (`gamma = 1.25, kineticElectrons === 6.25`, `total === 31.25` to `1e-12`, killing both `M1` -> `14.0625` and `A12` -> `4.5`) plus `v = (1.5, 2.0)` (`25 * (2 / Math.sqrt(3) - 1)` to `1e-12`) and low-$|v|/c$ cancellation; update `'D11 & D12: ...'` and `'M10 & M11: ...'` (`c: 5`) for relativistic $K_e$ and $\gamma m_e \mathbf{v}$; update `GPU-ONLY-1-mutants.json` `M1` (`mutatedSnippet: "kineticElectrons += gamma * gamma * me * v2;"`) and `M11` (`originalSnippet: "if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += g * me * vx;"`, `mutatedSnippet: "pxElectrons += g * me * vx;"`). Also verify `tests/gpu/engine.test.ts`, `tests/gpu/evaluators.test.ts`, and `tests/webgpu/evaluators-morph.test.ts` stay green.
+    * **Owner retags across test suites & `docs/KNOWN-INCONSISTENCIES.md`:** in `tests/long/lesson-contracts.test.ts`, keep `KNOWN_GAP_RESTATEMENTS` length `36`, set `target` union to `'tier1' | 'tier2' | 'PHYS-1A' | 'PHYS-1B' | 'PHYS-1C' | 'PHYS-2A' | 'PHYS-2B' | 'PHYS-3' | '6A-R'`, and retag `f1-wide-vs-narrow:3:I_wide` prose, `f3-energy-through-field:-1:I_wire`, `F1`, `F3` -> `PHYS-1B`; `f5-inductor:1..3:V_switch`, `F5`, `L05` `it.fails` -> `PHYS-1C`; `F4`, `L04` `it.fails`, `L06` comment -> `PHYS-2A`; `f8-pn-diode:*`, `F8` -> `PHYS-2B`; `F6` -> `PHYS-3` (noting `F6.1`/`F6.3` closed in `PHYS-1A`). Update matching `it.fails`/comment owner strings in `tests/gpu/tier1-relations.test.ts` (`PHYS-1B`), `tests/gpu/lessons-tier2.test.ts` (`PHYS-1B`, `PHYS-1C`, `PHYS-2A`), `tests/gpu/sessionController.test.ts` (`f8` `8x` -> `PHYS-2B`), `tests/gpu/tier1-conservation.test.ts` (`@scope` & `F6.1` title), and move `docs/KNOWN-INCONSISTENCIES.md` §2.4 "Tier 1 `F6.1` closed-box energy conservation" to §1 Resolved.
+    * **ADRs & generated indexes:** append dated amendments to `docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md` (superseding $v_{\max} \le 0.1c$ via relativistic kinematics; `checkStability` `speedRatio > 0.1` remains advisory), `docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md` (`sampleForceE` adjoint gather), `0007`, `0010`, and `0021`; regenerate `npm run graph:docs`.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Carbon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 130 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase PHYS-1A: Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics** from this handoff slice and `docs/audits/PHYS-1A-mutants.json` (`A1`–`A13`). Measure on `WebGPUEngine` only, keep mutant snippet variable names verbatim, and follow the failure policy in Targets.
+
+  1. **Stage A — Adjoint force gather & 1-ULP walls (green checkpoint):** delete `EDGE_EPS` in `src/webgpu/wgsl/common.ts`, add `sampleForceE` (`strideEy = nx + 1u`), wire `pushElectrons` (re-sampling `sampleE` inside `eMat == 6 || eMat == 7`) and `pushNuclei` in `src/webgpu/stages/push.ts`, replace `EDGE_EPS` bounces with `oneUlpBelow` / `reflectIntoCell`, and add the `dampedWall` `Vacuum` (`0`/`0u`) `1e30` guard in `transitionDeltaMat` & `transitionDelta`. Flip `F6.1` and upgrade `F6.3` in `tests/gpu/tier1-conservation.test.ts`, add the `dx = 0.5, 0.25, 0.1` interior/boundary adjointness and `oneUlpBelow` bounce tests in `tests/gpu/tier1-particles.test.ts`, and verify `npx tsx scripts/wgsl-check.ts && npm run typecheck && bash scripts/test-gpu.sh tests/gpu/tier1-conservation.test.ts tests/gpu/tier1-particles.test.ts`.
+  2. **Stage B — Relativistic evaluators, Boris & 4-momentum barriers (green checkpoint):** update `snapshotEnergy` (`gamma`, `kineticElectrons`) and `snapshotMomentum` (`g`) in `src/webgpu/evaluators.ts` + `GPU-ONLY-1-mutants.json` (`M1`, `M11`) + `tests/webgpu/evaluators.test.ts`; change `borisPush` floor to `1e-7`, pass `params.c` in `pushElectrons`, delete `MAX_FREE_ELECTRON_SPEED`, guard spawned `vel` in `src/webgpu/stages/pump.ts`, and implement single-helper `crossBarrier4Mom` + relativistic `initialEkin` in `src/webgpu/stages/push.ts`. Update `tier1-fermi.test.ts` (`gamma * v / dt`), `tier1-particles.test.ts` (cyclotron + 4-momentum barriers), `push.test.ts`, and `adversarial-limits.test.ts`; verify `npm run typecheck && npm test && bash scripts/test-gpu.sh tests/gpu/tier1-particles.test.ts tests/gpu/tier1-fermi.test.ts tests/gpu/push.test.ts tests/gpu/adversarial-limits.test.ts tests/gpu/evaluators.test.ts tests/gpu/engine.test.ts`.
+  3. **Stage C — Relativistic bonds, Dunkel–Hänggi thermostat & 2D Maxwell–Jüttner `populate`:** add `electronMom`, `electronKe`, `properSpeedFromKe`, `addProperVelKick` in `src/webgpu/stages/bonds.ts` across the listed sites; implement Dunkel–Hänggi `thermostatElectrons` (`gammaEff`, `factor` with `gamma0`, `sigmaU`) in `src/webgpu/stages/thermostat.ts`; implement `sampleThermalElectronVel` and `addProperVel2D` in `src/sim/bonds.ts`; add/update tests in `tests/gpu/bonds.test.ts`, `tests/sim/bonds.test.ts`, and `tests/gpu/thermostat.test.ts`.
+  4. **Stage D — Retags, headers, ADRs & full gate:** apply the 6-phase owner retags (`lesson-contracts.test.ts`, `tier1-relations.test.ts`, `lessons-tier2.test.ts`, `sessionController.test.ts`), move `F6.1` to Resolved in `docs/KNOWN-INCONSISTENCIES.md`, synchronize `@module` headers, append dated ADR amendments (`0001`, `0003`, `0007`, `0010`, `0021`), and run `npm run graph:docs`. Verify `npx tsx scripts/wgsl-check.ts && npm run headers:audit && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build && npm run graph:docs -- --check && npm run ladder:validate`, then `timeout 20m npm run test:long:rtx`. Commit implementation, run `npm run mutation:verify -- docs/audits/PHYS-1A-mutants.json`, `npm run mutation:baseline` + `npm run mutation:hardened` on `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/GPU-ONLY-2-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, and `docs/audits/PHYS-1A-mutants.json` (`100% KILLED, 0 SURVIVED, 0 INVALID`), commit reports, and run `npm run ladder done PHYS-1A`.
+  ```
+* **Missing Information / TODOs:**
+  * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`
+  * **Goldfish Focus:** Verify (1) discrete adjointness between `sampleForceE` ($S_0 S_1$ / $S_1 S_0$ with `fk = round(1/dx)`, `strideEy = nx + 1u`) and `depositSegment` across interior and boundary Yee cells at `dx = 0.5, 0.25, 0.1` on `1/256`-snapped points, plus preserving `sampleE` inside `eMat == 6 || eMat == 7` and `pump.ts` until `PHYS-1B`; (2) IEEE-754 safety of `oneUlpBelow`, `1e-7` gamma floor, single-helper `crossBarrier4Mom` (`unSqNew` cancellation, grazing TIR, steep `dU < 0` downward steps, diagonal fallback in `crossMaterialBoundary`, and `dampedWall` `Vacuum` reflection); (3) relativistic momentum/energy handling across `bonds.ts` (`freeing`, `captureApply`, `hopChoose`) and Dunkel–Hänggi Maxwell–Jüttner stationarity (`factor` with `gamma0`) in `thermostatElectrons` + exact 2D MJ `sampleThermalElectronVel` in `populate`; (4) completeness of test/mutant updates (`tier1-fermi.test.ts` proper impulse, `GPU-ONLY-1-mutants.json` `M1`/`M11`, `PHYS-1A-mutants.json` `A1`–`A13`, `lesson-contracts.test.ts` retags).
+  * **[Handoff Note]:** Code-fit pass 2026-11-11: Verified live bodies in src/webgpu/wgsl/common.ts (sampleE, sampleB, EDGE_EPS), src/webgpu/stages/{push,bonds,thermostat,deposit,pump}.ts, src/sim/bonds.ts (populate), src/webgpu/evaluators.ts, and all affected GPU/unit/long suites in a disposable /tmp/ec-phys-poc clone (now deleted) plus post-Goldfish verification (verify-goldfish-fixes.mjs). Measured closedBox(20,20,11) 2,000-step ablation (dampedWall=false): baseline F6.1 K=0.6 relDrift=4.47e-2 (dt=0.0125: 2.35e-2), K=0 dirichletRelaxation=false relDrift=2.66e-2 (slope 7.90e-4 -> 7.55e-4), K=0 dirichletRelaxation=true relDrift=2.23e-1 (+72.14 couplePhiToE injection, PHYS-1B), K=0 pushOnly relDrift=4.17e-4, A1-only relDrift=4.47e-2, A1+sampleForceE (keeping DEPOSIT_SNAP=256) F6.1 relDrift=1.36e-2 -> 5.20e-3 & K=0 slope=1.38e-4 -> 7.90e-5, full PHYS-1A minus sampleForceE relDrift ~4.5e-2 (> 0.02, kills A3), and full PHYS-1A F6.1 relDrift(0.025)=1.47e-2, 1.38e-2, 1.35e-2 (< 0.02) and direct F6.3 slope ratios 0.182x, -0.104x, 0.363x (|fineK.slope| < 2.0e-4 & <= 0.5x) across seeds 11..13. Verified 4-momentum dU=-40 eV step (|v1|/c=0.9318 < 1), Dunkel-Hanggi Langevin with gamma0 noise factor at T=5, mc^2=25, N=4096, 600 steps (0.5<p.v>=4.967, 0.66% err vs 5.0; <Ke>=5.789, 0.76% err vs 5.833; noDragGamma 12.7% err, noNoiseGamma 15.1% err -> <= 3% bound), exact 2D MJ sampleThermalElectronVel (virial=5.038, ke=5.884, max |v|=4.87 < 5 at N=20000), tier1-fermi proper-impulse (gamma*v/dt), and f6-metal-temperature (R ratio 0.597x -> PHYS-3 after PHYS-1B).
+  * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G2-8, G2-9, G2-10, G2-11, G2-12, G2-13, G2-14, G2-15, G2-16, G3-1, G3-2, G3-3, G3-4, G3-5, G3-6, G3-7, G3-8, G3-9, G3-10, G3-11, G3-12, G3-13, G4-1, G4-2, G4-3, G4-4, G4-5, G4-6, G4-7, G4-8, G4-9, G4-10, G4-11, G4-12, G4-13, G4-14, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6
+
+---
+
+## Phase `PHYS-1B`: Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Poynting Smoothness & Width Scaling
+
+* **Phase ID:** `PHYS-1B`
+* **Status:** BLOCKED (PHYS-1A)
+* **Depends On (Upstream):** `PHYS-1A`
+* **Depended On By (Downstream):** `PHYS-1C`
+* **Functional Description:**
+  * Replaces the entire ad-hoc PSU / electrode stack (`pump.ts` quantized single-step teleports + `ribbonCharge` sheets, `snapshotPhi`/`pinPhi`/`relaxPhi`/`couplePhiToE` `0.05` longitudinal replenishment, `fieldEB = 0` electrode-interior clamping, `contactUnsticking`, `vDrift`, cooldowns, reserve floors, and startup voltage ramps) with a continuous pad-buffered Thevenin boundary closure.
+  * Eliminates Poynting-vector (`S = E x B / mu0`) spawn/despawn shockwaves by decoupling smooth per-step continuous external Thevenin current $\Delta Q_{\text{ext}} = I_{\text{ext}} \Delta t$ into a sub-elementary pad surface-charge reservoir $\rho_{\text{pad}}[g]$ from strictly local zero-monopole-jump carrier thermalization (`bound: 2 <-> 0` at exact particle CIC weights).
+  * Fixes the rendering shader's missing $\mu_0^{-1} = \varepsilon_0 c^2$ factor (`25x` under-scaling at `c = 5`) and spatial Poynting phase jitter (`renderShaders.ts`).
+  * **Targets this phase owns:**
+    * **Exact discrete Gauss law & continuity across pad transfers (Tier 1, oracle rank 1):** $\nabla_h \cdot \mathbf{E} - (\rho_{\text{particles}} + \rho_{\text{pad}})/\varepsilon_0$ stays invariant to `f32` precision across continuous external drive and `2 <-> 0` pad carrier swaps, and `snapshotTotalCharge` (`src/webgpu/evaluators.ts`) includes $\sum_g \rho_{\text{pad}}[g] \Delta x^2$ so closed/driven total charge is conserved identically.
+    * **Poynting smoothness & causal light-cone propagation (Tier 1, rank 1/2):** steady DC drive exhibits smooth laminar exterior Poynting flux without `40 A` single-step spikes, and step-on field propagation obeys $v_{\text{front}} \le c$ (`F2` causality — zero instantaneous far-end potential jump).
+    * **`F1` & `L03` Ohmic width scaling (Tier 1 & Tier 2):** flip `F1` `I(H = 6) / I(H = 3)` in `[1.6, 2.4]` (`tests/gpu/tier1-relations.test.ts`) and `L03` constriction width scaling `|I(neck = 6)| / |I(neck = 3)| >= 1.6` (`tests/gpu/lessons-tier2.test.ts`) from `it.fails` to `it` unchanged.
+    * **`F3` Poynting energy balance & lattice Joule heating (Tier 1 & Tier 2):** Poynting flux integrated into a driven resistive strip matches Joule heating + lattice thermal energy rate within `balanceError <= 0.32` (recovering `git show a456012^:feasibility/cases/f3-energy-through-field.ts` as a Tier 1 micro-scenario and closing `KNOWN-INCONSISTENCIES.md` §2.4 "Lesson heating and generation").
+    * **Single-terminal MOSFET gate charging & multi-electrode support:** insulated single-electrode gates (`L10`) and multi-electrode presets charge capacitively against circuit ground without requiring a paired `ContactMinus`/`ContactPlus` recirculation partner.
+* **Architectural / Design Description:**
+  * **Extended `rho` layout (`rho[0 .. 3 * nRho)` in `src/webgpu/state.ts`, `deposit.ts`, `evaluators.ts`):**
+    * `rho[0 .. nRho)`: `rho_total = rho_particles + rho_pad`.
+    * `rho[nRho .. 2 * nRho)`: `q_free` (raw snapped `bound == 0` CIC weights from `PHYS-0D`).
+    * `rho[2 * nRho .. 3 * nRho)`: `rho_pad` (continuous electrode reservoir charge density, initialized to `0` at neutral `t = 0`).
+    * `depositConvert` (`src/webgpu/stages/deposit.ts`) writes `rho[idx] = f32(accRho) / (CHARGE_SCALE * dx * dx) + rho[2u * nRho + idx]` so particle motion never wipes `rho_pad`.
+  * **Post-`advanceE` `PadReservoirStage` (`q_free` sync & WGSL atomic constraint — Mandatory Correction 3):**
+    * Runs *after* `deposit` and `advanceE` so `advanceE` sees zero instantaneous change in `rho_total` during the current step.
+    * Spawning (`bound: 2 -> 0` at pad site with thermal Maxwell–Jüttner velocity, zero `vDrift` kick) deposits $-w_{\text{snap},p,g}/\Delta x^2$ into `rho_pad` (`+w_snap / dx^2` into `rho_pad` to cancel the new $-e$ particle on the next `deposit`) and **must simultaneously add $+w_{\text{snap},p,g}$ to `q_free` (`rho[nRho .. 2 * nRho)`)** while leaving `rho_total[0 .. nRho)` untouched until the next `deposit`; absorbing (`0 -> 2`) subtracts $+w_{\text{snap},p,g}/\Delta x^2$ from `rho_pad` and **subtracts $w_{\text{snap},p,g}$ from `q_free`**. Without this `q_free` sync, `pushElectrons` on the next step would subtract `ws_pg` from stale `q_free` and violate `PHYS-0D` zero self-force.
+    * Because baseline WGSL has no `atomicAdd` on `f32` (`rho: array<f32>`), `PadReservoirStage` either binds `accum` (`array<atomic<i32>>`, keeping stage bindings `<= 6/8`) for fixed-point `CHARGE_SCALE` accumulation followed by deterministic fold into `rho_pad` + `q_free`, or serializes per-pad reservoir swaps on thread 0 of each pad's workgroup.
+  * **Causal external bridge drive & voltage sensing (Code-Fit PoC benchmark — Mandatory Correction 4):**
+    * Precompute compact divergence-conforming external return-bridge edge weights $\mathbf{g}_{b,e}$ ($\nabla_h \cdot \mathbf{g}_b = \chi_- - \chi_+$ for 2-terminal PSUs; boundary ground bridge for single-terminal gates) so `advanceE` injects $\mathbf{J}_{\text{ext}} = I_{\text{ext}} \mathbf{g}_b$ on Yee `E` edges and updates $\rho_{\text{pad}} \mathrel{+}= (\Delta t/\Delta x^2)(-\nabla_h \cdot \mathbf{J}_{\text{ext}})$, satisfying discrete continuity identically.
+    * **Benchmark two passive voltage-sensing candidates in `PHYS-1B`'s Code-Fit Pass before locking the spec:**
+      1. **Collocated bridge EMF sensing (preferred baseline):** $V_{\text{bridge}}(\mathbf{E}) = -\sum_e g_{b,e} E_e \Delta x^2$ evaluated directly over the compact bridge $\mathbf{g}_b$ (`O(|supp(g_b)|)`, zero `Psi_e` buffer storage, compatible with Mur open boundaries `boundary == 0u`, strictly causal at speed $c$, exact passivity $\sum_e E_e J_{\text{ext},e} \Delta x^2 = -I_{\text{ext}} V_{\text{bridge}}(\mathbf{E})$, equals $\phi_+ - \phi_-$ in electrostatics, and across `L05` coil turns forms only a localized jumper sheet $\Delta B_z = -\mu_0 I$ with zero steady transverse $\mathbf{E}$).
+      2. **Green's-function reciprocity $\Psi_e$:** $\bar{\phi}_e = \sum_g \Psi_e[g] \rho_{\text{total}}[g] \Delta x^2$ — note its three structural drawbacks: assumes Dirichlet $\phi = 0$ box walls (mismatching Mur open boundaries), requires a global $O(n_{\text{Rho}})$ reduction every step, and $-\varepsilon_0 \nabla_h \Psi_e$ propagates instantaneously ($c = \infty$, risking `F2` causality violation).
+    * Integrate the external circuit state `(I_ext, V_pad)` via damped series-$R_{\text{int}}, L_{\text{ext}}$ Thevenin closure with exact passivity when $V_{\text{src}} = 0$.
+  * **Deletions & `renderShaders.ts` Poynting fix:**
+    * Retire dynamic per-step `snapshotPhi`, `relaxPhi`, `couplePhiToE`, `phiPrev`, `pinPhi` runtime pinning (retaining cold-start `t = 0` Poisson initialization and optional read-only diagnostic $\phi$ solve only if needed by UI telemetry), electrode-interior `E = 0` / `Bz = 0` zeroing in `advanceE` / `advanceB`, `contactUnsticking` in `pushElectrons`, and legacy `PumpStage` heuristics (`minCooldown`, `maxSmoothRate`, `frac`, `needsInteriorReplenish`, `0.42 * nbrDir`, `vDrift`, `evaluateElectrodeVoltage` startup ramp). Update `tests/gpu/pump.test.ts` and `docs/audits/GPU-ONLY-3-mutants.json` (`U1`, `U2`) accordingly.
+    * In `src/webgpu/wgsl/renderShaders.ts`, multiply rendered Poynting vector by $\mu_0^{-1} = \varepsilon_0 c^2$ (via `RenderUniforms`) and replace coordinate-aliased `(worldPos.x + worldPos.y) * 0.3` chevron phase modulation with normalized `atanh`/`log(1 + |S|/S_0)` compression + uniform temporal phase `u.time * speed` along $\hat{\mathbf{S}}$.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Read this handoff file (Phase PHYS-0B: Problem, State, Leads, Hypotheses D1–D4, Targets, Stages A–C, Out of scope, Decision gate) and implement **Phase PHYS-0B: Dielectric Integrity** for `f4-capacitor` (`L04`). Measure on `WebGPUEngine` only.
+  Implement **Phase PHYS-1B: Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Poynting Smoothness & Width Scaling** from this handoff slice. Measure on `WebGPUEngine` only.
 
-  1. Stage A: reproduce the leak with NO `src/` changes, and record the baseline via `npm run ladder note PHYS-0B "<text>"`.
-  2. Stage B: implement the saturating orbital well and the energy-based freeing criterion for insulator spots (`spotFreeingEnergy >= 3.0`) in WGSL, with its potential in `snapshotEnergy`. Leave semiconductor spots untouched.
-  3. Stage C: implement the Targets as Tier 1 scenarios and Tier 2 contracts, in subsets that each run under 20 minutes, and update headers and ADRs. Then restore the storyboard to the spec's ±10 V if the Targets hold there.
-  4. Never weaken a threshold, swap in an easier metric, or tune a material constant to pass. Follow the Decision gate if the Targets are not met.
-  5. Run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, then `timeout 20m npm run test:long:rtx`, then each named subset.
+  1. **Extended `rho` & `PadReservoirStage`:** expand `rho` to `3 * nRho` (`rho_total | q_free | rho_pad`), fold `rho_pad` in `depositConvert`, update `snapshotTotalCharge`, and implement post-`advanceE` `PadReservoirStage` with atomic-safe `rho_pad` + `q_free` `±w_snap` synchronization.
+  2. **Continuous Thevenin closure:** implement the code-fit-selected passive external bridge drive (`J_ext`, `rho_pad` source, `electrodeState`), and remove runtime `couplePhiToE` / `snapshotPhi` / electrode `E, Bz` zeroing / `contactUnsticking` / legacy `pump.ts` teleport heuristics.
+  3. **Poynting rendering:** apply `1 / mu0 = eps0 * c^2` scaling and spatially smooth phase advection in `src/webgpu/wgsl/renderShaders.ts` (`RenderUniforms`).
+  4. **Targets & verification:** add Tier 1 scenarios for pad Gauss/continuity conservation, Poynting smoothness, `F2` causality, `F3` Poynting energy balance, and lattice Joule heating; flip `F1` and `L03` width-scaling `it.fails` unchanged; update headers, ADRs (`0002`, `0004`, `0006`, `0019`), and mutant specs; run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx`, mutation gates, and `npm run ladder done PHYS-1B`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-0B-1`:** The 10 V leak and its mechanism were characterised before the solver retirement. Confirm them on WebGPU in Stage A; the owner most likely saw the leak in the browser.
-  * **Checkpoint `PHYS-0B-2`:** `PHYS-3` must generalise this insulator-only orbital well to semiconductor spots rather than adding a second model; `PHYS-3` lists this phase as upstream for that reason.
-  * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: the GPU state is the -0.0667 A residual at 4 V and the L04 it.fails; the 10 V leak and its mechanism are leads to confirm in Stage A. Hook points moved to the GPU (bond force in pushElectrons, freeing rule in stages/bonds.ts, snapshotEnergy). Targets keep every threshold and add Tier 1 scenarios: closed-form critical field of the saturating well (unprototyped), energy conservation, and the retired F4 dielectric charge ratio >= 1.3. Sizing: 14 voltage cases x 3 seeds x 12,000 steps is about 5e5 steps, 25 to 37 min at 3 to 4.4 ms per step, so the long targets split into named subsets under 20 minutes each. Folded 3 notes. Left for code-fit: the per-step cost on f4-capacitor and whether the GPU frees insulator bonds at the harmonic radius. Needs its own code-fit pass and Goldfish review before handoff.
+  * **Checkpoint `PHYS-1B-1` (Code-Fit PoC Gate):** Prototype `PadReservoirStage` + `V_bridge(E)` vs `Psi_e` in `/tmp/ec-phys1b-poc` once `PHYS-1A` is `DONE`; confirm `F1` (`[1.6, 2.4]`), `L03` (`>= 1.6`), `L04` Step 0 charging (`V_cap > 2.0 V`), `F2` light-cone causality, `F3` Poynting balance (`<= 0.32`), and `L10` single-terminal gate charging before Goldfish dispatch.
 
 ---
 
-## Phase `PHYS-3`: Tier 3 Semiconductor Bond & Interface De-Calibration — Continuous Orbital Potential & Energy-Conserving Band Transitions
+## Phase `PHYS-1C`: Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit
 
-* **Phase ID:** `PHYS-3`
-* **Status:** BLOCKED (PHYS-2, PHYS-0B)
-* **Depends On (Upstream):** `PHYS-2`, `PHYS-0B`
-* **Depended On By (Downstream):** `6C`
+* **Phase ID:** `PHYS-1C`
+* **Status:** BLOCKED (PHYS-1B)
+* **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B`
+* **Depended On By (Downstream):** `PHYS-2A`
 * **Functional Description:**
-  * Replaces the Tier 3 piecewise semiconductor state-machine thresholds (about 15 magic numbers in `src/webgpu/stages/bonds.ts`, `src/webgpu/stages/push.ts` and the spot setup in `src/sim/bonds.ts`) with a continuous saturating orbital potential and a unified energy-conservation law for ionization, capture, vacancy hopping, and metal-semiconductor contacts.
-  * **This phase makes the semiconductor regime trusted (ADR-0021 Decision 10).** Until it lands, `L06`–`L08` and `L10` carry smoke checks and deferred contracts.
+  * Folds and supersedes `PHYS-0`: makes open `Switch` cells physical insulating dielectric/air gaps (`J_cond = 0`, specular 4-momentum work-function confinement at `Switch` faces, full Maxwell displacement current $\varepsilon_0 \partial_t \mathbf{E}$) with zero global `switchOpen` field-coupling gates (closing `KNOWN-INCONSISTENCIES.md` §2.3 #2).
+  * Fixes the two physical geometry bottlenecks in `L05` (`f5-inductor` in `src/ui/experiments.ts`): (1) moves the switch away from the electrode with `>= 6`-site `Metal` lead buffers on both sides so wire surface charges and longitudinal electric fields develop freely across the open gap without electrode pad clamping, and (2) replaces the narrow `1`-cell coil and sharp `90°` corners with `2` wide (`4`-site) `45°`-chamfered turns enclosing a `22 x 11 = 242`-site hollow `Vacuum` core (`AGENTS.md` §8: zero Dirichlet/PSU contacts over the core; `ContactPlus` sits outside the core via an insulated jumper/return bridge).
+  * Audits 1st-order Mur ABC (`advanceE` open edges) plus the `halfB` boundary magnetic sponge (`advanceB`) to verify open boundaries do not spuriously drain coil magnetic flux $\Phi_B = \int_{\text{core}} B_z\,dA$ or reflect switch-opening radiation waves into voltmeter readouts.
   * **Targets this phase owns:**
-    * **Energy (Tier 1, oracle rank 1):** capture, freeing and hopping conserve total energy with the orbital potential counted in `snapshotEnergy` (`src/webgpu/evaluators.ts`); closed-box drift on a Silicon block stays within the existing bound.
-    * **Thermal activation (Tier 1, rank 2):** free-carrier generation on a uniform Silicon block follows the Boltzmann factor of `bindingEnergy / T`, and depends on temperature only through the local lattice energy. `KNOWN_GAP_RESTATEMENTS` already cites `tests/gpu/tier1-bonds.test.ts` for this (`F7`), but that file does not exist; create it here.
-    * **`L08` junction (Tier 2, binding once this phase lands):** unbiased equilibrium `|V_diode(step 1)| < 0.25 V`; the voltmeter bound `|V_diode| <= 1.15 × |V_ext|` under both biases, which is never softened; reverse leakage `I_rev < 0.02 A` with rectification `|I_fwd / I_rev| >= 20` in the lesson regime. The last two were the skipped tests of the deleted `tests/sim/pn-junction.test.ts`.
-    * **`F8` vacancy drift (the retired criterion, unmet when last measured):** recover it from `git show a456012^:feasibility/cases/f8-vacancy-drift.ts` at the code-fit pass and restate it as a Tier 1 scenario.
-    * **Deferred lesson contracts:** every `it.fails` that `6B` assigns to this phase, and the `L01` semimetal `I_bar` target that `6A-R` leaves deferred, flip unchanged.
+    * **Current interruption & flux collapse (Tier 2, `L05`):** steady closed-switch current $|I_{\text{steady}}| > 0.5\text{ A}$ drops by `> 80%` within `400` steps of opening the switch (`|I_{\text{open}}| < 0.15 |I_{\text{steady}}|$), while core magnetic flux $|\Phi_B|$ collapses by `> 50%`.
+    * **Inductive flyback over-voltage (`L05` `it.fails` flip, Tier 2):** flip `L05` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, targeting `>= 1.5x..2.0x |V_source|` across the open switch / coil terminals on 3 seeds in `tests/long/lesson-contracts.test.ts` and `tests/gpu/lessons-tier2.test.ts`) from `it.fails` to `it`.
+    * **Inductance & Faraday loop oracles (Tier 1, rank 1 & rank 2):** (a) discrete Faraday integral $\oint_{\partial\Omega} \mathbf{E}\cdot d\mathbf{l} = -\frac{d}{dt}\int_\Omega B_z\,dA$ holds to `f32` precision on an interrupted loop; (b) `F5` geometry control: wide hollow-core loop stores `>= 3x` magnetic energy $U_B = \frac{1}{2\mu_0}\int B_z^2\,dA$ and produces `>= 3x` peak inductive kick compared to a zero-area bifilar hairpin of equal wire path length and resistance.
 * **Architectural / Design Description:**
-  * **One orbital model:** generalise `PHYS-0B`'s insulator well $U(r) = E_b\,(1 - e^{-k r^2 / (2E_b)})$ to semiconductor spots; do not add a second model. It is parameterized strictly by `(bindingEnergy, bondStiffness)` and uses the local lattice energy, never the bath setpoint `params.surroundingsT`. It replaces:
-    * the `hostStiffness` multiplier and its `bindingEnergy >= 3.0` branch (`src/sim/bonds.ts`);
-    * the anharmonic wall and its `k < 3.5` branch (the bond force in `pushElectrons`, `src/webgpu/stages/push.ts`);
-    * in the freeing rule of `src/webgpu/stages/bonds.ts`: the proximity gate `distSq < 0.36`, `thermoScale`, the `0.65` / `0.25` energy gates it selects, and the floor on the release speed.
-  * **Why `thermoScale` goes:** it reads the bath setpoint, not the local lattice temperature, and the ionization gate jumps as soon as `T > 0.25`, which is also the `checkStability` floor. So the coldest legal lesson temperature sits on a discontinuity, and much of the `L06` thermal ratio is this programmed ramp rather than statistics.
-  * **Unified, conservation-based transitions:** capture, hopping and contact injection obey the local two-band criterion $\Delta E_{\text{band}} + \Delta U_{\text{orbital}} + q\,\Delta\phi \le E_{\text{kin}}$, conserving energy and momentum, within 8 storage buffers per stage. It replaces, in `src/webgpu/stages/bonds.ts`, `efScale`, the `0.54` capture distance, the `dotDv` gate, the `isSemiSpot` split, the hop score (`0.18 * vRel`, `score > 0.012`) and the `vTarget` saddle kick; the interface-release field thresholds; and the conductor-to-P barrier (`transitionDeltaMat` in `src/webgpu/stages/push.ts` is the candidate). Leave the switch barrier alone; `PHYS-0` owns it.
-  * **Port caveat:** this list was carried over from the retired solver's spec. On 2026-11-10 only the items named with a symbol were confirmed in the WGSL; the code-fit pass confirms the rest.
-  * **`freeingEnergy`:** `DEFAULT_MATERIALS` gives Silicon, Donor and Acceptor a `freeingEnergy` that differs from `bindingEnergy`, and `updateMaterialSpec` couples the two when a patch sets only one. Decide here whether `freeingEnergy` stays a separate field.
-  * **Tests:** `tests/gpu/bonds.test.ts` particle setups may change with the well; its conservation and state-transition assertions stay.
+  * **Local `Switch` material physics (`src/webgpu/stages/push.ts`, `deposit.ts`, `fields.ts`, `src/sim/simState.ts`):**
+    * Closing/opening a switch updates only the `Switch` site state (`switchOpen` or per-site switch state if generalized) read locally by `transitionDelta` / `fermiSitePass` (`Switch` walkable iff closed); delete any global `params.switchOpen` gate in field evolution (already prepared by `PHYS-1B`'s removal of `couplePhiToE`).
+    * Ensure electrons inside `Switch` sites when `setSwitchOpen(true)` fires are handled symplectically without coordinate snapping or ad-hoc kicks (`AGENTS.md` §8): either open the switch as a progressive barrier / local depletion or treat `Switch` as a thin gate whose barrier rises smoothly over a few `dt` (verify energy conservation and continuity residual `== 0` in `PHYS-1C` Code-Fit Pass).
+  * **Approved `L05` (`f5-inductor`) layout (`src/ui/experiments.ts` -> `npm run export:lessons`):**
+    * Canvas `84 x 48` (or existing `f5-inductor` grid if `checkStability` & `UI-UX-SPEC` safe-frame hold; verify `spotlightRect` and probe coordinates in Code-Fit Pass): `ContactMinus` pad -> `>= 6`-site straight `Metal` lead -> `2`-site `Switch` gap -> `>= 6`-site straight `Metal` lead -> `2` concentric `4`-site-wide `Metal` turns with `45°` chamfered corners around a `22 x 11` (`242`-site) hollow `Vacuum` core -> isolated exterior `ContactPlus` pad. Update `V_coil`, `V_switch`, and `I_coil` probe coordinates and `L05` storyboard `spotlightRect`s; run `npm run export:lessons`.
+  * **Open-boundary Mur + `halfB` audit (`src/webgpu/stages/fields.ts`):**
+    * Measure core $U_B(t)$ and flyback peak on `f5-inductor` with `halfB` sponge enabled vs disabled and at `8`-cell vs `16`-cell boundary clearance; if `halfB` damps interior coil `Bz`, restrict or replace `halfB` with pure Mur ABC on tangential `E`/`B` at outer faces, proving zero reflection instability over 10,000 steps.
 * **Prompt Metadata:**
-  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 200 tasks`
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Read this handoff file (the Worker Contract and Phase PHYS-3, including every `[Handoff Note]`) and implement **Phase PHYS-3: Tier 3 Semiconductor Bond & Interface De-Calibration**. Measure on `WebGPUEngine` only.
+  Implement **Phase PHYS-1C: Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit** from this handoff slice. Measure on `WebGPUEngine` only.
 
-  1. **Baseline:** confirm `timeout 20m npm run test:long:rtx` is green and record the before table (3 seeds) for `L04` (the `PHYS-0B` criteria), `L06`, `L07`, `L08` and `f9-mosfet-transistor` with `npm run ladder note PHYS-3 "<baseline>"`.
-  2. **One orbital model:** generalise the `PHYS-0B` well to semiconductor spots and remove the listed gates.
-  3. **Unified, conservation-based transitions:** in WGSL, within 8 storage buffers per stage.
-  4. **Acceptance:** the owned Targets pass, Checkpoint PHYS-3-1 holds, and every `it.fails` assigned to this phase flips unchanged. If L06's temperature dependence now emerges from statistics, add a note on `6B` allowing exponential / Boltzmann wording in a follow-up.
-  5. Update `docs/KNOWN-INCONSISTENCIES.md` §2.5: `L06`–`L08` and `L10` move to the trusted regime with binding contracts.
-  6. Validate WGSL, then run `npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx` and `npm run ladder done PHYS-3`.
+  1. **Local physical switch:** enforce strictly local open-`Switch` barrier/depletion physics with zero global `switchOpen` field gates and exact discrete charge continuity across switch transitions.
+  2. **`L05` geometry & boundary audit:** update `f5-inductor` in `src/ui/experiments.ts` (`>= 6`-site switch lead buffers, `2` wide `4`-site `45°`-chamfered turns, hollow `Vacuum` core, exterior `ContactPlus`, updated probes/spotlights), apply the verified Mur/`halfB` boundary fix if specified by code-fit, and run `npm run export:lessons`.
+  3. **Oracles & contracts:** add Tier 1 discrete Faraday loop and `F5` hollow-loop vs bifilar-hairpin scenarios; flip the `L05` back-EMF `it.fails` and add current-interruption + flux-collapse contracts in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`.
+  4. **Verify:** update headers, ADRs, and `KNOWN-INCONSISTENCIES.md`; run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx`, mutation gates, and `npm run ladder done PHYS-1C`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `PHYS-3-1`:** Confirm that PN diode rectification (`L08`), `L04` dielectric blocking, the `L06` and `L07` targets and MOSFET inversion (`f9-mosfet-transistor`) emerge from the unified orbital potential without per-device threshold branches. BJT gain and JFET pinch-off are checked in `8.1`.
-  * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: hook points moved to stages/bonds.ts, stages/push.ts and the spot setup in src/sim/bonds.ts; the deleted tests/sim/pn-junction.test.ts criteria are now L08 Tier 2 targets (I_rev < 0.02 A, rectification >= 20, the 1.15x bound). Owned targets also cover Tier 1 energy conservation, Boltzmann thermal activation and the retired F8 vacancy drift. Finding: KNOWN_GAP_RESTATEMENTS cites tests/gpu/tier1-bonds.test.ts, which does not exist; this phase creates it. The gate list was ported from the retired solver spec and only the symbol-named items were confirmed in WGSL. Folded 7 notes. Needs its own code-fit pass and Goldfish review before handoff.
+  * **Checkpoint `PHYS-1C-1` (Code-Fit PoC Gate):** Prototype the `L05` wide-turn layout and switch-opening dynamics on top of `PHYS-1B`, measure 3-seed closed `I_steady`, core flux $\Phi_B$, open-switch `I_open` decay, peak `|V_coil|` / `|V_switch|`, and `halfB` boundary sensitivity, and verify visual framing via CDP before Goldfish dispatch.
+
+---
+
+## Phase `PHYS-2A`: Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`)
+
+* **Phase ID:** `PHYS-2A`
+* **Status:** BLOCKED (PHYS-1C)
+* **Depends On (Upstream):** `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C`
+* **Depended On By (Downstream):** `PHYS-2B`
+* **Functional Description:**
+  * Folds `PHYS-0B` and the bulk bond Hamiltonian half of former `PHYS-3` into one self-consistent valence-bond phase across **all** bonded materials (`Insulator`, `Silicon`, `Donor`, `Acceptor`) — avoiding a temporary insulator-only split.
+  * Replaces the unbounded harmonic spring + heuristic ionization/capture/hop state machine (`thermoScale` reading bath `params.surroundingsT`, `0.65`/`0.25` gates, `efScale`, `0.54`, `isSemiSpot`, `vTarget` saddle kick, `fromConductor` capture gates, and `boundScale`) with a single saturating orbital potential $U_{\text{bond}}(r) = -E_b \exp(-k r^2 / (2 E_b)) \le 0$ (shifted by $+E_b$ where zero-at-anchor convention is used, so $U_{\text{orb}}(0) = -E_b$ and $U_{\text{orb}}(\infty) = 0$) and exact per-event total energy + relativistic momentum conservation **including the local Fermi chemical potential change $\Delta U_F$**.
+  * Frees `@binding(7)` in `WGSL_BONDS` (`src/webgpu/stages/bonds.ts`) by deleting `sampleE` / `samplePhi` field-sniffing gates (`hopChoose`'s non-conservative `bestVacFEdotU` velocity kick + un-claimed `nuclei[nA]` write race, P-contact `fieldOk`/`samplePhi` injection hack, and `fromConductor` `eFieldCap` gate) and rebinding `@binding(7)` from `fieldEB` to `rho` (`8/8` storage buffers respected under ADR-0020) so `freeing` and `captureApply` compute exact $\Delta U_F$ on the 4 surrounding CIC nodes!
+  * **Targets this phase owns:**
+    * **Per-event bond + Fermi energy & momentum conservation (Tier 1, oracle rank 1; new `tests/gpu/tier1-bonds.test.ts`):** closed-box Silicon and Insulator blocks with active ionization, capture, and vacancy hopping conserve `snapshotEnergy.total` (`<= 2%` over 2,000 steps at `heatExchangeRate: 0`) and `snapshotMomentum` within `f32` rounding.
+    * **Closed-form saddle-point dielectric breakdown & `F4` permittivity (Tier 1, rank 2; `tests/gpu/tier1-bonds.test.ts`):** at `T = 0`, a single bound electron in uniform `E` stays bound below $q E_{\text{crit}} = \sqrt{k E_b / e}$ (max $|\nabla U_{\text{bond}}|$ at $r = \sqrt{E_b / k}$) and ionizes above it; parallel-plate capacitor with `Insulator` stores `>= 1.3x` the charge of `Vacuum` at equal voltage (`F4`).
+    * **`L04` leak-free capacitor (`it.fails` flip & 12,000-step breakdown margin, Tier 2):** flip `L04` `|I_in(step 1)| < 0.005 A` in `tests/long/lesson-contracts.test.ts`; verify 12,000-step DC blocking (`|I_in| < 0.005 A`, mid-gap crossing `< 0.0002 e-/step`, `< 5%` `V_cap` sag at `±4 V` and `±10 V`, hot-lattice `T = 0.5 eV` blocking, `V_bd >= 2.5 * V_peak`, and AC Step 4 `|I_AC,rms| > 0.15 A`), split into `< 20 min` RTX subsets if needed without cutting steps, seeds, or voltages.
+    * **`F7` / `L06` Boltzmann thermal ionization (Tier 1 & Tier 2):** intrinsic `Silicon` free-carrier density and conductivity increase monotonically with local lattice temperature (`I(0.65 eV) > 2 * I(0.25 eV)` on `L06`, Arrhenius log-slope vs $1/T$ in `tests/gpu/tier1-bonds.test.ts`) with zero `params.surroundingsT` (`thermoScale`) read in `bonds.ts`.
+* **Architectural / Design Description:**
+  * **Unified saturating orbital well (`src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`, `src/sim/bonds.ts`, `src/webgpu/evaluators.ts`):**
+    * Bound electron (`bound == 1`) experiences strictly smooth central force $\mathbf{F}_{\text{bond}}(\mathbf{r}) = -\nabla U_{\text{bond}}(r) = -k \mathbf{r} \exp(-k r^2 / (2 E_b))$ relative to `slotAnchor(slot)` (`Fn` reaction accumulated onto host nuclei via `FORCE_SCALE` atomics). Delete `k < 3.5` anharmonic wall in `push.ts` and `hostStiffness` `bindingEnergy >= 3.0` piecewise multiplier in `src/sim/bonds.ts` (decide whether `freeingEnergy` merges into `bindingEnergy` during Code-Fit Pass).
+    * Update `snapshotEnergy.bondPotential` (`src/webgpu/evaluators.ts`) to evaluate $U_{\text{bond}}(r) = E_b (1 - \exp(-k r^2 / (2 E_b)))$ (matching the existing $+E_b$-shifted zero-at-anchor offset, or unshifted $-E_b \exp(-k r^2 / (2 E_b))$ provided `freeing`/`captureApply` use the identical reference zero).
+  * **Rebinding `WGSL_BONDS` `@binding(7)` `fieldEB -> rho` & exact conservation:**
+    * Remove all `sampleE` / `samplePhi` reads from `src/webgpu/stages/bonds.ts` and bind `state.buffers.rho` (`read-only-storage`) at `@group(1) @binding(7)`.
+    * **Ionization (`freeing`):** occurs naturally when relative kinetic + orbital energy exceeds the well depth ($K_{\text{rel}} + U_{\text{orb}}(r) \ge \Delta U_F(\mathbf{x}_p)$ where $\Delta U_F(\mathbf{x}_p) = K_{\text{Fermi}} \sum_{g \in \mathcal{N}(p)} A_g^{-1} w_{p,g} Q_{\text{free},g} \ge 0$), absorbing $\Delta U_F$ from relative kinetic energy (and acoustic/optical lattice pair mode when phonon-assisted) with exact relativistic recoil via `claims` so no race occurs when two electrons ionize or capture on shared nodes/nuclei.
+    * **Capture (`captureApply`) & vacancy hopping (`hopChoose` / `hopApply`):** when a free electron enters an empty valence slot (`slotOccupant == -1`) with local phonon sink `sink = latticeSinkPairs(...)`, release $\Delta E_{\text{rec}} = K_{\text{rel,before}} - K_{\text{rel,after}} + (U_{\text{free}} + \Delta U_F(\mathbf{x}_p) - U_{\text{orb}}(r)) > 0$ into `pairKickNuclei(sink)` and recoil `nucA` by $\mathbf{p}_{e,\text{before}} - \mathbf{p}_{e,\text{after}}$. Hopping transfers slot ownership without position snapping when $U_{\text{orb}}(r_{\text{new}}) \le U_{\text{orb}}(r_{\text{curr}})$, depositing $U_{\text{orb}}(r_{\text{curr}}) - U_{\text{orb}}(r_{\text{new}})$ into `pairKickNuclei` — driven purely by Lorentz force $\mathbf{E}$ already acting on the bound electron during `pushElectrons`!
+    * Replace `boundScale` (`thermostat.ts`) and `vScale` (`src/sim/bonds.ts`) with physical thermal equipartition inside the saturating well (verifying zero spurious cold ionization at `T = 0.25 eV`).
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase PHYS-2A: Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`)** from this handoff slice. Measure on `WebGPUEngine` only.
+
+  1. **Saturating orbital well:** implement $U_{\text{bond}}(r)$ and $-\nabla U_{\text{bond}}$ across `src/webgpu/stages/push.ts`, `src/sim/bonds.ts`, and `src/webgpu/evaluators.ts` for all bonded materials, removing piecewise `k < 3.5` and `boundScale`/`vScale` heuristics.
+  2. **Conservative bond transitions (`@binding(7)` `rho`):** delete `sampleE`/`samplePhi` heuristics (`bestVacFEdotU`, `thermoScale`, `efScale`, `isSemiSpot`, `fromConductor`) in `src/webgpu/stages/bonds.ts`, bind `rho` at `@binding(7)`, and enforce exact per-event energy (including $\Delta U_F$) and relativistic momentum conservation across `freeing`, `captureApply`, and `hopApply`.
+  3. **Targets & verification:** create `tests/gpu/tier1-bonds.test.ts` (closed-box bond conservation, $E_{\text{crit}}$ breakdown, `F4` dielectric ratio `>= 1.3`, `F7` Arrhenius ionization); flip `L04` `< 0.005 A` `it.fails` and add the 12,000-step DC/hot/breakdown/AC contracts (`< 20 min` subsets on RTX); update headers, ADRs (`0005`, `0008`), and mutant specs; run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx`, named `L04` subsets, mutation gates, and `npm run ladder done PHYS-2A`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-2A-1` (Code-Fit PoC Gate):** Prototype the unified saturating well + `@binding(7)` `rho` $\Delta U_F$ accounting on `closedBox` (`Silicon` & `Insulator`), `f4-capacitor` (`±4 V`, `±10 V`, `8 V AC`), and `f7-silicon-temperature`, and measure RTX per-step timing on `f4-capacitor` to size the `< 20 min` 12,000-step breakdown subsets before Goldfish dispatch.
+
+---
+
+## Phase `PHYS-2B`: Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`)
+
+* **Phase ID:** `PHYS-2B`
+* **Status:** BLOCKED (PHYS-2A)
+* **Depends On (Upstream):** `PHYS-2A`
+* **Depended On By (Downstream):** `PHYS-3`
+* **Functional Description:**
+  * Completes the semiconductor device Hamiltonian by aligning equilibrium chemical potentials across heterogeneous interfaces (`Metal | Silicon`, `Metal | Donor`, `Metal | Acceptor`, `Donor | Acceptor`), retiring the ad-hoc `junctionBarriers` (`+6.0 eV` `Conductor -> P-Acceptor` barrier and `isPDopedSite` 3x3 neighbor sniffing in `src/webgpu/stages/push.ts`).
+  * Resolves the `PHYS-0D` deferral (`Metal`'s $n_f \approx 1$ Fermi pressure $K n_f \approx 0.6\text{ eV}$ pushing free electrons into intrinsic `Silicon` $n_f \approx 0$ and `Acceptor` contacts) via a strictly local reference-density / band-offset potential so Ohmic contacts, PN depletion layers, and MOS inversion channels emerge from electrostatics + orbital statistics + degeneracy pressure without topology sniffing.
+  * **Targets this phase owns:**
+    * **Zero-bias heterojunction equilibrium (Tier 1, oracle rank 1):** isolated `Metal | Silicon`, `Metal | Acceptor | Donor | Metal` (`PN`), and `NP` bars at `V = 0` exhibit zero steady net current (`|I| < 0.02 A` over 10,000 steps) and conserved total energy (`<= 2%` at `heatExchangeRate: 0`).
+    * **`L08` PN diode contracts (`it.fails` flip & binding Tier 2):** flip `f8-pn-diode` `>= 8x` single-seed rectification in `tests/gpu/sessionController.test.ts` unchanged; satisfy 3-seed `L08` equilibrium `|V_diode(step 1)| < 0.25 V`, `1.15x` voltmeter bounds, reverse leakage `|I_rev| < 0.02 A`, rectification `|I_fwd / I_rev| >= 20`, and reverse-to-forward depletion-width expansion $W_{\text{dep}}(\text{rev}) / W_{\text{dep}}(\text{fwd}) \ge 1.6$.
+    * **`L07` extrinsic doping & `L10` MOSFET transconductance (Tier 2):** `L07` doped `Donor` and `Acceptor` bars remain bulk charge-neutral while conducting `>= 3x` intrinsic `Silicon` at equal bias and bath temperature; `L10` (`f9-mosfet-transistor`) exhibits gate-controlled channel inversion `|I_DS(V_G > V_th)| / |I_DS(V_G = 0)| >= 5` with insulated gate leakage `|I_G| < 0.01 A`.
+    * **`L01` semimetal/semiconductor bar (`stepIndex: 2` `I_bar`):** calibrate/align `Silicon` conduction-band offset relative to `Metal` at legal `T >= 0.25 eV` so `L01` contrasts `Metal >> Silicon >> Insulator` cleanly ahead of `6A-R` storyboard copy updates.
+* **Architectural / Design Description:**
+  * **Local reference-density Fermi counterterm / band alignment (`src/webgpu/stages/push.ts`, `src/webgpu/evaluators.ts`, `src/sim/materials.ts`, `src/ui/bandProfile.ts`):**
+    * In `PHYS-0D`, free-electron Fermi energy is $\frac{1}{2} K \sum_g A_g (n_{f,g})^2$, giving chemical potential $\mu_F = K n_f = 0.6\text{ eV}$ in neutral `Metal` ($n_0 = 1$) vs $0$ in neutral intrinsic `Silicon` ($n_0 = 0$). Adding the conservative site-local band-bottom / reference counterterm $U_{\text{band}}(\mathbf{x}) - K \sum_g w_{p,g} \bar{n}_{\text{ref},g}$ (or equivalently setting each material's conduction-band `energyOffset` $E_C(m)$ so $E_C(\text{Metal}) + K n_{0,\text{Metal}} = E_F^{\text{eq}}$ aligns properly between `Metal` work function and `Silicon` mid-gap $(E_C + E_V)/2$) makes equilibrium built-in potentials emerge from Poisson's equation $\nabla\cdot\mathbf{E} = \rho/\varepsilon_0$ alone.
+    * Delete `paramJunctionBarriers()`, `isPDopedSite`, `isIntrinsicSemiconductorCode`, and `isPAcceptorCode` special-casing in `transitionDelta` / `transitionDeltaMat` (`src/webgpu/stages/push.ts`) so interface steps read only `matEnergyOffset(mat)` (plus local `Switch` state).
+    * Synchronize `src/ui/bandProfile.ts` (`1D Band & Potential Profile`) with the exact conduction/valence band offsets and Fermi level so HUD band diagrams match the live GPU Hamiltonian.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 130 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase PHYS-2B: Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`)** from this handoff slice. Measure on `WebGPUEngine` only.
+
+  1. **First-principles band alignment:** implement the conservative conduction-band / Fermi reference alignment across `src/webgpu/stages/push.ts`, `src/webgpu/evaluators.ts`, and `src/sim/materials.ts`, deleting `junctionBarriers` and `isPDopedSite` heuristics in `push.ts`, and synchronize `src/ui/bandProfile.ts`.
+  2. **Device & equilibrium contracts:** add Tier 1 zero-bias heterojunction equilibrium tests; flip the `f8-pn-diode` `8x` `it.fails` in `tests/gpu/sessionController.test.ts`; promote `L07`, `L08` (`|I_rev| < 0.02 A`, `|I_fwd / I_rev| >= 20`, depletion ratio `>= 1.6`), `L10` (`>= 5x` transconductance, `|I_G| < 0.01 A`), and `L01` `Silicon` contrast to binding Tier 2 contracts.
+  3. **Verify:** update headers, ADRs (`0018`), `KNOWN-INCONSISTENCIES.md` §2.5, and mutant specs; run `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx`, mutation gates, and `npm run ladder done PHYS-2B`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-2B-1` (Code-Fit PoC Gate):** Prototype the exact $E_C(m)$ / $\bar{n}_{\text{ref}}$ band alignment on `L01`, `L07`, `L08`, and `L10` after `PHYS-2A` is `DONE`, verifying Ohmic N-contact and P-contact hole exchange (via `PHYS-2A` valence capture/ionization without interface hacks), `L08` `>= 20x` rectification, and `L10` inversion channel before Goldfish dispatch.
+
+---
+
+## Phase `PHYS-3`: World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off
+
+* **Phase ID:** `PHYS-3`
+* **Status:** BLOCKED (PHYS-2B)
+* **Depends On (Upstream):** `PHYS-2B`
+* **Depended On By (Downstream):** `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A`
+* **Functional Description:**
+  * Unifies `DEFAULT_WORLD` and `CANONICAL_LESSON_WORLD` onto one clean first-principles physics regime and deletes all remaining transitional / dual-mode scaffolding (`coreRadius > 0.3001` implicit regime fallback, `!dampedWall` legacy 4-valence shared-bond and centroid-pump branches, dead `WorldSettings.relaxCoupling`, unused `SIM_FLAG_PUMP_REVERSE_REGULATION`, and quarantined legacy flags).
+  * Closes the final two retired feasibility physics targets (`F6` metal `displacementOnly` positive temperature coefficient of resistance `R(T_hot) / R(T_cold) >= 1.3` once `PHYS-1B`'s clean electrodes are in place, and `F8` valence-vacancy drift direction/mobility) and verifies **zero open physics `it.fails`** and **zero open physics contradictions** in `docs/KNOWN-INCONSISTENCIES.md` before curriculum authoring (`6A-R`, `6B`, `6.0`, `6C`, `6D`), UI/UX (`UX-0`, `UX-1`), `PERF-1`, and `REL-0` → `7A` begin.
+  * **Targets this phase owns:**
+    * **`F6` metal `R(T)` (Tier 1 & `f6-metal-temperature` smoke):** in `displacementOnly` phonon scattering on a uniform `Metal` strip (recovering `git show a456012^:feasibility/cases/f6-resistance-vs-temperature.ts` on top of `PHYS-1B` electrodes), hot-bath resistance satisfies `R(T_hot) / R(T_cold) >= 1.3` across 3 seeds.
+    * **`F8` vacancy (hole) drift (Tier 1, rank 2; `tests/gpu/tier1-bonds.test.ts`):** in an `Acceptor`-doped / single-vacancy `Silicon` strip under uniform `E`, empty valence slots (`slotOccupant == -1`) drift in the direction of $+\mathbf{E}$ with positive hole current and conserved total charge.
+    * **Single unified solver regime:** `resolveWorldSettings` (`src/sim/world.ts`), `defaultRegimeOf` (`src/webgpu/layout.ts`), and `paramDefaultRegime` (`src/webgpu/wgsl/common.ts`) no longer branch on `coreRadius > 0.3001`; `!dampedWall` legacy 4-bond (`src/sim/bonds.ts`, `src/webgpu/stages/bonds.ts`), legacy centroid-pump (`src/webgpu/stages/pump.ts`), `WorldSettings.relaxCoupling`, `void relaxCoupling` (`src/sim/poisson.ts`), and `SIM_FLAG_PUMP_REVERSE_REGULATION` are retired cleanly with full snapshot backward compatibility (`src/ui/share.ts`, `sessionController.ts`) for saved URLs/`localStorage`.
+    * **Zero open physics gaps gate:** `0` open `it.fails` tests across `tests/gpu/` and `tests/long/` (except any explicitly non-physics UI placeholder if any — target `0` total), `CONFIG.quarantinedSnippets` in `scripts/mutation-precheck.mjs` emptied because every quarantined heuristic is gone from `src/`, and `docs/KNOWN-INCONSISTENCIES.md` §2.1, §2.3, §2.4, §2.5 reconciled with all `L01`–`L10` physics trusted.
+* **Architectural / Design Description:**
+  * **Regime & schema cleanup (`src/sim/world.ts`, `src/sim/bonds.ts`, `src/sim/poisson.ts`, `src/webgpu/layout.ts`, `src/webgpu/wgsl/common.ts`, `src/webgpu/stages/{bonds,push,thermostat}.ts`, `src/ui/{share,sessionController,modals}.ts`):**
+    * Make on-site valence orbitals (`dir = 4`) and first-principles boundary/thermostat rules the sole code path; keep explicit physical toggles (`dampedWall` only if still distinct from work-function emission tests, e.g. rename/clarify vacuum confinement vs thermionic emission so `adversarial-limits.test.ts` work-function step tests remain physical!).
+    * Strip retired fields (`relaxCoupling`, `pumpReverseRegulation`, `dirichletRelaxation`, `ribbonTransfer`, `junctionBarriers`) from runtime `SimParams` flags while silently ignoring unknown legacy keys when deserializing old `v: 1` / `v: 2` snapshots (`round-trip` test required per Elephant Contract §1.6).
+  * **Final 12-preset physics sign-off table:** run `timeout 20m npm run test:long:rtx` and record 3-seed GPU means across all 12 `STAGE1_EXPERIMENTS` presets in ladder notes so `6A-R`, `6B`, `6.0`, `6C`, and `6D` start from an audited baseline.
+* **Prompt Metadata:**
+  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 110 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Implement **Phase PHYS-3: World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off** from this handoff slice. Measure on `WebGPUEngine` only.
+
+  1. **Retire legacy dual-mode branches:** remove `coreRadius > 0.3001` regime branching, `!dampedWall` 4-bond and centroid-pump legacy paths, dead `relaxCoupling`, and `SIM_FLAG_PUMP_REVERSE_REGULATION`, keeping backward-compatible snapshot deserialization with a field-by-field round-trip test.
+  2. **`F6` metal `R(T)` & `F8` hole drift:** add Tier 1 scenarios verifying `R(T_hot) / R(T_cold) >= 1.3` on a `displacementOnly` `Metal` strip and positive $+\mathbf{E}$ vacancy drift (`F8`) in `tests/gpu/tier1-bonds.test.ts` / `tier1-relations.test.ts`.
+  3. **Zero-gap sign-off:** empty `CONFIG.quarantinedSnippets` in `scripts/mutation-precheck.mjs`, update `docs/KNOWN-INCONSISTENCIES.md` (§2.1, §2.3, §2.4, §2.5), `docs/architecture.md`, headers, and ADRs (`0018`, `0021`), confirm zero open physics `it.fails`, and record the 12-preset 3-seed RTX table via `npm run ladder note PHYS-3 "<table-summary>"`.
+  4. **Verify:** run `npm run headers:audit`, `npm run export:lessons && npm run typecheck && npm test && bash scripts/test-gpu.sh && npm run build`, `timeout 20m npm run test:long:rtx`, mutation gates, and `npm run ladder done PHYS-3`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `PHYS-3-1` (Code-Fit PoC Gate):** Measure `F6` metal `displacementOnly` `R(T)` and `F8` vacancy drift on top of `PHYS-2B`, enumerate every caller/test of `DEFAULT_WORLD` vs `CANONICAL_LESSON_WORLD` and saved-snapshot fields (`share.ts` / `sessionController.ts`), and verify zero open `it.fails` before Goldfish dispatch.
 
 
 ---
@@ -2398,8 +2425,8 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `6A-R`: Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard
 
 * **Phase ID:** `6A-R`
-* **Status:** READY
-* **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`
+* **Status:** BLOCKED (PHYS-3)
+* **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`, `REL-0`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `6A` shipped Block A storyboards with issues that no other phase owns. (`L04` and `L05` copy and targets are owned by `PHYS-0B` and `PHYS-0`.)
@@ -2433,6 +2460,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: measurement is WebGPU only; the L02 decision (option B) is folded into the Deliverables; L01 Metal and Insulator steps become binding Tier 2 contracts while its Silicon steps stay deferred to PHYS-3; gate gains timeout 20m npm run test:long:rtx; status annotation corrected to BLOCKED (PHYS-0C). Folded 4 notes. Needs its own code-fit pass and Goldfish review before handoff.
   * **[Handoff Note]:** 2026-11-10: PHYS-0D now runs before this phase and removes L02's fermiPressure: 0 override (Fermi pressure on in DEFAULT_WORLD). Do the code-fit pass after PHYS-0D is DONE, and re-measure L02 on the new default.
   * **[Handoff Note]:** From PHYS-0D (2026-11-10), re-verify lesson copy after PHYS-0D lands: L03 Step 0 steady-state neck T_wire is now 0.29-0.34 per seed (was 0.35-0.38), so its Step 0 heating claim is marginal against the 0.30 threshold that Step 2 now carries (0.48-0.58); L01 Silicon Steps 2-3 currents shift (-2.44 -> -1.99 A, -0.34 -> -0.44 A); L02 runs with Fermi pressure on (its override is gone) and its 8 V current drops to about -3.74 A (was -4.05).
+  * **[Handoff Note]:** Spine rescope 2026-11-11: PHYS-1A..PHYS-3 now run upstream of 6A-R (PHYS-2B resolves the L01 Silicon spillover and stability-floor semimetal physics; PHYS-1B/1C/2A settle L02–L05 physics), so 6A-R re-measures and finalizes all Block A copy and binding Tier 2 contracts once after PHYS-3.
 
 
 ---
@@ -2570,8 +2598,8 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `UX-0`: UI/UX Spec Design Review & Phone Layout Contract
 
 * **Phase ID:** `UX-0`
-* **Status:** BLOCKED
-* **Depends On (Upstream):** `PARITY-1`, `TOOLS-4`
+* **Status:** BLOCKED (TOOLS-4, PHYS-3)
+* **Depends On (Upstream):** `PARITY-1`, `TOOLS-4`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
   * **Problem (Elephant review, November 2026):** `docs/UI-UX-SPEC.md` had its two design reviews on 2026-10-30, while it was still a plan. Since then `5A`–`5E`, `6A`, `UI-1` and `HOTFIX-2` have landed, and later audits only fixed specific drift. `UX-1` and `UX-3` are its biggest upcoming users.
@@ -2610,8 +2638,8 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `UX-1`: Guided-Lesson Chrome & Information Design (Visual Review)
 
 * **Phase ID:** `UX-1`
-* **Status:** BLOCKED (UX-0)
-* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`
+* **Status:** BLOCKED (6A-R, UX-0, PHYS-3)
+* **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-3`, `7A`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02, on a clean `127.0.0.1` origin at 1920×855, WebGPU, lessons `L02`, `L04` and `L08`. Each item below is a proposal with the evidence behind it, ordered by impact on learning.
@@ -2904,9 +2932,9 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PERF-1`: Test Suite Speed
 
 * **Phase ID:** `PERF-1`
-* **Status:** BLOCKED (7A)
-* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `7A`
-* **Depended On By (Downstream):** None (post-release)
+* **Status:** BLOCKED (PHYS-3)
+* **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `PHYS-3`
+* **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Scope (rescoped by `GPU-ONLY-7`, 2026-11-10; post-release, v2.1):** only the former Stage A remains. `TOOLS-2` delivered the on-demand Chrome lifecycle (former Stage B) and the adapter comparison and measure split (former Stage C).
   * **Problem:** a few test files dominate the local suites.
@@ -3047,8 +3075,8 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
 
 * **Phase ID:** `REL-0`
-* **Status:** BLOCKED (CI-2, DOCS-2)
-* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-0`, `PHYS-0B`, `HOTFIX-3`, `TOOLS-3`
+* **Status:** BLOCKED (CI-2, DOCS-2, PHYS-3)
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
@@ -3083,8 +3111,8 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-0`, `PHYS-0B`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `REL-0`, `PHYS-0D`
-* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `PHYS-1`, `UX-2`, `PERF-1`, `UX-3`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`
+* **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`
 * **Functional Description:**
   * **Scope (owner decisions, 2026-11-10; tidied by `GPU-ONLY-7`):**
     * **Release rule:** v2.0 ships only lessons whose Tier-2 contracts pass on `WebGPUEngine` with no `it.fails`; a lesson that fails is fixed by a scheduled phase or held back from `lessons/index.json`, never shipped with a weakened contract. Known tuned constants that remain (owned by `PHYS-1`–`PHYS-3`, see `docs/KNOWN-INCONSISTENCIES.md`) are listed in the release notes.
