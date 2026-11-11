@@ -80,7 +80,7 @@ Done: `HOTFIX-1` through `PARITY-1` (steps 1–4 of the earlier order) and the m
 | **31** | **`PHYS-0B`** | `READY` | Dielectric Integrity — Energy-Based Insulator Ionization & L04 Leak-Free Capacitor | `6A`, `PARITY-1`, `GPU-ONLY-7` | `PHYS-3`, `6D`, `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **32** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-0B` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
 | **33** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7` | `6C`, `6D`, `PHYS-1`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **34** | **`PHYS-0D`** | `IN_PROGRESS` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1`, `7A` | Gemini Carbon | `Normal` | `High` |
+| **34** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1`, `7A` | Gemini Carbon | `Normal` | `High` |
 | **35** | **`PHYS-1`** | `BLOCKED` | Tier 1 Magic-Number Elimination: Relativistic Boris, Unified `relaxCoupling` & Contact/Ramp De-Tuning | `5A`–`5F`, `6A`, `6B`, `PHYS-0`, `PHYS-0C`, `7A`, `PHYS-0D` | `PHYS-2` | Gemini Argon | `Normal` | `High` |
 | **36** | **`PHYS-2`** | `BLOCKED` | Tier 2 Field & Contact De-Calibration: Helmholtz Projection, Field-Driven Contacts & Boltzmann Scaling | `PHYS-1` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
 | **37** | **`PHYS-3`** | `BLOCKED` | Tier 3 Semiconductor Bond De-Calibration: Continuous Orbital Well & Energy-Conserving Transitions | `PHYS-2`, `PHYS-0B` | `6C` | Gemini Argon | `Normal` | `High` |
@@ -1980,7 +1980,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-0D`: Energy-Consistent Fermi Pressure
 
 * **Phase ID:** `PHYS-0D`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `PHYS-0C`
 * **Depended On By (Downstream):** `PHYS-1`, `7A`
 * **Functional Description:**

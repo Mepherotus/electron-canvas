@@ -266,3 +266,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Vitest stops at the first failed `expect` inside an `it` block, so `stage-c-test-gpu.log` and `tier2-single-seed-B.log` aborted at line 474 (`s1.vCap > 2.8`) during the `PHYS-0D` code-fit pass and hid line 482 (`s2.vCap < -1.5`, `-1.4907 V`) even though `spread-B.log` printed `s2.v=-1.491`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-0D` Stage G) → Authorize measuring `L04` Step 2 `V_cap < -1.5 V` at `400 warm + 600 window` via `replayLessonSteps` (`lastStep: 2`, where `V_cap` is `-2.84` to `-3.40 V` across seeds 1–3 on Dawn and RTX) alongside Step 1, while keeping the short transient controller's `Math.abs(s2.vCap) <= 4.60`, `s2.iIn > 0.15`, and `|s2.iIn| > |s1.iIn|` checks.
 - **Status:** open
+
+### 2026-11-11 | PHYS-0D | none | workflow
+- **Agent:** Worker · Antigravity / Gemini Carbon (High)
+- **Task:** Resuming Phase `PHYS-0D` after the owner-approved Stage G amendment (`L04` Step 2 steady `replayLessonSteps`), running `npm test` + `bash scripts/test-gpu.sh`, and completing the `D1`–`D15` baseline/hardened mutation gate and closeout.
+- **Friction:** None on resume — `ladder start PHYS-0D` accepted the regenerated handoff, `bash scripts/test-gpu.sh` passed `30/30` files (`196/196` tests), and both `mutation:baseline` and `mutation:hardened` killed `15/15` mutants (`0 SURVIVED`, `0 INVALID`) on the first pass.
+- **Impact:** 0 retries on resume.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** none
+- **Status:** open
+
