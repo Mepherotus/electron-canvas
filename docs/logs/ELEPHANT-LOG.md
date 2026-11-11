@@ -731,3 +731,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** An Elephant commit in a tree a worker is using; `git commit` takes the whole index.
 - **Proposed fix:** The Elephant never commits while a worker is `IN_PROGRESS` in the same tree. Ladder edits wait, or go in a separate worktree. When a commit is unavoidable, use `git commit -- <paths>` after checking `git diff --cached`.
 - **Status:** adopted → memory `no-commit-during-worker`
+
+### 2026-11-11 | PHYS-0D | major | spec-quality
+- **Agent:** elephant · Claude Code (Opus 5.5)
+- **Task:** Prototype and spec of `PHYS-0D` (single-seed check changes in Stage G).
+- **Friction:** The spec listed four single-seed checks to change and missed a fifth: `tests/gpu/lessons-tier2.test.ts` `L04` Step 2 `V_cap < -1.5` (75-frame transient), which fails on 3 of 5 seeds on the base code too. In the prototype runs the assertion never executed, because Vitest stops at the first failed `expect` and the Step 1 check two lines up failed first. The seed-spread log did print the value (`s2.v=-1.491`), but I read only the columns of the checks I already suspected. The worker stopped `BLOCKED` at the final Dawn gate.
+- **Impact:** One worker stop and resume, one owner decision, one extra handoff cycle.
+- **Workaround:** Owner-approved Stage G amendment (Step 2 moves to the steady 400 + 600 replay, bound unchanged); the worker resumed and closed the phase.
+- **Suspected cause:** Classifying test failures from a run where the first failure masks later assertions in the same `it`.
+- **Proposed fix:** Elephant contract §1 item 7 (prototype): when a prototype changes a test's physics, record every assertion's measured value for that test (print them before asserting, or run each `expect` as `expect.soft`), and check each one across the seed spread, before listing which checks change.
+- **Status:** open
