@@ -81,6 +81,7 @@ const TOOLS = [
         dispatchRole: { type: 'object', description: 'For update_model_capabilities: { role, phaseId, confirmQuotaDecision, approvedModel, mode } to dispatch after the update.' },
         operatorApproved: { type: 'boolean', description: 'Set only after the operator has approved every REJECT and DEFER.' },
         waitSeconds: { type: 'integer', minimum: 0, maximum: 300, description: 'For graph_semantic: how long to poll for finalized.' },
+        remoteControl: { type: 'boolean', description: 'For dispatch_goldfish on Claude: false starts it without --remote-control and skips the claude.ai/code link capture.' },
       },
       required: ['action'],
       additionalProperties: false,

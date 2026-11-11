@@ -3,6 +3,7 @@
 export interface GoldfishLock {
   phaseId: string;
   sessionId?: string;
+  stages?: string[];
   expiresAt?: string;
 }
 
@@ -12,6 +13,6 @@ export interface GoldfishVerdict {
   rule?: string;
 }
 
-export function goldfishDecision(toolCall: { name?: string; args?: Record<string, unknown> } | undefined, lock: GoldfishLock, root?: string, conversationId?: string | null): GoldfishVerdict;
+export function goldfishDecision(toolCall: { name?: string; args?: Record<string, unknown> } | undefined, lock: GoldfishLock, root?: string, conversationId?: string | null, agentType?: string | null): GoldfishVerdict;
 export function readLock(root?: string): GoldfishLock | { invalid: true } | null;
-export function hookCall(input: unknown): { host: 'claude' | 'antigravity'; toolCall: { name?: string; args?: Record<string, unknown> } | undefined; conversationId: string | null };
+export function hookCall(input: unknown): { host: 'claude' | 'antigravity'; toolCall: { name?: string; args?: Record<string, unknown> } | undefined; conversationId: string | null; agentId?: string | null; agentType?: string | null };

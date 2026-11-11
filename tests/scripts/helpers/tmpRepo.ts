@@ -47,7 +47,7 @@ export function makeTmpRepo(opts: { scripts?: string[]; files?: Record<string, s
   return { root, write, commit, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-const STRIPPED_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GRAPHIFY_OLLAMA_MODEL', 'GRAPHIFY_SEMANTIC_MODEL', 'GRAPHIFY_BIN'];
+const STRIPPED_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GRAPHIFY_OLLAMA_MODEL', 'GRAPHIFY_SEMANTIC_MODEL', 'GRAPHIFY_BIN', 'EC_GOLDFISH_LOCK_ID'];
 
 export function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };

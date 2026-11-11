@@ -9,6 +9,7 @@
  * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
  * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
  * - THE tests SHALL fail if an operator's quota mark is lost to a Hub reading, if a viable lower tier is skipped, if a Glob's scope ignores its pattern, if an Antigravity write escapes the stage files, or if a guard error allows a call under a lock.
+ * - THE tests SHALL fail if a Claude stage can open another stage's file, if the coordinator can review, write a stage file or start anything but the locked stages, if a `Stop` with a running stage writes the done marker, if shell quoting mangles the `--agents` JSON or the coordinator prompt, if a missed Remote Control link fails a dispatch, or if a `429` burst marks a quota window.
  * - THE tests SHALL fail if a `low` or `exhausted` quota window dispatches without a decision, if a stopped dispatch locks, starts or deducts, if a launch deducts twice or a prompt deducts at all, or if either host's hook format stops denying.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
  * @see ../../scripts/goldfish-guard.mjs
@@ -21,7 +22,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CONFIG, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, parseGoldfishReport, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { CONFIG, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, transcriptUsage, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -234,7 +235,7 @@ describe('repo tools', () => {
     home = null;
   });
 
-  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean } = {}): Env => {
+  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null } = {}): Env => {
     const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs', ...(opts.exporter ? ['scripts/export-audit-artifacts.mjs'] : [])], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
     repo = r;
     const h = mkdtempSync(join(tmpdir(), 'ec-repo-tools-home-'));
@@ -268,6 +269,7 @@ describe('repo tools', () => {
         spawnDetached: (command) => spawned.push(command),
         conversationPollMs: 300,
         ...(opts.isGoldfishSessionAlive ? { isGoldfishSessionAlive: opts.isGoldfishSessionAlive } : {}),
+        ...(opts.readGoldfishPane ? { readGoldfishPane: opts.readGoldfishPane } : {}),
       }),
       tmp: (name) => join(r.root, '.agent/tmp', name),
     };
@@ -781,11 +783,113 @@ describe('repo tools', () => {
       expect(command).toContain("'--no-chrome'");
       expect(command).toContain("'--permission-mode' 'acceptEdits'");
       expect(command).toContain(`'--session-id' '${res.conversationId}'`);
-      expect(command).toContain("'--tools' 'Read,Grep,Glob,Write,Edit'");
+      expect(command).toContain("'--tools' 'Read,Grep,Glob,Write,Edit,Agent'");
+      expect(command).toContain("'--allowedTools' 'Read,Grep,Glob,Write,Edit,Agent'");
+      expect(command).toContain("'--agents'");
+      expect(command).toContain(`EC_GOLDFISH_LOCK_ID='${res.conversationId}'`);
+      expect(lock(e).stages).toEqual(['G1', 'G2', 'G3', 'G4', 'G5']);
+      expect(res).toMatchObject({ remoteUrl: null, stages: ['G1', 'G2', 'G3', 'G4', 'G5'] });
+      expect(res.operatorLink).toBeUndefined();
       expect(command).toContain("'--strict-mcp-config'");
       expect(command).toContain(`'--foreground' '--kill-after=5s' '${CONFIG.goldfishTimeoutSeconds}s'`);
       expect(stubCalls(e)).toEqual([]);
       expect(registry(e).activeDispatches.goldfish).toMatchObject({ host: 'claude', family: 'claude', phaseId: ID });
+    });
+
+    it('passes the --agents JSON and the coordinator prompt through both shell layers unchanged', async () => {
+      const e = setup();
+      const res = await claude(e);
+      const out = mkdtempSync(join(tmpdir(), 'ec-goldfish-argv-'));
+      try {
+        const fakeTmux = `tmux() { if [ "$1" = new-session ]; then printf '%s' "\${@: -1}" > '${out}/inner'; fi; return 0; }`;
+        expect(spawnSync('bash', ['-c', `${fakeTmux}; ${e.spawned[0]}`], { encoding: 'utf8' }).status).toBe(0);
+        const inner = readFileSync(join(out, 'inner'), 'utf8');
+        const fakeTimeout = `timeout() { printf '%s\\0' "$@" > '${out}/argv'; }; tmux() { :; }`;
+        spawnSync('bash', ['-c', `${fakeTimeout}; ${inner}`], { encoding: 'utf8', cwd: out });
+        const argv = readFileSync(join(out, 'argv'), 'utf8').split('\0').slice(0, -1);
+        const stages = ['G1', 'G2', 'G3', 'G4', 'G5'];
+        expect(JSON.parse(argv[argv.indexOf('--agents') + 1])).toEqual(goldfishAgents({ id: ID, stages, root: e.r.root }));
+        expect(argv.at(-1)).toBe(goldfishCoordinatorPrompt({ id: ID, stages }));
+        expect(argv.at(-1)).toBe(res.prompt);
+        expect(argv[argv.indexOf('--session-id') + 1]).toBe(res.conversationId);
+      } finally {
+        rmSync(out, { recursive: true, force: true });
+      }
+    });
+
+    it('defines one read-and-write-own-file stage agent per stage on the inherited model, and a coordinator that never reads a stage file', () => {
+      const agents = goldfishAgents({ id: ID, stages: ['G1', 'G2', 'G5'], root: '/r' });
+      expect(Object.keys(agents)).toEqual(['goldfish-g1', 'goldfish-g2', 'goldfish-g5']);
+      for (const [name, agent] of Object.entries(agents)) {
+        expect(agent.tools, name).toEqual(['Read', 'Grep', 'Glob', 'Write']);
+        expect(agent.model, name).toBe('inherit');
+        expect(agent.prompt, name).toContain(`.agent/tmp/phase-${ID}-goldfish-${name.slice(-2).toUpperCase()}.md`);
+      }
+      const prompt = goldfishCoordinatorPrompt({ id: ID, stages: ['G1', 'G2', 'G5'] });
+      expect(prompt).toContain('subagent_type goldfish-g1, goldfish-g2, goldfish-g5');
+      expect(prompt).toContain(`Do NOT call Read on .agent/tmp/phase-${ID}-goldfish-G1.md`);
+      expect(prompt).toContain('docs/logs/GOLDFISH-LOG.md');
+      expect(prompt).not.toMatch(/in order in this session/);
+    });
+
+    it('returns the Remote Control link from the pane, stores it in the lock and the registry, and asks the Elephant to print it', async () => {
+      const url = 'https://claude.ai/code/session_01ABCdef';
+      const panes: string[] = [];
+      const e = setup({ readGoldfishPane: (session) => (panes.push(session), panes.length < 2 ? 'starting…' : `\x1b[2m/remote-control is active · at \x1b[4m${url}\x1b[0m\n`) });
+      const res = await claude(e);
+      expect(panes[0]).toBe(`ec-goldfish-${ID}`);
+      expect(res).toMatchObject({ remoteUrl: url, operatorLink: `[Goldfish ${ID} — Claude Web Live Session](${url})`, elephantActionRequired: expect.stringContaining(url) });
+      expect(lock(e)).toMatchObject({ remoteUrl: url, sessionId: res.conversationId });
+      expect(registry(e).activeDispatches.goldfish).toMatchObject({ remoteUrl: url });
+    });
+
+    it('dispatches with remoteUrl null when the link never appears, and without --remote-control or polling when remoteControl is false', async () => {
+      const saved = CONFIG.remoteUrlTimeoutMs;
+      CONFIG.remoteUrlTimeoutMs = 50;
+      try {
+        let polls = 0;
+        const e = setup({ readGoldfishPane: () => (polls++, null) });
+        const res = await claude(e);
+        expect(res).toMatchObject({ dispatched: true, remoteUrl: null });
+        expect(polls).toBeGreaterThan(0);
+        expect(lock(e).remoteUrl).toBeUndefined();
+        polls = 0;
+        const off = setup({ readGoldfishPane: () => (polls++, null) });
+        await claude(off, { remoteControl: false });
+        expect(off.spawned[0]).not.toContain('--remote-control');
+        expect(polls).toBe(0);
+      } finally {
+        CONFIG.remoteUrlTimeoutMs = saved;
+      }
+    });
+
+    it('records coordinator, per-stage and total token usage from the Claude transcripts in the gate and the ledger', async () => {
+      const e = setup();
+      const res = await claude(e);
+      const dir = join(e.home, '.claude/projects', e.r.root.replace(/[^A-Za-z0-9]/g, '-'));
+      const msg = (id: string, input: number, output: number) => JSON.stringify({ type: 'assistant', message: { id, usage: { input_tokens: input, cache_creation_input_tokens: 10, cache_read_input_tokens: 100, output_tokens: output } } });
+      mkdirSync(join(dir, res.conversationId, 'subagents'), { recursive: true });
+      writeFileSync(join(dir, `${res.conversationId}.jsonl`), [msg('m1', 1, 5), msg('m1', 1, 5), msg('m2', 2, 7), '{"type":"user"}', 'not json'].join('\n'));
+      writeFileSync(join(dir, res.conversationId, 'subagents', 'agent-a1.jsonl'), msg('s1', 3, 11));
+      writeFileSync(join(dir, res.conversationId, 'subagents', 'agent-a1.meta.json'), JSON.stringify({ agentType: 'goldfish-g1' }));
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ decision: 'allow', tool: 'Read', args: '{}' })}\n`);
+      for (const stage of ['G1', 'G2', 'G3', 'G4', 'G5']) e.r.write(`.agent/tmp/phase-${ID}-goldfish-${stage}.md`, `# ${stage}\n0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n`);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      const done = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(done).toMatchObject({ status: 'complete', usage: { coordinator: { input: 3, output: 12, messages: 2 }, perStage: { G1: { input: 3, output: 11, cacheRead: 100 } }, total: { input: 6, cacheCreate: 30, cacheRead: 300, output: 23, messages: 3 } } });
+      const [key] = Object.keys(registry(e).dispatches);
+      expect(registry(e).dispatches[key].usage).toMatchObject({ output: 23 });
+    });
+
+    it('treats a per-minute 429 burst as an ordinary failure that leaves both plan windows unmarked', async () => {
+      const e = setup();
+      await claude(e, { approvedModel: 'claude-opus-5-5' });
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '1\n');
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.log`, 'API Error: 429 Too Many Requests (rate limit exceeded)\n');
+      const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(res).toMatchObject({ status: 'not_ready', lockActive: false, burstLimited: true, detail: expect.stringMatching(/per-minute rate limit/) });
+      expect(registry(e).quotaPools.claude_pro.window5h.state).toBe('normal');
+      expect(registry(e).quotaPools.claude_pro.weekly.state).toBe('normal');
     });
 
     it('waits for G1..G5 and GOLDFISH-LOG.md while a live Claude PTY session has not exited', async () => {
@@ -1288,8 +1392,66 @@ describe('goldfishDecision on Claude Code tools', () => {
   });
 
   it('normalizes both hook payloads', () => {
-    expect(hookCall({ tool_name: 'Read', tool_input: { file_path: 'a' }, session_id: 's1' })).toEqual({ host: 'claude', toolCall: { name: 'Read', args: { file_path: 'a' } }, conversationId: 's1' });
+    expect(hookCall({ tool_name: 'Read', tool_input: { file_path: 'a' }, session_id: 's1' })).toEqual({ host: 'claude', toolCall: { name: 'Read', args: { file_path: 'a' } }, conversationId: 's1', agentId: null, agentType: null });
+    expect(hookCall({ tool_name: 'Read', tool_input: {}, session_id: 's1', agent_id: 'a1', agent_type: 'goldfish-g2' })).toMatchObject({ conversationId: 's1', agentId: 'a1', agentType: 'goldfish-g2' });
     expect(hookCall({ conversationId: 'c1', toolCall: { name: 'read_file' } })).toEqual({ host: 'antigravity', toolCall: { name: 'read_file' }, conversationId: 'c1' });
+  });
+});
+
+describe('goldfishDecision for a multi-agent Claude Goldfish', () => {
+  const lock = { phaseId: 'PX-1', sessionId: 's1', stages: ['G1', 'G2', 'G5'] };
+  const as = (agentType: string | null) => (name: string, args: Record<string, unknown>) => goldfishDecision({ name, args }, lock, REPO_ROOT, 's1', agentType);
+  const coordinator = as(null);
+  const g2 = as('goldfish-g2');
+  const spawn = (extra: Record<string, unknown> = {}) => ({ description: 'G1', prompt: 'Run your stage for phase PX-1. Never open docs/IMPLEMENTATION-LADDER.md', subagent_type: 'goldfish-g1', ...extra });
+
+  it('lets the coordinator start only the locked stages, with no model, isolation, resume or mode, and no stage start a subagent', () => {
+    expect(coordinator('Agent', spawn()).decision).toBe('allow');
+    expect(coordinator('Agent', spawn({ name: 'g1', run_in_background: true })).decision).toBe('allow');
+    expect(coordinator('Agent', spawn({ subagent_type: 'goldfish-g5', run_in_background: false })).decision).toBe('allow');
+    for (const extra of [{ model: 'sonnet' }, { isolation: 'worktree' }, { resume: 'a1' }, { mode: 'plan' }]) expect(coordinator('Agent', spawn(extra)), JSON.stringify(extra)).toMatchObject({ decision: 'deny', rule: 'agent-spawn' });
+    for (const subagent_type of ['goldfish-g3', 'general-purpose', 'Explore', undefined]) expect(coordinator('Agent', spawn({ subagent_type })).decision, String(subagent_type)).toBe('deny');
+    expect(g2('Agent', spawn())).toMatchObject({ decision: 'deny', rule: 'agent-spawn' });
+    expect(goldfishDecision({ name: 'Agent', args: spawn({ subagent_type: 'goldfish-g3' }) }, { phaseId: 'PX-1', sessionId: 's1' }, REPO_ROOT, 's1', null).decision).toBe('allow');
+  });
+
+  it('keeps each stage to its own file: it writes only that, and opens no other stage file, the joined report or the log', () => {
+    expect(g2('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-G2.md', content: 'x' }).decision).toBe('allow');
+    expect(g2('Read', { file_path: join(REPO_ROOT, '.agent/tmp/phase-PX-1-goldfish-G2.md') }).decision).toBe('allow');
+    expect(g2('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md', content: 'x' }).decision).toBe('deny');
+    expect(g2('Read', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g2('Read', { file_path: '.agent/tmp/phase-PX-1-goldfish.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g2('Read', { file_path: 'docs/logs/GOLDFISH-LOG.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g2('Write', { file_path: 'docs/logs/GOLDFISH-LOG.md', content: 'x' }).decision).toBe('deny');
+    expect(g2('Read', { file_path: '.agent/tmp/phase-PX-1-goldfish-prompt.md' }).decision).toBe('allow');
+    expect(g2('Read', { file_path: 'src/ui/app.ts' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'x', path: 'src' }).decision).toBe('allow');
+    expect(g2('Read', { file_path: 'docs/IMPLEMENTATION-LADDER.md' }).decision).toBe('deny');
+    expect(as('general-purpose')('Read', { file_path: 'src/ui/app.ts' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+  });
+
+  it('keeps the coordinator thin: it writes only the log, reads only its inputs, and searches nothing', () => {
+    expect(coordinator('Edit', { file_path: 'docs/logs/GOLDFISH-LOG.md', old_string: 'a', new_string: 'b' }).decision).toBe('allow');
+    expect(coordinator('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md', content: 'x' }).decision).toBe('deny');
+    expect(coordinator('Read', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    for (const file_path of ['docs/logs/README.md', 'docs/logs/GOLDFISH-LOG.md', 'AGENTS.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', join(REPO_ROOT, '.agent/tmp/phase-PX-1-slice.md')]) expect(coordinator('Read', { file_path }).decision, file_path).toBe('allow');
+    expect(coordinator('Read', { file_path: 'src/ui/app.ts' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+    expect(coordinator('Grep', { pattern: 'x', path: 'src' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+    expect(coordinator('Glob', { pattern: 'src/**' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+  });
+});
+
+describe('Claude Goldfish link and usage helpers', () => {
+  it('extracts the claude.ai/code link from a pane with ANSI escapes, and returns null without one', () => {
+    expect(extractRemoteUrl('\x1b[2m  /remote-control is active · Continue at \x1b[4mhttps://claude.ai/code/session_01LW\x1b[0m.\n')).toBe('https://claude.ai/code/session_01LW');
+    expect(extractRemoteUrl('(https://claude.ai/code/session_x)')).toBe('https://claude.ai/code/session_x');
+    expect(extractRemoteUrl('https://claude.ai/settings')).toBeNull();
+    expect(extractRemoteUrl(null)).toBeNull();
+  });
+
+  it('counts each API message once, whatever its content blocks repeat', () => {
+    const line = (id: string, output: number) => JSON.stringify({ type: 'assistant', message: { id, usage: { input_tokens: 1, output_tokens: output } } });
+    expect(transcriptUsage([line('a', 2), line('a', 2), line('b', 3), ''].join('\n'))).toEqual({ input: 2, cacheCreate: 0, cacheRead: 0, output: 5, messages: 2 });
   });
 });
 
@@ -1436,5 +1598,29 @@ describe('goldfish guard entry point', () => {
       phaseId: 'PX-1',
       sessionId: 's1',
     });
+  });
+
+  it('writes no done marker while a stage subagent is still running, and writes it once none is', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
+    const done = join(r.root, '.agent/tmp/phase-PX-1-goldfish-done.json');
+    const stop = (background_tasks: unknown) => spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], { cwd: r.root, env: childEnv(), encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: 's1', background_tasks }) });
+    expect(stop([{ id: 'a1', type: 'subagent', status: 'running', agent_type: 'goldfish-g2' }]).stdout).toBe('');
+    expect(existsSync(done)).toBe(false);
+    stop([{ id: 'a1', type: 'subagent', status: 'completed' }]);
+    expect(existsSync(done)).toBe(true);
+  });
+
+  it('audits a stage call with its agent type, and denies unaudited a Goldfish whose token names an earlier lock', () => {
+    const r = setup();
+    r.write('.agent/tmp/goldfish-lock.json', JSON.stringify({ phaseId: 'PX-1', sessionId: 's1' }));
+    expect(claudeHook(r, { tool_name: 'Read', tool_input: { file_path: 'src/a.ts' }, session_id: 's1', agent_id: 'a1', agent_type: 'goldfish-g1' })).toEqual({});
+    const audit = join(r.root, '.agent/tmp/phase-PX-1-goldfish-audit.jsonl');
+    expect(JSON.parse(readFileSync(audit, 'utf8').trim())).toMatchObject({ agentId: 'a1', agentType: 'goldfish-g1', tool: 'Read', decision: 'allow' });
+    const stale = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], { cwd: r.root, env: childEnv({ EC_GOLDFISH_LOCK_ID: 'old-session' }), encoding: 'utf8', input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'src/a.ts' }, session_id: 'old-session' }) });
+    expect(JSON.parse(stale.stdout).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny' });
+    expect(readFileSync(audit, 'utf8').trim().split('\n')).toHaveLength(1);
+    const same = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], { cwd: r.root, env: childEnv({ EC_GOLDFISH_LOCK_ID: 's1' }), encoding: 'utf8', input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'src/a.ts' }, session_id: 's1', agent_type: 'goldfish-g1' }) });
+    expect(JSON.parse(same.stdout)).toEqual({});
   });
 });

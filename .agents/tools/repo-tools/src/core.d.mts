@@ -42,6 +42,10 @@ export function scoreModel(id: string, model: Json, demand: Json, role: Role, el
 export function rankModels(input: { role: Role; demand: Json; models?: Json; preferredHost: string; elephantFamily?: string | null }): Json;
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
+export function extractRemoteUrl(paneText: string | null | undefined): string | null;
+export function goldfishAgents(input: { id: string; stages: readonly string[]; root: string }): Record<string, { description: string; prompt: string; tools: string[]; model: string }>;
+export function goldfishCoordinatorPrompt(input: { id: string; stages: readonly string[] }): string;
+export function transcriptUsage(text: string): { input: number; cacheCreate: number; cacheRead: number; output: number; messages: number };
 export function quotaFromUserStatus(status: unknown): { model: string; remainingFraction: number | null; resetTime: string | null }[];
 export function createRepoTools(options: {
   root: string;
@@ -50,6 +54,8 @@ export function createRepoTools(options: {
   spawnDetached?: (command: string, cwd: string) => void;
   conversationPollMs?: number;
   isGoldfishSessionAlive?: (id: string) => boolean;
+  readGoldfishPane?: (tmuxSession: string) => string | null;
+  sleep?: (ms: number) => Promise<void>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   goldfishDecision?: (...args: any[]) => any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

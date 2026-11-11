@@ -7,7 +7,10 @@
  * - WHEN no lock file exists, or the lock's `expiresAt` has passed, THE guard SHALL allow the call and write nothing.
  * - IF the lock file exists but cannot be read as JSON naming a phase, or its `expiresAt` is not a date, THEN THE guard SHALL deny the call, except the `restore_locks` action that clears it.
  * - WHEN a Claude Code call arrives (`tool_name`, `tool_input`, `session_id`), THE guard SHALL enforce only if `session_id` equals the lock's `sessionId`, so the Elephant's session is neither denied nor audited, and SHALL answer through `hookSpecificOutput.permissionDecision`; an Antigravity call keeps `{ decision, reason }` and is skipped without auditing while a Claude `sessionId` is locked.
- * - WHEN a Claude Code `Stop` event arrives (`hook_event_name === 'Stop'`) for the locked `sessionId`, THE guard SHALL atomically write `.agent/tmp/phase-<ID>-goldfish-done.json` and exit `0` with empty stdout without appending to the audit log.
+ * - WHEN a Claude Code `Stop` event arrives (`hook_event_name === 'Stop'`) for the locked `sessionId` and its `background_tasks` lists no `running` task, THE guard SHALL atomically write `.agent/tmp/phase-<ID>-goldfish-done.json` and exit `0` with empty stdout without appending to the audit log; a `Stop` while a stage subagent still runs SHALL write nothing.
+ * - WHILE a Claude lock (`sessionId`) is active, THE guard SHALL allow an `Agent` call only from the coordinator (no `agent_type`), only with `subagent_type` among the lock's `stages` as `goldfish-g<k>`, and only with the keys `description`, `prompt`, `subagent_type`, `name` and `run_in_background`, so a `model` override, `isolation`, `resume`, `mode` or a nested spawn is denied.
+ * - WHILE a Claude lock is active, THE guard SHALL key stage isolation on `agent_type`: `goldfish-g<k>` may write only `phase-<ID>-goldfish-G<k>.md` and may not name another stage's file, the joined report or `GOLDFISH-LOG.md`; the coordinator may write only `GOLDFISH-LOG.md`, may read only `COORDINATOR_READS` and the Goldfish prompt and slice, and may not search; any other `agent_type` is denied.
+ * - WHEN `EC_GOLDFISH_LOCK_ID` is set and differs from the lock's `sessionId`, THE guard SHALL deny the call without auditing it, so a Goldfish left over from an earlier dispatch cannot act under a newer lock.
  * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, and any attempt to alter the lock, the audit log, the done marker, the guard, `.agents/hooks.json`, `.claude/settings.json` or the model registry.
  * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
@@ -46,14 +49,19 @@ const RECURSIVE_DOCS = /\b(?:grep|rg|ag|ack|find|tar|cp|rsync|zip)\b[^|;&]*(?:^|
 const SEARCH_TOOL = /grep|search|find_by|^glob$|^ls$/i;
 const WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit|write_to_file|replace_file_content|multi_replace_file_content|write_file)$/;
 const GOLDFISH_LOG = 'docs/logs/GOLDFISH-LOG.md';
+const ALL_STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
+const AGENT_TOOL = /^(?:Agent|Task)$/;
+const AGENT_KEYS = new Set(['description', 'prompt', 'subagent_type', 'name', 'run_in_background']);
+const STAGE_AGENT = /^goldfish-g([1-5])$/;
+const COORDINATOR_READS = new Set([GOLDFISH_LOG, 'docs/logs/README.md', 'AGENTS.md', '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md']);
 const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
 const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|\.github\/workflows|artifacts\/long)(?:\/|$)|^(?:package\.json|tsconfig(?:\.[A-Za-z0-9_-]+)?\.json|vitest(?:\.[A-Za-z0-9_-]+)?\.config\.[cm]?ts)$/;
 
 const isOwnSpill = (name, value, conversationId) =>
   name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
 
-/** Decides one tool call. `lock` is the parsed lock file. Returns `{ decision, reason?, rule? }`. */
-export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationId = null) {
+/** Decides one tool call. `lock` is the parsed lock file; `agentType` is a Claude subagent's `agent_type`, null for the coordinator. Returns `{ decision, reason?, rule? }`. */
+export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationId = null, agentType = null) {
   const name = String(toolCall?.name ?? '');
   const args = { ...(toolCall?.args ?? {}) };
   for (const key of FREE_TEXT_ARGS) delete args[key];
@@ -68,17 +76,48 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
   if (ladderTool(name, 'action') && args.action !== 'complete_goldfish') return deny('ladder-state', 'a review changes no ladder state.');
   if (ladderTool(name, 'query') && args.query !== 'model_capabilities') return deny('ladder-state', 'a review reads no ladder state.');
 
-  const id = lock.phaseId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const own = new RegExp(`^phase-${id}-(?:slice\\.md|goldfish-prompt\\.md|goldfish(?:-G[1-5]|-\\d+)?\\.md)$`);
-  for (const [file] of text.matchAll(/phase-[\w.*?-]+?\.(?:md|json)/g)) {
-    if (!own.test(file)) return deny('other-phase', `only ${lock.phaseId}'s own review files are in scope.`);
+  // A Claude lock carries the coordinator's `sessionId`; its stages are subagents in that session, told apart by `agent_type`.
+  const claudeLock = Boolean(lock.sessionId);
+  const stageMatch = claudeLock && typeof agentType === 'string' ? STAGE_AGENT.exec(agentType) : null;
+  if (claudeLock && typeof agentType === 'string' && !stageMatch) return deny('stage-scope', `${agentType} is not a Goldfish stage.`);
+  const stage = stageMatch ? `G${stageMatch[1]}` : null;
+  const coordinator = claudeLock && stage === null;
+
+  if (claudeLock && AGENT_TOOL.test(name)) {
+    if (stage) return deny('agent-spawn', 'a stage starts no subagents.');
+    const raw = toolCall?.args ?? {};
+    const extra = Object.keys(raw).filter((key) => !AGENT_KEYS.has(key));
+    if (extra.length > 0) return deny('agent-spawn', `an Agent call takes only description, prompt, subagent_type, name and run_in_background; resend it without ${extra.join(', ')}.`);
+    const allowed = (Array.isArray(lock.stages) ? lock.stages : ALL_STAGES).map((s) => `goldfish-${String(s).toLowerCase()}`);
+    if (!allowed.includes(raw.subagent_type)) return deny('agent-spawn', `subagent_type must be one of ${allowed.join(', ')}.`);
+    return { decision: 'allow' };
   }
+
+  const id = lock.phaseId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ownReports = stage ? `goldfish-${stage}\\.md` : coordinator ? null : 'goldfish(?:-G[1-5]|-\\d+)?\\.md';
+  const own = new RegExp(`^phase-${id}-(?:slice\\.md|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`);
+  for (const [file] of text.matchAll(/phase-[\w.*?-]+?\.(?:md|json)/g)) {
+    if (own.test(file)) continue;
+    if (claudeLock && new RegExp(`^phase-${id}-goldfish`).test(file)) return deny('stage-scope', `${stage ?? 'the coordinator'} may not open another stage's file; rely on each stage's returned line.`);
+    return deny('other-phase', `only ${lock.phaseId}'s own review files are in scope.`);
+  }
+  if (stage && /GOLDFISH-LOG/i.test(text)) return deny('stage-scope', `the coordinator writes ${GOLDFISH_LOG}; a stage returns its friction line instead.`);
 
   const relativeTo = (target) => path.relative(root, path.resolve(root, String(target))).split(path.sep).join('/');
   if (WRITE_TOOL.test(name)) {
     const target = relativeTo(args.file_path ?? args.notebook_path ?? args.TargetFile ?? args.Path ?? '');
-    const stage = new RegExp(`^\\.agent/tmp/phase-${id}-goldfish(?:-G[1-5]|-\\d+)?\\.md$`);
-    if (target !== GOLDFISH_LOG && !stage.test(target)) return deny('write-scope', `write only ${lock.phaseId}'s stage files and ${GOLDFISH_LOG}.`);
+    const stageFiles = new RegExp(`^\\.agent/tmp/phase-${id}-goldfish(?:-G[1-5]|-\\d+)?\\.md$`);
+    if (stage && target !== `.agent/tmp/phase-${lock.phaseId}-goldfish-${stage}.md`) return deny('write-scope', `${stage} writes only .agent/tmp/phase-${lock.phaseId}-goldfish-${stage}.md.`);
+    if (coordinator && target !== GOLDFISH_LOG) return deny('write-scope', `the coordinator writes only ${GOLDFISH_LOG}.`);
+    if (!claudeLock && target !== GOLDFISH_LOG && !stageFiles.test(target)) return deny('write-scope', `write only ${lock.phaseId}'s stage files and ${GOLDFISH_LOG}.`);
+  }
+  if (coordinator) {
+    if (SEARCH_TOOL.test(name)) return deny('coordinator-scope', 'the coordinator starts the stages and searches nothing.');
+    if (name === 'Read') {
+      const target = relativeTo(args.file_path ?? '');
+      const ownInput = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice|goldfish-prompt)\\.md$`);
+      if (!COORDINATOR_READS.has(target) && !ownInput.test(target)) return deny('coordinator-scope', 'the coordinator reads only its prompt, the slice, AGENTS.md, the Goldfish Contract and the log files; the stages read the code.');
+    }
   }
 
   const command = typeof (args.CommandLine ?? args.command) === 'string' ? (args.CommandLine ?? args.command) : null;
@@ -117,7 +156,9 @@ export function readLock(root = REPO_ROOT) {
 
 /** Normalizes one hook payload from either host. */
 export function hookCall(input) {
-  if (typeof input?.tool_name === 'string') return { host: 'claude', toolCall: { name: input.tool_name, args: input.tool_input ?? {} }, conversationId: input.session_id ?? null };
+  if (typeof input?.tool_name === 'string') {
+    return { host: 'claude', toolCall: { name: input.tool_name, args: input.tool_input ?? {} }, conversationId: input.session_id ?? null, agentId: input.agent_id ?? null, agentType: input.agent_type ?? null };
+  }
   return { host: 'antigravity', toolCall: input?.toolCall, conversationId: input?.conversationId ?? null };
 }
 
@@ -132,6 +173,7 @@ function appendAudit(root, lock, call, verdict) {
   const entry = {
     ts: new Date().toISOString(),
     conversationId: call.conversationId,
+    ...(call.agentType ? { agentId: call.agentId ?? null, agentType: call.agentType } : {}),
     tool: call.toolCall?.name ?? null,
     args: JSON.stringify(call.toolCall?.args ?? {}).slice(0, AUDIT_ARGS_CHARS),
     decision: verdict.decision,
@@ -151,7 +193,9 @@ async function main() {
   }
   if (parsed?.hook_event_name === 'Stop') {
     const lock = readLock();
-    if (lock && !lock.invalid && lock.sessionId && parsed.session_id === lock.sessionId) {
+    // A Claude subagent runs in the background: the coordinator's turn can stop while a stage is still writing.
+    const stageRunning = Array.isArray(parsed.background_tasks) && parsed.background_tasks.some((task) => task?.status === 'running');
+    if (lock && !lock.invalid && lock.sessionId && parsed.session_id === lock.sessionId && !stageRunning) {
       const doneFile = path.join(REPO_ROOT, '.agent', 'tmp', `phase-${lock.phaseId}-goldfish-done.json`);
       const tmpFile = `${doneFile}.tmp.${process.pid}`;
       fs.mkdirSync(path.dirname(doneFile), { recursive: true });
@@ -176,11 +220,16 @@ async function main() {
     reply(null, 'deny', 'Goldfish guard could not parse the tool call.');
     return;
   }
+  const token = process.env.EC_GOLDFISH_LOCK_ID;
+  if (token && token !== lock.sessionId) {
+    reply(host, 'deny', 'This Goldfish belongs to an earlier dispatch; its lock is gone.');
+    return;
+  }
   if (lock.sessionId ? host !== 'claude' || call.conversationId !== lock.sessionId : host === 'claude') {
     reply(host, 'allow');
     return;
   }
-  const verdict = goldfishDecision(call.toolCall, lock, REPO_ROOT, call.conversationId);
+  const verdict = goldfishDecision(call.toolCall, lock, REPO_ROOT, call.conversationId, call.agentType ?? null);
   appendAudit(REPO_ROOT, lock, call, verdict);
   reply(host, verdict.decision, verdict.reason);
 }
