@@ -390,8 +390,11 @@ describe('Tier 1: Fermi Degeneracy Pressure Oracles', () => {
           const exactFy = -K * -0.015625;
           let maxErr = 0;
           for (let p = 0; p < interiorProbes.length; p++) {
-            const fx = snap.electrons.vx[p]! / dt;
-            const fy = snap.electrons.vy[p]! / dt;
+            const vx = snap.electrons.vx[p]!;
+            const vy = snap.electrons.vy[p]!;
+            const gamma = 1 / Math.sqrt(1 - (vx * vx + vy * vy) / (state.world.c * state.world.c));
+            const fx = (gamma * vx) / dt;
+            const fy = (gamma * vy) / dt;
             maxErr = Math.max(maxErr, Math.hypot(fx - exactFx, fy - exactFy));
           }
           expectPositiveNorm(`affine |F_exact| dx=${dx}`, Math.hypot(exactFx, exactFy));
@@ -495,8 +498,11 @@ describe('Tier 1: Fermi Degeneracy Pressure Oracles', () => {
           for (let p = 0; p < interiorProbes.length; p++) {
             const x = Math.fround(interiorProbes[p]![0]);
             const y = Math.fround(interiorProbes[p]![1]);
-            const gpuFx = snap.electrons.vx[p]! / dt;
-            const gpuFy = snap.electrons.vy[p]! / dt;
+            const vx = snap.electrons.vx[p]!;
+            const vy = snap.electrons.vy[p]!;
+            const gamma = 1 / Math.sqrt(1 - (vx * vx + vy * vy) / (state.world.c * state.world.c));
+            const gpuFx = (gamma * vx) / dt;
+            const gpuFy = (gamma * vy) / dt;
 
             const u = x * kN;
             const v = y * kN;
@@ -626,8 +632,11 @@ describe('Tier 1: Fermi Degeneracy Pressure Oracles', () => {
           try {
             gpu.runStages(['push']);
             const snap = await gpu.readSnapshot();
-            const gpuFx = snap.electrons.vx[0]! / dt;
-            const gpuFy = snap.electrons.vy[0]! / dt;
+            const vx = snap.electrons.vx[0]!;
+            const vy = snap.electrons.vy[0]!;
+            const gamma = 1 / Math.sqrt(1 - (vx * vx + vy * vy) / (state.world.c * state.world.c));
+            const gpuFx = (gamma * vx) / dt;
+            const gpuFy = (gamma * vy) / dt;
             const relErr = Math.hypot(gpuFx - fdFx, gpuFy - fdFy) / Math.max(fdNorm, 1e-2);
             expect(relErr, `FD mismatch at ${c.name} dx=${dx} (gpu=[${gpuFx},${gpuFy}], fd=[${fdFx},${fdFy}])`).toBeLessThan(1e-4);
           } finally {

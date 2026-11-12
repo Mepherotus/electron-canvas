@@ -1,13 +1,14 @@
 /**
- * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping.
- * @scope Owns `WGSL_BOND_HELPERS`, `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
+ * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping with subluminal proper-velocity kicks and relativistic electron momentum recoil.
+ * @scope Owns `WGSL_BOND_HELPERS` (including `electronMom`, `electronKe`, `properSpeedFromKe`, `addProperVelKick`), `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
  * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers.
  * @invariants
  * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) via `resetClaims` prior to `captureChoose` and `hopChoose`.
  * - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
  * - WHEN multiple electron threads compete for the same empty bond slot `s` or host nucleus claim, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[...], i)` so the lowest electron index `i` wins deterministically.
- * - THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute P-contact hole injection inside `freeing` and conductor-side capture (`!isBonded(mat)`, `bindingTerm = 0`) inside `captureChoose` / `captureApply` at semiconductor-contact interfaces.
- * - THE stages/bonds module SHALL deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei.
+ * - THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites, apply proper-velocity kicks (`addProperVelKick`, `properSpeedFromKe`) keeping `|e.vel| < params.c`, and conserve relativistic electron-plus-nuclear momentum (`electronMom(v) + M * v_nuc`) across `captureApply`, P-contact/conductor `freeing`, and `hopChoose`.
+ * - THE stages/bonds module SHALL deposit capture binding and lab-frame kinetic energy (`electronKe`) into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei.
+ * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
  */
@@ -116,6 +117,33 @@ fn spotEffectiveFreeingEnergy(sp: Spot) -> f32 {
     return matBindingEnergy(code);
   }
   return sp.freeingEnergy;
+}
+
+fn electronMom(v: vec2<f32>) -> vec2<f32> {
+  let invG = sqrt(max(1e-7, 1.0 - dot(v, v) / (params.c * params.c)));
+  return (params.electronMass / invG) * v;
+}
+
+fn electronKe(v: vec2<f32>) -> f32 {
+  let v2 = dot(v, v);
+  let g = 1.0 / sqrt(max(1e-7, 1.0 - v2 / (params.c * params.c)));
+  return (g * g * params.electronMass * v2) / (g + 1.0);
+}
+
+fn properSpeedFromKe(ke: f32) -> f32 {
+  let mc2 = params.electronMass * params.c * params.c;
+  if (mc2 <= 0.0) {
+    return sqrt((2.0 * max(0.0, ke)) / max(1e-7, params.electronMass));
+  }
+  let t = max(0.0, ke) / mc2;
+  return params.c * sqrt(t * (t + 2.0));
+}
+
+fn addProperVelKick(v: vec2<f32>, du: vec2<f32>) -> vec2<f32> {
+  let invC2 = 1.0 / (params.c * params.c);
+  let g = 1.0 / sqrt(max(1e-7, 1.0 - dot(v, v) * invC2));
+  let uNew = g * v + du;
+  return uNew / sqrt(1.0 + dot(uNew, uNew) * invC2);
 }
 `;
 
@@ -228,8 +256,8 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
           if (dist > 1e-4) {
             uNorm = d / dist;
           }
-          let vOut = max(0.5, sqrt(2.0 * dEneed / params.electronMass));
-          e.vel = e.vel + uNorm * vOut;
+          let uOut = max(0.5, properSpeedFromKe(dEneed));
+          e.vel = addProperVelKick(e.vel, uNorm * uOut);
           freed = true;
         }
       }
@@ -261,11 +289,11 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
               samplePhi(vec2<f32>(f32(ni) + 0.5, f32(nj) + 0.5)) > 0.05;
             if (isCond && fieldOk && dot(dirF, cellOff) > 0.08 && dot(dirF, d) > 0.08 && dot(dirF, dv) >= 0.0) {
               let deltaPhi = siteOffset(si, sj) - siteOffset(ni, nj);
-              let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
-              let vVec = dirF * vInject;
-              e.vel = e.vel + vVec;
+              let uInject = properSpeedFromKe(max(0.0, deltaPhi));
+              let vBefore = e.vel;
+              e.vel = addProperVelKick(vBefore, dirF * uInject);
               var nuc = nuclei[u32(nA)];
-              nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
+              nuc.vel = nuc.vel - (electronMom(e.vel) - electronMom(vBefore)) / nuc.mass;
               nuclei[u32(nA)] = nuc;
               freed = true;
               break;
@@ -317,13 +345,14 @@ fn freeing(@builtin(global_invocation_id) id: vec3<u32>) {
       e.slot = -1;
       if (intoConductor) {
         let deltaPhi = siteOffset(si, sj) - siteOffset(condI, condJ);
-        let vInject = sqrt((2.0 * max(0.0, deltaPhi)) / params.electronMass);
-        let vVec = vec2<f32>(vInject * f32(condDir.x), vInject * f32(condDir.y));
-        e.vel = e.vel + vVec;
+        let uInject = properSpeedFromKe(max(0.0, deltaPhi));
+        let dirVec = vec2<f32>(f32(condDir.x), f32(condDir.y));
+        let vBefore = e.vel;
+        e.vel = addProperVelKick(vBefore, dirVec * uInject);
         let nA = sp.a;
         if (nA >= 0) {
           var nuc = nuclei[u32(nA)];
-          nuc.vel = nuc.vel - (params.electronMass * vVec) / nuc.mass;
+          nuc.vel = nuc.vel - (electronMom(e.vel) - electronMom(vBefore)) / nuc.mass;
           nuclei[u32(nA)] = nuc;
         }
       }
@@ -673,15 +702,9 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let nA = sp.a;
     let nB = sp.b;
-    let m = params.electronMass;
 
-    let vEx = e.vel.x;
-    let vEy = e.vel.y;
-    let vAncX = anc.vel.x;
-    let vAncY = anc.vel.y;
-
-    let dPex = m * (vAncX - vEx);
-    let dPey = m * (vAncY - vEy);
+    let vBefore = e.vel;
+    let dPe = electronMom(anc.vel) - electronMom(vBefore);
 
     if (paramDampedWall()) {
       // Continuous coordinates: NO position snapping!
@@ -694,18 +717,19 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
       // Electron momentum change is absorbed by the host nucleus.
       var nucA = nuclei[u32(nA)];
       let MA = nucA.mass;
-      nucA.vel.x -= dPex / MA;
-      nucA.vel.y -= dPey / MA;
+      let vNucBefore = nucA.vel;
+      nucA.vel = vNucBefore - dPe / MA;
       nuclei[u32(nA)] = nucA;
 
       // Released binding energy -> momentum-free pair kicks into lattice
       // (optical-phonon) modes, conserving energy and momentum.
-      let dRelVx = vEx - vAncX;
-      let dRelVy = vEy - vAncY;
       // Conductor-side capture = reverse of ohmic hole injection: release only
-      // the relative kinetic energy (detailed balance, see applyCapture).
+      // the lab-frame kinetic energy change (detailed balance).
       let bindingTerm = select(Ef - 0.5 * k * d * d, 0.0, !isBondedAt(e.pos));
-      let dErec = max(0.0, bindingTerm + 0.5 * m * (dRelVx * dRelVx + dRelVy * dRelVy));
+      let keRelease =
+        (electronKe(vBefore) + 0.5 * MA * dot(vNucBefore, vNucBefore)) -
+        (electronKe(anc.vel) + 0.5 * MA * dot(nucA.vel, nucA.vel));
+      let dErec = max(0.0, bindingTerm + keRelease);
       if (dErec > 0.0) {
         let share = select(dErec, 0.5 * dErec, sink.z >= 0);
         pairKickNuclei(sink.x, sink.y, share);
@@ -730,19 +754,19 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
         let Ebefore =
           0.5 * MA * (nucA.vel.x * nucA.vel.x + nucA.vel.y * nucA.vel.y) +
           0.5 * MB * (nucB.vel.x * nucB.vel.x + nucB.vel.y * nucB.vel.y) +
-          0.5 * m * (vEx * vEx + vEy * vEy) +
+          electronKe(vBefore) +
           Ef;
 
         // Give momentum change equally
-        nucA.vel.x -= (0.5 * dPex) / MA;
-        nucA.vel.y -= (0.5 * dPey) / MA;
-        nucB.vel.x -= (0.5 * dPex) / MB;
-        nucB.vel.y -= (0.5 * dPey) / MB;
+        nucA.vel.x -= (0.5 * dPe.x) / MA;
+        nucA.vel.y -= (0.5 * dPe.y) / MA;
+        nucB.vel.x -= (0.5 * dPe.x) / MB;
+        nucB.vel.y -= (0.5 * dPe.y) / MB;
 
         let Estep1 =
           0.5 * MA * (nucA.vel.x * nucA.vel.x + nucA.vel.y * nucA.vel.y) +
           0.5 * MB * (nucB.vel.x * nucB.vel.x + nucB.vel.y * nucB.vel.y) +
-          0.5 * m * (vAncX * vAncX + vAncY * vAncY) +
+          electronKe(anc.vel) +
           0.5 * k * d * d;
 
         let Erem = Ebefore - Estep1;
@@ -789,8 +813,8 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
       } else {
         var nucA = nuclei[u32(nA)];
         let MA = nucA.mass;
-        nucA.vel.x -= dPex / MA;
-        nucA.vel.y -= dPey / MA;
+        nucA.vel.x -= dPe.x / MA;
+        nucA.vel.y -= dPe.y / MA;
         nuclei[u32(nA)] = nucA;
       }
     }
@@ -948,10 +972,11 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
       let vTarget = vSpringCancel + min(0.35, 2.0 * bestVacFEdotU + 0.08);
       if (vRelU < vTarget) {
         let dv = vTarget - vRelU;
+        let vBefore = e.vel;
         var eMut = e;
-        eMut.vel = eMut.vel + dv * bestVacU;
+        eMut.vel = addProperVelKick(vBefore, dv * bestVacU);
         electrons[i] = eMut;
-        nuc.vel = nuc.vel - ((params.electronMass * dv) / nuc.mass) * bestVacU;
+        nuc.vel = nuc.vel - (electronMom(eMut.vel) - electronMom(vBefore)) / nuc.mass;
         nuclei[u32(nA)] = nuc;
       }
     }

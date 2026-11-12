@@ -1,10 +1,11 @@
 /**
- * @module tests/gpu/bonds.test.ts — Stage-level GPU verification for `BondStage` slot/bound/slotOccupant transitions, bit-exact coordinate preservation, whole-system momentum conservation, and lowest-index `atomicMin` arbitration.
- * @scope Verifies capture, conflict arbitration, hopping, freeing, 200-step invariant preservation, P-contact hole injection momentum conservation, and parameterized material specs (`valenceElectrons`, `bondSlots`, live `bindingEnergy` update) on `buildSimState` scenes via `snapshotMomentum`.
+ * @module tests/gpu/bonds.test.ts — Stage-level GPU verification for `BondStage` slot/bound/slotOccupant transitions, bit-exact coordinate preservation, relativistic whole-system momentum conservation, and lowest-index `atomicMin` arbitration.
+ * @scope Verifies Newtonian and relativistic (`|v| = 3.5, c = 5`) capture and P-contact hole injection momentum conservation, conflict arbitration, hopping, freeing, 200-step invariant preservation, and parameterized material specs (`valenceElectrons`, `bondSlots`, live `bindingEnergy` update) on `buildSimState` scenes via `snapshotMomentum`.
  * @anti-scope Must never import `Engine`, call `stageBondEvents`, or pin internal heuristic constants removed by `PHYS-0B` and `PHYS-3` (`thermoScale`, `0.25`/`0.65 * Ef` gates, `vOut` floor, `hostStiffness`, `1 + 12 * distSq^2` wall, `efScale`, `0.54` capture radius, `dotDv > -0.10`, P-contact `0.01`/`0.05`/`0.08` thresholds, or `vTarget` saddle kick).
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY bond event test SHALL verify bit-identical `electrons.x` and `electrons.y` across `bondEvents` and pair momentum/transition checks with `expectPositiveNorm`.
+ * - WHEN relativistic electrons (`|v| = 3.5, c = 5`) capture or release at a P-contact, THE `BondStage` SHALL conserve relativistic whole-system momentum `p_e + p_nuc` within `1e-4` (killing `PHYS-1A` mutant `A9`).
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0005-valence-bond-slot-grid-and-emergent-holes.md
  */
@@ -422,6 +423,131 @@ describe('BondStage', () => {
         expect(dPtot).toBeLessThan(1e-4);
       } finally {
         gpu.destroy();
+      }
+    });
+  });
+
+  it('relativistic (|v| = 3.5, c = 5) capture and P-contact release conserve relativistic whole-system momentum', async () => {
+    await withValidationScope(device, async () => {
+      // 1. Relativistic capture at |v| = 3.5, c = 5 (gamma ~ 1.40028)
+      const capState = buildSimState(siliconStripScene(5), {
+        c: 5,
+        surroundingsTemperature: 0.05,
+      });
+      const capCtx = evaluatorContext(capState);
+      const v = sharedVacancy(capState);
+      const anc = anchorOf(capState, v);
+      const f = farBound(capState, anc, 3);
+      detach(capState, f);
+
+      capState.electrons.x[f] = anc.x + 0.05;
+      capState.electrons.y[f] = anc.y;
+      capState.electrons.vx[f] = 3.5;
+      capState.electrons.vy[f] = 0;
+
+      const gpuCap = await WebGPUEngine.create(device, capState);
+      try {
+        const snapBefore = await gpuCap.readSnapshot();
+        const pBefore = snapshotMomentum(snapBefore, capCtx);
+
+        gpuCap.runStages(['bondEvents']);
+        const snapAfter = await gpuCap.readSnapshot();
+        const pAfter = snapshotMomentum(snapAfter, capCtx);
+
+        expect(snapAfter.electrons.bound[f]).toBe(1);
+        expect(snapAfter.electrons.slot[f]).toBe(v);
+        expect(snapAfter.slotOccupant[v]).toBe(f);
+
+        expect(snapAfter.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snapAfter.electrons.y).toEqual(snapBefore.electrons.y);
+
+        const dPe = Math.hypot(
+          pAfter.pxElectrons - pBefore.pxElectrons,
+          pAfter.pyElectrons - pBefore.pyElectrons,
+        );
+        const dPtot = Math.hypot(
+          pAfter.pxElectrons + pAfter.pxNuclei - (pBefore.pxElectrons + pBefore.pxNuclei),
+          pAfter.pyElectrons + pAfter.pyNuclei - (pBefore.pyElectrons + pBefore.pyNuclei),
+        );
+        expectPositiveNorm('relativistic capture |dP_e|', dPe);
+        expect(dPe).toBeGreaterThan(4.5);
+        expect(dPtot).toBeLessThan(1e-4);
+      } finally {
+        gpuCap.destroy();
+      }
+
+      // 2. Relativistic P-contact hole injection release at |v| = 3.5, c = 5
+      const scene = createScene(10, 6, 42);
+      paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
+      paintRect(scene, 5, 2, 8, 4, MaterialCode.Metal);
+      const relState = buildSimState(scene, {
+        c: 5,
+        dx: 0.1,
+        dt: 0.005,
+        coreRadius: 0.4,
+        coreRepulsion: 0.45,
+        surroundingsTemperature: 0.01,
+        heatExchangeRate: 0,
+      });
+      const relCtx = evaluatorContext(relState);
+
+      let targetElec = -1;
+      let targetSlot = -1;
+      let targetNuc = -1;
+      for (let i = 0; i < relState.electrons.count; i++) {
+        if (relState.electrons.bound[i] !== 1) continue;
+        const slot = relState.electrons.slot[i];
+        const slotAnc = anchorOf(relState, slot);
+        if (Math.floor(slotAnc.x) === 4 && Math.floor(slotAnc.y) === 2) {
+          targetElec = i;
+          targetSlot = slot;
+          targetNuc = relState.bonds.spotA[slot >> 1];
+          relState.electrons.x[i] = slotAnc.x + 0.15;
+          relState.electrons.y[i] = slotAnc.y;
+          relState.electrons.vx[i] = 3.5;
+          relState.electrons.vy[i] = 0;
+          relState.nuclei.vx[targetNuc] = 0.02;
+          relState.nuclei.vy[targetNuc] = -0.01;
+          break;
+        }
+      }
+      expect(targetElec).toBeGreaterThanOrEqual(0);
+      expect(targetNuc).toBeGreaterThanOrEqual(0);
+
+      for (let j = 0; j < relState.electrons.count; j++) {
+        if (j !== targetElec && relState.electrons.bound[j] === 0) {
+          relState.electrons.x[j] = 7.5;
+        }
+      }
+
+      const gpuRel = await WebGPUEngine.create(device, relState);
+      try {
+        const snapBefore = await gpuRel.readSnapshot();
+        const pBefore = snapshotMomentum(snapBefore, relCtx);
+
+        gpuRel.runStages(['bondEvents']);
+        const snapAfter = await gpuRel.readSnapshot();
+        const pAfter = snapshotMomentum(snapAfter, relCtx);
+
+        expect(snapAfter.electrons.bound[targetElec]).toBe(0);
+        expect(snapAfter.electrons.slot[targetElec]).toBe(-1);
+        expect(snapAfter.slotOccupant[targetSlot]).toBe(-1);
+
+        expect(snapAfter.electrons.x).toEqual(snapBefore.electrons.x);
+        expect(snapAfter.electrons.y).toEqual(snapBefore.electrons.y);
+
+        const dPe = Math.hypot(
+          pAfter.pxElectrons - pBefore.pxElectrons,
+          pAfter.pyElectrons - pBefore.pyElectrons,
+        );
+        const dPtot = Math.hypot(
+          pAfter.pxElectrons + pAfter.pxNuclei - (pBefore.pxElectrons + pBefore.pxNuclei),
+          pAfter.pyElectrons + pAfter.pyNuclei - (pBefore.pyElectrons + pBefore.pyNuclei),
+        );
+        expectPositiveNorm('relativistic contact release |dP_e|', dPe);
+        expect(dPtot).toBeLessThan(1e-4);
+      } finally {
+        gpuRel.destroy();
       }
     });
   });

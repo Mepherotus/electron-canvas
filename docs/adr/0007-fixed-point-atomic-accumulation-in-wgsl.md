@@ -15,3 +15,6 @@ Convert all floating-point deposits into fixed-point integer scaling on `atomic<
 ## Consequences & Invariants
 - The fixed-point scale factor ($2^{17}$) is bounded so that maximum plausible accumulated charge per cell over one step cannot overflow the 31-bit positive signed integer range ($\sum q_{\text{fixed}} < 2^{31} - 1$).
 - Any new quantity accumulated across threads (such as heat or stress) must use integer scaling on `atomic<i32>`.
+
+## Amendment (November 2026) — Preserved trajectory-snap lattice alongside adjoint force gather
+Clarifies the interaction between fixed-point integer current accumulation (`CHARGE_SCALE` and `DEPOSIT_SNAP` in `src/webgpu/wgsl/common.ts` and `src/webgpu/stages/deposit.ts`) and Lorentz force interpolation (`sampleForceE` in `src/webgpu/wgsl/common.ts` and `src/webgpu/stages/push.ts`): `DEPOSIT_SNAP` remains untouched for exact integer Esirkepov charge continuity, while `sampleForceE` evaluates $(S_0(x)S_1(y) E_x,\; S_1(x)S_0(y) E_y)$ on continuous particle coordinates and `oneUlpBelow` (`src/webgpu/stages/push.ts`) bounds upper cell/domain reflections without `EDGE_EPS` position snapping.

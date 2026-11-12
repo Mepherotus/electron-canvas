@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/tier1-conservation.test.ts — ADR-0021 Tier 1 Rank 1 & Rank 3 closed-box symplectic energy conservation (`F6.1`, `F6.2`, `F6.3`) on `WebGPUEngine` and `evaluators.ts`.
- * @scope Verifies `F6.1` (2,000-step closed-box energy drift `< 0.02` at seed 11, currently `it.fails` owned by `PHYS-1`), `F6.2` (100-step particle-field energy exchange `< 0.05` at seed 12), and `F6.3` (50-time-unit `dt`-convergence of Fermi-force drift slope across seeds `11, 12, 13` plus `< 0.05` 100-step `K = 0.6` bound).
+ * @scope Verifies `F6.1` (2,000-step closed-box energy drift `< 0.02` at seed 11), `F6.2` (100-step particle-field energy exchange `< 0.05` at seed 12), and `F6.3` (50-time-unit `dt`-convergence of closed-box `K = 0.6` energy drift slope across seeds `11, 12, 13` with `|fineK.slope| < 2.0e-4`, `|fineK.slope| <= 0.5 * |coarseK.slope|`, and `< 0.05` 100-step bound).
  * @anti-scope Must never import `Engine`, lesson presets, or change seed 11 or the `< 0.02` threshold on `F6.1`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -27,8 +27,7 @@ afterAll(() => {
 });
 
 describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)', () => {
-  // Owned by PHYS-1: seed 11 measures ~0.0266 relative drift (> 0.02) over 2,000 steps on GPU.
-  it.fails('F6.1: Total energy drift <= 2% over 2,000 steps in closed conducting box (owner: PHYS-1)', async () => {
+  it('F6.1: Total energy drift <= 2% over 2,000 steps in closed conducting box', async () => {
     await withValidationScope(device, async () => {
       const state = buildSimState(closedBox(20, 20, 11), { heatExchangeRate: 0 });
       const ctx = evaluatorContext(state);
@@ -84,7 +83,7 @@ describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)'
   });
 
   it(
-    'F6.3: Fermi-force secular energy drift slope halves from dt = 0.025 to dt = 0.0125 over 50 time units across seeds 11..13 and stays < 0.05 over 100 steps',
+    'F6.3: Closed-box K = 0.6 secular energy drift slope halves from dt = 0.025 to dt = 0.0125 (< 2.0e-4) over 50 time units across seeds 11..13 and stays < 0.05 over 100 steps',
     async () => {
       await withValidationScope(device, async () => {
         const T_END = 50;
@@ -145,21 +144,20 @@ describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)'
         }
 
         for (const seed of [11, 12, 13]) {
-          const coarse0 = await runClosedBox(seed, 0.025, 0);
           const coarseK = await runClosedBox(seed, 0.025, 0.6);
-          const fine0 = await runClosedBox(seed, 0.0125, 0);
           const fineK = await runClosedBox(seed, 0.0125, 0.6);
 
-          const slopeForceCoarse = coarseK.slope - coarse0.slope;
-          const slopeForceFine = fineK.slope - fine0.slope;
-
           expectPositiveNorm(`F6.3 seed=${seed} U_F(0)`, coarseK.uf0);
-          expectPositiveNorm(`F6.3 seed=${seed} |slopeForce(0.025)|`, Math.abs(slopeForceCoarse));
+          expectPositiveNorm(`F6.3 seed=${seed} |coarseK.slope|`, Math.abs(coarseK.slope));
           expect(coarseK.max100, `F6.3 seed=${seed} 100-step max |E/E0 - 1|`).toBeLessThan(0.05);
           expect(
-            Math.abs(slopeForceFine),
-            `F6.3 seed=${seed} |slopeForce(0.0125)|=${slopeForceFine} vs 0.5*|slopeForce(0.025)|=${0.5 * Math.abs(slopeForceCoarse)}`,
-          ).toBeLessThanOrEqual(0.5 * Math.abs(slopeForceCoarse));
+            Math.abs(fineK.slope),
+            `F6.3 seed=${seed} |fineK.slope|=${Math.abs(fineK.slope)}`,
+          ).toBeLessThan(2.0e-4);
+          expect(
+            Math.abs(fineK.slope),
+            `F6.3 seed=${seed} |fineK.slope|=${Math.abs(fineK.slope)} vs 0.5*|coarseK.slope|=${0.5 * Math.abs(coarseK.slope)}`,
+          ).toBeLessThanOrEqual(0.5 * Math.abs(coarseK.slope));
         }
       });
     },

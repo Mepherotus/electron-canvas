@@ -4,9 +4,9 @@
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames; must never apply `poissonResidual` to a stepped field where incremental `phi` coupling and `jAlpha` apply.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
- * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate `kineticElectrons`, `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
+ * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
  * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons.
- * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return separate electron and nuclear momentum components excluding `Inactive` electrons.
+ * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
  * - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
  * - WHEN `continuityResidual` is called on integer `accum` slices `rho0`, `rho1`, `jx`, and `jy`, THE evaluators module SHALL return the maximum absolute discrete continuity residual `|(rho1 - rho0) + (jxCurr - jxPrev) + (jyCurr - jyPrev)|` across all `(nx + 1) * (ny + 1)` nodes with out-of-bounds faces treated as `0`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -101,11 +101,14 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
 
   let kineticElectrons = 0;
   const me = world.electronMass;
+  const invC2 = world.c > 0 ? 1 / (world.c * world.c) : 0;
   for (let i = 0; i < electrons.x.length; i++) {
     if (electrons.bound[i] === ElectronBoundState.Inactive) continue;
     const vx = electrons.vx[i];
     const vy = electrons.vy[i];
-    kineticElectrons += 0.5 * me * (vx * vx + vy * vy);
+    const v2 = vx * vx + vy * vy;
+    const gamma = 1 / Math.sqrt(Math.max(1e-7, 1 - v2 * invC2));
+    kineticElectrons += (gamma * gamma * me * v2) / (gamma + 1);
   }
 
   let kineticNuclei = 0;
@@ -225,11 +228,15 @@ export function snapshotTotalCharge(snap: GpuSnapshot): number {
 
 export function snapshotMomentum(snap: GpuSnapshot, ctx: EvaluatorContext): SnapshotMomentum {
   const me = ctx.world.electronMass;
+  const invC2 = ctx.world.c > 0 ? 1 / (ctx.world.c * ctx.world.c) : 0;
   let pxElectrons = 0;
   let pyElectrons = 0;
   for (let i = 0; i < snap.electrons.bound.length; i++) {
-    if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += me * snap.electrons.vx[i];
-    if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pyElectrons += me * snap.electrons.vy[i];
+    const vx = snap.electrons.vx[i];
+    const vy = snap.electrons.vy[i];
+    const g = 1 / Math.sqrt(Math.max(1e-7, 1 - (vx * vx + vy * vy) * invC2));
+    if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += g * me * vx;
+    if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pyElectrons += g * me * vy;
   }
   let pxNuclei = 0;
   let pyNuclei = 0;

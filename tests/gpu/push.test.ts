@@ -76,7 +76,7 @@ describe('PushStage', () => {
       const scene = createScene(20, 20, 1);
       paintRect(scene, 4, 4, 16, 7, MaterialCode.Metal);
       paintRect(scene, 13, 7, 16, 16, MaterialCode.Metal);
-      const state = buildSimState(scene);
+      const state = buildSimState(scene, { dampedWall: true, c: 5 });
 
       const gpu = await WebGPUEngine.create(device, state);
       try {
@@ -91,6 +91,9 @@ describe('PushStage', () => {
             const si = Math.floor(snap.electrons.x[i]);
             const sj = Math.floor(snap.electrons.y[i]);
             expect(siteMaterial(scene, si, sj)).toBe(MaterialCode.Metal);
+            expect(Math.hypot(snap.electrons.vx[i], snap.electrons.vy[i])).toBeLessThan(
+              state.world.c,
+            );
           }
         }
       } finally {

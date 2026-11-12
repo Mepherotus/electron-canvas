@@ -4,7 +4,7 @@
  * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
  * @invariants
  * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
- * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json` and `docs/audits/PHYS-0D-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
+ * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, and `docs/audits/PHYS-1A-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -114,19 +114,20 @@ function makeEmptyFixture(
 }
 
 describe('snapshotEnergy closed-form oracles', () => {
-  it('M1: computes electron and nuclear kinetic energy with 0.5 factor and excludes Inactive electrons', () => {
+  it('M1 & A12: computes cancellation-free relativistic electron kinetic energy, Newtonian nuclear kinetic energy, and excludes Inactive electrons', () => {
     const { snap, ctx } = makeEmptyFixture({
-      world: { electronMass: 1 },
+      world: { electronMass: 1, c: 5 },
       eCount: 2,
       nCount: 1,
     });
+    // v = (3, 0) at c = 5 -> gamma = 1.25, Ke = (1.25^2 * 9) / 2.25 = 6.25 (kills M1 -> 14.0625 and A12 -> 4.5)
     snap.electrons.bound[0] = ElectronBoundState.Free;
     snap.electrons.vx[0] = 3;
-    snap.electrons.vy[0] = 4;
+    snap.electrons.vy[0] = 0;
     // Inactive electron with non-zero velocity must be ignored
     snap.electrons.bound[1] = ElectronBoundState.Inactive;
-    snap.electrons.vx[1] = 10;
-    snap.electrons.vy[1] = 10;
+    snap.electrons.vx[1] = 4;
+    snap.electrons.vy[1] = 0;
 
     snap.nuclei.mass[0] = 200;
     snap.nuclei.vx[0] = 0.5;
@@ -134,9 +135,24 @@ describe('snapshotEnergy closed-form oracles', () => {
 
     expectPositiveNorm('electron speed', Math.hypot(snap.electrons.vx[0], snap.electrons.vy[0]));
     const e = snapshotEnergy(snap, ctx);
-    expect(e.kineticElectrons).toBeCloseTo(12.5, 12);
+    expect(e.kineticElectrons).toBeCloseTo(6.25, 12);
     expect(e.kineticNuclei).toBeCloseTo(25, 12);
-    expect(e.total).toBeCloseTo(37.5, 12);
+    expect(e.total).toBeCloseTo(31.25, 12);
+
+    // 2D velocity v = (1.5, 2.0) at c = 5 -> v^2 = 6.25, gamma = 2 / sqrt(3), Ke = 25 * (2 / sqrt(3) - 1)
+    snap.electrons.vx[0] = 1.5;
+    snap.electrons.vy[0] = 2.0;
+    const e2d = snapshotEnergy(snap, ctx);
+    expect(e2d.kineticElectrons).toBeCloseTo(25 * (2 / Math.sqrt(3) - 1), 12);
+
+    // Low-|v|/c cancellation-free precision check
+    snap.electrons.vx[0] = Math.fround(1e-4);
+    snap.electrons.vy[0] = 0;
+    const vLow = snap.electrons.vx[0];
+    const eLow = snapshotEnergy(snap, ctx);
+    const expectedLow = 0.5 * vLow * vLow * (1 + 0.75 * ((vLow * vLow) / 25));
+    expectPositiveNorm('low-speed relativistic Ke', eLow.kineticElectrons);
+    expect(Math.abs(eLow.kineticElectrons - expectedLow) / expectedLow).toBeLessThan(1e-12);
   });
 
   it('M2: measures nucleus spring energy from (siteX, siteY) rather than (oldX, oldY)', () => {
@@ -326,9 +342,9 @@ describe('snapshotEnergy closed-form oracles', () => {
 
     // 2. Two free electrons sharing interior Metal nodes (4..5, 4..5) at dx = 0.5 (kills D11):
     // e0 at (2.25, 2.25) -> w0 = [1/4, 1/4, 1/4, 1/4]; e1 at (2.125, 2.375) -> sum w1 = 1; invA_g = 4 on all 4 nodes.
-    // U_F = K * sum_g invA_g * w0_g * w1_g = 0.6 * 4 * (1/4) * 1 = 0.6; plus KE(e0) = 0.5 * 1 * 4 = 2.0 -> total = 2.6.
+    // U_F = K * sum_g invA_g * w0_g * w1_g = 0.6 * 4 * (1/4) * 1 = 0.6; plus KE(e0) at vx = 3, c = 5 = 6.25 -> total = 6.85.
     const { snap: pairSnap, ctx: pairCtx } = makeEmptyFixture({
-      world: { dx: 0.5, fermiPressure: K, electronMass: 1 },
+      world: { dx: 0.5, fermiPressure: K, electronMass: 1, c: 5 },
       width: 4,
       height: 4,
       eCount: 4,
@@ -341,7 +357,7 @@ describe('snapshotEnergy closed-form oracles', () => {
     pairSnap.electrons.bound[0] = ElectronBoundState.Free;
     pairSnap.electrons.x[0] = 2.25;
     pairSnap.electrons.y[0] = 2.25;
-    pairSnap.electrons.vx[0] = 2.0;
+    pairSnap.electrons.vx[0] = 3.0;
 
     pairSnap.electrons.bound[1] = ElectronBoundState.Free;
     pairSnap.electrons.x[1] = 2.125;
@@ -359,7 +375,7 @@ describe('snapshotEnergy closed-form oracles', () => {
     const pairE = snapshotEnergy(pairSnap, pairCtx);
     expectPositiveNorm('pair snapshotEnergy.fermi', pairE.fermi);
     expect(pairE.fermi).toBeCloseTo(0.6, 12);
-    expect(pairE.total).toBeCloseTo(2.6, 12);
+    expect(pairE.total).toBeCloseTo(6.85, 12);
 
     // Without materials, fermi is 0
     delete pairCtx.materials;
@@ -455,16 +471,16 @@ describe('snapshotTotalCharge and snapshotMomentum closed-form oracles', () => {
     expect(q).toBe(1);
   });
 
-  it('M10 & M11: weights nuclear momentum by mass and excludes Inactive electrons from electron momentum', () => {
+  it('M10 & M11: weights nuclear momentum by mass, weights electron momentum by Lorentz gamma, and excludes Inactive electrons', () => {
     const { snap, ctx } = makeEmptyFixture({
-      world: { electronMass: 2 },
+      world: { electronMass: 2, c: 5 },
       eCount: 2,
       nCount: 2,
     });
-    // Electron 0 active, Electron 1 Inactive with stale velocity
+    // Electron 0 active at v = (1.5, -2.0), c = 5 -> v^2 = 6.25, gamma = 2 / sqrt(3); Electron 1 Inactive with stale velocity
     snap.electrons.bound[0] = ElectronBoundState.Free;
     snap.electrons.vx[0] = 1.5;
-    snap.electrons.vy[0] = -0.5;
+    snap.electrons.vy[0] = -2.0;
     snap.electrons.bound[1] = ElectronBoundState.Inactive;
     snap.electrons.vx[1] = 2.0;
     snap.electrons.vy[1] = 3.0;
@@ -477,11 +493,12 @@ describe('snapshotTotalCharge and snapshotMomentum closed-form oracles', () => {
     snap.nuclei.vx[1] = 0.25;
     snap.nuclei.vy[1] = 0.1;
 
+    const g = 2 / Math.sqrt(3);
     const p = snapshotMomentum(snap, ctx);
     expectPositiveNorm('pxElectrons', p.pxElectrons);
     expectPositiveNorm('pxNuclei', p.pxNuclei);
-    expect(p.pxElectrons).toBeCloseTo(3.0, 6);
-    expect(p.pyElectrons).toBeCloseTo(-1.0, 6);
+    expect(p.pxElectrons).toBeCloseTo(g * 2 * 1.5, 12);
+    expect(p.pyElectrons).toBeCloseTo(g * 2 * -2.0, 12);
     expect(p.pxNuclei).toBeCloseTo(150, 6);
     expect(p.pyNuclei).toBeCloseTo(20, 6);
   });

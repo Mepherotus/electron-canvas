@@ -3,10 +3,10 @@
  * @scope
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
  * - `L01` (`f1-materials-first-principles`, deferred `6A-R`): Steps 0..3 finite smoke within `1.15x` voltmeter bound and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
- * - `L02` (`f2-field-before-flow`) Tier 2 contract: forward conduction (`|I(8 V)| > 0.30 A`) and Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
- * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), and `it.fails` constriction width scaling (`|I_wide(neck=6)| / |I_wide(neck=3)| >= 1.6`, owned by `PHYS-2`).
- * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC, deferred `PHYS-0B`) displacement current (`I_AC,rms > 0.15 A`).
- * - `L05` (`f5-inductor`, deferred `PHYS-0`): closed-switch conduction (`steadyClosedI > 0.20 A`), `V_switch` open-gap voltage smoke check (`maxOpenVSwitch > 0.50 V`), and `it.fails` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, owned by `PHYS-0`).
+ * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 400`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`) and Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
+ * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), and `it.fails` constriction width scaling (`|I_wide(neck=6)| / |I_wide(neck=3)| >= 1.6`, owned by `PHYS-1B`).
+ * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC, deferred `PHYS-2A`) displacement current (`I_AC,rms > 0.15 A`).
+ * - `L05` (`f5-inductor`, deferred `PHYS-1C`): closed-switch conduction (`steadyClosedI > 0.20 A`), `V_switch` open-gap voltage smoke check (`maxOpenVSwitch > 0.50 V`), and `it.fails` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, owned by `PHYS-1C`).
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
@@ -39,41 +39,6 @@ beforeAll(async () => {
 afterAll(() => {
   releaseTestDevice();
 });
-
-async function measureL02Current(voltage: number): Promise<number> {
-  const session = new SimulationSession('f2-field-before-flow');
-  const ctrl = new SimulationController({ session });
-  try {
-    const ammeter: Probe = {
-      id: 'I',
-      type: 'ammeter',
-      label: 'I',
-      x0: 35,
-      y0: 20,
-      x1: 35,
-      y1: 26,
-    };
-    ctrl.session.probes.push(ammeter);
-    await ctrl.rebuildEngines(device);
-    ctrl.syncGpuProbes();
-    ctrl.setSource(voltage, true);
-    ctrl.session.running = true;
-
-    const ammeterIdx = ctrl.session.probes.findIndex((p) => p.id === 'I');
-    for (let f = 0; f < 25; f++) {
-      await ctrl.stepFrameSettled();
-    }
-    let sumI = 0;
-    for (let f = 0; f < 50; f++) {
-      const diag = await ctrl.stepFrameSettled();
-      sumI += evaluateProbe(ammeter, ctrl.state, diag, ammeterIdx);
-    }
-    return sumI / 50;
-  } finally {
-    ctrl.gpuEngine?.destroy();
-    resetMaterialsToDefault();
-  }
-}
 
 async function measureL03NeckCurrent(widenNeckTo6: boolean): Promise<number> {
   const session = new SimulationSession('f1-wide-vs-narrow');
@@ -326,16 +291,47 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     'L02 (f2-field-before-flow) Tier 2 contract: forward conduction |I(8 V)| > 0.30 A and Ohmic scaling |I(14 V)| / |I(8 V)| in [1.35, 2.15]',
     async () => {
       await withValidationScope(device, async () => {
-        const i8 = await measureL02Current(8.0);
-        const i14 = await measureL02Current(14.0);
+        const session = new SimulationSession('f2-field-before-flow');
+        const ctrl = new SimulationController({ session });
+        try {
+          await ctrl.rebuildEngines(device);
+          ctrl.session.running = true;
+          const steps = await replayLessonSteps(ctrl, {
+            lastStep: 3,
+            warm: 400,
+            window: 600,
+            afterApply: () => {
+              if (!ctrl.session.probes.some((p) => p.id === 'I')) {
+                const ammeter: Probe = {
+                  id: 'I',
+                  type: 'ammeter',
+                  label: 'I',
+                  x0: 35,
+                  y0: 20,
+                  x1: 35,
+                  y1: 26,
+                };
+                ctrl.session.probes.push(ammeter);
+                ctrl.syncGpuProbes();
+              }
+            },
+          });
+          const i8Step1 = steps[1]!.channels.find((c) => c.label === 'I')!.raw;
+          const i8 = steps[2]!.channels.find((c) => c.label === 'I')!.raw;
+          const i14 = steps[3]!.channels.find((c) => c.label === 'I')!.raw;
 
-        expect(i8).toBeLessThan(-0.30);
-        expect(Math.abs(i8)).toBeGreaterThan(0.30);
-        expect(i14).toBeLessThan(i8);
+          expect(i8Step1).toBeLessThan(-0.30);
+          expect(i8).toBeLessThan(-0.30);
+          expect(Math.abs(i8)).toBeGreaterThan(0.30);
+          expect(i14).toBeLessThan(i8);
 
-        const ratio = Math.abs(i14) / Math.abs(i8);
-        expect(ratio).toBeGreaterThanOrEqual(1.35);
-        expect(ratio).toBeLessThanOrEqual(2.15);
+          const ratio = Math.abs(i14) / Math.abs(i8);
+          expect(ratio).toBeGreaterThanOrEqual(1.35);
+          expect(ratio).toBeLessThanOrEqual(2.15);
+        } finally {
+          ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
+        }
       });
     },
     180_000,
@@ -418,10 +414,10 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     180_000,
   );
 
-  // Known physical failure owned by PHYS-2 (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
+  // Known physical failure owned by PHYS-1B (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
   // GPU constriction width scaling |I_wide(neck=6)| / |I_wide(neck=3)| measures ~1.10, below >= 1.6.
   it.fails(
-    'L03 constriction width scaling: widening neck from 3 to 6 cells increases |I_wide| by >= 1.6x (owned by PHYS-2)',
+    'L03 constriction width scaling: widening neck from 3 to 6 cells increases |I_wide| by >= 1.6x (owned by PHYS-1B)',
     () => {
       expect(l03WidthScalingRatio).toBeDefined();
       expect(l03WidthScalingRatio!).toBeGreaterThanOrEqual(1.6);
@@ -429,7 +425,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   );
 
   it(
-    'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (8 V AC, deferred PHYS-0B) displacement current',
+    'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (8 V AC, deferred PHYS-2A) displacement current',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f4-capacitor');
@@ -483,7 +479,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           expect(s2.iIn).toBeGreaterThan(0.15);
           expect(Math.abs(s2.iIn)).toBeGreaterThan(Math.abs(s1.iIn));
 
-          // Step 3: 8 V AC at 0.25 Hz (deferred PHYS-0B smoke + displacement current)
+          // Step 3: 8 V AC at 0.25 Hz (deferred PHYS-2A smoke + displacement current)
           await ctrl.applyLessonStep(3);
           if (ctrl.session.sceneDirtyForRebuild) {
             await ctrl.rebuildEngines(device);
@@ -544,7 +540,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   );
 
   it(
-    'L05 (f5-inductor, deferred PHYS-0): closed-switch conduction, V_switch open-switch gap voltage smoke check, and finite V_coil companion norm',
+    'L05 (f5-inductor, deferred PHYS-1C): closed-switch conduction, V_switch open-switch gap voltage smoke check, and finite V_coil companion norm',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f5-inductor');
@@ -603,10 +599,10 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     180_000,
   );
 
-  // Known physical failure owned by PHYS-0 (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
+  // Known physical failure owned by PHYS-1C (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
   // Opening the switch on f5-inductor produces peak |V_coil| ~ 2.39 V across (16, 17) -> (48, 17), below |V_source| = 8.0 V.
   it.fails(
-    'L05 inductor Faraday back-EMF: opening switch under load produces peak |V_coil| > |V_source| = 8.0 V across coil leads (owned by PHYS-0)',
+    'L05 inductor Faraday back-EMF: opening switch under load produces peak |V_coil| > |V_source| = 8.0 V across coil leads (owned by PHYS-1C)',
     () => {
       expect(l05MaxKickVCoil).toBeDefined();
       expect(l05MaxKickVCoil!).toBeGreaterThan(8.0);

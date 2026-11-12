@@ -1,11 +1,12 @@
 /**
- * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Ornstein-Uhlenbeck (Langevin) thermalization of nuclei, bound electrons, and conduction electrons, plus step counter advancement and diagnostic probe reductions.
+ * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Newtonian nuclear Langevin thermalization, Dunkel–Hänggi relativistic electron Langevin thermalization, step counter advancement, and diagnostic probe reductions.
  * @scope Owns `WGSL_THERMOSTAT` (`thermostatNuclei`, `thermostatElectrons`, `finishStep`, `reduceDiagnostics`) and `ThermostatStage`.
  * @anti-scope Must never apply thermal kicks to dormant reservoir electrons (`bound == 2u`); must never share mutable RNG state across threads.
  * @invariants
  * - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
- * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply Ornstein-Uhlenbeck damping and Fluctuation-Dissipation thermal kicks to bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply Ornstein-Uhlenbeck damping and thermal kicks (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
+ * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL integrate Dunkel–Hänggi relativistic momentum-space Ornstein-Uhlenbeck damping (`gammaEff = params.heatExchangeRate / gamma0`) and `gamma0`-weighted Fluctuation-Dissipation kicks (`u1 / sqrt(1 + |u1|^2 / c^2)`) on bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply the same Maxwell–Jüttner Langevin update (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
  * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, evaluating `PROBE_TYPE_VOLTMETER` via `samplePhi(b) - samplePhi(a)` when `params.switchOpen == 0u` and (`abs(dPhi) > 1e-12` or `paramHasElectrodes()`) and via parallel `-\int E \cdot dl` reduction otherwise, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
+ * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  * @see ../../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
  * @see ../../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -187,21 +188,25 @@ fn thermostatElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   if (e.bound == 1u || (e.bound == 0u && paramDampedWall())) {
-    let gamma = params.heatExchangeRate;
+    let invC2 = 1.0 / (params.c * params.c);
+    let gamma0 = 1.0 / sqrt(max(1e-7, 1.0 - dot(e.vel, e.vel) * invC2));
+    let u0 = gamma0 * e.vel;
+    let gammaEff = params.heatExchangeRate / gamma0;
     let dt = params.dt;
-    let gDt = gamma * dt;
+    let gDt = gammaEff * dt;
     let damping = select(exp(-gDt), 1.0 - gDt, gDt < 0.02);
-    let factor = select((1.0 - damping * damping) * params.surroundingsT, 2.0 * gamma * params.surroundingsT * dt, gDt < 0.02);
+    let factor = select((1.0 - damping * damping) * gamma0 * params.surroundingsT, 2.0 * params.heatExchangeRate * params.surroundingsT * dt, gDt < 0.02);
 
-    let noiseSigmaE = select(0.0, sqrt(factor / params.electronMass), factor > 0.0 && params.electronMass > 0.0);
+    let sigmaU = select(0.0, sqrt(factor / params.electronMass), factor > 0.0 && params.electronMass > 0.0);
     let boundScale = select(1.0, clamp((params.surroundingsT - 0.25) * 1.5 + 0.20, 0.20, 1.0), paramDampedWall());
-    let sigma = select(noiseSigmaE, noiseSigmaE * boundScale, e.bound == 1u);
+    let sigma = select(sigmaU, sigmaU * boundScale, e.bound == 1u);
 
     let stream = select(STREAM_THERMO_FREE, STREAM_THERMO_BOUND, e.bound == 1u);
     let r4 = rand4(stream, i);
     let norm = normal2(r4.xy);
 
-    e.vel = e.vel * damping + sigma * norm;
+    let u1 = u0 * damping + sigma * norm;
+    e.vel = u1 / sqrt(1.0 + dot(u1, u1) * invC2);
     electrons[i] = e;
   }
 }

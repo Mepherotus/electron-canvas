@@ -1,12 +1,14 @@
 /**
- * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, Boris velocity integration, speed clamping, and material boundary reflection.
- * @scope Owns `WGSL_PUSH` (`pushElectrons`, `pushNuclei`) and `PushStage`.
- * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
+ * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, adjoint Esirkepov electric gather, relativistic Boris velocity integration, and 4-momentum material boundary crossings.
+ * @scope Owns `WGSL_PUSH` (`pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
+ * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
- * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back (with `atomicExchange` zeroing) in `pushNuclei`.
- * - WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) and apply conductor-facing interface unsticking (`localRho > 0.45`) when `params.sourceOn != 0u && paramContactUnsticking()` inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
- * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary`, scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce work-function boundary confinement (`confineToMaterial`) so electrons inside a solid material (`code > 0`) cannot escape into `Vacuum` (`code <= 0`) cells and any electron in a `Vacuum` cell adjacent to a material cell is clamped back inside the material boundary with damped outward normal velocity.
+ * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
+ * - WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces via `sampleForceE` (re-sampling `sampleE`, zeroing components facing non-conducting neighbors, and applying conductor-facing interface unsticking `localRho > 0.45` inside equipotential electrode cells `code == 6 || code == 7` when `paramDampedWall() && e.bound == 0u`), advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
+ * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
+ * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
+ * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
  * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
@@ -43,12 +45,24 @@ ${WGSL_SITES}
 ${WGSL_FIELD_SAMPLE}
 ${WGSL_SLOT_ANCHOR}
 
-const MAX_FREE_ELECTRON_SPEED: f32 = 3.4;
-
 struct ParticlePV {
   pos: vec2<f32>,            // offset 0, size 8
   vel: vec2<f32>,            // offset 8, size 8 -> total stride: 16 bytes
 };
+
+struct Barrier4MomResult {
+  vel: vec2<f32>,            // offset 0, size 8
+  reflected: u32,            // offset 8, size 4
+  _pad: u32,                 // offset 12, size 4 -> total stride: 16 bytes
+};
+
+fn oneUlpBelow(upper: f32) -> f32 {
+  return upper - max(1e-7, abs(upper) * 1.1920929e-7);
+}
+
+fn reflectIntoCell(refl: f32, cellIdx: i32) -> f32 {
+  return clamp(refl, f32(cellIdx), oneUlpBelow(f32(cellIdx + 1)));
+}
 
 fn borisPush(v: vec2<f32>, E: vec2<f32>, bz: f32, qm: f32, dt: f32, c: f32) -> vec2<f32> {
   let halfDt = dt * 0.5;
@@ -57,7 +71,7 @@ fn borisPush(v: vec2<f32>, E: vec2<f32>, bz: f32, qm: f32, dt: f32, c: f32) -> v
   if (c > 0.0) {
     let invCSq = 1.0 / (c * c);
     let vSq = dot(v, v);
-    let gamma0 = 1.0 / sqrt(max(1e-6, 1.0 - vSq * invCSq));
+    let gamma0 = 1.0 / sqrt(max(1e-7, 1.0 - vSq * invCSq));
     let uMinus = gamma0 * v + qmHalf * E;
 
     let gammaMinus = sqrt(1.0 + dot(uMinus, uMinus) * invCSq);
@@ -167,6 +181,9 @@ fn transitionDeltaMat(mFrom: u32, mTo: u32, switchOpen: u32, dampedWall: bool) -
   if (mFrom == mTo) {
     return 0.0;
   }
+  if (dampedWall && mFrom > 0u && mTo == 0u) {
+    return 1e30;
+  }
   if (switchOpen != 0u && (mFrom == 8u || mTo == 8u)) {
     return 6.0;
   }
@@ -196,6 +213,9 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
     if (mFrom == mTo) {
       return 0.0;
     }
+    if (paramDampedWall() && mFrom > 0 && mTo <= 0) {
+      return 1e30;
+    }
     if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {
       return 6.0;
     }
@@ -214,6 +234,32 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
   return computeDelta(siteOffset(iTo, jTo), siteOffset(iFrom, jFrom));
 }
 
+fn crossBarrier4Mom(
+  vel: vec2<f32>,
+  nHat: vec2<f32>,
+  delta: f32,
+  m: f32
+) -> Barrier4MomResult {
+  let un = dot(vel, nHat);
+  let vTang = vel - un * nHat;
+  if (delta >= 1e20) {
+    return Barrier4MomResult(vel - 2.0 * un * nHat, 1u, 0u);
+  }
+  let c2 = params.c * params.c;
+  let invC2 = 1.0 / c2;
+  let gamma = 1.0 / sqrt(max(1e-7, 1.0 - dot(vel, vel) * invC2));
+  let unProper = gamma * un;
+  let uTang = gamma * vTang;
+  let dGamma = -delta / (m * c2);
+  let gammaNew = gamma + dGamma;
+  let unSqNew = unProper * unProper + dGamma * (2.0 * gamma + dGamma) * c2;
+  if (gammaNew <= 1.0 || unSqNew <= 0.0) {
+    return Barrier4MomResult(vel - 2.0 * un * nHat, 1u, 0u);
+  }
+  let uNew = uTang + sqrt(unSqNew) * nHat;
+  return Barrier4MomResult(uNew / sqrt(1.0 + dot(uNew, uNew) * invC2), 0u, 0u);
+}
+
 fn handleXCrossing(
   iOld: i32,
   jCurrent: i32,
@@ -223,28 +269,17 @@ fn handleXCrossing(
   m: f32
 ) -> ParticlePV {
   var res = pv;
-  let offOld = siteOffset(iOld, jCurrent);
-  let offNew = siteOffset(iNew, jCurrent);
   let delta = transitionDelta(iOld, jCurrent, iNew, jCurrent);
 
   if (delta == 0.0) {
     return res;
   }
 
-  let vn = res.vel.x;
-  let eKinNormal = 0.5 * m * vn * vn;
-
-  if (eKinNormal > delta) {
-    let s = select(-1.0, 1.0, vn >= 0.0);
-    res.vel.x = s * sqrt(vn * vn - (2.0 * delta) / m);
-  } else {
-    res.vel.x = -vn;
-    let reflX = 2.0 * xEdge - res.pos.x;
-    if (reflX < f32(iOld) || reflX >= f32(iOld + 1)) {
-      res.pos.x = max(f32(iOld) + EDGE_EPS, min(f32(iOld + 1) - EDGE_EPS, reflX));
-    } else {
-      res.pos.x = reflX;
-    }
+  let nHat = vec2<f32>(select(-1.0, 1.0, res.vel.x >= 0.0), 0.0);
+  let step = crossBarrier4Mom(res.vel, nHat, delta, m);
+  res.vel = step.vel;
+  if (step.reflected != 0u) {
+    res.pos.x = reflectIntoCell(2.0 * xEdge - res.pos.x, iOld);
   }
   return res;
 }
@@ -258,28 +293,17 @@ fn handleYCrossing(
   m: f32
 ) -> ParticlePV {
   var res = pv;
-  let offOld = siteOffset(iCurrent, jOld);
-  let offNew = siteOffset(iCurrent, jNew);
   let delta = transitionDelta(iCurrent, jOld, iCurrent, jNew);
 
   if (delta == 0.0) {
     return res;
   }
 
-  let vn = res.vel.y;
-  let eKinNormal = 0.5 * m * vn * vn;
-
-  if (eKinNormal > delta) {
-    let s = select(-1.0, 1.0, vn >= 0.0);
-    res.vel.y = s * sqrt(vn * vn - (2.0 * delta) / m);
-  } else {
-    res.vel.y = -vn;
-    let reflY = 2.0 * yEdge - res.pos.y;
-    if (reflY < f32(jOld) || reflY >= f32(jOld + 1)) {
-      res.pos.y = max(f32(jOld) + EDGE_EPS, min(f32(jOld + 1) - EDGE_EPS, reflY));
-    } else {
-      res.pos.y = reflY;
-    }
+  let nHat = vec2<f32>(0.0, select(-1.0, 1.0, res.vel.y >= 0.0));
+  let step = crossBarrier4Mom(res.vel, nHat, delta, m);
+  res.vel = step.vel;
+  if (step.reflected != 0u) {
+    res.pos.y = reflectIntoCell(2.0 * yEdge - res.pos.y, jOld);
   }
   return res;
 }
@@ -305,7 +329,9 @@ fn crossMaterialBoundary(
   let crossedY = (jNew != jOld);
 
   if (crossedX || crossedY) {
-    let initialEkin = 0.5 * m * (pv.vel.x * pv.vel.x + pv.vel.y * pv.vel.y);
+    let invC2 = 1.0 / (params.c * params.c);
+    let gammaInit = 1.0 / sqrt(max(1e-7, 1.0 - dot(pv.vel, pv.vel) * invC2));
+    let initialEkin = (gammaInit * gammaInit * m * dot(pv.vel, pv.vel)) / (gammaInit + 1.0);
     let xEdge = select(floor(xOld), floor(xOld) + 1.0, pv.pos.x > xOld);
     let yEdge = select(floor(yOld), floor(yOld) + 1.0, pv.pos.y > yOld);
 
@@ -341,8 +367,8 @@ fn crossMaterialBoundary(
         if (jFinal != jOld) {
           pv.vel.y = -pv.vel.y;
         }
-        pv.pos.x = max(f32(iOld) + EDGE_EPS, min(f32(iOld + 1) - EDGE_EPS, pv.pos.x));
-        pv.pos.y = max(f32(jOld) + EDGE_EPS, min(f32(jOld + 1) - EDGE_EPS, pv.pos.y));
+        pv.pos.x = reflectIntoCell(pv.pos.x, iOld);
+        pv.pos.y = reflectIntoCell(pv.pos.y, jOld);
       }
     }
   }
@@ -351,18 +377,18 @@ fn crossMaterialBoundary(
   let sceneH = f32(params.sceneH);
 
   if (pv.pos.x < 0.0) {
-    pv.pos.x = min(sceneW - EDGE_EPS, abs(pv.pos.x));
+    pv.pos.x = clamp(-pv.pos.x, 0.0, oneUlpBelow(sceneW));
     pv.vel.x = abs(pv.vel.x);
   } else if (pv.pos.x >= sceneW) {
-    pv.pos.x = max(0.0, 2.0 * sceneW - pv.pos.x - EDGE_EPS);
+    pv.pos.x = clamp(2.0 * sceneW - pv.pos.x, 0.0, oneUlpBelow(sceneW));
     pv.vel.x = -abs(pv.vel.x);
   }
 
   if (pv.pos.y < 0.0) {
-    pv.pos.y = min(sceneH - EDGE_EPS, abs(pv.pos.y));
+    pv.pos.y = clamp(-pv.pos.y, 0.0, oneUlpBelow(sceneH));
     pv.vel.y = abs(pv.vel.y);
   } else if (pv.pos.y >= sceneH) {
-    pv.pos.y = max(0.0, 2.0 * sceneH - pv.pos.y - EDGE_EPS);
+    pv.pos.y = clamp(2.0 * sceneH - pv.pos.y, 0.0, oneUlpBelow(sceneH));
     pv.vel.y = -abs(pv.vel.y);
   }
 
@@ -375,18 +401,18 @@ fn reflectDomain(pvIn: ParticlePV) -> ParticlePV {
   let sceneH = f32(params.sceneH);
 
   if (pv.pos.x < 0.0) {
-    pv.pos.x = min(sceneW - EDGE_EPS, abs(pv.pos.x));
+    pv.pos.x = clamp(-pv.pos.x, 0.0, oneUlpBelow(sceneW));
     pv.vel.x = abs(pv.vel.x);
   } else if (pv.pos.x >= sceneW) {
-    pv.pos.x = max(0.0, 2.0 * sceneW - pv.pos.x - EDGE_EPS);
+    pv.pos.x = clamp(2.0 * sceneW - pv.pos.x, 0.0, oneUlpBelow(sceneW));
     pv.vel.x = -abs(pv.vel.x);
   }
 
   if (pv.pos.y < 0.0) {
-    pv.pos.y = min(sceneH - EDGE_EPS, abs(pv.pos.y));
+    pv.pos.y = clamp(-pv.pos.y, 0.0, oneUlpBelow(sceneH));
     pv.vel.y = abs(pv.vel.y);
   } else if (pv.pos.y >= sceneH) {
-    pv.pos.y = max(0.0, 2.0 * sceneH - pv.pos.y - EDGE_EPS);
+    pv.pos.y = clamp(2.0 * sceneH - pv.pos.y, 0.0, oneUlpBelow(sceneH));
     pv.vel.y = -abs(pv.vel.y);
   }
 
@@ -691,12 +717,13 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   let qm = -1.0 / params.electronMass;
-  var eSample = sampleE(e.pos);
+  var eSample = sampleForceE(e.pos);
   if (paramDampedWall() && e.bound == 0u) {
     let si = i32(floor(e.pos.x));
     let sj = i32(floor(e.pos.y));
     let eMat = siteAt(si, sj).x;
     if (eMat == 6 || eMat == 7) {
+      eSample = sampleE(e.pos);
       let uRho = e.pos.x / params.dx;
       let vRho = e.pos.y / params.dx;
       let i0Rho = clamp(i32(floor(uRho)), 0, max(0, i32(params.nx) - 1));
@@ -763,13 +790,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   let bz = sampleB(e.pos);
   let Eeff = eSample + vec2<f32>(params.externalEx, params.externalEy) - fe;
 
-  e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt, 0.0);
-  if (e.bound == 0u) {
-    let speedSq = dot(e.vel, e.vel);
-    if (speedSq > MAX_FREE_ELECTRON_SPEED * MAX_FREE_ELECTRON_SPEED) {
-      e.vel = e.vel * (MAX_FREE_ELECTRON_SPEED / sqrt(speedSq));
-    }
-  }
+  e.vel = borisPush(e.vel, Eeff, bz, qm, params.dt, params.c);
   e.pos = e.pos + e.vel * params.dt;
 
   var pv: ParticlePV;
@@ -806,6 +827,38 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
   electrons[idx] = e;
 }
 
+fn sampleNucleusForceE(p: vec2<f32>) -> vec2<f32> {
+  let nx = params.nx;
+  let ny = params.ny;
+  let nEx = nx * (ny + 1u);
+  let strideEy = nx + 1u;
+  let fk = f32(max(2, i32(round(1.0 / params.dx))));
+  let ux = clamp(p.x * fk, 0.0, f32(nx));
+  let vy = clamp(p.y * fk, 0.0, f32(ny));
+
+  let iL = u32(clamp(i32(floor(ux - 0.5)), 0, max(0, i32(nx) - 1)));
+  let iR = min(iL + 1u, max(nx, 1u) - 1u);
+  let wx = select(0.0, smoothstep(f32(iL) + 0.85, f32(iL) + 1.15, ux), iR > iL);
+  let j0 = min(u32(floor(vy)), max(ny, 1u) - 1u);
+  let j1 = min(j0 + 1u, ny);
+  let fy = vy - f32(j0);
+  let exL = (1.0 - fy) * fieldEB[j0 * nx + iL] + fy * fieldEB[j1 * nx + iL];
+  let exR = (1.0 - fy) * fieldEB[j0 * nx + iR] + fy * fieldEB[j1 * nx + iR];
+  let ex = mix(exL, exR, wx);
+
+  let i0 = min(u32(floor(ux)), max(nx, 1u) - 1u);
+  let i1 = min(i0 + 1u, nx);
+  let fx = ux - f32(i0);
+  let jB = u32(clamp(i32(floor(vy - 0.5)), 0, max(0, i32(ny) - 1)));
+  let jT = min(jB + 1u, max(ny, 1u) - 1u);
+  let wy = select(0.0, smoothstep(f32(jB) + 0.85, f32(jB) + 1.15, vy), jT > jB);
+  let eyB = (1.0 - fx) * fieldEB[nEx + jB * strideEy + i0] + fx * fieldEB[nEx + jB * strideEy + i1];
+  let eyT = (1.0 - fx) * fieldEB[nEx + jT * strideEy + i0] + fx * fieldEB[nEx + jT * strideEy + i1];
+  let ey = mix(eyB, eyT, wy);
+
+  return vec2<f32>(ex, ey);
+}
+
 @compute @workgroup_size(64)
 fn pushNuclei(@builtin(global_invocation_id) id: vec3<u32>) {
   let k = id.x;
@@ -823,7 +876,7 @@ fn pushNuclei(@builtin(global_invocation_id) id: vec3<u32>) {
   let q = nuc.charge;
   let M = nuc.mass;
 
-  let eSample = sampleE(nuc.pos);
+  let eSample = sampleNucleusForceE(nuc.pos);
   let E = eSample + vec2<f32>(params.externalEx, params.externalEy);
 
   let fSpring = -params.nucleusSpring * (nuc.pos - nuc.site);

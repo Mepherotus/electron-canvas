@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/tier1-convergence.test.ts — ADR-0021 Tier 1 Rank 3 GPU `2^p` spatial and temporal self-convergence tests on smooth fields.
- * @scope Verifies `O(dx^2)` spatial convergence of 1D D'Alembert plane-pulse propagation in `FieldStage` (`dx = 0.5, 0.25, 0.125`) and `O(dt^2)` temporal phase convergence of Boris cyclotron gyration in `PushStage` (`dt = 0.04, 0.02, 0.01, 0.005`), stopping before the `f32` precision floor.
+ * @scope Verifies `O(dx^2)` spatial convergence of 1D D'Alembert plane-pulse propagation in `FieldStage` (`dx = 0.5, 0.25, 0.125`) and `O(dt^2)` temporal phase convergence of relativistic Boris cyclotron gyration in `PushStage` (`dt = 0.04, 0.02, 0.01, 0.005`), stopping before the `f32` precision floor.
  * @anti-scope Must never import `Engine`, lesson presets, or CPU solver routines; must never run `dt = 0.0025` where `f32` roundoff dominates truncation error.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -127,7 +127,8 @@ describe('Tier 1 Rank 3: GPU 2^p Self-Convergence', () => {
           const angle = Math.atan2(vy, vx);
           expectPositiveNorm(`cyclotron angle at dt=${dt}`, angle);
 
-          const exactAngle = n * dt * B;
+          const gamma = 1 / Math.sqrt(1 - 1 / (5 * 5));
+          const exactAngle = (n * dt * B) / gamma;
           const err = Math.abs(angle - exactAngle);
           expectPositiveNorm(`cyclotron phase error at dt=${dt}`, err);
           errors.push(err);

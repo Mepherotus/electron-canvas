@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "phaseId": "PHYS-1A",
-  "note": "Snippets are pinned verbatim in the PHYS-1A spec in docs/IMPLEMENTATION-LADDER.md so each originalSnippet matches exactly once (0 INVALID). Keep local variable names (strideEy, oneUlpBelow, crossBarrier4Mom, unProper, gammaNew, unSqNew, invG, gamma0, gammaEff, factor, scale, gamma) verbatim.",
+  "note": "Snippets are pinned verbatim in the PHYS-1A spec in docs/IMPLEMENTATION-LADDER.md so each originalSnippet matches exactly once (0 INVALID). Keep local variable names (strideEy, oneUlpBelow, crossBarrier4Mom, unProper, gammaNew, unSqNew, invG, gamma0, gammaEff, factor, scale, gamma, nuc) verbatim.",
   "mutants": [
     {
       "id": "A1",
@@ -132,6 +132,16 @@
       "mutatedSnippet": "let factor = select((1.0 - damping * damping) * params.surroundingsT, 2.0 * gammaEff * params.surroundingsT * dt, gDt < 0.02);",
       "failureMode": "Momentum-space OU thermostat omits gamma0 from per-step noise variance, sampling f(u) ~ gamma * exp(-m u^2 / (2 T)) (~15.1% virial deficit at T = 5, c = 5) instead of Maxwell-Juettner exp(-gamma m c^2 / T).",
       "analyticalOracle": "Stage-isolated 64x64 Metal free-electron gas (N = 4,096, 600 steps) at T = 5, m_e = 1, c = 5, dampedWall = true: 0.5 <p . v> == 5.0 within <= 3% and <K_e> == 35/6 within <= 3%."
+    },
+    {
+      "id": "A14",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/evaluators.test.ts",
+      "archetype": "nucleus-collar-force-gather",
+      "originalSnippet": "let eSample = sampleNucleusForceE(nuc.pos);",
+      "mutatedSnippet": "let eSample = sampleE(nuc.pos);",
+      "failureMode": "pushNuclei reverts from the C^1 smoothstep equilibrium collar gather sampleNucleusForceE to node-like sampleE, reintroducing nuclear self-field drift (> 2% over 500 conducting-box steps).",
+      "analyticalOracle": "500-step conducting-box metalBlockScene energy conservation in tests/gpu/evaluators.test.ts:172: |e1 / e0 - 1| < 0.02 (0.00541 under sampleNucleusForceE vs 0.02206 > 0.02 under sampleE)."
     }
   ]
 }

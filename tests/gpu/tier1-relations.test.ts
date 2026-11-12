@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/tier1-relations.test.ts — ADR-0021 Tier 1 relational GPU physics verification (`F1` current scaling and `F2` signal arrival before charge drift) on `uniformStrip`.
- * @scope Verifies `F1` voltage scaling (`I(4 V) / I(2 V)` in `[1.6, 2.4]`), `F1` width scaling (`I(H=6) / I(H=3)` in `[1.6, 2.4]`, `it.fails` owned by `PHYS-2`), and 3-seed `F2` signal arrival before charge drift (`tFar <= 5 L / c` with mean near-contact displacement `<= 1` site) with zero stored golden reference numbers.
+ * @scope Verifies `F1` voltage scaling (`I(4 V) / I(2 V)` in `[1.6, 2.4]`), `F1` width scaling (`I(H=6) / I(H=3)` in `[1.6, 2.4]`, `it.fails` owned by `PHYS-1B`), and 3-seed `F2` signal arrival before charge drift (`tFar <= 5 L / c` with collective net near-contact charge drift `|mean(x - x0)| <= 1` site at `tFar` and positive 200-step forward drift) with zero stored golden reference numbers.
  * @anti-scope Must never import `Engine`, lesson presets, or CPU `feasibility/` runners; must never store coupled simulation output snapshots.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -75,10 +75,10 @@ describe('Tier 1 Relational Oracles on uniformStrip (F1, F2)', () => {
     });
   }, 120_000);
 
-  // Known physical failure owned by PHYS-2 (see docs/KNOWN-INCONSISTENCIES.md):
+  // Known physical failure owned by PHYS-1B (see docs/KNOWN-INCONSISTENCIES.md):
   // GPU width scaling I(H=6) / I(H=3) at V=2 measures ~1.14, below the [1.6, 2.4] linear-width range.
   it.fails(
-    'F1 width scaling: doubling strip width (H = 6 vs H = 3 at 2 V) scales steady current by [1.6, 2.4] (owned by PHYS-2)',
+    'F1 width scaling: doubling strip width (H = 6 vs H = 3 at 2 V) scales steady current by [1.6, 2.4] (owned by PHYS-1B)',
     async () => {
       await withValidationScope(device, async () => {
         const iH3 = await measureStripCurrent(20, 3, 2, 1);
@@ -151,6 +151,7 @@ describe('Tier 1 Relational Oracles on uniformStrip (F1, F2)', () => {
           const threshold = noiseMean + 5 * noiseSd;
           let tFar: number | null = null;
           let dispAtTFar = Number.POSITIVE_INFINITY;
+          let endMeanDrift = 0;
           let peakFarVx = 0;
 
           for (let s = 1; s <= 40; s++) {
@@ -161,15 +162,25 @@ describe('Tier 1 Relational Oracles on uniformStrip (F1, F2)', () => {
 
             if (tFar === null && farVx > threshold) {
               tFar = s * 5 * dt;
-              let sumDisp = 0;
+              let sumSignedDisp = 0;
               for (let k = 0; k < nearIndices.length; k++) {
-                sumDisp += Math.abs(snap.electrons.x[nearIndices[k]] - nearX0[k]);
+                sumSignedDisp += snap.electrons.x[nearIndices[k]] - nearX0[k];
               }
-              dispAtTFar = sumDisp / nearIndices.length;
+              dispAtTFar = Math.abs(sumSignedDisp / nearIndices.length);
+            }
+
+            if (s === 40) {
+              let sumEndDisp = 0;
+              for (let k = 0; k < nearIndices.length; k++) {
+                sumEndDisp += snap.electrons.x[nearIndices[k]] - nearX0[k];
+              }
+              endMeanDrift = sumEndDisp / nearIndices.length;
             }
           }
 
           expectPositiveNorm(`F2 peak farVx (seed=${seed})`, peakFarVx);
+          expectPositiveNorm(`F2 200-step near-contact net drift (seed=${seed})`, endMeanDrift);
+          expect(endMeanDrift).toBeGreaterThan(0);
           expect(tFar).not.toBeNull();
           expect(tFar!).toBeLessThanOrEqual(maxTFar);
           expect(dispAtTFar).toBeLessThanOrEqual(1.0);

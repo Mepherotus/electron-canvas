@@ -1,12 +1,14 @@
 /**
  * @module src/webgpu/wgsl/common.ts — Provides shared WGSL struct definitions, fixed-point atomic scaling constants, and grid/slot helper snippets for compute stages.
- * @scope Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `EDGE_EPS`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`, `ProbeDef`, `ProbeDefs`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, and `WGSL_SLOT_ANCHOR`.
+ * @scope Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`, `ProbeDef`, `ProbeDefs`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE` (`sampleE`, `sampleForceE`, `sampleB`), and `WGSL_SLOT_ANCHOR`.
  * @anti-scope Must never define WGSL structs without explicit byte offset/size/stride annotations and 16-byte multiple strides; must never import runtime WebGPU or UI modules.
  * @invariants
  * - THE wgsl/common module SHALL maintain exact byte-offset parity between `WGSL_STRUCTS` declarations and the binary packing functions in `src/webgpu/layout.ts`.
  * - THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramContactUnsticking`, `paramPumpInteriorReplenish`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramRibbonTransfer`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
  * - THE wgsl/common module SHALL scale fixed-point atomic accumulations by `CHARGE_SCALE = 131072.0` ($2^{17}$) for charge/current and `FORCE_SCALE = 65536.0` ($2^{16}$) for nuclear reaction forces.
+ * - WHEN `sampleForceE` interpolates the electric field for Lorentz force gathering, THE wgsl/common module SHALL evaluate $(S_0(x)S_1(y) E_x, S_1(x)S_0(y) E_y)$ adjoint to Esirkepov edge current deposition.
  * - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
+ * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -16,7 +18,6 @@ export const WGSL_STRUCTS = `
 const CHARGE_SCALE: f32 = 131072.0;
 const FORCE_SCALE: f32 = 65536.0;
 const DEPOSIT_SNAP: f32 = 256.0;
-const EDGE_EPS: f32 = 1e-4;
 const NO_CLAIM: u32 = 0xFFFFFFFFu;
 
 struct SimParams {
@@ -289,6 +290,30 @@ fn sampleE(p: vec2<f32>) -> vec2<f32> {
            fxY * (1.0 - fyY) * ey10 +
            (1.0 - fxY) * fyY * ey01 +
            fxY * fyY * ey11;
+
+  return vec2<f32>(ex, ey);
+}
+
+fn sampleForceE(p: vec2<f32>) -> vec2<f32> {
+  let nx = params.nx;
+  let ny = params.ny;
+  let nEx = nx * (ny + 1u);
+  let strideEy = nx + 1u;
+  let fk = f32(max(2, i32(round(1.0 / params.dx))));
+
+  let ix = u32(clamp(i32(floor(p.x * fk)), 0, i32(nx) - 1));
+  let vy = clamp(p.y * fk, 0.0, f32(ny));
+  let j0 = min(u32(floor(vy)), max(ny, 1u) - 1u);
+  let j1 = min(j0 + 1u, ny);
+  let fy = vy - f32(j0);
+  let ex = (1.0 - fy) * fieldEB[j0 * nx + ix] + fy * fieldEB[j1 * nx + ix];
+
+  let ux = clamp(p.x * fk, 0.0, f32(nx));
+  let i0 = min(u32(floor(ux)), max(nx, 1u) - 1u);
+  let i1 = min(i0 + 1u, nx);
+  let fx = ux - f32(i0);
+  let jy = u32(clamp(i32(floor(p.y * fk)), 0, i32(ny) - 1));
+  let ey = (1.0 - fx) * fieldEB[nEx + jy * strideEy + i0] + fx * fieldEB[nEx + jy * strideEy + i1];
 
   return vec2<f32>(ex, ey);
 }

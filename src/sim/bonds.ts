@@ -1,14 +1,15 @@
 /**
- * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and electrons.
- * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
+ * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and subluminal Maxwell–Jüttner electrons.
+ * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
  * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never snap or teleport particle coordinates (`e.pos`) across grid cells during bond events; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
  * @invariants
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
  * - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
  * - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
- * - WHEN `populate` initializes a scene, THE bonds module SHALL place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
+ * - WHEN `populate` initializes a scene, THE bonds module SHALL sample free-electron velocities from the exact 2D Maxwell–Jüttner distribution via `sampleThermalElectronVel` (`|v| < c` when `c > 0`) and bound-electron thermal offsets via `addProperVel2D`, place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
  * - WHEN `populate` initializes a scene, THE bonds module SHALL run its bonded-site pass before its non-bonded pass, so `electrons[0]` is bound in a scene with both and a `Donor` site's free electron sits in the bonded pass (a stage test that needs a free electron must set `bound` and `slot` itself).
+ * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  */
@@ -461,6 +462,61 @@ export function vacancySlots(t: BondTopology): number[] {
 }
 
 /**
+ * Samples a 2D thermal electron coordinate velocity from the exact relativistic
+ * Maxwell–Jüttner distribution (reducing smoothly to Maxwell–Boltzmann as c -> inf).
+ * Always consumes two standard normal draws from `rng` to preserve stream alignment.
+ */
+export function sampleThermalElectronVel(
+  rng: Rng,
+  T: number,
+  mass: number,
+  c: number,
+): [number, number] {
+  const zx = rng.normal();
+  const zy = rng.normal();
+  if (!(T > 0) || !(mass > 0)) return [0, 0];
+  const s = 0.5 * (zx * zx + zy * zy);
+  if (!(s > 0)) return [0, 0];
+  const sigmaE = Math.sqrt(T / mass);
+  const tau = c > 0 && Number.isFinite(c) ? T / (mass * c * c) : 0;
+  const a = tau > 0 ? tau / (1 + tau) : 0;
+  let y = s + Math.log(1 + a * s);
+  if (a > 0) {
+    for (let iter = 0; iter < 4; iter++) {
+      const denom = 1 + a * y;
+      const f = y - Math.log(denom) - s;
+      const fp = (1 - a + a * y) / denom;
+      y = Math.max(0, y - f / fp);
+    }
+  }
+  const gamma = 1 + tau * y;
+  const scale = (sigmaE * Math.sqrt(y * (1 + 0.5 * tau * y))) / (Math.sqrt(s) * gamma);
+  return [scale * zx, scale * zy];
+}
+
+/**
+ * Adds a 2D proper-velocity offset `(dux, duy)` to coordinate velocity `(vx, vy)`,
+ * returning a strictly subluminal coordinate velocity when `c > 0`.
+ */
+export function addProperVel2D(
+  vx: number,
+  vy: number,
+  dux: number,
+  duy: number,
+  c: number,
+): [number, number] {
+  if (!(c > 0 && Number.isFinite(c))) {
+    return [vx + dux, vy + duy];
+  }
+  const invC2 = 1 / (c * c);
+  const g = 1 / Math.sqrt(Math.max(1e-7, 1 - (vx * vx + vy * vy) * invC2));
+  const ux = g * vx + dux;
+  const uy = g * vy + duy;
+  const invGNew = 1 / Math.sqrt(1 + (ux * ux + uy * uy) * invC2);
+  return [ux * invGNew, uy * invGNew];
+}
+
+/**
  * Populates nuclei, bond slots, and free electrons for the given scene and world settings.
  */
 export function populate(
@@ -626,8 +682,16 @@ export function populate(
         const targetSlot = 2 * s;
         slotAnchor(bonds, nuclei, targetSlot, anc);
         const vScale = mat.bindingEnergy < 3.0 ? Math.min(1.0, Math.max(0.20, (T - 0.25) * 1.5 + 0.20)) : 0.5;
-        const bvx = T > 0 ? anc.vx + rng.normal() * sigmaE * vScale : anc.vx;
-        const bvy = T > 0 ? anc.vy + rng.normal() * sigmaE * vScale : anc.vy;
+        const [bvx, bvy] =
+          T > 0
+            ? addProperVel2D(
+                anc.vx,
+                anc.vy,
+                rng.normal() * sigmaE * vScale,
+                rng.normal() * sigmaE * vScale,
+                w.c,
+              )
+            : [anc.vx, anc.vy];
 
         const dopant = isDopantIon(scene, i, j, m);
         if (mat.bindingEnergy >= 3.0 && !dopant) {
@@ -654,8 +718,7 @@ export function populate(
           for (let l = 0; l < extraFree; l++) {
             const posX = i + 0.5;
             const posY = j + 0.5;
-            const vx = rng.normal() * sigmaE;
-            const vy = rng.normal() * sigmaE;
+            const [vx, vy] = sampleThermalElectronVel(rng, T, w.electronMass, w.c);
             electrons.add(posX, posY, vx, vy);
           }
         } else if (dopant && mat.valenceElectrons < mat.bondSlots) {
@@ -682,8 +745,7 @@ export function populate(
           for (let l = 0; l < mat.valenceElectrons; l++) {
             const posX = i + 0.5 + (rng.next() - 0.5) * 0.15;
             const posY = j + 0.5 + (rng.next() - 0.5) * 0.15;
-            const vx = rng.normal() * sigmaE;
-            const vy = rng.normal() * sigmaE;
+            const [vx, vy] = sampleThermalElectronVel(rng, T, w.electronMass, w.c);
             electrons.add(posX, posY, vx, vy);
           }
         }
@@ -743,8 +805,7 @@ export function populate(
         for (let l = 0; l < leftover; l++) {
           const posX = i + 0.5;
           const posY = j + 0.5;
-          const vx = rng.normal() * sigmaE;
-          const vy = rng.normal() * sigmaE;
+          const [vx, vy] = sampleThermalElectronVel(rng, T, w.electronMass, w.c);
           electrons.add(posX, posY, vx, vy);
         }
       }
@@ -761,8 +822,7 @@ export function populate(
           for (let l = 0; l < mat.valence; l++) {
             const posX = i + rng.next();
             const posY = j + rng.next();
-            const vx = rng.normal() * sigmaE;
-            const vy = rng.normal() * sigmaE;
+            const [vx, vy] = sampleThermalElectronVel(rng, T, w.electronMass, w.c);
             electrons.add(posX, posY, vx, vy);
           }
         }

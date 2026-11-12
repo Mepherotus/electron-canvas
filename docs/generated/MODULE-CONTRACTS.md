@@ -8,8 +8,8 @@ The `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of ever
 
 ## Module `src/sim/bonds.ts`
 
-Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and electrons.
-- **Scope:** Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
+Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and subluminal Maxwell–Jüttner electrons.
+- **Scope:** Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
 - **Anti-scope:** Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never snap or teleport particle coordinates (`e.pos`) across grid cells during bond events; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
 
 **Invariants:**
@@ -18,8 +18,9 @@ Constructs valence bond slot topology, evaluates dynamic slot anchors, and popul
 - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
 - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
 - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
-- WHEN `populate` initializes a scene, THE bonds module SHALL place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
+- WHEN `populate` initializes a scene, THE bonds module SHALL sample free-electron velocities from the exact 2D Maxwell–Jüttner distribution via `sampleThermalElectronVel` (`|v| < c` when `c > 0`) and bound-electron thermal offsets via `addProperVel2D`, place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
 - WHEN `populate` initializes a scene, THE bonds module SHALL run its bonded-site pass before its non-bonded pass, so `electrons[0]` is bound in a scene with both and a `Donor` site's free electron sits in the bonded pass (a stage test that needs a free electron must set `bound` and `slot` itself).
+- **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
 
@@ -638,9 +639,9 @@ Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge,
 **Invariants:**
 
 - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
-- WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate `kineticElectrons`, `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
+- WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
 - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons.
-- WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return separate electron and nuclear momentum components excluding `Inactive` electrons.
+- WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
 - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
 - WHEN `continuityResidual` is called on integer `accum` slices `rho0`, `rho1`, `jx`, and `jy`, THE evaluators module SHALL return the maximum absolute discrete continuity residual `|(rho1 - rho0) + (jxCurr - jxPrev) + (jyCurr - jyPrev)|` across all `(nx + 1) * (ny + 1)` nodes with out-of-bounds faces treated as `0`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
@@ -708,8 +709,8 @@ Implements the CPU TypeScript reference for the counter-based `pcg4d` hash, `uni
 
 ## Module `src/webgpu/stages/bonds.ts`
 
-Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping.
-- **Scope:** Owns `WGSL_BOND_HELPERS`, `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
+Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping with subluminal proper-velocity kicks and relativistic electron momentum recoil.
+- **Scope:** Owns `WGSL_BOND_HELPERS` (including `electronMom`, `electronKe`, `properSpeedFromKe`, `addProperVelKick`), `WGSL_BONDS` (`freeing`, `resetClaims`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`) and `BondStage`.
 - **Anti-scope:** Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers.
 
 **Invariants:**
@@ -717,8 +718,9 @@ Executes GPU compute passes for valence bond freeing, deterministic `atomicMin` 
 - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) via `resetClaims` prior to `captureChoose` and `hopChoose`.
 - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
 - WHEN multiple electron threads compete for the same empty bond slot `s` or host nucleus claim, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[...], i)` so the lowest electron index `i` wins deterministically.
-- THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites and execute P-contact hole injection inside `freeing` and conductor-side capture (`!isBonded(mat)`, `bindingTerm = 0`) inside `captureChoose` / `captureApply` at semiconductor-contact interfaces.
-- THE stages/bonds module SHALL deposit capture binding energy into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei.
+- THE stages/bonds module SHALL restrict capture searches to within `captureRadius` lattice sites, apply proper-velocity kicks (`addProperVelKick`, `properSpeedFromKe`) keeping `|e.vel| < params.c`, and conserve relativistic electron-plus-nuclear momentum (`electronMom(v) + M * v_nuc`) across `captureApply`, P-contact/conductor `freeing`, and `hopChoose`.
+- THE stages/bonds module SHALL deposit capture binding and lab-frame kinetic energy (`electronKe`) into the lattice via `latticeSinkPairs` (breathing mode of opposite neighbors or `(nA, capturePartnerOf)` fallback) and `pairKickNuclei`, and SHALL only hop to slots whose bond potential is not higher (`uNew <= uCurr`), depositing the released energy as a pair kick between the two claimed host nuclei.
+- **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md](../adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md)
 
@@ -768,23 +770,25 @@ Executes single-workgroup parallel tree reduction and non-stalling electron pump
 - THE stages/pump module SHALL execute `pump` on a single workgroup of 64 threads using 768 bytes of `var<workgroup>` memory (well below the 16 KB mobile ceiling).
 - THE stages/pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free electrons within the source contact slice (`sinkOffset..sinkOffset+sinkCount`) without selecting electrons outside `highElec.sites` and forbidding `bound == 2u` reservoir consumption.
 - THE stages/pump module SHALL operate purely on local contact site fields and terminal potentials without global topology sniffing (`hasDiode`, `isReverseBiasedDiode`).
-- WHEN transferring in PSU mode, THE stages/pump module SHALL bound the per-step transfer count by `min(maxSmoothRate, min(availHigh, totalCandidates))` (without a destination reserve cap), replenish a uniformly chosen interior site from `minusSites` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `paramPumpInteriorReplenish()` is true and `lowFree + t < floor(0.72 * lowSites)`, and otherwise place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and velocity `vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`), syncing `oldPos = pos`.
+- WHEN transferring in PSU mode, THE stages/pump module SHALL bound the per-step transfer count by `min(maxSmoothRate, min(availHigh, totalCandidates))` (without a destination reserve cap), replenish a uniformly chosen interior site from `minusSites` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `paramPumpInteriorReplenish()` is true and `lowFree + t < floor(0.72 * lowSites)`, and otherwise place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and proper velocity `uSpawn = vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`) mapped to subluminal coordinate velocity `uSpawn / sqrt(1 + |uSpawn|^2 / c^2)` when `params.c > 0`, syncing `oldPos = pos`.
 - WHEN `params.sourceOn == 0u`, THE stages/pump module SHALL reset `stepState.hasSmoothed = 0u` and perform zero electron transfers.
 - **See:** [docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md](../adr/0004-16-ribbon-sheet-current-battery-transfer.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
 
 ## Module `src/webgpu/stages/push.ts`
 
-Executes GPU compute passes for electron/nucleus force accumulation, Boris velocity integration, speed clamping, and material boundary reflection.
-- **Scope:** Owns `WGSL_PUSH` (`pushElectrons`, `pushNuclei`) and `PushStage`.
-- **Anti-scope:** Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
+Executes GPU compute passes for electron/nucleus force accumulation, adjoint Esirkepov electric gather, relativistic Boris velocity integration, and 4-momentum material boundary crossings.
+- **Scope:** Owns `WGSL_PUSH` (`pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
+- **Anti-scope:** Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
 
 **Invariants:**
 
-- THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0` and divide back (with `atomicExchange` zeroing) in `pushNuclei`.
-- WHEN `pushElectrons` integrates a free electron (`bound == 0u`), THE stages/push module SHALL zero `sampleE` components facing non-conducting neighbors (`Vacuum`, `Insulator`, or open `Switch`) and apply conductor-facing interface unsticking (`localRho > 0.45`) when `params.sourceOn != 0u && paramContactUnsticking()` inside equipotential electrode cells (`code == 6 || code == 7`) when `paramDampedWall()` is enabled, clamp speed to `MAX_FREE_ELECTRON_SPEED` (`3.4`), and reflect impassable boundary crossings into `[iOld + EDGE_EPS, iOld + 1 - EDGE_EPS]`.
-- THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary`, scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce work-function boundary confinement (`confineToMaterial`) so electrons inside a solid material (`code > 0`) cannot escape into `Vacuum` (`code <= 0`) cells and any electron in a `Vacuum` cell adjacent to a material cell is clamped back inside the material boundary with damped outward normal velocity.
+- THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
+- WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces via `sampleForceE` (re-sampling `sampleE`, zeroing components facing non-conducting neighbors, and applying conductor-facing interface unsticking `localRho > 0.45` inside equipotential electrode cells `code == 6 || code == 7` when `paramDampedWall() && e.bound == 0u`), advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
+- THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
 - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
+- **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
+- **See:** [docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md](../adr/0003-esirkepov-exact-charge-conserving-current-deposition.md)
 - **See:** [docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md](../adr/0007-fixed-point-atomic-accumulation-in-wgsl.md)
 - **See:** [docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md](../adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md)
 - **See:** [docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md](../adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md)
@@ -793,15 +797,16 @@ Executes GPU compute passes for electron/nucleus force accumulation, Boris veloc
 
 ## Module `src/webgpu/stages/thermostat.ts`
 
-Executes GPU compute passes for Ornstein-Uhlenbeck (Langevin) thermalization of nuclei, bound electrons, and conduction electrons, plus step counter advancement and diagnostic probe reductions.
+Executes GPU compute passes for Newtonian nuclear Langevin thermalization, Dunkel–Hänggi relativistic electron Langevin thermalization, step counter advancement, and diagnostic probe reductions.
 - **Scope:** Owns `WGSL_THERMOSTAT` (`thermostatNuclei`, `thermostatElectrons`, `finishStep`, `reduceDiagnostics`) and `ThermostatStage`.
 - **Anti-scope:** Must never apply thermal kicks to dormant reservoir electrons (`bound == 2u`); must never share mutable RNG state across threads.
 
 **Invariants:**
 
 - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
-- WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL apply Ornstein-Uhlenbeck damping and Fluctuation-Dissipation thermal kicks to bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply Ornstein-Uhlenbeck damping and thermal kicks (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
+- WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL integrate Dunkel–Hänggi relativistic momentum-space Ornstein-Uhlenbeck damping (`gammaEff = params.heatExchangeRate / gamma0`) and `gamma0`-weighted Fluctuation-Dissipation kicks (`u1 / sqrt(1 + |u1|^2 / c^2)`) on bound electrons (`bound == 1u`), and WHEN `paramDampedWall()` is true, SHALL also apply the same Maxwell–Jüttner Langevin update (`STREAM_THERMO_FREE`) to free electrons (`bound == 0u`).
 - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, evaluating `PROBE_TYPE_VOLTMETER` via `samplePhi(b) - samplePhi(a)` when `params.switchOpen == 0u` and (`abs(dPhi) > 1e-12` or `paramHasElectrodes()`) and via parallel `-\int E \cdot dl` reduction otherwise, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
+- **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md](../adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md)
 - **See:** [docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md](../adr/0013-gaussian-spatial-band-averaging-for-ammeters.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
@@ -830,7 +835,7 @@ Manages WebGPU uniform and storage buffer allocations, host-to-device state uplo
 ## Module `src/webgpu/wgsl/common.ts`
 
 Provides shared WGSL struct definitions, fixed-point atomic scaling constants, and grid/slot helper snippets for compute stages.
-- **Scope:** Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `EDGE_EPS`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`, `ProbeDef`, `ProbeDefs`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, and `WGSL_SLOT_ANCHOR`.
+- **Scope:** Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`, `ProbeDef`, `ProbeDefs`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE` (`sampleE`, `sampleForceE`, `sampleB`), and `WGSL_SLOT_ANCHOR`.
 - **Anti-scope:** Must never define WGSL structs without explicit byte offset/size/stride annotations and 16-byte multiple strides; must never import runtime WebGPU or UI modules.
 
 **Invariants:**
@@ -838,7 +843,9 @@ Provides shared WGSL struct definitions, fixed-point atomic scaling constants, a
 - THE wgsl/common module SHALL maintain exact byte-offset parity between `WGSL_STRUCTS` declarations and the binary packing functions in `src/webgpu/layout.ts`.
 - THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramContactUnsticking`, `paramPumpInteriorReplenish`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramRibbonTransfer`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
 - THE wgsl/common module SHALL scale fixed-point atomic accumulations by `CHARGE_SCALE = 131072.0` ($2^{17}$) for charge/current and `FORCE_SCALE = 65536.0` ($2^{16}$) for nuclear reaction forces.
+- WHEN `sampleForceE` interpolates the electric field for Lorentz force gathering, THE wgsl/common module SHALL evaluate $(S_0(x)S_1(y) E_x, S_1(x)S_0(y) E_y)$ adjoint to Esirkepov edge current deposition.
 - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
+- **See:** [docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md](../adr/0003-esirkepov-exact-charge-conserving-current-deposition.md)
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md](../adr/0007-fixed-point-atomic-accumulation-in-wgsl.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)

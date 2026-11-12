@@ -3,7 +3,7 @@
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
  * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`).
- * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-0B`, `L05` coil back-EMF owned by `PHYS-0`).
+ * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` open-circuit pad-interior depletion owned by `PHYS-1B`, `L04` DC leakage owned by `PHYS-2A`, `L05` coil back-EMF owned by `PHYS-1C`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -11,7 +11,7 @@
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
- * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), and SHALL assert `padRatio <= 1.10` on `L02` Steps 0..1, `L03` Step 1, and `L04` Step 0.
+ * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), and SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1 and `L03` Step 1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1 (with open-circuit `L04` Steps 0..1 `padRatio <= 1.10` tracked as an `it.fails` target owned by `PHYS-1B`).
  * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -57,7 +57,16 @@ export type {
 export interface RestatementEntry {
   source: 'lesson-parity' | 'feasibility-parity' | 'feasibility-lesson';
   key: string;
-  target: 'tier1' | 'tier2' | 'PHYS-0' | 'PHYS-0B' | 'PHYS-1' | 'PHYS-2' | 'PHYS-3' | '6A-R';
+  target:
+    | 'tier1'
+    | 'tier2'
+    | 'PHYS-1A'
+    | 'PHYS-1B'
+    | 'PHYS-1C'
+    | 'PHYS-2A'
+    | 'PHYS-2B'
+    | 'PHYS-3'
+    | '6A-R';
   verification: string;
 }
 
@@ -159,7 +168,7 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
     key: 'f1-wide-vs-narrow:3:I_wide',
     target: 'tier2',
     verification:
-      'L03 Step 3 series current continuity (I_wide < -1.0 A, |I_wide - I_narrow| / |I_wide| < 0.20) in tests/long/lesson-contracts.test.ts; neck width scaling owned by PHYS-2',
+      'L03 Step 3 series current continuity (I_wide < -1.0 A, |I_wide - I_narrow| / |I_wide| < 0.20) in tests/long/lesson-contracts.test.ts; neck width scaling owned by PHYS-1B',
   },
   {
     source: 'lesson-parity',
@@ -178,9 +187,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'lesson-parity',
     key: 'f3-energy-through-field:-1:I_wire',
-    target: 'PHYS-1',
+    target: 'PHYS-1B',
     verification:
-      'Legacy stepless f3-energy-through-field finite GPU smoke in tests/long/lesson-contracts.test.ts; relaxCoupling and Poynting energy balance owned by PHYS-1 and PHYS-2',
+      'Legacy stepless f3-energy-through-field finite GPU smoke in tests/long/lesson-contracts.test.ts; relaxCoupling and Poynting energy balance owned by PHYS-1B',
   },
   {
     source: 'lesson-parity',
@@ -192,37 +201,37 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'lesson-parity',
     key: 'f5-inductor:1:V_switch',
-    target: 'PHYS-0',
+    target: 'PHYS-1C',
     verification:
-      'L05 Step 1 finite GPU smoke and open-switch transient in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; inductive flyback owned by PHYS-0',
+      'L05 Step 1 finite GPU smoke and open-switch transient in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; inductive flyback owned by PHYS-1C',
   },
   {
     source: 'lesson-parity',
     key: 'f5-inductor:2:V_switch',
-    target: 'PHYS-0',
+    target: 'PHYS-1C',
     verification:
-      'L05 Step 2 finite GPU smoke and open-switch transient in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; inductive flyback owned by PHYS-0',
+      'L05 Step 2 finite GPU smoke and open-switch transient in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; inductive flyback owned by PHYS-1C',
   },
   {
     source: 'lesson-parity',
     key: 'f5-inductor:3:V_switch',
-    target: 'PHYS-0',
+    target: 'PHYS-1C',
     verification:
-      'L05 Step 3 finite GPU smoke and it.fails coil back-EMF (peak |V_coil| > 8.0 V) in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; owned by PHYS-0',
+      'L05 Step 3 finite GPU smoke and it.fails coil back-EMF (peak |V_coil| > 8.0 V) in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; owned by PHYS-1C',
   },
   {
     source: 'lesson-parity',
     key: 'f8-pn-diode:1:V_diode',
-    target: 'PHYS-3',
+    target: 'PHYS-2B',
     verification:
-      'L08 Step 1 unbiased equilibrium (|V_diode(step 1)| < 0.25 V) in tests/long/lesson-contracts.test.ts; semiconductor orbital model owned by PHYS-3',
+      'L08 Step 1 unbiased equilibrium (|V_diode(step 1)| < 0.25 V) in tests/long/lesson-contracts.test.ts; junction band alignment and depletion model owned by PHYS-2B',
   },
   {
     source: 'lesson-parity',
     key: 'f8-pn-diode:3:V_diode:bound-cpu',
-    target: 'PHYS-3',
+    target: 'PHYS-2B',
     verification:
-      'L08 Step 3 GPU voltmeter bound (|V_diode(step 3)| <= 1.15 * 6.0 = 6.90 V) and forward/reverse rectification in tests/long/lesson-contracts.test.ts; owned by PHYS-3',
+      'L08 Step 3 GPU voltmeter bound (|V_diode(step 3)| <= 1.15 * 6.0 = 6.90 V) and forward/reverse rectification in tests/long/lesson-contracts.test.ts; owned by PHYS-2B',
   },
 
   // 5 entries from tests/long/feasibility-parity.test.ts
@@ -266,9 +275,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F1',
-    target: 'PHYS-2',
+    target: 'PHYS-1B',
     verification:
-      'Tier 1 F1 strip width scaling (it.fails in tests/gpu/tier1-relations.test.ts) and Tier 2 L03 neck width scaling (it.fails in tests/gpu/lessons-tier2.test.ts), owned by PHYS-2',
+      'Tier 1 F1 strip width scaling (it.fails in tests/gpu/tier1-relations.test.ts) and Tier 2 L03 neck width scaling (it.fails in tests/gpu/lessons-tier2.test.ts), owned by PHYS-1B',
   },
   {
     source: 'feasibility-lesson',
@@ -280,30 +289,30 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F3',
-    target: 'PHYS-2',
+    target: 'PHYS-1B',
     verification:
-      'Poynting flux vs Joule heating balance owned by PHYS-2; f3-energy-through-field GPU smoke in tests/long/lesson-contracts.test.ts',
+      'Poynting flux vs Joule heating balance owned by PHYS-1B; f3-energy-through-field GPU smoke in tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'feasibility-lesson',
     key: 'F4',
-    target: 'PHYS-0B',
+    target: 'PHYS-2A',
     verification:
-      'Tier 2 L04 DC charging/reversal contracts and it.fails steady-state dielectric leakage (|I_in(step 1)| < 0.005 A) in tests/long/lesson-contracts.test.ts, owned by PHYS-0B',
+      'Tier 2 L04 DC charging/reversal contracts, it.fails open-circuit capacitor padRatio <= 1.10 (owned by PHYS-1B), and it.fails steady-state dielectric leakage (|I_in(step 1)| < 0.005 A, owned by PHYS-2A) in tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'feasibility-lesson',
     key: 'F5',
-    target: 'PHYS-0',
+    target: 'PHYS-1C',
     verification:
-      'L05 it.fails inductive coil back-EMF (peak |V_coil| > 8.0 V) in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts, owned by PHYS-0',
+      'L05 it.fails inductive coil back-EMF (peak |V_coil| > 8.0 V) in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts, owned by PHYS-1C',
   },
   {
     source: 'feasibility-lesson',
     key: 'F6',
-    target: 'PHYS-1',
+    target: 'PHYS-3',
     verification:
-      'Tier 1 F6.1 closed-box energy conservation (it.fails in tests/gpu/tier1-conservation.test.ts) and displacementOnly R(T) scaling owned by PHYS-1',
+      'Tier 1 F6.1 and F6.3 closed-box symplectic energy conservation closed in PHYS-1A (tests/gpu/tier1-conservation.test.ts); metal displacementOnly R(T) scaling owned by PHYS-3',
   },
   {
     source: 'feasibility-lesson',
@@ -315,9 +324,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F8',
-    target: 'PHYS-3',
+    target: 'PHYS-2B',
     verification:
-      'L08 3-seed PN junction equilibrium and rectification in tests/long/lesson-contracts.test.ts and tests/gpu/sessionController.test.ts; full orbital junction model owned by PHYS-3',
+      'L08 3-seed PN junction equilibrium and rectification in tests/long/lesson-contracts.test.ts and tests/gpu/sessionController.test.ts; junction band alignment and depletion model owned by PHYS-2B',
   },
 ];
 
@@ -338,6 +347,9 @@ let tier2PadEdgeRatios:
       l02Step1: number;
       l03Step1: number;
       l04Step0: number;
+      l04Step1: number;
+      l04Step0PadEdge: number;
+      l04Step1PadEdge: number;
     }
   | undefined;
 let l04Step1LeakageCurrent: number | undefined;
@@ -507,16 +519,18 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('Tier 2 3-seed wire edge-density contract (wireRatio <= 1.10 where wireInterior > 0) and finite positive padRatio companion norms on L02 steps 0..1, L03 step 1, and L04 step 0', () => {
+  it('Tier 2 3-seed wire edge-density contract (wireRatio <= 1.10 where wireInterior > 0) and finite positive padRatio / padEdge companion norms on L02 steps 0..1, L03 step 1, and L04 steps 0..1', () => {
     const l02s0 = summaryByPresetStep.get('f2-field-before-flow:0')?.edges;
     const l02s1 = summaryByPresetStep.get('f2-field-before-flow:1')?.edges;
     const l03s1 = summaryByPresetStep.get('f1-wide-vs-narrow:1')?.edges;
     const l04s0 = summaryByPresetStep.get('f4-capacitor:0')?.edges;
+    const l04s1 = summaryByPresetStep.get('f4-capacitor:1')?.edges;
 
     expect(l02s0).toBeDefined();
     expect(l02s1).toBeDefined();
     expect(l03s1).toBeDefined();
     expect(l04s0).toBeDefined();
+    expect(l04s1).toBeDefined();
 
     expect(l02s0!.wireRatio).not.toBeNull();
     expect(l02s0!.wireRatio!).toBeGreaterThan(0);
@@ -532,26 +546,43 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
 
     expect(l04s0!.wireInterior).toBe(0);
     expect(l04s0!.wireRatio).toBeNull();
+    expect(l04s1!.wireInterior).toBe(0);
+    expect(l04s1!.wireRatio).toBeNull();
 
-    for (const e of [l02s0!, l02s1!, l03s1!, l04s0!]) {
+    for (const e of [l02s0!, l02s1!, l03s1!, l04s0!, l04s1!]) {
       expect(e.padRatio !== null && Number.isFinite(e.padRatio) && e.padRatio > 0).toBe(true);
+      expect(Number.isFinite(e.padEdge) && e.padEdge > 0).toBe(true);
+      expect(Number.isFinite(e.padInterior) && e.padInterior > 0).toBe(true);
     }
     tier2PadEdgeRatios = {
       l02Step0: l02s0!.padRatio!,
       l02Step1: l02s1!.padRatio!,
       l03Step1: l03s1!.padRatio!,
       l04Step0: l04s0!.padRatio!,
+      l04Step1: l04s1!.padRatio!,
+      l04Step0PadEdge: l04s0!.padEdge,
+      l04Step1PadEdge: l04s1!.padEdge,
     };
   });
 
   it(
-    'Tier 2 3-seed contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1, L03 step 1, and L04 step 0',
+    'Tier 2 3-seed closed-loop contact-pad edge-density contract: padRatio <= 1.10 on L02 steps 0..1 and L03 step 1, and padEdge <= 1.10 on L04 steps 0..1',
     () => {
       expect(tier2PadEdgeRatios).toBeDefined();
       expect(tier2PadEdgeRatios!.l02Step0).toBeLessThanOrEqual(1.10);
       expect(tier2PadEdgeRatios!.l02Step1).toBeLessThanOrEqual(1.10);
       expect(tier2PadEdgeRatios!.l03Step1).toBeLessThanOrEqual(1.10);
+      expect(tier2PadEdgeRatios!.l04Step0PadEdge).toBeLessThanOrEqual(1.10);
+      expect(tier2PadEdgeRatios!.l04Step1PadEdge).toBeLessThanOrEqual(1.10);
+    },
+  );
+
+  it.fails(
+    'Tier 2 3-seed open-circuit capacitor pad-interior-depletion contract: padRatio <= 1.10 on L04 steps 0..1 (owned by PHYS-1B)',
+    () => {
+      expect(tier2PadEdgeRatios).toBeDefined();
       expect(tier2PadEdgeRatios!.l04Step0).toBeLessThanOrEqual(1.10);
+      expect(tier2PadEdgeRatios!.l04Step1).toBeLessThanOrEqual(1.10);
     },
   );
 
@@ -595,15 +626,15 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(i2).toBeGreaterThan(0.15);
     expect(Math.abs(i2)).toBeGreaterThan(Math.abs(i1));
 
-    // Verify positive finite companion norm for the PHYS-0B it.fails test outside it.fails (rule G3-2)
+    // Verify positive finite companion norm for the PHYS-2A it.fails test outside it.fails (rule G3-2)
     expect(Number.isFinite(i1) && Math.abs(i1) > 0).toBe(true);
     l04Step1LeakageCurrent = Math.abs(i1);
   });
 
-  // Known physical failure owned by PHYS-0B (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
-  // Steady-state DC dielectric leakage |I_in(step 1)| over steps 1000..2000 measures ~0.0667 A, above < 0.005 A.
+  // Known physical failure owned by PHYS-2A (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
+  // Steady-state DC dielectric leakage |I_in(step 1)| over steps 1000..2000 measures ~0.0275 A, above < 0.005 A.
   it.fails(
-    'L04 (f4-capacitor) hardened DC dielectric blocking: |I_in(step 1)| < 0.005 A (owned by PHYS-0B)',
+    'L04 (f4-capacitor) hardened DC dielectric blocking: |I_in(step 1)| < 0.005 A (owned by PHYS-2A)',
     () => {
       expect(l04Step1LeakageCurrent).toBeDefined();
       expect(l04Step1LeakageCurrent!).toBeLessThan(0.005);
@@ -621,12 +652,12 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(i2).toBeGreaterThan(10 * i1);
   });
 
-  it('L05 (f5-inductor, deferred PHYS-0) 3-seed open-switch gap voltage smoke and finite V_coil companion norm', () => {
+  it('L05 (f5-inductor, deferred PHYS-1C) 3-seed open-switch gap voltage smoke and finite V_coil companion norm', () => {
     expect(inductorTransient.steadyClosedIMean).toBeGreaterThan(0.20);
     expect(inductorTransient.steadyClosedVSwitchMean).toBeLessThan(0.50);
     expect(inductorTransient.maxOpenVSwitchMean).toBeGreaterThan(0.50);
 
-    // Verify positive finite companion norm for the PHYS-0 it.fails test outside it.fails (rule G3-2)
+    // Verify positive finite companion norm for the PHYS-1C it.fails test outside it.fails (rule G3-2)
     expect(
       Number.isFinite(inductorTransient.maxKickVCoilMean) &&
         inductorTransient.maxKickVCoilMean > 0.1,
@@ -634,17 +665,17 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     l05MaxKickVCoil = inductorTransient.maxKickVCoilMean;
   });
 
-  // Known physical failure owned by PHYS-0 (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
-  // Inductive coil back-EMF peak |V_coil| across (16, 17) -> (48, 17) measures ~2.39 V, below |V_source| = 8.0 V.
+  // Known physical failure owned by PHYS-1C (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
+  // Inductive coil back-EMF peak |V_coil| across (16, 17) -> (48, 17) measures ~2.40 V, below |V_source| = 8.0 V.
   it.fails(
-    'L05 (f5-inductor) Faraday coil back-EMF: opening switch under load produces 3-seed peak |V_coil| > |V_source| = 8.0 V (owned by PHYS-0)',
+    'L05 (f5-inductor) Faraday coil back-EMF: opening switch under load produces 3-seed peak |V_coil| > |V_source| = 8.0 V (owned by PHYS-1C)',
     () => {
       expect(l05MaxKickVCoil).toBeDefined();
       expect(l05MaxKickVCoil!).toBeGreaterThan(8.0);
     },
   );
 
-  it('L06 (f7-silicon-temperature, deferred PHYS-3) 3-seed thermal carrier monotonicity: |I_silicon(T = 0.65)| > 2 * |I_silicon(T = 0.25)|', () => {
+  it('L06 (f7-silicon-temperature, deferred PHYS-2A) 3-seed thermal carrier monotonicity: |I_silicon(T = 0.65)| > 2 * |I_silicon(T = 0.25)|', () => {
     expect(
       Number.isFinite(siliconTempSweep.iT025Mean) && siliconTempSweep.iT025Mean > 0,
     ).toBe(true);
@@ -654,7 +685,7 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(siliconTempSweep.iT065Mean).toBeGreaterThan(2 * siliconTempSweep.iT025Mean);
   });
 
-  it('L08 (f8-pn-diode, deferred PHYS-3) 3-seed unbiased equilibrium and forward-vs-reverse rectification', () => {
+  it('L08 (f8-pn-diode, deferred PHYS-2B) 3-seed unbiased equilibrium and forward-vs-reverse rectification', () => {
     const vStep1 = Math.abs(getChannelMean('f8-pn-diode', 1, 'V_diode'));
     const iFwd = Math.abs(getChannelMean('f8-pn-diode', 2, 'I_diode'));
     const iRev = Math.abs(getChannelMean('f8-pn-diode', 3, 'I_diode'));

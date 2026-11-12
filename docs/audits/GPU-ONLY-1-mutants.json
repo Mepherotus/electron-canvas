@@ -7,10 +7,10 @@
       "targetFile": "src/webgpu/evaluators.ts",
       "targetTest": "tests/webgpu/evaluators.test.ts",
       "archetype": "kinetic-factor",
-      "originalSnippet": "kineticElectrons += 0.5 * me * (vx * vx + vy * vy);",
-      "mutatedSnippet": "kineticElectrons += me * (vx * vx + vy * vy);",
-      "failureMode": "Electron kinetic energy doubles, so every drift ratio is measured against the wrong total.",
-      "analyticalOracle": "One free electron with me = 1 and v = (3, 4): kineticElectrons = 12.5, with companion |v| > 0."
+      "originalSnippet": "kineticElectrons += (gamma * gamma * me * v2) / (gamma + 1);",
+      "mutatedSnippet": "kineticElectrons += gamma * gamma * me * v2;",
+      "failureMode": "Electron kinetic energy omits 1 / (gamma + 1), over-counting relativistic kinetic energy by gamma + 1 (~2.25x at gamma = 1.25) so every drift ratio is measured against the wrong total.",
+      "analyticalOracle": "One free electron with me = 1, c = 5, and v = (3, 0) (gamma = 1.25): kineticElectrons = 6.25 (mutated gives 14.0625), with companion |v| > 0."
     },
     {
       "id": "M2",
@@ -107,10 +107,10 @@
       "targetFile": "src/webgpu/evaluators.ts",
       "targetTest": "tests/webgpu/evaluators.test.ts",
       "archetype": "momentum-inactive",
-      "originalSnippet": "if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += me * snap.electrons.vx[i];",
-      "mutatedSnippet": "pxElectrons += me * snap.electrons.vx[i];",
-      "failureMode": "Inactive electrons with stale velocity add momentum.",
-      "analyticalOracle": "Inactive electron with vx = 2 adds 0, with a companion active electron adding > 0."
+      "originalSnippet": "if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) pxElectrons += g * me * vx;",
+      "mutatedSnippet": "pxElectrons += g * me * vx;",
+      "failureMode": "Inactive electrons with stale velocity add relativistic momentum.",
+      "analyticalOracle": "Inactive electron with vx = 2 at c = 5 adds 0, with a companion active electron adding g * me * vx > 0."
     },
     {
       "id": "M12",

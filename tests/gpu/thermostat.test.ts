@@ -1,9 +1,10 @@
 /**
- * @module tests/gpu/thermostat.test.ts — Headless Dawn GPU verification of Langevin thermostat stages, `finishStep`, and `reduceDiagnostics` voltmeter/ammeter/band-profile reductions (including analytical oracles `G3` and `G4`).
- * @scope Verifies `ThermostatStage` (`thermostatNuclei`, `thermostatElectrons`, `finishStep`, `reduceDiagnostics`), prescribed `J` ammeter 5-slice quadrature, 0 V `ProbeManager` EMA smoothing, prescribed linear `phi` 32-point `bandProfile`, switch-closed vs switch-open voltmeter reductions, and analytical voltmeter oracles `G3` and `G4` on `buildSimState` scenes.
+ * @module tests/gpu/thermostat.test.ts — Headless Dawn GPU verification of Dunkel-Hänggi relativistic Langevin thermostat stages, `finishStep`, and `reduceDiagnostics` voltmeter/ammeter/band-profile reductions (including analytical oracles `G3` and `G4`).
+ * @scope Verifies `ThermostatStage` (`thermostatNuclei`, Dunkel-Hänggi `thermostatElectrons` including `T = 5, c = 5` Maxwell-Jüttner equipartition, `finishStep`, `reduceDiagnostics`), prescribed `J` ammeter 5-slice quadrature, 0 V `ProbeManager` EMA smoothing, prescribed linear `phi` 32-point `bandProfile`, switch-closed vs switch-open voltmeter reductions, and analytical voltmeter oracles `G3` and `G4` on `buildSimState` scenes.
  * @anti-scope Tier 1 voltmeter calibration oracles `C1`–`C3` (`G1`, `G2`) and `B1a`/`B1b`/`B2` live in `tests/gpu/tier1-probes.test.ts`; must never import `Engine`, `voltageBetween`, or `src/ui/experiments.ts`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
+ * - WHEN stage-isolated Dunkel-Hänggi thermostatting runs 600 steps on a `64x64` Metal free-electron gas at `T = 5, c = 5`, THE ensemble SHALL satisfy `max |v| < c`, `0.5 <p . v> == 5.0` within `<= 3%`, and `<K_e> == 35/6` within `<= 3%` (killing `PHYS-1A` mutants `A10` and `A13`).
  * - WHEN closed-branch GPU voltmeter oracle `G4` is evaluated, THE thermostat GPU tests SHALL verify readings within `8*eps*|phi|max` (`eps = 2^-23`).
  * - WHEN open-branch GPU voltmeter oracle `G3` is evaluated, THE thermostat GPU tests SHALL verify the line integral within `8*N*eps*|V|` (`N = 206`).
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -233,9 +234,17 @@ describe('ThermostatStage and finishStep', () => {
 
         const snapDamped = await gpuDamped.readSnapshot();
         const dt = stateDamped.world.dt;
-        const gDt = gamma * dt;
-        const expectedMeanVx = 1.5 * Math.exp(-gDt);
-        const expectedVar = (1 - Math.exp(-2 * gDt)) * (T / stateDamped.world.electronMass);
+        const c = stateDamped.world.c;
+        const invC2 = 1 / (c * c);
+        const gamma0 = 1 / Math.sqrt(1 - 1.5 * 1.5 * invC2);
+        const u0x = gamma0 * 1.5;
+        const gDt = (gamma / gamma0) * dt;
+        const damping = Math.exp(-gDt);
+        const uMeanX = u0x * damping;
+        const sigmaU2 = (1 - damping * damping) * gamma0 * (T / stateDamped.world.electronMass);
+        const denomSq = 1 + (uMeanX * uMeanX + 2 * sigmaU2) * invC2;
+        const expectedMeanVx = uMeanX / Math.sqrt(denomSq);
+        const expectedVar = sigmaU2 / denomSq;
 
         let count = 0;
         let gpuSumVx = 0;
@@ -286,6 +295,74 @@ describe('ThermostatStage and finishStep', () => {
         expect(snapStandard.electrons.vx[freeIdx]).toBe(1.5);
       } finally {
         gpuStandard.destroy();
+      }
+    });
+  });
+
+  it('Dunkel-Hänggi relativistic Langevin thermostat equilibrates a 64x64 Metal free-electron gas to 2D Maxwell-Jüttner within 3% at T = 5, c = 5', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(64, 64, 1);
+      paintRect(scene, 0, 0, 64, 64, MaterialCode.Metal);
+      const c = 5;
+      const T = 5;
+      const state = buildSimState(scene, {
+        c,
+        surroundingsTemperature: 0.25,
+        heatExchangeRate: 2.0,
+        dt: 0.025,
+        coreRadius: 0.5,
+        dampedWall: true,
+      });
+      expect(state.electrons.count).toBe(4096);
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        gpu.setWorldParams({
+          ...state.world,
+          c,
+          surroundingsTemperature: T,
+          heatExchangeRate: 2.0,
+          dt: 0.025,
+          coreRadius: 0.5,
+          dampedWall: true,
+        });
+
+        for (let step = 0; step < 600; step++) {
+          gpu.runStages(['thermostat', 'finishStep']);
+        }
+
+        const snap = await gpu.readSnapshot();
+        expect(snap.stepState.step).toBe(600);
+        expect(snap.electrons.vx.length).toBe(4096);
+
+        const me = state.world.electronMass;
+        const invC2 = 1 / (c * c);
+        let maxSpeed = 0;
+        let sumVirial = 0;
+        let sumKe = 0;
+        for (let i = 0; i < snap.electrons.vx.length; i++) {
+          const vx = snap.electrons.vx[i];
+          const vy = snap.electrons.vy[i];
+          const v2 = vx * vx + vy * vy;
+          const speed = Math.sqrt(v2);
+          if (speed > maxSpeed) maxSpeed = speed;
+          expect(speed).toBeLessThan(c);
+          const gamma = 1 / Math.sqrt(1 - v2 * invC2);
+          sumVirial += 0.5 * gamma * me * v2;
+          sumKe += (gamma * gamma * me * v2) / (gamma + 1);
+        }
+
+        expectPositiveNorm('Dunkel-Hanggi maxSpeed', maxSpeed);
+        expect(maxSpeed).toBeLessThan(c);
+
+        const meanVirial = sumVirial / snap.electrons.vx.length;
+        const meanKe = sumKe / snap.electrons.vx.length;
+        const expectedKe = T * (1 + T / (me * c * c + T)); // 35 / 6
+
+        expect(Math.abs(meanVirial - T) / T).toBeLessThanOrEqual(0.03);
+        expect(Math.abs(meanKe - expectedKe) / expectedKe).toBeLessThanOrEqual(0.03);
+      } finally {
+        gpu.destroy();
       }
     });
   });

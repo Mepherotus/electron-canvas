@@ -1,7 +1,7 @@
 /**
- * @module tests/gpu/adversarial-limits.test.ts — Adversarial stress tests for WebGPU compute stages, mobile GPU ceilings, buffer alignment, boundary reflections, physical `energyOffset` interface steps, Esirkepov charge conservation, and potential relaxation stabilities.
- * @scope Verifies Dawn/mobile workgroup and storage-buffer limits, 16-byte struct alignment, specular domain and corner reflections, physical `energyOffset` transmission/reflection (`Metal` to `Insulator` 4.0 eV and `Metal` to `Vacuum` 6.0 eV), discrete integer charge continuity on stationary/grazing/ribbon trajectories, high-voltage and extreme-aspect potential relaxation, and closed-box energy conservation on `buildSimState` scenes.
- * @anti-scope Must never import `Engine` or `FieldGrid`; must never pin the conductor-to-P-doped `+6.0` barrier in `transitionDelta` removed by `PHYS-3` or test unreachable `Vacuum` transmission above the `3.4` speed clamp.
+ * @module tests/gpu/adversarial-limits.test.ts — Adversarial stress tests for WebGPU compute stages, mobile GPU ceilings, buffer alignment, boundary reflections, relativistic 4-momentum `energyOffset` interface steps, Esirkepov charge conservation, and potential relaxation stabilities.
+ * @scope Verifies Dawn/mobile workgroup and storage-buffer limits, 16-byte struct alignment, specular domain and corner reflections, relativistic `energyOffset` transmission/reflection (`Metal` to `Insulator` 4.0 eV, `Metal` to `Vacuum` 6.0 eV, and `dampedWall` Vacuum confinement), discrete integer charge continuity on stationary/grazing/ribbon trajectories, high-voltage and extreme-aspect potential relaxation, and closed-box energy conservation on `buildSimState` scenes.
+ * @anti-scope Must never import `Engine` or `FieldGrid`; must never pin the conductor-to-P-doped `+6.0` barrier in `transitionDelta` removed by `PHYS-3` or clamp free-electron coordinate speed below `params.c`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY conservation, continuity, or zero-target assertion SHALL pair with a positive companion norm via `expectPositiveNorm`.
@@ -212,12 +212,13 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
 
   it('enforces physical energyOffset step across Metal-to-Insulator (4.0 eV) and Metal-to-Vacuum (6.0 eV) interfaces', async () => {
     await withValidationScope(device, async () => {
-      // 1. Metal -> Insulator (delta = 4.0 eV) above threshold: vx = 3.0 -> vn' = sqrt(9 - 8) = 1.0, electron crosses x = 4
+      // 1. Metal -> Insulator (delta = 4.0 eV) above threshold at c = 5: vx = 3.0 (gamma = 1.25, Ke = 6.25 eV) -> gamma' = 1.09
       const transScene = createScene(8, 6, 99);
       paintRect(transScene, 1, 1, 4, 5, MaterialCode.Metal);
       paintRect(transScene, 4, 1, 7, 5, MaterialCode.Insulator);
 
       const transState = buildSimState(transScene, {
+        c: 5,
         heatExchangeRate: 0,
         coreRepulsion: 0,
         fermiPressure: 0,
@@ -237,19 +238,21 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       try {
         transGpu.runStages(['push']);
         const snap = await transGpu.readSnapshot();
+        const expectedVx = 5 * Math.sqrt(1 - 1 / (1.09 * 1.09));
         expectPositiveNorm('transmitted vx', snap.electrons.vx[0]);
         expect(snap.electrons.x[0]).toBeGreaterThan(4.0);
-        expect(Math.abs(snap.electrons.vx[0] - 1.0)).toBeLessThan(1e-5);
+        expect(Math.abs(snap.electrons.vx[0] - expectedVx)).toBeLessThan(1e-5);
       } finally {
         transGpu.destroy();
       }
 
-      // 2. Metal -> Insulator (delta = 4.0 eV) below threshold: vx = 2.5 -> elastic reflection vx' = -2.5, x -> 2*4 - (3.98 + 2.5*dt)
+      // 2. Metal -> Insulator (delta = 4.0 eV) below threshold at c = 5: vx = 2.5 (Ke ~ 3.8675 eV < 4.0 eV) -> elastic reflection vx' = -2.5
       const reflInsScene = createScene(8, 6, 99);
       paintRect(reflInsScene, 1, 1, 4, 5, MaterialCode.Metal);
       paintRect(reflInsScene, 4, 1, 7, 5, MaterialCode.Insulator);
 
       const reflInsState = buildSimState(reflInsScene, {
+        c: 5,
         heatExchangeRate: 0,
         coreRepulsion: 0,
         fermiPressure: 0,
@@ -278,11 +281,12 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
         reflInsGpu.destroy();
       }
 
-      // 3. Metal -> Vacuum (delta = 6.0 eV) below threshold: vx = 3.0 -> elastic reflection vx' = -3.0, x -> 2*4 - (3.98 + 3.0*dt)
+      // 3. Metal -> Vacuum (delta = 6.0 eV, dampedWall = false) at c = 5: vx = 2.8 (Ke ~ 5.175 eV) reflects; vx = 3.0 (Ke = 6.25 eV) transmits
       const reflVacScene = createScene(8, 6, 99);
       paintRect(reflVacScene, 1, 1, 4, 5, MaterialCode.Metal);
 
       const reflVacState = buildSimState(reflVacScene, {
+        c: 5,
         heatExchangeRate: 0,
         coreRepulsion: 0,
         fermiPressure: 0,
@@ -295,20 +299,64 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       reflVacState.electrons.slot[0] = -1;
       reflVacState.electrons.x[0] = 3.98;
       reflVacState.electrons.y[0] = 3.0;
-      reflVacState.electrons.vx[0] = 3.0;
+      reflVacState.electrons.vx[0] = 2.8;
       reflVacState.electrons.vy[0] = 0.0;
+
+      reflVacState.electrons.bound[1] = 0;
+      reflVacState.electrons.slot[1] = -1;
+      reflVacState.electrons.x[1] = 3.98;
+      reflVacState.electrons.y[1] = 2.0;
+      reflVacState.electrons.vx[1] = 3.0;
+      reflVacState.electrons.vy[1] = 0.0;
 
       const reflVacGpu = await WebGPUEngine.create(device, reflVacState);
       try {
         reflVacGpu.runStages(['push']);
         const snap = await reflVacGpu.readSnapshot();
-        const expectedX = 2 * 4.0 - (3.98 + 3.0 * reflVacState.world.dt);
+        const expectedX = 2 * 4.0 - (3.98 + 2.8 * reflVacState.world.dt);
         expectPositiveNorm('reflected vacuum |vx|', snap.electrons.vx[0]);
         expect(snap.electrons.x[0]).toBeLessThan(4.0);
-        expect(Math.abs(snap.electrons.vx[0] - -3.0)).toBeLessThan(1e-5);
+        expect(Math.abs(snap.electrons.vx[0] - -2.8)).toBeLessThan(1e-5);
         expect(Math.abs(snap.electrons.x[0] - expectedX)).toBeLessThan(1e-5);
+
+        const expectedVacVx = 5 * Math.sqrt(1 - 1 / (1.01 * 1.01));
+        expectPositiveNorm('transmitted vacuum vx', snap.electrons.vx[1]);
+        expect(snap.electrons.x[1]).toBeGreaterThan(4.0);
+        expect(Math.abs(snap.electrons.vx[1] - expectedVacVx)).toBeLessThan(1e-5);
       } finally {
         reflVacGpu.destroy();
+      }
+
+      // 4. dampedWall = true Vacuum confinement at c = 5: vx = 4.5 (Ke ~ 32.35 eV >> 6.0 eV) reflects at Vacuum (1e30 guard)
+      const dampedVacScene = createScene(8, 6, 99);
+      paintRect(dampedVacScene, 1, 1, 4, 5, MaterialCode.Metal);
+      const dampedVacState = buildSimState(dampedVacScene, {
+        c: 5,
+        coreRadius: 0.5,
+        dampedWall: true,
+        heatExchangeRate: 0,
+        coreRepulsion: 0,
+        fermiPressure: 0,
+      });
+      dampedVacState.grid.ex.fill(0);
+      dampedVacState.grid.ey.fill(0);
+      dampedVacState.grid.bz.fill(0);
+      dampedVacState.electrons.bound[0] = 0;
+      dampedVacState.electrons.slot[0] = -1;
+      dampedVacState.electrons.x[0] = 3.95;
+      dampedVacState.electrons.y[0] = 3.0;
+      dampedVacState.electrons.vx[0] = 4.5;
+      dampedVacState.electrons.vy[0] = 0.0;
+
+      const dampedVacGpu = await WebGPUEngine.create(device, dampedVacState);
+      try {
+        dampedVacGpu.runStages(['push']);
+        const snapDamped = await dampedVacGpu.readSnapshot();
+        expectPositiveNorm('dampedWall vacuum reflected |vx|', snapDamped.electrons.vx[0]);
+        expect(snapDamped.electrons.x[0]).toBeLessThan(4.0);
+        expect(Math.abs(snapDamped.electrons.vx[0] - -4.5)).toBeLessThan(1e-5);
+      } finally {
+        dampedVacGpu.destroy();
       }
     });
   });
@@ -678,7 +726,12 @@ describe('Tier 5 Adversarial: Potential Relaxation Stability & Incremental Coupl
       state.electrons.vx[0] = 2.0;
       state.electrons.vy[0] = 2.0;
 
-      const initialEk = 0.5 * (state.electrons.vx[0] ** 2 + state.electrons.vy[0] ** 2);
+      const relKe = (vx: number, vy: number): number => {
+        const v2 = vx * vx + vy * vy;
+        const g = 1 / Math.sqrt(1 - v2 / (state.world.c * state.world.c));
+        return (g * g * state.world.electronMass * v2) / (g + 1);
+      };
+      const initialEk = relKe(state.electrons.vx[0], state.electrons.vy[0]);
 
       const gpu = await WebGPUEngine.create(device, state);
       try {
@@ -697,7 +750,7 @@ describe('Tier 5 Adversarial: Potential Relaxation Stability & Incremental Coupl
         expect(y).toBeGreaterThanOrEqual(0.0);
         expect(y).toBeLessThan(12.0);
 
-        const finalEk = 0.5 * (vx ** 2 + vy ** 2);
+        const finalEk = relKe(vx, vy);
         expectPositiveNorm('finalEk', finalEk);
         expect(Math.abs(finalEk - initialEk)).toBeLessThan(1e-3);
       } finally {
