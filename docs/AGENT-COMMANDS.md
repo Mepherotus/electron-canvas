@@ -43,7 +43,7 @@ Read-only, GPU-only (`--engine gpu` is the default and remains accepted as a no-
 - `node scripts/cdp-visual-check.mjs [--session intel|nvidia] [--url http://127.0.0.1:8124/] [--cdp http://127.0.0.1:9222] [--out artifacts/visual] [--label <name>] [--timeout-ms 20000]` clears `127.0.0.1` storage on `about:blank`, navigates, polls until `#experiment-select` has options (or fails if `#webgpu-fallback` shows), captures `1920×1080` and `390×844` to `<out>/<label>-<width>x<height>.png`, fails on console errors and closes the tab. When `--cdp` is omitted, `runCli` starts its own headless Chrome via `withChromeSession` (default `intel`; the RTX is reserved for `measure --backend chrome` and `test:long:rtx`); when `--url` is omitted and nothing answers on `http://127.0.0.1:8124/`, it starts `node scripts/serve.js --local-only` and stops only the PID it spawned. Importable as `runVisualCheck(options, transport)`.
 
 ## Ladder and Elephant Packs
-`npx tsx scripts/ladder.ts --help` lists every subcommand; routing is in the `ladder` skill.
+`npx tsx scripts/ladder.ts --help` lists every subcommand; routing is in the `ladder` skill. Use `npx tsx scripts/ladder.ts note <ID> "<text>" --no-clip` for long quoted notes (since `npm run --silent` can drop quoted arguments).
 
 `npm run elephant:pack -- [--phase <ID>] [--since <git-ref>] [--files <path1,path2,...>] [--diff-only] [--smart] [--only <prefixes>] [--exclude <prefixes>] [--include-spec] [--no-spec] [--include-tests] [--include-scripts] [--clip] [--clip-delta]` writes `artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`.
 

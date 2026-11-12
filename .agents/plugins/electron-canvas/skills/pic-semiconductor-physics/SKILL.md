@@ -24,8 +24,9 @@ half-step $B$ → gather and push → bond events → pump → charge-conserving
                             v
 +-------------------------------------------------------+
 | 2. Field Gather & Particle Push                       |
-|    Interpolate Ex, Ey, Bz to particles                |
-|    Push particles with Lorentz force                  |
+|    Adjoint sampleForceE (e-), sampleNucleusForceE (n) |
+|    Push e- with relativistic Boris (crossBarrier4Mom) |
+|    Enforce 1-ULP specular bounce (oneUlpBelow)        |
 |    Evaluate smooth 3x3 Gaussian nuclear core forces   |
 |    Enforce symmetric open-switch barrier              |
 +---------------------------+---------------------------+
@@ -62,7 +63,7 @@ half-step $B$ → gather and push → bond events → pump → charge-conserving
 +-------------------------------------------------------+
 | 7. Magnetic Field Half-Step & Thermostat              |
 |    Update Bz by second half-step dt/2 from curl(E)    |
-|    Apply Langevin thermostat to tethered nuclei       |
+|    Langevin nuclei + Dunkel-Hanggi relativistic e- OU |
 +-------------------------------------------------------+
 ```
 
@@ -75,7 +76,7 @@ The fraction of charge assigned to the 4 surrounding nodes is:
 - Node $(i, j+1)$: $(1 - \Delta x_p) \Delta y_p$
 - Node $(i+1, j+1)$: $\Delta x_p \Delta y_p$
 
-Current density $\mathbf{J}$ is deposited on staggered Yee faces via the exact discrete **Esirkepov scheme** (`src/sim/deposit.ts`, `src/webgpu/stages/deposit.ts`) so that $\partial_t \rho + \nabla \cdot \mathbf{J} = 0$ holds identically to machine/fixed-point precision.
+Current density $\mathbf{J}$ is deposited on staggered Yee faces via the exact discrete **Esirkepov scheme** (`src/sim/deposit.ts`, `src/webgpu/stages/deposit.ts`) so that $\partial_t \rho + \nabla \cdot \mathbf{J} = 0$ holds identically to machine/fixed-point precision. Bulk free electrons gather $\mathbf{E}$ through its discrete adjoint `sampleForceE` ($S_0(x)S_1(y)E_x, S_1(x)S_0(y)E_y$ in `src/webgpu/wgsl/common.ts`), nuclei use the $C^1$ `smoothstep` cell-face collar `sampleNucleusForceE`, relativistic `borisPush(..., params.c)` and 4-momentum barrier crossings `crossBarrier4Mom` keep $|\mathbf{v}| < c$, `oneUlpBelow` keeps upper-wall reflections inside $[lo, hi)$, and `thermostatElectrons` (`src/webgpu/stages/thermostat.ts`) equilibrates electrons via the Dunkel–Hänggi momentum-space Langevin thermostat.
 
 ## 2. Potential Relaxation & Curl-Preserving Longitudinal Coupling
 
@@ -108,7 +109,7 @@ $$\frac{\partial}{\partial x}\left(\epsilon_r \frac{\partial \phi}{\partial x}\r
 1. **Bond Slots, Free Electrons, and Vacancies**:
    - Carriers are mobile free electrons plus vacancies in bond slots (holes are empty bond slots `slotOccupant[slot] === -1`, never independent positive particles).
    - Freeing an electron costs a material-specific energy $E_f$, leaving behind an empty bond slot. Bound electrons hop into adjacent empty bond slots via harmonic attraction without coordinate snapping.
-   - **First-Principles Band-Offset Interface Release (`src/webgpu/stages/bonds.ts`)**: When a valence electron releases adjacent to a lower-affinity conductor ($\Delta \Phi = \Phi_{\text{semicond}} - \Phi_{\text{metal}} > 0$), accelerate it continuously along the interface normal by $v_{\text{inject}} = \sqrt{2 \max(0, \Delta \Phi) / m_e}$ without snapping `(x, y)` coordinates, and impart an equal-and-opposite recoil velocity $\Delta \mathbf{v}_n = -\frac{m_e}{M_A} \Delta \mathbf{v}_e$ to the host nucleus.
+   - **First-Principles Band-Offset Interface Release (`src/webgpu/stages/bonds.ts`)**: When a valence electron releases adjacent to a lower-affinity conductor ($\Delta \Phi = \Phi_{\text{semicond}} - \Phi_{\text{metal}} > 0$), accelerate it continuously along the interface normal by adding proper speed `properSpeedFromKe(max(0, deltaPhi))` via `addProperVelKick` without snapping `(x, y)` coordinates, and impart equal-and-opposite relativistic momentum recoil `-(electronMom(e.vel) - electronMom(vBefore)) / nuc.mass` to the host nucleus (scheduled for retirement in `PHYS-2A`/`PHYS-2B`).
    - **2DEG Pauli Degeneracy Pressure (`src/webgpu/stages/push.ts`, `src/webgpu/evaluators.ts`)**: Models quantum incompressibility in 2D conduction channels (`mu = K_deg n_f`, `P_deg = (1/2) K_deg n_f^2`) via the conservative walkable-area free-electron pair energy $U_F = \frac{K_{\text{deg}}}{2} \sum_g A_g^{-1} \bigl(Q_{f,g}^2 - \sum_p w_{s,pg}^2\bigr)$, applying $\mathbf{F}_p = -K_{\text{deg}} \nabla_{\mathbf{x}_p} \sum_g A_g^{-1} w_g(\mathbf{x}_p)(Q_{f,g} - w_{s,pg})$ from `rho[nRho .. 2 * nRho)` (`DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE = 0.60`, grid commensurability `1 / dx` integer $\ge 2$, acoustic CFL ceiling $c_s \Delta t / \Delta x \le 0.5$). Tests whose premise is no Fermi force set `fermiPressure: 0` in their own scene.
 2. **Sparse Percolating Dopant Sub-Lattice (`Donor` & `Acceptor`)**:
    - Painted extrinsic regions (`sameNeighbors >= 2`) place static dopant ions on a **25% sparse sub-lattice** (`i % 2 === 0 && j % 2 === 0`), while the remaining **75% of sites** are host `Silicon` atoms (`isDopantIon` / `isHostSilicon` in `src/sim/bonds.ts`).

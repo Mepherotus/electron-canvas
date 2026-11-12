@@ -243,7 +243,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Applied the owner's 2026-11-10 zero-bias amendment (`W = 34,649` steps/seed, per-seed `|I| < 0.03 A` passing contract) and followed Stage D's Decision Gate (reverted `wallRestitution` to `0.35`, kept Stages A, B, and B2 plus the passing wave, zero-bias, and wire edge-density contracts, and registered the pad edge-density contract as an `it.fails` physics target).
 - **Suspected cause:** Existing Tier 2 lesson thresholds (`L02` Ohmic scaling `<= 2.15`, `L03` neck heating `> 0.30 eV`, `L04` RC decay `< 0.5x` and reversal `< -1.5 V`) were calibrated under `wallRestitution = 0.35` (inelastic wall energy sink), and `L02` runs with `fermiPressure = 0` so single-seed `L02 --step 0` `padRatio` (`1.145`) and `wireRatio` at `0.35` (`1.106` on Dawn seed 1) exceed `1.10`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-0C` / `PHYS-0D` / `PHYS-2`) → Defer contact-pad edge-density (`padRatio <= 1.10`) to `PHYS-0D` (where `DEFAULT_WORLD.fermiPressure` and the energy-consistent Fermi force are calibrated) or recalibrate the affected Tier 2 thresholds jointly with `wallRestitution = 1.0`.
-- **Status:** open
+- **Status:** adopted → docs/IMPLEMENTATION-LADDER.md (PHYS-0D closed closed-loop padRatio <= 1.10; open-circuit L04 padRatio scheduled to PHYS-1B)
 
 
 
@@ -255,7 +255,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran `npx tsx scripts/mutation-precheck.ts docs/audits/PHYS-0D-mutants.json --reference` (`D1`–`D13` `[OK]`, `D14`–`D15` `[SKIPPED]`) before the intermediate commit `f05f8dd`, then ran full `npm run mutation:verify -- docs/audits/PHYS-0D-mutants.json` (`15/15 [OK]`) after Stages D–E.
 - **Suspected cause:** `PHYS-0D` Agent Prompt step 4 asks for `npm run mutation:verify` on the full phase spec before Stages D–E introduce the targets of `D14` and `D15`.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` → When a phase splits into an intermediate commit before all mutant target snippets exist, specify `--reference` for the intermediate precheck and full `npm run mutation:verify` after all stages are applied.
-- **Status:** open
+- **Status:** adopted → .agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md §1
 
 ### 2026-11-10 | PHYS-0D | blocker | spec
 - **Agent:** Worker · Antigravity / Gemini Carbon (High)
@@ -265,7 +265,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked (Worker Contract item 3 forbids changing the Step 2 window or moving `-1.5` when Stage G explicitly scoped the `L04` edit to Step 1 on a separate `replayLessonSteps` controller).
 - **Suspected cause:** Vitest stops at the first failed `expect` inside an `it` block, so `stage-c-test-gpu.log` and `tier2-single-seed-B.log` aborted at line 474 (`s1.vCap > 2.8`) during the `PHYS-0D` code-fit pass and hid line 482 (`s2.vCap < -1.5`, `-1.4907 V`) even though `spread-B.log` printed `s2.v=-1.491`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-0D` Stage G) → Authorize measuring `L04` Step 2 `V_cap < -1.5 V` at `400 warm + 600 window` via `replayLessonSteps` (`lastStep: 2`, where `V_cap` is `-2.84` to `-3.40 V` across seeds 1–3 on Dawn and RTX) alongside Step 1, while keeping the short transient controller's `Math.abs(s2.vCap) <= 4.60`, `s2.iIn > 0.15`, and `|s2.iIn| > |s1.iIn|` checks.
-- **Status:** open
+- **Status:** adopted → docs/IMPLEMENTATION-LADDER.md Phase PHYS-0D Stage G (e7fe076)
 
 ### 2026-11-11 | PHYS-0D | none | workflow
 - **Agent:** Worker · Antigravity / Gemini Carbon (High)
@@ -275,7 +275,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** none
-- **Status:** open
+- **Status:** rejected: no friction reported (PHYS-1A drift audit)
 
 ### 2026-11-11 | PHYS-1A | minor | spec
 - **Agent:** Worker · Antigravity / Gemini Carbon (High)
@@ -285,7 +285,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Updated `exactAngle` in `tests/gpu/tier1-convergence.test.ts:130-131` to `(n * dt * B) / gamma` with `gamma = 1 / Math.sqrt(1 - 1 / (5 * 5))` (keeping `dtList` and `[3.5, 4.5]` unchanged); `tests/gpu/tier1-convergence.test.ts` passed `2/2`.
 - **Suspected cause:** `PHYS-1A` code-fit pass checked `tier1-fermi.test.ts` and `tier1-particles.test.ts` for relativistic `borisPush` impacts but did not re-run `tier1-convergence.test.ts`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-1A`) → Keep `tests/gpu/tier1-convergence.test.ts` in the Stage B relativistic Boris lockstep list (`exactAngle = (n * dt * B) / gamma`).
-- **Status:** open
+- **Status:** adopted → docs/IMPLEMENTATION-LADDER.md Phase PHYS-1A & tests/gpu/tier1-convergence.test.ts (3f22d1b)
 
 ### 2026-11-11 | PHYS-1A | blocker | spec
 - **Agent:** Worker · Antigravity / Gemini Carbon (High)
@@ -295,7 +295,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked (Worker Contract item 3 forbids loosening `< 2.0e-4` / `<= 0.5x` or coupled Tier 2 / `sessionController` thresholds without Elephant/owner authorization).
 - **Suspected cause:** Handoff line 129 ran `verify-goldfish-fixes.mjs` on isolated micro-tests after Goldfish `G1`–`G5` (`pushNuclei` `sampleForceE`, `sampleThermalElectronVel` `rng.normal()` MJ) without re-running `F6.3` `seed = 13`, `sessionController.test.ts`, `lessons-tier2.test.ts`, and `test:long:rtx` under the reduced legacy-pad interface conductance caused by bulk `sampleForceE` prior to `PHYS-1B`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-1A`) → Re-calibrate `F6.3` finite-window (`T_END = 50`) convergence/noise-floor criteria across post-Goldfish `pushNuclei` `sampleForceE` + MJ `populate` (`T_END >= 100` or ensemble-mean slope), align `lessons-tier2.test.ts` `measureL02Current` warmup/window with `400 + 600` (`2.08x`), and reconcile pre-`PHYS-1B` legacy-contact startup/conductance effects on `sessionController.test.ts` (`f1-wide-vs-narrow` frame 30..60), `L04` Step 0..1 ratio (`0.510x`), and `L05` `steadyClosedVSwitchMean` (`0.674 V`).
-- **Status:** open
+- **Status:** adopted → docs/IMPLEMENTATION-LADDER.md Phase PHYS-1A (sampleNucleusForceE + steady coupled test windows, 3f22d1b)
 
 
 ### 2026-11-12 | PHYS-1A | blocker | spec
@@ -306,7 +306,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked (Worker Contract item 3 forbids swapping undirected `<|x - x0|>` to signed net drift `|<x - x0>|` or changing the pre-switch `noiseSd` estimator without Elephant/owner authorization).
 - **Suspected cause:** Switching `pushNuclei` from `sampleForceE` to `sampleNucleusForceE` perturbed the 500-step unbiased warmup nuclear phonon trajectory on `seed = 1`, nudging the 20-sample `noiseSd` (`0.06447`) so `noiseMean + 5 * noiseSd` (`0.24823`) slightly exceeded the pre-`PHYS-1B` legacy-contact far-window steady drift (`~0.20`), delaying crossing to `t = 4.50` where undirected thermal diffusion `<|x - x0|>` exceeds `1.0` even though net drift `<x - x0> = 0.697` is well below `1.0`.
 - **Proposed fix:** `tests/gpu/tier1-relations.test.ts:164-169` (or `PHYS-1A` / `PHYS-1B` scope) → Measure net charge drift `Math.abs(mean(x - x0))` (`0.6971 <= 1.0` on `seed = 1`, `0.0021` on `seed = 2`, `0.2147` on `seed = 3`) instead of undirected thermal diffusion `mean(|x - x0|)` for the "before near-contact electrons drift 1 site" contract, or sample `noiseSd` over `>= 60` pre-switch snapshots so a 20-sample variance spike does not set `5 * noiseSd` above steady drift prior to `PHYS-1B` contact electrodynamics.
-- **Status:** open
+- **Status:** adopted → docs/IMPLEMENTATION-LADDER.md Phase PHYS-1A & tests/gpu/tier1-relations.test.ts (F2 collective net charge drift, 3f22d1b)
 
 ### 2026-11-12 | PHYS-1A | none | workflow
 - **Agent:** Worker · Antigravity / Gemini Carbon (High)
@@ -316,4 +316,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** none
-- **Status:** open
+- **Status:** rejected: no friction reported (PHYS-1A drift audit)

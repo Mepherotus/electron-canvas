@@ -14,7 +14,7 @@ Scaffold with `npm run ladder -- scaffold`, fill the phase with **phase-specific
 4. **Removed behaviour:** when a call is removed, skipped or moved, list everything it and its callers also did, and say what happens to each.
 5. **Stale input:** for each value read from storage, a URL or a file, say what happens when it is old, missing or invalid.
 6. **Round trip:** compare each saved state's fields with the running session and require a field-by-field test.
-7. **Prototype:** when control flow changes, apply it in a disposable copy and run the existing suites, following later callers. Prototype every Stage of a multi-stage phase.
+7. **Prototype:** when control flow or physics changes, apply it in a disposable copy of the real engine (never a toy stand-in that backs an owner recommendation) and run the existing suites, following later callers. Print every assertion's measured value across the seed spread before asserting (or use `expect.soft`) so an early failure never masks a later assertion in the same `it`, and re-run coupled suites whenever post-review fixes alter particle/field trajectories. Prototype every Stage of a multi-stage phase.
 
 Record it: `npm run ladder note <ID> "Code-fit pass <YYYY-MM-DD>: <what was checked and measured>"`. `handoff` refuses without it, `export-slice` warns and `done` names phases needing it. A later spec edit does not clear the note, so rerun the items the edit touches.
 
@@ -24,7 +24,7 @@ Before marking phases **In parallel**, compare the source files they edit and th
 
 **Note Compaction Rule.** When a phase exceeds 8 `[Handoff Note]` bullets or 4,000 B in its TODO/Notes section, fold resolved and superseded notes into the Functional and Architectural bullets. `export-slice` and `handoff` warn above 10 notes or 4,000 B.
 
-**Mutation spec.** `docs/audits/<ID>-mutants.json`: an array, or `{ "mutants": [...] }`, of `{ "id", "targetFile": "src/...", "targetTest": "tests/...", "archetype", "originalSnippet", "mutatedSnippet" }`. `originalSnippet` matches the target exactly once; ids are unique `[A-Za-z0-9._-]+`. Runner rules: `docs/AGENT-COMMANDS.md`.
+**Mutation spec.** `docs/audits/<ID>-mutants.json`: an array, or `{ "mutants": [...] }`, of `{ "id", "targetFile": "src/...", "targetTest": "tests/...", "archetype", "originalSnippet", "mutatedSnippet" }`. `originalSnippet` matches the target exactly once; ids are unique `[A-Za-z0-9._-]+`. Runner rules: `docs/AGENT-COMMANDS.md`. When a multi-stage prompt commits before later stages introduce all mutant targets, specify `--reference` for intermediate prechecks and full `npm run mutation:verify` after all stages land.
 
 ## 2. Goldfish
 Run `npm run ladder export-slice <ID>`, or `ladder_action: dispatch_goldfish` from `repo-tools` (`docs/AGENT-COMMANDS.md`). It writes the slice and `.agent/tmp/phase-<ID>-goldfish-prompt.md`, with the Goldfish Contract inlined. Put phase-specific review direction in a `* **Goldfish Focus:**` line in the phase's TODO section. The owner runs the review by hand, or the dispatch starts it in the Antigravity Desktop app. Small mechanical phases may skip it at the owner's discretion; physics, shader and cross-layer phases should not. Two phases that depend on each other's oracles may share one review, then run in separate worker sessions.

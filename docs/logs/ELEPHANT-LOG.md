@@ -710,7 +710,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Prototyped five force variants and four pump variants in a disposable copy of the engine, moved the Fermi-force work to a new phase `PHYS-0D`, and saved the prototype patch, scripts and logs in `docs/audits/PHYS-0C-codefit/`.
 - **Suspected cause:** (1) A toy model was treated as sufficient for a recommendation. (2) `GPU-ONLY-7` carried CPU-era evidence into the rescoped spec as leads, which is all a rescope can do. (3) `python3 ... && ladder note && git commit` continues past a non-zero exit when the steps are joined with `;`.
 - **Proposed fix:** (1) Elephant contract §1 item 7: a prototype that backs a recommendation to the owner must run in the engine, not in a stand-in. (2) None needed; the code-fit pass is the control and it worked. (3) Join edit, note and commit with `&&` only.
-- **Status:** (1) open; (2) rejected: working as designed; (3) adopted → this session
+- **Status:** (1) adopted → references/elephant-contract.md §1 item 7; (2) rejected: working as designed; (3) adopted → PHYS-0C session
 
 ### 2026-11-10 | PHYS-0C | minor | tooling
 - **Agent:** elephant · Claude Code (Opus 5.5)
@@ -720,7 +720,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Verified the citations by hand; reran the note through `npx tsx`.
 - **Suspected cause:** (1) The squeeze does not strip wrapping straight or curly quotes. (2) Unknown; possibly `npm run --silent` with a long quoted argument.
 - **Proposed fix:** (1) Strip leading and trailing `"`, `'`, `“` and `”` from the captured quote in `unverifiedCitations`, with a test on a quoted citation. (2) Reproduce, then fix in `scripts/ladder.ts` or document `npx tsx` for notes in `docs/AGENT-COMMANDS.md`.
-- **Status:** (1) open; (2) open
+- **Status:** (1) scheduled → TOOLS-4; (2) adopted → docs/AGENT-COMMANDS.md § Ladder and Elephant Packs
 
 ### 2026-11-10 | PHYS-0C | major | workflow
 - **Agent:** elephant · Claude Code (Opus 5.5)
@@ -740,4 +740,14 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Owner-approved Stage G amendment (Step 2 moves to the steady 400 + 600 replay, bound unchanged); the worker resumed and closed the phase.
 - **Suspected cause:** Classifying test failures from a run where the first failure masks later assertions in the same `it`.
 - **Proposed fix:** Elephant contract §1 item 7 (prototype): when a prototype changes a test's physics, record every assertion's measured value for that test (print them before asserting, or run each `expect` as `expect.soft`), and check each one across the seed spread, before listing which checks change.
-- **Status:** open
+- **Status:** adopted → references/elephant-contract.md §1 item 7
+
+### 2026-11-12 | PHYS-1A | minor | spec-quality
+- **Agent:** elephant · Antigravity / Gemini Argon (High)
+- **Task:** Drift audit of PHYS-1A (`7973863..bca5f4b`: symplectic adjoint force gather, relativistic Boris kinematics, Dunkel-Hänggi electron thermostat, and 56/56 hardened mutation closeout).
+- **Friction:** Two mid-flight worker unblocks occurred during `PHYS-1A` before `3f22d1b` landed: (1) post-Goldfish `pushNuclei` `sampleForceE` + 2D Maxwell-Jüttner `populate` fixes were spot-checked on isolated micro-tests without re-running `F6.3` `seed = 13` and legacy-contact coupled suites (`sessionController`, `lessons-tier2`, `test:long:rtx`), requiring the `±0.15`-Yee-cell $C^1$ `sampleNucleusForceE` collar and steady coupled test windows; and (2) `tier1-relations.test.ts` `F2` (`seed = 1`) summed undirected thermal diffusion `<|x - x0|>` instead of collective net charge drift `|<x - x0>|` when `5 * noiseSd` delayed crossing to `t = 4.50`. Zero code, header, ADR, or mutation-gate drift in final commits `3f22d1b` and `bca5f4b`.
+- **Impact:** Two short Elephant unblock cycles during Worker execution; zero post-closeout code rework.
+- **Workaround:** Verified `sampleNucleusForceE` and collective `|<x - x0>|` in disposable `/tmp` copies and folded both into the `PHYS-1A` spec and handoff before final closeout.
+- **Suspected cause:** Post-review micro-script verification skipped coupled multi-seed suites after modifying nuclear force interpolation and initial thermal velocity sampling.
+- **Proposed fix:** `references/elephant-contract.md §1 item 7` → Require re-running coupled suites whenever post-review fixes alter particle or field trajectories.
+- **Status:** adopted → references/elephant-contract.md §1 item 7

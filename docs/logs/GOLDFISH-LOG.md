@@ -221,7 +221,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** none
 - **Proposed fix:** `.agent/tmp/phase-PHYS-0C-goldfish-prompt.md § Output` → Keep current multi-stage subagent workflow unchanged.
-- **Status:** open
+- **Status:** rejected: no friction reported (PHYS-1A drift audit)
 
 ### 2026-11-10 | PHYS-0D | minor | workflow
 - **Agent:** goldfish · Antigravity / Gemini Argon (High)
@@ -231,7 +231,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Relied on `scripts/mutation-runner.mjs` and `scripts/ladder.ts` instead of `worker-contract.md`, and re-verified every quoted `<file>:<line>` via `read_file` in the post-compaction window before writing `G3.md`–`G5.md`.
 - **Suspected cause:** `references/goldfish-contract.md § Inputs` omits `references/worker-contract.md` from the explicit `"Never open"` sentence, and running all five stages in one session accumulates full prototype + shader + test context across stages.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md § Inputs` → add `references/worker-contract.md` explicitly to the `"Never open ..."` sentence alongside `docs/IMPLEMENTATION-LADDER.md` and elephant packs.
-- **Status:** open
+- **Status:** adopted → .agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md § Inputs
 
 ### 2026-11-11 | PHYS-1A | minor | tooling
 - **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
@@ -241,4 +241,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G2 tallied headings by hand and used full-file Reads for `docs/audits/*-mutants.json`. The coordinator Read the log file directly.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` search-root rule excludes `.agent/tmp` and `docs/audits`, and the lock also denies coordinator Grep on `docs/logs/`.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file, and on `docs/logs/` for the coordinator; or have the stage-file generator emit a verified counts-line template.
-- **Status:** open
+- **Status:** scheduled → TOOLS-4

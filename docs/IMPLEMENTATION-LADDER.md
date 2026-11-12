@@ -2600,6 +2600,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `TOOLS-4-1`:** The owner stops their own `serve:lan` (pid in `.server-info.json`) and 9222 Chrome before the real cycle.
+  * **[Handoff Note]:** Drift audit triage (2026-11-12): also fold in (a) GOLDFISH-LOG PHYS-1A minor/tooling — in scripts/goldfish-guard.mjs, allow Grep on a stage's own output file (.agent/tmp/phase-<ID>-goldfish-G<k>.md) and on docs/logs/GOLDFISH-LOG.md for the coordinator; and (b) ELEPHANT-LOG PHYS-0C minor/tooling (1) — in .agents/tools/repo-tools/src/core.mjs unverifiedCitations, strip wrapping straight and curly quotes from captured quotes, with a test in tests/scripts/repo-tools.test.ts.
 
 ---
 
