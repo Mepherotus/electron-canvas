@@ -307,3 +307,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Switching `pushNuclei` from `sampleForceE` to `sampleNucleusForceE` perturbed the 500-step unbiased warmup nuclear phonon trajectory on `seed = 1`, nudging the 20-sample `noiseSd` (`0.06447`) so `noiseMean + 5 * noiseSd` (`0.24823`) slightly exceeded the pre-`PHYS-1B` legacy-contact far-window steady drift (`~0.20`), delaying crossing to `t = 4.50` where undirected thermal diffusion `<|x - x0|>` exceeds `1.0` even though net drift `<x - x0> = 0.697` is well below `1.0`.
 - **Proposed fix:** `tests/gpu/tier1-relations.test.ts:164-169` (or `PHYS-1A` / `PHYS-1B` scope) → Measure net charge drift `Math.abs(mean(x - x0))` (`0.6971 <= 1.0` on `seed = 1`, `0.0021` on `seed = 2`, `0.2147` on `seed = 3`) instead of undirected thermal diffusion `mean(|x - x0|)` for the "before near-contact electrons drift 1 site" contract, or sample `noiseSd` over `>= 60` pre-switch snapshots so a 20-sample variance spike does not set `5 * noiseSd` above steady drift prior to `PHYS-1B` contact electrodynamics.
 - **Status:** open
+
+### 2026-11-12 | PHYS-1A | none | workflow
+- **Agent:** Worker · Antigravity / Gemini Carbon (High)
+- **Task:** Resuming Phase `PHYS-1A` after `Final unblock 2026-11-12`, applying the `F2` collective net charge drift oracle (`|mean(x - x0)| <= 1.0` at `tFar` + 200-step `endMeanDrift > 0`), verifying `30/30` Dawn GPU files (`202/202` tests), running `PHYS-1A` + `GPU-ONLY-1`/`GPU-ONLY-2`/`PHYS-0D` hardened mutation suites, and completing `ladder done` + `graph:semantic` closeout.
+- **Friction:** None on resume — `ladder start PHYS-1A` accepted the stamped handoff, `bash scripts/test-gpu.sh` passed `30/30` files (`202/202` tests), all four hardened mutation suites achieved `100% KILLED` (`PHYS-1A` `14/14`, `GPU-ONLY-1` `14/14`, `GPU-ONLY-2` `13/13`, `PHYS-0D` `15/15`; `0 SURVIVED`, `0 INVALID`), and `npm run graph:semantic` reported `finalized` on the first pass.
+- **Impact:** 0 retries on resume.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** none
+- **Status:** open

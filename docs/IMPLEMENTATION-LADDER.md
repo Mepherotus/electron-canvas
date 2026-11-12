@@ -73,8 +73,8 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A` | Gemini Argon | `Normal` | `High` |
 | **29** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1A`, `7A` | Gemini Carbon | `Normal` | `High` |
-| **30** | **`PHYS-1A`** | `IN_PROGRESS` | Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics | `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D` | `PHYS-1B` | Gemini Carbon | `Normal` | `High` |
-| **31** | **`PHYS-1B`** | `BLOCKED` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Poynting Smoothness & Width Scaling | `PHYS-1A` | `PHYS-1C` | Gemini Argon | `Normal` | `High` |
+| **30** | **`PHYS-1A`** | `DONE` | Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics | `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D` | `PHYS-1B` | Gemini Carbon | `Normal` | `High` |
+| **31** | **`PHYS-1B`** | `READY` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Poynting Smoothness & Width Scaling | `PHYS-1A` | `PHYS-1C` | Gemini Argon | `Normal` | `High` |
 | **32** | **`PHYS-1C`** | `BLOCKED` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B` | `PHYS-2A` | Gemini Argon | `Normal` | `High` |
 | **33** | **`PHYS-2A`** | `BLOCKED` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Argon | `Normal` | `High` |
 | **34** | **`PHYS-2B`** | `BLOCKED` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
@@ -2051,7 +2051,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-1A`: Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics
 
 * **Phase ID:** `PHYS-1A`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D`
 * **Depended On By (Downstream):** `PHYS-1B`
 * **Functional Description:**
@@ -2148,7 +2148,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-1B`: Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Poynting Smoothness & Width Scaling
 
 * **Phase ID:** `PHYS-1B`
-* **Status:** BLOCKED (PHYS-1A)
+* **Status:** READY
 * **Depends On (Upstream):** `PHYS-1A`
 * **Depended On By (Downstream):** `PHYS-1C`
 * **Functional Description:**
@@ -2193,6 +2193,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `PHYS-1B-1` (Code-Fit PoC Gate):** Prototype `PadReservoirStage` + `V_bridge(E)` vs `Psi_e` in `/tmp/ec-phys1b-poc` once `PHYS-1A` is `DONE`; confirm `F1` (`[1.6, 2.4]`), `L03` (`>= 1.6`), `L04` Step 0 charging (`V_cap > 2.0 V`) and Steps 0..1 open-circuit `padRatio <= 1.10`, `F2` light-cone causality, `F3` Poynting balance (`<= 0.32`), and `L10` single-terminal gate charging before Goldfish dispatch.
+  * **[Handoff Note]:** From PHYS-1A DONE: sampleForceE (src/webgpu/wgsl/common.ts) + sampleNucleusForceE (src/webgpu/stages/push.ts) + 1-ULP walls + relativistic Boris/4-momentum barriers/Dunkel-Hanggi thermostat/2D MJ populate active; temporary eMat == 6 || eMat == 7 sampleE re-sample in pushElectrons, spawned proper-velocity guard in pump.ts, and G3-2-cached open-circuit L04 Steps 0..1 padRatio <= 1.10 it.fails in tests/long/lesson-contracts.test.ts are ready for PHYS-1B retirement/flip.
 
 ---
 
