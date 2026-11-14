@@ -2,13 +2,14 @@
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`).
- * - Writes `artifacts/long/lesson-contracts.json` and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` open-circuit pad-interior depletion owned by `PHYS-1B`, `L04` DC leakage owned by `PHYS-2A`, `L05` coil back-EMF owned by `PHYS-1C`).
+ * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`).
+ * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` open-circuit pad-interior depletion owned by `PHYS-1B`, `L04` DC leakage owned by `PHYS-2A`, `L05` coil back-EMF owned by `PHYS-1C`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
  * @invariants
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
+ * - WHEN `EC_GPU_SESSION_CDP` is set, THE lesson-contracts module SHALL pass `parseRtxWorkers` of `EC_RTX_WORKERS` to `runChromeLessonContracts` and optionally write `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT` while leaving the Dawn path sequential.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
  * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), and SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1 and `L03` Step 1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1 (with open-circuit `L04` Steps 0..1 `padRatio <= 1.10` tracked as an `it.fails` target owned by `PHYS-1B`).
@@ -22,7 +23,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runChromeLessonContracts, type AdapterInfoSummary } from '../../scripts/measure.js';
+import {
+  parseRtxWorkers,
+  runChromeLessonContracts,
+  stringifyWithNonFinite,
+  type AdapterInfoSummary,
+} from '../../scripts/measure.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
 import {
@@ -361,7 +367,8 @@ beforeAll(async () => {
   const cdpBase = process.env.EC_GPU_SESSION_CDP;
   let artifact: LessonContractsArtifact;
   if (cdpBase) {
-    artifact = await runChromeLessonContracts(cdpBase);
+    const workers = parseRtxWorkers(process.env.EC_RTX_WORKERS);
+    artifact = await runChromeLessonContracts(cdpBase, {}, undefined, { workers });
   } else {
     device = await getTestDevice();
     artifact = await collectLessonContracts(device);
@@ -383,6 +390,12 @@ beforeAll(async () => {
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, JSON.stringify(artifact, null, 2), 'utf-8');
+
+  const rawOutPath = process.env.EC_LESSON_CONTRACTS_RAW_OUT?.trim();
+  if (rawOutPath) {
+    fs.mkdirSync(path.dirname(rawOutPath), { recursive: true });
+    fs.writeFileSync(rawOutPath, stringifyWithNonFinite(artifact), 'utf-8');
+  }
 }, 3_600_000);
 
 afterAll(() => {

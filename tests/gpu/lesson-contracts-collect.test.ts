@@ -1,70 +1,290 @@
 /**
- * @module tests/gpu/lesson-contracts-collect.test.ts — Short Dawn GPU smoke test for `collectLessonContracts` (`tests/long/helpers/lessonContractsCollect.ts`).
- * @scope Verifies `collectLessonContracts` on a single preset (`f2-field-before-flow`), single seed (`[1]`), short warmup (`40`) and window (`60`), with all optional sweeps disabled (`includeSiliconSweep: false`, `includeInductorTransient: false`, `includeSandboxSmoke: false`, `includeEdgeDensity: false`, `includePsuWaveContract: false`, `includeZeroBiasContract: false`).
+ * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
+ * @scope Verifies `planContractJobs` (including default 46-job decomposition, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
- * - THE short collector test SHALL verify that every replayed step produces finite raw and HUD channel means and that disabled optional sweeps are `null` on the returned artifact.
+ * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
+ * - THE Dawn GPU test SHALL verify that `collectLessonContracts` and out-of-order (`LPT` and reversed) `runContractJob` + `summarizeLessonContracts` produce field-by-field `Object.is`-identical artifacts (apart from `generatedAt`) with finite channel means, expected `edges` / `siliconTempSweep` population, and `null` disabled sweeps.
  * @see ../long/helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getAdapterInfo, getAdapterString } from '../../scripts/measure-core.js';
 import {
   collectLessonContracts,
+  orderJobsLongestFirst,
+  planContractJobs,
+  runContractJob,
+  summarizeLessonContracts,
+  type CollectLessonContractsOptions,
+  type ContractJobResult,
   type LessonContractsArtifact,
 } from '../long/helpers/lessonContractsCollect.js';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 
-describe('collectLessonContracts short Dawn smoke', () => {
+function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'): void {
+  if (typeof actual === 'number' || typeof expected === 'number') {
+    expect(Object.is(actual, expected), `${path}: expected ${String(expected)}, got ${String(actual)}`).toBe(
+      true,
+    );
+    return;
+  }
+  if (actual === null || expected === null || typeof actual !== 'object' || typeof expected !== 'object') {
+    expect(Object.is(actual, expected), `${path}: expected ${String(expected)}, got ${String(actual)}`).toBe(
+      true,
+    );
+    return;
+  }
+  if (Array.isArray(actual) || Array.isArray(expected)) {
+    expect(Array.isArray(actual) && Array.isArray(expected), `${path}: array mismatch`).toBe(true);
+    const aArr = actual as unknown[];
+    const eArr = expected as unknown[];
+    expect(aArr.length, `${path}.length`).toBe(eArr.length);
+    for (let i = 0; i < eArr.length; i++) {
+      assertObjectIsEqual(aArr[i], eArr[i], `${path}[${i}]`);
+    }
+    return;
+  }
+  const aRec = actual as Record<string, unknown>;
+  const eRec = expected as Record<string, unknown>;
+  const aKeys = Object.keys(aRec);
+  const eKeys = Object.keys(eRec);
+  expect(aKeys, `${path} keys`).toEqual(eKeys);
+  for (const key of eKeys) {
+    assertObjectIsEqual(aRec[key], eRec[key], `${path}.${key}`);
+  }
+}
+
+describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
+  it('plans all 46 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+    const jobs = planContractJobs();
+    expect(jobs).toHaveLength(46);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 46 }, (_, i) => i));
+
+    expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(33);
+    const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
+    const silicon = jobs.filter((j) => j.kind === 'siliconSweep');
+    const inductor = jobs.filter((j) => j.kind === 'inductorTransient');
+    const psuWave = jobs.filter((j) => j.kind === 'psuWave');
+    const zeroBias = jobs.filter((j) => j.kind === 'zeroBias');
+
+    expect(sandbox).toHaveLength(1);
+    expect(silicon).toHaveLength(3);
+    expect(inductor).toHaveLength(3);
+    expect(psuWave).toHaveLength(3);
+    expect(zeroBias).toHaveLength(3);
+
+    expect(sandbox[0]!.estimatedCostSteps).toBe(200);
+    expect(silicon[0]!.estimatedCostSteps).toBe(1_000);
+    expect(inductor[0]!.estimatedCostSteps).toBe(380);
+    expect(psuWave[0]!.estimatedCostSteps).toBe(13_925);
+    expect(zeroBias[0]!.estimatedCostSteps).toBe(35_052);
+  });
+
+  it('respects presetIds predicates, keeps sandboxSmoke independent of presetIds, and preserves non-null derived objects for seeds: []', () => {
+    const narrowOpts: CollectLessonContractsOptions = {
+      presetIds: ['f1-materials-first-principles'],
+    };
+    const narrowJobs = planContractJobs(narrowOpts);
+    expect(narrowJobs.filter((j) => j.kind === 'preset')).toHaveLength(3);
+    expect(narrowJobs.filter((j) => j.kind === 'sandboxSmoke')).toHaveLength(1);
+    expect(narrowJobs).toHaveLength(4);
+
+    const noSandboxJobs = planContractJobs({
+      presetIds: ['f1-materials-first-principles'],
+      includeSandboxSmoke: false,
+    });
+    expect(noSandboxJobs).toHaveLength(3);
+
+    const emptySeedsOpts: CollectLessonContractsOptions = {
+      presetIds: ['f2-field-before-flow', 'f7-silicon-temperature'],
+      seeds: [],
+      includeSandboxSmoke: false,
+      includeSiliconSweep: true,
+      includeInductorTransient: false,
+      includePsuWaveContract: false,
+      includeZeroBiasContract: true,
+    };
+    const emptySeedsJobs = planContractJobs(emptySeedsOpts);
+    expect(emptySeedsJobs).toEqual([]);
+
+    const summary = summarizeLessonContracts([], {
+      jobs: emptySeedsJobs,
+      opts: emptySeedsOpts,
+      adapter: 'mock',
+      adapterInfo: { vendor: 'mock', architecture: '', description: '' },
+      generatedAt: '2026-11-14T00:00:00.000Z',
+    });
+    expect(summary.seeds).toEqual([]);
+    expect(summary.sandboxSmokeFinite).toBe(false);
+    expect(summary.siliconTempSweep).not.toBeNull();
+    expect(summary.siliconTempSweep!.iT025SeedMeans).toEqual([]);
+    expect(summary.siliconTempSweep!.iT065SeedMeans).toEqual([]);
+    expect(summary.inductorTransient).toBeNull();
+    expect(summary.psuWaveContract).toBeNull();
+    expect(summary.zeroBiasContract).not.toBeNull();
+    expect(summary.zeroBiasContract!.seedMeans).toEqual([]);
+  });
+
+  it('orders jobs longest-first without mutating input and breaks ties by ascending jobIndex', () => {
+    const jobs = planContractJobs();
+    const snapshotBefore = jobs.map((j) => j.jobIndex);
+    const ordered = orderJobsLongestFirst(jobs);
+
+    expect(jobs.map((j) => j.jobIndex)).toEqual(snapshotBefore);
+    expect(ordered).toHaveLength(jobs.length);
+    for (let i = 1; i < ordered.length; i++) {
+      const prev = ordered[i - 1]!;
+      const curr = ordered[i]!;
+      const validOrder =
+        prev.estimatedCostSteps > curr.estimatedCostSteps ||
+        (prev.estimatedCostSteps === curr.estimatedCostSteps && prev.jobIndex < curr.jobIndex);
+      expect(validOrder).toBe(true);
+    }
+    expect(ordered[0]!.kind).toBe('zeroBias');
+    expect(ordered[ordered.length - 1]!.kind).toBe('sandboxSmoke');
+  });
+
+  it('rejects incomplete, duplicate, unexpected, or kind-mismatched results in summarizeLessonContracts', () => {
+    const opts: CollectLessonContractsOptions = {
+      presetIds: ['f7-silicon-temperature'],
+      seeds: [1, 2],
+      includeSandboxSmoke: false,
+      includeSiliconSweep: true,
+      includeInductorTransient: false,
+      includePsuWaveContract: false,
+      includeZeroBiasContract: false,
+    };
+    const jobs = planContractJobs(opts);
+    expect(jobs).toHaveLength(4);
+    const validResults: ContractJobResult[] = [
+      {
+        jobIndex: 0,
+        kind: 'preset',
+        windows: [{ stepIndex: -1, channels: [{ label: 'I_silicon', raw: -1, hud: -1 }] }],
+      },
+      {
+        jobIndex: 1,
+        kind: 'preset',
+        windows: [{ stepIndex: -1, channels: [{ label: 'I_silicon', raw: -2, hud: -2 }] }],
+      },
+      { jobIndex: 2, kind: 'siliconSweep', iT065Abs: 3 },
+      { jobIndex: 3, kind: 'siliconSweep', iT065Abs: 4 },
+    ];
+    const meta = {
+      jobs,
+      opts,
+      adapter: 'mock',
+      adapterInfo: { vendor: 'mock', architecture: '', description: '' },
+      generatedAt: '2026-11-14T00:00:00.000Z',
+    };
+
+    expect(() => summarizeLessonContracts(validResults.slice(0, 3), meta)).toThrow(/Incomplete/);
+    expect(() =>
+      summarizeLessonContracts([validResults[0]!, validResults[0]!, validResults[2]!, validResults[3]!], meta),
+    ).toThrow(/Duplicate/);
+    expect(() =>
+      summarizeLessonContracts(
+        [...validResults, { jobIndex: 99, kind: 'sandboxSmoke', sandboxSmokeFinite: true }],
+        meta,
+      ),
+    ).toThrow(/Unexpected/);
+    expect(() =>
+      summarizeLessonContracts(
+        [
+          validResults[0]!,
+          validResults[1]!,
+          { jobIndex: 2, kind: 'sandboxSmoke', sandboxSmokeFinite: true },
+          validResults[3]!,
+        ],
+        meta,
+      ),
+    ).toThrow(/Mismatched/);
+  });
+});
+
+describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job execution', () => {
+  const gpuOpts: CollectLessonContractsOptions = {
+    presetIds: ['f2-field-before-flow', 'f7-silicon-temperature'],
+    seeds: [1, 2],
+    warm: 40,
+    window: 60,
+    includeEdgeDensity: true,
+    includeSiliconSweep: true,
+    includeInductorTransient: false,
+    includePsuWaveContract: false,
+    includeZeroBiasContract: false,
+    includeSandboxSmoke: false,
+  };
+
   let device: GPUDevice;
-  let artifact: LessonContractsArtifact;
+  let directArtifact: LessonContractsArtifact;
+  let lptArtifact: LessonContractsArtifact;
+  let reversedArtifact: LessonContractsArtifact;
 
   beforeAll(async () => {
     device = await getTestDevice();
-    artifact = await collectLessonContracts(device, {
-      presetIds: ['f2-field-before-flow'],
-      seeds: [1],
-      warm: 40,
-      window: 60,
-      includeSiliconSweep: false,
-      includeInductorTransient: false,
-      includeSandboxSmoke: false,
-      includeEdgeDensity: false,
-      includePsuWaveContract: false,
-      includeZeroBiasContract: false,
-    });
+    directArtifact = await collectLessonContracts(device, gpuOpts);
+
+    const jobs = planContractJobs(gpuOpts);
+    const lptResults: ContractJobResult[] = [];
+    for (const job of orderJobsLongestFirst(jobs)) {
+      lptResults.push(await runContractJob(device, job));
+    }
+
+    const meta = {
+      jobs,
+      opts: gpuOpts,
+      adapter: getAdapterString(device),
+      adapterInfo: getAdapterInfo(device),
+      generatedAt: directArtifact.generatedAt,
+    };
+    lptArtifact = summarizeLessonContracts(lptResults, meta);
+    reversedArtifact = summarizeLessonContracts([...lptResults].reverse(), meta);
   }, 120_000);
 
   afterAll(() => {
     releaseTestDevice();
   });
 
-  it('returns the expected artifact shape with finite channel means and null optional sweeps', () => {
-    expect(artifact.seeds).toEqual([1]);
-    expect(artifact.warmSteps).toBe(40);
-    expect(artifact.windowSteps).toBe(60);
-    expect(artifact.sandboxSmokeFinite).toBe(false);
-    expect(artifact.siliconTempSweep).toBeNull();
-    expect(artifact.inductorTransient).toBeNull();
-    expect(artifact.psuWaveContract).toBeNull();
-    expect(artifact.zeroBiasContract).toBeNull();
-    expect(typeof artifact.adapter).toBe('string');
-    expect(artifact.adapter.length).toBeGreaterThan(0);
-    expect(artifact.adapterInfo).toBeDefined();
-    expect(typeof artifact.adapterInfo.vendor).toBe('string');
-    expect(artifact.steps.length).toBe(4);
+  it('returns the expected artifact shape with finite channel means, edges on f2, siliconTempSweep, and null disabled sweeps', () => {
+    expect(directArtifact.seeds).toEqual([1, 2]);
+    expect(directArtifact.warmSteps).toBe(40);
+    expect(directArtifact.windowSteps).toBe(60);
+    expect(directArtifact.sandboxSmokeFinite).toBe(false);
+    expect(directArtifact.siliconTempSweep).not.toBeNull();
+    expect(directArtifact.siliconTempSweep!.iT025SeedMeans).toHaveLength(2);
+    expect(directArtifact.siliconTempSweep!.iT065SeedMeans).toHaveLength(2);
+    expect(directArtifact.inductorTransient).toBeNull();
+    expect(directArtifact.psuWaveContract).toBeNull();
+    expect(directArtifact.zeroBiasContract).toBeNull();
+    expect(typeof directArtifact.adapter).toBe('string');
+    expect(directArtifact.adapter.length).toBeGreaterThan(0);
+    expect(directArtifact.adapterInfo).toBeDefined();
+    expect(typeof directArtifact.adapterInfo.vendor).toBe('string');
+    expect(directArtifact.steps.length).toBe(5);
 
-    for (const step of artifact.steps) {
-      expect(step.presetId).toBe('f2-field-before-flow');
-      expect(step.edges).toBeUndefined();
+    for (const step of directArtifact.steps) {
+      if (step.presetId === 'f2-field-before-flow') {
+        expect(step.edges).toBeDefined();
+      } else {
+        expect(step.presetId).toBe('f7-silicon-temperature');
+        expect(step.edges).toBeUndefined();
+      }
       const channels = Object.values(step.channels);
       expect(channels.length).toBeGreaterThan(0);
       for (const ch of channels) {
-        expect(ch.gpuRawSeedMeans).toHaveLength(1);
-        expect(ch.gpuHudSeedMeans).toHaveLength(1);
+        expect(ch.gpuRawSeedMeans).toHaveLength(2);
+        expect(ch.gpuHudSeedMeans).toHaveLength(2);
         expect(Number.isFinite(ch.gpuMean)).toBe(true);
         expect(Number.isFinite(ch.gpuHudMean)).toBe(true);
       }
     }
+  });
+
+  it('produces field-by-field Object.is bit-identical artifacts across direct, LPT, and reversed result orderings', () => {
+    assertObjectIsEqual(lptArtifact, directArtifact, 'lptArtifact');
+    assertObjectIsEqual(reversedArtifact, directArtifact, 'reversedArtifact');
   });
 });

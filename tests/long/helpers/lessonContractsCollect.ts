@@ -1,10 +1,11 @@
 /**
- * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe GPU replay collector for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, and `collectLessonContracts`.
+ * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, `webgpu`, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
+ * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
  * - THE collector SHALL replay every requested preset across every requested seed using `warm` warmup steps and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
- * - THE collector SHALL run the `f7-silicon-temperature` sweep, `f5-inductor` open-switch transient, `f1-wide-vs-narrow` Step 1 6,000-step PSU wave trace (`psuWaveContract`), and `f2-field-before-flow` Step 0 34,649-step zero-bias replay (`zeroBiasContract`) only when their boolean options are enabled and their preset is in `presetIds`, setting the corresponding artifact field to `null` otherwise.
+ * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, and `zeroBiasContract` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -65,6 +66,9 @@ export const WINDOW_STEPS = 600;
 export const ZERO_BIAS_WINDOW_STEPS = 34_649;
 export const PSU_WAVE_WARM_STEPS = 1_000;
 export const PSU_WAVE_WINDOW_STEPS = 5_000;
+export const STEPS_PER_FRAME = 4;
+export const PSU_WAVE_SNAPSHOT_STEP_WEIGHT = 25;
+export const EDGE_SNAPSHOT_STEP_WEIGHT = 25;
 export const BOUNDED_VOLTMETER_LABELS = new Set(['V_bar', 'V_wire', 'V_cap', 'V_diode']);
 export const EDGE_DENSITY_PRESET_IDS = new Set([
   'f2-field-before-flow',
@@ -192,6 +196,98 @@ export interface CollectLessonContractsOptions {
   includePsuWaveContract?: boolean;
   includeZeroBiasContract?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
+}
+
+export type ContractJob =
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'preset';
+      presetId: string;
+      seed: number;
+      seedIndex: number;
+      warmSteps: number;
+      windowSteps: number;
+      collectEdges: boolean;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'sandboxSmoke';
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'siliconSweep';
+      seed: number;
+      seedIndex: number;
+      warmSteps: number;
+      windowSteps: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'inductorTransient';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'psuWave';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'zeroBias';
+      seed: number;
+      seedIndex: number;
+      warmSteps: number;
+    };
+
+export type ContractJobResult =
+  | {
+      jobIndex: number;
+      kind: 'preset';
+      windows: StepWindow[];
+    }
+  | {
+      jobIndex: number;
+      kind: 'sandboxSmoke';
+      sandboxSmokeFinite: boolean;
+    }
+  | {
+      jobIndex: number;
+      kind: 'siliconSweep';
+      iT065Abs: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'inductorTransient';
+      steadyClosedI: number;
+      steadyClosedVSwitch: number;
+      maxOpenVSwitch: number;
+      maxKickVCoil: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'psuWave';
+      summary: PsuWaveSeedSummary;
+    }
+  | {
+      jobIndex: number;
+      kind: 'zeroBias';
+      meanI: number;
+    };
+
+export interface SummarizeLessonContractsMeta {
+  jobs: readonly ContractJob[];
+  opts?: CollectLessonContractsOptions;
+  adapter: string;
+  adapterInfo: AdapterInfoSummary;
+  generatedAt?: string;
 }
 
 export function planPresetSteps(preset: ExperimentPreset): PlannedStep[] {
@@ -491,44 +587,296 @@ export async function runZeroBiasSeed(
   }
 }
 
-export async function collectLessonContracts(
-  device: GPUDevice,
-  opts: CollectLessonContractsOptions = {},
-): Promise<LessonContractsArtifact> {
+interface ResolvedCollectorConfig {
+  selectedPresets: ExperimentPreset[];
+  seeds: readonly number[];
+  warmSteps: number;
+  windowSteps: number;
+  includeSandboxSmoke: boolean;
+  includeSiliconSweep: boolean;
+  includeInductorTransient: boolean;
+  includeEdgeDensity: boolean;
+  includePsuWaveContract: boolean;
+  includeZeroBiasContract: boolean;
+}
+
+function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
   const defaultPresets = STAGE1_EXPERIMENTS.filter((p) => p.id !== 'sandbox-editor');
   const selectedPresets: ExperimentPreset[] = opts.presetIds
     ? opts.presetIds.map((id) => getExperimentById(id))
     : defaultPresets;
-  const seeds: readonly number[] = opts.seeds ?? SEEDS;
-  const warmSteps = opts.warm ?? WARM_STEPS;
-  const windowSteps = opts.window ?? WINDOW_STEPS;
-  const includeSandboxSmoke = opts.includeSandboxSmoke ?? true;
-  const includeSiliconSweep = opts.includeSiliconSweep ?? true;
-  const includeInductorTransient = opts.includeInductorTransient ?? true;
-  const includeEdgeDensity = opts.includeEdgeDensity ?? true;
-  const includePsuWaveContract = opts.includePsuWaveContract ?? true;
-  const includeZeroBiasContract = opts.includeZeroBiasContract ?? true;
+  return {
+    selectedPresets,
+    seeds: opts.seeds ? [...opts.seeds] : [...SEEDS],
+    warmSteps: opts.warm ?? WARM_STEPS,
+    windowSteps: opts.window ?? WINDOW_STEPS,
+    includeSandboxSmoke: opts.includeSandboxSmoke ?? true,
+    includeSiliconSweep: opts.includeSiliconSweep ?? true,
+    includeInductorTransient: opts.includeInductorTransient ?? true,
+    includeEdgeDensity: opts.includeEdgeDensity ?? true,
+    includePsuWaveContract: opts.includePsuWaveContract ?? true,
+    includeZeroBiasContract: opts.includeZeroBiasContract ?? true,
+  };
+}
+
+function roundFrames(steps: number): number {
+  return Math.ceil(Math.max(0, steps) / STEPS_PER_FRAME) * STEPS_PER_FRAME;
+}
+
+function countMultiplesOf40In(lo: number, hi: number): number {
+  if (hi < lo) return 0;
+  const first = Math.ceil(lo / 40);
+  const last = Math.floor(hi / 40);
+  return last >= first ? last - first + 1 : 0;
+}
+
+export function planContractJobs(opts: CollectLessonContractsOptions = {}): ContractJob[] {
+  const cfg = resolveCollectorConfig(opts);
+  const jobs: ContractJob[] = [];
+  const hasPreset = (id: string): boolean => cfg.selectedPresets.some((p) => p.id === id);
+
+  for (const preset of cfg.selectedPresets) {
+    const collectEdges = cfg.includeEdgeDensity && EDGE_DENSITY_PRESET_IDS.has(preset.id);
+    const stepWarmups =
+      preset.steps && preset.steps.length > 0
+        ? preset.steps.map((s) => s.warmupSteps ?? cfg.warmSteps)
+        : [cfg.warmSteps];
+    let estimatedCostSteps = 0;
+    for (const stepWarm of stepWarmups) {
+      const stepSteps = roundFrames(stepWarm) + roundFrames(cfg.windowSteps);
+      estimatedCostSteps += stepSteps;
+      if (collectEdges) {
+        estimatedCostSteps +=
+          EDGE_SNAPSHOT_STEP_WEIGHT * Math.max(1, countMultiplesOf40In(400, Math.min(800, stepSteps)));
+      }
+    }
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'preset',
+        presetId: preset.id,
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+        warmSteps: cfg.warmSteps,
+        windowSteps: cfg.windowSteps,
+        collectEdges,
+      });
+    }
+  }
+
+  if (cfg.includeSandboxSmoke) {
+    jobs.push({
+      jobIndex: jobs.length,
+      estimatedCostSteps: roundFrames(100) + roundFrames(100),
+      kind: 'sandboxSmoke',
+    });
+  }
+
+  if (cfg.includeSiliconSweep && hasPreset('f7-silicon-temperature')) {
+    const estimatedCostSteps = roundFrames(cfg.warmSteps) + roundFrames(cfg.windowSteps);
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'siliconSweep',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+        warmSteps: cfg.warmSteps,
+        windowSteps: cfg.windowSteps,
+      });
+    }
+  }
+
+  if (cfg.includeInductorTransient && hasPreset('f5-inductor')) {
+    const estimatedCostSteps = (75 + 20) * STEPS_PER_FRAME;
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'inductorTransient',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includePsuWaveContract && hasPreset('f1-wide-vs-narrow')) {
+    const totalWave = PSU_WAVE_WARM_STEPS + PSU_WAVE_WINDOW_STEPS;
+    const estimatedCostSteps =
+      roundFrames(WARM_STEPS) +
+      roundFrames(PSU_WAVE_WARM_STEPS) +
+      roundFrames(PSU_WAVE_WINDOW_STEPS) +
+      PSU_WAVE_SNAPSHOT_STEP_WEIGHT * (Math.floor(totalWave / 20) + 1);
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'psuWave',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeZeroBiasContract && hasPreset('f2-field-before-flow')) {
+    const estimatedCostSteps = roundFrames(cfg.warmSteps) + roundFrames(ZERO_BIAS_WINDOW_STEPS);
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'zeroBias',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+        warmSteps: cfg.warmSteps,
+      });
+    }
+  }
+
+  return jobs;
+}
+
+export function orderJobsLongestFirst(jobs: readonly ContractJob[]): ContractJob[] {
+  return [...jobs].sort((a, b) => b.estimatedCostSteps - a.estimatedCostSteps || a.jobIndex - b.jobIndex);
+}
+
+export async function runContractJob(
+  device: GPUDevice,
+  job: ContractJob,
+): Promise<ContractJobResult> {
+  switch (job.kind) {
+    case 'preset': {
+      const preset = getExperimentById(job.presetId);
+      const windows = await runSingleReplay(
+        preset,
+        job.seed,
+        device,
+        undefined,
+        job.warmSteps,
+        job.windowSteps,
+        job.collectEdges,
+      );
+      return { jobIndex: job.jobIndex, kind: 'preset', windows };
+    }
+    case 'sandboxSmoke': {
+      const sandboxSmokeFinite = await runSandboxSmoke(device);
+      return { jobIndex: job.jobIndex, kind: 'sandboxSmoke', sandboxSmokeFinite };
+    }
+    case 'siliconSweep': {
+      const f7Preset = getExperimentById('f7-silicon-temperature');
+      const wins = await runSingleReplay(
+        f7Preset,
+        job.seed,
+        device,
+        0.65,
+        job.warmSteps,
+        job.windowSteps,
+      );
+      const ch = wins[0]?.channels.find((c) => c.label === 'I_silicon');
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'siliconSweep',
+        iT065Abs: ch ? Math.abs(ch.raw) : Number.NaN,
+      };
+    }
+    case 'inductorTransient': {
+      const res = await runInductorTransientSeed(job.seed, device);
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'inductorTransient',
+        ...res,
+      };
+    }
+    case 'psuWave': {
+      const summary = await runPsuWaveSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'psuWave', summary };
+    }
+    case 'zeroBias': {
+      const meanI = await runZeroBiasSeed(job.seed, device, job.warmSteps, ZERO_BIAS_WINDOW_STEPS);
+      return { jobIndex: job.jobIndex, kind: 'zeroBias', meanI };
+    }
+  }
+}
+
+export function summarizeLessonContracts(
+  results: readonly ContractJobResult[],
+  meta: SummarizeLessonContractsMeta,
+): LessonContractsArtifact {
+  const expectedByIndex = new Map<number, ContractJob>();
+  for (const job of meta.jobs) {
+    if (expectedByIndex.has(job.jobIndex)) {
+      throw new Error(`Duplicate jobIndex ${job.jobIndex} in meta.jobs`);
+    }
+    expectedByIndex.set(job.jobIndex, job);
+  }
+
+  const byJobIndex: Record<number, ContractJobResult> = {};
+  let uniqueResultCount = 0;
+  for (const result of results) {
+    const expected = expectedByIndex.get(result.jobIndex);
+    if (!expected) {
+      throw new Error(`Unexpected result jobIndex ${result.jobIndex}`);
+    }
+    if (Object.prototype.hasOwnProperty.call(byJobIndex, result.jobIndex)) {
+      throw new Error(`Duplicate result for jobIndex ${result.jobIndex}`);
+    }
+    if (result.kind !== expected.kind) {
+      throw new Error(
+        `Mismatched result kind for jobIndex ${result.jobIndex}: expected "${expected.kind}", got "${result.kind}"`,
+      );
+    }
+    byJobIndex[result.jobIndex] = result;
+    uniqueResultCount++;
+  }
+
+  if (results.length !== meta.jobs.length || uniqueResultCount !== meta.jobs.length) {
+    const missing = meta.jobs
+      .filter((j) => !Object.prototype.hasOwnProperty.call(byJobIndex, j.jobIndex))
+      .map((j) => j.jobIndex);
+    throw new Error(
+      `Incomplete results for summarizeLessonContracts: expected ${meta.jobs.length}, got ${results.length} (missing jobIndex: ${missing.join(', ')})`,
+    );
+  }
+
+  const cfg = resolveCollectorConfig(meta.opts);
+  let cursor = 0;
+  const nextResult = <K extends ContractJob['kind']>(
+    expectedKind: K,
+    validateJob?: (job: Extract<ContractJob, { kind: K }>) => boolean,
+  ): Extract<ContractJobResult, { kind: K }> => {
+    const job = meta.jobs[cursor++];
+    if (!job || job.kind !== expectedKind) {
+      throw new Error(
+        `meta.jobs disagrees with meta.opts at position ${cursor - 1}: expected "${expectedKind}", got "${job ? job.kind : 'end'}"`,
+      );
+    }
+    if (validateJob && !validateJob(job as Extract<ContractJob, { kind: K }>)) {
+      throw new Error(`meta.jobs metadata disagrees with meta.opts at jobIndex ${job.jobIndex}`);
+    }
+    return byJobIndex[job.jobIndex] as Extract<ContractJobResult, { kind: K }>;
+  };
 
   const summaryByPresetStep = new Map<string, StepContractSummary>();
   const allStepSummaries: StepContractSummary[] = [];
 
-  for (const preset of selectedPresets) {
+  for (const preset of cfg.selectedPresets) {
     const plannedSteps = planPresetSteps(preset);
     const gpuWindowsBySeed: StepWindow[][] = [];
-    const collectEdgesForPreset = includeEdgeDensity && EDGE_DENSITY_PRESET_IDS.has(preset.id);
+    const collectEdgesForPreset = cfg.includeEdgeDensity && EDGE_DENSITY_PRESET_IDS.has(preset.id);
 
-    for (const seed of seeds) {
-      gpuWindowsBySeed.push(
-        await runSingleReplay(
-          preset,
-          seed,
-          device,
-          undefined,
-          warmSteps,
-          windowSteps,
-          collectEdgesForPreset,
-        ),
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult(
+        'preset',
+        (j) =>
+          j.presetId === preset.id &&
+          j.seed === seed &&
+          j.seedIndex === k &&
+          j.warmSteps === cfg.warmSteps &&
+          j.windowSteps === cfg.windowSteps &&
+          j.collectEdges === collectEdgesForPreset,
       );
+      gpuWindowsBySeed.push(res.windows);
     }
 
     for (let sIdx = 0; sIdx < plannedSteps.length; sIdx++) {
@@ -539,7 +887,7 @@ export async function collectLessonContracts(
         const gpuRawSeedMeans: number[] = [];
         const gpuHudSeedMeans: number[] = [];
 
-        for (let k = 0; k < seeds.length; k++) {
+        for (let k = 0; k < cfg.seeds.length; k++) {
           const gpuWin = gpuWindowsBySeed[k]![sIdx];
           const gpuCh = gpuWin?.channels.find((c) => c.label === label);
           gpuRawSeedMeans.push(gpuCh ? gpuCh.raw : Number.NaN);
@@ -558,7 +906,7 @@ export async function collectLessonContracts(
 
       let edgesSummary: EdgeDensityContractSummary | undefined;
       if (collectEdgesForPreset) {
-        const stepEdges = seeds.map((_, k) => gpuWindowsBySeed[k]![sIdx]?.edges);
+        const stepEdges = cfg.seeds.map((_, k) => gpuWindowsBySeed[k]![sIdx]?.edges);
         if (stepEdges.every((e) => e !== undefined)) {
           const padEdgeSeedMeans = stepEdges.map((e) => e!.padEdge);
           const padInteriorSeedMeans = stepEdges.map((e) => e!.padInterior);
@@ -601,20 +949,30 @@ export async function collectLessonContracts(
     }
   }
 
-  const sandboxSmokeFinite = includeSandboxSmoke ? await runSandboxSmoke(device) : false;
+  const sandboxSmokeFinite = cfg.includeSandboxSmoke
+    ? nextResult('sandboxSmoke').sandboxSmokeFinite
+    : false;
+
+  const hasPreset = (id: string): boolean => cfg.selectedPresets.some((p) => p.id === id);
 
   let siliconTempSweep: SiliconTempSweepSummary | null = null;
-  if (includeSiliconSweep && selectedPresets.some((p) => p.id === 'f7-silicon-temperature')) {
-    const f7Preset = getExperimentById('f7-silicon-temperature');
+  if (cfg.includeSiliconSweep && hasPreset('f7-silicon-temperature')) {
     const f7T025Summary = summaryByPresetStep.get('f7-silicon-temperature:-1')!;
     const iT025SeedMeans = f7T025Summary.channels['I_silicon']!.gpuRawSeedMeans.map((v) =>
       Math.abs(v),
     );
     const iT065SeedMeans: number[] = [];
-    for (const seed of seeds) {
-      const wins = await runSingleReplay(f7Preset, seed, device, 0.65, warmSteps, windowSteps);
-      const ch = wins[0]?.channels.find((c) => c.label === 'I_silicon');
-      iT065SeedMeans.push(ch ? Math.abs(ch.raw) : Number.NaN);
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult(
+        'siliconSweep',
+        (j) =>
+          j.seed === seed &&
+          j.seedIndex === k &&
+          j.warmSteps === cfg.warmSteps &&
+          j.windowSteps === cfg.windowSteps,
+      );
+      iT065SeedMeans.push(res.iT065Abs);
     }
     siliconTempSweep = {
       iT025SeedMeans,
@@ -625,13 +983,14 @@ export async function collectLessonContracts(
   }
 
   let inductorTransient: InductorTransientSummary | null = null;
-  if (includeInductorTransient && selectedPresets.some((p) => p.id === 'f5-inductor')) {
+  if (cfg.includeInductorTransient && hasPreset('f5-inductor')) {
     const steadyClosedISeedMeans: number[] = [];
     const steadyClosedVSwitchSeedMeans: number[] = [];
     const maxOpenVSwitchSeedMeans: number[] = [];
     const maxKickVCoilSeedMeans: number[] = [];
-    for (const seed of seeds) {
-      const res = await runInductorTransientSeed(seed, device);
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('inductorTransient', (j) => j.seed === seed && j.seedIndex === k);
       steadyClosedISeedMeans.push(res.steadyClosedI);
       steadyClosedVSwitchSeedMeans.push(res.steadyClosedVSwitch);
       maxOpenVSwitchSeedMeans.push(res.maxOpenVSwitch);
@@ -650,10 +1009,12 @@ export async function collectLessonContracts(
   }
 
   let psuWaveContract: PsuWaveContractSummary | null = null;
-  if (includePsuWaveContract && selectedPresets.some((p) => p.id === 'f1-wide-vs-narrow')) {
+  if (cfg.includePsuWaveContract && hasPreset('f1-wide-vs-narrow')) {
     const waveSeeds: PsuWaveSeedSummary[] = [];
-    for (const seed of seeds) {
-      waveSeeds.push(await runPsuWaveSeed(seed, device));
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('psuWave', (j) => j.seed === seed && j.seedIndex === k);
+      waveSeeds.push(res.summary);
     }
     psuWaveContract = {
       presetId: 'f1-wide-vs-narrow',
@@ -664,15 +1025,20 @@ export async function collectLessonContracts(
   }
 
   let zeroBiasContract: ZeroBiasContractSummary | null = null;
-  if (includeZeroBiasContract && selectedPresets.some((p) => p.id === 'f2-field-before-flow')) {
+  if (cfg.includeZeroBiasContract && hasPreset('f2-field-before-flow')) {
     const seedMeans: number[] = [];
-    for (const seed of seeds) {
-      seedMeans.push(await runZeroBiasSeed(seed, device, warmSteps, ZERO_BIAS_WINDOW_STEPS));
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult(
+        'zeroBias',
+        (j) => j.seed === seed && j.seedIndex === k && j.warmSteps === cfg.warmSteps,
+      );
+      seedMeans.push(res.meanI);
     }
     zeroBiasContract = {
       presetId: 'f2-field-before-flow',
       stepIndex: 0,
-      warmSteps,
+      warmSteps: cfg.warmSteps,
       windowSteps: ZERO_BIAS_WINDOW_STEPS,
       seedMeans,
       mean: mean(seedMeans),
@@ -680,13 +1046,19 @@ export async function collectLessonContracts(
     };
   }
 
+  if (cursor !== meta.jobs.length) {
+    throw new Error(
+      `meta.jobs disagrees with meta.opts: consumed ${cursor} of ${meta.jobs.length} jobs`,
+    );
+  }
+
   return {
-    generatedAt: new Date().toISOString(),
-    adapter: getAdapterString(device, opts.adapterInfo),
-    adapterInfo: getAdapterInfo(device, opts.adapterInfo),
-    seeds,
-    warmSteps,
-    windowSteps,
+    generatedAt: meta.generatedAt ?? new Date().toISOString(),
+    adapter: meta.adapter,
+    adapterInfo: meta.adapterInfo,
+    seeds: cfg.seeds,
+    warmSteps: cfg.warmSteps,
+    windowSteps: cfg.windowSteps,
     sandboxSmokeFinite,
     steps: allStepSummaries,
     siliconTempSweep,
@@ -694,4 +1066,21 @@ export async function collectLessonContracts(
     psuWaveContract,
     zeroBiasContract,
   };
+}
+
+export async function collectLessonContracts(
+  device: GPUDevice,
+  opts: CollectLessonContractsOptions = {},
+): Promise<LessonContractsArtifact> {
+  const jobs = planContractJobs(opts);
+  const results: ContractJobResult[] = [];
+  for (const job of jobs) {
+    results.push(await runContractJob(device, job));
+  }
+  return summarizeLessonContracts(results, {
+    jobs,
+    opts,
+    adapter: getAdapterString(device, opts.adapterInfo),
+    adapterInfo: getAdapterInfo(device, opts.adapterInfo),
+  });
 }

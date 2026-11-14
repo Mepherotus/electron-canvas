@@ -990,18 +990,20 @@ Browser-safe GPU measurement core for lesson presets through `SimulationControll
 
 ## Module `scripts/measure.ts`
 
-Headless multi-seed GPU-only measurement CLI and CDP browser runner for lesson presets through `SimulationController` and `WebGPUEngine`.
-- **Scope:** Owns `BrowserRunnerOptions`, `bundleBrowserEntry`, `runInChromeTab`, `runChromeMeasurement`, `runChromeLessonContracts`, `runMainWithEngine`, `main`, and re-exports the browser-safe measurement core (`MeasureOptions`, `MeasureReport`, `MEASURE_USAGE`, `getAdapterInfo`, `getAdapterString`, `parseMeasureArgs`, `runAppMeasurement`, `formatMeasureReport`, `stringifyWithNonFinite`, `parseWithNonFinite`, and replay/report types) from `scripts/measure-core.ts`.
+Headless multi-seed GPU-only measurement CLI and CDP browser runner (single-tab and persistent LPT worker-tab pool) for lesson presets through `SimulationController` and `WebGPUEngine`.
+- **Scope:** Owns `DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`, `DEFAULT_WORKER_POLL_MS`, `BrowserRunnerOptions`, `ChromeLessonContractsPoolOptions`, `parseRtxWorkers`, `bundleBrowserEntry`, `runInChromeTab`, `runChromeMeasurement`, `runChromeLessonContracts`, `runMainWithEngine`, `main`, and re-exports the browser-safe measurement core (`MeasureOptions`, `MeasureReport`, `MEASURE_USAGE`, `getAdapterInfo`, `getAdapterString`, `parseMeasureArgs`, `runAppMeasurement`, `formatMeasureReport`, `stringifyWithNonFinite`, `parseWithNonFinite`, and replay/report types) from `scripts/measure-core.ts`.
 - **Anti-scope:** Must never modify files under `src/`, `tests/`, `lessons/`, or `docs/`, never start an application HTTP server for measurement or `test:long:rtx`, never touch port 9222 or `localhost:8124`, never tune physics constants on the caller's behalf, never import the retired CPU `Engine`, and never bypass `checkStability`.
 
 **Invariants:**
 
 - WHEN `--backend dawn` (default) is invoked from `main()` without `ELECTRON_CANVAS_GPU_LOCK_HELD`, THE measure CLI SHALL serialize execution under `/tmp/electron-canvas-gpu.lock` via `flock` and pin the Dawn `GPU` instance for the lifetime of `GPUDevice`.
 - WHEN `--backend chrome` is passed, THE measure CLI SHALL skip `/tmp/electron-canvas-gpu.lock` and execute `runAppMeasurement` inside a headless RTX Chrome session via `withChromeSession({ adapter: 'nvidia' })`.
-- WHEN running in a Chrome tab (`runInChromeTab`), THE runner SHALL open `<cdpBase>/json/version` via `PUT /json/new`, poll `document.readyState === 'complete' && isSecureContext && !!navigator.gpu` (100 ms interval, 10 s cap) before injecting an in-memory esbuild IIFE bundle, poll `globalThis.__ecBrowserRun` every 1–2 s up to `3_600_000` ms while streaming `Runtime.consoleAPICalled` to stderr, revive non-finite numbers via `parseWithNonFinite`, and close the tab via `/json/close/<id>` in `finally`.
+- WHEN running in a Chrome tab (`runInChromeTab`), THE runner SHALL honor `opts.signal` (`AbortSignal`) before opening a tab, during readiness/status polling (via abortable sleep), and before bundle evaluation, poll `document.readyState === 'complete' && isSecureContext && !!navigator.gpu` before injecting an in-memory esbuild IIFE bundle, poll `globalThis.__ecBrowserRun` while streaming `Runtime.consoleAPICalled`, revive non-finite numbers via `parseWithNonFinite`, and close the WebSocket and tab via `/json/close/<id>` in `finally`.
+- WHEN running lesson contracts on Chrome (`runChromeLessonContracts`), THE runner SHALL validate `workers` (`1..MAX_RTX_WORKERS`, default `DEFAULT_RTX_WORKERS`), use the single-tab path when `workers <= 1 || jobs.length <= 1`, and otherwise open `Math.min(workers, jobs.length)` persistent tabs (`__ecWorker` protocol), verify non-empty matching `adapterInfo.vendor` across workers, dynamically dispatch `orderJobsLongestFirst(jobs)`, merge via `summarizeLessonContracts`, log `[rtx-pool]` and per-job elapsed times, and dispose/close every opened tab in `finally` on completion, error, timeout, or abort.
 - **See:** `scripts/measure-core.ts`
 - **See:** `scripts/gpu-session.mjs`
 - **See:** `scripts/cdp-visual-check.mjs`
+- **See:** `tests/long/helpers/lessonContractsCollect.ts`
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md](../adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md)
 

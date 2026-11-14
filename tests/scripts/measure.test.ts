@@ -1,11 +1,13 @@
 /**
- * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, non-finite JSON encoding, and browser bundle safety.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration, and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
+ * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, RTX worker pool, non-finite JSON encoding, and browser bundle safety.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
  * - THE browser-bundle safety test SHALL fail if `scripts/measure-core.ts` or `tests/long/helpers/lessonContractsCollect.ts` imports `node:*`, `fs`, `path`, `webgpu`, or `vitest`.
+ * - THE RTX Chrome pool tests SHALL verify persistent tab reuse, LPT job dispatch, vendor validation, and bounded abort/teardown via fake `VisualCheckTransport` without launching Chrome.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
+ * @see ../../scripts/measure.ts
  */
 
 import path from 'node:path';
@@ -14,16 +16,27 @@ import esbuild from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import type { CdpEventListener, VisualCheckTransport } from '../../scripts/cdp-visual-check.mjs';
 import {
+  DEFAULT_RTX_WORKERS,
+  DEFAULT_WORKER_POLL_MS,
+  MAX_RTX_WORKERS,
   formatMeasureReport,
   isConductorMaterialCode,
   isSemiconductorMaterialCode,
   parseMeasureArgs,
+  parseRtxWorkers,
   parseWithNonFinite,
   replayLessonSteps,
   runAppMeasurement,
+  runChromeLessonContracts,
   runInChromeTab,
   stringifyWithNonFinite,
 } from '../../scripts/measure.js';
+import {
+  orderJobsLongestFirst,
+  planContractJobs,
+  type ContractJob,
+  type ContractJobResult,
+} from '../long/helpers/lessonContractsCollect.js';
 import { DEFAULT_MATERIALS, MATERIALS, MaterialCode } from '../../src/sim/materials.js';
 import { getExperimentById } from '../../src/ui/experiments.js';
 import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
@@ -576,5 +589,738 @@ describe('runInChromeTab CDP runner', () => {
       'ws:close',
       'http:GET:http://127.0.0.1:9333/json/close/tab-42',
     ]);
+  });
+
+  it('aborts runInChromeTab immediately before opening a tab if AbortSignal is pre-aborted', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('pre-aborted run'));
+    let httpCalls = 0;
+
+    const transport: VisualCheckTransport = {
+      async httpRequest() {
+        httpCalls++;
+        return { status: 200, text: '{}' };
+      },
+      async connectWebSocket() {
+        throw new Error('should not connect WebSocket');
+      },
+    };
+
+    await expect(
+      runInChromeTab('http://127.0.0.1:9333', 'globalThis.__ecBrowserRun = { status: "running" };', {
+        transport,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow('pre-aborted run');
+    expect(httpCalls).toBe(0);
+  });
+
+  it('wakes abortableSleep mid-poll on AbortSignal and tears down the tab cleanly', async () => {
+    const events: string[] = [];
+    const controller = new AbortController();
+    let resolveSleepEntered!: () => void;
+    const sleepEntered = new Promise<void>((resolve) => {
+      resolveSleepEntered = resolve;
+    });
+
+    const transport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        events.push(`http:${method}:${url}`);
+        if (method === 'PUT') {
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: 'tab-abort',
+              webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/page/tab-abort',
+            },
+          };
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket(wsUrl) {
+        events.push(`ws:connect:${wsUrl}`);
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.enable') {
+              events.push('cdp:Runtime.enable');
+              return {};
+            }
+            if (method === 'Runtime.evaluate') {
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('document.readyState === "complete"')) {
+                return { result: { value: true } };
+              }
+              if (expr.includes('__ecBrowserRun =')) {
+                events.push('cdp:inject');
+                return { result: { value: undefined } };
+              }
+              if (expr.includes('globalThis.__ecBrowserRun ?')) {
+                events.push('cdp:poll');
+                return { result: { value: { status: 'running' } } };
+              }
+            }
+            return {};
+          },
+          async close() {
+            events.push('ws:close');
+          },
+        };
+      },
+      async sleep(ms) {
+        events.push(`sleep:${ms}`);
+        resolveSleepEntered();
+        return new Promise<void>(() => {
+          // Intentionally never resolves; AbortSignal must wake abortableSleep immediately.
+        });
+      },
+    };
+
+    const runPromise = runInChromeTab(
+      'http://127.0.0.1:9333',
+      '(() => { globalThis.__ecBrowserRun = { status: "running" }; })()',
+      {
+        transport,
+        statusPollMs: 50,
+        signal: controller.signal,
+      },
+    );
+
+    await sleepEntered;
+    controller.abort(new Error('mid-poll abort'));
+
+    await expect(runPromise).rejects.toThrow('mid-poll abort');
+    expect(events).toEqual([
+      'http:PUT:http://127.0.0.1:9333/json/new?http%3A%2F%2F127.0.0.1%3A9333%2Fjson%2Fversion',
+      'ws:connect:ws://127.0.0.1:9333/devtools/page/tab-abort',
+      'cdp:Runtime.enable',
+      'cdp:inject',
+      'cdp:poll',
+      'sleep:50',
+      'ws:close',
+      'http:GET:http://127.0.0.1:9333/json/close/tab-abort',
+    ]);
+  });
+});
+
+describe('parseRtxWorkers', () => {
+  it('defaults to DEFAULT_RTX_WORKERS when unset or blank and validates bounds 1..MAX_RTX_WORKERS', () => {
+    expect(DEFAULT_RTX_WORKERS).toBe(8);
+    expect(MAX_RTX_WORKERS).toBe(16);
+    expect(DEFAULT_WORKER_POLL_MS).toBe(100);
+
+    expect(parseRtxWorkers(undefined)).toBe(8);
+    expect(parseRtxWorkers('')).toBe(8);
+    expect(parseRtxWorkers('   ')).toBe(8);
+    expect(parseRtxWorkers('1')).toBe(1);
+    expect(parseRtxWorkers('8')).toBe(8);
+    expect(parseRtxWorkers(String(MAX_RTX_WORKERS))).toBe(16);
+
+    for (const invalid of ['0', '-1', '17', '3.5', 'abc', '8px']) {
+      expect(() => parseRtxWorkers(invalid)).toThrow(/must be an integer between 1 and 16/);
+    }
+  });
+});
+
+function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
+  switch (job.kind) {
+    case 'preset':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'preset',
+        windows: [
+          {
+            stepIndex: 0,
+            channels: [
+              {
+                label: 'I_silicon',
+                raw: job.seed === 2 ? -0 : 0.001 * job.seed,
+                hud: job.seed === 3 ? Number.NaN : 0.001 * job.seed,
+              },
+            ],
+          },
+        ],
+      };
+    case 'sandboxSmoke':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'sandboxSmoke',
+        sandboxSmokeFinite: true,
+      };
+    case 'siliconSweep':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'siliconSweep',
+        iT065Abs: 0.02 * job.seed,
+      };
+    case 'inductorTransient':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'inductorTransient',
+        steadyClosedI: 0.1 * job.seed,
+        steadyClosedVSwitch: 0.01 * job.seed,
+        maxOpenVSwitch: 2.0 * job.seed,
+        maxKickVCoil: 3.0 * job.seed,
+      };
+    case 'psuWave':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'psuWave',
+        summary: {
+          seed: job.seed,
+          sampleCount: 10,
+          overallMu: 1.0,
+          overallFano: 0.5,
+          maxBlockFano: 0.5,
+          minBlockMu: 1.0,
+          blocks: [],
+        },
+      };
+    case 'zeroBias':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'zeroBias',
+        meanI: 0.0001 * job.seed,
+      };
+  }
+}
+
+describe('runChromeLessonContracts persistent worker pool', () => {
+  it('reuses persistent worker tabs, dispatches in LPT order, handles out-of-order results and non-finite values, and cleans up every tab', async () => {
+    const collectOpts = {
+      presetIds: ['f7-silicon-temperature'],
+      seeds: [1, 2, 3],
+      warm: 2,
+      window: 4,
+      includeSiliconSweep: true,
+      includeSandboxSmoke: true,
+      includeInductorTransient: false,
+      includeEdgeDensity: false,
+      includePsuWaveContract: false,
+      includeZeroBiasContract: false,
+      adapterInfo: {
+        vendor: 'nvidia-fallback',
+        architecture: 'ampere-fallback',
+        description: 'RTX Fallback Info',
+      },
+    };
+    const lptJobs = orderJobsLongestFirst(planContractJobs(collectOpts));
+    expect(lptJobs.length).toBeGreaterThan(4);
+
+    let tabCounter = 0;
+    const openedTabs: string[] = [];
+    const closedTabs: string[] = [];
+    const disposedTabs: string[] = [];
+    const wsClosedTabs: string[] = [];
+    const startJobOrder: number[] = [];
+    const injectedBundles: string[] = [];
+    const consoleLines: string[] = [];
+
+    interface TabSimState {
+      workerIndex: number;
+      initPolls: number;
+      jobPollsRemaining: number;
+      currentJob: ContractJob | null;
+      running: boolean;
+      result: ContractJobResult | null;
+    }
+    const tabStates = new Map<string, TabSimState>();
+
+    const transport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        if (method === 'PUT' && url.includes('/json/new?')) {
+          const workerIndex = tabCounter++;
+          const tabId = `worker-tab-${workerIndex}`;
+          openedTabs.push(tabId);
+          tabStates.set(tabId, {
+            workerIndex,
+            initPolls: 0,
+            jobPollsRemaining: 0,
+            currentJob: null,
+            running: false,
+            result: null,
+          });
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: tabId,
+              webSocketDebuggerUrl: `ws://127.0.0.1:9333/devtools/page/${tabId}`,
+            },
+          };
+        }
+        const closePrefix = '/json/close/';
+        const closeIdx = url.indexOf(closePrefix);
+        if (method === 'GET' && closeIdx !== -1) {
+          closedTabs.push(url.slice(closeIdx + closePrefix.length));
+          return { status: 200, text: 'OK' };
+        }
+        throw new Error(`Unexpected HTTP call: ${method} ${url}`);
+      },
+      async connectWebSocket(wsUrl) {
+        const tabId = wsUrl.split('/').pop()!;
+        const state = tabStates.get(tabId)!;
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.enable') return {};
+            if (method !== 'Runtime.evaluate') return {};
+            const expr = String(params?.expression ?? '');
+            if (expr.includes('document.readyState === "complete"')) {
+              return { result: { value: true } };
+            }
+            if (expr.includes('globalThis.__ecWorker =')) {
+              injectedBundles.push(expr);
+              return { result: { value: undefined } };
+            }
+            if (expr === 'globalThis.__ecWorker ? globalThis.__ecWorker.initState : null') {
+              state.initPolls++;
+              if (state.initPolls === 1) {
+                return { result: { value: { status: 'initializing' } } };
+              }
+              return {
+                result: {
+                  value: {
+                    status: 'ready',
+                    adapter: `NVIDIA GeForce RTX 3070 [w${state.workerIndex}]`,
+                    adapterInfo: {
+                      vendor: 'nvidia',
+                      architecture: `ampere-w${state.workerIndex}`,
+                      description: `Fake RTX [w${state.workerIndex}]`,
+                    },
+                  },
+                },
+              };
+            }
+            if (expr.startsWith('globalThis.__ecWorker.startJob(')) {
+              const jsonLiteral = expr.slice(
+                'globalThis.__ecWorker.startJob('.length,
+                expr.length - 1,
+              );
+              const jobJson = JSON.parse(jsonLiteral) as string;
+              const job = parseWithNonFinite<ContractJob>(jobJson);
+              startJobOrder.push(job.jobIndex);
+              state.currentJob = job;
+              state.running = true;
+              // Deliberately make earlier workers slower than later workers so completions arrive out of order.
+              state.jobPollsRemaining = 4 - state.workerIndex;
+              state.result = buildFakeContractJobResult(job);
+              return { result: { value: undefined } };
+            }
+            if (expr === 'globalThis.__ecWorker.poll()') {
+              if (!state.running) {
+                return { result: { value: { status: 'idle' } } };
+              }
+              state.jobPollsRemaining--;
+              if (state.jobPollsRemaining > 0) {
+                return { result: { value: { status: 'running' } } };
+              }
+              state.running = false;
+              return { result: { value: { status: 'done' } } };
+            }
+            if (expr === 'globalThis.__ecWorker.takeJson()') {
+              const payload = stringifyWithNonFinite(state.result);
+              state.result = null;
+              state.currentJob = null;
+              return { result: { value: payload } };
+            }
+            if (expr === 'globalThis.__ecWorker?.dispose?.()') {
+              disposedTabs.push(tabId);
+              return { result: { value: undefined } };
+            }
+            throw new Error(`Unexpected evaluate expression: ${expr.slice(0, 80)}`);
+          },
+          async close() {
+            wsClosedTabs.push(tabId);
+          },
+        };
+      },
+      async sleep() {},
+      now: (() => {
+        let t = 0;
+        return () => (t += 10);
+      })(),
+    };
+
+    const artifact = await runChromeLessonContracts(
+      'http://127.0.0.1:9333',
+      collectOpts,
+      {
+        transport,
+        statusPollMs: 5,
+        onConsole: (line) => consoleLines.push(line),
+      },
+      { workers: 4 },
+    );
+
+    expect(openedTabs).toHaveLength(4);
+    expect(closedTabs.sort()).toEqual([...openedTabs].sort());
+    expect(disposedTabs.sort()).toEqual([...openedTabs].sort());
+    expect(wsClosedTabs.sort()).toEqual([...openedTabs].sort());
+
+    // Initial 4 dispatches match LPT order (longest jobs first), and total jobs equal lptJobs.length.
+    expect(startJobOrder).toHaveLength(lptJobs.length);
+    expect(startJobOrder.slice(0, 4)).toEqual(lptJobs.slice(0, 4).map((j) => j.jobIndex));
+
+    // Adapter metadata and collectOpts.adapterInfo fallback propagation.
+    expect(injectedBundles).toHaveLength(4);
+    for (const bundle of injectedBundles) {
+      expect(bundle).toContain('ampere-fallback');
+      expect(bundle).toContain('RTX Fallback Info');
+    }
+    expect(artifact.adapter).toBe('NVIDIA GeForce RTX 3070 [w0]');
+    expect(artifact.adapterInfo).toEqual({
+      vendor: 'nvidia',
+      architecture: 'ampere-w0',
+      description: 'Fake RTX [w0]',
+    });
+
+    // Non-finite NaN and negative zero (-0) preserved cleanly through __ecWorker JSON transfer.
+    expect(artifact.sandboxSmokeFinite).toBe(true);
+    const iSilicon = artifact.steps[0]?.channels.I_silicon;
+    expect(iSilicon).toBeDefined();
+    expect(Object.is(iSilicon!.gpuRawSeedMeans[1], -0)).toBe(true);
+    expect(Number.isNaN(iSilicon!.gpuHudSeedMeans[2])).toBe(true);
+    expect(Number.isNaN(iSilicon!.gpuHudMean)).toBe(true);
+
+    // Telemetry includes per-job elapsedMs and pool summary.
+    expect(consoleLines.filter((l) => l.startsWith('[rtx-pool:job] '))).toHaveLength(
+      lptJobs.length,
+    );
+    expect(consoleLines.some((l) => l.includes('[rtx-pool] workers=4'))).toBe(true);
+  });
+
+  it('uses single-tab execution when workers=1 or only 1 job is planned and propagates adapterInfo fallback', async () => {
+    for (const scenario of [
+      {
+        label: 'workers=1',
+        collectOpts: {
+          presetIds: ['f7-silicon-temperature'],
+          seeds: [1, 2],
+          warm: 2,
+          window: 4,
+          includeSiliconSweep: true,
+          includeSandboxSmoke: false,
+          includeInductorTransient: false,
+          includeEdgeDensity: false,
+          includePsuWaveContract: false,
+          includeZeroBiasContract: false,
+          adapterInfo: { vendor: 'nvidia', architecture: 'single-fallback' },
+        },
+        workers: 1,
+      },
+      {
+        label: 'single-job-with-workers=4',
+        collectOpts: {
+          presetIds: ['f7-silicon-temperature'],
+          seeds: [1],
+          warm: 2,
+          window: 4,
+          includeSiliconSweep: false,
+          includeSandboxSmoke: false,
+          includeInductorTransient: false,
+          includeEdgeDensity: false,
+          includePsuWaveContract: false,
+          includeZeroBiasContract: false,
+          adapterInfo: { vendor: 'nvidia', architecture: 'single-job-fallback' },
+        },
+        workers: 4,
+      },
+    ]) {
+      let tabsOpened = 0;
+      let sawWorkerGlobal = false;
+      const injectedBundles: string[] = [];
+
+      const jobs = planContractJobs(scenario.collectOpts);
+      expect(jobs.length > 0).toBe(true);
+
+      const transport: VisualCheckTransport = {
+        async httpRequest(method, url) {
+          if (method === 'PUT' && url.includes('/json/new?')) {
+            tabsOpened++;
+            return {
+              status: 200,
+              text: '',
+              json: {
+                id: `single-tab-${tabsOpened}`,
+                webSocketDebuggerUrl: `ws://127.0.0.1:9333/devtools/page/single-tab-${tabsOpened}`,
+              },
+            };
+          }
+          if (method === 'GET' && url.includes('/json/close/')) {
+            return { status: 200, text: 'OK' };
+          }
+          throw new Error(`Unexpected HTTP call in ${scenario.label}: ${method} ${url}`);
+        },
+        async connectWebSocket() {
+          return {
+            onEvent() {},
+            async send(method, params) {
+              if (method === 'Runtime.enable') return {};
+              if (method !== 'Runtime.evaluate') return {};
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('__ecWorker')) sawWorkerGlobal = true;
+              if (expr.includes('document.readyState === "complete"')) {
+                return { result: { value: true } };
+              }
+              if (expr.includes('globalThis.__ecBrowserRun ?')) {
+                return { result: { value: { status: 'done' } } };
+              }
+              if (expr === 'globalThis.__ecBrowserRun.json') {
+                return {
+                  result: {
+                    value: stringifyWithNonFinite({
+                      generatedAt: new Date(0).toISOString(),
+                      adapter: 'Single Adapter',
+                      adapterInfo: {
+                        vendor: 'nvidia',
+                        architecture: scenario.collectOpts.adapterInfo?.architecture ?? 'ampere',
+                        description: 'Single RTX',
+                      },
+                      seeds: scenario.collectOpts.seeds,
+                      warmSteps: 2,
+                      windowSteps: 4,
+                      sandboxSmokeFinite: false,
+                      steps: [],
+                      siliconTempSweep: null,
+                      inductorTransient: null,
+                      psuWaveContract: null,
+                      zeroBiasContract: null,
+                    }),
+                  },
+                };
+              }
+              injectedBundles.push(expr);
+              return { result: { value: undefined } };
+            },
+            async close() {},
+          };
+        },
+        async sleep() {},
+      };
+
+      const artifact = await runChromeLessonContracts(
+        'http://127.0.0.1:9333',
+        scenario.collectOpts,
+        { transport, statusPollMs: 5, onConsole: () => {} },
+        { workers: scenario.workers },
+      );
+
+      expect(tabsOpened, scenario.label).toBe(1);
+      expect(sawWorkerGlobal, scenario.label).toBe(false);
+      expect(injectedBundles[0]).toContain(scenario.collectOpts.adapterInfo!.architecture!);
+      expect(artifact.adapterInfo.vendor).toBe('nvidia');
+    }
+  });
+
+  it('rejects empty or mismatched adapter vendors and disposes every opened worker tab', async () => {
+    for (const mode of ['empty-vendor', 'vendor-mismatch'] as const) {
+      let tabCounter = 0;
+      const openedTabs: string[] = [];
+      const disposedTabs: string[] = [];
+      const wsClosedTabs: string[] = [];
+      const closedTabs: string[] = [];
+
+      const transport: VisualCheckTransport = {
+        async httpRequest(method, url) {
+          if (method === 'PUT' && url.includes('/json/new?')) {
+            const tabId = `vendor-tab-${tabCounter++}`;
+            openedTabs.push(tabId);
+            return {
+              status: 200,
+              text: '',
+              json: {
+                id: tabId,
+                webSocketDebuggerUrl: `ws://127.0.0.1:9333/devtools/page/${tabId}`,
+              },
+            };
+          }
+          const closePrefix = '/json/close/';
+          const closeIdx = url.indexOf(closePrefix);
+          if (method === 'GET' && closeIdx !== -1) {
+            closedTabs.push(url.slice(closeIdx + closePrefix.length));
+            return { status: 200, text: 'OK' };
+          }
+          return { status: 200, text: 'OK' };
+        },
+        async connectWebSocket(wsUrl) {
+          const tabId = wsUrl.split('/').pop()!;
+          const idx = Number(tabId.split('-').pop()!);
+          return {
+            onEvent() {},
+            async send(method, params) {
+              if (method === 'Runtime.enable') return {};
+              if (method !== 'Runtime.evaluate') return {};
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('document.readyState === "complete"')) {
+                return { result: { value: true } };
+              }
+              if (expr.includes('globalThis.__ecWorker =')) return { result: { value: undefined } };
+              if (expr === 'globalThis.__ecWorker ? globalThis.__ecWorker.initState : null') {
+                const vendor = mode === 'empty-vendor' ? '' : idx === 0 ? 'nvidia' : 'amd';
+                return {
+                  result: {
+                    value: {
+                      status: 'ready',
+                      adapter: `GPU ${idx}`,
+                      adapterInfo: { vendor, architecture: 'arch', description: 'desc' },
+                    },
+                  },
+                };
+              }
+              if (expr === 'globalThis.__ecWorker?.dispose?.()') {
+                disposedTabs.push(tabId);
+                return { result: { value: undefined } };
+              }
+              return {};
+            },
+            async close() {
+              wsClosedTabs.push(tabId);
+            },
+          };
+        },
+        async sleep() {},
+      };
+
+      const errPattern =
+        mode === 'empty-vendor'
+          ? /empty adapterInfo\.vendor/i
+          : /mismatched adapterInfo\.vendor/i;
+
+      await expect(
+        runChromeLessonContracts(
+          'http://127.0.0.1:9333',
+          {
+            presetIds: ['f7-silicon-temperature'],
+            seeds: [1, 2, 3],
+            warm: 2,
+            window: 4,
+            includeSiliconSweep: true,
+          },
+          { transport, statusPollMs: 5, onConsole: () => {} },
+          { workers: 2 },
+        ),
+      ).rejects.toThrow(errPattern);
+
+      expect(openedTabs).toHaveLength(2);
+      expect(disposedTabs.sort()).toEqual([...openedTabs].sort());
+      expect(wsClosedTabs.sort()).toEqual([...openedTabs].sort());
+      expect(closedTabs.sort()).toEqual([...openedTabs].sort());
+    }
+  });
+
+  it('aborts sibling workers blocked in never-resolving sleep on mid-job error and closes all opened tabs', async () => {
+    let tabCounter = 0;
+    const openedTabs: string[] = [];
+    const disposedTabs: string[] = [];
+    const wsClosedTabs: string[] = [];
+    const closedTabs: string[] = [];
+    let activeSleeps = 0;
+    let resolveAllSiblingsSleeping!: () => void;
+    const allSiblingsSleeping = new Promise<void>((resolve) => {
+      resolveAllSiblingsSleeping = resolve;
+    });
+
+    const transport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        if (method === 'PUT' && url.includes('/json/new?')) {
+          const tabId = `err-tab-${tabCounter++}`;
+          openedTabs.push(tabId);
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: tabId,
+              webSocketDebuggerUrl: `ws://127.0.0.1:9333/devtools/page/${tabId}`,
+            },
+          };
+        }
+        const closePrefix = '/json/close/';
+        const closeIdx = url.indexOf(closePrefix);
+        if (method === 'GET' && closeIdx !== -1) {
+          closedTabs.push(url.slice(closeIdx + closePrefix.length));
+          return { status: 200, text: 'OK' };
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket(wsUrl) {
+        const tabId = wsUrl.split('/').pop()!;
+        const idx = Number(tabId.split('-').pop()!);
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.enable') return {};
+            if (method !== 'Runtime.evaluate') return {};
+            const expr = String(params?.expression ?? '');
+            if (expr.includes('document.readyState === "complete"')) {
+              return { result: { value: true } };
+            }
+            if (expr.includes('globalThis.__ecWorker =')) return { result: { value: undefined } };
+            if (expr === 'globalThis.__ecWorker ? globalThis.__ecWorker.initState : null') {
+              return {
+                result: {
+                  value: {
+                    status: 'ready',
+                    adapter: 'NVIDIA RTX 3070',
+                    adapterInfo: { vendor: 'nvidia', architecture: 'ampere', description: 'RTX' },
+                  },
+                },
+              };
+            }
+            if (expr.startsWith('globalThis.__ecWorker.startJob(')) {
+              return { result: { value: undefined } };
+            }
+            if (expr === 'globalThis.__ecWorker.poll()') {
+              if (idx === 1) {
+                // Wait until sibling workers 0 and 2 are blocked in never-resolving sleep, then fail.
+                await allSiblingsSleeping;
+                return {
+                  result: { value: { status: 'error', error: 'simulated WebGPU fault' } },
+                };
+              }
+              return { result: { value: { status: 'running' } } };
+            }
+            if (expr === 'globalThis.__ecWorker?.dispose?.()') {
+              disposedTabs.push(tabId);
+              return { result: { value: undefined } };
+            }
+            return {};
+          },
+          async close() {
+            wsClosedTabs.push(tabId);
+          },
+        };
+      },
+      async sleep() {
+        activeSleeps++;
+        if (activeSleeps >= 2) {
+          resolveAllSiblingsSleeping();
+        }
+        return new Promise<void>(() => {
+          // Never resolves unless abortableSleep cancels it cleanly.
+        });
+      },
+    };
+
+    await expect(
+      runChromeLessonContracts(
+        'http://127.0.0.1:9333',
+        {
+          presetIds: ['f7-silicon-temperature'],
+          seeds: [1, 2, 3],
+          warm: 2,
+          window: 4,
+          includeSiliconSweep: true,
+        },
+        { transport, statusPollMs: 25, onConsole: () => {} },
+        { workers: 3 },
+      ),
+    ).rejects.toThrow('simulated WebGPU fault');
+
+    expect(openedTabs).toHaveLength(3);
+    expect(disposedTabs.sort()).toEqual([...openedTabs].sort());
+    expect(wsClosedTabs.sort()).toEqual([...openedTabs].sort());
+    expect(closedTabs.sort()).toEqual([...openedTabs].sort());
   });
 });
