@@ -326,4 +326,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Left `artifacts/long/lesson-contracts.json` updated on disk from the `EC_RTX_WORKERS=8` run without passing it to `git add`, and preserved live `mean([]) === 0` / `sampleSd([]) === 0` in `summarizeLessonContracts`.
 - **Suspected cause:** `TOOLS-5` handoff prose assumed `artifacts/long/lesson-contracts.json` was tracked in git and `mean([])` returned `NaN`.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md` → Check `git ls-files` during code-fit before naming `artifacts/*` outputs in commit file lists.
-- **Status:** open
+- **Status:** adopted → .agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md §1 (check git ls-files before listing artifacts/* in commit file lists, and verify empty-array helper return values)

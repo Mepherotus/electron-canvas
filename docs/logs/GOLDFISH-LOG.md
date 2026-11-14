@@ -251,4 +251,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G1 and G2 verified counts by Read; G5 read each `vitest*.config.ts` directly; the coordinator Read the log file directly.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` still denies Grep on a stage's own `.agent/tmp/` output and coordinator Grep on `docs/logs/` (same cause as the PHYS-1A entry scheduled to TOOLS-4), and its Glob check does not match repo-root glob patterns such as `vitest*.config.ts` against the allowed roots.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file and coordinator Grep on `docs/logs/`, and match repo-root Glob patterns (`vitest*.config.ts`, `tsconfig*.json`) against the allowed root list.
-- **Status:** open
+- **Status:** scheduled → TOOLS-4

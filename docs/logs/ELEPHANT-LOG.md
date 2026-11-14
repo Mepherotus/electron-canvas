@@ -751,3 +751,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Post-review micro-script verification skipped coupled multi-seed suites after modifying nuclear force interpolation and initial thermal velocity sampling.
 - **Proposed fix:** `references/elephant-contract.md §1 item 7` → Require re-running coupled suites whenever post-review fixes alter particle or field trajectories.
 - **Status:** adopted → references/elephant-contract.md §1 item 7
+
+### 2026-11-14 | TOOLS-5 | none | workflow
+- **Agent:** elephant · Antigravity / Gemini 4 Carbon (High)
+- **Task:** Drift audit of TOOLS-5 (`8e34c23..5c62110`: flat 46-job `(task, seed)` LPT RTX Chrome worker pool, pure `summarizeLessonContracts` reducer, `measure.ts` concurrency plumbing, and Dawn equivalence test).
+- **Friction:** None in shipped commits — zero `src/` or `scripts/gpu-session.mjs` edits, all 22 Goldfish `FIX` items landed cleanly, `EC_RTX_WORKERS=1 -> 8` achieved `5.152x` outer wall speedup (`603.12 s -> 117.07 s`; `5.465x` inner pool `594,684 ms -> 108,816 ms`) with `Object.is` raw-artifact bit-identity and `0` surviving `chrome.exe` processes. Minor handoff prose note on gitignored `artifacts/long/lesson-contracts.json` adopted into `elephant-contract.md` §1.
+- **Impact:** Zero rework.
+- **Workaround:** none
+- **Suspected cause:** none
+- **Proposed fix:** none
+- **Status:** adopted → no action needed
