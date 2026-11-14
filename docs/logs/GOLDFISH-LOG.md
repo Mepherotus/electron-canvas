@@ -242,3 +242,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `scripts/goldfish-guard.mjs` search-root rule excludes `.agent/tmp` and `docs/audits`, and the lock also denies coordinator Grep on `docs/logs/`.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file, and on `docs/logs/` for the coordinator; or have the stage-file generator emit a verified counts-line template.
 - **Status:** scheduled → TOOLS-4
+
+### 2026-11-14 | TOOLS-5 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-opus-5-5
+- **Task:** Coordinated three fresh subagent stages (G1, G2, G5) for the Goldfish review of phase TOOLS-5.
+- **Friction:** G1 and G2 both reported that the Goldfish lock blocks Grep on their own stage file under `.agent/tmp/`, so each checked its heading tally with a Read instead. G5 reported that the Glob guard rejected a repo-root `vitest*.config.ts` pattern even though `vitest*.config.ts` is in the allowed search roots, so it read each config file directly. The coordinator's own Grep on `docs/logs/GOLDFISH-LOG.md` was denied ("the coordinator starts the stages and searches nothing"), so it Read the whole file to append. All three stage files were written on the first pass with no restarts. Counts returned: G1 0/4/5, G2 0/4/3, G5 0/3/3 (Blocker/Major/Nit).
+- **Impact:** No restarts. Extra Reads in G1, G2 and G5, and one full-file Read for the coordinator.
+- **Workaround:** G1 and G2 verified counts by Read; G5 read each `vitest*.config.ts` directly; the coordinator Read the log file directly.
+- **Suspected cause:** `scripts/goldfish-guard.mjs` still denies Grep on a stage's own `.agent/tmp/` output and coordinator Grep on `docs/logs/` (same cause as the PHYS-1A entry scheduled to TOOLS-4), and its Glob check does not match repo-root glob patterns such as `vitest*.config.ts` against the allowed roots.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file and coordinator Grep on `docs/logs/`, and match repo-root Glob patterns (`vitest*.config.ts`, `tsconfig*.json`) against the allowed root list.
+- **Status:** open
