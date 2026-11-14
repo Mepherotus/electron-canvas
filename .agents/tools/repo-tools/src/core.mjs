@@ -6,9 +6,10 @@
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
  * - WHEN a caller names `model`, or a dispatch reaches the Hub, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so `agentapi` never receives a `claude-*` id. A Claude model is reached only through the matcher or `approvedModel`.
  * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
+ * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
- * - WHEN the Hub reports quota, THE repo tools SHALL use the lowest allowlisted model's reading for `antigravity_ultra.window5h`, keeping an operator's `low` or `exhausted` until that window's `resetsAt` passes; every other window is operator input plus estimates, because no live source exists.
- * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write` and the inherited model, a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
+ * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears), keeping an operator's `low` or `exhausted` until that window's `resetsAt` passes; every other window is operator input plus estimates, because no live source exists.
+ * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'medium'`), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (high/xhigh/max capped to the model), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN a Claude Goldfish starts with Remote Control, `dispatch_goldfish` SHALL poll its pane for up to `CONFIG.remoteUrlTimeoutMs` and return the `https://claude.ai/code/` link as `remoteUrl` and `operatorLink`, also storing it in the lock and `activeDispatches.goldfish`; a missed link SHALL be `null` and SHALL NOT fail the dispatch.
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
  * - WHEN a failed Claude Goldfish log shows only a per-minute rate limit (`429`, `rate limit`, `too many requests`), THE repo tools SHALL treat it as an ordinary failure and leave both plan windows unmarked; only a usage-limit message marks a window `exhausted`.
@@ -38,7 +39,49 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { goldfishDecision, readLock } from '../../../../scripts/goldfish-guard.mjs';
 
-export const MODEL_ALLOWLIST = ['gemini-4-argon-high', 'gemini-4-carbon-high', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium'];
+export const MODEL_ALLOWLIST = [
+  'gemini-4-carbon-high',
+  'gemini-4-carbon-medium',
+  'gemini-4-carbon-low',
+  'gemini-4-argon-high',
+  'gemini-4-argon-medium',
+  'gemini-4-argon-low',
+  'gemini-4-hydrogen-xhigh',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-medium',
+  'gemini-4-hydrogen-low',
+  'gemini-pro-orchestrator',
+  'gemini-pro-orchestrator-argon',
+  'gemini-3.8-flash-high',
+  'gemini-3.8-flash-medium',
+  'gemini-3.8-flash-low',
+];
+const FRONTIER_AGY_MODELS = new Set([
+  'gemini-4-carbon-high',
+  'gemini-4-carbon-medium',
+  'gemini-4-carbon-low',
+  'gemini-4-argon-high',
+  'gemini-4-argon-medium',
+  'gemini-4-argon-low',
+  'gemini-pro-orchestrator',
+  'gemini-pro-orchestrator-argon',
+]);
+const HYDROGEN_AGY_MODELS = new Set([
+  'gemini-4-hydrogen-xhigh',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-medium',
+  'gemini-4-hydrogen-low',
+]);
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const PHYSICS_GOLDFISH_EFFORTS = { G1: 'high', G2: 'xhigh', G3: 'max', G4: 'max', G5: 'high' };
+const STANDARD_GOLDFISH_EFFORTS = { G1: 'high', G2: 'xhigh', G3: 'high', G4: 'xhigh', G5: 'high' };
+const HUB_LABEL_BY_ID = Object.fromEntries(
+  MODEL_ALLOWLIST.map((id) => {
+    if (id === 'gemini-pro-orchestrator') return [id, 'orchestrator (carbon)'];
+    if (id === 'gemini-pro-orchestrator-argon') return [id, 'orchestrator (argon)'];
+    return [id, id.replace(/^gemini-/, 'gemini ').replace(/-(xhigh|high|medium|low)$/, ' ($1)').replace(/-/g, ' ').toLowerCase()];
+  }),
+);
 const SEMANTIC_COMMAND = 'npm run graph:semantic';
 const LS_RPC = 'exa.language_server_pb.LanguageServerService';
 const CONVERSATION_POLL_MS = 3000;
@@ -97,28 +140,100 @@ export const CONFIG = {
   remoteUrlPollMs: 400,
   remoteUrlTimeoutMs: 8000,
   goldfishLockTtlMs: 90 * 60_000,
-  graphFinalizerModel: 'gemini-3.8-flash-medium',
+  graphFinalizerModel: 'gemini-4-hydrogen-low',
   windows: { window5h: { burnKey: 'window5hPct', durationMs: 5 * 3_600_000 }, weekly: { burnKey: 'weeklyPct', durationMs: 7 * 86_400_000 } },
   capabilityKeys: ['physicsMath', 'adversarialAudit', 'codebaseBreadth', 'toolEndurance', 'speed'],
-  /** Estimates, not measurements: `estBurn` has never been calibrated against a real quota reading. */
+  /** `claude-sonnet-5-5` / `claude-opus-5-5` Goldfish burns are calibrated from PHYS-1A (125k out / 8.1M cacheRead, 5 stages) and TOOLS-5 (55k out / 4.85M cacheRead, 3 stages) with High/Max subagent thinking effort; other rows are estimates. */
   modelCapabilities: {
+    'gemini-4-carbon-high': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 3,
+      roleSuitability: { elephant: 0.99, goldfish: 0.96, worker: 0.99 },
+      estBurn: { elephant: { window5hPct: 3.6, weeklyPct: 0.95 }, goldfish: { window5hPct: 1.2, weeklyPct: 0.35 }, worker: { window5hPct: 4.8, weeklyPct: 1.2 } },
+      capabilities: { physicsMath: 0.99, adversarialAudit: 0.96, codebaseBreadth: 0.98, toolEndurance: 0.97, speed: 0.62 },
+      semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'stencil-conservation', 'boundary-conditions', 'wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'drift-audit', 'gpu-evaluators', 'simstate'],
+    },
+    'gemini-4-carbon-medium': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.9, goldfish: 0.88, worker: 0.9 },
+      estBurn: { elephant: { window5hPct: 2.4, weeklyPct: 0.65 }, goldfish: { window5hPct: 0.8, weeklyPct: 0.22 }, worker: { window5hPct: 3.2, weeklyPct: 0.8 } },
+      capabilities: { physicsMath: 0.92, adversarialAudit: 0.88, codebaseBreadth: 0.93, toolEndurance: 0.92, speed: 0.78 },
+      semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'code-fit', 'typescript-types', 'simstate'],
+    },
+    'gemini-4-carbon-low': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.72, goldfish: 0.76, worker: 0.82 },
+      estBurn: { elephant: { window5hPct: 1.6, weeklyPct: 0.42 }, goldfish: { window5hPct: 0.55, weeklyPct: 0.15 }, worker: { window5hPct: 2.1, weeklyPct: 0.52 } },
+      capabilities: { physicsMath: 0.8, adversarialAudit: 0.76, codebaseBreadth: 0.86, toolEndurance: 0.9, speed: 0.9 },
+      semanticTags: ['typescript-types', 'code-fit', 'stage-tests'],
+    },
     'gemini-4-argon-high': {
-      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2,
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 3,
       roleSuitability: { elephant: 0.98, goldfish: 0.88, worker: 1.0 },
       estBurn: { elephant: { window5hPct: 3.0, weeklyPct: 0.8 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 4.0, weeklyPct: 1.0 } },
-      capabilities: { physicsMath: 0.95, adversarialAudit: 0.88, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.75 },
+      capabilities: { physicsMath: 0.88, adversarialAudit: 0.88, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.78 },
       semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'drift-audit', 'gpu-evaluators', 'simstate'],
     },
-    'gemini-4-carbon-high': {
-      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2,
-      /** Registered 2026-11-10 for an operator-chosen Goldfish. Same Gemini 4 family as argon, scored below it, so routing is unchanged unless `model` names carbon. Estimates, not measurements. */
-      roleSuitability: { elephant: 0.8, goldfish: 0.8, worker: 0.8 },
-      estBurn: { elephant: { window5hPct: 3.0, weeklyPct: 0.8 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 4.0, weeklyPct: 1.0 } },
-      capabilities: { physicsMath: 0.8, adversarialAudit: 0.8, codebaseBreadth: 0.8, toolEndurance: 0.8, speed: 0.7 },
-      semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'code-fit-verification'],
+    'gemini-4-argon-medium': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.86, goldfish: 0.82, worker: 0.91 },
+      estBurn: { elephant: { window5hPct: 2.0, weeklyPct: 0.52 }, goldfish: { window5hPct: 0.7, weeklyPct: 0.18 }, worker: { window5hPct: 2.7, weeklyPct: 0.68 } },
+      capabilities: { physicsMath: 0.86, adversarialAudit: 0.8, codebaseBreadth: 0.92, toolEndurance: 0.94, speed: 0.85 },
+      semanticTags: ['webgpu', 'multi-file-refactor', 'typescript-types', 'stage-tests'],
+    },
+    'gemini-4-argon-low': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.68, goldfish: 0.74, worker: 0.8 },
+      estBurn: { elephant: { window5hPct: 1.3, weeklyPct: 0.34 }, goldfish: { window5hPct: 0.5, weeklyPct: 0.12 }, worker: { window5hPct: 1.8, weeklyPct: 0.45 } },
+      capabilities: { physicsMath: 0.74, adversarialAudit: 0.72, codebaseBreadth: 0.84, toolEndurance: 0.9, speed: 0.93 },
+      semanticTags: ['typescript-types', 'tooling-scripts', 'stage-tests'],
+    },
+    'gemini-pro-orchestrator': {
+      label: 'Orchestrator (Carbon)',
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2, promptOnly: true,
+      roleSuitability: { elephant: 0.92, goldfish: 0.0, worker: 0.97 },
+      estBurn: { elephant: { window5hPct: 2.74, weeklyPct: 0.72 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 3.65, weeklyPct: 0.91 } },
+      capabilities: { physicsMath: 0.97, adversarialAudit: 0.0, codebaseBreadth: 0.98, toolEndurance: 0.97, speed: 0.74 },
+      semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'mutation-harness', 'gpu-evaluators', 'simstate', 'stage-tests'],
+    },
+    'gemini-pro-orchestrator-argon': {
+      label: 'Orchestrator (Argon)',
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2, promptOnly: true,
+      roleSuitability: { elephant: 0.9, goldfish: 0.0, worker: 0.98 },
+      estBurn: { elephant: { window5hPct: 2.28, weeklyPct: 0.61 }, goldfish: { window5hPct: 0.9, weeklyPct: 0.25 }, worker: { window5hPct: 3.04, weeklyPct: 0.76 } },
+      capabilities: { physicsMath: 0.93, adversarialAudit: 0.0, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.89 },
+      semanticTags: ['webgpu', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'ui-state', 'session-controller', 'typescript-types', 'stage-tests'],
+    },
+    'gemini-4-hydrogen-xhigh': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 2,
+      roleSuitability: { elephant: 0.84, goldfish: 0.88, worker: 0.94 },
+      estBurn: { elephant: { window5hPct: 1.4, weeklyPct: 0.35 }, goldfish: { window5hPct: 0.65, weeklyPct: 0.16 }, worker: { window5hPct: 1.8, weeklyPct: 0.45 } },
+      capabilities: { physicsMath: 0.86, adversarialAudit: 0.86, codebaseBreadth: 0.9, toolEndurance: 0.92, speed: 0.84 },
+      semanticTags: ['adversarial-g1-g5', 'code-fit', 'typescript-types', 'ui-state', 'session-controller', 'tooling-scripts', 'vitest-port', 'stage-tests', 'ears-headers'],
+    },
+    'gemini-4-hydrogen-high': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 2,
+      roleSuitability: { elephant: 0.8, goldfish: 0.85, worker: 0.96 },
+      estBurn: { elephant: { window5hPct: 1.1, weeklyPct: 0.28 }, goldfish: { window5hPct: 0.5, weeklyPct: 0.12 }, worker: { window5hPct: 1.4, weeklyPct: 0.35 } },
+      capabilities: { physicsMath: 0.8, adversarialAudit: 0.83, codebaseBreadth: 0.89, toolEndurance: 0.92, speed: 0.95 },
+      semanticTags: ['tooling-scripts', 'ci-chore', 'docs-sweep', 'ears-headers', 'vitest-port', 'typescript-types', 'ui-state', 'session-controller', 'stage-tests'],
+    },
+    'gemini-4-hydrogen-medium': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 1,
+      roleSuitability: { elephant: 0.68, goldfish: 0.8, worker: 0.88 },
+      estBurn: { elephant: { window5hPct: 0.75, weeklyPct: 0.18 }, goldfish: { window5hPct: 0.45, weeklyPct: 0.1 }, worker: { window5hPct: 0.95, weeklyPct: 0.24 } },
+      capabilities: { physicsMath: 0.72, adversarialAudit: 0.75, codebaseBreadth: 0.84, toolEndurance: 0.92, speed: 0.98 },
+      semanticTags: ['tooling-scripts', 'ci-chore', 'docs-sweep', 'ears-headers', 'vitest-port', 'graph-semantic'],
+    },
+    'gemini-4-hydrogen-low': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 1,
+      roleSuitability: { elephant: 0.55, goldfish: 0.74, worker: 0.8 },
+      estBurn: { elephant: { window5hPct: 0.5, weeklyPct: 0.12 }, goldfish: { window5hPct: 0.42, weeklyPct: 0.08 }, worker: { window5hPct: 0.65, weeklyPct: 0.16 } },
+      capabilities: { physicsMath: 0.62, adversarialAudit: 0.68, codebaseBreadth: 0.8, toolEndurance: 0.92, speed: 0.98 },
+      semanticTags: ['docs-sweep', 'ears-headers', 'ci-chore', 'graph-semantic', 'tooling-scripts'],
     },
     'claude-fable-5-2': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 3, cliModel: 'claude-fable-5-2[1m]',
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       roleSuitability: { elephant: 0.98, goldfish: 1.0, worker: 0.75 },
       estBurn: { elephant: { window5hPct: 75.0, weeklyPct: 15.0 }, goldfish: { window5hPct: 26.0, weeklyPct: 5.5 }, worker: { window5hPct: 85.0, weeklyPct: 18.0 } },
       capabilities: { physicsMath: 0.99, adversarialAudit: 0.99, codebaseBreadth: 0.92, toolEndurance: 0.6, speed: 0.55 },
@@ -126,15 +241,17 @@ export const CONFIG = {
     },
     'claude-opus-5-5': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 2,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       roleSuitability: { elephant: 0.96, goldfish: 1.0, worker: 0.72 },
-      estBurn: { elephant: { window5hPct: 60.0, weeklyPct: 12.0 }, goldfish: { window5hPct: 18.0, weeklyPct: 3.5 }, worker: { window5hPct: 70.0, weeklyPct: 15.0 } },
+      estBurn: { elephant: { window5hPct: 60.0, weeklyPct: 12.0 }, goldfish: { window5hPct: 15.0, weeklyPct: 3.0 }, worker: { window5hPct: 70.0, weeklyPct: 15.0 } },
       capabilities: { physicsMath: 0.98, adversarialAudit: 0.99, codebaseBreadth: 0.85, toolEndurance: 0.55, speed: 0.6 },
       semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'stencil-conservation', 'tautology-detection', 'macro-dag', 'adr-synthesis', 'wgsl', 'electrostatics', 'boundary-conditions'],
     },
     'claude-sonnet-5-5': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 1,
+      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       roleSuitability: { elephant: 0.88, goldfish: 0.96, worker: 0.8 },
-      estBurn: { elephant: { window5hPct: 28.0, weeklyPct: 5.5 }, goldfish: { window5hPct: 7.0, weeklyPct: 1.4 }, worker: { window5hPct: 35.0, weeklyPct: 7.0 } },
+      estBurn: { elephant: { window5hPct: 28.0, weeklyPct: 5.5 }, goldfish: { window5hPct: 8.5, weeklyPct: 1.8 }, worker: { window5hPct: 35.0, weeklyPct: 7.0 } },
       capabilities: { physicsMath: 0.84, adversarialAudit: 0.93, codebaseBreadth: 0.84, toolEndurance: 0.7, speed: 0.88 },
       semanticTags: ['adversarial-g1-g5', 'code-fit-verification', 'typescript-types', 'ui-state', 'simstate', 'session-controller', 'test-oracle-audit', 'mutant-sufficiency', 'stage-tests'],
     },
@@ -152,13 +269,20 @@ export const CONFIG = {
       capabilities: { physicsMath: 0.55, adversarialAudit: 0.65, codebaseBreadth: 0.75, toolEndurance: 0.9, speed: 0.99 },
       semanticTags: ['docs-sweep', 'ears-headers', 'css-layout', 'g1-g5-lightweight', 'ci-chore', 'graph-semantic'],
     },
+    'gemini-3.8-flash-low': {
+      host: 'antigravity', family: 'flash', quotaPool: 'antigravity_ultra', tierRank: 0,
+      roleSuitability: { elephant: 0.4, goldfish: 0.7, worker: 0.68 },
+      estBurn: { elephant: { window5hPct: 0.5, weeklyPct: 0.12 }, goldfish: { window5hPct: 0.2, weeklyPct: 0.04 }, worker: { window5hPct: 0.6, weeklyPct: 0.15 } },
+      capabilities: { physicsMath: 0.48, adversarialAudit: 0.58, codebaseBreadth: 0.7, toolEndurance: 0.88, speed: 0.99 },
+      semanticTags: ['docs-sweep', 'ears-headers', 'ci-chore'],
+    },
   },
   quotaPools: {
     claude_pro: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 25, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 20, resetsAt: null } },
     antigravity_ultra: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 15, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 15, resetsAt: null } },
   },
   roleHostPreferences: { elephant: 'claude', goldfish: 'antigravity', worker: 'antigravity' },
-  hostElephants: { claude: 'claude-opus-5-5', antigravity: 'gemini-4-argon-high' },
+  hostElephants: { claude: 'claude-opus-5-5', antigravity: 'gemini-4-carbon-high' },
   /** Text that makes a phase physics work. Test file names and the embedded Worker Contract must not match. */
   physicsWork: /\.wgsl\b|src\/webgpu\/stages\/|\b(?:Poisson|Mehrstellen|Boris)\b|\bFermi pressure\b|\bconservation (?:law|formula|budget)/,
   specEnd: /^(?:## Open Checkpoints|\* \*\*Missing Information)/m,
@@ -198,12 +322,15 @@ function liveWindow(window, now) {
   return now > resetMs ? { ...window, remainingPct: 100, state: 'normal', resetsAt: null } : window;
 }
 
-/** One pool's state for one dispatch: a window is `exhausted` if the dispatch cannot fit, `low` if it would end at or below the threshold. */
+/** One pool's state for one dispatch: a window is `exhausted` if the dispatch cannot fit, `low` if it would end at or below the threshold. Hydrogen models check `pool.hydrogenWindow5h` for `window5h` when synced live. */
 export function evaluatePoolQuota(pool, model, role, now = Date.now()) {
   const states = {};
   const remaining = [];
   for (const [name, { burnKey }] of Object.entries(CONFIG.windows)) {
-    const window = liveWindow(pool[name], now);
+    const rawWindow = name === 'window5h' && model.quotaSubpool === 'hydrogen' && typeof pool.hydrogenWindow5h?.remainingPct === 'number'
+      ? { lowThresholdPct: pool.window5h.lowThresholdPct, state: 'normal', ...pool.hydrogenWindow5h }
+      : pool[name];
+    const window = liveWindow(rawWindow, now);
     const burn = model.estBurn[role][burnKey];
     remaining.push(window.remainingPct);
     if (window.state === 'exhausted' || window.remainingPct <= 0 || window.remainingPct < burn) states[name] = 'exhausted';
@@ -253,25 +380,29 @@ export function demandFromText({ phaseId, role, text, hasMutants = false, taskHi
 
 /** Deficit-Penalized Sufficiency: a shortfall costs twice its size, a surplus earns little, so a stronger model is not preferred for capacity it will not use. */
 export function scoreModel(id, model, demand, role, elephantFamily = null) {
+  const burn = model.estBurn[role];
+  const suitability = model.roleSuitability[role] ?? 0;
+  if (suitability <= 0) {
+    return { id, host: model.host, family: model.family, quotaPool: model.quotaPool, tierRank: model.tierRank, estBurn: burn, roleSuitability: suitability, fitScore: -1, capabilityAlignment: 0, tagSimilarity: 0, matchedTags: [], diversityBonus: 0, burnEfficiencyCost: 0 };
+  }
   let sufficiency = 0;
   for (const key of CONFIG.capabilityKeys) {
     const gap = demand.D[key] - model.capabilities[key];
     sufficiency += demand.W[key] * (gap > 0 ? 1 - 2 * gap : 1 - 0.15 * gap);
   }
-  const capabilityAlignment = model.roleSuitability[role] * sufficiency;
+  const capabilityAlignment = suitability * sufficiency;
   const matchedTags = model.semanticTags.filter((tag) => demand.semanticTokens.includes(tag));
   const tagSimilarity = Math.min(1, matchedTags.length / Math.max(1, Math.min(demand.semanticTokens.length, 5)));
   const diversityBonus = role === 'goldfish' && elephantFamily && model.family !== elephantFamily ? 0.18 : 0;
-  const burn = model.estBurn[role];
   const burnEfficiencyCost = (burn.window5hPct / 100) * 0.22 + (burn.weeklyPct / 100) * 0.35;
   const fitScore = 0.6 * capabilityAlignment + 0.25 * tagSimilarity + diversityBonus - burnEfficiencyCost;
-  return { id, host: model.host, family: model.family, quotaPool: model.quotaPool, tierRank: model.tierRank, estBurn: burn, fitScore, capabilityAlignment, tagSimilarity, matchedTags, diversityBonus, burnEfficiencyCost };
+  return { id, host: model.host, family: model.family, quotaPool: model.quotaPool, tierRank: model.tierRank, estBurn: burn, roleSuitability: suitability, fitScore, capabilityAlignment, tagSimilarity, matchedTags, diversityBonus, burnEfficiencyCost };
 }
 
-/** Ranks every model, and takes the best on the preferred host as `primaryMatch`. */
+/** Ranks every model, and takes the best eligible model on the preferred host as `primaryMatch`. */
 export function rankModels({ role, demand, models = CONFIG.modelCapabilities, preferredHost, elephantFamily = null }) {
   const fullScorecard = Object.entries(models).map(([id, model]) => scoreModel(id, model, demand, role, elephantFamily)).sort((a, b) => b.fitScore - a.fitScore);
-  const primaryMatch = fullScorecard.find((entry) => entry.host === preferredHost);
+  const primaryMatch = fullScorecard.find((entry) => entry.host === preferredHost && entry.roleSuitability > 0) ?? fullScorecard.find((entry) => entry.host === preferredHost);
   if (!primaryMatch) throw new Error(`No model runs on host ${preferredHost}.`);
   return { role, demand, primaryMatch, fullScorecard };
 }
@@ -280,17 +411,21 @@ export function rankModels({ role, demand, models = CONFIG.modelCapabilities, pr
 export function evaluateQuotaApprovalGate({ role, phaseId, match, pools, models = CONFIG.modelCapabilities, elephantFamily = null, confirmQuotaDecision, approvedModel, now = Date.now() }) {
   const { primaryMatch, fullScorecard } = match;
   const quotaOf = (entry) => evaluatePoolQuota(pools[entry.quotaPool], models[entry.id], role, now);
+  const eligible = (entry) => (entry.roleSuitability ?? models[entry.id]?.roleSuitability?.[role] ?? 1) > 0;
+  if (!eligible(primaryMatch)) throw new Error(`${primaryMatch.id} is not permitted for role ${role}.`);
   const primaryQuota = quotaOf(primaryMatch);
   const scored = (entry) => ({ model: entry.id, fitScore: entry.fitScore, estBurn: entry.estBurn });
 
-  const lowerCandidates = fullScorecard.filter((entry) => entry.quotaPool === primaryMatch.quotaPool && entry.tierRank < primaryMatch.tierRank);
+  const lowerCandidates = fullScorecard
+    .filter((entry) => entry.quotaPool === primaryMatch.quotaPool && entry.tierRank < primaryMatch.tierRank && eligible(entry))
+    .sort((a, b) => b.tierRank - a.tierRank || b.fitScore - a.fitScore);
   const lower = lowerCandidates.find((entry) => quotaOf(entry).effectiveState !== 'exhausted') ?? lowerCandidates[0];
   const downgradeQuota = lower ? quotaOf(lower) : null;
   const downgrade = lower ? { ...scored(lower), state: downgradeQuota.effectiveState, viable: downgradeQuota.effectiveState !== 'exhausted' } : { model: null, viable: false, reason: 'No lower-tier model on this provider.' };
 
   const otherPool = Object.keys(pools).find((name) => name !== primaryMatch.quotaPool);
   const composite = (name) => Math.min(...Object.keys(CONFIG.windows).map((key) => liveWindow(pools[name][key], now).remainingPct));
-  const alternative = composite(otherPool) > composite(primaryMatch.quotaPool) ? fullScorecard.find((entry) => entry.quotaPool === otherPool) : null;
+  const alternative = composite(otherPool) > composite(primaryMatch.quotaPool) ? fullScorecard.find((entry) => entry.quotaPool === otherPool && eligible(entry)) : null;
   const alternativeQuota = alternative ? quotaOf(alternative) : null;
   const switchProvider = alternative
     ? {
@@ -309,6 +444,7 @@ export function evaluateQuotaApprovalGate({ role, phaseId, match, pools, models 
   if (approvedModel) {
     const entry = fullScorecard.find((candidate) => candidate.id === approvedModel);
     if (!entry) throw new Error(`Unknown model ${approvedModel}.`);
+    if (!eligible(entry)) throw new Error(`${approvedModel} is not permitted for role ${role}.`);
     if (quotaOf(entry).effectiveState === 'exhausted') throw new Error(`${approvedModel} has no quota left for this dispatch.`);
     return { allowed: true, selected: entry, decision: 'approved_model' };
   }
@@ -381,15 +517,47 @@ export function parseGoldfishReport(text) {
 /** Reads per-model quota from a `GetUserStatus` response, keeping only models the router may use. */
 export function quotaFromUserStatus(status) {
   const configs = status?.userStatus?.cascadeModelConfigData?.clientModelConfigs ?? [];
-  const byId = new Map(MODEL_ALLOWLIST.map((id) => [id, id.replace(/^gemini-/, '').replace(/-(high|medium|low)$/, ' ($1)').replace(/-/g, ' ').toLowerCase()]));
+  const entries = Object.entries(HUB_LABEL_BY_ID);
+  const seen = new Set();
   const result = [];
   for (const config of configs) {
+    const directId = [config?.modelId, config?.modelOrAlias?.model].find((id) => MODEL_ALLOWLIST.includes(id));
     const label = String(config?.label ?? '').toLowerCase();
-    for (const [id, wanted] of byId) {
-      if (label === `gemini ${wanted}`) result.push({ model: id, remainingFraction: config.quotaInfo?.remainingFraction ?? null, resetTime: config.quotaInfo?.resetTime ?? null });
-    }
+    const byLabel = directId ?? entries.find(([, wanted]) => label === wanted)?.[0] ?? null;
+    if (!byLabel || seen.has(byLabel)) continue;
+    seen.add(byLabel);
+    result.push({ model: byLabel, remainingFraction: config.quotaInfo?.remainingFraction ?? null, resetTime: config.quotaInfo?.resetTime ?? null });
   }
   return result;
+}
+
+/** Caps an effort level downward to the highest level supported by `modelId`. */
+export function capClaudeEffort(level, modelId) {
+  if (!CLAUDE_EFFORTS.includes(level)) throw new Error(`Unknown Claude effort ${level} (expected ${CLAUDE_EFFORTS.join(', ')}).`);
+  const supported = CONFIG.modelCapabilities[modelId]?.supportedEfforts;
+  if (!Array.isArray(supported) || supported.includes(level)) return level;
+  for (let i = CLAUDE_EFFORTS.indexOf(level) - 1; i >= 0; i--) {
+    if (supported.includes(CLAUDE_EFFORTS[i])) return CLAUDE_EFFORTS[i];
+  }
+  return supported[0] ?? 'medium';
+}
+
+/** Resolves coordinator + per-stage Claude Goldfish efforts (asymmetric high/xhigh/max by profile, with optional override). */
+export function resolveGoldfishEffort({ id, stages = STAGES, profile, model = 'claude-opus-5-5', goldfishEffort } = {}) {
+  const effectiveProfile = profile ?? (/^PHYS-/.test(String(id ?? '')) ? 'physics' : 'standard');
+  const defaults = effectiveProfile === 'physics' ? PHYSICS_GOLDFISH_EFFORTS : STANDARD_GOLDFISH_EFFORTS;
+  const effort = { coordinator: capClaudeEffort('medium', model) };
+  const overrideObj = goldfishEffort && typeof goldfishEffort === 'object' ? goldfishEffort : null;
+  if (typeof goldfishEffort === 'string') {
+    capClaudeEffort(goldfishEffort, model);
+  } else if (overrideObj?.coordinator !== undefined) {
+    effort.coordinator = capClaudeEffort(overrideObj.coordinator, model);
+  }
+  for (const stage of stages) {
+    const raw = typeof goldfishEffort === 'string' ? goldfishEffort : (overrideObj?.[stage] ?? defaults[stage] ?? 'high');
+    effort[stage] = capClaudeEffort(raw, model);
+  }
+  return effort;
 }
 
 function defaultSpawnDetached(command, cwd) {
@@ -404,8 +572,9 @@ export function extractRemoteUrl(paneText) {
   return match ? match[0].replace(/[).,;:]+$/, '') : null;
 }
 
-/** The `--agents` JSON for a Claude Goldfish: one `goldfish-g<k>` per stage, read-and-write-own-file tools only, the coordinator's model. */
-export function goldfishAgents({ id, stages, root }) {
+/** The `--agents` JSON for a Claude Goldfish: one `goldfish-g<k>` per stage, read-and-write-own-file tools only, the coordinator's model and asymmetric stage effort. */
+export function goldfishAgents({ id, stages, root, profile, model = 'claude-opus-5-5', goldfishEffort }) {
+  const resolved = resolveGoldfishEffort({ id, stages, profile, model, goldfishEffort });
   const agents = {};
   for (const stage of stages) {
     const file = `.agent/tmp/phase-${id}-goldfish-${stage}.md`;
@@ -421,6 +590,7 @@ export function goldfishAgents({ id, stages, root }) {
       ].join('\n'),
       tools: GOLDFISH_STAGE_TOOLS,
       model: 'inherit',
+      effort: resolved[stage],
     };
   }
   return agents;
@@ -499,6 +669,7 @@ export function createRepoTools({
     const base = defaultRegistry();
     for (const [name, pool] of Object.entries(base.quotaPools)) {
       for (const window of Object.keys(CONFIG.windows)) pool[window] = { ...pool[window], ...stored.quotaPools?.[name]?.[window] };
+      if (stored.quotaPools?.[name]?.hydrogenWindow5h) pool.hydrogenWindow5h = { ...stored.quotaPools[name].hydrogenWindow5h };
     }
     return { ...base, ...stored, quotaPools: base.quotaPools, roleHostPreferences: { ...base.roleHostPreferences, ...stored.roleHostPreferences } };
   };
@@ -591,7 +762,8 @@ export function createRepoTools({
   };
 
   const handoff = async ({ role, phaseId, model, prompt, title, mode }) => {
-    if (mode !== 'prompt_only') {
+    const forcePromptOnly = Boolean(CONFIG.modelCapabilities[model]?.promptOnly);
+    if (mode !== 'prompt_only' && !forcePromptOnly) {
       const started = await startConversation(title, model, prompt);
       if (started.started) {
         recordDispatch({ phaseId, role, model, conversationId: started.conversationId, mode: 'desktop' });
@@ -601,7 +773,7 @@ export function createRepoTools({
       return { mode: 'prompt_only', phaseId, model, conversationId: null, prompt, hubError: started.error };
     }
     recordDispatch({ phaseId, role, model, conversationId: null, mode: 'prompt_only' });
-    return { mode: 'prompt_only', phaseId, model, conversationId: null, prompt };
+    return { mode: 'prompt_only', ...(forcePromptOnly ? { promptOnly: true } : {}), phaseId, model, conversationId: null, prompt };
   };
 
   const fetchQuota = async () => {
@@ -621,15 +793,28 @@ export function createRepoTools({
     }
   };
 
-  /** The Hub's reading replaces the ledger's estimate for the one window it reports. An operator's `low` or `exhausted` holds until that window resets. */
+  /** The Hub's reading replaces the ledger's estimate for the one window it reports: frontier models drive `window5h`, while `Hydrogen` drives `hydrogenWindow5h` so high Hydrogen quota never masks low Carbon/Argon quota. An operator's `low` or `exhausted` holds until that window resets. */
   const syncLiveQuota = async (registry, now = Date.now()) => {
     const readings = (await fetchQuota()).quota?.filter((q) => typeof q.remainingFraction === 'number') ?? [];
     const allowlisted = readings.filter((q) => MODEL_ALLOWLIST.includes(q.model));
-    const fractions = allowlisted.length > 0 ? allowlisted : readings;
-    if (fractions.length === 0) return registry;
-    const reading = fractions.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
+    const poolReadings = allowlisted.length > 0 ? allowlisted : readings;
+    if (poolReadings.length === 0) return registry;
+    const frontier = allowlisted.filter((q) => FRONTIER_AGY_MODELS.has(q.model));
+    const primaryReadings = frontier.length > 0 ? frontier : poolReadings;
+    const reading = primaryReadings.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
     const current = liveWindow(registry.quotaPools.antigravity_ultra.window5h, now);
     registry.quotaPools.antigravity_ultra.window5h = { ...current, remainingPct: reading.remainingFraction * 100, resetsAt: reading.resetTime ?? current.resetsAt, lastSyncedAt: new Date(now).toISOString() };
+    const hydrogen = allowlisted.filter((q) => HYDROGEN_AGY_MODELS.has(q.model));
+    if (hydrogen.length > 0) {
+      const hReading = hydrogen.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
+      registry.quotaPools.antigravity_ultra.hydrogenWindow5h = {
+        remainingPct: hReading.remainingFraction * 100,
+        state: 'normal',
+        lowThresholdPct: current.lowThresholdPct,
+        resetsAt: hReading.resetTime ?? current.resetsAt,
+        lastSyncedAt: new Date(now).toISOString(),
+      };
+    }
     return registry;
   };
 
@@ -713,7 +898,7 @@ export function createRepoTools({
     const match = matchModelForDispatch({ role, phaseId: id, preferredHost, taskHints }, registry);
     const primaryMatch = model ? match.fullScorecard.find((entry) => entry.id === model) : match.primaryMatch;
     const gate = evaluateQuotaApprovalGate({ role, phaseId: id, match: { ...match, primaryMatch }, pools: registry.quotaPools, models: modelsWithOverrides(registry.capabilityOverrides), elephantFamily: elephantFamily(registry), confirmQuotaDecision, approvedModel });
-    return { ...gate, registry };
+    return { ...gate, demand: match.demand, registry };
   };
 
   /** Records who runs a role, and deducts burn only for a launch. A later launch at the same checkpoint is a new attempt: a failed one never reaches here. */
@@ -791,10 +976,11 @@ export function createRepoTools({
     }
   };
 
-  /** Starts a Claude Goldfish detached in a `tmux` PTY: a thin coordinator that fans the stages out to `--agents` subagents. A review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
-  const launchClaudeGoldfish = async ({ id, model, sessionId, mode, stages, remoteControl = true }) => {
+  /** Starts a Claude Goldfish detached in a `tmux` PTY: a thin coordinator (`--effort medium` by default) that fans the stages out to `--agents` subagents with asymmetric high/xhigh/max efforts. A review takes many minutes and a dispatch returns at once. `prompt_only` hands the same command to the operator. */
+  const launchClaudeGoldfish = async ({ id, model, sessionId, mode, stages, profile, goldfishEffort, remoteControl = true }) => {
+    const resolvedEfforts = resolveGoldfishEffort({ id, stages, profile, model, goldfishEffort });
     const prompt = goldfishCoordinatorPrompt({ id, stages });
-    const agents = JSON.stringify(goldfishAgents({ id, stages, root }));
+    const agents = JSON.stringify(goldfishAgents({ id, stages, root, profile, model, goldfishEffort }));
     const claudeBin = resolveClaudeBin();
     const tmuxSession = goldfishTmuxSession(id);
     const claude = [
@@ -809,6 +995,8 @@ export function createRepoTools({
       'acceptEdits',
       '--model',
       claudeCliModel(model),
+      '--effort',
+      resolvedEfforts.coordinator,
       '--session-id',
       sessionId,
       '--tools',
@@ -834,17 +1022,17 @@ export function createRepoTools({
           elephantActionRequired: `Print operatorLink to the operator now, as a clickable Markdown link: ${`[Goldfish ${id} — Claude Web Live Session](${remoteUrl})`}`,
         }
       : {};
-    return { mode: launched ? 'claude' : 'prompt_only', phaseId: id, model, conversationId: sessionId, remoteUrl, ...link, stages, prompt, command };
+    return { mode: launched ? 'claude' : 'prompt_only', phaseId: id, model, conversationId: sessionId, remoteUrl, ...link, stages, efforts: resolvedEfforts, prompt, command };
   };
 
-  const dispatchGoldfish = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel, remoteControl }) => {
+  const dispatchGoldfish = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel, remoteControl, goldfishEffort }) => {
     const id = requirePhase(phaseId);
     if (model !== undefined && model !== null) requireAllowlisted(model);
     if (customReadLock(root) !== null) throw new Error('A Goldfish lock is already active; finish it with complete_goldfish or clear it with restore_locks.');
     ladder('export-slice', id);
     const gate = await gateDispatch({ role: 'goldfish', id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel });
     if (!gate.allowed) return gate.payload;
-    const { selected, registry, decision } = gate;
+    const { selected, registry, decision, demand } = gate;
     const onClaude = selected.host === 'claude';
     const sessionId = onClaude ? randomUUID() : undefined;
     const stages = skipsG3G4(id) ? ['G1', 'G2', 'G5'] : STAGES;
@@ -857,7 +1045,7 @@ export function createRepoTools({
     for (const suffix of ['log', 'exit']) fs.rmSync(tmp(`phase-${id}-goldfish-claude.${suffix}`), { force: true });
     const prompt = `Review phase ${id}. Read .agent/tmp/phase-${id}-goldfish-prompt.md and follow it exactly. Write your report where it says.`;
     const started = onClaude
-      ? await launchClaudeGoldfish({ id, model: selected.id, sessionId, mode, stages, remoteControl: remoteControl !== false && process.env.EC_GOLDFISH_REMOTE_CONTROL !== '0' })
+      ? await launchClaudeGoldfish({ id, model: selected.id, sessionId, mode, stages, profile: demand?.profile, goldfishEffort, remoteControl: remoteControl !== false && process.env.EC_GOLDFISH_REMOTE_CONTROL !== '0' })
       : await handoff({ role: 'goldfish', phaseId: id, model: selected.id, prompt, title: `Goldfish ${id}`, mode });
     if (started.remoteUrl) {
       const current = readJson(LOCK);

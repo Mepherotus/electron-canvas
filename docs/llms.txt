@@ -8,7 +8,7 @@ All links below are relative to this `docs/` directory.
 - [Architecture Overview](architecture.md): System topology, Mermaid data-flow graph, module boundaries, curriculum presets, and teacher authoring.
 - [Known Inconsistencies](KNOWN-INCONSISTENCIES.md): READ before trusting ADRs or file headers; code and passing tests win over prose.
 - [Implementation Ladder](IMPLEMENTATION-LADDER.md): Living phase DAG with status, specs and agent prompts (`npm run ladder status`).
-- [Agent Commands](AGENT-COMMANDS.md): On-demand command reference: measurement, browser checks, graph tooling, mutation gate and WebGPU debugging.
+- [Agent Commands](AGENT-COMMANDS.md): On-demand command reference: RTX worker-pool contracts (`test:long:rtx`), browser checks, `Carbon`/`Argon`/`Hydrogen`/`Orchestrator` routing, asymmetric Claude Goldfish effort, `Hydrogen` `graph:semantic`, and mutation gates.
 - [Elephant–Goldfish Workflow](../.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md): Routes each role to its contract. The Worker Contract binds every phase: handoff notes override spec text, measure with `--engine gpu` over 3 seeds, never weaken tests or tune constants to pass.
 - [Friction Logs](logs/README.md): Append-only elephant, goldfish and worker friction logs in one standard entry format; triaged by the elephant into skill and directive fixes.
 - [UI/UX Specification](UI-UX-SPEC.md): Shell layout, `PointerArbiter`, HUD `safeRect`, and `screenToGrid` / `gridToScreen` contracts.

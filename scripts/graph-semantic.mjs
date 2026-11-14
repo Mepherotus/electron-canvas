@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * @module scripts/graph-semantic.mjs — `npm run graph:semantic` gate: semantic (LLM) Graphify refresh for Antigravity, with a deterministic zero-token fallback so a keyless OAuth shell never fails the gate.
- * @scope Owns the `--step prepare|merge|finalize` pipeline around `scripts/graph_update_steps.py`, the headless `agy` spawn, the guard order (Claude Code firewall, mutation-lock pause), backend selection (Gemini API key, then `GRAPHIFY_OLLAMA_MODEL`, then `agy`, then the AST + WGSL fallback) and the step sequence `graph:docs` → `graphify extract` → `pruneGeneratedSemantic` → `graphify update .` → `graphify label --missing-only`.
+ * @scope Owns the `--step prepare|merge|finalize` pipeline around `scripts/graph_update_steps.py`, the headless `agy` spawn on `gemini-4-hydrogen-low` (`EC_GRAPH_MODEL` override, automatic fallback to `gemini-3.8-flash-medium`), the guard order (Claude Code firewall, mutation-lock pause), backend selection (Gemini API key, then `GRAPHIFY_OLLAMA_MODEL`, then `agy`, then the AST + WGSL fallback) and the step sequence `graph:docs` → `graphify extract` → `pruneGeneratedSemantic` → `graphify update .` → `graphify label --missing-only`.
  * @anti-scope Must never run inside Claude Code, never run while `.mutation-lock.json` exists, never pass `--force` (the shrink guard stays armed), and never pass `--no-viz` to `graphify update` (it rejects the option with exit 2; `extract` ignores it).
  * @invariants
  * - WHEN `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set, THE gate SHALL print the BLOCKED message and exit 1 before running anything.
  * - WHEN `.mutation-lock.json` exists, THE gate SHALL print the PAUSED message and exit 0 without touching `graphify-out/`.
  * - WHEN `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set, THE gate SHALL extract with `--backend gemini`; otherwise WHEN `GRAPHIFY_OLLAMA_MODEL` is set, with `--backend ollama --model <it>`; and SHALL exit with the first non-zero step status.
- * - WHEN no key or Ollama model is set and `agy` is signed in and offers `AGY_MODEL`, THE gate SHALL drive every deterministic step itself and spawn `agy -p` on `AGY_MODEL` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists.
+ * - WHEN no key or Ollama model is set and `agy` is signed in and offers a primary model (`EC_GRAPH_MODEL`, `gemini-4-hydrogen-low`, `gemini-4-hydrogen-medium`, or `gemini-3.8-flash-medium`), THE gate SHALL drive every deterministic step itself and spawn `agy -p` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists; IF the primary model fails during Extract/merge or Label/finalize and `gemini-3.8-flash-medium` is available, THE gate SHALL restore the stage snapshot and retry that stage once on `gemini-3.8-flash-medium`.
  * - WHEN the gate spawns `agy`, THE gate SHALL grant `write_file` on the exact expected output files through a session-only `--settings` value, and SHALL never pass `--dangerously-skip-permissions`.
  * - WHEN `agy` exits 0 without writing its expected files, THE gate SHALL exit 1 instead of continuing.
  * - WHEN every step of a semantic refresh succeeds, on either the key or the `agy` route, THE gate SHALL write `finalized` to the status file and print a final `finalized` line, and SHALL do neither otherwise.
@@ -38,7 +38,9 @@ const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
 // AGY_BIN and GRAPHIFY_PYTHON do the same for `agy` and Graphify's interpreter.
 const AGY = process.env.AGY_BIN || 'agy';
-const AGY_MODEL = 'gemini-3.8-flash-medium';
+const PRIMARY_AGY_MODEL = 'gemini-4-hydrogen-low';
+const SECONDARY_HYDROGEN_MODEL = 'gemini-4-hydrogen-medium';
+const FALLBACK_AGY_MODEL = 'gemini-3.8-flash-medium';
 const AGY_MODELS_TIMEOUT_MS = 45_000;
 const AGY_PROMPT = (section) => `Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands.`;
 const LABELS_NEW = path.join('graphify-out', '.graphify_labels_new.json');
@@ -151,27 +153,48 @@ function runStep(name) {
   return 0;
 }
 
-/** Returns null when `agy` is signed in and offers AGY_MODEL, or why it does not. `--help` alone passes while signed out. */
-function agyProblem() {
+/** Returns ordered candidate models when `agy` is signed in (`EC_GRAPH_MODEL` or `gemini-4-hydrogen-low`, plus fallback `gemini-3.8-flash-medium`), or why it does not. `--help` alone passes while signed out. */
+function selectAgyModels() {
   const res = spawnSync(AGY, ['models'], { env: ENV, encoding: 'utf8', timeout: AGY_MODELS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
   const output = `${res.stdout ?? ''}${res.stderr ?? ''}`;
-  if (res.status === 0 && output.includes(AGY_MODEL)) return null;
-  const problem = res.error
-    ? res.error.message
-    : /sign in/i.test(output)
-      ? 'agy is signed out'
-      : res.status === 0
-        ? `agy does not offer ${AGY_MODEL}`
-        : `exit ${res.status}: ${output.trim().slice(0, 300)}`;
-  log(`agy unavailable: ${problem}`);
-  return problem;
+  const logUnavailable = (problem) => {
+    log(`agy unavailable: ${problem}`);
+    return { problem, models: [] };
+  };
+  if (res.error) return logUnavailable(res.error.message);
+  if (/sign in/i.test(output)) return logUnavailable('agy is signed out');
+  if (res.status !== 0) return logUnavailable(`exit ${res.status}: ${output.trim().slice(0, 300)}`);
+
+  const hasModel = (id) => new RegExp(`(?:^|\\s)${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'm').test(output);
+  const override = process.env.EC_GRAPH_MODEL?.trim() || '';
+  if (override) {
+    if (hasModel(override)) {
+      const models = override !== FALLBACK_AGY_MODEL && hasModel(FALLBACK_AGY_MODEL) ? [override, FALLBACK_AGY_MODEL] : [override];
+      return { problem: null, models };
+    }
+    if (override !== FALLBACK_AGY_MODEL && hasModel(FALLBACK_AGY_MODEL)) {
+      console.error(`${TAG} requested EC_GRAPH_MODEL=${override} not offered by agy; using ${FALLBACK_AGY_MODEL}.`);
+      log(`requested EC_GRAPH_MODEL=${override} unavailable; using ${FALLBACK_AGY_MODEL}`);
+      return { problem: null, models: [FALLBACK_AGY_MODEL] };
+    }
+    return logUnavailable(`agy does not offer ${override}`);
+  }
+
+  const primary = [PRIMARY_AGY_MODEL, SECONDARY_HYDROGEN_MODEL, FALLBACK_AGY_MODEL].find(hasModel) ?? null;
+  if (!primary) return logUnavailable(`agy does not offer ${PRIMARY_AGY_MODEL}`);
+  const models = primary !== FALLBACK_AGY_MODEL && hasModel(FALLBACK_AGY_MODEL) ? [primary, FALLBACK_AGY_MODEL] : [primary];
+  if (primary !== PRIMARY_AGY_MODEL) {
+    console.error(`${TAG} primary model ${PRIMARY_AGY_MODEL} unavailable; starting with ${primary}.`);
+    log(`primary model ${PRIMARY_AGY_MODEL} unavailable; starting with ${primary}`);
+  }
+  return { problem: null, models };
 }
 
-/** Runs one skill section headlessly, allowed to write only `files` and nothing else. */
-function agyTask(section, files) {
+/** Runs one skill section headlessly on `model`, allowed to write only `files` and nothing else. */
+function agyTask(section, files, model) {
   const allow = files.flatMap((file) => [`write_file(${file})`, `write_file(${path.join(ROOT, file)})`]);
   const settings = JSON.stringify({ permissions: { allow } });
-  return step(`headless ${section}`, AGY, ['-p', AGY_PROMPT(section), '--model', AGY_MODEL, '--settings', settings]);
+  return step(`headless ${section} (${model})`, AGY, ['-p', AGY_PROMPT(section), '--model', model, '--settings', settings]);
 }
 
 function chunkFiles(count) {
@@ -184,23 +207,73 @@ function missingOutput(section, files) {
   return true;
 }
 
-/** Keyless semantic refresh: every deterministic step runs here, and `agy` only writes data files. */
-function refreshWithAgy() {
+const LOG_BASENAME = path.basename(LOG_FILE);
+
+/** Snapshots regular files in `graphify-out/` (except the append-only semantic log) so a failed fallback attempt leaves zero partial state. */
+function snapshotGraphifyState() {
+  const dir = path.join(ROOT, 'graphify-out');
+  const files = new Map();
+  if (!fs.existsSync(dir)) return files;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.name === LOG_BASENAME) continue;
+    files.set(entry.name, fs.readFileSync(path.join(dir, entry.name)));
+  }
+  return files;
+}
+
+function restoreGraphifyState(snap) {
+  const dir = path.join(ROOT, 'graphify-out');
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.name === LOG_BASENAME || snap.has(entry.name)) continue;
+    fs.rmSync(path.join(dir, entry.name), { force: true });
+  }
+  for (const [name, content] of snap) fs.writeFileSync(path.join(dir, name), content);
+}
+
+/** Runs Extract + merge on `model`, retrying once on the fallback model if Extract/merge fails and restores state cleanly. */
+function runExtractAndMerge(chunks, model) {
+  for (const file of chunks) fs.rmSync(path.join(ROOT, file), { force: true });
+  const status = agyTask('Extract', chunks, model);
+  if (status !== 0) return status;
+  if (missingOutput('Extract', chunks)) return 1;
+  return runStep('merge');
+}
+
+function runLabelAndFinalize(model) {
+  fs.rmSync(path.join(ROOT, LABELS_NEW), { force: true });
+  const status = agyTask('Label', [LABELS_NEW], model);
+  if (status !== 0) return status;
+  if (missingOutput('Label', [LABELS_NEW])) return 1;
+  const finStatus = runStep('finalize');
+  if (finStatus !== 0) return finStatus;
+  return readStatus().state === 'finalized' ? 0 : 1;
+}
+
+/** Keyless semantic refresh: every deterministic step runs here, and `agy` only writes data files with automatic fallback on primary failure. */
+function refreshWithAgy(models) {
   let status = runStep('prepare');
   if (status !== 0) return status;
+  let modelIndex = 0;
+  const runStageWithFallback = (fn) => {
+    const snap = snapshotGraphifyState();
+    const res = fn(models[modelIndex]);
+    if (res === 0 || modelIndex + 1 >= models.length) return res;
+    const failed = models[modelIndex];
+    modelIndex++;
+    const fallback = models[modelIndex];
+    console.error(`${TAG} model ${failed} failed (exit ${res}); retrying stage with fallback ${fallback}.`);
+    log(`model ${failed} failed (exit ${res}); retrying stage with fallback ${fallback}`);
+    restoreGraphifyState(snap);
+    return fn(fallback);
+  };
   if (readStatus().state === 'prepared') {
     const chunks = chunkFiles(readStatus().uncached);
-    status = agyTask('Extract', chunks);
-    if (status !== 0) return status;
-    if (missingOutput('Extract', chunks)) return 1;
-    status = runStep('merge');
+    status = runStageWithFallback((model) => runExtractAndMerge(chunks, model));
     if (status !== 0) return status;
   }
   if (readStatus().state === 'finalized') return 0;
-  status = agyTask('Label', [LABELS_NEW]);
-  if (status !== 0) return status;
-  if (missingOutput('Label', [LABELS_NEW])) return 1;
-  return runStep('finalize');
+  return runStageWithFallback((model) => runLabelAndFinalize(model));
 }
 
 function stepArgument() {
@@ -237,8 +310,9 @@ function main() {
   if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) backend = { name: 'gemini', model: process.env.GRAPHIFY_SEMANTIC_MODEL };
   else if (ollamaModel) backend = { name: 'ollama', model: ollamaModel };
 
-  const unavailable = backend ? null : agyProblem();
-  if (!backend && !unavailable) return refreshWithAgy();
+  const agySelection = backend ? null : selectAgyModels();
+  if (!backend && !agySelection.problem) return refreshWithAgy(agySelection.models);
+  const unavailable = agySelection?.problem ?? null;
 
   if (!backend) {
     console.log(`${TAG} SEMANTIC REFRESH SKIPPED: agy is unavailable (${unavailable}).`);

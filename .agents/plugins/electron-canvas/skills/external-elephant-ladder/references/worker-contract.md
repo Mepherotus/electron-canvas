@@ -6,7 +6,7 @@ Applies to every phase. Keep your reasoning and output concise. ADR-0021 overrid
 
 **Resuming.** The dispatch prompt names a checkpoint when work already exists (`ladder_query: worker_checkpoint`): `W1_START_AND_BASELINE`, `W2_IMPL_IN_PROGRESS`, `W3_MUTATION_GATE` or `W4_CLOSEOUT`. At `W2`, continue from the dirty tree or `WIP <ID>` stash and revert nothing (item 3). At `W3`, finish item 7's mutation steps. At `W4`, finish items 7 to 9.
 
-**Quota.** If a run stops on a usage or rate limit, stop and report it. Never switch model or host yourself; the Elephant asks the operator (`QUOTA_APPROVAL_REQUIRED`).
+**Quota.** If a run stops on a usage or rate limit, stop and report it. Never switch model or host yourself; the Elephant asks the operator (`QUOTA_APPROVAL_REQUIRED`). When running inside Antigravity Desktop on `Orchestrator (Carbon)` or `Orchestrator (Argon)`, internal planner ↔ `Hydrogen` sub-step delegation is native single-session routing (saving ~24% Ultra burn and ~19% wall time) and is not a forbidden Worker model switch.
 
 1. **Read the whole handoff,** including every `[Handoff Note]`. Notes are binding and override the Functional Description, the Architectural Description and the prompt; when two notes conflict, the later one wins. If instructions stay ambiguous, run `npm run ladder note <ID> "QUESTION: <text>"`, then `npm run ladder status-set <ID> BLOCKED`, and stop.
 2. **Measure before changing anything, on the GPU.** Use `npm run measure -- --engine gpu [--step <n>]`, 3 seeds, at least 400 warmup and 600 window steps (`--warm 400 --window 600`, the defaults) unless the phase says otherwise. Measure lesson claims by replaying the storyboard step (`--step`), not by building the preset at a hand-picked voltage.

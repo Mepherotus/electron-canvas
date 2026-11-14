@@ -40,6 +40,8 @@ Open each stage file with the slice's Stage headings and prompt step numbers cop
 
 Keep `- **Slice location:**` and `- **Evidence:**` exact and uncompressed: `<file>:<line>` plus a verbatim quote from `read_file` or `grep_search`, so the citation and snippet gates can check them. `- **Why it matters:**` and `- **Suggestion:**` MUST be written in telegraphic ('caveman') style: 1 single line each, at most 160 characters, omitting articles, pleasantries, and filler prose (e.g., `Why it matters: ctrl.state has no totalCharge(); tsc fails.` / `Suggestion: call snapshotTotalCharge(snap) in sessionController.test.ts.`). Never write multi-sentence paragraphs in stage files.
 
+**Extended reasoning discipline.** Spend extended reasoning depth (`high` / `xhigh` / `max`) on discrete stencil boundary algebra, conservation telescoping, and unmentioned coupled test callers across `tests/`; never pad stage reports with speculative or stylistic `🟢 Nit` findings, so Elephant resolution quota is not wasted.
+
 🔴 Blocker: the worker would build the wrong thing or break an invariant. 🟡 Major: likely rework or an unmeasurable gate. 🟢 Nit: wording or clarity.
 
 ## Limits

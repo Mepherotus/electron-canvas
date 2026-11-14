@@ -43,7 +43,22 @@ export function rankModels(input: { role: Role; demand: Json; models?: Json; pre
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
 export function extractRemoteUrl(paneText: string | null | undefined): string | null;
-export function goldfishAgents(input: { id: string; stages: readonly string[]; root: string }): Record<string, { description: string; prompt: string; tools: string[]; model: string }>;
+export function capClaudeEffort(level: string, modelId: string): string;
+export function resolveGoldfishEffort(input?: {
+  id?: string;
+  stages?: readonly string[];
+  profile?: string;
+  model?: string;
+  goldfishEffort?: string | Record<string, string>;
+}): Record<string, string>;
+export function goldfishAgents(input: {
+  id: string;
+  stages: readonly string[];
+  root: string;
+  profile?: string;
+  model?: string;
+  goldfishEffort?: string | Record<string, string>;
+}): Record<string, { description: string; prompt: string; tools: string[]; model: string; effort: string }>;
 export function goldfishCoordinatorPrompt(input: { id: string; stages: readonly string[] }): string;
 export function transcriptUsage(text: string): { input: number; cacheCreate: number; cacheRead: number; output: number; messages: number };
 export function quotaFromUserStatus(status: unknown): { model: string; remainingFraction: number | null; resetTime: string | null }[];

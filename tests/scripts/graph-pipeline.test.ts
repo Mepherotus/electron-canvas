@@ -9,7 +9,7 @@
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
  * - THE tests SHALL fail if a re-extracted document or a file deleted from disk blocks `merge`, or if a lost node of an unchanged file gets past the guard.
- * - THE tests SHALL fail if `agy` is spawned with no LLM work, on a model other than `gemini-3.8-flash-medium`, with more than its exact output files writable, or if a run that wrote nothing exits 0.
+ * - THE tests SHALL fail if `agy` is spawned with no LLM work, on an unapproved model (default `gemini-4-hydrogen-low`, `EC_GRAPH_MODEL` override, or fallback `gemini-3.8-flash-medium`), with more than its exact output files writable, or if a run that wrote nothing exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
  * @see ../../scripts/graph-semantic.mjs
@@ -50,11 +50,20 @@ exit 0
 const AGY_STUB = `#!/bin/sh
 if [ "$1" = "models" ]; then
   [ -n "$STUB_AGY_SIGNED_OUT" ] && { echo 'Error: Please sign in to view available models.' >&2; exit 1; }
-  echo 'gemini-3.8-flash-medium	Gemini 3.8 Flash (Medium)'
+  if [ -n "$STUB_AGY_MODELS" ]; then
+    printf '%b\\n' "$STUB_AGY_MODELS"
+  else
+    echo 'gemini-4-hydrogen-low	Gemini 4 Hydrogen (Low)'
+    echo 'gemini-3.8-flash-medium	Gemini 3.8 Flash (Medium)'
+  fi
   exit 0
 fi
 echo "agy $*" >> "$STUB_LOG"
-if [ -n "$STUB_AGY_WRITE" ]; then
+model="$4"
+if [ -n "$STUB_AGY_FAIL_MODEL" ] && [ "$model" = "$STUB_AGY_FAIL_MODEL" ]; then
+  exit \${STUB_AGY_FAIL_EXIT:-5}
+fi
+if [ -n "$STUB_AGY_WRITE" ] && [ "$model" != "$STUB_AGY_EMPTY_MODEL" ]; then
   case "$2" in
     *Extract*) echo '{}' > graphify-out/.graphify_chunk_01.json ;;
     *Label*) echo '{}' > graphify-out/.graphify_labels_new.json ;;
@@ -63,8 +72,8 @@ fi
 exit \${STUB_AGY_EXIT:-0}
 `;
 
-const agyCall = (root: string, section: string, files: string[]): string =>
-  `agy -p Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands. --model gemini-3.8-flash-medium --settings ${JSON.stringify({
+const agyCall = (root: string, section: string, files: string[], model = 'gemini-4-hydrogen-low'): string =>
+  `agy -p Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands. --model ${model} --settings ${JSON.stringify({
     permissions: { allow: files.flatMap((f) => [`write_file(${f})`, `write_file(${join(root, f)})`]) },
   })}`;
 const CHUNK = 'graphify-out/.graphify_chunk_01.json';
@@ -281,6 +290,56 @@ describe('keyless semantic pipeline', () => {
     expect(call).not.toContain('--dangerously-skip-permissions');
     expect(call).not.toContain('--mode ');
     expect(call).not.toContain('*');
+  });
+
+  it('honors EC_GRAPH_MODEL when offered and falls back cleanly when requested override is absent', () => {
+    const { r, log, env } = setup();
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', EC_GRAPH_MODEL: 'gemini-3.8-flash-medium' }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log)).toContain(agyCall(r.root, 'Extract', [CHUNK], 'gemini-3.8-flash-medium'));
+
+    const missing = setup();
+    const fb = stepRun(missing.r, missing.env({ AGY_BIN: agy(missing.r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', EC_GRAPH_MODEL: 'not-offered-model' }));
+    expect(fb.status, fb.stdout + fb.stderr).toBe(0);
+    expect(calls(missing.log)).toContain(agyCall(missing.r.root, 'Extract', [CHUNK], 'gemini-3.8-flash-medium'));
+  });
+
+  it('falls back from gemini-4-hydrogen-low to gemini-3.8-flash-medium on Extract failure or empty Label output', () => {
+    const ex = setup();
+    const exRes = stepRun(ex.r, ex.env({ AGY_BIN: agy(ex.r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', STUB_AGY_FAIL_MODEL: 'gemini-4-hydrogen-low' }));
+    expect(exRes.status, exRes.stdout + exRes.stderr).toBe(0);
+    expect(status(ex.r).state).toBe('finalized');
+    expect(calls(ex.log)).toEqual([
+      'update .',
+      'py prepare',
+      agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-4-hydrogen-low'),
+      agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-3.8-flash-medium'),
+      'py merge',
+      'py finalize',
+      'cluster-only .',
+    ]);
+
+    const lb = setup();
+    const lbRes = stepRun(lb.r, lb.env({ AGY_BIN: agy(lb.r), STUB_UNLABELED: '3', STUB_AGY_WRITE: '1', STUB_AGY_EMPTY_MODEL: 'gemini-4-hydrogen-low' }));
+    expect(lbRes.status, lbRes.stdout + lbRes.stderr).toBe(0);
+    expect(status(lb.r).state).toBe('finalized');
+    expect(calls(lb.log)).toEqual([
+      'update .',
+      'py prepare',
+      'py merge',
+      agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-4-hydrogen-low'),
+      agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-3.8-flash-medium'),
+      'py finalize',
+      'cluster-only .',
+    ]);
+  });
+
+  it('picks secondary Hydrogen medium when gemini-4-hydrogen-low is absent from agy models', () => {
+    const { r, log, env } = setup();
+    const models = 'gemini-4-hydrogen-medium\\tGemini 4 Hydrogen (Medium)\\ngemini-3.8-flash-medium\\tGemini 3.8 Flash (Medium)';
+    const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', STUB_AGY_MODELS: models }));
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(calls(log)).toContain(agyCall(r.root, 'Extract', [CHUNK], 'gemini-4-hydrogen-medium'));
   });
 
   it.each([

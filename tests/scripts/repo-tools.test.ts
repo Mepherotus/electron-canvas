@@ -22,7 +22,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CONFIG, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, transcriptUsage, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { CONFIG, MODEL_ALLOWLIST, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -114,8 +114,8 @@ describe('quota evaluation', () => {
     const entry = { dispatchId: 'PX-1:goldfish:STAGE_2:0', modelId: 'claude-sonnet-5-5', role: 'goldfish' as const, now };
     expect(recordDispatchBurn(registry, entry)).toBe(true);
     expect(recordDispatchBurn(registry, entry)).toBe(false);
-    expect(registry.quotaPools.claude_pro.window5h).toMatchObject({ remainingPct: 93, resetsAt: '2026-11-07T17:00:00.000Z' });
-    expect(registry.quotaPools.claude_pro.weekly).toMatchObject({ remainingPct: 98.6, resetsAt: '2026-11-14T12:00:00.000Z' });
+    expect(registry.quotaPools.claude_pro.window5h).toMatchObject({ remainingPct: 91.5, resetsAt: '2026-11-07T17:00:00.000Z' });
+    expect(registry.quotaPools.claude_pro.weekly).toMatchObject({ remainingPct: 98.2, resetsAt: '2026-11-14T12:00:00.000Z' });
   });
 });
 
@@ -133,7 +133,7 @@ describe('quota approval gate', () => {
         status: 'QUOTA_APPROVAL_REQUIRED',
         requiresOperatorApproval: true,
         limitingWindows: ['weekly'],
-        options: { downgrade: { model: 'claude-sonnet-5-5', viable: true }, switchProvider: { model: 'gemini-4-argon-high', viable: true, homoModelWarning: true }, forcePrimary: { viable: true } },
+        options: { downgrade: { model: 'claude-sonnet-5-5', viable: true }, switchProvider: { model: 'gemini-4-carbon-high', viable: true, homoModelWarning: true }, forcePrimary: { viable: true } },
       },
     });
   });
@@ -163,12 +163,12 @@ describe('quota approval gate', () => {
 
   it('offers the first lower tier that still fits, not only the next one down', () => {
     const match = rankModels({ role: 'goldfish', demand: demandFromText({ phaseId: 'PHYS-0', role: 'goldfish', text: PHYSICS_SPEC }), preferredHost: 'antigravity', elephantFamily: 'claude' });
-    expect(match.primaryMatch.id).toBe('gemini-4-argon-high');
+    expect(match.primaryMatch.id).toBe('gemini-4-carbon-high');
     const tight = pools(100, 100);
     tight.antigravity_ultra.window5h.remainingPct = 0.4;
     const res = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-0', match, pools: tight, elephantFamily: 'claude' });
     expect(res.payload.options.downgrade).toMatchObject({ model: 'gemini-3.8-flash-medium', viable: true });
-    tight.antigravity_ultra.window5h.remainingPct = 0.2;
+    tight.antigravity_ultra.window5h.remainingPct = 0.1;
     const none = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-0', match, pools: tight, elephantFamily: 'claude' });
     expect(none.payload.options.downgrade).toMatchObject({ viable: false, state: 'exhausted' });
   });
@@ -290,10 +290,10 @@ describe('repo tools', () => {
   it('dispatches a Goldfish to the Hub with the right model, lock and ledger, and never returns the token', async () => {
     const e = setup();
     const res = await dispatch(e);
-    expect(res).toMatchObject({ mode: 'desktop', model: 'gemini-3.8-flash-high', conversationId: 'abc-123', lockActive: true });
+    expect(res).toMatchObject({ mode: 'desktop', model: 'gemini-4-hydrogen-xhigh', conversationId: 'abc-123', lockActive: true });
     expect(JSON.stringify(res)).not.toContain(TOKEN);
     const [call] = stubCalls(e);
-    expect(call).toMatch(/^http:\/\/127\.0\.0\.1:1\|agentapi new-conversation --model=gemini-3\.8-flash-high --title=Goldfish PX-1 -- Review phase PX-1/);
+    expect(call).toMatch(/^http:\/\/127\.0\.0\.1:1\|agentapi new-conversation --model=gemini-4-hydrogen-xhigh --title=Goldfish PX-1 -- Review phase PX-1/);
     expect(JSON.parse(readFileSync(e.tmp('goldfish-lock.json'), 'utf8'))).toMatchObject({ phaseId: ID });
     const ledger = JSON.parse(readFileSync(e.tmp('agy-usage-ledger.json'), 'utf8'));
     expect(ledger.kind).toBe('dispatches');
@@ -944,13 +944,13 @@ describe('repo tools', () => {
     it('deducts for a launch, charges a later re-review, and charges nothing for a prompt or a Hub failure', async () => {
       const e = setup();
       await claude(e, { approvedModel: 'claude-sonnet-5-5' });
-      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(93);
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(91.5);
       await e.tools.ladderAction({ action: 'restore_locks' });
       await claude(e, { approvedModel: 'claude-sonnet-5-5' });
-      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(86);
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(83);
       await e.tools.ladderAction({ action: 'restore_locks' });
       await claude(e, { approvedModel: 'claude-sonnet-5-5', mode: 'prompt_only' });
-      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(86);
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(83);
       expect(e.spawned).toHaveLength(2);
       const offline = setup({ hub: false });
       await expect(dispatch(offline)).resolves.toMatchObject({ mode: 'prompt_only' });
@@ -975,7 +975,7 @@ describe('repo tools', () => {
       await claude(e, { approvedModel: 'claude-opus-5-5' });
       expect(e.spawned[0]).toContain(`'${join(e.home, '.local', 'bin', 'claude')}'`);
       expect(e.spawned[0]).toContain(`PATH='${join(e.home, '.local', 'bin')}:`);
-      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(82);
+      expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(85);
       await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: true, detail: expect.stringMatching(/No report/) });
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '127\n');
       await expect(e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID })).resolves.toMatchObject({ status: 'not_ready', lockActive: false, detail: expect.stringMatching(/exited 127/) });
@@ -1032,7 +1032,7 @@ describe('repo tools', () => {
       await withHub([{ label: 'Gemini 9 Other (High)', quotaInfo: { remainingFraction: 0.01 } }, flashHigh(0.9)], async (port) => {
         const e = setup({ port });
         await expect(dispatch(e)).resolves.toMatchObject({ dispatched: true });
-        expect(registry(e).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(90 - CONFIG.modelCapabilities['gemini-3.8-flash-high'].estBurn.goldfish.window5hPct);
+        expect(registry(e).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(90 - CONFIG.modelCapabilities['gemini-4-hydrogen-xhigh'].estBurn.goldfish.window5hPct);
       });
     });
 
@@ -1122,7 +1122,7 @@ describe('repo tools', () => {
       e.r.write(`.agent/tmp/phase-${ID}-slice.md`, 'x');
       e.r.write('.agent/tmp/model-registry.json', JSON.stringify({ activeDispatches: { worker: { host: 'claude', phaseId: ID } } }));
       const first = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
-      expect(first).toMatchObject({ passed: false, cleaned: [], pendingGraphFinalizer: { model: 'gemini-3.8-flash-medium' } });
+      expect(first).toMatchObject({ passed: false, cleaned: [], pendingGraphFinalizer: { model: 'gemini-4-hydrogen-low' } });
       await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
       expect(stubCalls(e).filter((c) => c.includes('graph:semantic'))).toHaveLength(1);
       expect(existsSync(e.tmp(`phase-${ID}-slice.md`))).toBe(true);
@@ -1207,11 +1207,179 @@ describe('repo tools', () => {
     await expect(e.tools.ladderAction({ action: 'restore_locks' })).resolves.toEqual({ restored: [] });
   });
 
-  it('graph_semantic runs on the pinned Flash model through the Hub and returns the command without one', async () => {
+  it('graph_semantic runs on the pinned Hydrogen model through the Hub and returns the command without one', async () => {
     const e = setup();
-    await expect(e.tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'desktop', model: 'gemini-3.8-flash-medium', finalized: false, command: 'npm run graph:semantic' });
-    expect(stubCalls(e)[0]).toMatch(/--model=gemini-3\.8-flash-medium/);
+    await expect(e.tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'desktop', model: 'gemini-4-hydrogen-low', finalized: false, command: 'npm run graph:semantic' });
+    expect(stubCalls(e)[0]).toMatch(/--model=gemini-4-hydrogen-low/);
     await expect(setup({ hub: false }).tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'prompt_only', command: 'npm run graph:semantic' });
+  });
+
+  describe('Carbon, Hydrogen, Orchestrator routing & Claude Goldfish effort', () => {
+    it('exposes the 15-model Antigravity allowlist and isolates frontier window5h from hydrogenWindow5h in live Hub sync', async () => {
+      expect(MODEL_ALLOWLIST).toEqual([
+        'gemini-4-carbon-high',
+        'gemini-4-carbon-medium',
+        'gemini-4-carbon-low',
+        'gemini-4-argon-high',
+        'gemini-4-argon-medium',
+        'gemini-4-argon-low',
+        'gemini-4-hydrogen-xhigh',
+        'gemini-4-hydrogen-high',
+        'gemini-4-hydrogen-medium',
+        'gemini-4-hydrogen-low',
+        'gemini-pro-orchestrator',
+        'gemini-pro-orchestrator-argon',
+        'gemini-3.8-flash-high',
+        'gemini-3.8-flash-medium',
+        'gemini-3.8-flash-low',
+      ]);
+
+      const parsed = quotaFromUserStatus({
+        userStatus: {
+          cascadeModelConfigData: {
+            clientModelConfigs: [
+              { label: 'Gemini 4 Carbon (High)', modelOrAlias: { model: 'gemini-4-carbon-high' }, quotaInfo: { remainingFraction: 0.2, resetTime: '2026-11-15T00:00:00Z' } },
+              { label: 'Gemini 4 Argon (High)', modelId: 'gemini-4-argon-high', quotaInfo: { remainingFraction: 0.25 } },
+              { label: 'Gemini 4 Hydrogen (XHigh)', quotaInfo: { remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' } },
+              { label: 'Orchestrator (Carbon)', quotaInfo: { remainingFraction: 0.85 } },
+              { label: 'Orchestrator (Argon)', quotaInfo: { remainingFraction: 0.8 } },
+              { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.95 } },
+            ],
+          },
+        },
+      });
+      expect(parsed).toEqual([
+        { model: 'gemini-4-carbon-high', remainingFraction: 0.2, resetTime: '2026-11-15T00:00:00Z' },
+        { model: 'gemini-4-argon-high', remainingFraction: 0.25, resetTime: null },
+        { model: 'gemini-4-hydrogen-xhigh', remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' },
+        { model: 'gemini-pro-orchestrator', remainingFraction: 0.85, resetTime: null },
+        { model: 'gemini-pro-orchestrator-argon', remainingFraction: 0.8, resetTime: null },
+        { model: 'gemini-3.8-flash-medium', remainingFraction: 0.95, resetTime: null },
+      ]);
+
+      const server = createServer((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({
+          userStatus: {
+            cascadeModelConfigData: {
+              clientModelConfigs: [
+                { label: 'Gemini 4 Carbon (High)', quotaInfo: { remainingFraction: 0.1, resetTime: '2026-11-15T00:00:00Z' } },
+                { label: 'Gemini 4 Argon (High)', quotaInfo: { remainingFraction: 0.25 } },
+                { label: 'Gemini 4 Hydrogen (XHigh)', quotaInfo: { remainingFraction: 0.95, resetTime: '2026-11-15T01:00:00Z' } },
+                { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.98 } },
+              ],
+            },
+          },
+        }));
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      try {
+        const e = setup({ port: (server.address() as AddressInfo).port });
+        const cap = await e.tools.ladderQuery({ query: 'model_capabilities' });
+        expect(cap.registry.quotaPools.antigravity_ultra.window5h).toMatchObject({ remainingPct: 10, resetsAt: '2026-11-15T00:00:00Z' });
+        expect(cap.registry.quotaPools.antigravity_ultra.hydrogenWindow5h).toMatchObject({ remainingPct: 95, resetsAt: '2026-11-15T01:00:00Z' });
+      } finally {
+        server.close();
+      }
+    });
+
+    it('ranks Carbon High above Argon High for physics across roles, and Hydrogen High for light Workers', () => {
+      for (const role of ['elephant', 'goldfish', 'worker'] as const) {
+        const demand = demandFromText({ phaseId: 'PHYS-1B', role, text: 'PHYS-1B: Poisson-Nernst-Planck field solver and WGSL compute' });
+        const match = rankModels({ role, demand, preferredHost: 'antigravity' });
+        expect(match.primaryMatch.id, role).toBe('gemini-4-carbon-high');
+      }
+      const lightDemand = demandFromText({ phaseId: 'TOOLS-5', role: 'worker', text: 'TOOLS-5: scripts/ tooling harness, vitest tests and docs sweep (skip G3 and G4)' });
+      const lightMatch = rankModels({ role: 'worker', demand: lightDemand, preferredHost: 'antigravity' });
+      expect(lightMatch.primaryMatch.id).toBe('gemini-4-hydrogen-high');
+    });
+
+    it('excludes Orchestrator from Goldfish suitability and forces promptOnly prompt_only Worker dispatch with zero burn', async () => {
+      const gfMatch = rankModels({
+        role: 'goldfish',
+        demand: demandFromText({ phaseId: 'PX-1', role: 'goldfish', text: 'PX-1: review' }),
+        preferredHost: 'antigravity',
+      });
+      expect(
+        gfMatch.fullScorecard
+          .filter((c: { id: string }) => c.id.startsWith('gemini-pro-orchestrator'))
+          .every((c: { fitScore: number }) => c.fitScore < 0),
+      ).toBe(true);
+
+      const e = setup();
+      await expect(dispatch(e, { approvedModel: 'gemini-pro-orchestrator' })).rejects.toThrow(/not permitted for role goldfish/);
+
+      const wEnv = setup();
+      await finishGoldfish(wEnv);
+      await wEnv.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'FIX', note: 'done' }] });
+      const beforeCalls = stubCalls(wEnv).length;
+      const beforePool = JSON.parse(readFileSync(wEnv.tmp('model-registry.json'), 'utf8')).quotaPools.antigravity_ultra.window5h.remainingPct;
+      const wRes = await wEnv.tools.ladderAction({
+        action: 'dispatch_worker',
+        phaseId: ID,
+        approvedModel: 'gemini-pro-orchestrator',
+      });
+      expect(wRes).toMatchObject({ dispatched: true, mode: 'prompt_only', promptOnly: true, model: 'gemini-pro-orchestrator' });
+      expect(stubCalls(wEnv)).toHaveLength(beforeCalls);
+      expect(JSON.parse(readFileSync(wEnv.tmp('model-registry.json'), 'utf8')).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(beforePool);
+    });
+
+    it('isolates frontier window5h from hydrogenWindow5h during downgrade gating', () => {
+      const reg = defaultRegistry();
+      const demand = demandFromText({ phaseId: 'PHYS-1B', role: 'goldfish', text: 'PHYS-1B: semiconductor boundary Poisson relaxation WGSL compute' });
+      const match = rankModels({ role: 'goldfish', demand, preferredHost: 'antigravity' });
+      reg.quotaPools.antigravity_ultra.window5h = { remainingPct: 0.4, state: 'normal', lowThresholdPct: 15, resetsAt: null };
+      reg.quotaPools.antigravity_ultra.hydrogenWindow5h = { remainingPct: 95, state: 'normal', lowThresholdPct: 15, resetsAt: null };
+      const withHydrogen = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-1B', match, pools: reg.quotaPools });
+      expect(withHydrogen.allowed).toBe(false);
+      expect(withHydrogen.payload.options.downgrade).toMatchObject({ viable: true, state: 'normal', model: 'gemini-4-hydrogen-xhigh' });
+
+      reg.quotaPools.antigravity_ultra.hydrogenWindow5h.remainingPct = 0.2;
+      const hydrogenLow = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-1B', match, pools: reg.quotaPools });
+      expect(hydrogenLow.allowed).toBe(false);
+      expect(hydrogenLow.payload.options.downgrade).toMatchObject({ viable: true, state: 'low', model: 'gemini-3.8-flash-medium' });
+    });
+
+    it('passes --effort and asymmetric per-stage efforts for Claude Goldfish and supports goldfishEffort overrides', async () => {
+      expect(resolveGoldfishEffort({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'physics', model: 'claude-opus-5-5' })).toEqual({
+        coordinator: 'medium',
+        G1: 'high',
+        G2: 'xhigh',
+        G3: 'max',
+        G4: 'max',
+        G5: 'high',
+      });
+      expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-sonnet-5-5' })).toEqual({
+        coordinator: 'medium',
+        G1: 'high',
+        G2: 'xhigh',
+        G3: 'high',
+        G4: 'xhigh',
+        G5: 'high',
+      });
+      expect(resolveGoldfishEffort({
+        id: 'PX-1',
+        stages: ['G1', 'G2', 'G3', 'G4', 'G5'],
+        profile: 'standard',
+        model: 'claude-sonnet-5-5',
+        goldfishEffort: { coordinator: 'high', G3: 'max' },
+      })).toMatchObject({ coordinator: 'high', G1: 'high', G2: 'xhigh', G3: 'max' });
+      expect(capClaudeEffort('max', 'claude-sonnet-5-5')).toBe('max');
+
+      const agents = goldfishAgents({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], root: '/tmp/ec', profile: 'physics', model: 'claude-opus-5-5' });
+      expect(agents['goldfish-g1'].effort).toBe('high');
+      expect(agents['goldfish-g2'].effort).toBe('xhigh');
+      expect(agents['goldfish-g3'].effort).toBe('max');
+      expect(agents['goldfish-g4'].effort).toBe('max');
+      expect(agents['goldfish-g5'].effort).toBe('high');
+
+      const e = setup();
+      await dispatch(e, { preferredHost: 'claude', goldfishEffort: { coordinator: 'high', G2: 'max' } });
+      expect(e.spawned[0]).toContain("'--effort' 'high'");
+      const defaultE = setup();
+      await dispatch(defaultE, { preferredHost: 'claude' });
+      expect(defaultE.spawned[0]).toContain("'--effort' 'medium'");
+    });
   });
 
   it('reads quota from the Hub with the CSRF header and keeps the token out of the result', async () => {

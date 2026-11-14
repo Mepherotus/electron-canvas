@@ -6,6 +6,7 @@
  * @invariants
  * - WHEN a tool throws, THE repo-tools server SHALL return its message as an `isError` result instead of exiting.
  * - WHEN `./core.mjs` or `scripts/goldfish-guard.mjs` changes on disk, THE repo-tools server SHALL serve the next call from the new version without a restart; a version that fails to load SHALL return an `isError` result.
+ * - THE repo-tools server SHALL expose strictly its three tools (`ladder_query`, `ladder_action`, `verify_mutant_spec`) and accept optional `goldfishEffort` overrides on `ladder_action` for Claude Goldfish dispatches.
  * @see ./core.mjs
  * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../wgsl-tools/src/index.ts
@@ -82,6 +83,24 @@ const TOOLS = [
         operatorApproved: { type: 'boolean', description: 'Set only after the operator has approved every REJECT and DEFER.' },
         waitSeconds: { type: 'integer', minimum: 0, maximum: 300, description: 'For graph_semantic: how long to poll for finalized.' },
         remoteControl: { type: 'boolean', description: 'For dispatch_goldfish on Claude: false starts it without --remote-control and skips the claude.ai/code link capture.' },
+        goldfishEffort: {
+          description: 'For dispatch_goldfish on Claude: effort string (low|medium|high|xhigh|max) for all stages or { coordinator?, G1?, G2?, G3?, G4?, G5? } override.',
+          oneOf: [
+            { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+            {
+              type: 'object',
+              properties: {
+                coordinator: { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+                G1: { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+                G2: { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+                G3: { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+                G4: { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+                G5: { enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+              },
+              additionalProperties: false,
+            },
+          ],
+        },
       },
       required: ['action'],
       additionalProperties: false,
