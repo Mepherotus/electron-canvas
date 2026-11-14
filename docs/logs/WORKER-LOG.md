@@ -317,3 +317,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** none
 - **Status:** rejected: no friction reported (PHYS-1A drift audit)
+
+### 2026-11-14 | TOOLS-5 | minor | spec
+- **Agent:** Worker · Antigravity / Gemini 4 Argon (High)
+- **Task:** Implementing Phase `TOOLS-5` flat `(task, seed)` LPT Chrome worker pool, running the back-to-back `EC_RTX_WORKERS=1` vs `8` RTX benchmark, and staging Commit 1.
+- **Friction:** `.agent/tmp/phase-TOOLS-5-handoff.md:126` listed `artifacts/long/lesson-contracts.json` among files to commit and `:86` described `seeds: []` means/SDs as `NaN`, whereas `artifacts/` is ignored by `.gitignore:51` (`git ls-files --error-unmatch artifacts/long/lesson-contracts.json` exits `1`, and `AGENTS.md` §8 forbids committing empirical coupled simulation snapshots) and live `mean([])` / `sampleSd([])` in `tests/long/helpers/lessonContractsCollect.ts:29-60` return `0`.
+- **Impact:** One read-only `git ls-files` check (< 1 min); zero retries on `git add` or `lesson-contracts-collect.test.ts`.
+- **Workaround:** Left `artifacts/long/lesson-contracts.json` updated on disk from the `EC_RTX_WORKERS=8` run without passing it to `git add`, and preserved live `mean([]) === 0` / `sampleSd([]) === 0` in `summarizeLessonContracts`.
+- **Suspected cause:** `TOOLS-5` handoff prose assumed `artifacts/long/lesson-contracts.json` was tracked in git and `mean([])` returned `NaN`.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md` → Check `git ls-files` during code-fit before naming `artifacts/*` outputs in commit file lists.
+- **Status:** open

@@ -69,7 +69,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
 | **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5` | Gemini Argon | `Normal` | `High` |
-| **26** | **`TOOLS-5`** | `READY` | Flat (Task, Seed) Worker Pool in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
+| **26** | **`TOOLS-5`** | `DONE` | Flat (Task, Seed) Worker Pool in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
 | **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A` | Gemini Argon | `Normal` | `High` |
 | **29** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1A`, `7A` | Gemini Carbon | `Normal` | `High` |
@@ -1700,7 +1700,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 ## Phase `TOOLS-5`: Flat (Task, Seed) Worker Pool in the RTX Long Suite
 
 * **Phase ID:** `TOOLS-5`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** None (tooling; see the approved order)
 * **Functional Description:**
@@ -1774,6 +1774,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
   * **Goldfish Focus:** Tooling-only phase (zero `src/` edits, no `docs/audits/TOOLS-5-mutants.json`): skip G3 and G4. Does `planContractJobs` + `summarizeLessonContracts` cover all 46 jobs (including `sandboxSmoke` `presetIds`-independence, `f7:-1` `I_silicon` reuse for `iT025SeedMeans`, `edges`, `psuWave`, `zeroBias`, and 0-seed/null guards) with exact IEEE-754 order-invariance and bijective `jobIndex` validation? Does the persistent CDP worker-tab pool isolate `MATERIALS` per tab (ADR-0012 sequential-per-`GPUDevice` readbacks), enforce non-empty matching `adapterInfo.vendor`, wake sleeping polls on `AbortSignal`, and destroy devices + close every WebSocket and `/json/close/<id>` tab on any init or mid-job failure? Are `EC_RTX_WORKERS=8` bounds (`1..16`) and the `>= 2.5x` outer wall-clock hard pass floor (target `~3.2x–3.6x`) sound?
   * **[Handoff Note]:** Code-fit pass 2026-11-12: inspected tests/long/helpers/lessonContractsCollect.ts (46 default jobs, ~216,716 nominal steps + 903 psuWave snapshots: 33 presetxseed across 11 interactive presets / 29 windows, 1 sandboxSmoke independent of presetIds, 3 f7 T=0.65 siliconSweep with iT025SeedMeans derived from f7:-1, 3 f5 inductorTransient, 3 f1 psuWave 6,400 steps + 301 snapshots, 3 f2 zeroBias 35,052 frame-rounded steps), scripts/measure.ts (runInChromeTab, runChromeLessonContracts, bundleBrowserEntry), scripts/measure-core.ts (stringifyWithNonFinite / parseWithNonFinite preserving NaN, +-Infinity, -0), tests/long/lesson-contracts.test.ts (beforeAll cdpBase branch), scripts/gpu-session.mjs (withChromeSession untouched, owned by TOOLS-4), and src/sim/materials.ts (mutable MATERIALS singleton requiring 1 tab/realm per worker with zero src/ edits). Ran disposable Stage A RTX benchmark (/tmp/ec-tools5-poc, deleted) on 28-job slice (41,540 steps, nvidia ampere): K=1 [a1] 174.23 s vs [a2] 170.59 s (Object.is bit-identical); 3 seed-tabs 62.51 s (2.79x, 1,007 MB); 1-tabx8-GPUDevice 66.46 s (2.62x); persistent LPT worker tabs K=6 48.47 s (3.59x, 1,340 MB), K=8 48.30 s (3.61x, 2,100 MB), K=10 49.85 s (3.49x, 2,379 MB), K=12 49.76 s (3.50x, 2,142 MB) — all Object.is bit-identical to [a1], 0 surviving chrome.exe processes; Dawn tests/gpu/lesson-contracts-collect.test.ts green (15.99 s). Selected default EC_RTX_WORKERS=8 and >= 2.5x outer wall-time hard pass floor (target ~3.2x-3.6x after LPT zeroBias tail + outer overhead + laptop RTX thermal boost-decay check).
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G1-9, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6
+  * **[Handoff Note]:** Full 46-job RTX exit benchmark: outer wall(1)=603.12 s (10.1 min, Vitest 644.07 s) vs wall(8)=117.07 s (2.0 min, Vitest 119.90 s), ratio=0.1941 <= 0.40, outer speedup=5.152x; inner [rtx-pool] elapsedMs 594684 ms (K=1) vs 108816 ms (K=8), inner speedup=5.465x; Object.is bit-identity across K=1 vs K=8 parseWithNonFinite raw artifacts (except generatedAt), pre-refactor K=1 JSON equality (except generatedAt), 30/30 lesson-contracts tests passed, and 0 surviving chrome.exe processes (*ec-session-nvidia*).
 
 ---
 ## Phase `GPU-ONLY-7`: Open-Phase Rescope After CPU Retirement
