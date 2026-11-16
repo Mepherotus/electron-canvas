@@ -12,30 +12,31 @@ afterAll(() => {
   releaseTestDevice();
 });
 
-describe('FIELDS_WGSL and relaxPhi multi-electrode potential parity', () => {
+describe('FIELDS_WGSL Thevenin bridge closure and diagnostic relaxPhi', () => {
   it('exports WGSL_FIELDS and FIELDS_WGSL as identical shader strings', () => {
     expect(typeof FIELDS_WGSL).toBe('string');
     expect(FIELDS_WGSL.length).toBeGreaterThan(100);
     expect(FIELDS_WGSL).toBe(WGSL_FIELDS);
   });
 
-  it('includes the usePinnedPhi pinned-electrode branch (pinPhi targets) and 4-color 9-point Mehrstellen stencil in relaxPhi', () => {
-    expect(FIELDS_WGSL).toContain('fn isElectrodeNode(i: u32, j: u32) -> i32');
-    expect(FIELDS_WGSL).toContain('let m = isElectrodeNode(i, j);');
-    expect(FIELDS_WGSL).toContain('if (m > 0) {');
-    expect(FIELDS_WGSL).toContain('if (params.sourceOn == 0u) {');
-    expect(FIELDS_WGSL).toContain('} else if (paramUsePinnedPhi()) {');
-    expect(FIELDS_WGSL).toContain('phi[idx] = pinPhi[idx];');
-    expect(FIELDS_WGSL).toContain('phi[idx] = 0.5 * params.sourceVoltage;');
-    expect(FIELDS_WGSL).toContain('phi[idx] = -0.5 * params.sourceVoltage;');
+  it('includes solveTheveninDrive, applyBridgeDrive, and pure-Neumann/conducting 4-color Mehrstellen relaxPhi without legacy pin/couple kernels', () => {
+    expect(FIELDS_WGSL).toContain('fn solveTheveninDrive(');
+    expect(FIELDS_WGSL).toContain('fn applyBridgeDrive');
+    expect(FIELDS_WGSL).toContain('paramUsePinnedPhi()');
     expect(FIELDS_WGSL).toContain('let color = (i & 1u) | ((j & 1u) << 1u);');
     expect(FIELDS_WGSL).toContain('fn relaxPhiColor0');
     expect(FIELDS_WGSL).toContain('fn relaxPhiColor1');
     expect(FIELDS_WGSL).toContain('fn relaxPhiColor2');
     expect(FIELDS_WGSL).toContain('fn relaxPhiColor3');
-    expect(FIELDS_WGSL).toContain('clamp(i32(i) + 1, 0, i32(nx))');
-    expect(FIELDS_WGSL).toContain('clamp(i32(j) + 1, 0, i32(ny))');
-    expect(FIELDS_WGSL).toContain('(4.0 * (pN + pS + pE + pW) + (pNE + pNW + pSE + pSW) + 6.0 * dx2OverEps0 * rho[idx]) / 20.0');
+    expect(FIELDS_WGSL).toContain('phi[0] = 0.0;');
+    expect(FIELDS_WGSL).toContain(
+      '(4.0 * (pN + pS + pE + pW) + (pNE + pNW + pSE + pSW) + 6.0 * dx2OverEps0 * rho[idx]) / 20.0',
+    );
+
+    expect(FIELDS_WGSL).not.toContain('couplePhiToE');
+    expect(FIELDS_WGSL).not.toContain('snapshotPhi');
+    expect(FIELDS_WGSL).not.toContain('pinPhi');
+    expect(FIELDS_WGSL).not.toContain('isElectrodeMat');
   });
 
   it('compiles FIELDS_WGSL cleanly on WebGPU device without compilation errors', async () => {

@@ -21,3 +21,8 @@ Decompose non-local electron transfer current into a 16-ribbon sheet current dis
 
 ## Amendment (November 2026) — CPU solver retirement
 The requirement that both engines implement identical ribbon paths and weights lapses under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). The 16-ribbon transfer remains binding on `src/webgpu/stages/pump.ts` and `src/webgpu/stages/deposit.ts`; `src/sim/pump.ts` and `src/sim/deposit.ts` are frozen.
+
+## Amendment (November 2026) — Retirement of GPU 16-ribbon sheet current in favor of continuous Thevenin bridge closure
+Supersedes the GPU 16-ribbon transfer requirement in Decision, the October 2026 amendment, and the November 2026 "CPU solver retirement" amendment:
+- `ribbonCharge` and the `paramRibbonTransfer()` `moveSq > 2.25` branch in `src/webgpu/stages/deposit.ts` are retired; `depositParticles` routes every particle segment through `depositLinearPath`, and `depositConvert` folds persistent continuous pad reservoir density `rho[2u * nRho + idx]` into `rho[0 .. nRho)`.
+- Non-local single-step inter-pad particle teleports are superseded by smooth continuous external circuit current injection (`solveTheveninDrive` and `applyBridgeDrive` in `src/webgpu/stages/fields.ts`, built from `buildElectrodeDriveData` in `src/sim/psu.ts`) paired with strictly local zero-monopole-jump carrier swaps inside each conduction pad (`PadReservoirStage` / `runPadReservoir` in `src/webgpu/stages/pump.ts`). Frozen host files `src/sim/deposit.ts` and `src/sim/pump.ts` await cleanup in `PHYS-1B2`.

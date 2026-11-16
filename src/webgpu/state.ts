@@ -1,16 +1,16 @@
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
- * @scope Owns `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
+ * @scope Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
  * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
  * @invariants
  * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
  * - IF a particle, spot, or contact array has length 0, THEN THE state module SHALL allocate a minimum dummy buffer size (`>= 4` bytes or 1 stride) so WebGPU bind group creation never fails on 0-byte bindings.
  * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
- * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the `pinPhi` electrode targets and SHALL NOT touch the live `phi` / `phiPrev` buffers; `uploadPhi` (cold start / tests) writes all three.
- * - WHEN `create` or `updatePumpContacts` runs with a host engine, THE state module SHALL rebuild `pumpAux` (contact boundary edges) for the packed low/high contact slices and synchronize `params.hasElectrodes` from `pump.electrodes.length > 0`.
- * - THE state module SHALL allocate `buffers.rho` as `[net | Q_f]` (`2 * nRho` floats) and `buffers.accum` as `[J | rho | free]` (`nEx + nEy + 2 * nRho` `i32`s); host uploads (`create`, `syncMorphedState`) write only `rho[0 .. nRho)` (`readSnapshot` reads only `rho[0 .. nRho)`), and every `uploadParticles` call with `fermiPressure > 0` requires `WebGPUEngine.refreshFreeDensity()` before stepping.
- * - WHEN `syncMorphedState(engine)` is called and any morphed particle, bond, site, or contact array exceeds its existing `GPUBuffer` capacity, THE state module SHALL return `true` (`needsRebuild`) immediately without mutating counts/params or reallocating/destroying any `GPUBuffer`.
+ * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the 16 per-electrode target potentials into `buffers.electrodeState[0 .. 16)` (`64` bytes) via `electrodeSampleNode` without touching `buffers.phi` or `buffers.electrodeState[16 .. 32)`; `uploadPhi` (cold start / tests) writes `buffers.phi` (reusing `phiStaging`) and delegates to `uploadElectrodePhi`.
+ * - WHEN `updatePumpContacts` runs, THE state module SHALL synchronize `params.minusCentroid`, `plusCentroid`, `minusSiteCount`, `plusSiteCount`, and `hasElectrodes` from `pump` via `writeParams()`.
+ * - THE state module SHALL allocate `buffers.rho` as `[rho_total | Q_f | rho_pad]` (`3 * nRho` floats) and `buffers.accum` as `[J | rho | free]` (`nEx + nEy + 2 * nRho` `i32`s), plus `electrodeDrive`, `electrodeState` (`128` bytes), `padMeta`, and `padNodes`; host uploads (`create`, `syncMorphedState`) write `rho[0 .. nRho)` and `rho[2 * nRho .. 3 * nRho)` (`readSnapshot` reads `rho` and `rhoPad`), and every `uploadParticles` call with `fermiPressure > 0` requires `WebGPUEngine.refreshFreeDensity()` before stepping.
+ * - WHEN `syncMorphedState(engine)` is called and any morphed particle, bond, site, contact, or electrode drive/pad array exceeds its existing `GPUBuffer` capacity, THE state module SHALL return `true` (`needsRebuild`) immediately without mutating counts/params or reallocating/destroying any `GPUBuffer`.
  * - WHEN `applySnapshot(s, target)` restores a `GpuSnapshot` into a `SimState`, THE state module SHALL validate particle, bond slot, field, and crossing-counter counts (`s.counters.length >= target.crossingCounters.length`) and copy particle, slot, field, counter, pump, and clock state into `target`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -21,7 +21,11 @@ import type { SimState } from '../sim/simState.js';
 import type { ElectronPump, ContactSite } from '../sim/pump.js';
 import type { Scene } from '../sim/scene.js';
 import { DEFAULT_WORLD } from '../sim/world.js';
-import { contactBoundaryEdges } from '../sim/psu.js';
+import {
+  contactBoundaryEdges,
+  buildElectrodeDriveData,
+  MAX_ELECTRODES,
+} from '../sim/psu.js';
 import {
   fieldLayout,
   packSimParams,
@@ -74,6 +78,10 @@ export interface DiagnosticsStagingRing {
   nextSlotIndex: number;
 }
 
+export const ELECTRODE_DRIVE_PAD_CONFIG_OFFSET = 32;
+export const ELECTRODE_STATE_SIZE = 128;
+export const ELECTRODE_TARGET_PHI_BYTES = 64;
+
 export interface GpuBuffers {
   params: GPUBuffer;
   counterLines: GPUBuffer;
@@ -95,14 +103,10 @@ export interface GpuBuffers {
   minusSites: GPUBuffer;
   stepState: GPUBuffer;
   phi: GPUBuffer;
-  phiPrev: GPUBuffer;
-  /**
-   * Per-node electrode pin targets (read-only in WGSL). Only entries at
-   * electrode nodes are consumed, and only when `usePinnedPhi` is set; they are
-   * applied in `snapshotPhi` AFTER `phiPrev = phi`, so interior `phi` is never
-   * overwritten by the host.
-   */
-  pinPhi: GPUBuffer;
+  electrodeDrive: GPUBuffer;
+  electrodeState: GPUBuffer;
+  padMeta: GPUBuffer;
+  padNodes: GPUBuffer;
   /**
    * Host-built pump topology (u32 words): header `[lowEdgeCount,
    * highEdgeCount, totalSites, 0]`, reserved per-site section, then
@@ -123,6 +127,8 @@ export interface GpuSnapshot {
   jx: Float32Array;
   jy: Float32Array;
   rho: Float32Array;
+  rhoPad?: Float32Array;
+  dx?: number;
   phi?: Float32Array;
   stepState: StepStateValues;
   counters: Int32Array;
@@ -297,7 +303,7 @@ export class GpuState {
       (layout.nEx + layout.nEy + layout.nBz) * 4,
     );
     const fieldJBufSize = Math.max(16, (layout.nEx + layout.nEy) * 4);
-    const rhoBufSize = Math.max(16, 2 * layout.nRho * 4);
+    const rhoBufSize = Math.max(16, 3 * layout.nRho * 4);
     const accumBufSize = Math.max(
       16,
       (layout.nEx + layout.nEy + 2 * layout.nRho) * 4,
@@ -319,6 +325,20 @@ export class GpuState {
     const pumpAuxData = buildPumpAux(engine.scene, lowSites, highSites, pumpAuxEdgeCapacity);
     const stepStateBufSize = Math.max(16, STEP_STATE_SIZE);
     const phiBufSize = Math.max(16, layout.nRho * 4);
+    const drivePack = buildElectrodeDriveData(
+      engine.scene,
+      engine.world,
+      engine.pump.electrodes,
+    );
+    const electrodeDriveBufSize = Math.max(
+      16,
+      drivePack.driveWords.byteLength + (drivePack.padCount > 0 ? 16384 : 0),
+    );
+    const padMetaBufSize = Math.max(16, drivePack.padMetaWords.byteLength);
+    const padNodesBufSize = Math.max(
+      16,
+      drivePack.padNodesWords.byteLength + (drivePack.padCount > 0 ? 4096 : 0),
+    );
 
     const buffers: GpuBuffers = {
       params: device.createBuffer({
@@ -421,14 +441,24 @@ export class GpuState {
         size: phiBufSize,
         usage: storageUsage,
       }),
-      phiPrev: device.createBuffer({
-        label: 'phiPrev',
-        size: phiBufSize,
+      electrodeDrive: device.createBuffer({
+        label: 'electrodeDrive',
+        size: electrodeDriveBufSize,
         usage: storageUsage,
       }),
-      pinPhi: device.createBuffer({
-        label: 'pinPhi',
-        size: phiBufSize,
+      electrodeState: device.createBuffer({
+        label: 'electrodeState',
+        size: ELECTRODE_STATE_SIZE,
+        usage: storageUsage,
+      }),
+      padMeta: device.createBuffer({
+        label: 'padMeta',
+        size: padMetaBufSize,
+        usage: storageUsage,
+      }),
+      padNodes: device.createBuffer({
+        label: 'padNodes',
+        size: padNodesBufSize,
         usage: storageUsage,
       }),
       pumpAux: device.createBuffer({
@@ -538,18 +568,50 @@ export class GpuState {
     j.set(engine.grid.jy, layout.nEx);
     device.queue.writeBuffer(buffers.fieldJ, 0, j.buffer);
 
-    // 13. rho
-    const rhoData = new Float32Array(layout.nRho);
+    // 13. rho ([rho_total | Q_f | rho_pad], 3 * nRho floats)
+    const rhoData = new Float32Array(3 * layout.nRho);
     rhoData.set(engine.grid.rho, 0);
+    if (engine.padRho && engine.padRho.length === layout.nRho) {
+      rhoData.set(engine.padRho, 2 * layout.nRho);
+    }
     device.queue.writeBuffer(buffers.rho, 0, rhoData.buffer);
 
-    // 13b. phi, phiPrev & pinPhi
+    // 13b. phi
     if (layout.nRho > 0) {
       const phiData = new Float32Array(layout.nRho);
       phiData.set(engine.grid.phi, 0);
       device.queue.writeBuffer(buffers.phi, 0, phiData.buffer);
-      device.queue.writeBuffer(buffers.phiPrev, 0, phiData.buffer);
-      device.queue.writeBuffer(buffers.pinPhi, 0, phiData.buffer);
+    }
+
+    // 13c. electrodeDrive, electrodeState, padMeta, padNodes & electrodeSampleNode
+    const electrodeSampleNode = new Int32Array(MAX_ELECTRODES).fill(-1);
+    const nodeIds = engine.grid.nodeElectrodeId;
+    for (let idx = 0; idx < nodeIds.length; idx++) {
+      const eId = nodeIds[idx]!;
+      if (eId >= 1 && eId <= MAX_ELECTRODES && electrodeSampleNode[eId - 1] < 0) {
+        electrodeSampleNode[eId - 1] = idx;
+      }
+    }
+    const drivePadConfigs = new Uint32Array(MAX_ELECTRODES * 8);
+    if (drivePack.driveWords.length >= 8 + MAX_ELECTRODES * 8) {
+      drivePadConfigs.set(drivePack.driveWords.subarray(8, 8 + MAX_ELECTRODES * 8));
+    }
+    if (drivePack.driveWords.byteLength > 0) {
+      device.queue.writeBuffer(buffers.electrodeDrive, 0, drivePack.driveWords);
+    }
+    const initElectrodeState = new Float32Array(ELECTRODE_STATE_SIZE / 4);
+    for (let p = 0; p < MAX_ELECTRODES; p++) {
+      const sNode = electrodeSampleNode[p]!;
+      if (sNode >= 0 && sNode < engine.grid.phi.length) {
+        initElectrodeState[p] = engine.grid.phi[sNode]!;
+      }
+    }
+    device.queue.writeBuffer(buffers.electrodeState, 0, initElectrodeState);
+    if (drivePack.padMetaWords.byteLength > 0) {
+      device.queue.writeBuffer(buffers.padMeta, 0, drivePack.padMetaWords);
+    }
+    if (drivePack.padNodesWords.byteLength > 0) {
+      device.queue.writeBuffer(buffers.padNodes, 0, drivePack.padNodesWords);
     }
 
     // 14. accum: zero-filled scratch
@@ -674,6 +736,12 @@ export class GpuState {
       lines,
       engine,
       pumpAuxEdgeCapacity,
+      drivePack.padCount,
+      drivePack.branchCount,
+      drivePack.uniqueEdgeCount,
+      drivePack.uniqueNodeCount,
+      electrodeSampleNode,
+      drivePadConfigs,
     );
   }
 
@@ -692,11 +760,18 @@ export class GpuState {
   readonly group0: GPUBindGroup;
   readonly siteToNucleus: Int32Array;
   readonly phiStaging: Float32Array;
+  readonly electrodePhiStaging: Float32Array;
   readonly diagnosticRing: DiagnosticsStagingRing;
   counterLines: Array<readonly [number, number, number, number]>;
   /** Host setup state this state was created from (scene + electrode voltages). */
   readonly sourceEngine: SimState | undefined;
   readonly pumpAuxEdgeCapacity: number;
+  padCount: number;
+  driveBranchCount: number;
+  uniqueEdgeCount: number;
+  uniqueNodeCount: number;
+  readonly electrodeSampleNode: Int32Array;
+  readonly drivePadConfigs: Uint32Array<ArrayBuffer>;
 
   constructor(
     device: GPUDevice,
@@ -717,6 +792,12 @@ export class GpuState {
     counterLines: Array<readonly [number, number, number, number]> = [],
     sourceEngine?: SimState,
     pumpAuxEdgeCapacity = 0,
+    padCount = 0,
+    driveBranchCount = 0,
+    uniqueEdgeCount = 0,
+    uniqueNodeCount = 0,
+    electrodeSampleNode = new Int32Array(MAX_ELECTRODES).fill(-1),
+    drivePadConfigs: Uint32Array<ArrayBuffer> = new Uint32Array(MAX_ELECTRODES * 8),
   ) {
     this.device = device;
     this.buffers = buffers;
@@ -727,10 +808,17 @@ export class GpuState {
     this.group0 = group0;
     this.siteToNucleus = siteToNucleus;
     this.phiStaging = new Float32Array(layout.nRho);
+    this.electrodePhiStaging = new Float32Array(MAX_ELECTRODES);
     this.diagnosticRing = diagnosticRing;
     this.counterLines = [...counterLines];
     this.sourceEngine = sourceEngine;
     this.pumpAuxEdgeCapacity = pumpAuxEdgeCapacity;
+    this.padCount = padCount;
+    this.driveBranchCount = driveBranchCount;
+    this.uniqueEdgeCount = uniqueEdgeCount;
+    this.uniqueNodeCount = uniqueNodeCount;
+    this.electrodeSampleNode = electrodeSampleNode;
+    this.drivePadConfigs = drivePadConfigs;
   }
 
   updateSiteMaterials(materials: ArrayLike<number>): void {
@@ -750,26 +838,41 @@ export class GpuState {
   }
 
   /**
-   * Cold-start / test upload: overwrites the live `phi`, `phiPrev` and the
-   * electrode pin targets. Must NOT be called per frame while the GPU is
-   * stepping (it would discard the GPU's own interior potential); use
-   * `uploadElectrodePhi` instead.
+   * Cold-start / test upload: overwrites the live diagnostic `phi` buffer and
+   * updates the 16 electrode target potentials in `electrodeState[0 .. 16)`.
+   * Must NOT be called per frame while the GPU is stepping; use `uploadElectrodePhi`.
    */
   uploadPhi(phi: ArrayLike<number>): void {
     this.phiStaging.set(phi, 0);
     this.device.queue.writeBuffer(this.buffers.phi, 0, this.phiStaging.buffer);
-    this.device.queue.writeBuffer(this.buffers.phiPrev, 0, this.phiStaging.buffer);
-    this.device.queue.writeBuffer(this.buffers.pinPhi, 0, this.phiStaging.buffer);
+    this.uploadElectrodePhi(phi);
   }
 
   /**
-   * Per-frame upload of electrode pin targets only. Writes `pinPhi`; the live
-   * `phi` / `phiPrev` buffers are untouched. `snapshotPhi` applies the pins
-   * after copying `phi` into `phiPrev`, so the voltage increment is coupled.
+   * Per-frame upload of electrode target potentials only (`electrodeState[0 .. 16)`).
+   * Never touches `buffers.phi` or `electrodeState[16 .. 32)`.
    */
   uploadElectrodePhi(phi: ArrayLike<number>): void {
-    this.phiStaging.set(phi, 0);
-    this.device.queue.writeBuffer(this.buffers.pinPhi, 0, this.phiStaging.buffer);
+    this.electrodePhiStaging.fill(0);
+    if (phi.length <= MAX_ELECTRODES) {
+      for (let p = 0; p < phi.length; p++) {
+        this.electrodePhiStaging[p] = phi[p]!;
+      }
+    } else {
+      for (let p = 0; p < MAX_ELECTRODES; p++) {
+        const sNode = this.electrodeSampleNode[p]!;
+        if (sNode >= 0 && sNode < phi.length) {
+          this.electrodePhiStaging[p] = phi[sNode]!;
+        }
+      }
+    }
+    this.device.queue.writeBuffer(
+      this.buffers.electrodeState,
+      0,
+      this.electrodePhiStaging.buffer,
+      this.electrodePhiStaging.byteOffset,
+      ELECTRODE_TARGET_PHI_BYTES,
+    );
   }
 
   updatePumpContacts(pump: ElectronPump): void {
@@ -797,27 +900,6 @@ export class GpuState {
     this.params.plusSiteCount = highSites.length;
     this.params.hasElectrodes = pump.electrodes.length > 0;
     this.counts.minusSites = lowSites.length;
-    const totalContactSites = lowSites.length + highSites.length;
-    if (totalContactSites > 0 && totalContactSites * 8 <= this.buffers.minusSites.size) {
-      const contactSitesData = new Uint32Array(totalContactSites * 2);
-      for (let i = 0; i < lowSites.length; i++) {
-        contactSitesData[2 * i + 0] = lowSites[i].i;
-        contactSitesData[2 * i + 1] = lowSites[i].j;
-      }
-      for (let i = 0; i < highSites.length; i++) {
-        const dst = lowSites.length + i;
-        contactSitesData[2 * dst + 0] = highSites[i].i;
-        contactSitesData[2 * dst + 1] = highSites[i].j;
-      }
-      this.device.queue.writeBuffer(this.buffers.minusSites, 0, contactSitesData.buffer);
-    }
-    const host = this.sourceEngine;
-    if (host) {
-      const aux = buildPumpAux(host.scene, lowSites, highSites, this.pumpAuxEdgeCapacity);
-      if (aux.byteLength <= this.buffers.pumpAux.size) {
-        this.device.queue.writeBuffer(this.buffers.pumpAux, 0, aux.buffer);
-      }
-    }
     this.writeParams();
   }
 
@@ -867,6 +949,33 @@ export class GpuState {
     }
   }
 
+  syncUnpinnedSourceVoltage(v: number): void {
+    const dv = new DataView(
+      this.drivePadConfigs.buffer,
+      this.drivePadConfigs.byteOffset,
+      this.drivePadConfigs.byteLength,
+    );
+    for (let p = 0; p < MAX_ELECTRODES; p++) {
+      const base = p * 8;
+      const modeCode = this.drivePadConfigs[base + 0]!;
+      const flags = this.drivePadConfigs[base + 1]!;
+      const active = (flags & 1) !== 0;
+      const isInsulatedGate = (flags & 2) !== 0;
+      if (active && !isInsulatedGate && modeCode === 0) {
+        const isPlusSeed = (flags & 4) !== 0;
+        const dcVoltage = (isPlusSeed ? 0.5 * v : -0.5 * v) || 0;
+        dv.setFloat32((base + 2) * 4, dcVoltage, true);
+      }
+    }
+    if (this.buffers.electrodeDrive.size >= ELECTRODE_DRIVE_PAD_CONFIG_OFFSET + this.drivePadConfigs.byteLength) {
+      this.device.queue.writeBuffer(
+        this.buffers.electrodeDrive,
+        ELECTRODE_DRIVE_PAD_CONFIG_OFFSET,
+        this.drivePadConfigs,
+      );
+    }
+  }
+
   /**
    * Synchronizes morphed scene cells, particles, bonds, and site mappings to GPU buffers.
    * If any buffer is too small for the morphed counts or contacts, changes nothing and returns `true` (`needsRebuild`).
@@ -894,6 +1003,11 @@ export class GpuState {
     const reqEdges =
       contactBoundaryEdges(engine.scene, lowSites).length +
       contactBoundaryEdges(engine.scene, highSites).length;
+    const drivePack = buildElectrodeDriveData(
+      engine.scene,
+      engine.world,
+      engine.pump.electrodes,
+    );
 
     if (
       totalSites > this.siteToNucleus.length ||
@@ -906,7 +1020,10 @@ export class GpuState {
       this.buffers.bondChoice.size < reqBondChoice ||
       this.buffers.nucleusForce.size < reqNucleusForce ||
       this.buffers.minusSites.size < reqMinusSites ||
-      reqEdges > this.pumpAuxEdgeCapacity
+      reqEdges > this.pumpAuxEdgeCapacity ||
+      drivePack.driveWords.byteLength > this.buffers.electrodeDrive.size ||
+      drivePack.padMetaWords.byteLength > this.buffers.padMeta.size ||
+      drivePack.padNodesWords.byteLength > this.buffers.padNodes.size
     ) {
       return true;
     }
@@ -964,9 +1081,38 @@ export class GpuState {
     this.device.queue.writeBuffer(this.buffers.bondChoice, 0, bondChoiceData.buffer);
 
     if (this.layout.nRho > 0) {
-      const rhoData = new Float32Array(this.layout.nRho);
+      const rhoData = new Float32Array(3 * this.layout.nRho);
       rhoData.set(engine.grid.rho, 0);
+      if (engine.padRho && engine.padRho.length === this.layout.nRho) {
+        rhoData.set(engine.padRho, 2 * this.layout.nRho);
+      }
       this.device.queue.writeBuffer(this.buffers.rho, 0, rhoData.buffer);
+    }
+
+    this.padCount = drivePack.padCount;
+    this.driveBranchCount = drivePack.branchCount;
+    this.uniqueEdgeCount = drivePack.uniqueEdgeCount;
+    this.uniqueNodeCount = drivePack.uniqueNodeCount;
+    this.electrodeSampleNode.fill(-1);
+    const nodeIds = engine.grid.nodeElectrodeId;
+    for (let idx = 0; idx < nodeIds.length; idx++) {
+      const eId = nodeIds[idx]!;
+      if (eId >= 1 && eId <= MAX_ELECTRODES && this.electrodeSampleNode[eId - 1] < 0) {
+        this.electrodeSampleNode[eId - 1] = idx;
+      }
+    }
+    this.drivePadConfigs.fill(0);
+    if (drivePack.driveWords.length >= 8 + MAX_ELECTRODES * 8) {
+      this.drivePadConfigs.set(drivePack.driveWords.subarray(8, 8 + MAX_ELECTRODES * 8));
+    }
+    if (drivePack.driveWords.byteLength > 0) {
+      this.device.queue.writeBuffer(this.buffers.electrodeDrive, 0, drivePack.driveWords);
+    }
+    if (drivePack.padMetaWords.byteLength > 0) {
+      this.device.queue.writeBuffer(this.buffers.padMeta, 0, drivePack.padMetaWords);
+    }
+    if (drivePack.padNodesWords.byteLength > 0) {
+      this.device.queue.writeBuffer(this.buffers.padNodes, 0, drivePack.padNodesWords);
     }
 
     this.updatePumpContacts(engine.pump);
@@ -1036,6 +1182,7 @@ export class GpuState {
 
     const r = new Float32Array(rhoBuf);
     const rho = r.slice(0, this.layout.nRho);
+    const rhoPad = r.slice(2 * this.layout.nRho, 3 * this.layout.nRho);
 
     const p = new Float32Array(phiBuf);
     const phi = p.slice(0, this.layout.nRho);
@@ -1057,6 +1204,8 @@ export class GpuState {
       jx,
       jy,
       rho,
+      rhoPad,
+      dx: this.params.dx,
       phi,
       stepState,
       counters,
@@ -1133,6 +1282,13 @@ export function applySnapshot(s: GpuSnapshot, target: SimState): void {
   target.grid.jx.set(s.jx);
   target.grid.jy.set(s.jy);
   target.grid.rho.set(s.rho);
+  if (target.padRho) {
+    if (s.rhoPad && s.rhoPad.length === target.padRho.length) {
+      target.padRho.set(s.rhoPad);
+    } else {
+      target.padRho.fill(0);
+    }
+  }
   if (s.phi && s.phi.length === target.grid.phi.length) {
     target.grid.phi.set(s.phi);
   }

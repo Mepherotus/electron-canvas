@@ -1,10 +1,10 @@
 /**
- * @module tests/gpu/pump.test.ts — Stage-level GPU verification for `PumpStage` terminal transfers, uniform-field voltage measurement, 5-step cooldown, contact synchronization, and conductor-boundary injection.
- * @scope Verifies forward/reverse electron transfers between `ContactPlus` and `ContactMinus`, closed-form `-int E.dl` voltage measurement (`lastVMeas`), 4-vs-5 step cooldown boundary enforcement, `hasSmoothed` reset, `updatePumpContacts`, `hasElectrodes`, and boundary-edge injection on `buildSimState` scenes.
+ * @module tests/gpu/pump.test.ts — Stage-level GPU verification for `PadReservoirStage` (`PumpStage`) local pad reservoir swaps, `(-0.5, +0.5)` half-quantum deadband, `isInsulatedGate` skip, snapped CIC `rho_pad` / `q_free` synchronization, `FULL_STEP` post-`halfB` stage order, and closed-loop forward/reverse transfers.
+ * @scope Verifies `qPad <= -0.5` `bound: 2u -> 0u` spawn (`B11`, `B12`), `qPad >= +0.5` `bound: 0u -> 2u` absorb (`B12`), `(-0.5, +0.5)` deadband no-op, `isInsulatedGate` skip, empty-scene safety, `updatePumpContacts` parameter sync, `FULL_STEP` ordering (`B13`), and sustained forward/reverse closed-loop transfers on `buildSimState` scenes.
  * @anti-scope Must never import `Engine`, `voltageBetween`, or `solvePoissonInit`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
- * - EVERY voltage or zero-current assertion SHALL pair with a positive companion norm via `expectPositiveNorm`.
+ * - EVERY conservation or zero-target assertion SHALL pair with a positive companion norm via `expectPositiveNorm`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -13,9 +13,12 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { loopWithSwitchScene } from '../sim/helpers.js';
 import { buildSimState, syncElectrodes } from '../../src/sim/simState.js';
-import { WebGPUEngine } from '../../src/webgpu/engine.js';
-import { siteMaterial, MaterialCode, createScene } from '../../src/sim/scene.js';
-import { packElectrons, packStepState, unpackSimParams } from '../../src/webgpu/layout.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
+import { buildElectrodeDriveData } from '../../src/sim/psu.js';
+import { siteMaterial, MaterialCode, createScene, paintRect } from '../../src/sim/scene.js';
+import { FULL_STEP, WebGPUEngine } from '../../src/webgpu/engine.js';
+import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
+import { unpackSimParams } from '../../src/webgpu/layout.js';
 
 let device: GPUDevice;
 
@@ -27,407 +30,23 @@ afterAll(() => {
   releaseTestDevice();
 });
 
-describe('PumpStage', () => {
-  it('transfers one electron from ContactPlus to ContactMinus and measures voltage', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4));
-      state.scene.source = { voltage: 1, on: true };
-      syncElectrodes(state);
-      const exSeed = -0.1;
-      state.grid.ex.fill(exSeed);
-      state.grid.ey.fill(0);
+describe('PadReservoirStage (PumpStage)', () => {
+  it('B13: places pump immediately after the second halfB in FULL_STEP and produces discrete swaps during step()', async () => {
+    const advanceIdx = FULL_STEP.indexOf('advanceE');
+    const secondHalfBIdx = FULL_STEP.lastIndexOf('halfB');
+    const pumpIdx = FULL_STEP.indexOf('pump');
+    expect(advanceIdx).toBeGreaterThan(0);
+    expect(secondHalfBIdx).toBe(advanceIdx + 1);
+    expect(pumpIdx).toBe(secondHalfBIdx + 1);
 
-      const gpu = await WebGPUEngine.create(device, state);
-      try {
-        const before = await gpu.readSnapshot();
-
-        gpu.runStages(['pump']);
-        const after = await gpu.readSnapshot();
-
-        expect(after.stepState.transfers).toBe(1);
-
-        let changedCount = 0;
-        let changedIdx = -1;
-        for (let i = 0; i < state.electrons.count; i++) {
-          if (
-            before.electrons.x[i] !== after.electrons.x[i] ||
-            before.electrons.y[i] !== after.electrons.y[i]
-          ) {
-            changedCount++;
-            changedIdx = i;
-          }
-        }
-        expect(changedCount).toBe(1);
-
-        const beforeSite = siteMaterial(
-          state.scene,
-          Math.floor(before.electrons.x[changedIdx]),
-          Math.floor(before.electrons.y[changedIdx]),
-        );
-        const afterSite = siteMaterial(
-          state.scene,
-          Math.floor(after.electrons.x[changedIdx]),
-          Math.floor(after.electrons.y[changedIdx]),
-        );
-        expect(beforeSite).toBe(MaterialCode.ContactPlus);
-        expect(afterSite).toBe(MaterialCode.ContactMinus);
-
-        const expectedV =
-          -exSeed * (state.pump.plusCentroid.x - state.pump.minusCentroid.x);
-        expectPositiveNorm('after.stepState.lastVMeas', after.stepState.lastVMeas);
-        expect(Math.abs(after.stepState.lastVMeas - expectedV)).toBeLessThan(1e-4);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('respects 5-step cooldown before next transfer', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4));
-      state.scene.source = { voltage: 1, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        // First transfer at step 0
-        gpu.runStages(['pump']);
-        const snap1 = await gpu.readSnapshot();
-        expectPositiveNorm('snap1.stepState.transfers', snap1.stepState.transfers);
-        expect(snap1.stepState.transfers).toBe(1);
-
-        // Second pump run immediately: cooldown active (0 - 0 < 5), no transfer
-        gpu.runStages(['pump']);
-        const snap2 = await gpu.readSnapshot();
-        expect(snap2.stepState.transfers).toBe(1);
-
-        // Run 4 finishStep passes then pump: cooldown still active (4 - 0 < 5), no transfer (kills U1)
-        gpu.runStages(['finishStep', 'finishStep', 'finishStep', 'finishStep', 'pump']);
-        const snapStep4 = await gpu.readSnapshot();
-        expect(snapStep4.stepState.step).toBe(4);
-        expect(snapStep4.stepState.transfers).toBe(1);
-
-        // Run 5th finishStep pass then pump: cooldown expired (5 - 0 >= 5), transfer 2 occurs
-        gpu.runStages(['finishStep', 'pump']);
-        const snapStep5 = await gpu.readSnapshot();
-        expect(snapStep5.stepState.step).toBe(5);
-        expect(snapStep5.stepState.transfers).toBe(2);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('resets smoothing when source is off', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4));
-      state.scene.source = { voltage: 1, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        gpu.runStages(['pump']);
-        const snap1 = await gpu.readSnapshot();
-        expectPositiveNorm('snap1.stepState.hasSmoothed', snap1.stepState.hasSmoothed);
-        expect(snap1.stepState.hasSmoothed).toBe(1);
-
-        gpu.state.params.sourceOn = 0;
-        gpu.state.writeParams();
-        gpu.runStages(['pump']);
-        const snap2 = await gpu.readSnapshot();
-        expect(snap2.stepState.hasSmoothed).toBe(0);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('handles empty scene without error', async () => {
-    await withValidationScope(device, async () => {
-      const emptyScene = createScene(10, 10, 1);
-      const emptyState = buildSimState(emptyScene);
-      const gpuEmpty = await WebGPUEngine.create(device, emptyState);
-
-      try {
-        expect(() => gpuEmpty.runStages(['pump'])).not.toThrow();
-      } finally {
-        gpuEmpty.destroy();
-      }
-    });
-  });
-
-  it('transfers electron in reverse (ContactMinus to ContactPlus) when sourceVoltage < 0', async () => {
     await withValidationScope(device, async () => {
       const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: -1, on: true };
-      syncElectrodes(state);
       const gpu = await WebGPUEngine.create(device, state);
-
       try {
-        const before = await gpu.readSnapshot();
-
-        gpu.runStages(['pump']);
-        const after = await gpu.readSnapshot();
-
-        expectPositiveNorm('after.stepState.transfers', after.stepState.transfers);
-        expect(after.stepState.transfers).toBe(1);
-
-        let changedCount = 0;
-        let changedIdx = -1;
-        for (let i = 0; i < state.electrons.count; i++) {
-          if (
-            before.electrons.x[i] !== after.electrons.x[i] ||
-            before.electrons.y[i] !== after.electrons.y[i]
-          ) {
-            changedCount++;
-            changedIdx = i;
-          }
-        }
-        expect(changedCount).toBe(1);
-
-        const beforeSite = siteMaterial(
-          state.scene,
-          Math.floor(before.electrons.x[changedIdx]),
-          Math.floor(before.electrons.y[changedIdx]),
-        );
-        const afterSite = siteMaterial(
-          state.scene,
-          Math.floor(after.electrons.x[changedIdx]),
-          Math.floor(after.electrons.y[changedIdx]),
-        );
-        expect(beforeSite).toBe(MaterialCode.ContactMinus);
-        expect(afterSite).toBe(MaterialCode.ContactPlus);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('zero non-local teleportation current on pump transfer when coreRadius > 0.3001', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: -1, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        gpu.runStages(['pump', 'deposit']);
-        const snapAfter = await gpu.readSnapshot();
-        expectPositiveNorm('snapAfter.stepState.transfers', snapAfter.stepState.transfers);
-        expectPositiveNorm('snapAfter.rho', snapAfter.rho);
-        expect(snapAfter.stepState.transfers).toBe(1);
-
-        let maxJ = 0;
-        for (let i = 0; i < snapAfter.jx.length; i++) {
-          if (Math.abs(snapAfter.jx[i]) > maxJ) maxJ = Math.abs(snapAfter.jx[i]);
-        }
-        for (let i = 0; i < snapAfter.jy.length; i++) {
-          if (Math.abs(snapAfter.jy[i]) > maxJ) maxJ = Math.abs(snapAfter.jy[i]);
-        }
-        expect(maxJ).toBe(0);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('updatePumpContacts updates centroids and contact site buffers', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4));
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        const origMinusCentroid = [...gpu.state.params.minusCentroid];
-        const origPlusCentroid = [...gpu.state.params.plusCentroid];
-        expectPositiveNorm('origMinusCentroid', origMinusCentroid);
-        expect(gpu.state.params.minusSiteCount).toBeGreaterThan(0);
-        expect(gpu.state.params.plusSiteCount).toBeGreaterThan(0);
-
-        const emptyScene = createScene(24, 20, 1);
-        state.pump.rebuild(emptyScene);
-        gpu.updatePumpContacts(state.pump);
-
-        expect(gpu.state.params.minusSiteCount).toBe(0);
-        expect(gpu.state.params.plusSiteCount).toBe(0);
-        expect(gpu.state.params.minusCentroid).toEqual([0, 0]);
-        expect(gpu.state.params.plusCentroid).toEqual([0, 0]);
-
-        state.pump.rebuild(loopWithSwitchScene(4));
-        gpu.updatePumpContacts(state.pump);
-
-        expect(gpu.state.params.minusCentroid).toEqual(origMinusCentroid);
-        expect(gpu.state.params.plusCentroid).toEqual(origPlusCentroid);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('updatePumpContacts clears hasElectrodes flag when the last electrode is removed', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4));
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        expect(gpu.state.params.hasElectrodes).toBe(true);
-        const initialParams = unpackSimParams(
-          await gpu.state.readBuffer(gpu.state.buffers.params),
-        );
-        expect(initialParams.hasElectrodes).toBe(true);
-        expectPositiveNorm('state.pump.electrodes.length', state.pump.electrodes.length);
-
-        const emptyScene = createScene(24, 20, 1);
-        state.pump.rebuild(emptyScene);
-        expect(state.pump.electrodes.length).toBe(0);
-        gpu.updatePumpContacts(state.pump);
-
-        expect(gpu.state.params.hasElectrodes).toBe(false);
-        const clearedParams = unpackSimParams(
-          await gpu.state.readBuffer(gpu.state.buffers.params),
-        );
-        expect(clearedParams.hasElectrodes).toBeUndefined();
-
-        state.pump.rebuild(loopWithSwitchScene(4));
-        expect(state.pump.electrodes.length).toBeGreaterThan(0);
-        gpu.updatePumpContacts(state.pump);
-
-        expect(gpu.state.params.hasElectrodes).toBe(true);
-        const restoredParams = unpackSimParams(
-          await gpu.state.readBuffer(gpu.state.buffers.params),
-        );
-        expect(restoredParams.hasElectrodes).toBe(true);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('sustains multi-step continuous electron transfers in reverse bias without deadband stall', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: -4.0, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        for (let s = 0; s < 80; s++) {
-          gpu.step();
-        }
+        gpu.setSource(4.0, true);
+        gpu.step(40);
         const snap = await gpu.readSnapshot();
-        const totalTransfers = snap.stepState.transfers;
-        expectPositiveNorm('totalTransfers', totalTransfers);
-        expect(totalTransfers).toBeGreaterThan(2);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('swaps sink and source terminals when sourceVoltage is inverted', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: -4.0, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        const before = await gpu.readSnapshot();
-        gpu.runStages(['pump']);
-        const after = await gpu.readSnapshot();
-
-        expectPositiveNorm('after.stepState.transfers', after.stepState.transfers);
-        expect(after.stepState.transfers).toBe(1);
-
-        let changedIdx = -1;
-        for (let i = 0; i < state.electrons.count; i++) {
-          if (
-            before.electrons.x[i] !== after.electrons.x[i] ||
-            before.electrons.y[i] !== after.electrons.y[i]
-          ) {
-            changedIdx = i;
-            break;
-          }
-        }
-        expect(changedIdx).toBeGreaterThanOrEqual(0);
-
-        const beforeSite = siteMaterial(
-          state.scene,
-          Math.floor(before.electrons.x[changedIdx]),
-          Math.floor(before.electrons.y[changedIdx]),
-        );
-        const afterSite = siteMaterial(
-          state.scene,
-          Math.floor(after.electrons.x[changedIdx]),
-          Math.floor(after.electrons.y[changedIdx]),
-        );
-
-        expect(beforeSite).toBe(MaterialCode.ContactMinus);
-        expect(afterSite).toBe(MaterialCode.ContactPlus);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('WebGPU pump contacts buffer synchronization preserves parity under dynamic polarity updates', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: 4.0, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        expectPositiveNorm('minusSiteCount', state.pump.minusSites.length);
-        expect(gpu.state.params.sourceVoltage).toBe(4.0);
-        expect(gpu.state.params.minusSiteCount).toBe(state.pump.minusSites.length);
-        expect(gpu.state.params.plusSiteCount).toBe(state.pump.plusSites.length);
-
-        state.scene.source = { voltage: -4.0, on: true };
-        syncElectrodes(state);
-        gpu.setSource(-4.0, true);
-        gpu.updatePumpContacts(state.pump);
-
-        expect(gpu.state.params.sourceVoltage).toBe(-4.0);
-        expect(gpu.state.params.minusCentroid).toEqual([
-          state.pump.minusCentroid.x,
-          state.pump.minusCentroid.y,
-        ]);
-        expect(gpu.state.params.plusCentroid).toEqual([
-          state.pump.plusCentroid.x,
-          state.pump.plusCentroid.y,
-        ]);
-        expect(gpu.state.params.minusSiteCount).toBe(state.pump.minusSites.length);
-        expect(gpu.state.params.plusSiteCount).toBe(state.pump.plusSites.length);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('does not stall electron transfers when reverse bias reaches target voltage', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: -4.0, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-
-      try {
-        device.queue.writeBuffer(
-          gpu.state.buffers.stepState,
-          0,
-          packStepState({
-            step: 100,
-            transfers: 0,
-            lastTransferStep: 80,
-            hasSmoothed: 1,
-            smoothedVoltage: -4.0,
-            lastVMeas: -4.0,
-          }),
-        );
-
-        gpu.runStages(['pump']);
-        const snap = await gpu.readSnapshot();
-        expectPositiveNorm('snap.stepState.transfers', snap.stepState.transfers);
+        expectPositiveNorm('closed-loop step() transfers', snap.stepState.transfers);
         expect(snap.stepState.transfers).toBeGreaterThan(0);
       } finally {
         gpu.destroy();
@@ -435,156 +54,223 @@ describe('PumpStage', () => {
     });
   });
 
-  it('does not consume dormant reservoir electrons (bound == 2) in two-terminal conduction circuits', async () => {
+  it('B11 & B12: spawns at qPad <= -0.5 across pad sites, conserves snapshotTotalCharge == 0, and shifts qPad and sum(q_free) by +1.0', async () => {
     await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: 20.0, on: true };
-      syncElectrodes(state);
-      const e = state.electrons;
+      const scene = createScene(16, 12, 17);
+      paintRect(scene, 3, 4, 7, 8, MaterialCode.ContactMinus);
+      paintRect(scene, 9, 4, 13, 8, MaterialCode.ContactPlus);
+      const state = buildSimState(scene, { coreRadius: 0.5 });
 
-      let k = 0;
-      let markedReservoir = 0;
-      for (let i = 0; i < e.count; i++) {
-        if (e.bound[i] !== 0) continue;
-        const si = Math.floor(e.x[i]);
-        const sj = Math.floor(e.y[i]);
-        const mat = siteMaterial(state.scene, si, sj);
-        if (mat === MaterialCode.ContactPlus && markedReservoir < 2) {
-          e.bound[i] = 2;
-          e.slot[i] = -1;
-          markedReservoir++;
-          continue;
-        }
-        if (
-          mat === MaterialCode.ContactPlus ||
-          ((mat === MaterialCode.Metal || mat === MaterialCode.Switch) && si >= 14 && si <= 15)
-        ) {
-          e.x[i] = 7.5 + (k % 3);
-          e.y[i] = 3.5 + (Math.floor(k / 3) % 6);
-          k++;
-        }
+      const drive = buildElectrodeDriveData(state.scene, state.world, state.pump.electrodes);
+      const nRho = state.grid.rho.length;
+      const dx2 = state.grid.dx * state.grid.dx;
+      // Seed -0.65e onto pad 0 (ContactMinus) and +0.25e onto pad 1 (inside deadband) -> wait: seed -0.65e and +0.65e or -0.65e on pad 0 and 0 on pad 1 (with +0.65e compensated or check delta!)
+      // Seed -0.65e on pad 0 and +0.65e on pad 1, with all free electrons cleared off pad 1 so only pad 0 spawns!
+      for (let idx = 0; idx < nRho; idx++) {
+        state.padRho[idx] = -0.65 * drive.psiByElectrode[0]![idx]!;
+        state.grid.rho[idx] += state.padRho[idx];
       }
+
       const gpu = await WebGPUEngine.create(device, state);
       try {
-        const before = await gpu.readSnapshot();
-        let reservoirBefore = 0;
-        for (let i = 0; i < state.electrons.count; i++) {
-          if (before.electrons.bound[i] === 2) reservoirBefore++;
+        const snapBefore = await gpu.readSnapshot();
+        const rhoFullBefore = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.rho));
+        const qBefore = snapshotTotalCharge(snapBefore);
+        let qPadBefore = 0;
+        let qFreeBefore = 0;
+        let activeBefore = 0;
+        for (let idx = 0; idx < nRho; idx++) {
+          qPadBefore += snapBefore.rhoPad![idx]! * dx2;
+          qFreeBefore += rhoFullBefore[nRho + idx]!;
         }
-        expectPositiveNorm('reservoirBefore', reservoirBefore);
+        for (let i = 0; i < snapBefore.electrons.bound.length; i++) {
+          if (snapBefore.electrons.bound[i] !== ElectronBoundState.Inactive) activeBefore++;
+        }
+        expectPositiveNorm('seeded |qPadBefore|', qPadBefore);
+        expect(qPadBefore).toBeCloseTo(-0.65, 5);
 
         gpu.runStages(['pump']);
-        const after = await gpu.readSnapshot();
-        let reservoirAfter = 0;
-        for (let i = 0; i < state.electrons.count; i++) {
-          if (after.electrons.bound[i] === 2) reservoirAfter++;
+
+        const snapAfter = await gpu.readSnapshot();
+        const rhoFullAfter = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.rho));
+        const qAfter = snapshotTotalCharge(snapAfter);
+        let qPadAfter = 0;
+        let qFreeAfter = 0;
+        let activeAfter = 0;
+        let spawnedIdx = -1;
+        for (let idx = 0; idx < nRho; idx++) {
+          qPadAfter += snapAfter.rhoPad![idx]! * dx2;
+          qFreeAfter += rhoFullAfter[nRho + idx]!;
+          expect(rhoFullAfter[nRho + idx]!).toBeGreaterThanOrEqual(-1e-6);
         }
-        expect(reservoirAfter).toBe(reservoirBefore);
-        expect(after.stepState.transfers).toBe(0);
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('never teleports wire electrons outside highElec.sites when PSU source contact is depleted', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: 20.0, on: true };
-      syncElectrodes(state);
-      const e = state.electrons;
-
-      let k = 0;
-      for (let i = 0; i < e.count; i++) {
-        const inPlus =
-          e.bound[i] === 0 &&
-          siteMaterial(state.scene, Math.floor(e.x[i]), Math.floor(e.y[i])) ===
-            MaterialCode.ContactPlus;
-        if (inPlus) {
-          e.bound[i] = 0;
-          e.slot[i] = -1;
-          e.x[i] = 7.5 + (k % 3);
-          e.y[i] = 3.5 + (Math.floor(k / 3) % 6);
-          e.vx[i] = 0;
-          e.vy[i] = 0;
-          k++;
-        }
-      }
-      const gpu = await WebGPUEngine.create(device, state);
-      try {
-        const before = await gpu.readSnapshot();
-        expectPositiveNorm('before.electrons.x', before.electrons.x);
-        gpu.runStages(['pump']);
-        const after = await gpu.readSnapshot();
-        expect(after.stepState.transfers).toBe(0);
-
-        for (let i = 0; i < state.electrons.count; i++) {
-          expect(after.electrons.x[i]).toBe(before.electrons.x[i]);
-          expect(after.electrons.y[i]).toBe(before.electrons.y[i]);
-        }
-      } finally {
-        gpu.destroy();
-      }
-    });
-  });
-
-  it('always injects PSU transfers at a conductor-facing destination boundary edge', async () => {
-    await withValidationScope(device, async () => {
-      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
-      state.scene.source = { voltage: 4.0, on: true };
-      syncElectrodes(state);
-      const gpu = await WebGPUEngine.create(device, state);
-      const initElectrons = (await gpu.readSnapshot()).electrons;
-      try {
-        for (let trial = 0; trial < 6; trial++) {
-          state.electrons.x.set(initElectrons.x);
-          state.electrons.y.set(initElectrons.y);
-          state.electrons.vx.set(initElectrons.vx);
-          state.electrons.vy.set(initElectrons.vy);
-          state.electrons.bound.set(initElectrons.bound);
-          state.electrons.slot.set(initElectrons.slot);
-          device.queue.writeBuffer(gpu.state.buffers.electrons, 0, packElectrons(state.electrons));
-          device.queue.writeBuffer(
-            gpu.state.buffers.stepState,
-            0,
-            packStepState({
-              step: 100 + 20 * trial,
-              transfers: 0,
-              lastTransferStep: 0,
-              hasSmoothed: 0,
-              smoothedVoltage: 0,
-              lastVMeas: 0,
-            }),
-          );
-          const before = await gpu.readSnapshot();
-          gpu.runStages(['pump']);
-          const after = await gpu.readSnapshot();
-          expectPositiveNorm('after.stepState.transfers', after.stepState.transfers);
-          expect(after.stepState.transfers).toBe(1);
-          for (let i = 0; i < state.electrons.count; i++) {
-            if (
-              before.electrons.x[i] === after.electrons.x[i] &&
-              before.electrons.y[i] === after.electrons.y[i]
-            )
-              continue;
-            const si = Math.floor(after.electrons.x[i]);
-            const sj = Math.floor(after.electrons.y[i]);
-            expect(siteMaterial(state.scene, si, sj)).toBe(MaterialCode.ContactMinus);
-            let touchesConductor = false;
-            for (const [di, dj] of [
-              [1, 0],
-              [-1, 0],
-              [0, 1],
-              [0, -1],
-            ] as const) {
-              const m = siteMaterial(state.scene, si + di, sj + dj);
-              if (m === MaterialCode.Metal || m === MaterialCode.Switch) touchesConductor = true;
-            }
-            expect(touchesConductor).toBe(true);
+        for (let i = 0; i < snapAfter.electrons.bound.length; i++) {
+          if (snapAfter.electrons.bound[i] !== ElectronBoundState.Inactive) activeAfter++;
+          if (
+            snapBefore.electrons.bound[i] === ElectronBoundState.Inactive &&
+            snapAfter.electrons.bound[i] === ElectronBoundState.Free
+          ) {
+            spawnedIdx = i;
           }
         }
+
+        expect(snapAfter.stepState.transfers).toBe(1);
+        expect(activeAfter).toBe(activeBefore + 1);
+        expect(spawnedIdx).toBeGreaterThanOrEqual(0);
+        const si = Math.floor(snapAfter.electrons.x[spawnedIdx]!);
+        const sj = Math.floor(snapAfter.electrons.y[spawnedIdx]!);
+        expect(siteMaterial(state.scene, si, sj)).toBe(MaterialCode.ContactMinus);
+        expect(Math.hypot(snapAfter.electrons.vx[spawnedIdx]!, snapAfter.electrons.vy[spawnedIdx]!)).toBeLessThan(
+          state.world.c,
+        );
+
+        expect(Math.abs(qAfter - qBefore)).toBeLessThan(1e-5);
+        expect(Math.abs(qPadAfter - (qPadBefore + 1.0))).toBeLessThan(1e-5);
+        expect(qPadAfter).toBeGreaterThan(-0.5);
+        expect(qPadAfter).toBeLessThan(0.5);
+        expect(Math.abs(qFreeAfter - (qFreeBefore + 1.0))).toBeLessThan(1e-5);
       } finally {
         gpu.destroy();
+      }
+    });
+  });
+
+  it('B12 absorb & deadband: absorbs at qPad >= +0.5 shifting qPad and sum(q_free) by -1.0, no-ops inside (-0.5, +0.5), and skips insulated gates', async () => {
+    await withValidationScope(device, async () => {
+      // 1. Absorb at qPad = +0.65 on pad 0 (place an electron away from integer grid corners so q00 = 0.25 > 0)
+      const scene = createScene(20, 14, 23);
+      paintRect(scene, 2, 4, 6, 8, MaterialCode.ContactPlus);
+      paintRect(scene, 6, 4, 12, 8, MaterialCode.Silicon);
+      paintRect(scene, 12, 4, 16, 8, MaterialCode.ContactMinus);
+      // Insulated gate on top of Insulator
+      paintRect(scene, 7, 8, 11, 10, MaterialCode.Insulator);
+      paintRect(scene, 7, 10, 11, 12, MaterialCode.ContactPlus);
+
+      const state = buildSimState(scene, { coreRadius: 0.5 });
+      // Ensure at least one free electron on ContactPlus sits at (3.25, 5.25) so all 4 CIC weights equal 0.25
+      for (let i = 0; i < state.electrons.count; i++) {
+        if (state.electrons.bound[i] !== ElectronBoundState.Free) continue;
+        const si = Math.floor(state.electrons.x[i]!);
+        const sj = Math.floor(state.electrons.y[i]!);
+        if (siteMaterial(state.scene, si, sj) === MaterialCode.ContactPlus && sj < 8) {
+          state.electrons.x[i] = 3.25;
+          state.electrons.y[i] = 5.25;
+        }
+      }
+
+      const drive = buildElectrodeDriveData(state.scene, state.world, state.pump.electrodes);
+      expect(drive.padCount).toBe(3);
+      const gateIdx = state.pump.electrodes.findIndex((e) => e.isInsulatedGate);
+      expect(gateIdx).toBeGreaterThanOrEqual(0);
+      const plusIdx = state.pump.electrodes.findIndex((e) => !e.isInsulatedGate && e.isPlusSeed);
+      const minusIdx = state.pump.electrodes.findIndex((e) => !e.isInsulatedGate && !e.isPlusSeed);
+
+      const nRho = state.grid.rho.length;
+      const dx2 = state.grid.dx * state.grid.dx;
+      // Seed +0.65e on plusIdx, -0.30e (inside deadband) on minusIdx, and -2.5e on gateIdx (must be skipped!)
+      for (let idx = 0; idx < nRho; idx++) {
+        state.padRho[idx] =
+          0.65 * drive.psiByElectrode[plusIdx]![idx]! -
+          0.30 * drive.psiByElectrode[minusIdx]![idx]! -
+          2.5 * drive.psiByElectrode[gateIdx]![idx]!;
+        state.grid.rho[idx] += state.padRho[idx];
+      }
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const snapBefore = await gpu.readSnapshot();
+        const rhoFullBefore = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.rho));
+        const qBefore = snapshotTotalCharge(snapBefore);
+        let qPadBefore = 0;
+        let qFreeBefore = 0;
+        for (let idx = 0; idx < nRho; idx++) {
+          qPadBefore += snapBefore.rhoPad![idx]! * dx2;
+          qFreeBefore += rhoFullBefore[nRho + idx]!;
+        }
+
+        gpu.runStages(['pump']);
+
+        const snapAfter = await gpu.readSnapshot();
+        const rhoFullAfter = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.rho));
+        const qAfter = snapshotTotalCharge(snapAfter);
+        let qPadAfter = 0;
+        let qFreeAfter = 0;
+        for (let idx = 0; idx < nRho; idx++) {
+          qPadAfter += snapAfter.rhoPad![idx]! * dx2;
+          qFreeAfter += rhoFullAfter[nRho + idx]!;
+          expect(rhoFullAfter[nRho + idx]!).toBeGreaterThanOrEqual(-1e-6);
+        }
+
+        // Only plusIdx absorbed 1 electron; minusIdx (-0.30 in deadband) and gateIdx (-2.5 insulated) did 0 swaps!
+        expectPositiveNorm('absorb transfers', snapAfter.stepState.transfers);
+        expect(snapAfter.stepState.transfers).toBe(1);
+        expect(Math.abs(qAfter - qBefore)).toBeLessThan(1e-5);
+        expect(Math.abs(qPadAfter - (qPadBefore - 1.0))).toBeLessThan(1e-5);
+        expect(Math.abs(qFreeAfter - (qFreeBefore - 1.0))).toBeLessThan(1e-5);
+
+        // Second pump pass now has plusIdx at -0.35 (deadband), minusIdx at -0.30 (deadband), gateIdx skipped -> 0 new swaps
+        gpu.runStages(['pump']);
+        const snapSecond = await gpu.readSnapshot();
+        expect(snapSecond.stepState.transfers).toBe(1);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('handles empty scene without error and synchronizes SimParams flags via updatePumpContacts', async () => {
+    await withValidationScope(device, async () => {
+      const emptyScene = createScene(10, 10, 1);
+      const emptyState = buildSimState(emptyScene);
+      const gpuEmpty = await WebGPUEngine.create(device, emptyState);
+      try {
+        expect(() => gpuEmpty.runStages(['pump'])).not.toThrow();
+      } finally {
+        gpuEmpty.destroy();
+      }
+
+      const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        expect(gpu.state.params.hasElectrodes).toBe(true);
+        const origMinusCentroid = [...gpu.state.params.minusCentroid];
+        expectPositiveNorm('origMinusCentroid', origMinusCentroid);
+
+        state.pump.rebuild(createScene(24, 20, 1));
+        gpu.updatePumpContacts(state.pump);
+        expect(gpu.state.params.hasElectrodes).toBe(false);
+        expect(gpu.state.params.minusSiteCount).toBe(0);
+        const clearedParams = unpackSimParams(
+          await gpu.state.readBuffer(gpu.state.buffers.params),
+        );
+        expect(clearedParams.hasElectrodes).toBeUndefined();
+
+        state.pump.rebuild(loopWithSwitchScene(4));
+        gpu.updatePumpContacts(state.pump);
+        expect(gpu.state.params.hasElectrodes).toBe(true);
+        expect(gpu.state.params.minusCentroid).toEqual(origMinusCentroid);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('sustains closed-loop transfers in both forward (+4 V) and reverse (-4 V) bias without teleportation currents', async () => {
+    await withValidationScope(device, async () => {
+      for (const voltage of [4.0, -4.0]) {
+        const state = buildSimState(loopWithSwitchScene(4), { coreRadius: 0.5 });
+        state.scene.source = { voltage, on: true };
+        syncElectrodes(state);
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          gpu.setSource(voltage, true);
+          gpu.step(80);
+          const snap = await gpu.readSnapshot();
+          expectPositiveNorm(`transfers at ${voltage}V`, snap.stepState.transfers);
+          expect(snap.stepState.transfers).toBeGreaterThan(2);
+          expect(Math.abs(snapshotTotalCharge(snap))).toBeLessThan(1e-4);
+        } finally {
+          gpu.destroy();
+        }
       }
     });
   });

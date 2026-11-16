@@ -295,6 +295,8 @@ function extractSnapshot(state: SimState): GpuSnapshot {
     jx: new Float32Array(state.grid.jx),
     jy: new Float32Array(state.grid.jy),
     rho: new Float32Array(state.grid.rho),
+    rhoPad: new Float32Array(state.padRho),
+    dx: state.world.dx,
     phi: new Float32Array(state.grid.phi),
     stepState: {
       step: state.stepCount,

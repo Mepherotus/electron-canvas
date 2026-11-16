@@ -1,7 +1,7 @@
 /**
- * @module tests/gpu/tier1-fields.test.ts — ADR-0021 Tier 1 Rank 2 analytical GPU verification for `FieldStage` (`halfB`, `updateE`, `boundaryE`, `relaxPhiColor0..3`, `couplePhiToE`).
- * @scope Verifies 1D D'Alembert plane-pulse propagation, conducting-wall method-of-images reflection and edge clamping, 1st-order Mur ABC absorption, Ampere current-source injection, 4-color 9-point Mehrstellen discrete eigenmode relaxation, and `dirichletBox` harmonic potential / incremental `E` coupling.
- * @anti-scope Must never import `Engine`, lesson presets, or CPU field steppers; must never pin `jAlpha` (`0.05`) or the global `switchOpen` gate.
+ * @module tests/gpu/tier1-fields.test.ts — ADR-0021 Tier 1 Rank 2 analytical GPU verification for `FieldStage` (`halfB`, `updateE`, `solveTheveninDrive`, `applyBridgeDrive`, `boundaryE`, `relaxPhiColor0..3`).
+ * @scope Verifies 1D D'Alembert plane-pulse propagation, conducting-wall method-of-images reflection and edge clamping, 1st-order Mur ABC absorption, Ampere current-source injection, 4-color 9-point Mehrstellen discrete eigenmode relaxation, collocated `dirichletBox` Thevenin bridge EMF / stability / Gauss conservation (`B5`, `B8`, `B9`), and single-electrode grounded-pad closed-form charging (`padCount === 1`).
+ * @anti-scope Must never import `Engine`, lesson presets, or CPU field steppers.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY bounded-residual or zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
@@ -13,10 +13,12 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { vacuumBox, dirichletBox } from './helpers/microScenes.js';
 import { maxAbsDiff } from './helpers/round.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import { gaussError } from '../../src/sim/poisson.js';
+import { buildElectrodeDriveData } from '../../src/sim/psu.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { FieldStage } from '../../src/webgpu/stages/fields.js';
-import { poissonResidual } from '../../src/webgpu/evaluators.js';
 
 let device: GPUDevice;
 
@@ -272,88 +274,160 @@ describe('Tier 1 Rank 2: FieldStage Analytical Oracles', () => {
     });
   });
 
-  it('relaxes harmonic dirichletBox, pins electrodes at +-V/2, and couples incremental -grad(phi - phiPrev) once', async () => {
+  it('B5, B8 & B9: drives collocated V_bridge(E) == 4.0 V on step 1 and over 400 steps on vacuum dirichletBox while preserving discrete Gauss law and antisymmetry', async () => {
     await withValidationScope(device, async () => {
-      const state = buildSimState(dirichletBox(24, 16, 4), {
+      const evalBridgeV = (
+        ex: Float32Array,
+        ey: Float32Array,
+        edges: ReadonlyArray<{ edgeIdx: number; gVal: number }>,
+        nEx: number,
+        dx: number,
+      ): number => {
+        const dx2 = dx * dx;
+        let vBridge = 0;
+        for (const { edgeIdx, gVal } of edges) {
+          const eVal = edgeIdx < nEx ? ex[edgeIdx]! : ey[edgeIdx - nEx]!;
+          vBridge -= gVal * eVal * dx2;
+        }
+        return vBridge;
+      };
+
+      const runVacuumDirichletBox = async (voltage: number) => {
+        const state = buildSimState(dirichletBox(24, 16, voltage), {
+          coreRadius: 0.5,
+          c: 5,
+          dt: 0.02,
+          coreRepulsion: 0,
+        });
+        state.grid.rho.fill(0);
+        state.padRho.fill(0);
+        state.grid.ex.fill(0);
+        state.grid.ey.fill(0);
+        state.grid.bz.fill(0);
+        state.grid.jx.fill(0);
+        state.grid.jy.fill(0);
+
+        const drive = buildElectrodeDriveData(
+          state.scene,
+          state.world,
+          state.pump.electrodes,
+        );
+        expect(drive.branchCount).toBe(1);
+        const branchEdges = drive.branches[0]!.edges;
+        const nEx = state.grid.nx * (state.grid.ny + 1);
+        const dx = state.grid.dx;
+
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          gpu.setSource(voltage, true);
+
+          // Step 1: exact zero-rInt single-step drive (kills B5 & B9)
+          gpu.runStages(['halfB', 'advanceE', 'halfB']);
+          const snap1 = await gpu.readSnapshot();
+          const v1 = evalBridgeV(snap1.ex, snap1.ey, branchEdges, nEx, dx);
+          state.grid.ex.set(snap1.ex);
+          state.grid.ey.set(snap1.ey);
+          state.grid.rho.set(snap1.rho);
+          const g1 = gaussError(state.grid);
+
+          for (let step = 1; step < 399; step++) {
+            gpu.runStages(['halfB', 'advanceE', 'halfB']);
+          }
+          const snap399 = await gpu.readSnapshot();
+          const v399 = evalBridgeV(snap399.ex, snap399.ey, branchEdges, nEx, dx);
+
+          gpu.runStages(['halfB', 'advanceE', 'halfB']);
+          const snap400 = await gpu.readSnapshot();
+          const v400 = evalBridgeV(snap400.ex, snap400.ey, branchEdges, nEx, dx);
+          state.grid.ex.set(snap400.ex);
+          state.grid.ey.set(snap400.ey);
+          state.grid.rho.set(snap400.rho);
+          const g400 = gaussError(state.grid);
+
+          return { v1, v399, v400, g1, g400, snap400 };
+        } finally {
+          gpu.destroy();
+        }
+      };
+
+      const pos = await runVacuumDirichletBox(4.0);
+      const neg = await runVacuumDirichletBox(-4.0);
+
+      expectPositiveNorm('dirichletBox +4V Ex', pos.snap400.ex);
+      expect(Math.abs(pos.v1 - 4.0)).toBeLessThan(1e-5);
+      expect(Math.abs(pos.v400 - 4.0)).toBeLessThan(1e-5);
+      expect(Math.abs(pos.v400 - pos.v399)).toBeLessThan(1e-5);
+      expect(Math.abs(pos.v400 + neg.v400)).toBeLessThan(1e-5);
+      expect(pos.g1).toBeLessThan(1e-5);
+      expect(pos.g400).toBeLessThan(1e-5);
+    });
+  });
+
+  it('charges a single-electrode grounded pad (padCount === 1) to closed-form C_eff * V_pad while preserving V_bridge and Gauss law', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(16, 12, 3);
+      scene.fieldBoundary = 'conducting';
+      paintRect(scene, 6, 4, 10, 8, MaterialCode.ContactPlus);
+      // discoverElectrodes sets dcVoltage = +0.5 * source.voltage = +2.0 V for a single ContactPlus seed
+      scene.source = { voltage: 4.0, on: true };
+
+      const state = buildSimState(scene, {
         coreRadius: 0.5,
         c: 5,
         dt: 0.02,
         coreRepulsion: 0,
       });
       state.grid.rho.fill(0);
+      state.padRho.fill(0);
       state.grid.ex.fill(0);
       state.grid.ey.fill(0);
       state.grid.bz.fill(0);
+      state.grid.jx.fill(0);
+      state.grid.jy.fill(0);
+
+      const drive = buildElectrodeDriveData(
+        state.scene,
+        state.world,
+        state.pump.electrodes,
+      );
+      expect(drive.padCount).toBe(1);
+      expect(drive.branchCount).toBe(1);
+      expect(drive.branches[0]!.grounded).toBe(true);
+
+      const vPad = 2.0;
+      const cEff = state.world.dt / drive.mMatrix[0]!;
+      const nEx = state.grid.nx * (state.grid.ny + 1);
+      const dx = state.grid.dx;
+      const dx2 = dx * dx;
+      const edges = drive.branches[0]!.edges;
 
       const gpu = await WebGPUEngine.create(device, state);
       try {
-        const zeroPhi = new Float32Array(gpu.state.layout.nRho);
-        device.queue.writeBuffer(gpu.state.buffers.phi, 0, zeroPhi);
-        device.queue.writeBuffer(gpu.state.buffers.phiPrev, 0, zeroPhi);
-        gpu.setSource(4, true);
-
-        for (let step = 0; step < 400; step++) {
-          gpu.runStages(['advanceE']);
+        gpu.setSource(4.0, true);
+        for (let step = 0; step < 50; step++) {
+          gpu.runStages(['halfB', 'advanceE', 'halfB']);
         }
+        const snap = await gpu.readSnapshot();
+        expectPositiveNorm('grounded pad Ex', snap.ex);
+        expectPositiveNorm('grounded pad rhoPad', snap.rhoPad!);
 
-        const snap1 = await gpu.readSnapshot();
-        const phi1 = snap1.phi!;
-        expect(phi1).toBeDefined();
-        expectPositiveNorm('phi1', phi1);
-
-        const { nx, ny, dx, nodeElectrodeId } = state.grid;
-        const stride = nx + 1;
-
-        // 1. Pinned nodes read +2 and -2 within 1e-6 (kills F10)
-        let plusCount = 0;
-        let minusCount = 0;
-        for (let idx = 0; idx < nodeElectrodeId.length; idx++) {
-          const elId = nodeElectrodeId[idx];
-          if (elId === 1) {
-            expect(Math.abs(phi1[idx] - 2.0)).toBeLessThan(1e-6);
-            plusCount++;
-          } else if (elId === 2) {
-            expect(Math.abs(phi1[idx] - -2.0)).toBeLessThan(1e-6);
-            minusCount++;
-          }
+        let vBridge = 0;
+        for (const { edgeIdx, gVal } of edges) {
+          const eVal = edgeIdx < nEx ? snap.ex[edgeIdx]! : snap.ey[edgeIdx - nEx]!;
+          vBridge -= gVal * eVal * dx2;
         }
-        expect(plusCount).toBeGreaterThan(0);
-        expect(minusCount).toBeGreaterThan(0);
+        expect(Math.abs(vBridge - vPad)).toBeLessThan(1e-5);
 
-        // 2. poissonResidual with nodeElectrodeId as pinned is below 1e-4
-        const res = poissonResidual(
-          phi1,
-          state.grid.rho,
-          nx,
-          ny,
-          dx,
-          state.world.epsilon0,
-          nodeElectrodeId,
-        );
-        expect(res).toBeLessThan(1e-4);
+        state.grid.ex.set(snap.ex);
+        state.grid.ey.set(snap.ey);
+        state.grid.rho.set(snap.rho);
+        expect(gaussError(state.grid)).toBeLessThan(1e-5);
 
-        // 3. Antisymmetry phi(i, j) + phi(nx - i, j) within 1e-4
-        let maxAsym = 0;
-        for (let j = 0; j <= ny; j++) {
-          for (let i = 0; i <= nx; i++) {
-            const sum = Math.abs(phi1[j * stride + i] + phi1[j * stride + (nx - i)]);
-            if (sum > maxAsym) maxAsym = sum;
-          }
+        let qPad = 0;
+        for (let idx = 0; idx < snap.rhoPad!.length; idx++) {
+          qPad += snap.rhoPad![idx]! * dx2;
         }
-        expect(maxAsym).toBeLessThan(1e-4);
-
-        // 4. Vacuum Ex = -dphi/dx within 1e-4 at node (nx / 2 - 3, ny / 2)
-        const testI = nx / 2 - 3;
-        const testJ = ny / 2;
-        const exIdx = testJ * nx + testI;
-        const dPhiDx = -(phi1[testJ * stride + testI + 1] - phi1[testJ * stride + testI]) / dx;
-        expectPositiveNorm('vacuum Ex at test node', snap1.ex[exIdx]);
-        expect(Math.abs(snap1.ex[exIdx] - dPhiDx)).toBeLessThan(1e-4);
-
-        // 5. One more advanceE at steady phi leaves Ex unchanged within 1e-5 (kills F9)
-        gpu.runStages(['advanceE']);
-        const snap2 = await gpu.readSnapshot();
-        expect(Math.abs(snap2.ex[exIdx] - snap1.ex[exIdx])).toBeLessThan(1e-5);
+        expect(Math.abs(qPad - cEff * vPad)).toBeLessThan(1e-4);
       } finally {
         gpu.destroy();
       }

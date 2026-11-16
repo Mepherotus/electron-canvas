@@ -164,4 +164,21 @@ describe('SimState setup layer extraction', () => {
     }
     expect(afterPinned).toBeGreaterThan(0);
   });
+
+  it('B6: buildSimState with dampedWall and dirichletRelaxation decouples initial Dirichlet phi from E so t = 0 satisfies Gauss law', () => {
+    const scene = createScene(16, 12, 53);
+    paintRect(scene, 2, 3, 5, 9, MaterialCode.ContactPlus);
+    paintRect(scene, 5, 4, 11, 8, MaterialCode.Metal);
+    paintRect(scene, 11, 3, 14, 9, MaterialCode.ContactMinus);
+    scene.source = { voltage: 6.0, on: true };
+
+    const state = buildSimState(scene, {
+      ...DEFAULT_WORLD,
+      coreRadius: 0.5,
+      dampedWall: true,
+      dirichletRelaxation: true,
+    });
+    expectPositiveNorm('state.grid.phi', state.grid.phi);
+    expect(gaussError(state.grid)).toBeLessThan(1e-9);
+  });
 });

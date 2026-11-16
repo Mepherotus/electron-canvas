@@ -7,7 +7,7 @@
  * - WHEN `morphSceneCells` applies `patches` to `state.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
  * - WHEN `material` is `'donor'`/`MaterialCode.Donor` or `'acceptor'`/`MaterialCode.Acceptor` with `stride > 1`, THE morph module SHALL place the dopant on `(i % stride === 0 && j % stride === 0)` and fill non-dopant parity sites with `MaterialCode.Silicon`.
  * - THE morph module SHALL preserve all exterior nuclei and free electrons outside `patchSites` with their exact continuous positions `(x, y)` and velocities `(vx, vy)`.
- * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the local charge-neutral `dampedWall` rules from `populate()`, rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, and call `refreshElectrodes(state, false)`.
+ * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the local charge-neutral `dampedWall` rules from `populate()`, rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, call `refreshElectrodes(state, false)`, prune `state.padRho` outside current `padOverlapWeights` while folding surviving `state.padRho` into `state.grid.rho`, and top up `Inactive` reservoir slots to `128 * conductionCount` when `dampedWall` is active and a contact site was touched.
  * @see ../../docs/UI-UX-SPEC.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -32,6 +32,7 @@ import {
   slotAnchor,
 } from './bonds.js';
 import { depositCharge } from './deposit.js';
+import { padOverlapWeights } from './psu.js';
 import { resolveWorldSettings } from './world.js';
 import { refreshElectrodes, type SimState } from './simState.js';
 
@@ -660,6 +661,53 @@ export function morphSceneCells(
   }
 
   refreshElectrodes(state, false);
+
+  const wSumAll = padOverlapWeights(scene, state.grid.dx, state.pump.electrodes);
+  for (let idx = 0; idx < state.padRho.length; idx++) {
+    if (wSumAll[idx] === 0) {
+      state.padRho[idx] = 0;
+    }
+    state.grid.rho[idx] += state.padRho[idx];
+  }
+
+  if (neutralInit) {
+    const conductionElectrodes = state.pump.electrodes.filter(
+      (e) => !e.isInsulatedGate && e.sites.length > 0,
+    );
+    const conductionCount = conductionElectrodes.length;
+    if (conductionCount > 0) {
+      let touchedContact = false;
+      for (const s of patchSites) {
+        const prevM = oldMaterials[s];
+        const nextM = scene.materials[s];
+        if (
+          prevM === MaterialCode.ContactPlus ||
+          prevM === MaterialCode.ContactMinus ||
+          nextM === MaterialCode.ContactPlus ||
+          nextM === MaterialCode.ContactMinus
+        ) {
+          touchedContact = true;
+          break;
+        }
+      }
+      if (touchedContact) {
+        let inactiveCount = 0;
+        for (let e = 0; e < oldElectrons.count; e++) {
+          if (oldElectrons.bound[e] === ElectronBoundState.Inactive) {
+            inactiveCount++;
+          }
+        }
+        const targetInactive = 128 * conductionCount;
+        for (let r = inactiveCount; r < targetInactive; r++) {
+          const elec = conductionElectrodes[Math.floor(r / 128) % conductionCount]!;
+          const site = elec.sites[r % elec.sites.length]!;
+          const eIdx = oldElectrons.add(site.i + 0.5, site.j + 0.5, 0, 0);
+          oldElectrons.bound[eIdx] = ElectronBoundState.Inactive;
+          oldElectrons.slot[eIdx] = -1;
+        }
+      }
+    }
+  }
 
   return { changedSites, patchSites };
 }

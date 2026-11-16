@@ -4,12 +4,12 @@
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks inside `step()` or `runStages()`; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package.
  * @invariants
  * - WHEN `step(count)` is called, THE webgpu/engine module SHALL encode all `count` iterations of `FULL_STEP` into a single `GPUCommandEncoder` submission without intermediate CPU synchronization.
- * - THE webgpu/engine module SHALL execute compute passes in the exact order `['halfB', 'push', 'bondEvents', 'pump', 'deposit', 'advanceE', 'halfB', 'thermostat', 'finishStep']`.
+ * - THE webgpu/engine module SHALL execute compute passes in the exact order `['halfB', 'push', 'bondEvents', 'deposit', 'advanceE', 'halfB', 'pump', 'thermostat', 'finishStep']`.
  * - WHEN `WebGPUEngine.create` completes or `syncMorphedState(engine)` succeeds in place (`needsRebuild === false`), THE webgpu/engine module SHALL call `refreshFreeDensity()` so `rho[nRho .. 2 * nRho)` holds the snapped free-electron weights before the next `push`; WHEN `syncMorphedState` returns `true` (`needsRebuild`), IT SHALL skip `refreshFreeDensity()` and return `true` so the caller rebuilds; and WHEN a caller invokes `state.uploadParticles` with `fermiPressure > 0`, IT SHALL call `refreshFreeDensity()` before stepping.
  * - WHEN `pollDiagnostics()` is called, THE webgpu/engine module SHALL initiate an asynchronous staging copy into a free slot in the 2-buffer staging ring without blocking or awaiting on the animation loop.
  * - WHEN `updateProbes(probes)` is called with ammeter line segments, THE webgpu/engine module SHALL synchronize active counter lines into `buffers.counterLines` and configure `params.counterCount`.
  * - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
- * - WHEN `uploadPhi(phi, true)` / `uploadElectrodePhi(phi)` is called, THE webgpu/engine module SHALL update only the electrode pin targets, set `usePinnedPhi = 1` through a full `writeParams()` (preserving every `_pad0` regime bit), and SHALL NOT overwrite the live interior potential.
+ * - WHEN `uploadPhi(phi, true)` / `uploadElectrodePhi(phi)` is called, THE webgpu/engine module SHALL update only the 16 electrode target potentials in `buffers.electrodeState[0 .. 16)`, set `usePinnedPhi = 1` through a full `writeParams()` (preserving every `_pad0` regime bit), and SHALL NOT overwrite the live interior potential; WHEN `setSource` is called directly, IT SHALL clear `usePinnedPhi = 0` and rewrite unpinned DC pad voltages via `state.syncUnpinnedSourceVoltage`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
@@ -50,10 +50,10 @@ export const FULL_STEP: readonly StageName[] = [
   'halfB',
   'push',
   'bondEvents',
-  'pump',
   'deposit',
   'advanceE',
   'halfB',
+  'pump',
   'thermostat',
   'finishStep',
 ];
@@ -315,6 +315,7 @@ export class WebGPUEngine {
       this.state.params.sourceOn = on ? 1 : 0;
     }
     this.state.params.usePinnedPhi = 0;
+    this.state.syncUnpinnedSourceVoltage(this.state.params.sourceVoltage);
     this.state.writeParams();
   }
 

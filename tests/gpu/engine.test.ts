@@ -15,7 +15,7 @@ import { loopWithSwitchScene, metalBlockScene, MID_WIRE_LINE } from '../sim/help
 import { buildSimState } from '../../src/sim/simState.js';
 import { gaussError } from '../../src/sim/poisson.js';
 import { CrossingCounter } from '../../src/sim/diagnostics.js';
-import { MaterialCode } from '../../src/sim/scene.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { unpackSimParams } from '../../src/webgpu/layout.js';
 import {
@@ -35,10 +35,10 @@ afterAll(() => {
 });
 
 describe('WebGPUEngine full step & conservation', () => {
-  it('exact charge and bounded Gauss error with the pump on', async () => {
+  it('B1 & B10: exact charge and bounded Gauss error across 500 driven steps and single-pad grounded sub-quantum qPad', async () => {
     await withValidationScope(device, async () => {
       const scene = loopWithSwitchScene(4);
-      const state = buildSimState(scene);
+      const state = buildSimState(scene, { coreRadius: 0.5 });
       const gpu = await WebGPUEngine.create(device, state);
 
       try {
@@ -50,6 +50,7 @@ describe('WebGPUEngine full step & conservation', () => {
         state.grid.ey.set(snap1.ey);
         state.grid.rho.set(snap1.rho);
         const g1 = gaussError(state.grid);
+        expect(g1).toBeLessThan(0.05);
 
         gpu.step(499);
         const snap2 = await gpu.readSnapshot();
@@ -63,12 +64,37 @@ describe('WebGPUEngine full step & conservation', () => {
         let sumRhoDx2 = 0;
         const dx2 = state.grid.dx * state.grid.dx;
         for (let i = 0; i < snap2.rho.length; i++) {
-          sumRhoDx2 += snap2.rho[i] * dx2;
+          sumRhoDx2 += snap2.rho[i]! * dx2;
         }
-        const qParticle = snapshotTotalCharge(snap2);
-        expect(Math.abs(sumRhoDx2 - qParticle)).toBeLessThanOrEqual(1e-4);
+        const qTotal = snapshotTotalCharge(snap2);
+        expect(Math.abs(qTotal)).toBeLessThanOrEqual(1e-4);
+        expect(Math.abs(sumRhoDx2 - qTotal)).toBeLessThanOrEqual(1e-4);
       } finally {
         gpu.destroy();
+      }
+
+      // Single-pad grounded step check with non-zero sub-quantum qPad (companion to B2)
+      const singlePadScene = createScene(16, 12, 9);
+      singlePadScene.fieldBoundary = 'conducting';
+      paintRect(singlePadScene, 6, 4, 10, 8, MaterialCode.ContactPlus);
+      singlePadScene.source = { voltage: 0.15, on: true };
+      const singleState = buildSimState(singlePadScene, { coreRadius: 0.5 });
+      const singleGpu = await WebGPUEngine.create(device, singleState);
+      try {
+        singleGpu.setSource(0.15, true);
+        singleGpu.step(1);
+        const singleSnap = await singleGpu.readSnapshot();
+        const dx2 = singleState.grid.dx * singleState.grid.dx;
+        let qPad = 0;
+        for (let idx = 0; idx < singleSnap.rhoPad!.length; idx++) {
+          qPad += singleSnap.rhoPad![idx]! * dx2;
+        }
+        expectPositiveNorm('single-pad sub-quantum qPad', qPad);
+        expect(singleSnap.stepState.transfers).toBe(0);
+        expect(Math.abs(qPad)).toBeLessThan(0.45);
+        expect(Math.abs(snapshotTotalCharge(singleSnap) - qPad)).toBeLessThanOrEqual(1e-5);
+      } finally {
+        singleGpu.destroy();
       }
     });
   });

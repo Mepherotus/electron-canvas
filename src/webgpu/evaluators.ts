@@ -1,11 +1,11 @@
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
  * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `fermiEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
- * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames; must never apply `poissonResidual` to a stepped field where incremental `phi` coupling and `jAlpha` apply.
+ * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
  * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
- * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons.
+ * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons plus continuous pad reservoir charge `sum(rhoPad) * dx^2` when `snap.rhoPad` and `snap.dx > 0` are present.
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
  * - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
  * - WHEN `continuityResidual` is called on integer `accum` slices `rho0`, `rho1`, `jx`, and `jy`, THE evaluators module SHALL return the maximum absolute discrete continuity residual `|(rho1 - rho0) + (jxCurr - jxPrev) + (jyCurr - jyPrev)|` across all `(nx + 1) * (ny + 1)` nodes with out-of-bounds faces treated as `0`.
@@ -223,7 +223,14 @@ export function snapshotTotalCharge(snap: GpuSnapshot): number {
   for (let i = 0; i < snap.electrons.bound.length; i++) {
     if (snap.electrons.bound[i] !== ElectronBoundState.Inactive) activeElectrons++;
   }
-  return q - activeElectrons;
+  let qPad = 0;
+  if (snap.rhoPad && snap.dx !== undefined && snap.dx > 0) {
+    const dx2 = snap.dx * snap.dx;
+    for (let g = 0; g < snap.rhoPad.length; g++) {
+      qPad += snap.rhoPad[g] * dx2;
+    }
+  }
+  return q - activeElectrons + qPad;
 }
 
 export function snapshotMomentum(snap: GpuSnapshot, ctx: EvaluatorContext): SnapshotMomentum {

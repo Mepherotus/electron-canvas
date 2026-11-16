@@ -1,10 +1,10 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, `webgpu`, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
- * - THE collector SHALL replay every requested preset across every requested seed using `warm` warmup steps and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
+ * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
  * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, and `zeroBiasContract` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -62,6 +62,10 @@ export function sampleFano(values: readonly number[]): number {
 
 export const SEEDS = [1, 2, 3] as const;
 export const WARM_STEPS = 400;
+export const L02_INDUCTIVE_WARM_STEPS = 800;
+export const DEFAULT_PRESET_WARM_STEPS: Readonly<Record<string, number>> = {
+  'f2-field-before-flow': L02_INDUCTIVE_WARM_STEPS,
+};
 export const WINDOW_STEPS = 600;
 export const ZERO_BIAS_WINDOW_STEPS = 34_649;
 export const PSU_WAVE_WARM_STEPS = 1_000;
@@ -188,6 +192,7 @@ export interface CollectLessonContractsOptions {
   presetIds?: string[];
   seeds?: number[];
   warm?: number;
+  presetWarmSteps?: Readonly<Record<string, number>>;
   window?: number;
   includeSiliconSweep?: boolean;
   includeInductorTransient?: boolean;
@@ -591,6 +596,7 @@ interface ResolvedCollectorConfig {
   selectedPresets: ExperimentPreset[];
   seeds: readonly number[];
   warmSteps: number;
+  presetWarmSteps: Readonly<Record<string, number>>;
   windowSteps: number;
   includeSandboxSmoke: boolean;
   includeSiliconSweep: boolean;
@@ -609,6 +615,7 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     selectedPresets,
     seeds: opts.seeds ? [...opts.seeds] : [...SEEDS],
     warmSteps: opts.warm ?? WARM_STEPS,
+    presetWarmSteps: opts.presetWarmSteps ?? (opts.warm !== undefined ? {} : DEFAULT_PRESET_WARM_STEPS),
     windowSteps: opts.window ?? WINDOW_STEPS,
     includeSandboxSmoke: opts.includeSandboxSmoke ?? true,
     includeSiliconSweep: opts.includeSiliconSweep ?? true,
@@ -637,10 +644,11 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
 
   for (const preset of cfg.selectedPresets) {
     const collectEdges = cfg.includeEdgeDensity && EDGE_DENSITY_PRESET_IDS.has(preset.id);
+    const presetWarm = cfg.presetWarmSteps[preset.id] ?? cfg.warmSteps;
     const stepWarmups =
       preset.steps && preset.steps.length > 0
-        ? preset.steps.map((s) => s.warmupSteps ?? cfg.warmSteps)
-        : [cfg.warmSteps];
+        ? preset.steps.map((s) => s.warmupSteps ?? presetWarm)
+        : [presetWarm];
     let estimatedCostSteps = 0;
     for (const stepWarm of stepWarmups) {
       const stepSteps = roundFrames(stepWarm) + roundFrames(cfg.windowSteps);
@@ -658,7 +666,7 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
         presetId: preset.id,
         seed: cfg.seeds[seedIndex]!,
         seedIndex,
-        warmSteps: cfg.warmSteps,
+        warmSteps: presetWarm,
         windowSteps: cfg.windowSteps,
         collectEdges,
       });
@@ -863,6 +871,7 @@ export function summarizeLessonContracts(
     const plannedSteps = planPresetSteps(preset);
     const gpuWindowsBySeed: StepWindow[][] = [];
     const collectEdgesForPreset = cfg.includeEdgeDensity && EDGE_DENSITY_PRESET_IDS.has(preset.id);
+    const presetWarm = cfg.presetWarmSteps[preset.id] ?? cfg.warmSteps;
 
     for (let k = 0; k < cfg.seeds.length; k++) {
       const seed = cfg.seeds[k]!;
@@ -872,7 +881,7 @@ export function summarizeLessonContracts(
           j.presetId === preset.id &&
           j.seed === seed &&
           j.seedIndex === k &&
-          j.warmSteps === cfg.warmSteps &&
+          j.warmSteps === presetWarm &&
           j.windowSteps === cfg.windowSteps &&
           j.collectEdges === collectEdgesForPreset,
       );

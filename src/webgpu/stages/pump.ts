@@ -1,24 +1,18 @@
 /**
- * @module src/webgpu/stages/pump.ts — Executes single-workgroup parallel tree reduction and non-stalling electron pump transfers between contact terminals on the GPU.
- * @scope Owns `WGSL_PUMP` (`pump` with `@workgroup_size(64)` and shared memory reduction arrays `wgSum`, `wgCounts`, `wgDestCounts`) and `PumpStage`.
- * @anti-scope Must never exceed 16 KB of `var<workgroup>` shared memory; must never dispatch more than 1 workgroup (`dispatchWorkgroups(1)`) so workgroup barriers synchronize across the entire pump state; must never bind more than 8 storage buffers (uses 6); must never snatch wires outside `highElec.sites`; must never consume dormant reservoir electrons (`bound == 2u`) in two-terminal conduction circuits; must never perform global topology sniffing or diode scanning (`hasDiode`, `isReverseBiasedDiode`).
+ * @module src/webgpu/stages/pump.ts — Executes single-workgroup local carrier thermalization (`PadReservoirStage` / `PumpStage`) between continuous pad reservoir charge `rho_pad` and discrete active electrons (`bound: 2u <-> 0u`).
+ * @scope Owns `WGSL_PUMP` (`runPadReservoir` with `@workgroup_size(64)` and `788` bytes of `var<workgroup>` shared memory), `PadReservoirStage`, and `PumpStage`.
+ * @anti-scope Must never exceed 16 KB of `var<workgroup>` shared memory; must never dispatch more than 1 workgroup (`dispatchWorkgroups(1)`); must never bind more than 8 storage buffers (uses 5); must never teleport electrons between distinct pads or snatch carriers outside a pad's own lattice sites; must never apply ad-hoc `vDrift` velocity kicks or spatial pad insets; must never perform global topology sniffing (`hasDiode`, `isReverseBiasedDiode`).
  * @invariants
- * - THE stages/pump module SHALL execute `pump` on a single workgroup of 64 threads using 768 bytes of `var<workgroup>` memory (well below the 16 KB mobile ceiling).
- * - THE stages/pump module SHALL strictly conserve total particle count and closed-circuit charge neutrality (`totalCharge() === 0`) via Ohmic contact recirculation, transferring free electrons within the source contact slice (`sinkOffset..sinkOffset+sinkCount`) without selecting electrons outside `highElec.sites` and forbidding `bound == 2u` reservoir consumption.
- * - THE stages/pump module SHALL operate purely on local contact site fields and terminal potentials without global topology sniffing (`hasDiode`, `isReverseBiasedDiode`).
- * - WHEN transferring in PSU mode, THE stages/pump module SHALL bound the per-step transfer count by `min(maxSmoothRate, min(availHigh, totalCandidates))` (without a destination reserve cap), replenish a uniformly chosen interior site from `minusSites` (`chosenSite + 0.15 + 0.7 * rng` with thermal velocity) when `paramPumpInteriorReplenish()` is true and `lowFree + t < floor(0.72 * lowSites)`, and otherwise place the electron at a uniformly chosen destination boundary edge from `pumpAux` at `chosenSite + 0.5 + 0.42 * nbrDir` (with jitter `(rng - 0.5) * 0.1`) and proper velocity `uSpawn = vThermal + vDrift * nbrDir` (`vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)))`) mapped to subluminal coordinate velocity `uSpawn / sqrt(1 + |uSpawn|^2 / c^2)` when `params.c > 0`, syncing `oldPos = pos`.
- * - WHEN `params.sourceOn == 0u`, THE stages/pump module SHALL reset `stepState.hasSmoothed = 0u` and perform zero electron transfers.
+ * - THE stages/pump module SHALL execute `runPadReservoir` on a single workgroup of 64 threads using 788 bytes of `var<workgroup>` memory (`wgQPad`, `wgBestScore`, `wgBestIdx`, `wgAction`, `wgTargetSlot`, `wgTargetSite`, `wgPadCharge`, `wgUniformPadCount`) and reading workgroup-uniform control flow via `workgroupUniformLoad`.
+ * - THE stages/pump module SHALL skip inactive and `isInsulatedGate` pads (`(flags & 2u) != 0u || (flags & 1u) == 0u`), iterate `swapIter < 16u` per conduction pad reducing continuous pad reservoir charge `qPad = sum((w_p / w_sum) * rho_pad * dx^2)` until `abs(qPad) < 0.5` (or slots/candidates exhaust), break as a no-op inside the `(-0.5, +0.5)` half-quantum deadband, spawn a `bound: 2u -> 0u` electron at 2D Maxwell–Jüttner thermal velocity (`|v| < c` when `c > 0`, zero `vDrift`) across 100% of pad `p`'s sites when `qPad <= -0.5`, and absorb a `bound: 0u -> 2u` electron across 100% of pad `p`'s sites when `qPad >= +0.5`.
+ * - WHEN spawning or absorbing at `pos`, THE stages/pump module SHALL update `rho[2 * nRho .. 3 * nRho)` (`rho_pad`) and `rho[nRho .. 2 * nRho)` (`q_free`) by exact snapped CIC weights (`+1.0` on spawn, `-1.0` on absorb) via `applyReservoirCicDelta` while leaving `rho[0 .. nRho)` (`rho_total`) and `snapshotTotalCharge` invariant.
  * @see ../../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
+ * @see ../../../docs/adr/0020-mobile-webgpu-baseline-ceilings.md
  */
 
 import type { GpuState } from '../state.js';
-import {
-  WGSL_STRUCTS,
-  WGSL_GROUP0,
-  WGSL_SITES,
-  WGSL_FIELD_SAMPLE,
-} from '../wgsl/common.js';
+import { WGSL_STRUCTS, WGSL_GROUP0 } from '../wgsl/common.js';
 import { WGSL_RNG } from '../wgsl/rng.js';
 import { createComputePipelines } from '../compile.js';
 
@@ -27,310 +21,392 @@ ${WGSL_STRUCTS}
 ${WGSL_GROUP0}
 
 @group(1) @binding(0) var<storage, read_write> electrons: array<Electron>;
-@group(1) @binding(1) var<storage, read> sites: array<vec2<i32>>;
-@group(1) @binding(2) var<storage, read> fieldEB: array<f32>;
-@group(1) @binding(3) var<storage, read> minusSites: array<vec2<u32>>;
+@group(1) @binding(1) var<storage, read_write> rho: array<f32>;
+@group(1) @binding(2) var<storage, read> padMeta: array<u32>;
+@group(1) @binding(3) var<storage, read> padNodes: array<u32>;
 @group(1) @binding(4) var<storage, read_write> stepState: StepState;
-// Host-built contact topology (GpuState.writePumpAux):
-//   [0] lowEdgeCount, [1] highEdgeCount, [2] totalSites, [3] reserved
-//   [4 .. 4 + totalSites)  reserved
-//   [4 + totalSites ..)    boundary edges (i, j, nx, ny) as bitcast i32, low slice first
-@group(1) @binding(5) var<storage, read> pumpAux: array<u32>;
 
-${WGSL_SITES}
-${WGSL_FIELD_SAMPLE}
 ${WGSL_RNG}
 
-const MATERIAL_CONTACT_PLUS: i32 = 6;
-const MATERIAL_CONTACT_MINUS: i32 = 7;
-const AUX_HEADER: u32 = 4u;
+var<workgroup> wgQPad: array<f32, 64>;
+var<workgroup> wgBestScore: array<f32, 64>;
+var<workgroup> wgBestIdx: array<u32, 64>;
+var<workgroup> wgAction: u32;
+var<workgroup> wgTargetSlot: u32;
+var<workgroup> wgTargetSite: u32;
+var<workgroup> wgPadCharge: f32;
+var<workgroup> wgUniformPadCount: u32;
 
-fn isSiteInSlice(sx: u32, sy: u32, offset: u32, count: u32) -> bool {
-  for (var k = 0u; k < count; k = k + 1u) {
-    let s = minusSites[offset + k];
-    if (s.x == sx && s.y == sy) {
-      return true;
+fn oneUlpBelow(upper: f32) -> f32 {
+  return upper - max(1e-7, abs(upper) * 1.1920929e-7);
+}
+
+fn nibbleSum(word: u32) -> u32 {
+  return (word & 0xfu) +
+    ((word >> 4u) & 0xfu) +
+    ((word >> 8u) & 0xfu) +
+    ((word >> 12u) & 0xfu) +
+    ((word >> 16u) & 0xfu) +
+    ((word >> 20u) & 0xfu) +
+    ((word >> 24u) & 0xfu) +
+    ((word >> 28u) & 0xfu);
+}
+
+fn denseWFixedForPad(c: u32, p: u32, section0bOffset: u32) -> u32 {
+  let word = select(
+    padNodes[section0bOffset + 2u * c],
+    padNodes[section0bOffset + 2u * c + 1u],
+    p >= 8u
+  );
+  let shift = (p & 7u) * 4u;
+  return (word >> shift) & 0xfu;
+}
+
+fn sampleMaxwellJuttnerVel(padIdx: u32, swapSeq: u32) -> vec2<f32> {
+  let temp = max(0.0, params.surroundingsT);
+  let mass = params.electronMass;
+  if (!(temp > 0.0) || !(mass > 0.0)) {
+    return vec2<f32>(0.0, 0.0);
+  }
+  let z = normalPairWithOffsets(
+    params.seed,
+    stepState.step,
+    STREAM_PUMP + 300u + padIdx,
+    swapSeq,
+    0u,
+    1000u
+  );
+  let s = 0.5 * dot(z, z);
+  if (!(s > 0.0)) {
+    return vec2<f32>(0.0, 0.0);
+  }
+  let sigmaE = sqrt(temp / mass);
+  let c = params.c;
+  let tau = select(0.0, temp / (mass * c * c), c > 0.0);
+  let a = select(0.0, tau / (1.0 + tau), tau > 0.0);
+  var y = s + log(1.0 + a * s);
+  if (a > 0.0) {
+    for (var iter = 0u; iter < 4u; iter = iter + 1u) {
+      let denom = 1.0 + a * y;
+      let f = y - log(denom) - s;
+      let fp = (1.0 - a + a * y) / denom;
+      y = max(0.0, y - f / fp);
     }
   }
-  return false;
+  let gamma = 1.0 + tau * y;
+  let scale = (sigmaE * sqrt(y * (1.0 + 0.5 * tau * y))) / (sqrt(s) * gamma);
+  return scale * z;
 }
 
-fn auxEdge(k: u32) -> vec4<i32> {
-  let base = AUX_HEADER + params.sceneW * params.sceneH + 4u * k;
-  return vec4<i32>(
-    bitcast<i32>(pumpAux[base]),
-    bitcast<i32>(pumpAux[base + 1u]),
-    bitcast<i32>(pumpAux[base + 2u]),
-    bitcast<i32>(pumpAux[base + 3u])
-  );
-}
+fn applyReservoirCicDelta(pos: vec2<f32>, signQ: f32) {
+  let nx = params.nx;
+  let ny = params.ny;
+  let stride = nx + 1u;
+  let nRho = stride * (ny + 1u);
+  let invDx2 = 1.0 / (params.dx * params.dx);
+  let kN = max(2, i32(round(1.0 / params.dx)));
+  let fk = f32(kN);
 
-var<workgroup> wgSum: array<f32, 64>;
-var<workgroup> wgCounts: array<u32, 64>;
-var<workgroup> wgDestCounts: array<u32, 64>;
+  let u1 = round((pos.x * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  let v1 = round((pos.y * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
+  let i0 = clamp(i32(floor(u1)), 0, i32(nx));
+  let j0 = clamp(i32(floor(v1)), 0, i32(ny));
+  let fx = u1 - f32(i0);
+  let fy = v1 - f32(j0);
+
+  let q00 = signQ * (f32(i32(round((1.0 - fx) * (1.0 - fy) * CHARGE_SCALE))) / CHARGE_SCALE);
+  let q10 = signQ * (f32(i32(round(fx * (1.0 - fy) * CHARGE_SCALE))) / CHARGE_SCALE);
+  let q01 = signQ * (f32(i32(round((1.0 - fx) * fy * CHARGE_SCALE))) / CHARGE_SCALE);
+  let q11 = signQ * (f32(i32(round(fx * fy * CHARGE_SCALE))) / CHARGE_SCALE);
+
+  let n00 = u32(j0) * stride + u32(i0);
+  rho[2u * nRho + n00] += q00 * invDx2;
+  rho[nRho + n00] = max(0.0, rho[nRho + n00] + q00);
+
+  if (i0 + 1 <= i32(nx)) {
+    let n10 = u32(j0) * stride + u32(i0 + 1);
+    rho[2u * nRho + n10] += q10 * invDx2;
+    rho[nRho + n10] = max(0.0, rho[nRho + n10] + q10);
+  }
+  if (j0 + 1 <= i32(ny)) {
+    let n01 = u32(j0 + 1) * stride + u32(i0);
+    rho[2u * nRho + n01] += q01 * invDx2;
+    rho[nRho + n01] = max(0.0, rho[nRho + n01] + q01);
+  }
+  if (i0 + 1 <= i32(nx) && j0 + 1 <= i32(ny)) {
+    let n11 = u32(j0 + 1) * stride + u32(i0 + 1);
+    rho[2u * nRho + n11] += q11 * invDx2;
+    rho[nRho + n11] = max(0.0, rho[nRho + n11] + q11);
+  }
+}
 
 @compute @workgroup_size(64)
-fn pump(@builtin(local_invocation_id) local_id: vec3<u32>) {
-  let tid = local_id.x;
-
-  // 1. Measure V_meas = phi(+) - phi(-) = -integral E . dl
-  let dx = (params.plusCentroid.x - params.minusCentroid.x) / 200.0;
-  let dy = (params.plusCentroid.y - params.minusCentroid.y) / 200.0;
-
-  var threadSum: f32 = 0.0;
-  for (var k = tid; k < 200u; k = k + 64u) {
-    let pos = params.minusCentroid + (f32(k) + 0.5) * vec2<f32>(dx, dy);
-    let e = sampleE(pos);
-    threadSum = threadSum + (e.x * dx + e.y * dy);
-  }
-  wgSum[tid] = threadSum;
-  workgroupBarrier();
-
-  // Fixed-order tree reduction
-  for (var s = 32u; s > 0u; s = s >> 1u) {
-    if (tid < s) {
-      wgSum[tid] = wgSum[tid] + wgSum[tid + s];
-    }
-    workgroupBarrier();
-  }
-
-  let vMeas = -wgSum[0];
-
-  let isPsu = paramDampedWall();
-  let forward = select(params.sourceVoltage >= 0.0, true, paramUsePinnedPhi());
-  let sourceMat = select(MATERIAL_CONTACT_MINUS, MATERIAL_CONTACT_PLUS, forward);
-  let destMat = select(MATERIAL_CONTACT_PLUS, MATERIAL_CONTACT_MINUS, forward);
-  let sinkOffset = select(0u, params.minusSiteCount, forward);
-  let sinkCount = select(params.minusSiteCount, params.plusSiteCount, forward);
-  let destOffset = select(params.minusSiteCount, 0u, forward);
-  let destCount = select(params.plusSiteCount, params.minusSiteCount, forward);
-
-  let lowEdgeCount = pumpAux[0];
-  let highEdgeCount = pumpAux[1];
-  let destEdgeBase = select(lowEdgeCount, 0u, forward);
-  let destEdgeCount = select(highEdgeCount, lowEdgeCount, forward);
-
-  // 2. Count candidates (free electrons strictly inside the source contact slice)
-  //    and destFree (free electrons inside the destination contact slice).
-  //    Dormant reservoir electrons (bound == 2) and wire electrons outside the
-  //    contact slice are never selected.
-  var localCount: u32 = 0u;
-  var localDestCount: u32 = 0u;
-  for (var i = tid; i < params.electronCount; i = i + 64u) {
-    let b = electrons[i].bound;
-    if (b == 0u) {
-      let p = electrons[i].pos;
-      let sx = i32(floor(p.x));
-      let sy = i32(floor(p.y));
-      let mat = siteAt(sx, sy).x;
-      if (isPsu) {
-        if (mat == MATERIAL_CONTACT_PLUS || mat == MATERIAL_CONTACT_MINUS) {
-          if (isSiteInSlice(u32(sx), u32(sy), sinkOffset, sinkCount)) {
-            localCount = localCount + 1u;
-          } else if (isSiteInSlice(u32(sx), u32(sy), destOffset, destCount)) {
-            localDestCount = localDestCount + 1u;
-          }
-        }
-      } else {
-        if (mat == sourceMat) {
-          localCount = localCount + 1u;
-        } else if (mat == destMat) {
-          localDestCount = localDestCount + 1u;
-        }
-      }
-    }
-  }
-  wgCounts[tid] = localCount;
-  wgDestCounts[tid] = localDestCount;
-  workgroupBarrier();
-
-  for (var s = 32u; s > 0u; s = s >> 1u) {
-    if (tid < s) {
-      wgCounts[tid] = wgCounts[tid] + wgCounts[tid + s];
-      wgDestCounts[tid] = wgDestCounts[tid] + wgDestCounts[tid + s];
-    }
-    workgroupBarrier();
-  }
-
-  let totalCandidates = wgCounts[0];
-  let totalDestFree = wgDestCounts[0];
-
-  // 3. Thread 0 evaluates regulation and performs candidate transfer
+fn runPadReservoir(@builtin(local_invocation_index) tid: u32) {
   if (tid == 0u) {
-    let effectiveTarget = abs(params.sourceVoltage);
-    if (params.sourceOn == 0u) {
-      stepState.hasSmoothed = 0u;
-    } else if (params.minusSiteCount > 0u && params.plusSiteCount > 0u && params.pumpRate > 0u && effectiveTarget >= 1e-9) {
-      stepState.lastVMeas = vMeas;
+    wgUniformPadCount = min(padMeta[0], 16u);
+  }
+  let padCount = workgroupUniformLoad(&wgUniformPadCount);
+  if (padCount == 0u) {
+    return;
+  }
 
-      if (stepState.hasSmoothed == 0u) {
-        stepState.smoothedVoltage = vMeas;
-        stepState.hasSmoothed = 1u;
-      } else {
-        stepState.smoothedVoltage = 0.9 * stepState.smoothedVoltage + 0.1 * vMeas;
+  let totalSites = params.sceneW * params.sceneH;
+  let nx = params.nx;
+  let ny = params.ny;
+  let stride = nx + 1u;
+  let nRho = stride * (ny + 1u);
+  let dx2 = params.dx * params.dx;
+  let kN = u32(max(2, i32(round(1.0 / params.dx))));
+  let fk = f32(kN);
+
+  for (var p = 0u; p < padCount; p = p + 1u) {
+    if (tid == 0u) {
+      let flags = padMeta[4u + p * 8u];
+      wgAction = select(1u, 0u, (flags & 2u) != 0u || (flags & 1u) == 0u);
+    }
+    if (workgroupUniformLoad(&wgAction) == 0u) {
+      continue;
+    }
+
+    let metaBase = 4u + p * 8u;
+    let nodeStart = padMeta[metaBase + 2u];
+    let nodeCount = padMeta[metaBase + 3u];
+    let siteStart = padMeta[metaBase + 4u];
+    let siteCount = padMeta[metaBase + 5u];
+
+    for (var swapIter = 0u; swapIter < 16u; swapIter = swapIter + 1u) {
+      var localQ: f32 = 0.0;
+      for (var m = tid; m < nodeCount; m = m + 64u) {
+        let c = padNodes[nodeStart + 2u * m];
+        let wf = padNodes[nodeStart + 2u * m + 1u];
+        let wfSum = max(
+          wf,
+          nibbleSum(padNodes[totalSites + 2u * c]) +
+            nibbleSum(padNodes[totalSites + 2u * c + 1u])
+        );
+        localQ = localQ + (f32(wf) / f32(wfSum)) * rho[2u * nRho + c] * dx2;
+      }
+      wgQPad[tid] = localQ;
+      workgroupBarrier();
+
+      for (var s = 32u; s > 0u; s = s >> 1u) {
+        if (tid < s) {
+          wgQPad[tid] = wgQPad[tid] + wgQPad[tid + s];
+        }
+        workgroupBarrier();
       }
 
-      let effectiveSmoothed = select(select(-stepState.smoothedVoltage, stepState.smoothedVoltage, forward), stepState.smoothedVoltage, isPsu);
-      let effectiveVMeas = select(select(-vMeas, vMeas, forward), vMeas, isPsu);
+      if (tid == 0u) {
+        let qPad = wgQPad[0];
+        wgPadCharge = qPad;
+        if (qPad <= -0.5) {
+          wgAction = 1u;
+        } else if (qPad >= 0.5) {
+          wgAction = 2u;
+        } else {
+          wgAction = 0u;
+        }
+      }
+      let action = workgroupUniformLoad(&wgAction);
+      if (action == 0u) {
+        break;
+      }
 
-      let isLegacy = !isPsu;
-      let highSites = i32(sinkCount);
-      let lowSites = i32(destCount);
-      let highFree = i32(totalCandidates);
-      let lowFree = i32(totalDestFree);
-      let frac = clamp(0.06 + 0.06 * effectiveTarget, 0.10, 0.30);
-      let minHighKeep = max(1, i32(floor(f32(highSites) * (1.0 - frac))));
-      let availHigh = u32(max(0, highFree - minHighKeep));
-
-      let minCooldown = 5;
-      let cooldownPassed = (i32(stepState.step) - stepState.lastTransferStep) >= minCooldown;
-      let threshold = min(0.28, 0.5 * effectiveTarget);
-      let checkDeadband = isLegacy;
-      let deadbandPassed = !checkDeadband || (effectiveSmoothed < (effectiveTarget - threshold));
-      let vMeasPassed = !checkDeadband || (effectiveVMeas < effectiveTarget);
-      // Field-emission work-function threshold (ElectrodeConfig.workFunction default 0.08).
-      let workFunctionPassed = !isPsu || effectiveTarget > 0.08;
-
-      let maxSmoothRate = select(
-        min(params.pumpRate, 1u),
-        min(params.pumpRate, 2u),
-        effectiveTarget > 1.5
-      );
-      let toTransferPsu = min(maxSmoothRate, min(availHigh, totalCandidates));
-      let toTransferLegacy = min(params.pumpRate, totalCandidates);
-      let toTransfer = select(toTransferLegacy, toTransferPsu, isPsu);
-
-      if (cooldownPassed && deadbandPassed && vMeasPassed && workFunctionPassed && toTransfer > 0u) {
-        let sigmaE = select(0.0, sqrt(params.surroundingsT / params.electronMass), params.surroundingsT > 0.0);
-
-        for (var t = 0u; t < toTransfer; t = t + 1u) {
-          let r4 = rand4(STREAM_PUMP, t);
-          let remaining = totalCandidates - t;
-          let r = u32(floor(uniform01(r4.x) * f32(remaining)));
-          var seen = 0u;
-          var targetIdx = 0u;
-          for (var i = 0u; i < params.electronCount; i = i + 1u) {
-            if (electrons[i].bound == 0u) {
-              let p = electrons[i].pos;
-              let sx = i32(floor(p.x));
-              let sy = i32(floor(p.y));
-              let mat = siteAt(sx, sy).x;
-              let isCand = select(
-                mat == sourceMat,
-                (mat == MATERIAL_CONTACT_PLUS || mat == MATERIAL_CONTACT_MINUS) && isSiteInSlice(u32(sx), u32(sy), sinkOffset, sinkCount),
-                isPsu
-              );
-              if (isCand) {
-                if (seen == r) {
-                  targetIdx = i;
-                  break;
-                }
-                seen = seen + 1u;
-              }
-            }
-          }
-
-          var chosenSite = minusSites[destOffset + min(u32(floor(uniform01(r4.y) * f32(destCount))), destCount - 1u)];
-          var nbrDx = 0;
-          var nbrDy = 0;
-          var hasConductorNbr = false;
-          let needsInteriorReplenish = isPsu && paramPumpInteriorReplenish() && ((lowFree + i32(t)) < i32(floor(f32(lowSites) * 0.72)));
-
-          if (isPsu && !needsInteriorReplenish) {
-            if (destEdgeCount > 0u) {
-              // Uniform pick over the destination's boundary edges (always
-              // conductor-facing when the contact touches a conductor).
-              let edgeR4 = rand4(STREAM_PUMP, 2000u + t);
-              let k = min(u32(floor(uniform01(edgeR4.x) * f32(destEdgeCount))), destEdgeCount - 1u);
-              let edge = auxEdge(destEdgeBase + k);
-              chosenSite = vec2<u32>(u32(edge.x), u32(edge.y));
-              nbrDx = edge.z;
-              nbrDy = edge.w;
-              hasConductorNbr = true;
-            } else {
-              for (var attempt = 0u; attempt < 8u; attempt = attempt + 1u) {
-                let attR4 = rand4(STREAM_PUMP, 2000u + t * 8u + attempt);
-                let candIdx = destOffset + min(u32(floor(uniform01(attR4.x) * f32(destCount))), destCount - 1u);
-                let candSite = minusSites[candIdx];
-                let cx = i32(candSite.x);
-                let cy = i32(candSite.y);
-
-                let dirs = array<vec2<i32>, 4>(
-                  vec2<i32>(1, 0),
-                  vec2<i32>(-1, 0),
-                  vec2<i32>(0, 1),
-                  vec2<i32>(0, -1)
-                );
-                for (var d = 0u; d < 4u; d = d + 1u) {
-                  let dir = dirs[d];
-                  let nx = cx + dir.x;
-                  let ny = cy + dir.y;
-                  let code = siteAt(nx, ny).x;
-                  if (code == 1 || code == 3 || code == 4 || code == 5 || (code == 8 && params.switchOpen == 0u)) {
-                    chosenSite = candSite;
-                    nbrDx = dir.x;
-                    nbrDy = dir.y;
-                    hasConductorNbr = true;
-                    break;
-                  }
-                }
-                if (hasConductorNbr) {
-                  break;
-                }
-              }
-            }
-          }
-
-          var destX = select(
-            f32(chosenSite.x) + uniform01(r4.z),
-            f32(chosenSite.x) + 0.15 + uniform01(r4.z) * 0.7,
-            isPsu
-          );
-          var destY = select(
-            f32(chosenSite.y) + uniform01(r4.w),
-            f32(chosenSite.y) + 0.15 + uniform01(r4.w) * 0.7,
-            isPsu
-          );
-
-          let v4 = rand4(STREAM_PUMP, 1000u + t);
-          let norm = normal2(v4.xy);
-          var vx = norm.x * sigmaE;
-          var vy = norm.y * sigmaE;
-
-          if (isPsu && hasConductorNbr) {
-            destX = f32(chosenSite.x) + 0.5 + 0.42 * f32(nbrDx) + (uniform01(r4.z) - 0.5) * 0.1;
-            destY = f32(chosenSite.y) + 0.5 + 0.42 * f32(nbrDy) + (uniform01(r4.w) - 0.5) * 0.1;
-            let vDrift = min(1.2, 0.35 * sqrt(max(0.1, effectiveTarget)));
-            vx = vx + vDrift * f32(nbrDx);
-            vy = vy + vDrift * f32(nbrDy);
-            if (nbrDx != 0 && vx * f32(nbrDx) < 0.5 * vDrift) {
-              vx = (0.5 * abs(norm.x) * sigmaE + vDrift) * f32(nbrDx);
-            }
-            if (nbrDy != 0 && vy * f32(nbrDy) < 0.5 * vDrift) {
-              vy = (0.5 * abs(norm.y) * sigmaE + vDrift) * f32(nbrDy);
-            }
-          }
-
-          electrons[targetIdx].pos = vec2<f32>(destX, destY);
-          let uSpawn = vec2<f32>(vx, vy);
-          electrons[targetIdx].vel = select(uSpawn, uSpawn / sqrt(1.0 + dot(uSpawn, uSpawn) / (params.c * params.c)), params.c > 0.0);
-          electrons[targetIdx].bound = 0u;
-          electrons[targetIdx].slot = -1;
-          if (isPsu) {
-            electrons[targetIdx].oldPos = vec2<f32>(destX, destY);
+      let swapSeq = stepState.transfers;
+      if (action == 1u) {
+        var bestSlot: u32 = 0xffffffffu;
+        for (var i = tid; i < params.electronCount; i = i + 64u) {
+          if (electrons[i].bound == 2u) {
+            bestSlot = i;
+            break;
           }
         }
+        wgBestIdx[tid] = bestSlot;
+        workgroupBarrier();
 
-        stepState.transfers = stepState.transfers + toTransfer;
-        stepState.lastTransferStep = i32(stepState.step);
+        for (var s = 32u; s > 0u; s = s >> 1u) {
+          if (tid < s) {
+            wgBestIdx[tid] = min(wgBestIdx[tid], wgBestIdx[tid + s]);
+          }
+          workgroupBarrier();
+        }
+        if (tid == 0u) {
+          wgTargetSlot = wgBestIdx[0];
+        }
+        let slotIdx = workgroupUniformLoad(&wgTargetSlot);
+        if (slotIdx == 0xffffffffu) {
+          break;
+        }
+
+        var myBestScore: f32 = -1e30;
+        var myBestSite: u32 = 0xffffffffu;
+        for (var sIdx = tid; sIdx < siteCount; sIdx = sIdx + 64u) {
+          let packedSite = padNodes[siteStart + sIdx];
+          let siteI = packedSite & 0xffffu;
+          let siteJ = (packedSite >> 16u) & 0xffffu;
+          var sumScore: f32 = 0.0;
+          var cnt: f32 = 0.0;
+          for (var dj = 0u; dj <= kN; dj = dj + 1u) {
+            let gj = siteJ * kN + dj;
+            if (gj > ny) {
+              continue;
+            }
+            for (var di = 0u; di <= kN; di = di + 1u) {
+              let gi = siteI * kN + di;
+              if (gi > nx) {
+                continue;
+              }
+              let c = gj * stride + gi;
+              let wf = denseWFixedForPad(c, p, totalSites);
+              if (wf >= 1u) {
+                let wp = 0.25 * f32(wf);
+                sumScore = sumScore + (-rho[2u * nRho + c] / wp);
+                cnt = cnt + 1.0;
+              }
+            }
+          }
+          let meanScore = sumScore / max(cnt, 1.0);
+          let jr = pcg4d(vec4<u32>(params.seed, stepState.step, STREAM_PUMP + 10u + p, sIdx ^ (swapSeq * 747796405u)));
+          let score = meanScore + 1e-5 * uniform01(jr.x);
+          if (myBestSite == 0xffffffffu || score > myBestScore) {
+            myBestScore = score;
+            myBestSite = packedSite;
+          }
+        }
+        wgBestScore[tid] = myBestScore;
+        wgBestIdx[tid] = myBestSite;
+        workgroupBarrier();
+
+        for (var s = 32u; s > 0u; s = s >> 1u) {
+          if (tid < s) {
+            let otherSite = wgBestIdx[tid + s];
+            let otherScore = wgBestScore[tid + s];
+            if (
+              otherSite != 0xffffffffu &&
+              (wgBestIdx[tid] == 0xffffffffu || otherScore > wgBestScore[tid])
+            ) {
+              wgBestScore[tid] = otherScore;
+              wgBestIdx[tid] = otherSite;
+            }
+          }
+          workgroupBarrier();
+        }
+        if (tid == 0u) {
+          wgTargetSite = wgBestIdx[0];
+        }
+        let chosenSite = workgroupUniformLoad(&wgTargetSite);
+        if (chosenSite == 0xffffffffu) {
+          break;
+        }
+
+        if (tid == 0u) {
+          let siteXf = f32(chosenSite & 0xffffu);
+          let siteYf = f32((chosenSite >> 16u) & 0xffffu);
+          let pr = pcg4d(vec4<u32>(params.seed, stepState.step, STREAM_PUMP + 100u + p, swapSeq));
+          let px = clamp(siteXf + uniform01(pr.x), siteXf, oneUlpBelow(siteXf + 1.0));
+          let py = clamp(siteYf + uniform01(pr.y), siteYf, oneUlpBelow(siteYf + 1.0));
+          let pos = vec2<f32>(px, py);
+          let vel = sampleMaxwellJuttnerVel(p, swapSeq);
+
+          electrons[slotIdx].pos = pos;
+          electrons[slotIdx].oldPos = pos;
+          electrons[slotIdx].vel = vel;
+          electrons[slotIdx].bound = 0u;
+          electrons[slotIdx].slot = -1;
+          applyReservoirCicDelta(pos, 1.0);
+          stepState.transfers = swapSeq + 1u;
+          stepState.lastTransferStep = i32(stepState.step);
+        }
+        storageBarrier();
+      } else {
+        var myBestScore: f32 = -1e30;
+        var myBestCand: u32 = 0xffffffffu;
+        for (var i = tid; i < params.electronCount; i = i + 64u) {
+          if (electrons[i].bound != 0u) {
+            continue;
+          }
+          let pos = electrons[i].pos;
+          let si = i32(floor(pos.x));
+          let sj = i32(floor(pos.y));
+          if (si < 0 || si >= i32(params.sceneW) || sj < 0 || sj >= i32(params.sceneH)) {
+            continue;
+          }
+          if (padNodes[u32(sj) * params.sceneW + u32(si)] != p) {
+            continue;
+          }
+          let u = clamp(pos.x * fk, 0.0, f32(nx));
+          let v = clamp(pos.y * fk, 0.0, f32(ny));
+          let i0 = min(u32(floor(u)), max(nx, 1u) - 1u);
+          let j0 = min(u32(floor(v)), max(ny, 1u) - 1u);
+          let i1 = min(i0 + 1u, nx);
+          let j1 = min(j0 + 1u, ny);
+          let fx = u - f32(i0);
+          let fy = v - f32(j0);
+          let c00 = j0 * stride + i0;
+          let c10 = j0 * stride + i1;
+          let c01 = j1 * stride + i0;
+          let c11 = j1 * stride + i1;
+          let s00 = rho[2u * nRho + c00] / max(0.25 * f32(denseWFixedForPad(c00, p, totalSites)), 0.25);
+          let s10 = rho[2u * nRho + c10] / max(0.25 * f32(denseWFixedForPad(c10, p, totalSites)), 0.25);
+          let s01 = rho[2u * nRho + c01] / max(0.25 * f32(denseWFixedForPad(c01, p, totalSites)), 0.25);
+          let s11 = rho[2u * nRho + c11] / max(0.25 * f32(denseWFixedForPad(c11, p, totalSites)), 0.25);
+          let interpScore =
+            (1.0 - fx) * (1.0 - fy) * s00 +
+            fx * (1.0 - fy) * s10 +
+            (1.0 - fx) * fy * s01 +
+            fx * fy * s11;
+          let jr = pcg4d(vec4<u32>(params.seed, stepState.step, STREAM_PUMP + 200u + p, i ^ (swapSeq * 747796405u)));
+          let score = interpScore + 1e-5 * uniform01(jr.x);
+          if (myBestCand == 0xffffffffu || score > myBestScore) {
+            myBestScore = score;
+            myBestCand = i;
+          }
+        }
+        wgBestScore[tid] = myBestScore;
+        wgBestIdx[tid] = myBestCand;
+        workgroupBarrier();
+
+        for (var s = 32u; s > 0u; s = s >> 1u) {
+          if (tid < s) {
+            let otherCand = wgBestIdx[tid + s];
+            let otherScore = wgBestScore[tid + s];
+            if (
+              otherCand != 0xffffffffu &&
+              (wgBestIdx[tid] == 0xffffffffu || otherScore > wgBestScore[tid])
+            ) {
+              wgBestScore[tid] = otherScore;
+              wgBestIdx[tid] = otherCand;
+            }
+          }
+          workgroupBarrier();
+        }
+        if (tid == 0u) {
+          wgTargetSlot = wgBestIdx[0];
+        }
+        let absorbIdx = workgroupUniformLoad(&wgTargetSlot);
+        if (absorbIdx == 0xffffffffu) {
+          break;
+        }
+
+        if (tid == 0u) {
+          let pos = electrons[absorbIdx].pos;
+          electrons[absorbIdx].bound = 2u;
+          electrons[absorbIdx].slot = -1;
+          electrons[absorbIdx].vel = vec2<f32>(0.0, 0.0);
+          electrons[absorbIdx].oldPos = pos;
+          applyReservoirCicDelta(pos, -1.0);
+          stepState.transfers = swapSeq + 1u;
+          stepState.lastTransferStep = i32(stepState.step);
+        }
+        storageBarrier();
       }
     }
   }
 }
 `;
 
-export class PumpStage {
-  static async create(state: GpuState): Promise<PumpStage> {
+export class PadReservoirStage {
+  static async create(state: GpuState): Promise<PadReservoirStage> {
     const device = state.device;
 
     const group1Layout = device.createBindGroupLayout({
@@ -344,7 +420,7 @@ export class PumpStage {
         {
           binding: 1,
           visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'read-only-storage' },
+          buffer: { type: 'storage' },
         },
         {
           binding: 2,
@@ -361,11 +437,6 @@ export class PumpStage {
           visibility: GPUShaderStage.COMPUTE,
           buffer: { type: 'storage' },
         },
-        {
-          binding: 5,
-          visibility: GPUShaderStage.COMPUTE,
-          buffer: { type: 'read-only-storage' },
-        },
       ],
     });
 
@@ -374,11 +445,10 @@ export class PumpStage {
       layout: group1Layout,
       entries: [
         { binding: 0, resource: { buffer: state.buffers.electrons } },
-        { binding: 1, resource: { buffer: state.buffers.sites } },
-        { binding: 2, resource: { buffer: state.buffers.fieldEB } },
-        { binding: 3, resource: { buffer: state.buffers.minusSites } },
+        { binding: 1, resource: { buffer: state.buffers.rho } },
+        { binding: 2, resource: { buffer: state.buffers.padMeta } },
+        { binding: 3, resource: { buffer: state.buffers.padNodes } },
         { binding: 4, resource: { buffer: state.buffers.stepState } },
-        { binding: 5, resource: { buffer: state.buffers.pumpAux } },
       ],
     });
 
@@ -392,10 +462,10 @@ export class PumpStage {
       'pump',
       WGSL_PUMP,
       pipelineLayout,
-      ['pump'],
+      ['runPadReservoir'],
     );
 
-    return new PumpStage(state, group1, pipelines.pump);
+    return new PadReservoirStage(state, group1, pipelines.runPadReservoir);
   }
 
   readonly state: GpuState;
@@ -413,9 +483,14 @@ export class PumpStage {
   }
 
   encode(pass: GPUComputePassEncoder): void {
+    if (this.state.padCount === 0) {
+      return;
+    }
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.state.group0);
     pass.setBindGroup(1, this.group1);
     pass.dispatchWorkgroups(1);
   }
 }
+
+export { PadReservoirStage as PumpStage };

@@ -7,7 +7,7 @@
  * - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
  * - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
- * - WHEN `populate` initializes a scene, THE bonds module SHALL sample free-electron velocities from the exact 2D Maxwell–Jüttner distribution via `sampleThermalElectronVel` (`|v| < c` when `c > 0`) and bound-electron thermal offsets via `addProperVel2D`, place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and place 64 reservoir electrons (`bound = 2`) only when `conductionElectrodes.length === 1` (single-electrode vacuum field emission).
+ * - WHEN `populate` initializes a scene, THE bonds module SHALL sample free-electron velocities from the exact 2D Maxwell–Jüttner distribution via `sampleThermalElectronVel` (`|v| < c` when `c > 0`) and bound-electron thermal offsets via `addProperVel2D`, place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and append 128 dormant reservoir electrons (`bound = ElectronBoundState.Inactive`, `slot = -1`, zero RNG draws) per conduction electrode (`!isInsulatedGate`, `0` on insulated gates) when `dampedWall` is true.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL run its bonded-site pass before its non-bonded pass, so `electrons[0]` is bound in a scene with both and a `Donor` site's free electron sits in the bonded pass (a stage test that needs a free electron must set `bound` and `slot` itself).
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -22,7 +22,7 @@ import {
   MaterialCode,
 } from './scene.js';
 import { discoverElectrodes } from './psu.js';
-import { Electrons, Nuclei } from './particles.js';
+import { Electrons, Nuclei, ElectronBoundState } from './particles.js';
 import { resolveWorldSettings, type WorldSettings } from './world.js';
 import { Rng } from './rng.js';
 
@@ -835,68 +835,16 @@ export function populate(
     const discovery = discoverElectrodes(scene);
     if (prevElectrodes !== undefined) {
       scene.electrodes = prevElectrodes;
+    } else {
+      delete scene.electrodes;
     }
-    let conductionElectrodes = discovery.electrodes.filter((e) => !e.isInsulatedGate);
-    if (conductionElectrodes.length === 0 && discovery.electrodes.length > 0) {
-      conductionElectrodes = discovery.electrodes;
-    }
-
-    if (conductionElectrodes.length === 1) {
-      let firstContactI = -1;
-      let firstContactJ = -1;
-      let fallbackContactI = -1;
-      let fallbackContactJ = -1;
-      const dirs = [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ] as const;
-
-      for (let j = 0; j < height; j++) {
-        for (let i = 0; i < width; i++) {
-          const m = siteMaterial(scene, i, j);
-          if (m === MaterialCode.ContactPlus || m === MaterialCode.ContactMinus) {
-            if (fallbackContactI < 0) {
-              fallbackContactI = i;
-              fallbackContactJ = j;
-            }
-            let hasConductor = false;
-            for (const [di, dj] of dirs) {
-              const ni = i + di;
-              const nj = j + dj;
-              if (ni >= 0 && ni < width && nj >= 0 && nj < height) {
-                const nm = siteMaterial(scene, ni, nj);
-                if (
-                  nm === MaterialCode.Metal ||
-                  nm === MaterialCode.Silicon ||
-                  nm === MaterialCode.Donor ||
-                  nm === MaterialCode.Acceptor
-                ) {
-                  hasConductor = true;
-                  break;
-                }
-              }
-            }
-            if (hasConductor) {
-              firstContactI = i;
-              firstContactJ = j;
-              break;
-            }
-          }
-        }
-        if (firstContactI >= 0) break;
-      }
-
-      const chosenI = firstContactI >= 0 ? firstContactI : fallbackContactI;
-      const chosenJ = firstContactJ >= 0 ? firstContactJ : fallbackContactJ;
-
-      if (chosenI >= 0) {
-        for (let r = 0; r < 64; r++) {
-          const eIdx = electrons.add(chosenI + 0.5, chosenJ + 0.5, 0, 0);
-          electrons.bound[eIdx] = 2;
-          electrons.slot[eIdx] = -1;
-        }
+    for (const elec of discovery.electrodes) {
+      if (elec.isInsulatedGate || elec.sites.length === 0) continue;
+      for (let r = 0; r < 128; r++) {
+        const site = elec.sites[r % elec.sites.length]!;
+        const eIdx = electrons.add(site.i + 0.5, site.j + 0.5, 0, 0);
+        electrons.bound[eIdx] = ElectronBoundState.Inactive;
+        electrons.slot[eIdx] = -1;
       }
     }
   }

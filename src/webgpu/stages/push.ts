@@ -4,7 +4,7 @@
  * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
- * - WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces via `sampleForceE` (re-sampling `sampleE`, zeroing components facing non-conducting neighbors, and applying conductor-facing interface unsticking `localRho > 0.45` inside equipotential electrode cells `code == 6 || code == 7` when `paramDampedWall() && e.bound == 0u`), advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
+ * - WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces everywhere via `sampleForceE(e.pos)`, advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
@@ -718,75 +718,6 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let qm = -1.0 / params.electronMass;
   var eSample = sampleForceE(e.pos);
-  if (paramDampedWall() && e.bound == 0u) {
-    let si = i32(floor(e.pos.x));
-    let sj = i32(floor(e.pos.y));
-    let eMat = siteAt(si, sj).x;
-    if (eMat == 6 || eMat == 7) {
-      eSample = sampleE(e.pos);
-      let uRho = e.pos.x / params.dx;
-      let vRho = e.pos.y / params.dx;
-      let i0Rho = clamp(i32(floor(uRho)), 0, max(0, i32(params.nx) - 1));
-      let j0Rho = clamp(i32(floor(vRho)), 0, max(0, i32(params.ny) - 1));
-      let i1Rho = min(i32(params.nx), i0Rho + 1);
-      let j1Rho = min(i32(params.ny), j0Rho + 1);
-      let fxRho = clamp(uRho - f32(i0Rho), 0.0, 1.0);
-      let fyRho = clamp(vRho - f32(j0Rho), 0.0, 1.0);
-      let strideRho = params.nx + 1u;
-      let r00c = rho[u32(j0Rho) * strideRho + u32(i0Rho)];
-      let r10c = rho[u32(j0Rho) * strideRho + u32(i1Rho)];
-      let r01c = rho[u32(j1Rho) * strideRho + u32(i0Rho)];
-      let r11c = rho[u32(j1Rho) * strideRho + u32(i1Rho)];
-      let localRho =
-        (1.0 - fxRho) * (1.0 - fyRho) * r00c +
-        fxRho * (1.0 - fyRho) * r10c +
-        (1.0 - fxRho) * fyRho * r01c +
-        fxRho * fyRho * r11c;
-
-      if (e.pos.x > f32(si) + 0.5) {
-        let mR = select(0, siteAt(si + 1, sj).x, si + 1 < i32(params.sceneW));
-        if (!(isConductorCode(mR) || isSemiconductorCode(mR))) {
-          eSample.x = 0.0;
-        } else if (mR != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
-          if (eSample.x < 0.0) {
-            eSample.x = 0.0;
-          }
-          eSample.x = eSample.x + min(1.5, 2.0 * localRho);
-        }
-      } else if (e.pos.x < f32(si) + 0.5) {
-        let mL = select(0, siteAt(si - 1, sj).x, si - 1 >= 0);
-        if (!(isConductorCode(mL) || isSemiconductorCode(mL))) {
-          eSample.x = 0.0;
-        } else if (mL != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
-          if (eSample.x > 0.0) {
-            eSample.x = 0.0;
-          }
-          eSample.x = eSample.x - min(1.5, 2.0 * localRho);
-        }
-      }
-      if (e.pos.y > f32(sj) + 0.5) {
-        let mU = select(0, siteAt(si, sj + 1).x, sj + 1 < i32(params.sceneH));
-        if (!(isConductorCode(mU) || isSemiconductorCode(mU))) {
-          eSample.y = 0.0;
-        } else if (mU != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
-          if (eSample.y < 0.0) {
-            eSample.y = 0.0;
-          }
-          eSample.y = eSample.y + min(1.5, 2.0 * localRho);
-        }
-      } else if (e.pos.y < f32(sj) + 0.5) {
-        let mD = select(0, siteAt(si, sj - 1).x, sj - 1 >= 0);
-        if (!(isConductorCode(mD) || isSemiconductorCode(mD))) {
-          eSample.y = 0.0;
-        } else if (mD != eMat && params.sourceOn != 0u && paramContactUnsticking() && localRho > 0.45) {
-          if (eSample.y > 0.0) {
-            eSample.y = 0.0;
-          }
-          eSample.y = eSample.y - min(1.5, 2.0 * localRho);
-        }
-      }
-    }
-  }
   let bz = sampleB(e.pos);
   let Eeff = eSample + vec2<f32>(params.externalEx, params.externalEy) - fe;
 

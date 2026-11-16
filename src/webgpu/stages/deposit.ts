@@ -4,9 +4,8 @@
  * @anti-scope Must never use non-atomic floating-point writes during parallel particle deposition; must never omit `DEPOSIT_SNAP` position snapping before evaluating Esirkepov shape products; must never divide the `rho[nRho .. 2 * nRho)` free-electron weight slice by `dx^2`.
  * @invariants
  * - THE stages/deposit module SHALL convert particle coordinates to field-node units via exact integer multiplication (`pos * f32(max(2, i32(round(1.0 / params.dx))))`), snap to `1 / DEPOSIT_SNAP` (`1/256` cell), and scale weights by `CHARGE_SCALE` (`131072.0`) into `atomic<i32>` accumulators so discrete charge continuity and single-particle free-weight cancellation hold identically across threads.
- * - WHEN `depositParticles` processes a free electron (`bound == 0u`), THE stages/deposit module SHALL also accumulate its positive snapped CIC weights (`round(w * CHARGE_SCALE)`) into the free region `accum[nJ + nRho .. nJ + 2 * nRho)`.
- * - WHEN `paramRibbonTransfer()` is enabled and an electron's single-step displacement satisfies `dx^2 + dy^2 > 2.25`, THE stages/deposit module SHALL decompose the current across 16 horizontal ribbons (`M = 16`) matching `depositRibbonTransfer`.
- * - WHEN `depositConvert` completes, THE stages/deposit module SHALL divide fixed-point integer totals into `fieldJ` (`Jx`, `Jy`), `rho[0 .. nRho)` (`f32(accRho) / (CHARGE_SCALE * dx * dx)`), and raw `rho[nRho .. 2 * nRho)` (`f32(accF) / CHARGE_SCALE`) while zeroing `accum`, and `depositFreeOnly` / `convertFreeOnly` SHALL refresh only the free region on demand without modifying `fieldJ` or `rho[0 .. nRho)`.
+ * - WHEN `depositParticles` processes a free electron (`bound == 0u`), THE stages/deposit module SHALL also accumulate its positive snapped CIC weights (`round(w * CHARGE_SCALE)`) into the free region `accum[nJ + nRho .. nJ + 2 * nRho)` and deposit exact single-segment/multi-substep Esirkepov current along `(u0, v0) -> (u1, v1)`.
+ * - WHEN `depositConvert` completes, THE stages/deposit module SHALL divide fixed-point integer totals into `fieldJ` (`Jx`, `Jy`), `rho[0 .. nRho)` (`f32(accRho) / (CHARGE_SCALE * dx * dx) + rho[2u * nRho + idx]`), and raw `rho[nRho .. 2 * nRho)` (`f32(accF) / CHARGE_SCALE`) while zeroing `accum`, and `depositFreeOnly` / `convertFreeOnly` SHALL refresh only the free region on demand without modifying `fieldJ`, `rho[0 .. nRho)`, or `rho[2 * nRho .. 3 * nRho)`.
  * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
  * @see ../../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
@@ -34,22 +33,12 @@ fn shape1D(u: f32, i: i32) -> f32 {
   return 0.0;
 }
 
-fn ribbonCharge(q: f32, sx: f32, sy: f32, m: i32, M: i32) -> i32 {
-  let total = i32(round(q * sx * sy * CHARGE_SCALE));
-  if (M <= 1) {
-    return total;
-  }
-  return ((m + 1) * total) / M - (m * total) / M;
-}
-
 fn depositLinearPath(
   ua: f32,
   va: f32,
   ub: f32,
   vb: f32,
   q: f32,
-  m: i32,
-  M: i32,
   dx: f32,
   nx: u32,
   ny: u32,
@@ -64,7 +53,6 @@ fn depositLinearPath(
     n = min(1000u, max(1u, u32(ceil(dist / (0.49 * dx)))));
   }
 
-  let qSub = q / f32(M);
   var curU = ua;
   var curV = va;
 
@@ -109,8 +97,8 @@ fn depositLinearPath(
 
     for (var ky = 0u; ky < countY; ky = ky + 1u) {
       for (var kx = 0u; kx < countX; kx = kx + 1u) {
-        let wx = i32(round(qSub * (s1x[kx] - s0x[kx]) * 0.5 * (s0y[ky] + s1y[ky]) * CHARGE_SCALE));
-        let d = ribbonCharge(q, s1x[kx], s1y[ky], m, M) - ribbonCharge(q, s0x[kx], s0y[ky], m, M);
+        let wx = i32(round(q * (s1x[kx] - s0x[kx]) * 0.5 * (s0y[ky] + s1y[ky]) * CHARGE_SCALE));
+        let d = i32(round(q * s1x[kx] * s1y[ky] * CHARGE_SCALE)) - i32(round(q * s0x[kx] * s0y[ky] * CHARGE_SCALE));
         let wy = d - wx;
         let cellIdx = ky * 3u + kx;
         Wx[cellIdx] = wx;
@@ -202,24 +190,7 @@ fn depositParticles(@builtin(global_invocation_id) id: vec3<u32>) {
   let u1 = round((p1.x * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
   let v1 = round((p1.y * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
 
-  let moveSq = dot(p1 - p0, p1 - p0);
-  if (p < params.electronCount && paramRibbonTransfer() && moveSq > 2.25) {
-    let hasContacts = params.minusSiteCount > 0u && params.plusSiteCount > 0u;
-    let yc = select(0.5 * (p0.y + p1.y), 0.5 * (params.minusCentroid.y + params.plusCentroid.y), hasContacts);
-    let sceneH = f32(params.sceneH);
-    let yMin = clamp(min(yc - 4.0, min(p0.y, p1.y)), 0.5, sceneH - 0.5);
-    let yMax = clamp(max(yc + 4.0, max(p0.y, p1.y)), 0.5, sceneH - 0.5);
-    let M: i32 = 16;
-    for (var m: i32 = 0; m < M; m = m + 1) {
-      let ym = yMin + ((f32(m) + 0.5) / 16.0) * (yMax - yMin);
-      let vm = round((ym * fk) * DEPOSIT_SNAP) / DEPOSIT_SNAP;
-      depositLinearPath(u0, v0, u0, vm, q, m, M, dx, nx, ny, nEx);
-      depositLinearPath(u0, vm, u1, vm, q, m, M, dx, nx, ny, nEx);
-      depositLinearPath(u1, vm, u1, v1, q, m, M, dx, nx, ny, nEx);
-    }
-  } else {
-    depositLinearPath(u0, v0, u1, v1, q, 0, 1, dx, nx, ny, nEx);
-  }
+  depositLinearPath(u0, v0, u1, v1, q, dx, nx, ny, nEx);
 
   // 2. Charge deposition onto rho at final snapped position (u1, v1)
   let i0 = i32(floor(u1));
@@ -325,7 +296,7 @@ fn depositConvert(@builtin(global_invocation_id) id: vec3<u32>) {
 
   if (idx < nRho) {
     let accRho = atomicLoad(&accum[nJ + idx]);
-    rho[idx] = f32(accRho) / (CHARGE_SCALE * params.dx * params.dx);
+    rho[idx] = f32(accRho) / (CHARGE_SCALE * params.dx * params.dx) + rho[2u * nRho + idx];
     atomicStore(&accum[nJ + idx], 0);
     let accF = atomicLoad(&accum[nJ + nRho + idx]);
     rho[nRho + idx] = f32(accF) / CHARGE_SCALE;

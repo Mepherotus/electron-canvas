@@ -34,3 +34,8 @@ To support autonomous GPU-native diagnostic reductions (AP-3) without stalling t
 
 ## Amendment (November 2026) — CPU solver retirement
 [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md) supersedes what remained of this ADR: the requirement that the CPU and GPU engines stay statistically identical no longer applies, and the CPU engine is not kept as a fallback. The zero-readback rule stays in force through ADR-0017. The rejected alternative of a GPU-only simulation with per-frame `mapAsync` also stays rejected: ADR-0021 is GPU-only with the non-blocking staging ring, which is a different design.
+
+## Amendment (November 2026) — Per-electrode `electrodeState` target synchronization
+Supersedes the October 2026 "GPU-driven electrode pinning" amendment (`pinPhi`, `phiPrev`, `snapshotPhi`, `couplePhiToE`):
+- `GpuBuffers.pinPhi` and `GpuBuffers.phiPrev` (`src/webgpu/state.ts`) are retired. Per-electrode target potentials are synchronized into `electrodeState[0 .. 16)` (`src/webgpu/state.ts`: `uploadElectrodePhi`, `uploadPhi`, `electrodeSampleNode`), which maps each discovered electrode to a single scalar slot without overwriting live interior `buffers.phi` or circuit telemetry slots `electrodeState[16 .. 32)`.
+- On the GPU (`src/webgpu/stages/fields.ts`), `solveTheveninDrive` reads `electrodeState[0 .. 16)` when `paramUsePinnedPhi()` is set (or evaluates waveform config descriptors from `electrodeDrive` at `tNext`) and drives the circuit via `applyBridgeDrive`, while `relaxPhiColor0..3` relaxes `buffers.phi` as a read-only diagnostic gauge potential with zero interior electrode pins and zero feedback into `fieldEB`.

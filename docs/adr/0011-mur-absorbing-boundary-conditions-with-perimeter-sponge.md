@@ -18,3 +18,8 @@ Terminate open domain edges using first-order Mur Absorbing Boundary Conditions 
 
 ## Amendment (November 2026) — CPU solver retirement
 `src/sim/field.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). This decision now applies to `src/webgpu/stages/fields.ts` alone.
+
+## Amendment (November 2026) — Sponge-disjoint exterior Thevenin bridge support
+Extends Consequences & Invariants to exterior circuit bridge fields (`buildBranchWeights` in `src/sim/psu.ts`):
+- On open-boundary scenes (`fieldBoundary !== 'conducting'`) with grid dimensions exceeding the perimeter sponge collar, `buildBranchWeights` excludes non-grounded exterior Thevenin bridge basis edges $\mathbf{g}_b$ from the 4-Yee-cell outer open-boundary `Bz` sponge in `halfB` (`src/webgpu/stages/fields.ts`) so magnetic sponge damping never masquerades as a collocated $V_{\text{bridge}}(\mathbf{E})$ voltage drop.
+- If an electrode touches or overlaps the sponge collar so the sponge-disjoint CG solve cannot satisfy its residual tolerance, `buildElectrodeDriveData` automatically retries once with `avoidSponge = false` so perimeter-hugging custom scenes remain solvable.

@@ -1,7 +1,7 @@
 /**
  * @module tests/gpu/evaluators.test.ts — Dawn WebGPU tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`), `layout.ts` nuclear velocity decoding (M12), and `withValidationScope` / `expectPositiveNorm` guards.
  * @scope Verifies GPU round-trip decoding on `buildSimState`, Rank 1 action-reaction momentum conservation over 100 `push`-only steps, Rank 1 closed-box energy and charge conservation over 500 full steps, isolated GPU 4-color Mehrstellen `poissonResidual`, and GPU `DepositStage` integer `continuityResidual`.
- * @anti-scope Must never import `Engine`; must never evaluate `poissonResidual` on a stepped field where incremental `phi` coupling and `jAlpha` apply.
+ * @anti-scope Must never import `Engine`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY zero or bounded-residual target SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
@@ -179,8 +179,9 @@ describe('Dawn GPU evaluators and validation guard', () => {
 
   it('evaluates GPU isolated Mehrstellen poissonResidual and DepositStage continuityResidual with positive companion norms', async () => {
     await withValidationScope(device, async () => {
-      // 1. Isolated 4-color Mehrstellen relaxation on GPU
+      // 1. Isolated 4-color Mehrstellen relaxation on GPU (conducting Dirichlet box)
       const scene = createScene(8, 8, 7);
+      scene.fieldBoundary = 'conducting';
       const state = buildSimState(scene);
       const gpu = await WebGPUEngine.create(device, state);
       const fieldStage = await FieldStage.create(gpu.state);
@@ -215,6 +216,58 @@ describe('Dawn GPU evaluators and validation guard', () => {
         expectPositiveNorm('relaxed phi', phi);
         const pRes = poissonResidual(phi, rho, nx, ny, state.world.dx, state.world.epsilon0);
         expect(pRes).toBeLessThan(1e-4);
+
+        // 1b. Absorbing (open) zero-mean rho pure-Neumann relaxation with corner gauge phi[0] = 0
+        const openScene = createScene(6, 6, 8);
+        const openState = buildSimState(openScene);
+        const openGpu = await WebGPUEngine.create(device, openState);
+        const openFieldStage = await FieldStage.create(openGpu.state);
+        try {
+          const oNx = openGpu.state.layout.nx;
+          const oNy = openGpu.state.layout.ny;
+          const oStride = oNx + 1;
+          const oTotal = oStride * (oNy + 1);
+          const zeroMeanRho = new Float32Array(oTotal);
+          for (let j = 1; j < oNy; j++) {
+            for (let i = 1; i < oNx; i++) {
+              zeroMeanRho[j * oStride + i] = 0.25 * (i - j);
+            }
+          }
+          expectPositiveNorm('zeroMeanRho', zeroMeanRho);
+          device.queue.writeBuffer(openGpu.state.buffers.rho, 0, zeroMeanRho);
+          openGpu.state.clearBuffer(openGpu.state.buffers.phi);
+
+          const oWorkgroups = Math.ceil(oTotal / 64);
+          openGpu.state.runPass((pass) => {
+            pass.setBindGroup(0, openGpu.state.group0);
+            pass.setBindGroup(1, openFieldStage.group1);
+            for (let sweep = 0; sweep < 600; sweep++) {
+              pass.setPipeline(openFieldStage.pipelineRelaxPhiColor1);
+              pass.dispatchWorkgroups(oWorkgroups);
+              pass.setPipeline(openFieldStage.pipelineRelaxPhiColor2);
+              pass.dispatchWorkgroups(oWorkgroups);
+              pass.setPipeline(openFieldStage.pipelineRelaxPhiColor0);
+              pass.dispatchWorkgroups(oWorkgroups);
+              pass.setPipeline(openFieldStage.pipelineRelaxPhiColor3);
+              pass.dispatchWorkgroups(oWorkgroups);
+            }
+          });
+
+          const openPhi = new Float32Array(await openGpu.state.readBuffer(openGpu.state.buffers.phi));
+          expectPositiveNorm('relaxed pure-Neumann phi', openPhi);
+          expect(openPhi[0]).toBe(0);
+          const openRes = poissonResidual(
+            openPhi,
+            zeroMeanRho,
+            oNx,
+            oNy,
+            openState.world.dx,
+            openState.world.epsilon0,
+          );
+          expect(openRes).toBeLessThan(1e-4);
+        } finally {
+          openGpu.destroy();
+        }
 
         // 2. Integer Esirkepov continuity residual on DepositStage
         const stateMix = buildSimState(mixedScene(11));

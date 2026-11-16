@@ -9,9 +9,9 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_BOND_HELPERS` | `src/webgpu/stages/bonds.ts:26` | 0 | 0 |
 | `WGSL_FREEING` | `src/webgpu/stages/bonds.ts:150` | 1 | 7 |
 | `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:366` | 5 | 8 |
-| `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:19` | 4 | 5 |
-| `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:22` | 10 | 8 |
-| `WGSL_PUMP` | `src/webgpu/stages/pump.ts:25` | 1 | 6 |
+| `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:18` | 4 | 5 |
+| `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:21` | 10 | 8 |
+| `WGSL_PUMP` | `src/webgpu/stages/pump.ts:19` | 1 | 5 |
 | `WGSL_PUSH` | `src/webgpu/stages/push.ts:30` | 2 | 8 |
 | `WGSL_THERMOSTAT` | `src/webgpu/stages/thermostat.ts:20` | 4 | 7 |
 | `WGSL_STRUCTS` | `src/webgpu/wgsl/common.ts:17` | 0 | 0 |
@@ -89,7 +89,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `capturePartnerOf`, `latticeSinkPairs`, `claimNucleus`, `wonNucleus`, `pairKickNuclei`
 
-## `WGSL_DEPOSIT` — `src/webgpu/stages/deposit.ts:19`
+## `WGSL_DEPOSIT` — `src/webgpu/stages/deposit.ts:18`
 
 - Host: `src/webgpu/stages/deposit.ts::WGSL_DEPOSIT` in [src/webgpu/stages/deposit.ts](../../src/webgpu/stages/deposit.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`
@@ -113,9 +113,9 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Functions of `WGSL_DEPOSIT`
 
-`shape1D`, `ribbonCharge`, `depositLinearPath`, `depositFreeWeights`
+`shape1D`, `depositLinearPath`, `depositFreeWeights`
 
-## `WGSL_FIELDS` — `src/webgpu/stages/fields.ts:22`
+## `WGSL_FIELDS` — `src/webgpu/stages/fields.ts:21`
 
 - Host: `src/webgpu/stages/fields.ts::WGSL_FIELDS` in [src/webgpu/stages/fields.ts](../../src/webgpu/stages/fields.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`
@@ -125,66 +125,70 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `halfB` — `@compute @workgroup_size(64)`
 - `murSnapshot` — `@compute @workgroup_size(64)`
 - `updateE` — `@compute @workgroup_size(64)`
+- `solveTheveninDrive` — `@compute @workgroup_size(64)`
+- `applyBridgeDrive` — `@compute @workgroup_size(64)`
 - `boundaryE` — `@compute @workgroup_size(64)`
 - `relaxPhiColor0` — `@compute @workgroup_size(64)`
 - `relaxPhiColor1` — `@compute @workgroup_size(64)`
 - `relaxPhiColor2` — `@compute @workgroup_size(64)`
 - `relaxPhiColor3` — `@compute @workgroup_size(64)`
-- `snapshotPhi` — `@compute @workgroup_size(64)`
-- `couplePhiToE` — `@compute @workgroup_size(64)`
 
 ### Bindings of `WGSL_FIELDS`
 
 | Group | Binding | Address space | Name | Type |
 | ---: | ---: | :--- | :--- | :--- |
 | 1 | 0 | `storage,read_write` | `fieldEB` | `array<f32>` |
-| 1 | 1 | `storage,read_write` | `fieldJ` | `array<f32>` |
+| 1 | 1 | `storage,read` | `fieldJ` | `array<f32>` |
 | 1 | 2 | `storage,read_write` | `murPrev` | `array<f32>` |
-| 1 | 3 | `storage,read` | `sites` | `array<vec2<i32>>` |
-| 1 | 4 | `storage,read` | `rho` | `array<f32>` |
-| 1 | 5 | `storage,read_write` | `phi` | `array<f32>` |
-| 1 | 6 | `storage,read_write` | `phiPrev` | `array<f32>` |
-| 1 | 7 | `storage,read` | `pinPhi` | `array<f32>` |
+| 1 | 3 | `storage,read_write` | `rho` | `array<f32>` |
+| 1 | 4 | `storage,read_write` | `phi` | `array<f32>` |
+| 1 | 5 | `storage,read` | `electrodeDrive` | `array<u32>` |
+| 1 | 6 | `storage,read_write` | `electrodeState` | `array<f32>` |
+| 1 | 7 | `storage,read` | `stepState` | `StepState` |
+
+### Workgroup memory of `WGSL_FIELDS`
+
+- `wgVBridge: array<f32, 64>`
+- `wgPadTargets: array<f32, 16>`
+- `wgUniformBranchCount: u32`
 
 ### Functions of `WGSL_FIELDS`
 
-`siteMatAt`, `isElectrodeMat`, `isConductingMat`, `isElectrodeNode`, `pinElectrodeNode`, `relaxPhiColor`
+`evalElectrodeTarget`, `relaxPhiColor`
 
-## `WGSL_PUMP` — `src/webgpu/stages/pump.ts:25`
+## `WGSL_PUMP` — `src/webgpu/stages/pump.ts:19`
 
 - Host: `src/webgpu/stages/pump.ts::WGSL_PUMP` in [src/webgpu/stages/pump.ts](../../src/webgpu/stages/pump.ts)
-- Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, `WGSL_RNG`
+- Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`, `WGSL_RNG`
 
 ### Entry points of `WGSL_PUMP`
 
-- `pump` — `@compute @workgroup_size(64)`
+- `runPadReservoir` — `@compute @workgroup_size(64)`
 
 ### Bindings of `WGSL_PUMP`
 
 | Group | Binding | Address space | Name | Type |
 | ---: | ---: | :--- | :--- | :--- |
 | 1 | 0 | `storage,read_write` | `electrons` | `array<Electron>` |
-| 1 | 1 | `storage,read` | `sites` | `array<vec2<i32>>` |
-| 1 | 2 | `storage,read` | `fieldEB` | `array<f32>` |
-| 1 | 3 | `storage,read` | `minusSites` | `array<vec2<u32>>` |
+| 1 | 1 | `storage,read_write` | `rho` | `array<f32>` |
+| 1 | 2 | `storage,read` | `padMeta` | `array<u32>` |
+| 1 | 3 | `storage,read` | `padNodes` | `array<u32>` |
 | 1 | 4 | `storage,read_write` | `stepState` | `StepState` |
-| 1 | 5 | `storage,read` | `pumpAux` | `array<u32>` |
-
-### Constants of `WGSL_PUMP`
-
-- `MATERIAL_CONTACT_PLUS: i32 = 6`
-- `MATERIAL_CONTACT_MINUS: i32 = 7`
-- `AUX_HEADER: u32 = 4u`
 
 ### Workgroup memory of `WGSL_PUMP`
 
-- `wgSum: array<f32, 64>`
-- `wgCounts: array<u32, 64>`
-- `wgDestCounts: array<u32, 64>`
+- `wgQPad: array<f32, 64>`
+- `wgBestScore: array<f32, 64>`
+- `wgBestIdx: array<u32, 64>`
+- `wgAction: u32`
+- `wgTargetSlot: u32`
+- `wgTargetSite: u32`
+- `wgPadCharge: f32`
+- `wgUniformPadCount: u32`
 
 ### Functions of `WGSL_PUMP`
 
-`isSiteInSlice`, `auxEdge`
+`oneUlpBelow`, `nibbleSum`, `denseWFixedForPad`, `sampleMaxwellJuttnerVel`, `applyReservoirCicDelta`
 
 ## `WGSL_PUSH` — `src/webgpu/stages/push.ts:30`
 
@@ -401,7 +405,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 ## `WGSL_SITES` — `src/webgpu/wgsl/common.ts:192`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_SITES` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
-- Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUMP`, `WGSL_PUSH`
+- Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUSH`
 
 ### Functions of `WGSL_SITES`
 
@@ -410,7 +414,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 ## `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:218`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_FIELD_SAMPLE` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
-- Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUMP`, `WGSL_PUSH`, `WGSL_THERMOSTAT`
+- Included by: `WGSL_FREEING`, `WGSL_BONDS`, `WGSL_PUSH`, `WGSL_THERMOSTAT`
 
 ### Functions of `WGSL_FIELD_SAMPLE`
 

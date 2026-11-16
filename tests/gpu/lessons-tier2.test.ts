@@ -3,8 +3,8 @@
  * @scope
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
  * - `L01` (`f1-materials-first-principles`, deferred `6A-R`): Steps 0..3 finite smoke within `1.15x` voltmeter bound and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
- * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 400`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`) and Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
- * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), and `it.fails` constriction width scaling (`|I_wide(neck=6)| / |I_wide(neck=3)| >= 1.6`, owned by `PHYS-1B`).
+ * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 800`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`) and Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
+ * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), and `it.fails` constriction width scaling (`|I_wide(neck=6)| / |I_wide(neck=3)| >= 1.6`, owned by `PHYS-1B2`).
  * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC, deferred `PHYS-2A`) displacement current (`I_AC,rms > 0.15 A`).
  * - `L05` (`f5-inductor`, deferred `PHYS-1C`): closed-switch conduction (`steadyClosedI > 0.20 A`), `V_switch` open-gap voltage smoke check (`maxOpenVSwitch > 0.50 V`), and `it.fails` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, owned by `PHYS-1C`).
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
@@ -106,15 +106,19 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
                 ]),
             );
 
-            // Horizontal wire channel y in [21, 25), x in [25, 50]
+            // Horizontal wire channel: [32, 50] x [25, 28) on f1-wide-vs-narrow, [25, 50] x [21, 25) on f2-field-before-flow
+            const xMin = id === 'f1-wide-vs-narrow' ? 32 : 25;
+            const xMax = 50;
+            const yMin = id === 'f1-wide-vs-narrow' ? 25 : 21;
+            const yMax = id === 'f1-wide-vs-narrow' ? 28 : 25;
             const wireIndices: number[] = [];
             for (let i = 0; i < count; i++) {
               if (
                 snap.electrons.bound[i] === 0 &&
-                snap.electrons.y[i] >= 21 &&
-                snap.electrons.y[i] < 25 &&
-                snap.electrons.x[i] >= 25 &&
-                snap.electrons.x[i] <= 50
+                snap.electrons.y[i] >= yMin &&
+                snap.electrons.y[i] < yMax &&
+                snap.electrons.x[i] >= xMin &&
+                snap.electrons.x[i] <= xMax
               ) {
                 wireIndices.push(i);
               }
@@ -298,7 +302,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           ctrl.session.running = true;
           const steps = await replayLessonSteps(ctrl, {
             lastStep: 3,
-            warm: 400,
+            warm: 800,
             window: 600,
             afterApply: () => {
               if (!ctrl.session.probes.some((p) => p.id === 'I')) {
@@ -414,10 +418,10 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     180_000,
   );
 
-  // Known physical failure owned by PHYS-1B (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
+  // Known physical failure owned by PHYS-1B2 (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
   // GPU constriction width scaling |I_wide(neck=6)| / |I_wide(neck=3)| measures ~1.10, below >= 1.6.
   it.fails(
-    'L03 constriction width scaling: widening neck from 3 to 6 cells increases |I_wide| by >= 1.6x (owned by PHYS-1B)',
+    'L03 constriction width scaling: widening neck from 3 to 6 cells increases |I_wide| by >= 1.6x (owned by PHYS-1B2)',
     () => {
       expect(l03WidthScalingRatio).toBeDefined();
       expect(l03WidthScalingRatio!).toBeGreaterThanOrEqual(1.6);
@@ -463,7 +467,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
             return { vCap: sumV / Math.max(1, vSamples), iIn: sumI / frames };
           };
 
-          const s0 = await runStepFrames(0, 50);
+          const s0 = await runStepFrames(0, 100);
           const s1 = await runStepFrames(1, 100);
           const s2 = await runStepFrames(2, 75);
 

@@ -4,7 +4,7 @@
  * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
  * @invariants
  * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
- * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, and `docs/audits/PHYS-1A-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
+ * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, `docs/audits/PHYS-1A-mutants.json`, and `docs/audits/PHYS-1B1-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -469,6 +469,34 @@ describe('snapshotTotalCharge and snapshotMomentum closed-form oracles', () => {
     const q = snapshotTotalCharge(snap);
     expectPositiveNorm('totalCharge', q);
     expect(q).toBe(1);
+  });
+
+  it('B2: includes continuous sub-quantum pad reservoir charge sum(rhoPad) * dx^2 in snapshotTotalCharge', () => {
+    const { snap } = makeEmptyFixture({
+      world: { dx: 0.5 },
+      width: 4,
+      height: 4,
+      eCount: 3,
+      nCount: 2,
+    });
+    snap.nuclei.charge.fill(1);
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.bound[1] = ElectronBoundState.Bound;
+    snap.electrons.bound[2] = ElectronBoundState.Inactive;
+    snap.dx = 0.5;
+    snap.rhoPad = new Float32Array(snap.rho.length);
+    // dx^2 = 0.25; (1.0 + 0.4) * 0.25 = +0.35 sub-quantum charge
+    snap.rhoPad[0] = 1.0;
+    snap.rhoPad[1] = 0.4;
+
+    expectPositiveNorm('rhoPad', snap.rhoPad);
+    const qPos = snapshotTotalCharge(snap);
+    expect(Math.abs(qPos - 0.35)).toBeLessThanOrEqual(1e-6);
+
+    snap.rhoPad[0] = -1.0;
+    snap.rhoPad[1] = -0.4;
+    const qNeg = snapshotTotalCharge(snap);
+    expect(Math.abs(qNeg - -0.35)).toBeLessThanOrEqual(1e-6);
   });
 
   it('M10 & M11: weights nuclear momentum by mass, weights electron momentum by Lorentz gamma, and excludes Inactive electrons', () => {

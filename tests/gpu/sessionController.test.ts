@@ -2,17 +2,17 @@
  * @module tests/gpu/sessionController.test.ts — Multi-frame physical invariant and live-interaction regression suite for `SimulationController` driving a real headless Dawn `WebGPUEngine`.
  * @scope
  * - Host/GPU `contactShielded` parity immediately after `rebuildEngines()`.
- * - 90-frame (360-step) `stepFrame()` runs across every interactive preset spanning the `t = 0..1.5` PSU startup ramp and wire transit, plus `singleStep()`.
- * - Bounded electric field, bounded nucleus spring displacement (host-cell confinement), no free electrons in vacuum, and non-stalling pump transfers in closed circuits.
- * - Live `setSource`, `flipPolarity`, `setSwitchOpen`, and `setGateVoltage` mid-run.
- * - Pin-only electrode upload: the per-frame UI path never clobbers the GPU's live interior `phi`.
+ * - 90-frame (360-step) `stepFrame()` runs across every interactive preset spanning wire transit, plus `singleStep()`.
+ * - Bounded electric field, bounded nucleus spring displacement (host-cell confinement), no free electrons in vacuum, and non-stalling pad reservoir swaps in closed circuits.
+ * - Live `setSource`, `flipPolarity`, `setSwitchOpen`, and `setGateVoltage` mid-run (including `f9-mosfet-transistor` gate charging `|qPadGate| > 1e-3`).
+ * - Target-only electrode upload (`buffers.electrodeState[0..16)`): the per-frame UI path never clobbers the GPU's live interior `phi`.
  * - Live-state lesson `cellPatches` (`HOTFIX-3`, `PHYS-0D` `G2-4`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)`, blocking concurrent stepping while `pendingLessonPreparation` is active, and flagging `sceneDirtyForRebuild = true` without GPU validation errors when a patch exceeds existing buffer capacity.
  * - 2-seed (`[1, 2]`) `f8-pn-diode` companion and vacuum-confinement checks (`meanFwdJ > 0.35`, finite positive companion norms, `freeInVacuum === 0`) alongside the synchronous `PHYS-2B`-owned `8x / 2x / 4x` rectification `it.fails` target (`G3-2`).
  * @anti-scope
  * - Must never issue parallel `mapAsync` readbacks (ADR-0012); all snapshots are awaited sequentially.
  * - Must never let the Dawn `GPU` instance be collected while the device is alive (handled by `helpers/device.ts`).
  * @invariants
- * - WHEN stepping any interactive preset across the `t = 0..1.5` startup ramp THE suite SHALL verify bounded `fieldEB` (`max |E| < 50`), host-cell nucleus confinement (`|d| < 0.55` and Rayleigh tail bound), zero free electrons in vacuum, and non-stalling PSU pump transfers.
+ * - WHEN stepping any interactive preset across 90 frames THE suite SHALL verify bounded `fieldEB` (`max |E| < 50`), host-cell nucleus confinement (`|d| < 0.55` and Rayleigh tail bound), zero free electrons in vacuum, and non-stalling pad reservoir transfers.
  * - WHEN `applyLessonStep` applies `cellPatches` exceeding existing GPU particle capacity THE suite SHALL verify `sceneDirtyForRebuild === true`, zero GPU validation errors, and bit-exact free-electron density after `rebuildEngines`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
@@ -27,6 +27,7 @@ import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { ElectronBoundState } from '../../src/sim/particles.js';
 import { MaterialCode, paintRect, siteMaterial } from '../../src/sim/scene.js';
 import { refreshElectrodes, syncWorldParams } from '../../src/sim/simState.js';
+import { buildElectrodeDriveData } from '../../src/sim/psu.js';
 import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
 import { createFakeGpuEngine } from '../ui/helpers/fakeGpuEngine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
@@ -236,13 +237,16 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
       gpu.uploadPhi(ctrl.state.grid.phi, true);
       await device.queue.onSubmittedWorkDone();
       const after = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
-      const prev = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phiPrev));
+      const elState = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.electrodeState));
       let changed = 0;
       for (let k = 0; k < before.length; k++) {
         if (before[k] !== after[k]) changed++;
       }
       expect(changed).toBe(0);
-      expect(prev.length).toBe(before.length);
+      for (let p = 0; p < gpu.state.padCount; p++) {
+        const sNode = gpu.state.electrodeSampleNode[p]!;
+        expect(Math.abs(elState[p]! - ctrl.state.grid.phi[sNode]!)).toBeLessThan(1e-6);
+      }
       expect(gpu.state.params.usePinnedPhi).toBe(1);
     } finally {
       ctrl.gpuEngine?.destroy();
@@ -252,25 +256,27 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
   it('electrode voltage increments are coupled on the first sub-step after a pin update', async () => {
     const ctrl = await makeController('f2-field-before-flow');
     try {
-      await runFrames(ctrl, 40); // past the startup ramp
+      await runFrames(ctrl, 40);
       const gpu = ctrl.gpuEngine!;
       const eBefore = (await snapshot(ctrl)).ex.slice();
+      const stateBefore = new Float32Array(
+        await gpu.state.readBuffer(gpu.state.buffers.electrodeState),
+      );
       // Double the drive and run a single GPU step via the controller.
       ctrl.setSource(ctrl.session.scene.source.voltage * 2, true);
       await ctrl.singleStep();
       const snap = await snapshot(ctrl);
-      const phi = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
-      const phiPrev = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phiPrev));
-      const ids = ctrl.state.grid.nodeElectrodeId;
+      const stateAfter = new Float32Array(
+        await gpu.state.readBuffer(gpu.state.buffers.electrodeState),
+      );
       let maxElectrodeJump = 0;
-      for (let k = 0; k < ids.length; k++) {
-        if (ids[k] > 0) maxElectrodeJump = Math.max(maxElectrodeJump, Math.abs(phi[k] - phiPrev[k]));
+      for (let p = 0; p < gpu.state.padCount; p++) {
+        maxElectrodeJump = Math.max(maxElectrodeJump, Math.abs(stateAfter[p]! - stateBefore[p]!));
       }
-      // phiPrev is the pre-update potential, so the electrode jump is visible.
       expect(maxElectrodeJump).toBeGreaterThan(0.1);
       let dE = 0;
       for (let k = 0; k < eBefore.length; k++) dE = Math.max(dE, Math.abs(snap.ex[k] - eBefore[k]));
-      expect(dE).toBeGreaterThan(0);
+      expect(dE).toBeGreaterThan(0.01);
       expectPhysical('f2@voltage-step', measure(ctrl, snap));
     } finally {
       ctrl.gpuEngine?.destroy();
@@ -285,8 +291,13 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
       const e = snap.electrons;
       const n = snap.nuclei;
 
-      // 1. Exact charge neutrality on GPU (no bound == 2 reservoir electrons activated)
-      expect(snapshotTotalCharge(snap)).toBe(0);
+      // 1. Exact total charge neutrality including continuous sub-quantum pad reservoir charge
+      expect(Math.abs(snapshotTotalCharge(snap))).toBeLessThanOrEqual(1e-4);
+      const dx2 = ctrl.state.grid.dx * ctrl.state.grid.dx;
+      let qPadTotal = 0;
+      for (let idx = 0; idx < snap.rhoPad!.length; idx++) {
+        qPadTotal += snap.rhoPad![idx]! * dx2;
+      }
       let activeElectrons = 0;
       let totalNuclearCharge = 0;
       for (let k = 0; k < n.charge.length; k++) {
@@ -323,7 +334,8 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
         }
       }
 
-      expect(activeElectrons).toBe(totalNuclearCharge);
+      expect(Math.abs(activeElectrons - totalNuclearCharge - qPadTotal)).toBeLessThanOrEqual(1e-4);
+      expect(activeElectrons).toBe(totalNuclearCharge + Math.round(qPadTotal));
       // PSU #2 (99 sites) and its adjacent 30-column wire segment (120 sites) must not be stripped bare
       expect(inPsu2).toBeGreaterThan(40);
       expect(inAdjacentWire).toBeGreaterThan(60);
@@ -468,26 +480,42 @@ describe('SimulationController live interactions on the GPU', () => {
     }
   });
 
-  it('setGateVoltage on the MOSFET preset reaches the GPU pins and stays bounded', async () => {
+  it('setGateVoltage on the MOSFET preset reaches electrodeState, charges the insulated gate pad, and stays bounded', async () => {
     const ctrl = await makeController('f9-mosfet-transistor');
     try {
       await runFrames(ctrl, 20);
       expectPhysical('f9@20', measure(ctrl, await snapshot(ctrl)));
       const gpu = ctrl.gpuEngine!;
+      const gatePadIdx = ctrl.state.pump.electrodes.findIndex((e) => e.isInsulatedGate);
+      expect(gatePadIdx).toBeGreaterThanOrEqual(0);
       const gate = ctrl.getGateVoltage();
       ctrl.setGateVoltage(gate + 2);
       await device.queue.onSubmittedWorkDone();
-      const pins = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.pinPhi));
-      const cpuPhi = ctrl.state.grid.phi;
-      const ids = ctrl.state.grid.nodeElectrodeId;
-      let maxPinErr = 0;
-      for (let k = 0; k < ids.length; k++) {
-        if (ids[k] > 0) maxPinErr = Math.max(maxPinErr, Math.abs(pins[k] - cpuPhi[k]));
-      }
-      expect(maxPinErr).toBeLessThan(1e-4);
+      const elState = new Float32Array(
+        await gpu.state.readBuffer(gpu.state.buffers.electrodeState),
+      );
+      expect(Math.abs(elState[gatePadIdx]! - (gate + 2))).toBeLessThan(1e-5);
       expect(gpu.state.params.usePinnedPhi).toBe(1);
       await runFrames(ctrl, 20);
-      expectPhysical('f9@gate', measure(ctrl, await snapshot(ctrl)));
+      const snapGate = await snapshot(ctrl);
+      expectPhysical('f9@gate', measure(ctrl, snapGate));
+
+      const drive = buildElectrodeDriveData(
+        ctrl.state.scene,
+        ctrl.state.world,
+        ctrl.state.pump.electrodes,
+      );
+      const dx2 = ctrl.state.grid.dx * ctrl.state.grid.dx;
+      const wGate = drive.wPadByElectrode[gatePadIdx]!;
+      const wSum = drive.wSumAll;
+      let qPadGate = 0;
+      for (let idx = 0; idx < wGate.length; idx++) {
+        if (wGate[idx]! > 0 && wSum[idx]! > 0) {
+          qPadGate += (wGate[idx]! / wSum[idx]!) * snapGate.rhoPad![idx]! * dx2;
+        }
+      }
+      expectPositiveNorm('f9 |qPadGate|', qPadGate);
+      expect(Math.abs(qPadGate)).toBeGreaterThan(1e-3);
     } finally {
       ctrl.gpuEngine?.destroy();
     }

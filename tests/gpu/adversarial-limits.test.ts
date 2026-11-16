@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/adversarial-limits.test.ts — Adversarial stress tests for WebGPU compute stages, mobile GPU ceilings, buffer alignment, boundary reflections, relativistic 4-momentum `energyOffset` interface steps, Esirkepov charge conservation, and potential relaxation stabilities.
- * @scope Verifies Dawn/mobile workgroup and storage-buffer limits, 16-byte struct alignment, specular domain and corner reflections, relativistic `energyOffset` transmission/reflection (`Metal` to `Insulator` 4.0 eV, `Metal` to `Vacuum` 6.0 eV, and `dampedWall` Vacuum confinement), discrete integer charge continuity on stationary/grazing/ribbon trajectories, high-voltage and extreme-aspect potential relaxation, and closed-box energy conservation on `buildSimState` scenes.
+ * @scope Verifies Dawn/mobile workgroup and storage-buffer limits, 16-byte struct alignment, specular domain and corner reflections, relativistic `energyOffset` transmission/reflection (`Metal` to `Insulator` 4.0 eV, `Metal` to `Vacuum` 6.0 eV, and `dampedWall` Vacuum confinement), discrete integer charge continuity on stationary/grazing trajectories, high-voltage and extreme-aspect potential relaxation, `PadReservoirStage` discrete Gauss / `rho_pad` + `q_free` conservation, and closed-box energy conservation on `buildSimState` scenes.
  * @anti-scope Must never import `Engine` or `FieldGrid`; must never pin the conductor-to-P-doped `+6.0` barrier in `transitionDelta` removed by `PHYS-3` or clamp free-electron coordinate speed below `params.c`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -30,7 +30,8 @@ import {
 import { WGSL_PUSH } from '../../src/webgpu/stages/push.js';
 import { WGSL_FIELDS } from '../../src/webgpu/stages/fields.js';
 import { WGSL_PUMP } from '../../src/webgpu/stages/pump.js';
-import { evaluatorContext, snapshotEnergy } from '../../src/webgpu/evaluators.js';
+import { gaussError } from '../../src/sim/poisson.js';
+import { evaluatorContext, snapshotEnergy, snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
 import { metalBlockScene, loopWithSwitchScene } from '../sim/helpers.js';
 import { mixedScene } from './helpers/scenes.js';
 
@@ -75,11 +76,32 @@ describe('Tier 5 Adversarial: Mobile GPU Hardware Ceilings & Buffer Alignment', 
   });
 
   it('enforces workgroup shared memory var<workgroup> <= 16 KB (16384 bytes)', () => {
-    const pumpSharedBytes = 64 * 4 + 64 * 4 + 64 * 4;
+    const wgDeclRegex = /var<workgroup>\s+\w+\s*:\s*(?:array<\s*(?:f32|u32|i32)\s*,\s*([0-9]+)\s*>|(?:f32|u32|i32))\s*;/g;
+    let pumpSharedBytes = 0;
+    let declCount = 0;
+    let m: RegExpExecArray | null;
+    while ((m = wgDeclRegex.exec(WGSL_PUMP)) !== null) {
+      declCount++;
+      const count = m[1] ? parseInt(m[1], 10) : 1;
+      pumpSharedBytes += count * 4;
+    }
+    expect(declCount).toBe(8);
+    expect(pumpSharedBytes).toBe(788);
     expect(pumpSharedBytes).toBeLessThanOrEqual(16384);
 
     expect(WGSL_PUSH.includes('var<workgroup>')).toBe(false);
-    expect(WGSL_FIELDS.includes('var<workgroup>')).toBe(false);
+
+    wgDeclRegex.lastIndex = 0;
+    let fieldsSharedBytes = 0;
+    let fieldsDeclCount = 0;
+    while ((m = wgDeclRegex.exec(WGSL_FIELDS)) !== null) {
+      fieldsDeclCount++;
+      const count = m[1] ? parseInt(m[1], 10) : 1;
+      fieldsSharedBytes += count * 4;
+    }
+    expect(fieldsDeclCount).toBe(3);
+    expect(fieldsSharedBytes).toBe(324);
+    expect(fieldsSharedBytes).toBeLessThanOrEqual(16384);
   });
 
   it('enforces storage buffer ceiling <= 8 per shader stage across all pipelines', async () => {
@@ -634,74 +656,45 @@ describe('Tier 5 Adversarial: Potential Relaxation Stability & Incremental Coupl
     });
   });
 
-  it('satisfies exact integer charge continuity under 16-ribbon battery transfer long jumps', async () => {
+  it('preserves discrete Gauss law, rho_pad + q_free consistency, and zero monopole current jumps across high-voltage PadReservoirStage swaps', async () => {
     await withValidationScope(device, async () => {
       const scene = loopWithSwitchScene(777);
       const state = buildSimState(scene, { coreRadius: 0.5 });
       const gpu = await WebGPUEngine.create(device, state);
-      const dep = await DepositStage.create(gpu.state);
 
       try {
-        const nx = state.grid.nx;
-        const ny = state.grid.ny;
-        const nEx = nx * (ny + 1);
-        const nEy = (nx + 1) * ny;
-        const rhoBase = nEx + nEy;
+        gpu.setSource(12.0, true);
+        gpu.step(1);
+        const snap1 = await gpu.readSnapshot();
+        state.grid.ex.set(snap1.ex);
+        state.grid.ey.set(snap1.ey);
+        state.grid.rho.set(snap1.rho);
+        const g1 = gaussError(state.grid);
+        expect(g1).toBeLessThan(0.05);
 
-        const P0ex = state.electrons.x.slice();
-        const P0ey = state.electrons.y.slice();
-        const P1ex = state.electrons.x.slice();
-        const P1ey = state.electrons.y.slice();
+        gpu.step(29);
 
-        P0ex[0] = 8.5;
-        P0ey[0] = 6.0;
-        P1ex[0] = 12.5;
-        P1ey[0] = 6.0;
+        const snap = await gpu.readSnapshot();
+        const rhoFull = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.rho));
+        const nRho = state.grid.rho.length;
+        expectPositiveNorm('high-voltage reservoir transfers', snap.stepState.transfers);
 
-        state.electrons.x.set(P0ex);
-        state.electrons.y.set(P0ey);
-        gpu.state.uploadParticles(state, {
-          electronX: P0ex,
-          electronY: P0ey,
-          nucleusX: state.nuclei.x,
-          nucleusY: state.nuclei.y,
-        });
-        gpu.state.runPass((pass) => dep.encodeParticles(pass));
-        const a0 = new Int32Array(await gpu.state.readBuffer(gpu.state.buffers.accum));
+        state.grid.ex.set(snap.ex);
+        state.grid.ey.set(snap.ey);
+        state.grid.rho.set(snap.rho);
+        expect(gaussError(state.grid)).toBeLessThanOrEqual(g1 + 1e-3);
+        expect(Math.abs(snapshotTotalCharge(snap))).toBeLessThan(1e-4);
 
-        gpu.state.clearBuffer(gpu.state.buffers.accum);
-        state.electrons.x.set(P1ex);
-        state.electrons.y.set(P1ey);
-        gpu.state.uploadParticles(state, {
-          electronX: P0ex,
-          electronY: P0ey,
-          nucleusX: state.nuclei.x,
-          nucleusY: state.nuclei.y,
-        });
-        gpu.state.runPass((pass) => dep.encodeParticles(pass));
-        const a1 = new Int32Array(await gpu.state.readBuffer(gpu.state.buffers.accum));
-
-        expectPositiveNorm('ribbon J accumulator', a1.subarray(0, rhoBase));
-        let continuityMismatches = 0;
-        for (let j = 0; j <= ny; j++) {
-          for (let i = 0; i <= nx; i++) {
-            const rhoIdx = rhoBase + j * (nx + 1) + i;
-            const rho0 = a0[rhoIdx];
-            const rho1 = a1[rhoIdx];
-
-            const jxCurr = i < nx ? a1[j * nx + i] : 0;
-            const jxPrev = i > 0 ? a1[j * nx + (i - 1)] : 0;
-
-            const jyCurr = j < ny ? a1[nEx + j * (nx + 1) + i] : 0;
-            const jyPrev = j > 0 ? a1[nEx + (j - 1) * (nx + 1) + i] : 0;
-
-            const residue = rho1 - rho0 + (jxCurr - jxPrev) + (jyCurr - jyPrev);
-            if (residue !== 0) {
-              continuityMismatches++;
-            }
-          }
+        let sumQFree = 0;
+        let activeFree = 0;
+        for (let idx = 0; idx < nRho; idx++) {
+          expect(rhoFull[nRho + idx]!).toBeGreaterThanOrEqual(-1e-6);
+          sumQFree += rhoFull[nRho + idx]!;
         }
-        expect(continuityMismatches).toBe(0);
+        for (let i = 0; i < snap.electrons.bound.length; i++) {
+          if (snap.electrons.bound[i] === 0) activeFree++;
+        }
+        expect(Math.abs(sumQFree - activeFree)).toBeLessThan(1e-3);
       } finally {
         gpu.destroy();
       }
