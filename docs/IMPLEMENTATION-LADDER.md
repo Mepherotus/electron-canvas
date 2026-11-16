@@ -85,7 +85,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **39** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **40** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
 | **41** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **42** | **`TOOLS-4`** | `READY` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
+| **42** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
 | **43** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **44** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **45** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
@@ -2684,7 +2684,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `TOOLS-4`: Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync
 
 * **Phase ID:** `TOOLS-4`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `UX-0`
 * **Functional Description:**
@@ -2736,6 +2736,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **Goldfish Focus:** Pure tooling/script phase (no application `src/` edits and no mutation spec): skip G3 and G4; focus G1, G2, and G5 on `gpu-session.mjs` lock/profile isolation (`ec-browser-intel` vs `ec-session-intel`), `.browser-session.json` PID ownership & foreign-server/Chrome safety, `goldfish-guard.mjs` `TAMPER_WRITE`/`SEARCHABLE_ROOT`/`COORDINATOR_READS` boundaries, `unverifiedCitations` quote stripping, and offline-safe zero-429 `claude_pro` `statusLine` + `syncLiveQuota` token handling.
   * **[Handoff Note]:** Code-fit pass 2026-11-16: compacted all 4 queued [Handoff Note] items (browser:up/down/status, goldfish-guard TAMPER_WRITE + stage/coordinator Grep + SEARCHABLE_ROOT globs/mutants/AGENTS.md, unverifiedCitations quote stripping, and zero-429 claude_pro statusLine + syncLiveQuota cold Haiku probe), updated Worker target to Gemini 4 Hydrogen (gemini-4-hydrogen-xhigh), verified live ports 8124 (pid 31379) & 9222 (Windows Chrome) occupied for Checkpoint TOOLS-4-1, confirmed raw Hub GetUserStatus exposes zero weekly fields, verified Claude 2.1.321 statusLine rate_limits.{five_hour,seven_day}.{used_percentage,resets_at} schema and non-mutating expired-OAuth skip, and isolated browser-intel lock key from ec-session-intel.
   * **[Handoff Note]:** Goldfish skipped (operator-approved, elephant-contract.md §2): pure tooling phase with zero src/ edits and self-referential goldfish-guard.mjs / .claude/settings.json targets.
+  * **[Handoff Note]:** Live Intel browser cycle verified (Checkpoint TOOLS-4-1 free; 8124/9222 idle): browser:up 4615 ms (holderPid=288547, spawnedServerPid=288556, reusedServer=false, adapter=intel, profile=C:\temp\ec-browser-intel), browser:status healthy (exit 0), CDP attach Chrome/157.0.8103.79 on http://127.0.0.1:8124/ (options=12, #webgpu-fallback=none, navigator.gpu.info.vendor='intel'), idempotent browser:up 237 ms (exit 0, same holderPid), browser:down 3515 ms (exit 0); post-down browser:status exit 1, C:\temp\ec-browser-intel survivors=0, .browser-session.json/.server-info.json absent, 9222/8124 down. Verification: typecheck 0, npm test 55/55 (992/992), headers:audit 63 files 0 errors/0 warnings, graph:docs --check 0, ladder:validate 54 phases 0 cycles. Hardened gpu-session.mjs runPowerShell with -NonInteractive + 8000 ms SIGKILL timeout.
 
 ---
 
@@ -2776,6 +2777,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **Checkpoint `UX-0-1`:** The owner confirms the phone layout and the 44 or 48 px top bar before `UX-3` starts.
   * **Checkpoint `UX-0-2`:** When this phase becomes `READY`, the elephant runs the code-fit pass and a Goldfish review, as for any phase.
   * **[Handoff Note]:** Scheduled 2026-11-05 at the owner's request. The small cleanup of dead names is separate and sits on `UX-2`.
+  * **[Handoff Note]:** Upstream TOOLS-4 DONE: long-running Intel Chrome (127.0.0.1:9222, profile C:\temp\ec-browser-intel, lockKey browser-intel) + on-demand serve.js --local-only (127.0.0.1:8124) available via npm run browser:up / browser:down / browser:status without blocking cdp-visual-check.mjs (browser-intel vs intel lock) or touching localhost:8124.
 
 ---
 

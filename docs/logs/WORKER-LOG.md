@@ -357,3 +357,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** unknown
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md §1` → Include `tests/gpu/lessons-tier2.test.ts` and `L02` `contRelDiff` in disposable code-fit runs whenever a phase retires interior potential-to-field coupling (`couplePhiToE`).
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §1 item 7
+
+### 2026-11-16 | TOOLS-4 | minor | tooling
+- **Agent:** Worker · Antigravity / Gemini 4 Hydrogen (XHigh)
+- **Task:** Editing `scripts/goldfish-guard.mjs` (`PreToolUse` hook registered in `.agents/hooks.json`) while applying `TOOLS-4` guard scoping changes.
+- **Friction:** Issuing multi-hunk parallel `edit_file` calls against `scripts/goldfish-guard.mjs` inserted `const command = ...` at `:74` before the lower hunk removed `const command = ...` at `:129`, leaving a `SyntaxError: Identifier 'command' has already been declared` that caused `.agents/hooks.json`'s live `PreToolUse` hook to exit `1` and block every subsequent Antigravity tool call (`read_file`, `edit_file`, `run_command`) until the duplicate line was removed externally.
+- **Impact:** Session paused until the operator deleted the duplicate declaration at `scripts/goldfish-guard.mjs:129`.
+- **Workaround:** Removed the duplicate line externally, verified `node --check scripts/goldfish-guard.mjs`, and applied all remaining edits to `scripts/goldfish-guard.mjs` and `.claude/settings.json` as single atomic valid-syntax replacements.
+- **Suspected cause:** Multi-hunk parallel edits to a live `PreToolUse` hook file create an invalid intermediate file state between sequential tool executions.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` → Note that edits to live hook/settings scripts (`scripts/goldfish-guard.mjs`, `.agents/hooks.json`, `.claude/settings.json`) must each leave valid syntax in a single atomic replacement.
+- **Status:** open
+
+### 2026-11-16 | TOOLS-4 | minor | environment
+- **Agent:** Worker · Antigravity / Gemini 4 Hydrogen (XHigh)
+- **Task:** Probing Windows `chrome.exe` via PowerShell (`Get-CimInstance Win32_Process`) and probing `127.0.0.1:9222`/`8124` via `curl` during `TOOLS-4` host pre-flight (`Checkpoint TOOLS-4-1`).
+- **Friction:** (1) Invoking `/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command "Get-CimInstance ..."` directly in `run_command` without `-NonInteractive` and `< /dev/null` hung indefinitely (`exit 137` after 15 min) before the operator killed it; (2) inside the Antigravity sandbox `http_proxy=http://127.0.0.1:37065` intercepted `curl` (`400 Bad Request`), and outside the sandbox WSL2 `loopback0` mirrored networking caused bare `curl` on closed `127.0.0.1` ports to wait `~136 s` for TCP SYN timeout (`exit 28`) instead of fast `ECONNREFUSED`.
+- **Impact:** One 15-minute hung PowerShell probe, two ~136 s `curl` timeouts, and one `scripts/gpu-session.mjs` hardening pass.
+- **Workaround:** Hardened `runPowerShell` in `scripts/gpu-session.mjs` with `-NonInteractive`, `stdio: ['ignore', 'pipe', 'ignore']`, and an `8_000` ms `SIGKILL` timeout (covered by unit test in `tests/scripts/gpu-session.test.ts`), and used `curl --noproxy '*' --connect-timeout 2` / Node `AbortSignal.timeout` / `tasklist.exe` for shell probes.
+- **Suspected cause:** WSL2 Windows interop `powershell.exe` can wedge on stdin/WMI without `-NonInteractive`, `stdio: 'ignore'`, and a bounded timeout; WSL2 mirrored loopback drops/delays SYNs on closed `127.0.0.1` ports.
+- **Proposed fix:** `docs/AGENT-COMMANDS.md` → Document `-NoProfile -NonInteractive` + `timeout` + `< /dev/null` for any Windows `powershell.exe` probe and `--noproxy '*' --connect-timeout 2` for `127.0.0.1` `curl` probes.
+- **Status:** open

@@ -9,20 +9,27 @@
  */
 
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import {
   ChromeLockTimeoutError,
   PortBusyError,
   WrongAdapterError,
   acquireChromeLock,
   chromeArguments,
+  countChromeProcesses,
   handleSignal,
   lockFileFor,
   parseSessionArgs,
   profileFor,
   registerCleanup,
+  runPowerShell,
   runSession,
   signalExitCode,
+  stopChromeProcesses,
   withChromeSession,
   type SessionDeps,
 } from '../../scripts/gpu-session.mjs';
@@ -103,9 +110,104 @@ describe('chromeArguments', () => {
     expect(chromeArguments('intel', 9333).join(' ')).not.toContain('--gpu-preference');
   });
 
-  it('keeps one profile per GPU', () => {
+  it('keeps one profile per GPU and accepts custom profiles', () => {
     expect(chromeArguments('intel', 1)).toContain('--user-data-dir=C:\\temp\\ec-session-intel');
     expect(chromeArguments('nvidia', 1)).toContain('--user-data-dir=C:\\temp\\ec-session-nvidia');
+    expect(chromeArguments('intel', 9222, 'C:\\temp\\ec-browser-intel')).toContain('--user-data-dir=C:\\temp\\ec-browser-intel');
+  });
+});
+
+describe('gpu-session contract header & custom profile/lockKey overrides', () => {
+  it('passes auditHeaderSource with zero findings', () => {
+    expect(auditHeaderSource('scripts/gpu-session.mjs', readFileSync(resolve('scripts/gpu-session.mjs'), 'utf8'))).toEqual([]);
+  });
+
+  it('rejects invalid Chrome profile strings in countChromeProcesses/stopChromeProcesses', async () => {
+    await expect(countChromeProcesses('')).rejects.toThrow(/Invalid Chrome profile/);
+    expect(() => stopChromeProcesses("C:\\temp\\bad'")).toThrow(/Invalid Chrome profile/);
+  });
+
+  it('runPowerShell passes -NonInteractive, ignores stdin, returns stdout, and SIGKILLs wedged children on timeout', async () => {
+    let seenArgs: string[] = [];
+    let seenStdio: unknown;
+    const okFakeSpawn = ((_cmd: string, args: string[], opts: { stdio: unknown }) => {
+      seenArgs = args;
+      seenStdio = opts.stdio;
+      const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; kill: (sig?: string) => boolean };
+      child.stdout = new EventEmitter();
+      child.kill = () => true;
+      queueMicrotask(() => {
+        child.stdout.emit('data', '3\r\n');
+        child.emit('close', 0);
+      });
+      return child;
+    }) as unknown as typeof spawn;
+    const okOut = await runPowerShell('Write-Output 3', 500, okFakeSpawn as never);
+    expect(okOut.trim()).toBe('3');
+    expect(seenArgs).toEqual(['-NoProfile', '-NonInteractive', '-Command', 'Write-Output 3']);
+    expect(seenStdio).toEqual(['ignore', 'pipe', 'ignore']);
+
+    let killedSig: string | undefined;
+    const hungFakeSpawn = (() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; kill: (sig?: string) => boolean };
+      child.stdout = new EventEmitter();
+      child.kill = (sig?: string) => {
+        killedSig = sig;
+        return true;
+      };
+      return child;
+    }) as unknown as typeof spawn;
+    const timedOut = await runPowerShell('Get-CimInstance', 25, hungFakeSpawn as never);
+    expect(timedOut).toBe('');
+    expect(killedSig).toBe('SIGKILL');
+  });
+
+  it('supports profile, default browser-<adapter> lockKey, explicit lockKey, and allowOperatorPort while parseSessionArgs still refuses 9222', async () => {
+    expect(() => parseSessionArgs(['--port', '9222', '--', 'x'])).toThrow(/operator/);
+
+    const acquiredKeys: string[] = [];
+    const { deps, log } = fakes({
+      vendor: 'intel',
+      acquireLock: async (key) => {
+        acquiredKeys.push(key);
+        return { ok: true, release: async () => {} };
+      },
+    });
+
+    await withChromeSession(
+      { adapter: 'intel', port: 9222, profile: 'C:\\temp\\ec-browser-intel', allowOperatorPort: true },
+      async (cdpBase) => {
+        expect(cdpBase).toBe('http://127.0.0.1:9222');
+        return 'ok';
+      },
+      deps,
+      noSignals,
+    );
+    expect(acquiredKeys).toEqual(['browser-intel']);
+    expect(log[0]).toContain('--user-data-dir=C:\\temp\\ec-browser-intel');
+    expect(log[0]).toContain('--remote-debugging-port=9222');
+    expect(log).toContain('count C:\\temp\\ec-browser-intel');
+
+    await withChromeSession(
+      { adapter: 'intel', port: 9222, profile: 'C:\\temp\\ec-browser-intel', lockKey: 'custom-lock', allowOperatorPort: true },
+      async () => 'ok',
+      deps,
+      noSignals,
+    );
+    expect(acquiredKeys).toEqual(['browser-intel', 'custom-lock']);
+  });
+
+  it('refuses port 9222 even with allowOperatorPort when something is already serving on 9222', async () => {
+    const { deps, log } = fakes({ busy: true });
+    await expect(
+      withChromeSession(
+        { adapter: 'intel', port: 9222, profile: 'C:\\temp\\ec-browser-intel', allowOperatorPort: true },
+        async () => 'unreachable',
+        deps,
+        noSignals,
+      ),
+    ).rejects.toThrow(PortBusyError);
+    expect(log).toEqual([]);
   });
 });
 

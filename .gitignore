@@ -26,6 +26,7 @@ Thumbs.db
 # Brainstorming mockups and local session state
 .superpowers/
 .server-info.json
+.browser-session.json
 .playwright-mcp/
 
 # Isolated git worktrees

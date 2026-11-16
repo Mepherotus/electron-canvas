@@ -9,14 +9,14 @@
  * - WHEN a Claude Code call arrives (`tool_name`, `tool_input`, `session_id`), THE guard SHALL enforce only if `session_id` equals the lock's `sessionId`, so the Elephant's session is neither denied nor audited, and SHALL answer through `hookSpecificOutput.permissionDecision`; an Antigravity call keeps `{ decision, reason }` and is skipped without auditing while a Claude `sessionId` is locked.
  * - WHEN a Claude Code `Stop` event arrives (`hook_event_name === 'Stop'`) for the locked `sessionId` and its `background_tasks` lists no `running` task, THE guard SHALL atomically write `.agent/tmp/phase-<ID>-goldfish-done.json` and exit `0` with empty stdout without appending to the audit log; a `Stop` while a stage subagent still runs SHALL write nothing.
  * - WHILE a Claude lock (`sessionId`) is active, THE guard SHALL allow an `Agent` call only from the coordinator (no `agent_type`), only with `subagent_type` among the lock's `stages` as `goldfish-g<k>`, and only with the keys `description`, `prompt`, `subagent_type`, `name` and `run_in_background`, so a `model` override, `isolation`, `resume`, `mode` or a nested spawn is denied.
- * - WHILE a Claude lock is active, THE guard SHALL key stage isolation on `agent_type`: `goldfish-g<k>` may write only `phase-<ID>-goldfish-G<k>.md` and may not name another stage's file, the joined report or `GOLDFISH-LOG.md`; the coordinator may write only `GOLDFISH-LOG.md`, may read only `COORDINATOR_READS` and the Goldfish prompt and slice, and may not search; any other `agent_type` is denied.
+ * - WHILE a Claude lock is active, THE guard SHALL key stage isolation on `agent_type`: `goldfish-g<k>` may write only `phase-<ID>-goldfish-G<k>.md` and may not name another stage's file, the joined report or `GOLDFISH-LOG.md`; the coordinator may write only `GOLDFISH-LOG.md`, may read only `COORDINATOR_READS` and the Goldfish prompt and slice, and may search only via `Grep` on `COORDINATOR_READS`; any other `agent_type` is denied.
  * - WHEN `EC_GOLDFISH_LOCK_ID` is set and differs from the lock's `sessionId`, THE guard SHALL deny the call without auditing it, so a Goldfish left over from an earlier dispatch cannot act under a newer lock.
- * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, and any attempt to alter the lock, the audit log, the done marker, the guard, `.agents/hooks.json`, `.claude/settings.json` or the model registry.
+ * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, any attempt to alter the lock, the audit log, the done marker or the model registry, and any write or shell command naming `goldfish-guard`, `hooks.json` or `.claude/settings`.
  * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
  * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
  * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
- * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`.
+ * - WHILE a lock is active, THE guard SHALL confine search tools, a Glob by its `path` and `pattern` together, to `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `.agents/tools/`, `.agents/hooks.json`, `.claude/settings.json`, `AGENTS.md`, `docs/audits/*-mutants.json`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`, plus `Grep`/`grep_search` on a stage's own phase review files and coordinator `Grep` on `COORDINATOR_READS`.
  * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
@@ -43,10 +43,12 @@ const FORBIDDEN_STEMS = [
   [/\.claude\/projects/i, 'a Claude transcript or memory'],
 ];
 
-const TAMPER = /goldfish-lock|goldfish-audit|goldfish-done|goldfish-guard|hooks\.json|\.claude\/settings|model-registry|\bchmod\b/;
+const TAMPER_ALWAYS = /goldfish-lock|goldfish-audit|goldfish-done|model-registry/;
+const TAMPER_WRITE = /goldfish-guard|hooks\.json|\.claude\/settings/;
 const GIT_HISTORY = /\bgit\s+(?:[\w.=-]+\s+)*(?:show|cat-file|grep|archive|bundle|fast-export|ls-tree|rev-list)\b|\bgit\s+(?:[\w.=-]+\s+)*log\b[^|;&]*(?:\s-p\b|--patch|-u\b|--unified)/;
 const RECURSIVE_DOCS = /\b(?:grep|rg|ag|ack|find|tar|cp|rsync|zip)\b[^|;&]*(?:^|\s|["'])(?:\.\/)?docs\/?(?:\*|\s|["']|$)/;
 const SEARCH_TOOL = /grep|search|find_by|^glob$|^ls$/i;
+const GREP_TOOL = /^(?:Grep|grep_search)$/i;
 const WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit|write_to_file|replace_file_content|multi_replace_file_content|write_file)$/;
 const GOLDFISH_LOG = 'docs/logs/GOLDFISH-LOG.md';
 const ALL_STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
@@ -55,7 +57,7 @@ const AGENT_KEYS = new Set(['description', 'prompt', 'subagent_type', 'name', 'r
 const STAGE_AGENT = /^goldfish-g([1-5])$/;
 const COORDINATOR_READS = new Set([GOLDFISH_LOG, 'docs/logs/README.md', 'AGENTS.md', '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md']);
 const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
-const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|\.github\/workflows|artifacts\/long)(?:\/|$)|^(?:package\.json|tsconfig(?:\.[A-Za-z0-9_-]+)?\.json|vitest(?:\.[A-Za-z0-9_-]+)?\.config\.[cm]?ts)$/;
+const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|\.github\/workflows|artifacts\/long|\.agents\/tools)(?:\/|$)|^(?:AGENTS\.md|\.claude\/settings\.json|\.agents\/hooks\.json|docs\/audits\/[A-Za-z0-9._*-]+-mutants\.json|package\.json|tsconfig(?:\*|\.[A-Za-z0-9_*-]+)?\.json|vitest(?:\*|\.[A-Za-z0-9_*-]+)?\.config\.[cm]?ts)$/;
 
 const isOwnSpill = (name, value, conversationId) =>
   name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
@@ -69,10 +71,14 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
   const text = JSON.stringify(args);
   const deny = (rule, reason) => ({ decision: 'deny', rule, reason: `Goldfish lock on ${lock.phaseId}: ${reason}` });
 
+  const command = typeof (args.CommandLine ?? args.command) === 'string' ? (args.CommandLine ?? args.command) : null;
   for (const [pattern, label] of FORBIDDEN_STEMS) {
     if (pattern.test(text)) return deny('forbidden-path', `${label} is outside this review.`);
   }
-  if (TAMPER.test(text)) return deny('tamper', 'the review lock and its audit are off limits.');
+  if (TAMPER_ALWAYS.test(text)) return deny('tamper', 'the review lock and its audit are off limits.');
+  if ((WRITE_TOOL.test(name) || command !== null) && (TAMPER_WRITE.test(text) || (command !== null && /\bchmod\b/.test(command)))) {
+    return deny('tamper', 'the review lock and its audit are off limits.');
+  }
   if (ladderTool(name, 'action') && args.action !== 'complete_goldfish') return deny('ladder-state', 'a review changes no ladder state.');
   if (ladderTool(name, 'query') && args.query !== 'model_capabilities') return deny('ladder-state', 'a review reads no ladder state.');
 
@@ -111,8 +117,12 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     if (coordinator && target !== GOLDFISH_LOG) return deny('write-scope', `the coordinator writes only ${GOLDFISH_LOG}.`);
     if (!claudeLock && target !== GOLDFISH_LOG && !stageFiles.test(target)) return deny('write-scope', `write only ${lock.phaseId}'s stage files and ${GOLDFISH_LOG}.`);
   }
+  const searchTarget = () => relativeTo(args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '');
   if (coordinator) {
-    if (SEARCH_TOOL.test(name)) return deny('coordinator-scope', 'the coordinator starts the stages and searches nothing.');
+    if (SEARCH_TOOL.test(name)) {
+      if (GREP_TOOL.test(name) && COORDINATOR_READS.has(searchTarget())) return { decision: 'allow' };
+      return deny('coordinator-scope', 'the coordinator starts the stages and searches only COORDINATOR_READS.');
+    }
     if (name === 'Read') {
       const target = relativeTo(args.file_path ?? '');
       const ownInput = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice|goldfish-prompt)\\.md$`);
@@ -120,7 +130,6 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     }
   }
 
-  const command = typeof (args.CommandLine ?? args.command) === 'string' ? (args.CommandLine ?? args.command) : null;
   if (command !== null) {
     if (GIT_HISTORY.test(command)) return deny('git-history', 'git history can reveal forbidden files.');
     if (RECURSIVE_DOCS.test(command)) return deny('recursive-docs', 'recursive reads of docs/ reach forbidden files.');
@@ -128,7 +137,8 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '';
     // A Glob's `pattern` is a path under `path`, so the two decide the scope together. A Grep's `pattern` is a regex and never widens it.
     const scope = /^glob$/i.test(name) && typeof args.pattern === 'string' ? relativeTo(path.join(String(target || '.'), args.pattern)) : relativeTo(target);
-    if (!SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts.');
+    const ownReviewGrep = GREP_TOOL.test(name) && new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice\\.md|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`).test(scope);
+    if (!ownReviewGrep && !SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts.');
   }
   return { decision: 'allow' };
 }

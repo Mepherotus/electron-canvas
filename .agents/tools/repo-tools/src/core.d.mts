@@ -61,7 +61,20 @@ export function goldfishAgents(input: {
 }): Record<string, { description: string; prompt: string; tools: string[]; model: string; effort: string }>;
 export function goldfishCoordinatorPrompt(input: { id: string; stages: readonly string[] }): string;
 export function transcriptUsage(text: string): { input: number; cacheCreate: number; cacheRead: number; output: number; messages: number };
+export interface ClaudeQuotaWindowUpdate {
+  remainingPct: number;
+  resetsAt: string | null;
+  status: string | null;
+}
+
+export interface ClaudeQuotaHeadersResult {
+  window5h: ClaudeQuotaWindowUpdate | null;
+  weekly: ClaudeQuotaWindowUpdate | null;
+}
+
 export function quotaFromUserStatus(status: unknown): { model: string; remainingFraction: number | null; resetTime: string | null }[];
+export function quotaFromClaudeHeaders(headers: Headers | Record<string, string> | null | undefined): ClaudeQuotaHeadersResult;
+export function applyClaudeQuotaWindow(existingWindow: Json, update: { remainingPct: number; resetsAt?: string | null; status?: string | null }, now?: number): Json;
 export function createRepoTools(options: {
   root: string;
   home?: string;
@@ -75,4 +88,6 @@ export function createRepoTools(options: {
   goldfishDecision?: (...args: any[]) => any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readLock?: (...args: any[]) => any;
+  fetchImpl?: typeof fetch;
+  env?: Record<string, string | undefined>;
 }): RepoTools;

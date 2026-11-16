@@ -1,6 +1,6 @@
 /**
  * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, the model router and the dispatch ledger.
- * @scope Owns `createRepoTools`, `CONFIG`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
+ * @scope Owns `createRepoTools`, `CONFIG`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
  * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
@@ -8,7 +8,7 @@
  * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
  * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
- * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears), keeping an operator's `low` or `exhausted` until that window's `resetsAt` passes; every other window is operator input plus estimates, because no live source exists.
+ * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
  * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'medium'`), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (high/xhigh/max capped to the model), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN a Claude Goldfish starts with Remote Control, `dispatch_goldfish` SHALL poll its pane for up to `CONFIG.remoteUrlTimeoutMs` and return the `https://claude.ai/code/` link as `remoteUrl` and `operatorLink`, also storing it in the lock and `activeDispatches.goldfish`; a missed link SHALL be `null` and SHALL NOT fail the dispatch.
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
@@ -18,7 +18,7 @@
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
- * - WHEN `complete_goldfish` finds an Evidence citation whose file is missing, whose line is past the file's end, or whose quoted code is not at that line, THE repo tools SHALL list it in `unverifiedCitations`, and the Worker SHALL need operator approval, as for a missing mutant snippet.
+ * - WHEN `complete_goldfish` finds an Evidence citation whose file is missing, whose line is past the file's end, or whose quoted code (splitting on `...` or `…`, optionally stripping wrapping straight or curly quotes) is not at that line (including empty `""` quotes), THE repo tools SHALL list it in `unverifiedCitations`, and the Worker SHALL need operator approval, as for a missing mutant snippet.
  * - WHEN stage files `phase-<ID>-goldfish-G<n>.md` exist, THE repo tools SHALL join them byte for byte into the report, so no model rewrites a stage's evidence.
  * - WHEN `resolve_goldfish` records findings, THE repo tools SHALL append one consolidated ladder note carrying every REJECT reason, plus one note per DEFER, skip appending any resolution note that already exists, and keep the per-finding table in `phase-<ID>-goldfish-resolution.json`.
  * - WHEN `resolve_goldfish` records a DEFER that names `targetPhase` or `deferTo`, THE repo tools SHALL append its note to that phase, and SHALL refuse a phase the ladder does not hold before writing any note.
@@ -95,7 +95,7 @@ const MTIME_SLACK_MS = 100;
 const STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
 const FINDING_LINE = /^(?:#{2,4} |[-*] \*\*)(G[1-5]-\d+)\b(.*)$/gm;
 const DECLARED_COUNTS = /(\d+)\s*(?:🔴\s*)?Blockers?\b[^\n]*?(\d+)\s*(?:🟡\s*)?Majors?\b[^\n]*?(\d+)\s*(?:🟢\s*)?Nits?\b/g;
-const EVIDENCE_CITATION = /([\w./-]+\.[A-Za-z]+):(\d+)(?:-(\d+))?((?:, ?\d+)*)`?(?:\s+—\s+`([^`]+)`)?/g;
+const EVIDENCE_CITATION = /([\w./-]+\.[A-Za-z]+):(\d+)(?:-(\d+))?((?:, ?\d+)*)`?(?:\s+—\s+(?:["'“‘]?`([^`]+)`["'”’]?|("[^"\n]*"|'[^'\n]*'|“[^”\n]*”|‘[^’\n]*’)))?/g;
 const CITATION_SLACK_LINES = 2;
 const CITATION_QUOTE_CHARS = 80;
 const AUDITED_PATH_ARG = /"(Path|TargetFile|SearchPath|SearchDirectory|DirectoryPath|CommandLine|file_path|path|command)":"((?:[^"\\]|\\.)*)/g;
@@ -105,7 +105,11 @@ const BURST_LIMIT = /\b429\b|too many requests|rate.?limit|overloaded/i;
 const GOLDFISH_TOOLS = 'Read,Grep,Glob,Write,Edit,Agent';
 const GOLDFISH_STAGE_TOOLS = ['Read', 'Grep', 'Glob', 'Write'];
 const STAGE_TITLES = { G1: 'Comprehension', G2: 'Code fit', G3: 'Physics & invariants', G4: 'Readiness', G5: 'Decomposition' };
-const SEARCH_ROOTS = 'src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, package.json, tsconfig*.json or vitest*.config.ts';
+const SEARCH_ROOTS = 'src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts';
+const CLAUDE_QUOTA_TTL_MS = 15 * 60_000;
+const CLAUDE_PROBE_URL = 'https://api.anthropic.com/v1/messages';
+const CLAUDE_PROBE_MODEL = 'claude-haiku-4-5-20251001';
+const CLAUDE_OAUTH_EXPIRY_LEEWAY_MS = 60_000;
 const REMOTE_URL = /https:\/\/claude\.ai\/code\/[^\s"'<>]+/;
 const ANSI_ESCAPE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 const ELEPHANT_CONTRACT = '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md';
@@ -531,6 +535,64 @@ export function quotaFromUserStatus(status) {
   return result;
 }
 
+const readHeader = (headers, name) => {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') return headers.get(name);
+  if (typeof headers !== 'object') return null;
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower) return value == null ? null : String(value);
+  }
+  return null;
+};
+
+const parseEpochIso = (raw) => {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = Number(raw);
+  if (Number.isFinite(num) && num > 0) return new Date(num * 1000).toISOString();
+  const parsed = Date.parse(String(raw));
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+};
+
+const clampPct = (pct) => Number(Math.min(100, Math.max(0, Number(pct))).toFixed(4));
+
+/** Parses `anthropic-ratelimit-unified-{5h,7d}-{utilization,reset,status}` headers into normalized quota window updates. */
+export function quotaFromClaudeHeaders(headers) {
+  const parseWindow = (tag) => {
+    const rawUtil = readHeader(headers, `anthropic-ratelimit-unified-${tag}-utilization`);
+    const rawReset = readHeader(headers, `anthropic-ratelimit-unified-${tag}-reset`);
+    const rawStatus = readHeader(headers, `anthropic-ratelimit-unified-${tag}-status`);
+    const status = rawStatus ? String(rawStatus).trim() : null;
+    const util = rawUtil !== null && rawUtil !== '' ? Number(rawUtil) : NaN;
+    if (!Number.isFinite(util)) {
+      if (status === 'rejected') {
+        return { remainingPct: 0, resetsAt: parseEpochIso(rawReset), status };
+      }
+      return null;
+    }
+    return {
+      remainingPct: clampPct((1 - util) * 100),
+      resetsAt: parseEpochIso(rawReset),
+      status,
+    };
+  };
+  return { window5h: parseWindow('5h'), weekly: parseWindow('7d') };
+}
+
+/** Applies a live Claude quota reading onto an existing window while preserving sticky operator `low`/`exhausted` until `resetsAt` passes. */
+export function applyClaudeQuotaWindow(existingWindow, update, now = Date.now()) {
+  const current = liveWindow({ state: 'normal', resetsAt: null, ...existingWindow }, now);
+  const remainingPct = clampPct(update.remainingPct);
+  const state = update.status === 'rejected' ? 'exhausted' : current.state;
+  return {
+    ...current,
+    remainingPct,
+    resetsAt: update.resetsAt ?? current.resetsAt ?? null,
+    state,
+    lastSyncedAt: new Date(now).toISOString(),
+  };
+}
+
 /** Caps an effort level downward to the highest level supported by `modelId`. */
 export function capClaudeEffort(level, modelId) {
   if (!CLAUDE_EFFORTS.includes(level)) throw new Error(`Unknown Claude effort ${level} (expected ${CLAUDE_EFFORTS.join(', ')}).`);
@@ -656,6 +718,8 @@ export function createRepoTools({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   goldfishDecision: customGoldfishDecision = goldfishDecision,
   readLock: customReadLock = readLock,
+  fetchImpl = globalThis.fetch,
+  env = process.env,
 }) {
   const tmp = (name) => path.join(root, '.agent', 'tmp', name);
   const LOCK = tmp('goldfish-lock.json');
@@ -668,8 +732,10 @@ export function createRepoTools({
     const stored = readJson(REGISTRY) ?? {};
     const base = defaultRegistry();
     for (const [name, pool] of Object.entries(base.quotaPools)) {
-      for (const window of Object.keys(CONFIG.windows)) pool[window] = { ...pool[window], ...stored.quotaPools?.[name]?.[window] };
-      if (stored.quotaPools?.[name]?.hydrogenWindow5h) pool.hydrogenWindow5h = { ...stored.quotaPools[name].hydrogenWindow5h };
+      const storedPool = stored.quotaPools?.[name];
+      for (const window of Object.keys(CONFIG.windows)) pool[window] = { ...pool[window], ...storedPool?.[window] };
+      if (storedPool?.hydrogenWindow5h) pool.hydrogenWindow5h = { ...storedPool.hydrogenWindow5h };
+      if (storedPool?.lastSyncedAt !== undefined) pool.lastSyncedAt = storedPool.lastSyncedAt;
     }
     return { ...base, ...stored, quotaPools: base.quotaPools, roleHostPreferences: { ...base.roleHostPreferences, ...stored.roleHostPreferences } };
   };
@@ -682,7 +748,14 @@ export function createRepoTools({
   };
   const writeJson = (file, data) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+    const tmpFile = `${file}.tmp.${process.pid}.${randomUUID()}`;
+    try {
+      fs.writeFileSync(tmpFile, `${JSON.stringify(data, null, 2)}\n`);
+      fs.renameSync(tmpFile, file);
+    } catch (err) {
+      fs.rmSync(tmpFile, { force: true });
+      throw err;
+    }
   };
   const ladder = (...args) => {
     const res = runLadder(args);
@@ -780,7 +853,7 @@ export function createRepoTools({
     const hub = findHub();
     if (!hub) return { quota: null, quotaError: 'No live Antigravity Hub was found.' };
     try {
-      const res = await fetch(`http://127.0.0.1:${hub.httpPort}/${LS_RPC}/GetUserStatus`, {
+      const res = await fetchImpl(`http://127.0.0.1:${hub.httpPort}/${LS_RPC}/GetUserStatus`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'x-codeium-csrf-token': hub.csrfToken },
         body: '{}',
@@ -793,28 +866,120 @@ export function createRepoTools({
     }
   };
 
-  /** The Hub's reading replaces the ledger's estimate for the one window it reports: frontier models drive `window5h`, while `Hydrogen` drives `hydrogenWindow5h` so high Hydrogen quota never masks low Carbon/Argon quota. An operator's `low` or `exhausted` holds until that window resets. */
+  const latestClaudeDispatchMs = (registry) => {
+    let latest = NaN;
+    const bump = (ts) => {
+      const ms = ts ? Date.parse(ts) : NaN;
+      if (Number.isFinite(ms) && (!Number.isFinite(latest) || ms > latest)) latest = ms;
+    };
+    for (const entry of readJson(LEDGER)?.entries ?? []) {
+      if (entry?.mode === 'claude') bump(entry.ts);
+    }
+    for (const entry of Object.values(registry?.dispatches ?? {})) {
+      const host = CONFIG.modelCapabilities[entry?.modelId]?.host;
+      if (host === 'claude') bump(entry.ts);
+    }
+    return latest;
+  };
+
+  const isClaudeQuotaStale = (registry, now) => {
+    const lastSyncedAt = registry.quotaPools.claude_pro?.lastSyncedAt;
+    const syncedMs = lastSyncedAt ? Date.parse(lastSyncedAt) : NaN;
+    if (!Number.isFinite(syncedMs)) return true;
+    if (now - syncedMs > CLAUDE_QUOTA_TTL_MS) return true;
+    const latestDispatch = latestClaudeDispatchMs(registry);
+    return Number.isFinite(latestDispatch) && syncedMs < latestDispatch;
+  };
+
+  /** Reads non-expired OAuth token from `~/.claude/.credentials.json` (never mutating it) or `ANTHROPIC_API_KEY`. */
+  const resolveClaudeAuth = (now) => {
+    const creds = readJson(path.join(home, '.claude', '.credentials.json'));
+    const oauth = creds?.claudeAiOauth;
+    const token = typeof oauth?.accessToken === 'string' && oauth.accessToken.trim() ? oauth.accessToken.trim() : null;
+    if (token) {
+      const rawExp = oauth.expiresAt;
+      const expiresMs = typeof rawExp === 'number'
+        ? rawExp
+        : typeof rawExp === 'string'
+          ? (Number.isFinite(Number(rawExp)) ? Number(rawExp) : Date.parse(rawExp))
+          : NaN;
+      const expired = rawExp !== undefined && rawExp !== null && (!Number.isFinite(expiresMs) || expiresMs <= now + CLAUDE_OAUTH_EXPIRY_LEEWAY_MS);
+      if (!expired) return { type: 'oauth', secret: token };
+    }
+    const apiKey = typeof env?.ANTHROPIC_API_KEY === 'string' && env.ANTHROPIC_API_KEY.trim() ? env.ANTHROPIC_API_KEY.trim() : null;
+    return apiKey ? { type: 'apikey', secret: apiKey } : null;
+  };
+
+  const fetchClaudeQuota = async (now) => {
+    const auth = resolveClaudeAuth(now);
+    if (!auth) return { quota: null, skipped: true };
+    const headers = {
+      'content-type': 'application/json',
+      'anthropic-version': '2023-06-01',
+      ...(auth.type === 'oauth'
+        ? { authorization: `Bearer ${auth.secret}`, 'anthropic-beta': 'oauth-2025-04-20' }
+        : { 'x-api-key': auth.secret }),
+    };
+    try {
+      const res = await fetchImpl(CLAUDE_PROBE_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: CLAUDE_PROBE_MODEL,
+          max_tokens: 1,
+          messages: [{ role: 'user', content: '.' }],
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.status === 401) {
+        return { quota: null, quotaError: 'Claude probe returned 401.' };
+      }
+      const parsed = quotaFromClaudeHeaders(res.headers);
+      if (!parsed.window5h && !parsed.weekly) {
+        return { quota: null, quotaError: res.ok ? 'No unified ratelimit headers.' : `Claude probe returned ${res.status}.` };
+      }
+      return { quota: parsed };
+    } catch (err) {
+      return { quota: null, quotaError: redactSecret(err?.message ?? String(err), auth.secret) };
+    }
+  };
+
+  /** The Hub's reading replaces the ledger's estimate for the one window it reports: frontier models drive `window5h`, while `Hydrogen` drives `hydrogenWindow5h` so high Hydrogen quota never masks low Carbon/Argon quota. When `claude_pro` is stale, runs one cold-start Haiku header probe. An operator's `low` or `exhausted` holds until that window resets. */
   const syncLiveQuota = async (registry, now = Date.now()) => {
+    let updated = false;
     const readings = (await fetchQuota()).quota?.filter((q) => typeof q.remainingFraction === 'number') ?? [];
     const allowlisted = readings.filter((q) => MODEL_ALLOWLIST.includes(q.model));
     const poolReadings = allowlisted.length > 0 ? allowlisted : readings;
-    if (poolReadings.length === 0) return registry;
-    const frontier = allowlisted.filter((q) => FRONTIER_AGY_MODELS.has(q.model));
-    const primaryReadings = frontier.length > 0 ? frontier : poolReadings;
-    const reading = primaryReadings.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
-    const current = liveWindow(registry.quotaPools.antigravity_ultra.window5h, now);
-    registry.quotaPools.antigravity_ultra.window5h = { ...current, remainingPct: reading.remainingFraction * 100, resetsAt: reading.resetTime ?? current.resetsAt, lastSyncedAt: new Date(now).toISOString() };
-    const hydrogen = allowlisted.filter((q) => HYDROGEN_AGY_MODELS.has(q.model));
-    if (hydrogen.length > 0) {
-      const hReading = hydrogen.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
-      registry.quotaPools.antigravity_ultra.hydrogenWindow5h = {
-        remainingPct: hReading.remainingFraction * 100,
-        state: 'normal',
-        lowThresholdPct: current.lowThresholdPct,
-        resetsAt: hReading.resetTime ?? current.resetsAt,
-        lastSyncedAt: new Date(now).toISOString(),
-      };
+    if (poolReadings.length > 0) {
+      const frontier = allowlisted.filter((q) => FRONTIER_AGY_MODELS.has(q.model));
+      const primaryReadings = frontier.length > 0 ? frontier : poolReadings;
+      const reading = primaryReadings.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
+      const current = liveWindow(registry.quotaPools.antigravity_ultra.window5h, now);
+      registry.quotaPools.antigravity_ultra.window5h = { ...current, remainingPct: reading.remainingFraction * 100, resetsAt: reading.resetTime ?? current.resetsAt, lastSyncedAt: new Date(now).toISOString() };
+      const hydrogen = allowlisted.filter((q) => HYDROGEN_AGY_MODELS.has(q.model));
+      if (hydrogen.length > 0) {
+        const hReading = hydrogen.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
+        registry.quotaPools.antigravity_ultra.hydrogenWindow5h = {
+          remainingPct: hReading.remainingFraction * 100,
+          state: 'normal',
+          lowThresholdPct: current.lowThresholdPct,
+          resetsAt: hReading.resetTime ?? current.resetsAt,
+          lastSyncedAt: new Date(now).toISOString(),
+        };
+      }
+      updated = true;
     }
+    if (isClaudeQuotaStale(registry, now)) {
+      const claude = await fetchClaudeQuota(now);
+      if (claude.quota) {
+        const pool = registry.quotaPools.claude_pro;
+        if (claude.quota.window5h) pool.window5h = applyClaudeQuotaWindow(pool.window5h, claude.quota.window5h, now);
+        if (claude.quota.weekly) pool.weekly = applyClaudeQuotaWindow(pool.weekly, claude.quota.weekly, now);
+        pool.lastSyncedAt = new Date(now).toISOString();
+        updated = true;
+      }
+    }
+    if (updated) writeRegistry(registry);
     return registry;
   };
 
@@ -829,7 +994,7 @@ export function createRepoTools({
     }
     if (query === 'model_capabilities') {
       const registry = await syncLiveQuota(readRegistry());
-      return { models: modelsWithOverrides(registry.capabilityOverrides), registry, quotaNote: 'Only antigravity_ultra.window5h is read live. Other windows are operator input plus estimates, and manual sessions are not counted.' };
+      return { models: modelsWithOverrides(registry.capabilityOverrides), registry, quotaNote: 'antigravity_ultra.{window5h,hydrogenWindow5h} are read live from the Hub, and claude_pro.{window5h,weekly} are synced from Claude statusLine + unified ratelimit headers; antigravity_ultra.weekly stays operator input plus estimates.' };
     }
     if (query === 'match_model') return matchModelForDispatch({ role, phaseId: requirePhase(phaseId), preferredHost, taskHints });
     if (query === 'elephant_checkpoint') return detectElephantCheckpoint(phaseId);
@@ -1111,7 +1276,7 @@ export function createRepoTools({
       if (/^- \*\*Evidence\b/.test(line)) inEvidence = true;
       else if (heading || /^(?:- \*\*|#|---$)/.test(line)) inEvidence = false;
       if (!inEvidence) continue;
-      for (const [, rel, first, last, more, quote] of line.matchAll(EVIDENCE_CITATION)) {
+      for (const [, rel, first, last, more, backtickQuote, wrappedQuote] of line.matchAll(EVIDENCE_CITATION)) {
         if (rel.startsWith('.agent/')) continue;
         const file = path.join(root, rel);
         const flag = (reason) => flagged.push({ finding, citation: `${rel}:${first}`, reason });
@@ -1125,16 +1290,24 @@ export function createRepoTools({
           flag('line-out-of-range');
           continue;
         }
-        const key = quote ? squeeze(quote.split('...')[0]).slice(0, CITATION_QUOTE_CHARS) : '';
-        const near = lines.slice(Math.max(0, Number(first) - 1 - CITATION_SLACK_LINES), Number(last ?? first) + CITATION_SLACK_LINES);
-        if (key && !squeeze(near.join('')).includes(key)) flag('quote-not-at-line');
+        const quote = backtickQuote ?? wrappedQuote;
+        if (quote !== undefined) {
+          const head = quote.split(/\.\.\.|…/)[0];
+          const rawKey = squeeze(head).slice(0, CITATION_QUOTE_CHARS);
+          const trimmedHead = head.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
+          const trimmedKey = squeeze(trimmedHead).slice(0, CITATION_QUOTE_CHARS);
+          const keys = [rawKey, trimmedKey].filter(Boolean);
+          const near = lines.slice(Math.max(0, Number(first) - 1 - CITATION_SLACK_LINES), Number(last ?? first) + CITATION_SLACK_LINES);
+          const haystack = squeeze(near.join(''));
+          if (keys.length === 0 || !keys.some((k) => haystack.includes(k))) flag('quote-not-at-line');
+        }
       }
     }
     return flagged;
   };
 
   /** A breach is an audit line that cannot be read, has no known decision, or was allowed although its path is forbidden. A denial is the guard working. */
-  const isBreach = (entry, id) => {
+  const isBreach = (entry, id, sessionId = null) => {
     if (entry === null) return true;
     if (entry.decision === 'deny') return false;
     if (entry.decision !== 'allow') return true;
@@ -1144,10 +1317,13 @@ export function createRepoTools({
     } catch {
       args = null;
     }
+    const hasTarget = args && typeof args === 'object' && Object.keys(args).length > 0;
+    const useSession = Boolean(sessionId) && (Boolean(entry.agentType) || !(/^Read$/i.test(String(entry.tool ?? '')) && !hasTarget));
+    const breachLock = useSession ? { phaseId: id, sessionId } : { phaseId: id };
     // A whole call is rechecked as the guard saw it: a Glob's path and pattern decide together. Truncated args fall back to one path at a time.
-    if (args && typeof args === 'object') return customGoldfishDecision({ name: entry.tool, args }, { phaseId: id }, root, entry.conversationId).decision === 'deny';
+    if (args && typeof args === 'object') return customGoldfishDecision({ name: entry.tool, args }, breachLock, root, entry.conversationId, entry.agentType ?? null).decision === 'deny';
     return [...String(entry.args ?? '').matchAll(AUDITED_PATH_ARG)].some(([, key, value]) =>
-      customGoldfishDecision({ name: entry.tool, args: { [key]: value } }, { phaseId: id }, root, entry.conversationId).decision === 'deny');
+      customGoldfishDecision({ name: entry.tool, args: { [key]: value } }, breachLock, root, entry.conversationId, entry.agentType ?? null).decision === 'deny');
   };
 
   const readAudit = (file) => {
@@ -1261,9 +1437,10 @@ export function createRepoTools({
     const reportFile = assembled?.file ?? single.file;
     const reportText = assembled?.text ?? fs.readFileSync(single.file, 'utf8');
 
+    const claudeSessionId = lock?.sessionId ?? (readJson(LEDGER)?.entries ?? []).filter((e) => e.phaseId === id && e.role === 'goldfish' && e.mode === 'claude').at(-1)?.conversationId ?? null;
     const audit = readAudit(tmp(`phase-${id}-goldfish-audit.jsonl`));
     const violations = audit.filter((e) => e?.decision !== 'allow');
-    const breaches = audit.filter((e) => isBreach(e, id));
+    const breaches = audit.filter((e) => isBreach(e, id, claudeSessionId));
     const parsed = parseGoldfishReport(reportText);
     const countsMatch = assembled?.countsMatch ?? parsed.countsMatch;
     const snippets = missingSnippets(id, reportText);

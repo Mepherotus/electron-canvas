@@ -41,6 +41,7 @@ artifacts/
 .agent/tmp/
 *.log
 .server-info.json
+.browser-session.json
 
 # Mutation runner and watch-daemon state (never index a mutated tree)
 .mutation-lock.json

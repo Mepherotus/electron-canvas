@@ -10,6 +10,9 @@ export interface WithChromeSessionOptions {
   adapter: string;
   port?: number;
   lockTimeoutS?: number;
+  profile?: string;
+  lockKey?: string;
+  allowOperatorPort?: boolean;
 }
 
 export interface SessionVersion {
@@ -66,7 +69,10 @@ export function runCleanupStack(): Promise<void>;
 export function handleSignal(signal: string, exitFn?: (code: number) => void): Promise<number>;
 export function acquireChromeLock(adapter: string, timeoutS?: number): Promise<LockHandle>;
 export function parseSessionArgs(argv: readonly string[]): SessionOptions;
-export function chromeArguments(adapter: string, port: number): string[];
+export function chromeArguments(adapter: string, port: number, profile?: string): string[];
+export function runPowerShell(script: string, timeoutMs?: number, spawnFn?: (...args: unknown[]) => unknown): Promise<string>;
+export function countChromeProcesses(profile: string): Promise<number>;
+export function stopChromeProcesses(profile: string): Promise<string>;
 export function withChromeSession<T>(
   options: WithChromeSessionOptions,
   fn: (cdpBase: string) => Promise<T>,

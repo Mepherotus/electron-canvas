@@ -22,7 +22,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CONFIG, MODEL_ALLOWLIST, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { auditHeaderSource } from '../../scripts/audit-headers.js';
+import { parseStatuslineRateLimits, runStatusline, syncStatuslineQuota } from '../../scripts/claude-statusline-quota.mjs';
+import { CONFIG, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -235,7 +237,7 @@ describe('repo tools', () => {
     home = null;
   });
 
-  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null } = {}): Env => {
+  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null; fetchImpl?: typeof fetch; env?: Record<string, string | undefined> } = {}): Env => {
     const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs', ...(opts.exporter ? ['scripts/export-audit-artifacts.mjs'] : [])], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
     repo = r;
     const h = mkdtempSync(join(tmpdir(), 'ec-repo-tools-home-'));
@@ -268,6 +270,8 @@ describe('repo tools', () => {
         runLadder,
         spawnDetached: (command) => spawned.push(command),
         conversationPollMs: 300,
+        env: opts.env ?? {},
+        ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
         ...(opts.isGoldfishSessionAlive ? { isGoldfishSessionAlive: opts.isGoldfishSessionAlive } : {}),
         ...(opts.readGoldfishPane ? { readGoldfishPane: opts.readGoldfishPane } : {}),
       }),
@@ -460,6 +464,38 @@ describe('repo tools', () => {
         expect(held.blockers.join(' ')).toMatch(/Evidence citation/);
         await resolve(true);
         await expect(e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID })).resolves.toMatchObject({ dispatched: true });
+      });
+
+      it('handles straight/curly quotes outside or inside backticks, unicode ellipsis, quote-prefixed source lines, and rejects empty "" quotes', async () => {
+        const e = setup();
+        e.r.write('src/b.ts', '{\n  "scripts": {\n  const target = 1;\n}\n');
+        const valid = await finishGoldfish(
+          e,
+          report([
+            '`src/b.ts:3` — "`const target = 1;`"',
+            '`src/b.ts:3` — “`const target = 1;`”',
+            '`src/b.ts:3` — \'`const target = 1;`\'',
+            '`src/b.ts:3` — ‘`const target = 1;`’',
+            '`src/b.ts:3` — `"const target = 1;"`',
+            '`src/b.ts:3` — `‘const target = 1;’`',
+            '`src/b.ts:3` — "const target = 1;"',
+            '`src/b.ts:3` — “const target = 1;”',
+            '`src/b.ts:3` — \'const target = 1;\'',
+            '`src/b.ts:3` — ‘const target = 1;’',
+            '`src/b.ts:3` — `const tar…`',
+            '`src/b.ts:3` — "const tar…"',
+            '`src/b.ts:2` — `"scripts": {`',
+            '`src/b.ts:2` — `""scripts": {"`',
+          ].join(', ')),
+        );
+        expect(valid.unverifiedCitations).toEqual([]);
+
+        const invalid = await finishGoldfish(
+          setup(),
+          report('`src/a.ts:1` — `""`, `src/a.ts:1` — "", `src/a.ts:1` — “”, `src/a.ts:1` — `...`, `src/a.ts:1` — "wrong line"'),
+        );
+        expect(invalid.unverifiedCitations).toHaveLength(5);
+        expect((invalid.unverifiedCitations as { reason: string }[]).every((c) => c.reason === 'quote-not-at-line')).toBe(true);
       });
     });
 
@@ -1135,6 +1171,25 @@ describe('repo tools', () => {
       expect(res.pendingGraphFinalizer).toBeUndefined();
       expect(stubCalls(e)).toEqual([]);
     });
+
+    it('preserves coordinator Grep on GOLDFISH-LOG.md and stage Grep on own report without false breaches in complete_goldfish', async () => {
+      const e = setup();
+      const dispatched = await e.tools.ladderAction({ action: 'dispatch_goldfish', phaseId: ID, preferredHost: 'claude' });
+      expect(dispatched.mode).toBe('claude');
+      e.r.write(
+        `.agent/tmp/phase-${ID}-goldfish-audit.jsonl`,
+        [
+          JSON.stringify({ decision: 'allow', conversationId: dispatched.conversationId, tool: 'Grep', args: JSON.stringify({ pattern: ID, path: 'docs/logs/GOLDFISH-LOG.md' }) }),
+          JSON.stringify({ decision: 'allow', conversationId: dispatched.conversationId, agentType: 'goldfish-g1', tool: 'Grep', args: JSON.stringify({ pattern: 'G1', path: `.agent/tmp/phase-${ID}-goldfish-G1.md` }) }),
+        ].join('\n') + '\n',
+      );
+      for (const stage of ['G1', 'G2', 'G3', 'G4', 'G5']) {
+        e.r.write(`.agent/tmp/phase-${ID}-goldfish-${stage}.md`, `# ${stage}\n0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n`);
+      }
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      const done = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(done).toMatchObject({ status: 'complete', passed: true, breaches: [] });
+    });
   });
 
   describe('checkpoints', () => {
@@ -1481,10 +1536,35 @@ describe('goldfishDecision', () => {
     expect(search('/repo/vitest.gpu.config.ts')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md.bak')).toBe('deny');
     expect(search('/repo/docs/audits')).toBe('deny');
-    expect(search('/repo/docs/audits/GPU-ONLY-1-mutants.json')).toBe('deny');
+    expect(search('/repo/docs/audits/GPU-ONLY-1-mutants.json')).toBe('allow');
+    expect(search('/repo/docs/audits/GPU-ONLY-1-mutation-report.json')).toBe('deny');
+    expect(search('/repo/.agents/tools/repo-tools/src/core.mjs')).toBe('allow');
+    expect(search('/repo/AGENTS.md')).toBe('allow');
+    expect(search('/repo/.claude/settings.json')).toBe('allow');
+    expect(search('/repo/.agents/hooks.json')).toBe('allow');
     expect(search('/repo/docs/IMPLEMENTATION-LADDER.md')).toBe('deny');
     expect(search('/repo')).toBe('deny');
     expect(search('/repo/docs')).toBe('deny');
+  });
+
+  it('allows reading/grepping tracked guard/hook/settings files while denying writes and shell tampering', () => {
+    for (const file of ['scripts/goldfish-guard.mjs', '.agents/hooks.json', '.claude/settings.json']) {
+      expect(read(file), `read_file ${file}`).toBe('allow');
+      expect(goldfishDecision({ name: 'grep_search', args: { SearchPath: file } }, lock, '/repo').decision, `grep ${file}`).toBe('allow');
+      expect(goldfishDecision({ name: 'write_file', args: { Path: file, Content: 'x' } }, lock, '/repo').decision, `write ${file}`).toBe('deny');
+      expect(shell(`cat ${file}`), `shell ${file}`).toBe('deny');
+    }
+    for (const state of ['.agent/tmp/goldfish-lock.json', '.agent/tmp/phase-PX-1-goldfish-audit.jsonl', '.agent/tmp/phase-PX-1-goldfish-done.json', '.agent/tmp/model-registry.json']) {
+      expect(read(state), `read_file ${state}`).toBe('deny');
+    }
+  });
+
+  it('allows Antigravity grep_search on own phase files while denying Glob/LS on .agent/tmp/', () => {
+    for (const p of ['.agent/tmp/phase-PX-1-slice.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', '.agent/tmp/phase-PX-1-goldfish.md', '.agent/tmp/phase-PX-1-goldfish-2.md', '.agent/tmp/phase-PX-1-goldfish-G1.md']) {
+      expect(goldfishDecision({ name: 'grep_search', args: { SearchPath: p } }, lock, '/repo').decision, p).toBe('allow');
+    }
+    expect(goldfishDecision({ name: 'grep_search', args: { SearchPath: '.agent/tmp' } }, lock, '/repo').decision).toBe('deny');
+    expect(goldfishDecision({ name: 'Glob', args: { pattern: '.agent/tmp/phase-PX-1-slice.md' } }, lock, '/repo').decision).toBe('deny');
   });
 });
 
@@ -1499,8 +1579,13 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Edit', { file_path: 'docs/logs/GOLDFISH-LOG.md', old_string: 'WORKER-LOG', new_string: 'x' })).toBe('allow');
   });
 
-  it('denies Claude transcripts, memory, settings and the model registry', () => {
-    for (const file_path of ['/home/u/.claude/projects/x/abc.jsonl', '/home/u/.claude/projects/x/memory/MEMORY.md', '.claude/settings.json', '.agent/tmp/model-registry.json']) expect(verdict('Read', { file_path }), file_path).toBe('deny');
+  it('denies Claude transcripts, memory and the model registry while letting stages read settings/guard/hooks', () => {
+    for (const file_path of ['/home/u/.claude/projects/x/abc.jsonl', '/home/u/.claude/projects/x/memory/MEMORY.md', '.agent/tmp/model-registry.json']) expect(verdict('Read', { file_path }), file_path).toBe('deny');
+    for (const file_path of ['.claude/settings.json', 'scripts/goldfish-guard.mjs', '.agents/hooks.json']) {
+      expect(verdict('Read', { file_path }), `Read ${file_path}`).toBe('allow');
+      expect(verdict('Write', { file_path, content: 'x' }), `Write ${file_path}`).toBe('deny');
+      expect(verdict('Bash', { command: `cat ${file_path}` }), `Bash ${file_path}`).toBe('deny');
+    }
   });
 
   it('confines writes to the phase stage files and the Goldfish log', () => {
@@ -1521,16 +1606,27 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Grep', { pattern: 'x', path: 'vitest.gpu.config.ts' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: '.github/workflows/ci.yml' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'artifacts/long/lesson-contracts.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: '.agents/tools' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: '.claude/settings.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: '.agents/hooks.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'AGENTS.md' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', path: 'docs/audits' })).toBe('deny');
-    expect(verdict('Grep', { pattern: 'x', path: 'docs/audits/GPU-ONLY-1-mutants.json' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: 'docs/audits/GPU-ONLY-1-mutants.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: 'docs/audits/GPU-ONLY-1-mutation-report.json' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/**' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/audits/*.json' })).toBe('deny');
+    expect(verdict('Glob', { pattern: '*-mutants.json', path: 'docs/audits' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'tsconfig*.json' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'vitest*.config.ts' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'AGENTS.md' })).toBe('allow');
+    expect(verdict('Glob', { pattern: '.agents/tools/**' })).toBe('allow');
     expect(verdict('Glob', { pattern: 'bench/*.ts' })).toBe('allow');
     expect(verdict('Glob', { pattern: 'feasibility/**/*.ts' })).toBe('deny');
     expect(verdict('Glob', { pattern: '**/*.ts', path: 'src' })).toBe('allow');
     expect(verdict('Glob', { pattern: '../docs/*', path: 'src' })).toBe('deny');
     expect(verdict('LS', { path: 'docs' })).toBe('deny');
+    expect(verdict('LS', { path: 'docs/logs' })).toBe('deny');
   });
 
   it('scopes a Glob by its path and pattern together, and never lets a Grep regex widen its scope', () => {
@@ -1592,20 +1688,36 @@ describe('goldfishDecision for a multi-agent Claude Goldfish', () => {
     expect(g2('Read', { file_path: 'docs/logs/GOLDFISH-LOG.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
     expect(g2('Write', { file_path: 'docs/logs/GOLDFISH-LOG.md', content: 'x' }).decision).toBe('deny');
     expect(g2('Read', { file_path: '.agent/tmp/phase-PX-1-goldfish-prompt.md' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-goldfish-G2.md' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-slice.md' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-goldfish-prompt.md' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-goldfish-G1.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-goldfish.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
+    expect(g2('Glob', { pattern: '.agent/tmp/phase-PX-1-goldfish-G2.md' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
+    expect(g2('LS', { path: '.agent/tmp' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
     expect(g2('Read', { file_path: 'src/ui/app.ts' }).decision).toBe('allow');
     expect(g2('Grep', { pattern: 'x', path: 'src' }).decision).toBe('allow');
     expect(g2('Read', { file_path: 'docs/IMPLEMENTATION-LADDER.md' }).decision).toBe('deny');
     expect(as('general-purpose')('Read', { file_path: 'src/ui/app.ts' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
   });
 
-  it('keeps the coordinator thin: it writes only the log, reads only its inputs, and searches nothing', () => {
+  it('keeps the coordinator thin: it writes only the log, reads only its inputs, and searches only COORDINATOR_READS via Grep', () => {
     expect(coordinator('Edit', { file_path: 'docs/logs/GOLDFISH-LOG.md', old_string: 'a', new_string: 'b' }).decision).toBe('allow');
     expect(coordinator('Write', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md', content: 'x' }).decision).toBe('deny');
     expect(coordinator('Read', { file_path: '.agent/tmp/phase-PX-1-goldfish-G1.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
     for (const file_path of ['docs/logs/README.md', 'docs/logs/GOLDFISH-LOG.md', 'AGENTS.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', join(REPO_ROOT, '.agent/tmp/phase-PX-1-slice.md')]) expect(coordinator('Read', { file_path }).decision, file_path).toBe('allow');
+    for (const path of ['docs/logs/GOLDFISH-LOG.md', 'docs/logs/README.md', 'AGENTS.md', '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md']) {
+      expect(coordinator('Grep', { pattern: 'x', path }).decision, `coordinator Grep ${path}`).toBe('allow');
+    }
+    expect(coordinator('Grep', { pattern: 'x', path: 'docs/logs' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+    expect(coordinator('Grep', { pattern: 'x', path: 'docs/logs/' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
     expect(coordinator('Read', { file_path: 'src/ui/app.ts' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
     expect(coordinator('Grep', { pattern: 'x', path: 'src' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+    expect(coordinator('Grep', { pattern: 'x' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
     expect(coordinator('Glob', { pattern: 'src/**' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+    expect(coordinator('Glob', { pattern: 'AGENTS.md' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
+    expect(coordinator('LS', { path: 'docs/logs' })).toMatchObject({ decision: 'deny', rule: 'coordinator-scope' });
   });
 });
 
@@ -1724,12 +1836,13 @@ describe('goldfish guard entry point', () => {
     expect(JSON.parse(res.stdout)).toMatchObject({ decision: 'deny', hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'Goldfish guard internal error.' } });
   });
 
-  it('is wired into Claude Code with a quoted path, because the repository path holds a space', () => {
+  it('is wired into Claude Code with a quoted path, because the repository path holds a space, and exposes a timeout-free statusLine hook', () => {
     const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude/settings.json'), 'utf8')) as {
       hooks: {
         PreToolUse: { matcher: string; hooks: { command: string }[] }[];
         Stop: { matcher: string; hooks: { command: string }[] }[];
       };
+      statusLine?: { type: string; command: string; timeout?: number };
     };
     const [entry] = settings.hooks.PreToolUse;
     expect(entry.matcher).toBe('*');
@@ -1737,6 +1850,11 @@ describe('goldfish guard entry point', () => {
     const [stopEntry] = settings.hooks.Stop;
     expect(stopEntry.matcher).toBe('*');
     expect(stopEntry.hooks[0].command).toBe('node "$CLAUDE_PROJECT_DIR/scripts/goldfish-guard.mjs"');
+    expect(settings.statusLine).toEqual({
+      type: 'command',
+      command: 'node "$CLAUDE_PROJECT_DIR/scripts/claude-statusline-quota.mjs"',
+    });
+    expect('timeout' in settings.statusLine!).toBe(false);
   });
 
   it('writes phase-<ID>-goldfish-done.json on a Claude Stop event for the locked sessionId without auditing or stdout', () => {
@@ -1790,5 +1908,241 @@ describe('goldfish guard entry point', () => {
     expect(readFileSync(audit, 'utf8').trim().split('\n')).toHaveLength(1);
     const same = spawnSync(process.execPath, [join(r.root, 'scripts/goldfish-guard.mjs')], { cwd: r.root, env: childEnv({ EC_GOLDFISH_LOCK_ID: 's1' }), encoding: 'utf8', input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'src/a.ts' }, session_id: 's1', agent_type: 'goldfish-g1' }) });
     expect(JSON.parse(same.stdout)).toEqual({});
+  });
+});
+
+describe('zero-429 claude_pro live quota sync', () => {
+  const temps: string[] = [];
+  afterEach(() => {
+    while (temps.length > 0) rmSync(temps.pop()!, { recursive: true, force: true });
+  });
+
+  const makeTempDir = () => {
+    const d = mkdtempSync(join(tmpdir(), 'ec-claude-quota-'));
+    temps.push(d);
+    return d;
+  };
+
+  it('passes auditHeaderSource for scripts/claude-statusline-quota.mjs', () => {
+    const src = readFileSync(join(REPO_ROOT, 'scripts/claude-statusline-quota.mjs'), 'utf8');
+    expect(auditHeaderSource('scripts/claude-statusline-quota.mjs', src)).toEqual([]);
+  });
+
+  it('parses Anthropic unified ratelimit headers and applies windows while preserving sticky operator marks until resetsAt passes', () => {
+    const headers = new Headers({
+      'anthropic-ratelimit-unified-5h-utilization': '0.25',
+      'anthropic-ratelimit-unified-5h-reset': '1800000000',
+      'anthropic-ratelimit-unified-5h-status': 'allowed',
+      'anthropic-ratelimit-unified-7d-utilization': '0.57',
+      'anthropic-ratelimit-unified-7d-reset': '1800500000',
+      'anthropic-ratelimit-unified-7d-status': 'rejected',
+    });
+    const parsed = quotaFromClaudeHeaders(headers);
+    expect(parsed).toEqual({
+      window5h: { remainingPct: 75, resetsAt: new Date(1800000000 * 1000).toISOString(), status: 'allowed' },
+      weekly: { remainingPct: 43, resetsAt: new Date(1800500000 * 1000).toISOString(), status: 'rejected' },
+    });
+
+    const now = Date.parse('2026-11-16T12:00:00.000Z');
+    const stickyLow = { remainingPct: 20, state: 'low', lowThresholdPct: 25, resetsAt: '2026-11-16T14:00:00.000Z' };
+    const kept = applyClaudeQuotaWindow(stickyLow, { remainingPct: 90, resetsAt: '2026-11-16T15:00:00.000Z', status: 'allowed' }, now);
+    expect(kept).toMatchObject({ remainingPct: 90, state: 'low', resetsAt: '2026-11-16T15:00:00.000Z', lastSyncedAt: '2026-11-16T12:00:00.000Z' });
+
+    const expired = { remainingPct: 0, state: 'exhausted', lowThresholdPct: 25, resetsAt: '2026-11-16T11:00:00.000Z' };
+    const cleared = applyClaudeQuotaWindow(expired, { remainingPct: 88, resetsAt: '2026-11-16T17:00:00.000Z', status: 'allowed' }, now);
+    expect(cleared).toMatchObject({ remainingPct: 88, state: 'normal', resetsAt: '2026-11-16T17:00:00.000Z' });
+  });
+
+  it('statusLine hook syncs rate_limits atomically, preserves sticky marks, and exits 0 with empty stdout on malformed/missing input', () => {
+    const root = makeTempDir();
+    const regFile = join(root, '.agent/tmp/model-registry.json');
+    expect(runStatusline('', { root })).toBe(0);
+    expect(runStatusline('{bad json', { root })).toBe(0);
+    expect(runStatusline(JSON.stringify({ model: 'x' }), { root })).toBe(0);
+    expect(existsSync(regFile)).toBe(false);
+
+    const now = Date.parse('2026-11-16T12:00:00.000Z');
+    const existing = defaultRegistry();
+    existing.quotaPools.claude_pro.weekly = {
+      remainingPct: 15,
+      state: 'low',
+      lowThresholdPct: 20,
+      resetsAt: '2026-11-20T00:00:00.000Z',
+    };
+    mkdirSync(join(root, '.agent/tmp'), { recursive: true });
+    writeFileSync(regFile, JSON.stringify(existing));
+
+    const payload = {
+      rate_limits: {
+        five_hour: { used_percentage: 12.5, resets_at: 1800000000 },
+        seven_day: { used_percentage: 35, resets_at: 1800500000 },
+      },
+    };
+    expect(parseStatuslineRateLimits(payload)).toEqual({
+      window5h: { remainingPct: 87.5, resetsAt: new Date(1800000000 * 1000).toISOString(), status: null },
+      weekly: { remainingPct: 65, resetsAt: new Date(1800500000 * 1000).toISOString(), status: null },
+    });
+    const res = syncStatuslineQuota(payload, { root, now });
+    expect(res.updated).toBe(true);
+    const saved = JSON.parse(readFileSync(regFile, 'utf8'));
+    expect(saved.quotaPools.claude_pro.window5h).toMatchObject({ remainingPct: 87.5, state: 'normal', resetsAt: new Date(1800000000 * 1000).toISOString() });
+    expect(saved.quotaPools.claude_pro.weekly).toMatchObject({ remainingPct: 65, state: 'low', resetsAt: new Date(1800500000 * 1000).toISOString() });
+    expect(saved.quotaPools.claude_pro.lastSyncedAt).toBe('2026-11-16T12:00:00.000Z');
+
+    // Real subprocess invocation via CLI with empty stdout on malformed stdin.
+    const cliRoot = makeTempDir();
+    const badProc = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/claude-statusline-quota.mjs')], {
+      cwd: cliRoot,
+      input: 'not-json',
+      encoding: 'utf8',
+    });
+    expect(badProc.status).toBe(0);
+    expect(badProc.stdout).toBe('');
+  });
+
+  it('syncLiveQuota runs cold-start Haiku probe only when stale (>15m, missing, or pre-dispatch), never mutates credentials, and skips cleanly on auth/network errors', async () => {
+    const setupOffline = (opts: { fetchImpl?: typeof fetch; env?: Record<string, string | undefined>; creds?: object } = {}) => {
+      const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs'], files: { 'docs/logs/GOLDFISH-LOG.md': '# Log\n' } });
+      const h = makeTempDir();
+      if (opts.creds) {
+        mkdirSync(join(h, '.claude'), { recursive: true });
+        writeFileSync(join(h, '.claude/.credentials.json'), JSON.stringify(opts.creds));
+      }
+      const tools = createRepoTools({
+        root: r.root,
+        home: h,
+        env: opts.env ?? {},
+        fetchImpl: opts.fetchImpl ?? (async () => {
+          throw new Error('offline');
+        }),
+        runLadder: () => ({ ok: true, status: 0, output: 'ok' }),
+      });
+      return { r, h, tools };
+    };
+
+    // 1. Missing lastSyncedAt + valid OAuth triggers exactly 1 Haiku probe, persists lastSyncedAt, and caches for 15m.
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const oauthSecret = 'oauth-secret-xyz';
+    const credsPayload = { claudeAiOauth: { accessToken: oauthSecret, expiresAt: Date.now() + 300_000 } };
+    const env1 = setupOffline({
+      creds: credsPayload,
+      fetchImpl: async (url, init) => {
+        calls.push({ url: String(url), init });
+        return new Response('{}', {
+          status: 200,
+          headers: {
+            'anthropic-ratelimit-unified-5h-utilization': '0.15',
+            'anthropic-ratelimit-unified-5h-reset': '1800000000',
+            'anthropic-ratelimit-unified-5h-status': 'allowed',
+            'anthropic-ratelimit-unified-7d-utilization': '0.40',
+            'anthropic-ratelimit-unified-7d-reset': '1800500000',
+            'anthropic-ratelimit-unified-7d-status': 'allowed',
+          },
+        });
+      },
+    });
+    const credsPath = join(env1.h, '.claude/.credentials.json');
+    const credsBefore = readFileSync(credsPath, 'utf8');
+
+    const q1 = await env1.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://api.anthropic.com/v1/messages');
+    expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1,
+      messages: [{ role: 'user', content: '.' }],
+    });
+    expect(q1.registry.quotaPools.claude_pro.window5h.remainingPct).toBe(85);
+    expect(q1.registry.quotaPools.claude_pro.weekly.remainingPct).toBe(60);
+    expect(q1.registry.quotaPools.claude_pro.lastSyncedAt).toBeTruthy();
+    expect(q1.quotaNote).toContain('claude_pro');
+    expect(q1.quotaNote).toContain('antigravity_ultra.weekly');
+    expect(readFileSync(credsPath, 'utf8')).toBe(credsBefore);
+    expect(JSON.stringify(q1)).not.toContain(oauthSecret);
+
+    // Second query within 15m hits cache (zero additional HTTP requests).
+    await env1.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(calls).toHaveLength(1);
+
+    // 1b. lastSyncedAt > 15m old triggers a fresh probe.
+    const agedReg = JSON.parse(readFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), 'utf8'));
+    agedReg.quotaPools.claude_pro.lastSyncedAt = new Date(Date.now() - 16 * 60_000).toISOString();
+    writeFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), JSON.stringify(agedReg));
+    await env1.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(calls).toHaveLength(2);
+
+    // 2. Older than latest Claude dispatch (via agy-usage-ledger or registry.dispatches) triggers a fresh probe even within 15m.
+    const regOnDisk = JSON.parse(readFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), 'utf8'));
+    regOnDisk.quotaPools.claude_pro.lastSyncedAt = new Date(Date.now() - 120_000).toISOString();
+    writeFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), JSON.stringify(regOnDisk));
+    writeFileSync(
+      join(env1.r.root, '.agent/tmp/agy-usage-ledger.json'),
+      JSON.stringify({ kind: 'dispatches', entries: [{ ts: new Date(Date.now() - 30_000).toISOString(), mode: 'claude', role: 'goldfish' }] }),
+    );
+    await env1.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(calls).toHaveLength(3);
+
+    // 2b. Claude dispatch recorded only in registry.dispatches also triggers a fresh probe.
+    const regWithDispatch = JSON.parse(readFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), 'utf8'));
+    regWithDispatch.quotaPools.claude_pro.lastSyncedAt = new Date(Date.now() - 60_000).toISOString();
+    regWithDispatch.dispatches['PX-9:goldfish:STAGE_2_DISPATCH_GOLDFISH:0'] = {
+      modelId: 'claude-opus-5-5',
+      role: 'goldfish',
+      ts: new Date(Date.now() - 10_000).toISOString(),
+    };
+    writeFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), JSON.stringify(regWithDispatch));
+    writeFileSync(join(env1.r.root, '.agent/tmp/agy-usage-ledger.json'), JSON.stringify({ kind: 'dispatches', entries: [] }));
+    await env1.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(calls).toHaveLength(4);
+
+    // 3. Expired OAuth (<= now + 60_000) without ANTHROPIC_API_KEY skips without calling fetchImpl or mutating credentials.
+    let skippedCalls = 0;
+    const envExpired = setupOffline({
+      creds: { claudeAiOauth: { accessToken: 'expired-tok', expiresAt: Date.now() + 30_000 } },
+      fetchImpl: async () => {
+        skippedCalls += 1;
+        return new Response('{}', { status: 200 });
+      },
+    });
+    const expiredBefore = readFileSync(join(envExpired.h, '.claude/.credentials.json'), 'utf8');
+    const qExpired = await envExpired.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(skippedCalls).toBe(0);
+    expect(qExpired.registry.quotaPools.claude_pro.lastSyncedAt).toBeUndefined();
+    expect(readFileSync(join(envExpired.h, '.claude/.credentials.json'), 'utf8')).toBe(expiredBefore);
+
+    // 4. 401 and network errors skip cleanly without throwing or marking windows, using ANTHROPIC_API_KEY fallback.
+    const apiKeyCalls: Record<string, string>[] = [];
+    const env401 = setupOffline({
+      creds: { claudeAiOauth: { accessToken: 'expired-tok', expiresAt: Date.now() - 10_000 } },
+      env: { ANTHROPIC_API_KEY: 'sk-ant-test-key' },
+      fetchImpl: async (_url, init) => {
+        apiKeyCalls.push(init?.headers as Record<string, string>);
+        return new Response('unauthorized', {
+          status: 401,
+          headers: { 'anthropic-ratelimit-unified-5h-utilization': '0.99' },
+        });
+      },
+    });
+    const q401 = await env401.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(apiKeyCalls).toHaveLength(1);
+    expect(apiKeyCalls[0]['x-api-key']).toBe('sk-ant-test-key');
+    expect(q401.registry.quotaPools.claude_pro.window5h.remainingPct).toBe(100);
+    expect(q401.registry.quotaPools.claude_pro.lastSyncedAt).toBeUndefined();
+
+    const envNetErr = setupOffline({
+      env: { ANTHROPIC_API_KEY: 'sk-ant-secret-err' },
+      fetchImpl: async () => {
+        throw new Error('connect failed with sk-ant-secret-err');
+      },
+    });
+    const qNet = await envNetErr.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(qNet.registry.quotaPools.claude_pro.lastSyncedAt).toBeUndefined();
+    expect(JSON.stringify(qNet)).not.toContain('sk-ant-secret-err');
+
+    // Clean up disposable tmp repos
+    env1.r.cleanup();
+    envExpired.r.cleanup();
+    env401.r.cleanup();
+    envNetErr.r.cleanup();
   });
 });

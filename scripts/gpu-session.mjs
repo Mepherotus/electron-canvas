@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * @module scripts/gpu-session.mjs — Runs a command or async callback against an on-demand GPU: llvmpipe in place, or a headless Windows Chrome bound to the Intel iGPU or the RTX 3070, serialized per profile and torn down on exit.
- * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
- * @anti-scope Must never touch the operator's Chrome on port 9222 or its profile, never use `--gpu-preference` (it has no effect), never call `process.exit` inside `withChromeSession`, and never stop a process that does not carry this session's `--user-data-dir`.
+ * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `runPowerShell`, `countChromeProcesses`, `stopChromeProcesses`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
+ * @anti-scope Must never attach to or stop an existing Chrome on port 9222 or the manual `C:\temp\agy-webgpu-profile` profile, never use `--gpu-preference` (it has no effect), never call `process.exit` inside `withChromeSession`, and never stop a process that does not carry the session's `--user-data-dir`.
  * @invariants
- * - IF the requested port is 9222 or already serving, THEN THE session SHALL throw `PortBusyError` (or exit 2 from the CLI) without spawning anything.
- * - BEFORE spawning or touching a profile, `withChromeSession` SHALL acquire `/tmp/electron-canvas-chrome-<adapter>.lock` via a held `flock` child (re-entrant when `ELECTRON_CANVAS_CHROME_LOCK_HELD=1`), throwing `ChromeLockTimeoutError` (CLI exit 75) on timeout.
- * - THE session SHALL keep separate `C:\temp\ec-session-intel` and `C:\temp\ec-session-nvidia` profiles, so each GPU keeps its own persistent shader cache.
+ * - IF the requested port is already serving, or is 9222 without `allowOperatorPort`, THEN THE session SHALL throw `PortBusyError` (or exit 2 from `gpu:session`, which always refuses 9222) without spawning anything.
+ * - BEFORE spawning or touching a profile, `withChromeSession` SHALL acquire `/tmp/electron-canvas-chrome-<lockKey>.lock` (`lockKey` defaulting to `'browser-' + adapter` when `profile` is overridden, else `<adapter>`) via a held `flock` child (re-entrant when `ELECTRON_CANVAS_CHROME_LOCK_HELD=1`), throwing `ChromeLockTimeoutError` (CLI exit 75) on timeout.
+ * - THE session SHALL keep separate `C:\temp\ec-session-intel`, `C:\temp\ec-session-nvidia`, and any custom `profile` directories, so each GPU and session kind keeps its own persistent shader cache.
  * - WHEN the adapter is `nvidia`, THE session SHALL pass `--force_high_performance_gpu` alongside `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, and `--disable-backgrounding-occluded-windows`.
  * - IF the adapter Chrome reports is not the requested vendor, THEN `withChromeSession` SHALL tear down and throw `WrongAdapterError` (CLI exit 3) without running the callback or command.
  * - WHEN the callback or command finishes, throws, or a signal runs the shared LIFO cleanup stack, THE session SHALL send CDP `Browser.close` and confirm by command line that no process with its profile remains.
@@ -26,6 +26,7 @@ const OPERATOR_PORT = 9222;
 const READY_TIMEOUT_MS = 30_000;
 const CLOSE_TIMEOUT_MS = 6_000;
 const VENDOR_TIMEOUT_MS = 10_000;
+const POWERSHELL_TIMEOUT_MS = 8_000;
 const POLL_MS = 100;
 const EXIT_REFUSED = 2;
 const EXIT_WRONG_ADAPTER = 3;
@@ -208,12 +209,12 @@ export function parseSessionArgs(argv) {
   return { adapter, port, command };
 }
 
-export function chromeArguments(adapter, port) {
+export function chromeArguments(adapter, port, profile = profileFor(adapter)) {
   return [
     '--headless=new',
     `--remote-debugging-port=${port}`,
     '--remote-debugging-address=127.0.0.1',
-    `--user-data-dir=${profileFor(adapter)}`,
+    `--user-data-dir=${profile}`,
     '--no-first-run',
     '--no-default-browser-check',
     '--enable-unsafe-webgpu',
@@ -273,17 +274,48 @@ async function queryVendor(port) {
   return vendor;
 }
 
-function runPowerShell(script) {
+export function runPowerShell(script, timeoutMs = POWERSHELL_TIMEOUT_MS, spawnFn = spawn) {
   return new Promise((resolve) => {
-    const child = spawn(POWERSHELL, ['-NoProfile', '-Command', script], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawnFn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
     let out = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.on('error', () => resolve(''));
-    child.on('close', () => resolve(out));
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish('');
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on('data', (d) => (out += d));
+    child.on('error', () => finish(''));
+    child.on('close', () => finish(out));
   });
 }
 
-const processFilter = (profile) => `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' }`;
+const processFilter = (profile) => {
+  if (typeof profile !== 'string' || !profile || /['"`$]/.test(profile)) {
+    throw new Error(`Invalid Chrome profile path: ${String(profile)}`);
+  }
+  return `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' }`;
+};
+
+export async function countChromeProcesses(profile) {
+  return Number((await runPowerShell(`(${processFilter(profile)} | Measure-Object).Count`)).trim()) || 0;
+}
+
+export function stopChromeProcesses(profile) {
+  return runPowerShell(`${processFilter(profile)} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`);
+}
 
 const realDeps = {
   acquireLock: acquireChromeLock,
@@ -291,8 +323,8 @@ const realDeps = {
   queryVendor,
   spawnChrome: (args) => spawn(CHROME_EXE, args, { stdio: 'ignore', detached: true }).unref(),
   closeBrowser: (version) => cdpCall(version.webSocketDebuggerUrl, 'Browser.close').catch(() => {}),
-  countProcesses: async (profile) => Number((await runPowerShell(`(${processFilter(profile)} | Measure-Object).Count`)).trim()) || 0,
-  stopProcesses: (profile) => runPowerShell(`${processFilter(profile)} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`),
+  countProcesses: countChromeProcesses,
+  stopProcesses: stopChromeProcesses,
   runCommand: (command, env) =>
     new Promise((resolve) => {
       const child = spawn(command[0], command.slice(1), { stdio: 'inherit', env: { ...process.env, ...env } });
@@ -306,7 +338,14 @@ const realDeps = {
  * and always tears down in `finally`. Never calls `process.exit`.
  */
 export async function withChromeSession(
-  { adapter, port = DEFAULT_PORT, lockTimeoutS = Number(process.env.GPU_LOCK_TIMEOUT ?? 600) },
+  {
+    adapter,
+    port = DEFAULT_PORT,
+    lockTimeoutS = Number(process.env.GPU_LOCK_TIMEOUT ?? 600),
+    profile,
+    lockKey,
+    allowOperatorPort = false,
+  },
   fn,
   deps = realDeps,
   onSignal,
@@ -317,15 +356,18 @@ export async function withChromeSession(
   if (!Number.isInteger(port) || port <= 0) {
     throw new Error('--port must be a port number.');
   }
-  if (port === OPERATOR_PORT) {
+  if (port === OPERATOR_PORT && !allowOperatorPort) {
     throw new PortBusyError(port, "Port 9222 belongs to the operator's Chrome.");
   }
 
+  const effectiveProfile = profile ?? profileFor(adapter);
+  const effectiveLockKey = lockKey ?? (profile ? `browser-${adapter}` : adapter);
+
   const resolvedDeps = { ...realDeps, ...deps };
   const prevLockHeld = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
-  const lock = await resolvedDeps.acquireLock(adapter, lockTimeoutS);
+  const lock = await resolvedDeps.acquireLock(effectiveLockKey, lockTimeoutS);
   if (!lock.ok) {
-    throw new ChromeLockTimeoutError(adapter, lockTimeoutS);
+    throw new ChromeLockTimeoutError(effectiveLockKey, lockTimeoutS);
   }
   process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = '1';
 
@@ -347,7 +389,6 @@ export async function withChromeSession(
       throw new PortBusyError(port);
     }
 
-    const profile = profileFor(adapter);
     let tornDown = null;
     let version = null;
     const teardown = () => {
@@ -356,9 +397,9 @@ export async function withChromeSession(
           if (version) await Promise.race([resolvedDeps.closeBrowser(version), sleep(CLOSE_TIMEOUT_MS)]);
           const deadline = Date.now() + CLOSE_TIMEOUT_MS;
           while ((await resolvedDeps.fetchVersion(port)) && Date.now() < deadline) await sleep(POLL_MS);
-          if ((await resolvedDeps.countProcesses(profile)) > 0) {
-            await resolvedDeps.stopProcesses(profile);
-            console.error(`[gpu-session] Stopped processes left on ${profile}.`);
+          if ((await resolvedDeps.countProcesses(effectiveProfile)) > 0) {
+            await resolvedDeps.stopProcesses(effectiveProfile);
+            console.error(`[gpu-session] Stopped processes left on ${effectiveProfile}.`);
           }
         } finally {
           await releaseLockOnce();
@@ -375,7 +416,7 @@ export async function withChromeSession(
     }
 
     try {
-      resolvedDeps.spawnChrome(chromeArguments(adapter, port));
+      resolvedDeps.spawnChrome(chromeArguments(adapter, port, effectiveProfile));
       const deadline = Date.now() + READY_TIMEOUT_MS;
       while (!version && Date.now() < deadline) {
         version = await resolvedDeps.fetchVersion(port);

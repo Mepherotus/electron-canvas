@@ -20,7 +20,7 @@ Applies to every phase. Keep your reasoning and output concise. ADR-0021 overrid
 5. **Visual review (any UI-visible change).**
    * Run `node scripts/cdp-visual-check.mjs --label <name>`, or import `runVisualCheck` for a multi-step gate. Do not hand-write a CDP script. Capture before and after at 1920×1080 and 390×844.
    * Its `PASS` proves a clean load, not a correct picture. Open every screenshot and say what it shows. The 390×844 canvas is empty until `UX-3` fixes it.
-   * Probe ports 8124 and 9222 before starting a server, so you reuse one that is running.
+   * Probe ports 8124 and 9222 (or `npm run browser:status`) before starting a server or browser, so you reuse one that is running; for MCP/live browser inspection use `npm run browser:up` / `browser:down` (Intel iGPU on `9222`, on-demand `serve.js --local-only` on `8124`), or omit `--cdp` on `cdp-visual-check.mjs` so it uses an isolated `intel` session (`9333`).
    * Manual runs: the app saves on `pagehide`, so clearing storage while it is loaded does not stick. Navigate to `about:blank`, run `Storage.clearDataForOrigin`, navigate back, and poll until `#experiment-select` has options, because `Page.navigate` and `Page.reload` return before `initApp` finishes.
 6. **Keep contracts in sync.** Update the `@invariants` of every touched file. Append an amendment to every ADR whose contract changes. Update `docs/UI-UX-SPEC.md` and the mockup for UI changes.
 7. **Verification gate.**
