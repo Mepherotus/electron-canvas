@@ -690,7 +690,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Deleted the duplicate; treated the reads as legitimate; accepted the injected cold path.
 - **Suspected cause:** (1) `resolve_goldfish` is not idempotent (the TOOLS-2 spec scheduled this fix; check whether it landed). (2) The guard's tamper rule treats reads of its own source as tampering. (3) The manual long-running server.
 - **Proposed fix:** (1) verify the dedupe in `.agents/tools/repo-tools/src/core.mjs` with a test. (2) `scripts/goldfish-guard.mjs` → flag only writes to guard files, not reads. (3) `TOOLS-4` `browser:up`/`browser:down` replaces the manual server.
-- **Status:** (1) adopted → `.agents/tools/repo-tools/src/core.mjs` (TOOLS-2, landed after the approval call); (2) and (3) scheduled → `TOOLS-4`
+- **Status:** (1) adopted → `.agents/tools/repo-tools/src/core.mjs` (TOOLS-2, landed after the approval call); (2) and (3) adopted → `scripts/goldfish-guard.mjs` & `scripts/browser-session.mjs` (`222d3cb`)
 
 ### 2026-11-10 | GPU-ONLY-7 | minor | tooling
 - **Agent:** elephant · Claude Code / Claude Fable 5.2
@@ -720,7 +720,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Verified the citations by hand; reran the note through `npx tsx`.
 - **Suspected cause:** (1) The squeeze does not strip wrapping straight or curly quotes. (2) Unknown; possibly `npm run --silent` with a long quoted argument.
 - **Proposed fix:** (1) Strip leading and trailing `"`, `'`, `“` and `”` from the captured quote in `unverifiedCitations`, with a test on a quoted citation. (2) Reproduce, then fix in `scripts/ladder.ts` or document `npx tsx` for notes in `docs/AGENT-COMMANDS.md`.
-- **Status:** (1) scheduled → TOOLS-4; (2) adopted → docs/AGENT-COMMANDS.md § Ladder and Elephant Packs
+- **Status:** (1) adopted → `.agents/tools/repo-tools/src/core.mjs` (`222d3cb`); (2) adopted → docs/AGENT-COMMANDS.md § Ladder and Elephant Packs
 
 ### 2026-11-10 | PHYS-0C | major | workflow
 - **Agent:** elephant · Claude Code (Opus 5.5)
@@ -771,3 +771,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `PHYS-1B1` prompt step 5 enumerated `AGENTS.md`, ADRs, `docs/architecture.md`, and `docs/KNOWN-INCONSISTENCIES.md`, omitting `docs/llms.txt`, `README.md`, and the skills.
 - **Proposed fix:** Keep `docs/llms.txt`, `README.md`, and domain skills in the Elephant drift-audit checklist (`elephant-contract.md` §4 item 3 already covers them), and note `f3-energy-through-field` test addition + `src/webgpu/AGENTS.md:5` cleanup on `PHYS-1B2`.
 - **Status:** adopted → `docs/llms.txt`, `README.md`, `docs/KNOWN-INCONSISTENCIES.md`, `.agents/plugins/electron-canvas/skills/*`, and `PHYS-1B2` handoff note
+
+### 2026-11-16 | TOOLS-4 | minor | tooling
+- **Agent:** elephant · Antigravity / Gemini 4 Carbon (High)
+- **Task:** Drift audit of `TOOLS-4` (`222d3cb`) and implementation of the zero-dependency single-file HTML collaborator bundler (`scripts/build-singlefile.mjs`, `npm run build:single`).
+- **Friction:** Zero code, header, doc, or mutation-gate drift in `222d3cb` (`complete_worker` passed all 4 gates, `PHYS-1B1` hardened mutation gate `failures: []` intact at `gitHead: b34fe7d`, and live `browser:up` -> CDP Intel check -> `browser:down` left `0` survivors). Calling `call_mcp_tool` on `electron-canvas_repo-tools` returned `"repo-tools" is not installed or not on PATH` because `npm link` under NVM lacks the `/usr/local/bin/repo-tools` symlink that `wgsl-tools` has (`docs/AGENT-COMMANDS.md:102`).
+- **Impact:** One failed MCP call (< 2 s); invoked `createRepoTools({ root })` from `.agents/tools/repo-tools/src/core.mjs` directly via `node --input-type=module`.
+- **Workaround:** Used `createRepoTools` directly in Node and documented the `/usr/local/bin/repo-tools` NVM symlink alongside `createRepoTools` in `docs/AGENT-COMMANDS.md`.
+- **Suspected cause:** Antigravity's plugin launcher starts outside NVM's shell `PATH`, so bare `repo-tools` in `mcp_config.json` requires `/usr/local/bin/repo-tools` just like `/usr/local/bin/wgsl-tools`.
+- **Proposed fix:** `docs/AGENT-COMMANDS.md § Repo MCP` → Document `sudo ln -s "$(npm prefix -g)/bin/repo-tools" /usr/local/bin/repo-tools` for NVM setups and direct `createRepoTools` Node fallback; adopt `TOOLS-4` Worker atomic-hook-edit and WSL2 PowerShell/`curl` probe notes into `worker-contract.md` and `docs/AGENT-COMMANDS.md`.
+- **Status:** adopted → `docs/AGENT-COMMANDS.md`, `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md`, `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md`

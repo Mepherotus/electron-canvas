@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js",
     "build:app": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js",
+    "build:single": "node scripts/build-singlefile.mjs",
     "serve": "node scripts/serve.js",
     "serve:lan": "node scripts/serve.js --lan",
     "server:info": "node scripts/server-info.js",

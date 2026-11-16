@@ -241,7 +241,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G2 tallied headings by hand and used full-file Reads for `docs/audits/*-mutants.json`. The coordinator Read the log file directly.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` search-root rule excludes `.agent/tmp` and `docs/audits`, and the lock also denies coordinator Grep on `docs/logs/`.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file, and on `docs/logs/` for the coordinator; or have the stage-file generator emit a verified counts-line template.
-- **Status:** scheduled → TOOLS-4
+- **Status:** adopted → `scripts/goldfish-guard.mjs` (`222d3cb`)
 
 ### 2026-11-14 | TOOLS-5 | minor | tooling
 - **Agent:** Goldfish coordinator · Claude Code / claude-opus-5-5
@@ -251,7 +251,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G1 and G2 verified counts by Read; G5 read each `vitest*.config.ts` directly; the coordinator Read the log file directly.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` still denies Grep on a stage's own `.agent/tmp/` output and coordinator Grep on `docs/logs/` (same cause as the PHYS-1A entry scheduled to TOOLS-4), and its Glob check does not match repo-root glob patterns such as `vitest*.config.ts` against the allowed roots.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on a stage's own output file and coordinator Grep on `docs/logs/`, and match repo-root Glob patterns (`vitest*.config.ts`, `tsconfig*.json`) against the allowed root list.
-- **Status:** scheduled → TOOLS-4
+- **Status:** adopted → `scripts/goldfish-guard.mjs` (`222d3cb`)
 
 ### 2026-11-15 | PHYS-1B1 | major | tooling
 - **Agent:** Goldfish coordinator · Claude Code / claude-opus-5-5
@@ -261,4 +261,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Exact-path and full-file Reads in place of Grep/Glob. Reasoned mutant verdicts and hand estimates, which the stage files mark as such.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` still blocks Grep/Glob on `docs/audits/`, the repo root and a stage's own `.agent/tmp/` file (same cause as the PHYS-1A and TOOLS-5 entries scheduled to TOOLS-4). `GOLDFISH_STAGE_TOOLS` (`.agents/tools/repo-tools/src/core.mjs:106`) gives stages no way to execute mutants or solvers.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Glob/Grep on `docs/audits/*-mutants.json`, repo-root config files and a stage's own output file. `references/goldfish-contract.md §Stages G3/G4` → state that mutant verdicts and physics numbers are reasoned estimates unless a run artifact is cited, or put the regression mutant filenames in the slice.
-- **Status:** scheduled → TOOLS-4 (guard Glob/Grep on `docs/audits/*-mutants.json`, repo-root config/`AGENTS.md`, and own stage file); adopted → `docs/IMPLEMENTATION-LADDER.md` § Phase `PHYS-1B1` (explicit regression mutant paths)
+- **Status:** adopted → `scripts/goldfish-guard.mjs` (`222d3cb`) & `docs/IMPLEMENTATION-LADDER.md` § Phase `PHYS-1B1` (explicit regression mutant paths)

@@ -54,6 +54,7 @@ Inspect `git --no-optional-locks diff --stat HEAD~1..HEAD` (`HEAD~2..HEAD` for a
 5. **Regenerate:** run `npm run graph:docs` and `npm test`.
 6. **Test pins:** recount test cases a downstream phase names. After an `it.fails` flip, check the title and comments no longer describe the old failure.
 7. **Mutation reports:** an audit edit to `src/` or `tests/`, outside `tests/scripts/`, moves past the report's `gitHead`. Commit, rerun `mutation:hardened`, and commit the new report.
+8. **Shareable bundle:** after committing and pushing the Drift Audit, re-run `npm run build:single -- --phase <ID>` (when `build:single` is configured) so `artifacts/share/electron-canvas-latest.html` stamps the final pushed commit SHA.
 
 End the audit with a ladder note or log entry containing `Drift audit of <ID>`: `elephant_checkpoint` reads it to know the audit happened.
 

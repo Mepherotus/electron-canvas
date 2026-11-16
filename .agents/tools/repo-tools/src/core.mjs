@@ -25,6 +25,7 @@
  * - WHEN `complete_worker` passes and the ladder marks the phase `DONE`, THE repo tools SHALL delete that phase's `.agent/tmp/` files, so finished phases cannot reach a later review.
  * - WHEN `dispatch_goldfish` starts a review, or `complete_worker` deletes a finished phase's files, THE repo tools SHALL also delete every other phase's `phase-<ID>-*` files, except a phase with a live Goldfish lock, a phase `IN_PROGRESS`, or an unfinished phase holding a gate file.
  * - WHEN `complete_goldfish` or `resolve_goldfish` finishes and `scripts/export-audit-artifacts.mjs` exists, THE repo tools SHALL run it for that phase, and `resolve_goldfish` SHALL regenerate the slice first, so the reviewer's files carry the resolved spec; an export failure SHALL be reported and SHALL NOT change the gate.
+ * - WHEN `complete_worker` passes and `package.json` defines `scripts['build:single']`, THE repo tools SHALL invoke `node scripts/build-singlefile.mjs --phase <ID>` best-effort and return `shareBundle` path and size metadata without altering the gate verdict.
  * @see ../../../../scripts/ladder.ts
  * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../../../scripts/mutation-precheck.mjs
@@ -1710,6 +1711,51 @@ export function createRepoTools({
     return { pendingGraphFinalizer: started };
   };
 
+  /** Best-effort single-file HTML bundle when `package.json` defines `scripts['build:single']` (keeping the generic pipeline seam clean). */
+  const buildShareBundle = (id) => {
+    const pkg = readJson(path.join(root, 'package.json'));
+    if (typeof pkg?.scripts?.['build:single'] !== 'string') return {};
+    const script = path.join(root, 'scripts', 'build-singlefile.mjs');
+    if (!fs.existsSync(script)) {
+      return { shareBundle: { ok: false, error: 'scripts/build-singlefile.mjs is missing.' } };
+    }
+    try {
+      const res = spawnSync(process.execPath, [script, '--phase', id], {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+        timeout: EXPORT_TIMEOUT_MS,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      if (res.status !== 0) {
+        return { shareBundle: { ok: false, error: `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().slice(-500) } };
+      }
+      const line = String(res.stdout ?? '').split('\n').reverse().find((l) => l.trim().startsWith('{'));
+      if (line) {
+        const parsed = JSON.parse(line);
+        return {
+          shareBundle: {
+            ok: true,
+            latestPath: parsed.latestPath ?? null,
+            phasePath: parsed.phasePath ?? null,
+            bytes: parsed.bytes ?? null,
+            shortSha: parsed.shortSha ?? null,
+          },
+        };
+      }
+      const outDir = (typeof env?.EC_SHARE_OUT_DIR === 'string' && env.EC_SHARE_OUT_DIR.trim()) ? env.EC_SHARE_OUT_DIR.trim() : 'artifacts/share';
+      const latestAbs = path.resolve(root, outDir, 'electron-canvas-latest.html');
+      if (fs.existsSync(latestAbs)) {
+        const bytes = fs.statSync(latestAbs).size;
+        const rel = path.relative(root, latestAbs).split(path.sep).join('/');
+        return { shareBundle: { ok: true, latestPath: rel.startsWith('..') ? latestAbs : rel, phasePath: null, bytes } };
+      }
+      return { shareBundle: { ok: false, error: 'build-singlefile produced no output metadata.' } };
+    } catch (err) {
+      return { shareBundle: { ok: false, error: (err?.message ?? String(err)).slice(-500) } };
+    }
+  };
+
   const completeWorker = async ({ phaseId, mode }) => {
     const id = requirePhase(phaseId);
     const gates = [];
@@ -1724,7 +1770,8 @@ export function createRepoTools({
     add('graph-finalized', state === 'finalized', `state: ${state}`);
     const passed = gates.every((g) => g.ok);
     const finalizer = state === 'finalized' ? {} : await startGraphFinalizer(id, mode);
-    return { passed, phaseId: id, gates, ...finalizer, cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [] };
+    const share = passed ? buildShareBundle(id) : {};
+    return { passed, phaseId: id, gates, ...finalizer, ...share, cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [] };
   };
 
   const restoreLocks = () => {

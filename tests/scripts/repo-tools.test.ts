@@ -748,6 +748,42 @@ describe('repo tools', () => {
       await expect(failed.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: false, cleaned: [] });
       expect(existsSync(failed.tmp(`phase-${ID}-slice.md`))).toBe(true);
     });
+
+    it('invokes build:single best-effort when package.json defines scripts["build:single"] without failing passed on bundler errors', async () => {
+      const e = passing(LADDER('DONE'));
+      const noScriptRes = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect('shareBundle' in noScriptRes).toBe(false);
+
+      const withBundle = passing(LADDER('DONE'));
+      withBundle.r.write('package.json', JSON.stringify({ name: 'tmp', scripts: { 'build:single': 'node scripts/build-singlefile.mjs' } }));
+      withBundle.r.write(
+        'scripts/build-singlefile.mjs',
+        'const idx = process.argv.indexOf("--phase"); const p = idx >= 0 ? process.argv[idx + 1] : null; console.log(JSON.stringify({ ok: true, phase: p, shortSha: "abc1234", latestPath: "artifacts/share/electron-canvas-latest.html", phasePath: `artifacts/share/electron-canvas-${p}-abc1234.html`, bytes: 4321 }));\n',
+      );
+      const okRes = await withBundle.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(okRes).toMatchObject({
+        passed: true,
+        shareBundle: {
+          ok: true,
+          latestPath: 'artifacts/share/electron-canvas-latest.html',
+          phasePath: `artifacts/share/electron-canvas-${ID}-abc1234.html`,
+          bytes: 4321,
+          shortSha: 'abc1234',
+        },
+      });
+
+      const brokenBundle = passing(LADDER('DONE'));
+      brokenBundle.r.write('package.json', JSON.stringify({ name: 'tmp', scripts: { 'build:single': 'node scripts/build-singlefile.mjs' } }));
+      brokenBundle.r.write('scripts/build-singlefile.mjs', 'console.error("esbuild boom"); process.exit(1);\n');
+      const errRes = await brokenBundle.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(errRes).toMatchObject({
+        passed: true,
+        shareBundle: {
+          ok: false,
+          error: expect.stringContaining('esbuild boom'),
+        },
+      });
+    });
   });
 
   describe('dispatch_goldfish purge', () => {

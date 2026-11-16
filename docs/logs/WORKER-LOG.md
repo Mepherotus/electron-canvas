@@ -366,7 +366,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Removed the duplicate line externally, verified `node --check scripts/goldfish-guard.mjs`, and applied all remaining edits to `scripts/goldfish-guard.mjs` and `.claude/settings.json` as single atomic valid-syntax replacements.
 - **Suspected cause:** Multi-hunk parallel edits to a live `PreToolUse` hook file create an invalid intermediate file state between sequential tool executions.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` → Note that edits to live hook/settings scripts (`scripts/goldfish-guard.mjs`, `.agents/hooks.json`, `.claude/settings.json`) must each leave valid syntax in a single atomic replacement.
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` item 6
 
 ### 2026-11-16 | TOOLS-4 | minor | environment
 - **Agent:** Worker · Antigravity / Gemini 4 Hydrogen (XHigh)
@@ -376,4 +376,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Hardened `runPowerShell` in `scripts/gpu-session.mjs` with `-NonInteractive`, `stdio: ['ignore', 'pipe', 'ignore']`, and an `8_000` ms `SIGKILL` timeout (covered by unit test in `tests/scripts/gpu-session.test.ts`), and used `curl --noproxy '*' --connect-timeout 2` / Node `AbortSignal.timeout` / `tasklist.exe` for shell probes.
 - **Suspected cause:** WSL2 Windows interop `powershell.exe` can wedge on stdin/WMI without `-NonInteractive`, `stdio: 'ignore'`, and a bounded timeout; WSL2 mirrored loopback drops/delays SYNs on closed `127.0.0.1` ports.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` → Document `-NoProfile -NonInteractive` + `timeout` + `< /dev/null` for any Windows `powershell.exe` probe and `--noproxy '*' --connect-timeout 2` for `127.0.0.1` `curl` probes.
-- **Status:** open
+- **Status:** adopted → `docs/AGENT-COMMANDS.md` § Local Server and Browser & `scripts/gpu-session.mjs` (`222d3cb`)
