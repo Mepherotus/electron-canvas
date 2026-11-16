@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-1B1",
+  "note": "Snippets are pinned verbatim in the PHYS-1B1 spec in docs/IMPLEMENTATION-LADDER.md so each originalSnippet matches exactly once (0 INVALID). Keep local variable names (accRho, qPad, q00, stepElastance, sweeps, vBridge, jExt, delta, n00) verbatim.",
+  "mutants": [
+    {
+      "id": "B1",
+      "targetFile": "src/webgpu/stages/deposit.ts",
+      "targetTest": "tests/gpu/engine.test.ts",
+      "archetype": "deposit-folds-pad-rho",
+      "originalSnippet": "rho[idx] = f32(accRho) / (CHARGE_SCALE * params.dx * params.dx) + rho[2u * nRho + idx];",
+      "mutatedSnippet": "rho[idx] = f32(accRho) / (CHARGE_SCALE * params.dx * params.dx);",
+      "failureMode": "depositConvert omits continuous pad reservoir charge rho[2*nRho + idx] from total rho[0..nRho), breaking discrete Gauss's law eps0 * div(E) == rho and sum(rho) * dx^2 == snapshotTotalCharge across driven steps.",
+      "analyticalOracle": "500-step driven loopWithSwitchScene in tests/gpu/engine.test.ts: gaussError(state.grid) <= g1 + 1e-3 and |sum(snap2.rho) * dx^2 - snapshotTotalCharge(snap2)| <= 1e-4."
+    },
+    {
+      "id": "B2",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "total-charge-includes-rho-pad",
+      "originalSnippet": "return q - activeElectrons + qPad;",
+      "mutatedSnippet": "return q - activeElectrons;",
+      "failureMode": "snapshotTotalCharge omits continuous sub-quantum pad reservoir charge qPad = sum(rhoPad) * dx^2, reporting spurious charge drift whenever net sub-quantum qPad != 0.",
+      "analyticalOracle": "Unit snapshot charge oracle in tests/webgpu/evaluators.test.ts (plus single-pad grounded step check in tests/gpu/engine.test.ts): snapshotTotalCharge(snap) includes sub-quantum qPad = sum(rhoPad) * dx^2 = +0.35 at dx = 0.5 to <= 1e-6."
+    },
+    {
+      "id": "B3",
+      "targetFile": "src/sim/psu.ts",
+      "targetTest": "tests/sim/psu.test.ts",
+      "archetype": "exact-cic-dual-cell-pad-overlap",
+      "originalSnippet": "const w = 0.25 * (q00 + q10 + q01 + q11);",
+      "mutatedSnippet": "const w = q00 && q10 && q01 && q11 ? 1.0 : 0.0;",
+      "failureMode": "buildElectrodeDriveData replaces exact 4-quadrant dual-cell CIC overlap w_pad in {0, 0.25, 0.5, 0.75, 1.0} with strict 4-cell interior inset, starving 1x1 pads to zero area and shrinking 4x3 pads by 50%.",
+      "analyticalOracle": "Exact area identity in tests/sim/psu.test.ts across 1x1, 2x1, 4x3, and 8x4 pads: sum(w_pad) * dx^2 == N_sites(eId) to < 1e-12."
+    },
+    {
+      "id": "B4",
+      "targetFile": "src/sim/psu.ts",
+      "targetTest": "tests/sim/psu.test.ts",
+      "archetype": "sponge-disjoint-bridge-support",
+      "originalSnippet": "if (i < 4 || i > nx - 5 || j <= 4 || j >= ny - 4) {",
+      "mutatedSnippet": "if (j === 0 || j === ny) {",
+      "failureMode": "buildBranchWeights lets horizontal bridge basis edges gx enter the 4-Yee-cell outer open-boundary Bz sponge, where sponge damping masquerades as a V_bridge(E) drop and pumps ~24% phantom I_ext into wide strips.",
+      "analyticalOracle": "Sponge disjointness oracle in tests/sim/psu.test.ts on absorbing scenes with pads >= 2 sites from walls (uniformStrip, L01..L11): every non-zero gx/gy edge borders only Bz cells with min(distX, distY) >= 4, and F1 width scaling I(H=6)/I(H=3) in [1.6, 2.4]."
+    },
+    {
+      "id": "B5",
+      "targetFile": "src/sim/psu.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "zero-r-int-bridge-elastance",
+      "originalSnippet": "const stepElastance = eps0 > 0 ? dt / eps0 : 0.0;",
+      "mutatedSnippet": "const stepElastance = eps0 > 0 ? (4.0 * dt) / eps0 : 0.0;",
+      "failureMode": "Bridge elastance matrix M_ab scales step elastance by 4x, under-driving single-step vacuum V_bridge(E) to 0.25 * V instead of exact 1.0 * V.",
+      "analyticalOracle": "Single-step vacuum bridge oracle in tests/gpu/tier1-fields.test.ts: after 1 advanceE on zero-field dirichletBox(24, 16, 4), collocated V_bridge(E) == 4.0 V within 1e-5."
+    },
+    {
+      "id": "B6",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "setup-decouples-dirichlet-phi-from-e",
+      "originalSnippet": "relaxDirichletPhi(grid, sweeps, false, world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);",
+      "mutatedSnippet": "relaxDirichletPhi(grid, sweeps, true, world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);",
+      "failureMode": "refreshElectrodes couples initial host Dirichlet phi into grid.ex/grid.ey at t = 0, injecting non-Gauss boundary charge onto grid.ex/ey without corresponding rho_pad and violating t = 0 Gauss's law.",
+      "analyticalOracle": "dampedWall + dirichletRelaxation setup Gauss oracle in tests/sim/simState.test.ts: buildSimState satisfies gaussError(state.grid) < 1e-9 at t = 0 even with source.voltage != 0."
+    },
+    {
+      "id": "B7",
+      "targetFile": "src/sim/bonds.ts",
+      "targetTest": "tests/sim/psu.test.ts",
+      "archetype": "conduction-pad-reservoir-headroom",
+      "originalSnippet": "for (let r = 0; r < 128; r++) {",
+      "mutatedSnippet": "for (let r = 0; r < 0; r++) {",
+      "failureMode": "populate allocates zero dormant bound == 2 reservoir electrons on conduction electrodes, starving negative-pad electron spawning during open-circuit capacitor charging (L04) and symmetric startup.",
+      "analyticalOracle": "dampedWall populate oracle in tests/sim/psu.test.ts: populate allocates 128 bound == 2 inactive reservoir slots per conduction electrode and 0 on insulated gates."
+    },
+    {
+      "id": "B8",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "collocated-v-bridge-line-integral-sign",
+      "originalSnippet": "vBridge -= gVal * fieldEB[k] * dx2;",
+      "mutatedSnippet": "vBridge += gVal * fieldEB[k] * dx2;",
+      "failureMode": "solveTheveninDrive flips the sign of V_bridge(E) = -sum(g_b * E * dx^2), turning negative feedback dv = emf - V_bridge into positive feedback that doubles |E| every step (exponential blowup).",
+      "analyticalOracle": "Vacuum dirichletBox(24, 16, 4) stability and voltage oracle in tests/gpu/tier1-fields.test.ts: V_bridge(E) converges to +4.0 V and stays bounded over 400 steps."
+    },
+    {
+      "id": "B9",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "ampere-bridge-current-sign",
+      "originalSnippet": "fieldEB[idx] -= dtOverEps0 * jExt;",
+      "mutatedSnippet": "fieldEB[idx] += dtOverEps0 * jExt;",
+      "failureMode": "applyBridgeDrive adds +(dt/eps0)*J_ext instead of Ampere's -(dt/eps0)*J_ext, inverting terminal polarity and violating discrete Gauss's law eps0 * div(E) == rho.",
+      "analyticalOracle": "Vacuum dirichletBox(24, 16, 4) in tests/gpu/tier1-fields.test.ts: V_bridge(E) == +4.0 V (mutated gives -4.0 V and exponential runaway) and discrete Gauss residual < 1e-5."
+    },
+    {
+      "id": "B10",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/engine.test.ts",
+      "archetype": "bridge-pad-charge-continuity",
+      "originalSnippet": "rho[2u * nRho + idx] += delta;",
+      "mutatedSnippet": "rho[2u * nRho + idx] += 0.0;",
+      "failureMode": "applyBridgeDrive injects J_ext into E without accumulating -dt * div(J_ext) into persistent rho_pad, breaking discrete Gauss's law on the next depositConvert and starving PadReservoirStage swaps.",
+      "analyticalOracle": "500-step driven loopWithSwitchScene in tests/gpu/engine.test.ts: gaussError(state.grid) <= g1 + 1e-3 (mutated diverges > 1.0 as E accumulates uncompensated divergence)."
+    },
+    {
+      "id": "B11",
+      "targetFile": "src/webgpu/stages/pump.ts",
+      "targetTest": "tests/gpu/pump.test.ts",
+      "archetype": "reservoir-cic-compensation-sign",
+      "originalSnippet": "applyReservoirCicDelta(pos, 1.0);",
+      "mutatedSnippet": "applyReservoirCicDelta(pos, -1.0);",
+      "failureMode": "PadReservoirStage subtracts -1e from rho_pad instead of adding +1e when spawning a -1e active electron (bound: 2 -> 0), creating -2e net charge per spawn and runaway multi-swap cascade.",
+      "analyticalOracle": "Stage-isolated spawn charge-conservation oracle in tests/gpu/pump.test.ts: spawning at qPad <= -0.5 conserves snapshotTotalCharge == 0 to 1e-5 and increases qPad by +1.0e into (-0.5, +0.5)."
+    },
+    {
+      "id": "B12",
+      "targetFile": "src/webgpu/stages/pump.ts",
+      "targetTest": "tests/gpu/pump.test.ts",
+      "archetype": "reservoir-syncs-free-electron-density",
+      "originalSnippet": "rho[nRho + n00] = max(0.0, rho[nRho + n00] + q00);",
+      "mutatedSnippet": "rho[nRho + n00] = max(0.0, rho[nRho + n00]);",
+      "failureMode": "applyReservoirCicDelta fails to update free-electron count weight rho[nRho..2*nRho) on n00 during spawn/absorb, leaving stale Fermi-pressure density until the next step's deposit.",
+      "analyticalOracle": "Stage-isolated spawn/absorb free-density sync oracle in tests/gpu/pump.test.ts: sum(rho[nRho..2*nRho)) changes by +1.0 on spawn and -1.0 on absorb to 1e-5."
+    },
+    {
+      "id": "B13",
+      "targetFile": "src/webgpu/engine.ts",
+      "targetTest": "tests/gpu/pump.test.ts",
+      "archetype": "post-ampere-reservoir-stage-order",
+      "originalSnippet": "  'advanceE',\n  'halfB',\n  'pump',",
+      "mutatedSnippet": "  'advanceE',\n  'halfB',",
+      "failureMode": "FULL_STEP omits 'pump' after 'advanceE'/'halfB', leaving all injected bridge charge trapped as continuous rho_pad forever with zero discrete carrier swaps.",
+      "analyticalOracle": "FULL_STEP order and driven closed-loop transfer oracle in tests/gpu/pump.test.ts: FULL_STEP places 'pump' immediately after second 'halfB' and step() produces discrete reservoir swaps (transfers > 0)."
+    }
+  ]
+}
