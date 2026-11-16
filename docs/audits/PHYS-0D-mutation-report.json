@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-0D-mutants.json",
   "mutantsSha256": "14a26b6916f280592bc394298a813b3cf91d2e0bdf99c67b53fa55396ceb9976",
-  "gitHead": "3f22d1b09be57917e96c77edd4ffe4d5a291861a",
-  "updatedAt": "2026-11-12T20:16:08.337Z",
+  "gitHead": "b34fe7d430c86ab1a62898c12c1050a46b2e7047",
+  "updatedAt": "2026-11-16T18:20:07.071Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -185,7 +185,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-11-12T20:16:08.337Z",
+      "timestamp": "2026-11-16T18:20:07.071Z",
       "typecheckRan": true,
       "counts": {
         "total": 15,
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.014070548313579878 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/",
-          "durationMs": 13076
+          "durationMs": 14333
         },
         {
           "id": "D2",
@@ -214,7 +214,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: uniform walkable max |F| at dx=0.5: expected 1.2613601717636074 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:457:68 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helper",
-          "durationMs": 13738
+          "durationMs": 15175
         },
         {
           "id": "D3",
@@ -225,7 +225,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: FD mismatch at metal-insulator-wall-m11=0 dx=0.5 (gpu=[-15.906771946202518,-17.99194261510546], fd=[11.113857421874718,-5.052480468749909]): expected 2.453966494294023 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test",
-          "durationMs": 13865
+          "durationMs": 16371
         },
         {
           "id": "D4",
@@ -236,7 +236,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.25: expected 0.01036686209922676 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/",
-          "durationMs": 15247
+          "durationMs": 15605
         },
         {
           "id": "D5",
@@ -247,7 +247,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0419262747787645 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:401:26 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
-          "durationMs": 14492
+          "durationMs": 14750
         },
         {
           "id": "D6",
@@ -258,7 +258,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.005694612666989651 to be less than 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:537:37 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephe",
-          "durationMs": 13176
+          "durationMs": 14789
         },
         {
           "id": "D7",
@@ -269,7 +269,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:254:118 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/",
-          "durationMs": 9963
+          "durationMs": 10959
         },
         {
           "id": "D8",
@@ -280,7 +280,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.03110004803186379 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:254:118 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/",
-          "durationMs": 10119
+          "durationMs": 10793
         },
         {
           "id": "D9",
@@ -291,7 +291,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/h",
-          "durationMs": 11039
+          "durationMs": 11819
         },
         {
           "id": "D10",
@@ -302,7 +302,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] to deeply equal Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] | at expectBitExact (/home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fermi.test.ts:308:50) | at /home/mepherotus/Projects/Electron Canvas/tests",
-          "durationMs": 14223
+          "durationMs": 12420
         },
         {
           "id": "D11",
@@ -313,7 +313,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pair snapshotEnergy.fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:49:74) | at /home/mepherotus/Projects/Electron Canvas/tests/webg",
-          "durationMs": 2838
+          "durationMs": 3327
         },
         {
           "id": "D12",
@@ -324,7 +324,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.3 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:340:27 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/",
-          "durationMs": 2725
+          "durationMs": 3338
         },
         {
           "id": "D13",
@@ -335,7 +335,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4.8 to be close to 7.2, received difference is 2.4000000000000004, but expected 5e-13 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:415:25 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner",
-          "durationMs": 2794
+          "durationMs": 3427
         },
         {
           "id": "D14",
@@ -346,7 +346,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'Debye length condition violated: dx/l…' to match /grid commensurability violated/ | at /home/mepherotus/Projects/Electron Canvas/tests/sim/world.test.ts:75:38 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.",
-          "durationMs": 2291
+          "durationMs": 2832
         },
         {
           "id": "D15",
@@ -357,7 +357,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.35 to be 1 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/world.test.ts:125:40 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects",
-          "durationMs": 1172
+          "durationMs": 1334
         }
       ]
     }

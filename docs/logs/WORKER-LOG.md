@@ -347,3 +347,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The `2026-11-15` code-fit pass (`Handoff:151`) ran `L03 psuWave` and `L04` on RTX and `F1-A`/`F2-A` with a disposable `STREAM_PUMP` sub-stream indexing, without running `lessons-tier2.test.ts` (`:109-157`, `:466-470`) or `L02` `contRelDiff` (`lesson-contracts.test.ts:499`) after retiring `couplePhiToE`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-1B1`) → Authorize steady turn-on windows after retiring `couplePhiToE` (`L02` Step 1 warmup or `contRelDiff` bound in `lesson-contracts.test.ts:499`; `>= 80` frames for `s0` in `lessons-tier2.test.ts:466`), fix `f1-wide-vs-narrow` wire filter in `lessons-tier2.test.ts:109-121` to sample the active channel (`y in [25, 28)`), and pin exact `STREAM_PUMP` `pcg4d` sub-stream keys (or `swapIter` count) in `PadReservoirStage` for `F2-A`.
 - **Status:** open
+
+### 2026-11-16 | PHYS-1B1 | none | workflow
+- **Agent:** Worker · Antigravity / Gemini 4 Carbon (High)
+- **Task:** Resuming Phase `PHYS-1B1` from `W2_IMPL_IN_PROGRESS` after the 2026-11-16 Elephant unblock, applying the 4 verified first-principles fixes (`solveTheveninDrive` open-relay guard, `runPadReservoir` `swapIter < 16u` relaxation, `F2-A` `8 V` rail, `f1-wide-vs-narrow` `[32, 50] x [25, 28)` neck filter + `L02` `warm = 800` + `L04` Step 0 `100` frames), running full Dawn + RTX gates, and completing the 5-suite (`69/69`) hardened mutation gate and `graph:semantic` closeout.
+- **Friction:** None on resume — all unit (`54/54`, `966/966`), Dawn GPU (`30/30`, `198/198`), RTX Chrome (`30/30` in `281.3s`), and baseline/hardened mutation suites (`PHYS-1B1` `13/13`, `GPU-ONLY-1` `14/14`, `GPU-ONLY-2` `13/13`, `PHYS-0D` `15/15`, `PHYS-1A` `14/14`; `0 SURVIVED`, `0 INVALID`) passed on the first run, and `npm run graph:semantic` finalized cleanly (`uncached: 0`, `unlabeled: 0`).
+- **Impact:** 0 retries on resume.
+- **Workaround:** none
+- **Suspected cause:** unknown
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md §1` → Include `tests/gpu/lessons-tier2.test.ts` and `L02` `contRelDiff` in disposable code-fit runs whenever a phase retires interior potential-to-field coupling (`couplePhiToE`).
+- **Status:** open

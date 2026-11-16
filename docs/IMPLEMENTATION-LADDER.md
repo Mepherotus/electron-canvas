@@ -74,8 +74,8 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A` | Gemini Argon | `Normal` | `High` |
 | **29** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1A`, `7A` | Gemini Carbon | `Normal` | `High` |
 | **30** | **`PHYS-1A`** | `DONE` | Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics | `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D` | `PHYS-1B1` | Gemini Carbon | `Normal` | `High` |
-| **31** | **`PHYS-1B1`** | `IN_PROGRESS` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Full-Pad CIC Overlap & `F1`/`F2`/`L04` | `PHYS-1A` | `PHYS-1B2` | Gemini Carbon | `Normal` | `High` |
-| **32** | **`PHYS-1B2`** | `BLOCKED` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | Gemini Carbon | `Normal` | `High` |
+| **31** | **`PHYS-1B1`** | `DONE` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Full-Pad CIC Overlap & `F1`/`F2`/`L04` | `PHYS-1A` | `PHYS-1B2` | Gemini Carbon | `Normal` | `High` |
+| **32** | **`PHYS-1B2`** | `READY` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | Gemini Carbon | `Normal` | `High` |
 | **33** | **`PHYS-1C`** | `BLOCKED` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | Gemini Argon | `Normal` | `High` |
 | **34** | **`PHYS-2A`** | `BLOCKED` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Argon | `Normal` | `High` |
 | **35** | **`PHYS-2B`** | `BLOCKED` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
@@ -2158,7 +2158,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-1B1`: Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Full-Pad CIC Overlap & `F1`/`F2`/`L04`
 
 * **Phase ID:** `PHYS-1B1`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `PHYS-1A`
 * **Depended On By (Downstream):** `PHYS-1B2`
 * **Functional Description:**
@@ -2276,7 +2276,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-1B2`: Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement
 
 * **Phase ID:** `PHYS-1B2`
-* **Status:** BLOCKED (PHYS-1B1)
+* **Status:** READY
 * **Depends On (Upstream):** `PHYS-1B1`
 * **Depended On By (Downstream):** `PHYS-1C`
 * **Functional Description:**
@@ -2303,6 +2303,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`
   * **Checkpoint `PHYS-1B2-1` (Code-Fit Gate):** Once `PHYS-1B1` is `DONE`, verify exact 3-seed `G_neck(6)/G_neck(3)` at `1200..1600`-step window, Tier 1 + `f3-energy-through-field` Yee Poynting `balanceError <= 0.32`, visual Poynting rendering via CDP on `127.0.0.1:8124`, and `docs/audits/PHYS-1B2-mutants.json` (`0 INVALID`) before Goldfish dispatch.
+  * **[Handoff Note]:** From PHYS-1B1 DONE: active GPU electrode stack uses 3*nRho buffers.rho (rho_total, q_free, rho_pad), buildElectrodeDriveData/padOverlapWeights (src/sim/psu.ts), 8-binding WGSL_FIELDS solveTheveninDrive (@workgroup_size(64), open-relay dv=0 when sourceOn==0u && !paramUsePinnedPhi()) + CSR applyBridgeDrive + pure-Neumann/conducting diagnostic relaxPhiColor0..3, and post-second-halfB PadReservoirStage (swapIter < 16u, 788 B shared, 100% site overlap). Legacy placeholders retained for PHYS-1B2 retirement: GpuState buffers.pumpAux/minusSites, host src/sim/pump.ts, host jAlpha in src/sim/poisson.ts, Poynting renderShaders.ts scaling/phase, L03 neck width scaling it.fails, and F3 Yee Poynting balance.
 
 ---
 

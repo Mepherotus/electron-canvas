@@ -1,0 +1,321 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/PHYS-1B1-mutants.json",
+  "mutantsSha256": "7907d35a3c2562a7d2d10b40be57df9582af228422f7f7bb5242ffb99326ca58",
+  "gitHead": "b34fe7d430c86ab1a62898c12c1050a46b2e7047",
+  "updatedAt": "2026-11-16T18:15:19.812Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-11-16T18:12:24.433Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 13,
+        "KILLED": 13,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "B1",
+          "archetype": "deposit-folds-pad-rho",
+          "targetFile": "src/webgpu/stages/deposit.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "c877cf77dfe2",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.056845411658287 to be less than or equal to 0.021400196313858033 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) |",
+          "durationMs": 15319
+        },
+        {
+          "id": "B2",
+          "archetype": "total-charge-includes-rho-pad",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "83095c8af4e9",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:494:35 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/meph",
+          "durationMs": 3355
+        },
+        {
+          "id": "B3",
+          "archetype": "exact-cic-dual-cell-pad-overlap",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "530d1595a4e6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.75 to be less than 1e-12 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:219:48 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Electron%",
+          "durationMs": 21245
+        },
+        {
+          "id": "B4",
+          "archetype": "sponge-disjoint-bridge-support",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "fbec0050306f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: uniformStrip Ex Bz(i,j-1): expected 1 to be greater than or equal to 4 | at assertSpongeDisjoint (/home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:249:63) | at /home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:265:5 | at file:///home/m",
+          "durationMs": 5875
+        },
+        {
+          "id": "B5",
+          "archetype": "zero-r-int-bridge-elastance",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/gpu/tier1-fields.test.ts",
+          "diffHash": "c74d7058c2c6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
+          "durationMs": 9671
+        },
+        {
+          "id": "B6",
+          "archetype": "setup-decouples-dirichlet-phi-from-e",
+          "targetFile": "src/sim/simState.ts",
+          "targetTest": "tests/sim/simState.test.ts",
+          "diffHash": "d015d68a566e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 7.907992478181099 to be less than 1e-9 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:182:36 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/P",
+          "durationMs": 3309
+        },
+        {
+          "id": "B7",
+          "archetype": "conduction-pad-reservoir-headroom",
+          "targetFile": "src/sim/bonds.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "4aaa0f08082e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 256 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:349:44 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/E",
+          "durationMs": 19370
+        },
+        {
+          "id": "B8",
+          "archetype": "collocated-v-bridge-line-integral-sign",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/tier1-fields.test.ts",
+          "diffHash": "6cac731ac542",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:48:80) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu",
+          "durationMs": 11755
+        },
+        {
+          "id": "B9",
+          "archetype": "ampere-bridge-current-sign",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/tier1-fields.test.ts",
+          "diffHash": "16d648a47436",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:48:80) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu",
+          "durationMs": 12660
+        },
+        {
+          "id": "B10",
+          "archetype": "bridge-pad-charge-continuity",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "9d2ad5891828",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.42797955870628357 to be less than or equal to 0.021400196313858033 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 16440
+        },
+        {
+          "id": "B11",
+          "archetype": "reservoir-cic-compensation-sign",
+          "targetFile": "src/webgpu/stages/pump.ts",
+          "targetTest": "tests/gpu/pump.test.ts",
+          "diffHash": "5ab156961ebc",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 16 to be 1 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:116:47 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/Elect",
+          "durationMs": 7043
+        },
+        {
+          "id": "B12",
+          "archetype": "reservoir-syncs-free-electron-density",
+          "targetFile": "src/webgpu/stages/pump.ts",
+          "targetTest": "tests/gpu/pump.test.ts",
+          "diffHash": "e65a77b4ca7a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.006561279296875 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:130:60 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Proje",
+          "durationMs": 6923
+        },
+        {
+          "id": "B13",
+          "archetype": "post-ampere-reservoir-stage-order",
+          "targetFile": "src/webgpu/engine.ts",
+          "targetTest": "tests/gpu/pump.test.ts",
+          "diffHash": "e605dd83d05d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected -1 to be 6 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:40:21 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Ele",
+          "durationMs": 4762
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-11-16T18:15:19.812Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 13,
+        "KILLED": 13,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "B1",
+          "archetype": "deposit-folds-pad-rho",
+          "targetFile": "src/webgpu/stages/deposit.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "c877cf77dfe2",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.056845411658287 to be less than or equal to 0.021400196313858033 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) |",
+          "durationMs": 15181
+        },
+        {
+          "id": "B2",
+          "archetype": "total-charge-includes-rho-pad",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "83095c8af4e9",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:494:35 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/meph",
+          "durationMs": 3571
+        },
+        {
+          "id": "B3",
+          "archetype": "exact-cic-dual-cell-pad-overlap",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "530d1595a4e6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.75 to be less than 1e-12 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:219:48 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Electron%",
+          "durationMs": 22592
+        },
+        {
+          "id": "B4",
+          "archetype": "sponge-disjoint-bridge-support",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "fbec0050306f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: uniformStrip Ex Bz(i,j-1): expected 1 to be greater than or equal to 4 | at assertSpongeDisjoint (/home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:249:63) | at /home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:265:5 | at file:///home/m",
+          "durationMs": 6714
+        },
+        {
+          "id": "B5",
+          "archetype": "zero-r-int-bridge-elastance",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/gpu/tier1-fields.test.ts",
+          "diffHash": "c74d7058c2c6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
+          "durationMs": 9837
+        },
+        {
+          "id": "B6",
+          "archetype": "setup-decouples-dirichlet-phi-from-e",
+          "targetFile": "src/sim/simState.ts",
+          "targetTest": "tests/sim/simState.test.ts",
+          "diffHash": "d015d68a566e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 7.907992478181099 to be less than 1e-9 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/simState.test.ts:182:36 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/P",
+          "durationMs": 3431
+        },
+        {
+          "id": "B7",
+          "archetype": "conduction-pad-reservoir-headroom",
+          "targetFile": "src/sim/bonds.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "4aaa0f08082e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 256 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/sim/psu.test.ts:349:44 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/E",
+          "durationMs": 20648
+        },
+        {
+          "id": "B8",
+          "archetype": "collocated-v-bridge-line-integral-sign",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/tier1-fields.test.ts",
+          "diffHash": "6cac731ac542",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:48:80) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu",
+          "durationMs": 11203
+        },
+        {
+          "id": "B9",
+          "archetype": "ampere-bridge-current-sign",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/tier1-fields.test.ts",
+          "diffHash": "16d648a47436",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:48:80) | at /home/mepherotus/Projects/Electron Canvas/tests/gpu",
+          "durationMs": 12134
+        },
+        {
+          "id": "B10",
+          "archetype": "bridge-pad-charge-continuity",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "9d2ad5891828",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.42797955870628357 to be less than or equal to 0.021400196313858033 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 18508
+        },
+        {
+          "id": "B11",
+          "archetype": "reservoir-cic-compensation-sign",
+          "targetFile": "src/webgpu/stages/pump.ts",
+          "targetTest": "tests/gpu/pump.test.ts",
+          "diffHash": "5ab156961ebc",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 16 to be 1 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:116:47 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Projects/Elect",
+          "durationMs": 6444
+        },
+        {
+          "id": "B12",
+          "archetype": "reservoir-syncs-free-electron-density",
+          "targetFile": "src/webgpu/stages/pump.ts",
+          "targetTest": "tests/gpu/pump.test.ts",
+          "diffHash": "e65a77b4ca7a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.006561279296875 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:130:60 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Proje",
+          "durationMs": 7449
+        },
+        {
+          "id": "B13",
+          "archetype": "post-ampere-reservoir-stage-order",
+          "targetFile": "src/webgpu/engine.ts",
+          "targetTest": "tests/gpu/pump.test.ts",
+          "diffHash": "e605dd83d05d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected -1 to be 6 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/pump.test.ts:40:21 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Projects/Ele",
+          "durationMs": 4699
+        }
+      ]
+    }
+  }
+}
