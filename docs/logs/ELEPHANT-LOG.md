@@ -761,3 +761,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** none
 - **Proposed fix:** none
 - **Status:** adopted → no action needed
+
+### 2026-11-16 | PHYS-1B1 | minor | stale-doc
+- **Agent:** elephant · Antigravity / Gemini 4 Carbon (High)
+- **Task:** Drift audit of `PHYS-1B1` (`b34fe7d..306645a`: pad-buffered continuous Thevenin boundary closure, full-pad CIC overlap, `PadReservoirStage`, `F1`/`F2`/`L04` flips, and `69/69` hardened mutation closeout).
+- **Friction:** Zero code, header, ADR, test-title, or mutation-report drift in `b34fe7d..306645a` (`src/` and `tests/` match the resolved spec 100%, `headers:audit` `0` errors, `54/54` unit + Dawn `tier1-fields`/`pump` spot-checks green, `69/69 KILLED` across `PHYS-1B1`, `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`), while secondary prose in `docs/llms.txt`, `README.md`, `docs/KNOWN-INCONSISTENCIES.md` §1, and `pic-semiconductor-physics`/`webgpu-wgsl-engineering`/`didactical-physics-visualization` skills still cited retired `pinPhi`/`phiPrev`/`couplePhiToE`/16-ribbon `WGSL_PUMP`, and downstream `PHYS-1B2` referred to flipping an `f3-energy-through-field` `it.fails` in `tests/gpu/lessons-tier2.test.ts` where none exists (`lessons-tier2.test.ts` holds only `L03` neck width scaling and `L05` back-EMF `it.fails`).
+- **Impact:** Updated docs/skills outside `src/` and `tests/` (preserving `gitHead: b34fe7d` on all 5 hardened mutation reports) and recorded a `PHYS-1B2` handoff note for the `f3` test count and `src/webgpu/AGENTS.md:5` `phiPrev` prose cleanup.
+- **Workaround:** Synchronized `docs/llms.txt`, `README.md`, `docs/KNOWN-INCONSISTENCIES.md` §1, and the three domain skills in the audit commit without touching `src/` or `tests/`.
+- **Suspected cause:** `PHYS-1B1` prompt step 5 enumerated `AGENTS.md`, ADRs, `docs/architecture.md`, and `docs/KNOWN-INCONSISTENCIES.md`, omitting `docs/llms.txt`, `README.md`, and the skills.
+- **Proposed fix:** Keep `docs/llms.txt`, `README.md`, and domain skills in the Elephant drift-audit checklist (`elephant-contract.md` §4 item 3 already covers them), and note `f3-energy-through-field` test addition + `src/webgpu/AGENTS.md:5` cleanup on `PHYS-1B2`.
+- **Status:** adopted → `docs/llms.txt`, `README.md`, `docs/KNOWN-INCONSISTENCIES.md`, `.agents/plugins/electron-canvas/skills/*`, and `PHYS-1B2` handoff note

@@ -336,7 +336,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Parallelized `solveTheveninDrive` in `src/webgpu/stages/fields.ts:169-243` to `@workgroup_size(64)` (`wgVBridge`, `wgPadTargets`, `wgUniformBranchCount` = `324` B `<= 16 KB`, preserving `dispatchWorkgroups(1)` and `B8` `var vBridge: f32 = 0.0; ... vBridge -= gVal * fieldEB[k] * dx2;` verbatim); full `46`-job `test:long:rtx` completed in `233.2s` (`253.3s` wall).
 - **Suspected cause:** Handoff line 115 specified `@workgroup_size(1)` after benchmarking single-preset `L03`/`L04` runs rather than the full 8-worker `test:long:rtx` pool including `34,649`-step `zeroBias`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-1B1`) → Specify `@workgroup_size(64)` tree reduction (`324` B `var<workgroup>`, `dispatchWorkgroups(1)`) for `solveTheveninDrive` so `test:long:rtx` stays near `4 min`.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `PHYS-1B1` & `src/webgpu/stages/fields.ts` (`b34fe7d`)
 
 ### 2026-11-16 | PHYS-1B1 | blocker | tests
 - **Agent:** Worker · Antigravity / Gemini Carbon (High)
@@ -346,7 +346,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked (Handoff line 71 and Worker Contract item 3 forbid editing un-scoped coupled test windows/coordinates/bounds or tuning RNG sub-stream keys without Elephant/owner authorization).
 - **Suspected cause:** The `2026-11-15` code-fit pass (`Handoff:151`) ran `L03 psuWave` and `L04` on RTX and `F1-A`/`F2-A` with a disposable `STREAM_PUMP` sub-stream indexing, without running `lessons-tier2.test.ts` (`:109-157`, `:466-470`) or `L02` `contRelDiff` (`lesson-contracts.test.ts:499`) after retiring `couplePhiToE`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` (`PHYS-1B1`) → Authorize steady turn-on windows after retiring `couplePhiToE` (`L02` Step 1 warmup or `contRelDiff` bound in `lesson-contracts.test.ts:499`; `>= 80` frames for `s0` in `lessons-tier2.test.ts:466`), fix `f1-wide-vs-narrow` wire filter in `lessons-tier2.test.ts:109-121` to sample the active channel (`y in [25, 28)`), and pin exact `STREAM_PUMP` `pcg4d` sub-stream keys (or `swapIter` count) in `PadReservoirStage` for `F2-A`.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `PHYS-1B1` (`solveTheveninDrive` open-relay `dv = 0`, `swapIter < 16u`, `F2-A` `V = 8`, `f1` neck `[32, 50] x [25, 28)`, `L02` `warm = 800`, `L04` `s0 = 100` frames; `b34fe7d`)
 
 ### 2026-11-16 | PHYS-1B1 | none | workflow
 - **Agent:** Worker · Antigravity / Gemini 4 Carbon (High)
@@ -356,4 +356,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none
 - **Suspected cause:** unknown
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md §1` → Include `tests/gpu/lessons-tier2.test.ts` and `L02` `contRelDiff` in disposable code-fit runs whenever a phase retires interior potential-to-field coupling (`couplePhiToE`).
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §1 item 7

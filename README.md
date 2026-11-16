@@ -15,7 +15,7 @@ Electron Canvas lets students, educators, and engineers explore circuit theory a
   - **Emergent Electrical Resistance**: Conduction electrons delocalize across grid-matched nuclear pseudopotentials and scatter off vibrating lattice nuclei coupled to an Ornstein-Uhlenbeck thermostat; there are no Drude collision-rate knobs ([ADR-0009](docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md), [ADR-0010](docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md)).
   - **Emergent Self-Field Inductance**: Inductive back-EMF emerges from Yee-grid Maxwell-Ampère and Faraday evolution of the coil's own magnetic flux ($\partial B_z / \partial t$) ([ADR-0001](docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)).
 - **WebGPU Compute & Zero-Readback Rendering**:
-  - Compute shaders handle Boris particle pushing, Esirkepov current deposition, Yee Maxwell field integration, 4-color Mehrstellen potential relaxation, and covalent bonding ([ADR-0019](docs/adr/0019-isotropic-grid-operators-and-neutral-init.md)).
+  - Compute shaders handle Boris particle pushing, Esirkepov current deposition, Yee Maxwell field integration with pad-buffered continuous Thevenin boundary closure, local reservoir carrier swaps (`PadReservoirStage`), read-only diagnostic 4-color Mehrstellen potential relaxation, and covalent bonding ([ADR-0006](docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md), [ADR-0019](docs/adr/0019-isotropic-grid-operators-and-neutral-init.md)).
   - Particle and field storage buffers bind directly into the render passes; there are no GPU-to-CPU readbacks for drawing.
   - Voltmeter, ammeter, and thermometer readings are reduced in VRAM and read back asynchronously through a double-buffered staging ring ([ADR-0017](docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)).
 - **Single WebGPU Engine**:
@@ -106,14 +106,14 @@ src/
 │   ├── poisson.ts       # 4-color 9-point Mehrstellen cold-start potential relaxation
 │   ├── deposit.ts       # Bilinear vertex charge deposition for initial setup
 │   ├── bonds.ts, particles.ts  # Bond topology, initial lattice population, particle arrays
-│   ├── psu.ts, pump.ts  # Electrode discovery, waveforms, and contact site geometry
+│   ├── psu.ts, pump.ts  # Electrode discovery, waveforms, CIC pad overlaps & Thevenin bridge fields
 │   ├── morph.ts, rng.ts # Live cell morphing and deterministic Mulberry32 PRNG
 │   ├── materials.ts, scene.ts, world.ts  # Material table, grid scene, WorldSettings + stability gate
 │   └── diagnostics.ts   # Static probe line-integral and sample-count helpers
 ├── webgpu/              # WebGPU compute and zero-readback rendering
 │   ├── engine.ts        # WebGPUEngine: FULL_STEP dispatch, diagnostics polling, syncTo
 │   ├── evaluators.ts    # Snapshot conservation and residual evaluators (energy, charge, momentum)
-│   ├── stages/          # push, bonds, pump, deposit, fields, thermostat (+ diagnostic reductions)
+│   ├── stages/          # push, bonds, deposit, fields (Thevenin drive + diagnostic phi), pump (pad reservoir), thermostat
 │   ├── layout.ts, state.ts  # Byte layouts, SimParams packing, GPU buffers
 │   ├── renderer.ts, renderContracts.ts  # Render passes and shared camera/uniform contracts
 │   └── wgsl/            # Shared WGSL (structs, RNG, render shaders)
