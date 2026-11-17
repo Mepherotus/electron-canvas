@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-1A-mutants.json",
   "mutantsSha256": "48f8b8bfb09944b565d7600a75afebd1c4fa161afecc4910d28ae3307e349ca3",
-  "gitHead": "b34fe7d430c86ab1a62898c12c1050a46b2e7047",
-  "updatedAt": "2026-11-16T18:23:45.247Z",
+  "gitHead": "1d6e7bdf54bcdc6d4162c5962a5f7067fefdd7ed",
+  "updatedAt": "2026-11-17T16:01:06.247Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -25,7 +25,7 @@
           "diffHash": "e05694001697",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.029999897686127763 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:277:46 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "failingAssertion": "AssertionError: expected 0.029999897686127763 to be less than 0.00001 | at tests/gpu/tier1-particles.test.ts:277:46 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
           "durationMs": 6226
         },
         {
@@ -36,7 +36,7 @@
           "diffHash": "3c41affefb78",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.027070064477880518 to be less than 0.00003 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:417:55 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "failingAssertion": "AssertionError: expected 0.027070064477880518 to be less than 0.00003 | at tests/gpu/tier1-particles.test.ts:417:55 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
           "durationMs": 6299
         },
         {
@@ -47,7 +47,7 @@
           "diffHash": "bf714af2e9ba",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.05967051515545885 to be less than 0.02 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-conservation.test.ts:46:23 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
+          "failingAssertion": "AssertionError: expected 0.05967051515545885 to be less than 0.02 | at tests/gpu/tier1-conservation.test.ts:46:23 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
           "durationMs": 30984
         },
         {
@@ -58,7 +58,7 @@
           "diffHash": "aee0fe96c3ac",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.00850022888183588 to be less than 0.000004 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:500:56 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "failingAssertion": "AssertionError: expected 0.00850022888183588 to be less than 0.000004 | at tests/gpu/tier1-particles.test.ts:500:56 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
           "durationMs": 7010
         },
         {
@@ -69,7 +69,7 @@
           "diffHash": "e351e53a250b",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.0065662949448199726 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "failingAssertion": "AssertionError: expected 0.0065662949448199726 to be less than 0.00001 | at tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
           "durationMs": 7307
         },
         {
@@ -80,7 +80,7 @@
           "diffHash": "9cf123a47982",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.006565877712306545 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
+          "failingAssertion": "AssertionError: expected 0.006565877712306545 to be less than 0.00001 | at tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
           "durationMs": 7150
         },
         {
@@ -91,7 +91,7 @@
           "diffHash": "f7c07b3be503",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 5.161919833501781 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:659:67 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
+          "failingAssertion": "AssertionError: expected 5.161919833501781 to be less than 0.0001 | at tests/gpu/tier1-particles.test.ts:659:67 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
           "durationMs": 8438
         },
         {
@@ -102,7 +102,7 @@
           "diffHash": "c71605433c2b",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: grazing TIR reflected |vx|: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:48:80) | at /home/mepherotus/Projects/Electron Canvas/te",
+          "failingAssertion": "AssertionError: grazing TIR reflected |vx|: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at te",
           "durationMs": 6994
         },
         {
@@ -113,7 +113,7 @@
           "diffHash": "da329b024302",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.017372309253167496 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/bonds.test.ts:423:23 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Pr",
+          "failingAssertion": "AssertionError: expected 0.017372309253167496 to be less than 0.0001 | at tests/gpu/bonds.test.ts:423:23 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at Pr",
           "durationMs": 5154
         },
         {
@@ -124,7 +124,7 @@
           "diffHash": "4a07c294d1ee",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.12402139724303485 to be less than or equal to 0.03 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home",
+          "failingAssertion": "AssertionError: expected 0.12402139724303485 to be less than or equal to 0.03 | at tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home",
           "durationMs": 6105
         },
         {
@@ -135,7 +135,7 @@
           "diffHash": "48747bb9cec0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 5.883538300007476 to be less than 5 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/bonds.test.ts:150:21 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Project",
+          "failingAssertion": "AssertionError: expected 5.883538300007476 to be less than 5 | at tests/sim/bonds.test.ts:150:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Project",
           "durationMs": 1931
         },
         {
@@ -146,7 +146,7 @@
           "diffHash": "d7e33a962ab9",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 4.5 to be close to 6.25, received difference is 1.75, but expected 5e-13 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:138:32 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.j",
+          "failingAssertion": "AssertionError: expected 4.5 to be close to 6.25, received difference is 1.75, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:138:32 | at file://node_modules/@vitest/runner/dist/index.j",
           "durationMs": 1898
         },
         {
@@ -157,7 +157,7 @@
           "diffHash": "84eff07705ee",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.14562998332480942 to be less than or equal to 0.03 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home",
+          "failingAssertion": "AssertionError: expected 0.14562998332480942 to be less than or equal to 0.03 | at tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home",
           "durationMs": 5911
         },
         {
@@ -168,13 +168,13 @@
           "diffHash": "886d04daea79",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.022056361448479667 to be less than 0.02 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/evaluators.test.ts:172:26 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus",
+          "failingAssertion": "AssertionError: expected 0.022056361448479667 to be less than 0.02 | at tests/gpu/evaluators.test.ts:172:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ",
           "durationMs": 3972
         }
       ]
     },
     "hardened": {
-      "timestamp": "2026-11-16T18:23:45.247Z",
+      "timestamp": "2026-11-17T16:01:06.247Z",
       "typecheckRan": true,
       "counts": {
         "total": 14,
@@ -191,8 +191,8 @@
           "diffHash": "e05694001697",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.029999897686127763 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:277:46 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
-          "durationMs": 6852
+          "failingAssertion": "AssertionError: expected 0.029999897686127763 to be less than 0.00001 | at tests/gpu/tier1-particles.test.ts:277:46 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "durationMs": 5077
         },
         {
           "id": "A2",
@@ -202,8 +202,8 @@
           "diffHash": "3c41affefb78",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.027070064477880518 to be less than 0.00003 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:417:55 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
-          "durationMs": 6995
+          "failingAssertion": "AssertionError: expected 0.027070064477880518 to be less than 0.00003 | at tests/gpu/tier1-particles.test.ts:417:55 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "durationMs": 5115
         },
         {
           "id": "A3",
@@ -213,8 +213,8 @@
           "diffHash": "bf714af2e9ba",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.05967051515545885 to be less than 0.02 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-conservation.test.ts:46:23 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
-          "durationMs": 37385
+          "failingAssertion": "AssertionError: expected 0.05967051515545885 to be less than 0.02 | at tests/gpu/tier1-conservation.test.ts:46:23 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
+          "durationMs": 35225
         },
         {
           "id": "A4",
@@ -224,8 +224,8 @@
           "diffHash": "aee0fe96c3ac",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.00850022888183588 to be less than 0.000004 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:500:56 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
-          "durationMs": 7136
+          "failingAssertion": "AssertionError: expected 0.00850022888183588 to be less than 0.000004 | at tests/gpu/tier1-particles.test.ts:500:56 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "durationMs": 4797
         },
         {
           "id": "A5",
@@ -235,8 +235,8 @@
           "diffHash": "e351e53a250b",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.0065662949448199726 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/me",
-          "durationMs": 9443
+          "failingAssertion": "AssertionError: expected 0.0065662949448199726 to be less than 0.00001 | at tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/me",
+          "durationMs": 8065
         },
         {
           "id": "A6",
@@ -246,8 +246,8 @@
           "diffHash": "9cf123a47982",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.006565877712306545 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
-          "durationMs": 8209
+          "failingAssertion": "AssertionError: expected 0.006565877712306545 to be less than 0.00001 | at tests/gpu/tier1-particles.test.ts:87:43 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
+          "durationMs": 5497
         },
         {
           "id": "A7",
@@ -257,8 +257,8 @@
           "diffHash": "f7c07b3be503",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 5.161919833501781 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/tier1-particles.test.ts:659:67 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
-          "durationMs": 10019
+          "failingAssertion": "AssertionError: expected 5.161919833501781 to be less than 0.0001 | at tests/gpu/tier1-particles.test.ts:659:67 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
+          "durationMs": 5643
         },
         {
           "id": "A8",
@@ -268,8 +268,8 @@
           "diffHash": "c71605433c2b",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: grazing TIR reflected |vx|: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:48:80) | at /home/mepherotus/Projects/Electron Canvas/te",
-          "durationMs": 7772
+          "failingAssertion": "AssertionError: grazing TIR reflected |vx|: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at te",
+          "durationMs": 6624
         },
         {
           "id": "A9",
@@ -279,8 +279,8 @@
           "diffHash": "da329b024302",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.017372309253167496 to be less than 0.0001 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/bonds.test.ts:423:23 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus/Pr",
-          "durationMs": 4091
+          "failingAssertion": "AssertionError: expected 0.017372309253167496 to be less than 0.0001 | at tests/gpu/bonds.test.ts:423:23 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at Pr",
+          "durationMs": 5430
         },
         {
           "id": "A10",
@@ -290,8 +290,8 @@
           "diffHash": "4a07c294d1ee",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.12402139724303485 to be less than or equal to 0.03 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home",
-          "durationMs": 7773
+          "failingAssertion": "AssertionError: expected 0.12402139724303485 to be less than or equal to 0.03 | at tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home",
+          "durationMs": 7476
         },
         {
           "id": "A11",
@@ -301,8 +301,8 @@
           "diffHash": "48747bb9cec0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 5.883538300007476 to be less than 5 | at /home/mepherotus/Projects/Electron Canvas/tests/sim/bonds.test.ts:150:21 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherotus/Project",
-          "durationMs": 1918
+          "failingAssertion": "AssertionError: expected 5.883538300007476 to be less than 5 | at tests/sim/bonds.test.ts:150:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Project",
+          "durationMs": 2240
         },
         {
           "id": "A12",
@@ -312,8 +312,8 @@
           "diffHash": "d7e33a962ab9",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 4.5 to be close to 6.25, received difference is 1.75, but expected 5e-13 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:138:32 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.j",
-          "durationMs": 1978
+          "failingAssertion": "AssertionError: expected 4.5 to be close to 6.25, received difference is 1.75, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:141:32 | at file://node_modules/@vitest/runner/dist/index.j",
+          "durationMs": 2338
         },
         {
           "id": "A13",
@@ -323,8 +323,8 @@
           "diffHash": "84eff07705ee",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.14562998332480942 to be less than or equal to 0.03 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home",
-          "durationMs": 10877
+          "failingAssertion": "AssertionError: expected 0.14562998332480942 to be less than or equal to 0.03 | at tests/gpu/thermostat.test.ts:362:46 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home",
+          "durationMs": 8836
         },
         {
           "id": "A14",
@@ -334,8 +334,8 @@
           "diffHash": "886d04daea79",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.022056361448479667 to be less than 0.02 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/evaluators.test.ts:172:26 | at Module.withValidationScope (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:22:14) | at /home/mepherotus",
-          "durationMs": 5823
+          "failingAssertion": "AssertionError: expected 0.022056361448479667 to be less than 0.02 | at tests/gpu/evaluators.test.ts:172:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ",
+          "durationMs": 7167
         }
       ]
     }

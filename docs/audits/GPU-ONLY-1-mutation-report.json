@@ -3,12 +3,12 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/GPU-ONLY-1-mutants.json",
   "mutantsSha256": "53cf0850c5de80c3e5f0f50319a220cc083429066aac2795ea7257d81ef76482",
-  "gitHead": "b34fe7d430c86ab1a62898c12c1050a46b2e7047",
-  "updatedAt": "2026-11-16T18:16:33.808Z",
+  "gitHead": "1d6e7bdf54bcdc6d4162c5962a5f7067fefdd7ed",
+  "updatedAt": "2026-11-17T15:55:40.423Z",
   "srcTreeClean": true,
   "stages": {
     "hardened": {
-      "timestamp": "2026-11-16T18:16:33.808Z",
+      "timestamp": "2026-11-17T15:55:40.423Z",
       "typecheckRan": true,
       "counts": {
         "total": 14,
@@ -25,8 +25,8 @@
           "diffHash": "b4e4d970f860",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 14.0625 to be close to 6.25, received difference is 7.8125, but expected 5e-13 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:138:32 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/i",
-          "durationMs": 3883
+          "failingAssertion": "AssertionError: expected 14.0625 to be close to 6.25, received difference is 7.8125, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:141:32 | at file://node_modules/@vitest/runner/dist/i",
+          "durationMs": 4571
         },
         {
           "id": "M2",
@@ -36,8 +36,8 @@
           "diffHash": "95921d632d52",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be close to 0.9, received difference is 0.9, but expected 5e-7 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:173:30 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:14",
-          "durationMs": 3942
+          "failingAssertion": "AssertionError: expected +0 to be close to 0.9, received difference is 0.9, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:176:30 | at file://node_modules/@vitest/runner/dist/index.js:14",
+          "durationMs": 4549
         },
         {
           "id": "M3",
@@ -47,8 +47,8 @@
           "diffHash": "274e79525ae9",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 3.400000190734886 to be close to 1.4, received difference is 2.000000190734886, but expected 5e-7 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:218:29 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@v",
-          "durationMs": 3795
+          "failingAssertion": "AssertionError: expected 3.400000190734886 to be close to 1.4, received difference is 2.000000190734886, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:221:29 | at file://node_modules/@v",
+          "durationMs": 4808
         },
         {
           "id": "M4",
@@ -58,8 +58,8 @@
           "diffHash": "45a22231164e",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 2.400000190734886 to be close to 1.4, received difference is 1.000000190734886, but expected 5e-7 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:218:29 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@v",
-          "durationMs": 3708
+          "failingAssertion": "AssertionError: expected 2.400000190734886 to be close to 1.4, received difference is 1.000000190734886, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:221:29 | at file://node_modules/@v",
+          "durationMs": 4784
         },
         {
           "id": "M5",
@@ -69,8 +69,8 @@
           "diffHash": "5603a759383c",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.29571255209441105 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:259:24 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///",
-          "durationMs": 4088
+          "failingAssertion": "AssertionError: expected 0.29571255209441105 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:262:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///",
+          "durationMs": 4135
         },
         {
           "id": "M6",
@@ -80,8 +80,8 @@
           "diffHash": "94beedfc092d",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 1.704287447905589 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:286:53 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///ho",
-          "durationMs": 4034
+          "failingAssertion": "AssertionError: expected 1.704287447905589 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:289:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///ho",
+          "durationMs": 4612
         },
         {
           "id": "M7",
@@ -91,8 +91,8 @@
           "diffHash": "f4dfb1ad0e9e",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 40 to be close to 200, received difference is 160, but expected 5e-11 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:309:22 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:1",
-          "durationMs": 4137
+          "failingAssertion": "AssertionError: expected 40 to be close to 200, received difference is 160, but expected 5e-11 | at tests/webgpu/evaluators.test.ts:312:22 | at file://node_modules/@vitest/runner/dist/index.js:1",
+          "durationMs": 4442
         },
         {
           "id": "M8",
@@ -102,8 +102,8 @@
           "diffHash": "aeb10415a1fe",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 10 to be close to 2.5, received difference is 7.5, but expected 5e-11 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:321:22 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:1",
-          "durationMs": 3987
+          "failingAssertion": "AssertionError: expected 10 to be close to 2.5, received difference is 7.5, but expected 5e-11 | at tests/webgpu/evaluators.test.ts:324:22 | at file://node_modules/@vitest/runner/dist/index.js:1",
+          "durationMs": 4560
         },
         {
           "id": "M9",
@@ -113,8 +113,8 @@
           "diffHash": "3c7e4c68cb65",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: totalCharge: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (/home/mepherotus/Projects/Electron Canvas/tests/gpu/helpers/guard.ts:49:74) | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.",
-          "durationMs": 3321
+          "failingAssertion": "AssertionError: totalCharge: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.",
+          "durationMs": 3611
         },
         {
           "id": "M10",
@@ -124,8 +124,8 @@
           "diffHash": "3c232d15c633",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.75 to be close to 150, received difference is 149.25, but expected 5e-7 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:530:24 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.",
-          "durationMs": 3174
+          "failingAssertion": "AssertionError: expected 0.75 to be close to 150, received difference is 149.25, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:533:24 | at file://node_modules/@vitest/runner/dist/index.",
+          "durationMs": 3782
         },
         {
           "id": "M11",
@@ -135,8 +135,8 @@
           "diffHash": "ff840bd989b0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 9.237604307034012 to be close to 3.4641016151377553, received difference is 5.773502691896256, but expected 5e-13 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:528:27 | at file:///home/mepherotus/Projects/Electron%20Canvas",
-          "durationMs": 3326
+          "failingAssertion": "AssertionError: expected 9.237604307034012 to be close to 3.4641016151377553, received difference is 5.773502691896256, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:531:27 | at file://Projects/Electron%20Canvas",
+          "durationMs": 3875
         },
         {
           "id": "M12",
@@ -146,8 +146,8 @@
           "diffHash": "0deea28edbce",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.15000000596046448 to be close to -0.35, received difference is 0.5000000059604645, but expected 0.000005 | at /home/mepherotus/Projects/Electron Canvas/tests/gpu/evaluators.test.ts:60:37 | at Module.withValidationScope (/home/mepherotus/Projects/Electro",
-          "durationMs": 5381
+          "failingAssertion": "AssertionError: expected 0.15000000596046448 to be close to -0.35, received difference is 0.5000000059604645, but expected 0.000005 | at tests/gpu/evaluators.test.ts:60:37 | at Module.withValidationScope (Projects/Electro",
+          "durationMs": 4083
         },
         {
           "id": "M13",
@@ -157,8 +157,8 @@
           "diffHash": "e2ba801a3151",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 2.4000004827976227 to be less than 0.00001 | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:555:17 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mep",
-          "durationMs": 3229
+          "failingAssertion": "AssertionError: expected 2.4000004827976227 to be less than 0.00001 | at tests/webgpu/evaluators.test.ts:558:17 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mep",
+          "durationMs": 3567
         },
         {
           "id": "M15",
@@ -168,8 +168,8 @@
           "diffHash": "9fc11ae95ba6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 262144 to be +0 // Object.is equality | at /home/mepherotus/Projects/Electron Canvas/tests/webgpu/evaluators.test.ts:586:60 | at file:///home/mepherotus/Projects/Electron%20Canvas/node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherot",
-          "durationMs": 1427
+          "failingAssertion": "AssertionError: expected 262144 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:589:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherot",
+          "durationMs": 1800
         }
       ]
     }

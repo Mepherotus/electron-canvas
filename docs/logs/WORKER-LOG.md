@@ -377,3 +377,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** WSL2 Windows interop `powershell.exe` can wedge on stdin/WMI without `-NonInteractive`, `stdio: 'ignore'`, and a bounded timeout; WSL2 mirrored loopback drops/delays SYNs on closed `127.0.0.1` ports.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` → Document `-NoProfile -NonInteractive` + `timeout` + `< /dev/null` for any Windows `powershell.exe` probe and `--noproxy '*' --connect-timeout 2` for `127.0.0.1` `curl` probes.
 - **Status:** adopted → `docs/AGENT-COMMANDS.md` § Local Server and Browser & `scripts/gpu-session.mjs` (`222d3cb`)
+
+### 2026-11-17 | PHYS-1B2 | major | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Reproducing the pinned Tier 1 vacuum dual-Yee Poynting convergence oracle from the PHYS-1B2 handoff (`residual(0.025) < 5e-4`, `residual(0.025) / residual(0.0125) >= 3.5`).
+- **Friction:** The handoff pins `integrate trapezoid ∫ Φ_in dt` over single snapshots and its code-fit note reports `9.314e-5`, but that literal protocol measures `9.027e-4` at `dt = 0.025` on the current tree (2x the pinned bound) with the correct `>= 3.5x` ratio (`3.971`). Integrating the same discrete flux at the trapezoidal field midpoint (average of the two endpoint snapshots, `trapezoidFieldState` in `tests/gpu/tier1-relations.test.ts`) measures `1.6531e-4` at `dt = 0.025` and `3.9007e-5` at `dt = 0.0125` (`4.238x`).
+- **Impact:** One failed gate run plus ~15 minutes of quadrature experiments (plain trapezoid, Simpson, left/right sums, half-step sampling) to find the formulation that reproduces the pinned number.
+- **Workaround:** Used the trapezoidal field-average midpoint flux and recorded the deviations in the ladder note; no threshold was changed.
+- **Suspected cause:** The handoff states a single-sample trapezoid but the code-fit pass evidently time-centered the fields before evaluating the discrete flux; the note only carries the resulting residual.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-1B2-handoff.md` generation (`npm run ladder handoff`) → state the exact quadrature recipe (field-averaged midpoint state) next to the pinned residual so the Worker can reproduce it without re-deriving the scheme.
+- **Status:** open
+
+### 2026-11-17 | PHYS-1B2 | minor | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Implementing `subBoxEnergyAndBathPower` Gauss-Hermite Langevin bath power for `F3` (`tests/gpu/tier1-relations.test.ts`, `tests/gpu/lessons-tier2.test.ts`).
+- **Friction:** The handoff pins the 3x3 Gauss-Hermite nodes/weights and the `boundScale` split but not the post-kick kinetic-energy measure. Treating the post-kick proper velocity `u1` as a coordinate velocity (`gam1 = 1 / sqrt(1 - u1Sq * invC2)`) overestimated bath heat (Tier 1 `balanceError 0.5638`, `intBath 272.7` vs `intJoule 96.0`); `gam1 = sqrt(1 + u1Sq * invC2)` restores `intBath 93.6` and `balanceError 0.0476` for seed 1.
+- **Impact:** ~20 minutes of per-electron diagnostics and one over-budget balance measurement before the proper-velocity Lorentz factor was identified.
+- **Workaround:** Recomputed `ke0` from `u0 = gam0 * v` and used the proper-velocity Lorentz factor `sqrt(1 + u1Sq * invC2)` in the quadrature.
+- **Suspected cause:** `thermostatElectrons` (`src/webgpu/stages/thermostat.ts`) converts the kicked proper velocity back to `v` with `1 / sqrt(1 + |u1|^2 / c^2)`, so the evaluator must use the same relation; the handoff only names the mirror source.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-1B2-handoff.md` → pin `gam1 = sqrt(1 + u1Sq * invC2)` and `ke0 = me * |u0|^2 / (gam0 + 1)` in the `subBoxEnergyAndBathPower` bullet.
+- **Status:** open

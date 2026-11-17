@@ -75,8 +75,8 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **29** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1A`, `7A` | Gemini Carbon | `Normal` | `High` |
 | **30** | **`PHYS-1A`** | `DONE` | Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics | `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D` | `PHYS-1B1` | Gemini Carbon | `Normal` | `High` |
 | **31** | **`PHYS-1B1`** | `DONE` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Full-Pad CIC Overlap & `F1`/`F2`/`L04` | `PHYS-1A` | `PHYS-1B2` | Gemini Carbon | `Normal` | `High` |
-| **32** | **`PHYS-1B2`** | `READY` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **33** | **`PHYS-1C`** | `BLOCKED` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | Gemini Argon | `Normal` | `High` |
+| **32** | **`PHYS-1B2`** | `DONE` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **33** | **`PHYS-1C`** | `READY` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | Gemini Argon | `Normal` | `High` |
 | **34** | **`PHYS-2A`** | `BLOCKED` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Argon | `Normal` | `High` |
 | **35** | **`PHYS-2B`** | `BLOCKED` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
 | **36** | **`PHYS-3`** | `BLOCKED` | World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -2277,7 +2277,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-1B2`: Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement
 
 * **Phase ID:** `PHYS-1B2`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `PHYS-1B1`
 * **Depended On By (Downstream):** `PHYS-1C`
 * **Functional Description:**
@@ -2338,13 +2338,23 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **[Handoff Note]:** From PHYS-1B1 DONE: active GPU electrode stack uses 3*nRho buffers.rho (rho_total, q_free, rho_pad), buildElectrodeDriveData/padOverlapWeights (src/sim/psu.ts), 8-binding WGSL_FIELDS solveTheveninDrive (@workgroup_size(64), open-relay dv=0 when sourceOn==0u && !paramUsePinnedPhi()) + CSR applyBridgeDrive + pure-Neumann/conducting diagnostic relaxPhiColor0..3, and post-second-halfB PadReservoirStage (swapIter < 16u, 788 B shared, 100% site overlap). Legacy placeholders retained for PHYS-1B2 retirement: GpuState buffers.pumpAux/minusSites, host src/sim/pump.ts, host jAlpha in src/sim/poisson.ts, Poynting renderShaders.ts scaling/phase, L03 neck width scaling it.fails, and F3 Yee Poynting balance.
   * **[Handoff Note]:** Code-fit pass 2026-11-16: Prototyped and verified all 4 PHYS-1B2 deliverables in disposable /tmp/ec-1b2-poc (deleted; 0 Chrome survivors; main src/ and tests/ untouched): (1) RenderUniforms invMu0 at byte 52 (64 B stride, 0 wgsl-tools/Dawn warnings) + sComp/(1+sComp) + fsVectors uv.x advection + live CDP check on 127.0.0.1:8124 (0 errors), L02 Step 2 exterior Poynting smoothness across seeds 1..3: Dawn CV(|S_ext|)=[0.1162, 0.0730, 0.0820] (max/mean=[1.2836, 1.1563, 1.2154]), RTX nvidia CV(|S_ext|)=[0.0865, 0.1309, 0.1219] (max/mean=[1.1726, 1.2320, 1.1829]); (2) L03-A neck (32,23,52,29) + V_neck (32,26.5)->(52,26.5) over 400+1400 steps across seeds 1..3: Dawn G_neck(6)/G_neck(3)=[1.8708, 2.4187, 2.3597] & |I_wide(6)|/|I_wide(3)|=[1.4820, 1.5502, 1.7874], RTX G_neck(6)/G_neck(3)=[1.9485, 2.5737, 2.0941] & |I_wide(6)|/|I_wide(3)|=[1.4936, 1.6597, 1.7487]; (3) F3 dual-Yee-face Poynting balance: vacuum O(dt^2) residual 9.314e-5 (dt=0.025) -> 2.378e-5 (dt=0.0125, 3.917x) on Dawn & RTX; Tier 1 resistiveLoop (6 V) balanceError Dawn=[0.1566, 0.2145, 0.0420], RTX=[0.2125, 0.1541, 0.0083]; Tier 2 f3-energy-through-field (8 V, [38,102)x[49,57) halo) balanceError Dawn=[0.0526, 0.0003, 0.0732], RTX=[0.2203, 0.1045, 0.0421] (all <= 0.32); (4) coupled PoC gates: 56/56 unit (999/999), 30/30 Dawn GPU (203/203), 31/31 RTX test:long:rtx (49 jobs in 282.8s), 69/69 upstream mutants [OK], and PHYS-1B2-mutants.json P1..P12 12/12 KILLED (0 SURVIVED, 0 INVALID).
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G1-9, G1-10, G1-11, G1-12, G1-13, G1-14, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G2-8, G2-9, G2-10, G2-11, G2-12, G2-13, G3-1, G3-2, G3-3, G3-4, G3-5, G3-6, G4-1, G4-2, G4-3, G4-4, G4-5, G4-6, G4-7, G4-8, G4-9, G4-10, G4-11, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6, G5-7, G5-8
+  * **[Handoff Note]:** MEASURED (Dawn llvmpipe: npm test 1009/1009, bash scripts/test-gpu.sh 30 files/204 tests; RTX nvidia: timeout 20m npm run test:long:rtx 31/31; scratch logs /tmp/ec-1b2-*.log):
+- Render invMu0: RenderUniforms f32[13] at byte 52 (64 B stride); energyFlow c=10 meanRed > 1.35x c=2 and |E x B|=8e-5 arrow interior maxRed-minRed > 25 (tests/gpu/renderer.test.ts 13/13).
+- L02 Step 2 |S_ext| seeds 1..3 (Dawn): mean=[11.9535,12.8315,10.2953], CV=[0.1697,0.1320,0.1562], max/mean=[1.4606,1.2241,1.4465] (targets CV<=0.30, max/mean<=2.0).
+- L03-A seeds 1..3: Dawn G_neck(6)/G_neck(3)=[1.8708,2.4187,2.3597] and |I_wide(6)|/|I_wide(3)|=[1.4820,1.5502,1.7874]; RTX G=[1.9485,2.5737,2.0941], I=[1.4936,1.6597,1.7487]; iWide=[6.0271,6.6174,6.3624], dVWide=[2.5220,2.3183,2.4500] (targets >=1.60/1.20).
+- F3 Tier1 resistiveLoop (6 V) seeds 1..3: balanceError=[0.04758,0.03096,0.17671]; intPoynting=[116.2301,107.6703,121.6252], intBath=[93.5870,94.1602,102.6759], dU=[17.1130,10.1762,-2.5426] (<=0.32).
+- F3 Tier2 f3-energy-through-field (8 V, [38,102)x[49,57)) seeds 1..3: balanceError=[0.06534,0.00057,0.07745]; intPoynting=[119.3178,102.0380,106.7467], intBath=[115.0524,88.3454,96.7510], dU=[-3.5306,13.7512,1.7277].
+- Vacuum Yee O(dt^2): residual(0.025)=1.6531e-4, residual(0.0125)=3.9007e-5, ratio=4.238 (<5e-4, >=3.5x); plain single-snapshot trapezoid measures 9.027e-4, so the flux is evaluated at the trapezoidal field midpoint.
+- Collector: 49 default jobs (3 paired l03NeckScaling, 3600 est steps); KNOWN_GAP_RESTATEMENTS 34 (lessonParity 21); all 12 P1-P12 and 69 upstream snippets match exactly once; 0 diff lines in src/webgpu/stages/pump.ts.
+- Retired: host jAlpha/conductingSite/ContactSite/contactBoundaryEdges/isActivePumpSite/lastVMeas and GPU pumpAux/minusSites/buildPumpAux/counts.minusSites; _pad0 bits 3/7/25/26 reserved 0; StepStateValues.lastVMeas and WorldSettings snapshot fields kept.
+- CDP visual PASS (phys-1b2-1920x1080 + 390x844): 1920 view clean (f2 Step 1, 0 V); 390 canvas still empty as documented for UX-3.
 
 ---
 
 ## Phase `PHYS-1C`: Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit
 
 * **Phase ID:** `PHYS-1C`
-* **Status:** BLOCKED (PHYS-1B2)
+* **Status:** READY
 * **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2`
 * **Depended On By (Downstream):** `PHYS-2A`
 * **Functional Description:**
@@ -2377,6 +2387,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `PHYS-1C-1` (Code-Fit PoC Gate):** Prototype the `L05` wide-turn layout and switch-opening dynamics on top of `PHYS-1B2`, measure 3-seed closed `I_steady`, core flux $\Phi_B$, open-switch `I_open` decay, peak `|V_coil|` / `|V_switch|`, and `halfB` boundary sensitivity, and verify visual framing via CDP before Goldfish dispatch.
   * **[Handoff Note]:** Goldfish G3-1 Blocker DEFER from PHYS-1B1: Reject coordinate-box radial bridge weights in PHYS-1B1; PHYS-1C owns L05 wide-turn geometry, moving ContactPlus outside the hollow Vacuum core, and L05 back-EMF, where exterior ContactPlus / non-co-winding bridge routing must ensure zero coil ampere-turn cancellation.
+  * **[Handoff Note]:** From PHYS-1B2 DONE: GPU electrode stack unchanged (3*nRho buffers.rho, buildElectrodeDriveData + 8-binding solveTheveninDrive + CSR applyBridgeDrive + PadReservoirStage). GPU pumpAux/minusSites buffers, contactBoundaryEdges, host ElectronPump site slices/activePumpMask/lastVMeas, host jAlpha/conductingSite, and _pad0 bits 3/7/25/26 are retired (bits reserved 0; StepStateValues.lastVMeas and WorldSettings snapshot fields kept). ElectronPump now exposes numeric minusSiteCount/plusSiteCount + activeLowId/activeHighId; relaxDirichletPhi keeps its 4-arg signature with incremental gradNew-gradOld coupling. Open-boundary sponge/Mur and solveTheveninDrive are untouched by PHYS-1B2; P6-P10 evaluators (yeeSubBox*) are available for Poynting audits.
 
 ---
 
