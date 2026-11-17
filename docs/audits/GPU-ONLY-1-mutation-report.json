@@ -157,7 +157,7 @@
           "diffHash": "e2ba801a3151",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 2.4000004827976227 to be less than 0.00001 | at tests/webgpu/evaluators.test.ts:558:17 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mep",
+          "failingAssertion": "AssertionError: expected 2.4000004827976227 to be less than 0.00001 | at tests/webgpu/evaluators.test.ts:558:17 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://~",
           "durationMs": 3567
         },
         {
@@ -168,7 +168,7 @@
           "diffHash": "9fc11ae95ba6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 262144 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:589:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/mepherot",
+          "failingAssertion": "AssertionError: expected 262144 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:589:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://~",
           "durationMs": 1800
         }
       ]

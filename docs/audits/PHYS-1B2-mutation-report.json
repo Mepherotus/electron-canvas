@@ -80,7 +80,7 @@
           "diffHash": "56bd79d21203",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.022121493982927693 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
+          "failingAssertion": "AssertionError: expected 0.022121493982927693 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 225552
         },
         {
@@ -113,7 +113,7 @@
           "diffHash": "6fec43967bd4",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.04601605626683521 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
+          "failingAssertion": "AssertionError: expected 0.04601605626683521 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 229275
         },
         {
@@ -124,7 +124,7 @@
           "diffHash": "df9b3891baa2",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected -8.217168411869174 to be greater than 0.5 | at tests/gpu/tier1-relations.test.ts:400:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mephe",
+          "failingAssertion": "AssertionError: expected -8.217168411869174 to be greater than 0.5 | at tests/gpu/tier1-relations.test.ts:400:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 173452
         },
         {
@@ -224,7 +224,7 @@
           "diffHash": "56bd79d21203",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.022121493982927693 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mep",
+          "failingAssertion": "AssertionError: expected 0.022121493982927693 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 192518
         },
         {
@@ -257,7 +257,7 @@
           "diffHash": "6fec43967bd4",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.04601605626683521 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/meph",
+          "failingAssertion": "AssertionError: expected 0.04601605626683521 to be less than 0.0005 | at tests/gpu/tier1-relations.test.ts:376:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 192265
         },
         {
@@ -268,7 +268,7 @@
           "diffHash": "df9b3891baa2",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected -8.217168411869174 to be greater than 0.5 | at tests/gpu/tier1-relations.test.ts:400:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mephe",
+          "failingAssertion": "AssertionError: expected -8.217168411869174 to be greater than 0.5 | at tests/gpu/tier1-relations.test.ts:400:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 162974
         },
         {

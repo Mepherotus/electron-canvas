@@ -36,7 +36,7 @@
           "diffHash": "83095c8af4e9",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at tests/webgpu/evaluators.test.ts:494:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/meph",
+          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at tests/webgpu/evaluators.test.ts:494:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://~",
           "durationMs": 3355
         },
         {
@@ -69,7 +69,7 @@
           "diffHash": "c74d7058c2c6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
+          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 9671
         },
         {
@@ -191,7 +191,7 @@
           "diffHash": "83095c8af4e9",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at tests/webgpu/evaluators.test.ts:497:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///home/meph",
+          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at tests/webgpu/evaluators.test.ts:497:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://~",
           "durationMs": 3653
         },
         {
@@ -224,7 +224,7 @@
           "diffHash": "c74d7058c2c6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
+          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 10549
         },
         {

@@ -16,7 +16,7 @@
  * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
  * - WHEN a Worker ran on Claude or `dsh` and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
  * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, and launch (or return in `prompt_only`) the detached `ec-worker-<ID>` `tmux` session running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log` with `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
- * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `git diff <baseHead>..HEAD` and working-tree diff on `docs/IMPLEMENTATION-LADDER.md` and fail closed with `ladderFirewallViolations` if any changed line is not a CLI-owned `Status` transition, Master Execution Matrix status update, or appended `[Handoff Note]` / `Missing Information / TODOs` entry.
+ * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `git diff <baseHead>` on `docs/IMPLEMENTATION-LADDER.md` and fail closed with `ladderFirewallViolations` if any changed line is not a CLI-owned `Status` transition, Master Execution Matrix status update, or appended `[Handoff Note]` / `Missing Information / TODOs` entry.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
@@ -778,23 +778,19 @@ function parseLadderDiffViolations(diffText) {
   return violations;
 }
 
-/** Post-hoc epistemic firewall check on `docs/IMPLEMENTATION-LADDER.md` against `baseHead` (`HEAD` + working tree). */
+/** Post-hoc epistemic firewall check on `docs/IMPLEMENTATION-LADDER.md` against `baseHead` (including working tree). */
 export function verifyLadderFirewall(root, baseHead) {
   if (!baseHead || !/^[0-9a-f]{7,40}$/i.test(String(baseHead))) {
     return { ladderFirewallClean: false, ladderFirewallViolations: [`Invalid baseHead: ${String(baseHead)}`] };
   }
-  const committed = spawnSync('git', ['--no-optional-locks', 'diff', '--unified=0', `${baseHead}..HEAD`, '--', 'docs/IMPLEMENTATION-LADDER.md'], { cwd: root, encoding: 'utf8' });
-  const working = spawnSync('git', ['--no-optional-locks', 'diff', '--unified=0', 'HEAD', '--', 'docs/IMPLEMENTATION-LADDER.md'], { cwd: root, encoding: 'utf8' });
-  if (committed.status !== 0 || working.status !== 0) {
+  const net = spawnSync('git', ['--no-optional-locks', 'diff', '--unified=0', String(baseHead), '--', 'docs/IMPLEMENTATION-LADDER.md'], { cwd: root, encoding: 'utf8' });
+  if (net.status !== 0) {
     return {
       ladderFirewallClean: false,
-      ladderFirewallViolations: [`git diff against ${baseHead} failed: ${(committed.stderr || working.stderr || '').trim()}`],
+      ladderFirewallViolations: [`git diff against ${baseHead} failed: ${(net.stderr || '').trim()}`],
     };
   }
-  const violations = [...new Set([
-    ...parseLadderDiffViolations(committed.stdout),
-    ...parseLadderDiffViolations(working.stdout),
-  ])];
+  const violations = [...new Set(parseLadderDiffViolations(net.stdout))];
   return { ladderFirewallClean: violations.length === 0, ladderFirewallViolations: violations };
 }
 
@@ -1663,9 +1659,9 @@ export function createRepoTools({
   const buildDshWorkerPrompt = ({ id, checkpoint, profile }) => [
     `Execute phase ${id}.${checkpoint === 'W1_START_AND_BASELINE' ? '' : ` Resume from ${checkpoint}: continue the work in the tree or the \`WIP ${id}\` stash, and revert nothing.`}`,
     `1. Run \`npx tsx scripts/ladder.ts start ${id} --no-clip\` (when at \`W1_START_AND_BASELINE\`), then read \`.agent/tmp/phase-${id}-handoff.md\` in full and follow it and \`AGENTS.md\` exactly. \`.agent/tmp/phase-${id}-handoff.md\` is your sole specification input.`,
-    `2. NEVER read, grep, search, or edit \`docs/IMPLEMENTATION-LADDER.md\` directly (\`dsh\` has no \`PreToolUse\` hook, so \`complete_worker\` verifies \`docs/IMPLEMENTATION-LADDER.md\` post-hoc against \`baseHead\` and fails on any non-CLI edit). Change ladder state strictly via \`npx tsx scripts/ladder.ts <start|note|status-set|done> ... --no-clip\`.`,
+    `2. NEVER read, grep, search, or edit \`docs/IMPLEMENTATION-LADDER.md\` directly even at \`W4\` closeout (\`dsh\` has no \`PreToolUse\` hook, so \`complete_worker\` verifies \`docs/IMPLEMENTATION-LADDER.md\` post-hoc against \`baseHead\` and fails on any non-CLI edit). Check phase status exclusively via \`npx tsx scripts/ladder.ts status --no-clip\` and change ladder state strictly via \`npx tsx scripts/ladder.ts <start|note|status-set|done> ... --no-clip\`.`,
     `3. NEVER call \`web_search\` or \`web_fetch\` (all network search/fetch backends are disabled in profile \`${profile}\`).`,
-    `4. You run in a WSL2-native shell (there is no \`BypassSandbox\` parameter). Because stdio MCP tool calls have a 120 s timeout ceiling, ALWAYS run long gates (\`bash scripts/test-gpu.sh\`, \`timeout 20m npm run test:long:rtx\`, \`npm run mutation:verify\`, \`npm run mutation:baseline\`, \`npm run mutation:hardened\`, \`npm run graph:semantic\`, \`npm run browser:up\`, \`node scripts/cdp-visual-check.mjs\`, \`npm run browser:down\`) via bash with scratch logs in \`/tmp/ec-*.log\` (never pipe through \`| tail\`), never via MCP.`,
+    `4. You run in a WSL2-native shell (there is no \`BypassSandbox\` parameter). Because stdio MCP tool calls have a 120 s timeout ceiling, ALWAYS run long gates (\`bash scripts/test-gpu.sh\`, \`timeout 20m npm run test:long:rtx\`, \`npm run mutation:verify\`, \`npm run mutation:baseline\`, \`npm run mutation:hardened\`, \`npm run graph:semantic\`, \`npm run browser:up\`, \`node scripts/cdp-visual-check.mjs\`, \`npm run browser:down\`) via bash with explicit \`timeout: 1200000\` (20 min) on the bash tool call and scratch logs in \`/tmp/ec-*.log\` (never pipe through \`| tail\`), never via MCP.`,
     `5. Never read \`~/.dsh/\`, never stage \`cordis.patch.yml\` or \`.dsh/\`, and ensure zero host user-home path literals enter any tracked file, test, comment, or log.`,
   ].join('\n');
 

@@ -16,6 +16,7 @@
  * - THE runner SHALL write `srcTreeClean` from a post-flight `git status --porcelain -- src/` and bind the report to the spec with `mutantsSha256`.
  * - THE runner SHALL record in each stage's `typecheckRan` whether the TypeScript pre-check ran, so `scripts/ladder.ts` never treats a `--skip-typecheck` report as proof that the tree compiles.
  * - THE runner SHALL infer the phase from the spec's file name and pass it to `validateSpec`, so a phase's quarantine allowlist applies here as it does in the pre-check.
+ * - THE runner SHALL scrub `REPO_ROOT`, `file://` repository URLs, and `/home/<user>` host prefixes from `failingAssertion` and `excerpt` strings before truncating them into the report.
  * @see ./mutation-precheck.mjs
  * @see ./wgsl-check.ts
  * @see ./ladder.ts
@@ -67,7 +68,18 @@ function removeRunTmp() {
 }
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const rel = (p) => path.relative(REPO_ROOT, p).split(path.sep).join('/');
-const oneLine = (s, max = 280) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const REPO_ROOT_POSIX = REPO_ROOT.split(path.sep).join('/');
+const REPO_FILE_URL_PREFIX = `${pathToFileURL(REPO_ROOT).href}/`;
+const HOME_DIR_POSIX = os.homedir().split(path.sep).join('/');
+const sanitizePaths = (s) =>
+  String(s ?? '')
+    .split(REPO_FILE_URL_PREFIX).join('file://')
+    .split(`${REPO_ROOT_POSIX}/`).join('')
+    .split(`${REPO_ROOT}${path.sep}`).join('')
+    .split(REPO_ROOT_POSIX).join('.')
+    .split(HOME_DIR_POSIX).join('~')
+    .replace(/\/home\/[^/\s"|)]+/g, '~');
+const oneLine = (s, max = 280) => sanitizePaths(s).replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ---------------------------------------------------------------------------
 // 1. Run-level lock, backups and recovery

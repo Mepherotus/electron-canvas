@@ -1305,6 +1305,8 @@ describe('repo tools', () => {
       const promptOnDisk = readFileSync(e.tmp(`phase-${ID}-worker-prompt.txt`), 'utf8');
       expect(promptOnDisk).toContain(`.agent/tmp/phase-${ID}-handoff.md`);
       expect(promptOnDisk).toContain('docs/IMPLEMENTATION-LADDER.md');
+      expect(promptOnDisk).toContain('status --no-clip');
+      expect(promptOnDisk).toContain('timeout: 1200000');
       expect(promptOnDisk).toContain('web_search');
       expect(promptOnDisk).toContain('120 s');
 
@@ -1812,7 +1814,7 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('LS', { path: 'docs/logs' })).toBe('deny');
   });
 
-  it('scopes a Glob by its path and pattern together, and never lets a Grep regex widen its scope', () => {
+  it('scopes a Glob by its path and pattern together, scopes Grep on repo-root or docs/audits by safe glob, and never lets a Grep regex widen its scope', () => {
     expect(verdict('Glob', { pattern: 'src/ui/*.ts' })).toBe('allow');
     expect(verdict('Glob', { pattern: 'src/ui/*.ts', path: REPO_ROOT })).toBe('allow');
     expect(verdict('Glob', { pattern: 'docs/**', path: REPO_ROOT })).toBe('deny');
@@ -1820,6 +1822,13 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Glob', { pattern: '{src,docs}/**' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'src/ui' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'a..b', path: 'src' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '*-mutants.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '*.json' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: '.', glob: 'src/**/*.ts' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', glob: 'vitest*.config.ts' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', path: '.', glob: 'docs/**' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: '.', glob: '{src,docs}/**' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: 'docs/audits', glob: '../IMPLEMENTATION-LADDER.md' })).toBe('deny');
   });
 
   it('confines Antigravity write tools as it does Claude ones', () => {

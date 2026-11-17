@@ -157,7 +157,7 @@
           "diffHash": "74b078365204",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file:///home/mep",
+          "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://~",
           "durationMs": 2993
         }
       ]
@@ -312,7 +312,7 @@
           "diffHash": "74b078365204",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file:///home/mep",
+          "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://~",
           "durationMs": 1587
         }
       ]

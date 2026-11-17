@@ -18,7 +18,7 @@
  * - WHEN `start <ID>` is invoked, THE ladder CLI SHALL refuse if the handoff file is missing or if `references/worker-contract.md` or the phase block, ignoring its `Status` line, changed since the file was generated.
  * - WHEN `brief`, `copy` or `handoff` renders a phase brief, THE ladder CLI SHALL end it with `formatWorkerCloseout`, so the end-of-phase duties (Worker Contract items 7 to 9) are the last thing a worker reads.
  * - WHEN a phase block is parsed, THE ladder CLI SHALL capture the whole `Missing Information / TODOs` section, so `brief`, `export-slice` and elephant packs carry every `[Handoff Note]`.
- * - WHEN `note` is invoked, THE ladder CLI SHALL add the note after the last entry of the section, so file order is chronological and the later note wins (Worker Contract rule 1).
+ * - WHEN `note` is invoked, THE ladder CLI SHALL normalize embedded newlines onto a single `[Handoff Note]` bullet line and add the note after the last entry of the section, so file order is chronological, the later note wins (Worker Contract rule 1), and `verifyLadderFirewall` never sees unprefixed continuation lines.
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
  * - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
  * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
@@ -1230,11 +1230,12 @@ function applyCustomStatus(md: string, target: PhaseNode, rawStatus: string): vo
 }
 
 function appendHandoffNote(md: string, target: PhaseNode, noteText: string): void {
-  if (!noteText) {
+  const normalized = noteText.replace(/\s*\r?\n\s*/g, ' ').trim();
+  if (!normalized) {
     console.error('Usage: npm run ladder note <ID> "<handoff note text>"');
     process.exit(1);
   }
-  const bullet = `  * **[Handoff Note]:** ${noteText}`;
+  const bullet = `  * **[Handoff Note]:** ${normalized}`;
   const match = target.rawBlock.match(TODOS_SECTION_REGEX);
   let updatedBlock: string;
   if (match) {

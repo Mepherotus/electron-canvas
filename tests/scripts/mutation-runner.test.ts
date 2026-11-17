@@ -97,9 +97,15 @@ describe('classify', () => {
     expect(classify({ ...base, code: 0, json: { success: true } }, control).status).toBe('SURVIVED');
   });
 
-  it('KILLED on an assertion failure', () => {
+  it('KILLED on an assertion failure and scrubs host /home/ prefixes before 280-char truncation', () => {
     const r = classify({ ...base, failureMessages: ['AssertionError: expected 1 to be 2'] }, control);
     expect(r).toMatchObject({ status: 'KILLED', reason: 'assertion_error' });
+
+    const pad = 'x'.repeat(235);
+    const trace = `AssertionError: ${pad}\n    at /home/alice/repo/tests/a.test.ts:10:5`;
+    const scrubbed = classify({ ...base, failureMessages: [trace] }, control);
+    expect(scrubbed.status).toBe('KILLED');
+    expect(scrubbed.failingAssertion).not.toMatch(/\/home\//);
   });
 
   it('INVALID on a WebGPU error in a failure message, even next to an assertion', () => {

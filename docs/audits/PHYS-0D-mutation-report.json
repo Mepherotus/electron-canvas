@@ -69,7 +69,7 @@
           "diffHash": "55c04428a38a",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.04192627476033986 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:398:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
+          "failingAssertion": "AssertionError: expected 0.04192627476033986 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:398:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 10322
         },
         {
@@ -80,7 +80,7 @@
           "diffHash": "498cd142014c",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.00569461356049051 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:531:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mepher",
+          "failingAssertion": "AssertionError: expected 0.00569461356049051 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:531:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 14814
         },
         {
@@ -246,7 +246,7 @@
           "diffHash": "55c04428a38a",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.0419262747787645 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:401:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mephero",
+          "failingAssertion": "AssertionError: expected 0.0419262747787645 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:401:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 13511
         },
         {
@@ -257,7 +257,7 @@
           "diffHash": "498cd142014c",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.005694612666989651 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:537:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/mephe",
+          "failingAssertion": "AssertionError: expected 0.005694612666989651 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:537:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
           "durationMs": 14157
         },
         {
