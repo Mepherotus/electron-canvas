@@ -59,3 +59,8 @@ The CPU `Engine` stops being a consumer of the regime flags under [ADR-0021](./0
 
 ## Amendment (November 2026) — Elastic wall default in the damped regime
 Supersedes Decision 1 and Decision 3 regarding the damped-regime `wallRestitution` default: `resolveWorldSettings` (`src/sim/world.ts`), `packSimFlags` and `unpackSimParams` (`src/webgpu/layout.ts`), `paramWallRestitution` (`src/webgpu/wgsl/common.ts`), and `GpuState.create` (`src/webgpu/state.ts`) now default `wallRestitution` to elastic unity (`1.0`) regardless of `dampedWall`, while preserving explicit `wallRestitution` overrides in `SimParams._pad0` (`SIM_FLAG_WALL_RESTITUTION` and `SIM_FLAG_WALL_RESTITUTION_SHIFT`).
+
+## Amendment (November 2026) — Reserved `_pad0` bits after scaffolding retirement
+Supersedes the October 2026 "Regime flags on the GPU" bit list and the November 2026 audit's bit-7 note:
+- `SimParams._pad0` now packs only bit 0 `usePinnedPhi`, bits 1 (`dampedWall`), 2 (`mirrorBoundaryCore`), 4 (`dirichletRelaxation`), 5 (`junctionBarriers`) as overrides relative to `coreRadius > 0.3001`, bit 6 plus bits 8-23 `wallRestitution`, and bit 24 `hasElectrodes`. Bits `3`, `7`, `25`, and `26` stay reserved `0`.
+- `SIM_FLAG_RIBBON_TRANSFER`, `SIM_FLAG_PUMP_REVERSE_REGULATION`, `SIM_FLAG_CONTACT_UNSTICKING`, and `SIM_FLAG_PUMP_INTERIOR_REPLENISH` plus `paramRibbonTransfer()`, `paramContactUnsticking()`, and `paramPumpInteriorReplenish()` (`src/webgpu/wgsl/common.ts`) are deleted. `WorldSettings.ribbonTransfer`, `contactUnsticking`, and `pumpInteriorReplenish` remain in `src/sim/world.ts` solely for `v: 1`/`v: 2` snapshot round-trips.

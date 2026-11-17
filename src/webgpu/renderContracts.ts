@@ -4,6 +4,7 @@
  * @anti-scope Must never import DOM, UI components, simulation engine, or WebGPU device modules; must never alter the 64-byte std140 uniform layout without updating `RenderUniforms` WGSL structs.
  * @invariants
  * - THE webgpu/renderContracts module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
+ * - WHEN `RenderUniformValues.invMu0` is a finite positive number, THE webgpu/renderContracts module SHALL pack it verbatim at byte offset `52` (`f32[13]`) and otherwise pack `1.0`.
  * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE webgpu/renderContracts module SHALL round-trip all 10 boolean layer flags losslessly.
  * - THE webgpu/renderContracts module SHALL define `CameraTransform` as the minimal viewport and projection contract required by `CanvasRenderer`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -65,6 +66,7 @@ export interface RenderUniformValues {
   pointScale: number; // default 1.0
   voltageKernelRadius?: number; // 0..16 cells (default 3)
   voltageMapMode?: number; // 0 = 'potential' (default), 1 = 'rho'
+  invMu0?: number; // 1 / mu0 = eps0 * c^2 (default 1.0)
 }
 
 /**
@@ -137,7 +139,8 @@ export function unpackLayerFlags(mask: number): LayerVisibility {
  * offset 40: pointScale f32 (4 bytes)
  * offset 44: voltageKernelRadius u32 (4 bytes)
  * offset 48: voltageMapMode u32 (4 bytes)
- * offset 52: _pad1 vec3<u32> (12 bytes)
+ * offset 52: invMu0 f32 (4 bytes)
+ * offset 56: _pad1 vec2<u32> (8 bytes)
  * Total stride: 64 bytes.
  */
 export function packRenderUniforms(
@@ -180,7 +183,10 @@ export function packRenderUniforms(
   // offset 48: u32 voltageMapMode
   const mode = (v.voltageMapMode ?? 0) ? 1 : 0;
   u32[12] = mode >>> 0;
-  u32[13] = 0;
+
+  // offset 52: f32 invMu0 (1 / mu0 = eps0 * c^2)
+  const invMu0 = v.invMu0 !== undefined && Number.isFinite(v.invMu0) && v.invMu0 > 0 ? v.invMu0 : 1.0;
+  f32[13] = invMu0;
   u32[14] = 0;
   u32[15] = 0;
 

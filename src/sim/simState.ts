@@ -4,7 +4,7 @@
  * @anti-scope Must never import the CPU time-stepping solver (`Engine`, `FieldGrid`, `forces`, `bondDynamics`, `thermostat`), UI DOM modules, or WebGPU APIs.
  * @invariants
  * - WHEN `initSimState` or `buildSimState` constructs a `SimState`, THE simState module SHALL validate `checkStability`, populate lattice particles and bonds with `new Rng(scene.seed)`, initialize zero-filled `padRho` matching `grid.rho.length`, deposit initial charges, solve the initial Poisson potential (`solvePoissonInit`), and synchronize electrode pins and contact shielding (`syncElectrodes`).
- * - WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId` / `conductingSite`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep decoupled Dirichlet relaxation (`coupleE === false`) and copy `grid.phi` into `grid.phiPrev` without disturbing `grid.ex` / `grid.ey`.
+ * - WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep decoupled Dirichlet relaxation (`coupleE === false`) and copy `grid.phi` into `grid.phiPrev` without disturbing `grid.ex` / `grid.ey`.
  * - WHEN `setSource`, `setSwitchOpen`, or `setGateVoltage` mutates source, switch, or insulated-gate configuration on `state`, THE simState module SHALL update `state.scene` (and `state.lastGateVoltage` / `pump.electrodes` for gates) and invoke `syncElectrodes(state)`.
  * - WHEN `syncWorldParams(state, w)` or `setSurroundingsTemperature(state, T)` updates world settings on `state`, THE simState module SHALL resolve merged `WorldSettings` and synchronize `state.grid.c = state.world.c` (or update `state.world.surroundingsTemperature`).
  * - WHEN `advanceClock(state, steps)` executes, THE simState module SHALL advance `state.time` by `steps * state.world.dt` and `state.stepCount` by `steps`.
@@ -175,7 +175,6 @@ export function refreshElectrodes(state: SimState, relaxInterior = true): void {
 
   const voltages = pump.computeVoltages(state.time, grid.sourceOn);
   grid.setElectrodes(pump.electrodeIdOfSite, voltages);
-  grid.setConductingSites(scene.materials, scene.switchOpen);
   pump.syncContactShielded(state);
 
   if (!relaxInterior) {

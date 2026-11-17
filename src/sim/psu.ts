@@ -1,6 +1,6 @@
 /**
  * @module src/sim/psu.ts — Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, evaluates terminal waveforms, and builds exact dual-cell CIC overlap weights and sponge-disjoint Thevenin bridge operators.
- * @scope Owns `MAX_ELECTRODES`, `MAX_BRANCHES`, `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `BranchDescriptorInfo`, `ElectrodeDriveData`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `contactBoundaryEdges`, `padOverlapWeights`, and `buildElectrodeDriveData`.
+ * @scope Owns `MAX_ELECTRODES`, `MAX_BRANCHES`, `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `BranchDescriptorInfo`, `ElectrodeDriveData`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `padOverlapWeights`, and `buildElectrodeDriveData`.
  * @anti-scope Must never mutate particle positions or field arrays directly; must never import UI, DOM, or WebGPU modules; must never discover more than 15 electrodes (`id` in `1..15`) to fit within fixed 16-slot GPU tables.
  * @invariants
  * - THE psu module SHALL assign 1-based contiguous IDs (`1..15`) via 4-connected flood-fill of `Contact`, `ContactPlus`, and `ContactMinus` sites.
@@ -303,50 +303,6 @@ export function evaluateElectrodeVoltage(
       ? cfg.acAmplitude * Math.sin(2 * Math.PI * cfg.frequency * time + cfg.phase)
       : 0)
   );
-}
-
-const EDGE_DIRS = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-] as const;
-
-/**
- * Boundary edges of an arbitrary contact site set using the same rule as
- * `discoverElectrodes`: edges to conduction neighbors, or, when there are
- * none (insulated gates, capacitor plates), edges to any differing material.
- * Host-side only (allocates); used to build GPU pump topology tables.
- */
-export function contactBoundaryEdges(
-  scene: Scene,
-  sites: ReadonlyArray<{ i: number; j: number }>,
-): BoundaryEdge[] {
-  const { width, height } = scene;
-  const edges: BoundaryEdge[] = [];
-  for (const site of sites) {
-    for (const [di, dj] of EDGE_DIRS) {
-      const nbrI = site.i + di;
-      const nbrJ = site.j + dj;
-      if (nbrI < 0 || nbrI >= width || nbrJ < 0 || nbrJ >= height) continue;
-      if (isConductionNeighbor(siteMaterial(scene, nbrI, nbrJ), scene.switchOpen)) {
-        edges.push({ i: site.i, j: site.j, nx: di, ny: dj, nbrI, nbrJ });
-      }
-    }
-  }
-  if (edges.length > 0) return edges;
-  for (const site of sites) {
-    const m = siteMaterial(scene, site.i, site.j);
-    for (const [di, dj] of EDGE_DIRS) {
-      const nbrI = site.i + di;
-      const nbrJ = site.j + dj;
-      if (nbrI < 0 || nbrI >= width || nbrJ < 0 || nbrJ >= height) continue;
-      if (siteMaterial(scene, nbrI, nbrJ) !== m) {
-        edges.push({ i: site.i, j: site.j, nx: di, ny: dj, nbrI, nbrJ });
-      }
-    }
-  }
-  return edges;
 }
 
 export interface BranchDescriptorInfo {

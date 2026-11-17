@@ -1,10 +1,11 @@
 /**
  * @module src/sim/pump.ts — Discovers and tracks PSU electrode terminal geometry, active sink/source terminal sets, instantaneous electrode voltages, and contact-shielded nucleus flags for `SimState` and `WebGPUEngine`.
- * @scope Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `getState`, `setState`, `updateActiveTerminals`, `syncFromScene`, `computeVoltages`, `syncContactShielded`).
+ * @scope Owns `PumpState` and `ElectronPump` (`rebuild`, `getState`, `setState`, `updateActiveTerminals`, `syncFromScene`, `computeVoltages`, `syncContactShielded`) plus the `minusSiteCount`, `plusSiteCount`, `minusCentroid`, and `plusCentroid` terminal summaries.
  * @anti-scope Must never import UI, DOM, or WebGPU modules; time-stepped electron pump recirculation lives in `src/webgpu/stages/pump.ts`.
  * @invariants
- * - WHEN `rebuild` partitions `Scene` contacts, THE pump module SHALL exclude insulated gate electrodes (`isInsulatedGate === true`) from `conductionElectrodes`, `minusSites`, `plusSites`, and `activePumpMask` whenever at least one conduction-connected electrode exists, falling back to all discovered electrodes only when zero conduction-connected electrodes exist.
- * - WHEN `updateActiveTerminals` evaluates `conductionElectrodes` with `conduction.length >= 2`, THE pump module SHALL select the global minimum-voltage conduction electrode as `activeLowSites`/`activeLowId` and the global maximum-voltage conduction electrode as `activeHighSites`/`activeHighId` whenever `Vmax - Vmin > 1e-4`, and otherwise fall back to `minusSites`/`plusSites` with `activeLowId = 0` and `activeHighId = 0`.
+ * - WHEN `rebuild` partitions `Scene` contacts, THE pump module SHALL exclude insulated gate electrodes (`isInsulatedGate === true`) from `conductionElectrodes` and from the `minusSiteCount`/`plusSiteCount`/`minusCentroid`/`plusCentroid` terminal summaries whenever at least one conduction-connected electrode exists, falling back to all discovered electrodes only when zero conduction-connected electrodes exist.
+ * - WHEN `updateActiveTerminals` evaluates `conductionElectrodes` with `conduction.length >= 2`, THE pump module SHALL select the global minimum-voltage conduction electrode as `activeLowId` and the global maximum-voltage conduction electrode as `activeHighId` whenever `Vmax - Vmin > 1e-4`, and otherwise fall back to `activeLowId = 0` and `activeHighId = 0`.
+ * - WHEN `computeVoltages` evaluates an electrode, THE pump module SHALL exclude it as an insulated gate exactly when `isInsulatedGateById[e.config.id]` is true (conduction-connected gates stay driven).
  * - WHEN `syncContactShielded` runs in the `dampedWall` regime, THE pump module SHALL shield all nuclei whose rest site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero all non-electrode sites.
  * @see ../../docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
@@ -21,11 +22,6 @@ import {
   type DiscoveredElectrode,
 } from './psu.js';
 
-export interface ContactSite {
-  i: number;
-  j: number;
-}
-
 export interface PumpState {
   smoothedVoltage: number;
   hasSmoothed: boolean;
@@ -35,48 +31,25 @@ export interface PumpState {
 
 export class ElectronPump {
   transfers: number = 0;
-  readonly minusSites: ContactSite[] = [];
-  readonly plusSites: ContactSite[] = [];
+  minusSiteCount: number = 0;
+  plusSiteCount: number = 0;
   readonly minusCentroid = { x: 0, y: 0 };
   readonly plusCentroid = { x: 0, y: 0 };
 
-  activeLowSites: ContactSite[] = [];
-  activeHighSites: ContactSite[] = [];
-  readonly activeLowCentroid = { x: 0, y: 0 };
-  readonly activeHighCentroid = { x: 0, y: 0 };
   activeLowId: number = 0;
   activeHighId: number = 0;
 
   electrodes: DiscoveredElectrode[] = [];
   conductionElectrodes: DiscoveredElectrode[] = [];
   electrodeIdOfSite: Int32Array = new Int32Array(0);
-  lastVMeas: number = 0;
 
   smoothedVoltage: number = 0;
   hasSmoothed: boolean = false;
   lastTransferStep: number = -999;
 
-  private currentLowElecId: number = -1;
-  private currentHighElecId: number = -1;
-  private activePumpMask: Uint8Array = new Uint8Array(0);
+  private isInsulatedGateById: boolean[] = [];
   private width: number = 0;
   private contactShieldedSynced = false;
-
-  get minusSiteCount(): number {
-    return this.minusSites.length;
-  }
-
-  get plusSiteCount(): number {
-    return this.plusSites.length;
-  }
-
-  isActivePumpSite(siteIdx: number): boolean {
-    return (
-      siteIdx >= 0 &&
-      siteIdx < this.activePumpMask.length &&
-      this.activePumpMask[siteIdx] === 1
-    );
-  }
 
   getState(): PumpState {
     return {
@@ -117,144 +90,113 @@ export class ElectronPump {
       const e = discovery.electrodes[i];
       isInsulatedGateById[e.config.id] = e.isInsulatedGate && conduction !== this.electrodes;
     }
+    this.isInsulatedGateById = isInsulatedGateById;
 
-    const allMinusSites: ContactSite[] = [];
-    const allPlusSites: ContactSite[] = [];
-    const conductionMinusSites: ContactSite[] = [];
-    const conductionPlusSites: ContactSite[] = [];
+    let allMinusCount = 0;
+    let allPlusCount = 0;
+    let condMinusCount = 0;
+    let condPlusCount = 0;
+    let allMinusX = 0;
+    let allMinusY = 0;
+    let allPlusX = 0;
+    let allPlusY = 0;
+    let condMinusX = 0;
+    let condMinusY = 0;
+    let condPlusX = 0;
+    let condPlusY = 0;
 
     for (let j = 0; j < scene.height; j++) {
       for (let i = 0; i < scene.width; i++) {
         const idx = j * scene.width + i;
         const m = siteMaterial(scene, i, j);
+        if (m !== MaterialCode.ContactMinus && m !== MaterialCode.ContactPlus) continue;
+        const eId = this.electrodeIdOfSite[idx];
         if (m === MaterialCode.ContactMinus) {
-          const site = { i, j };
-          allMinusSites.push(site);
-          const eId = this.electrodeIdOfSite[idx];
+          allMinusCount++;
+          allMinusX += i + 0.5;
+          allMinusY += j + 0.5;
           if (!isInsulatedGateById[eId]) {
-            conductionMinusSites.push(site);
+            condMinusCount++;
+            condMinusX += i + 0.5;
+            condMinusY += j + 0.5;
           }
-        } else if (m === MaterialCode.ContactPlus) {
-          const site = { i, j };
-          allPlusSites.push(site);
-          const eId = this.electrodeIdOfSite[idx];
+        } else {
+          allPlusCount++;
+          allPlusX += i + 0.5;
+          allPlusY += j + 0.5;
           if (!isInsulatedGateById[eId]) {
-            conductionPlusSites.push(site);
+            condPlusCount++;
+            condPlusX += i + 0.5;
+            condPlusY += j + 0.5;
           }
         }
       }
     }
 
-    const hasDistinctConductionSeeds =
-      conductionMinusSites.length > 0 && conductionPlusSites.length > 0;
-    const hasDistinctAllSeeds =
-      allMinusSites.length > 0 && allPlusSites.length > 0;
+    const hasDistinctConductionSeeds = condMinusCount > 0 && condPlusCount > 0;
+    const hasDistinctAllSeeds = allMinusCount > 0 && allPlusCount > 0;
 
-    const chosenMinus =
-      conductionMinusSites.length > 0
-        ? conductionMinusSites
-        : hasDistinctAllSeeds
-          ? allMinusSites
-          : [];
-    const chosenPlus =
-      conductionPlusSites.length > 0
-        ? conductionPlusSites
-        : hasDistinctAllSeeds
-          ? allPlusSites
-          : [];
-
-    this.minusSites.length = 0;
-    this.plusSites.length = 0;
+    let minusCount = 0;
+    let plusCount = 0;
     let sumMinusX = 0;
     let sumMinusY = 0;
     let sumPlusX = 0;
     let sumPlusY = 0;
 
     if (hasDistinctConductionSeeds || hasDistinctAllSeeds) {
-      for (let i = 0; i < chosenMinus.length; i++) {
-        const s = chosenMinus[i];
-        this.minusSites.push(s);
-        sumMinusX += s.i + 0.5;
-        sumMinusY += s.j + 0.5;
+      if (condMinusCount > 0) {
+        minusCount = condMinusCount;
+        sumMinusX = condMinusX;
+        sumMinusY = condMinusY;
+      } else if (hasDistinctAllSeeds) {
+        minusCount = allMinusCount;
+        sumMinusX = allMinusX;
+        sumMinusY = allMinusY;
       }
-      for (let i = 0; i < chosenPlus.length; i++) {
-        const s = chosenPlus[i];
-        this.plusSites.push(s);
-        sumPlusX += s.i + 0.5;
-        sumPlusY += s.j + 0.5;
+      if (condPlusCount > 0) {
+        plusCount = condPlusCount;
+        sumPlusX = condPlusX;
+        sumPlusY = condPlusY;
+      } else if (hasDistinctAllSeeds) {
+        plusCount = allPlusCount;
+        sumPlusX = allPlusX;
+        sumPlusY = allPlusY;
       }
     } else if (conduction.length >= 2) {
       const s0 = [...conduction[0].sites].sort((a, b) => a.j - b.j || a.i - b.i);
       const s1 = [...conduction[1].sites].sort((a, b) => a.j - b.j || a.i - b.i);
       for (let i = 0; i < s0.length; i++) {
-        this.plusSites.push(s0[i]);
+        plusCount++;
         sumPlusX += s0[i].i + 0.5;
         sumPlusY += s0[i].j + 0.5;
       }
       for (let i = 0; i < s1.length; i++) {
-        this.minusSites.push(s1[i]);
+        minusCount++;
         sumMinusX += s1[i].i + 0.5;
         sumMinusY += s1[i].j + 0.5;
       }
     } else if (conduction.length === 1) {
       const e = conduction[0];
-      const targetSites = e.isPlusSeed ? this.plusSites : this.minusSites;
       for (let i = 0; i < e.sites.length; i++) {
-        targetSites.push(e.sites[i]);
         if (e.isPlusSeed) {
+          plusCount++;
           sumPlusX += e.sites[i].i + 0.5;
           sumPlusY += e.sites[i].j + 0.5;
         } else {
+          minusCount++;
           sumMinusX += e.sites[i].i + 0.5;
           sumMinusY += e.sites[i].j + 0.5;
         }
       }
     }
 
-    if (this.minusSites.length > 0) {
-      this.minusCentroid.x = sumMinusX / this.minusSites.length;
-      this.minusCentroid.y = sumMinusY / this.minusSites.length;
-    } else {
-      this.minusCentroid.x = 0;
-      this.minusCentroid.y = 0;
-    }
+    this.minusSiteCount = minusCount;
+    this.plusSiteCount = plusCount;
+    this.minusCentroid.x = minusCount > 0 ? sumMinusX / minusCount : 0;
+    this.minusCentroid.y = minusCount > 0 ? sumMinusY / minusCount : 0;
+    this.plusCentroid.x = plusCount > 0 ? sumPlusX / plusCount : 0;
+    this.plusCentroid.y = plusCount > 0 ? sumPlusY / plusCount : 0;
 
-    if (this.plusSites.length > 0) {
-      this.plusCentroid.x = sumPlusX / this.plusSites.length;
-      this.plusCentroid.y = sumPlusY / this.plusSites.length;
-    } else {
-      this.plusCentroid.x = 0;
-      this.plusCentroid.y = 0;
-    }
-
-    const totalSites = scene.width * scene.height;
-    this.activePumpMask = new Uint8Array(totalSites);
-    for (let i = 0; i < this.minusSites.length; i++) {
-      const s = this.minusSites[i];
-      this.activePumpMask[s.j * scene.width + s.i] = 1;
-    }
-    for (let i = 0; i < this.plusSites.length; i++) {
-      const s = this.plusSites[i];
-      this.activePumpMask[s.j * scene.width + s.i] = 1;
-    }
-    if (conduction.length > 2) {
-      for (let k = 2; k < conduction.length; k++) {
-        for (let s = 0; s < conduction[k].sites.length; s++) {
-          const site = conduction[k].sites[s];
-          this.activePumpMask[site.j * scene.width + site.i] = 1;
-        }
-      }
-    }
-
-    this.currentLowElecId = -1;
-    this.currentHighElecId = -1;
-
-    this.activeLowSites = this.minusSites;
-    this.activeHighSites = this.plusSites;
-    this.activeLowCentroid.x = this.minusCentroid.x;
-    this.activeLowCentroid.y = this.minusCentroid.y;
-    this.activeHighCentroid.x = this.plusCentroid.x;
-    this.activeHighCentroid.y = this.plusCentroid.y;
     this.activeLowId = 0;
     this.activeHighId = 0;
     this.updateActiveTerminals(this.computeVoltages(0, scene.source.on));
@@ -290,12 +232,6 @@ export class ElectronPump {
       }
 
       if (highElec !== lowElec && (Vmax - Vmin) > 1e-4) {
-        this.activeLowSites = lowElec.sites;
-        this.activeHighSites = highElec.sites;
-        this.activeLowCentroid.x = lowElec.centroid.x;
-        this.activeLowCentroid.y = lowElec.centroid.y;
-        this.activeHighCentroid.x = highElec.centroid.x;
-        this.activeHighCentroid.y = highElec.centroid.y;
         const changed =
           this.activeLowId !== lowElec.config.id || this.activeHighId !== highElec.config.id;
         this.activeLowId = lowElec.config.id;
@@ -304,12 +240,6 @@ export class ElectronPump {
       }
     }
 
-    this.activeLowSites = this.minusSites;
-    this.activeHighSites = this.plusSites;
-    this.activeLowCentroid.x = this.minusCentroid.x;
-    this.activeLowCentroid.y = this.minusCentroid.y;
-    this.activeHighCentroid.x = this.plusCentroid.x;
-    this.activeHighCentroid.y = this.plusCentroid.y;
     const changed = this.activeLowId !== 0 || this.activeHighId !== 0;
     this.activeLowId = 0;
     this.activeHighId = 0;
@@ -323,10 +253,7 @@ export class ElectronPump {
   computeVoltages(time: number, sourceOn: boolean): Float64Array {
     const voltages = new Float64Array(16);
     for (const e of this.electrodes) {
-      const isExcludedGate =
-        e.isInsulatedGate &&
-        e.sites.length > 0 &&
-        !this.isActivePumpSite(e.sites[0].j * this.width + e.sites[0].i);
+      const isExcludedGate = Boolean(this.isInsulatedGateById[e.config.id]);
       voltages[e.config.id] = evaluateElectrodeVoltage(e.config, time, sourceOn, isExcludedGate);
     }
     this.updateActiveTerminals(voltages);

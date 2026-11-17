@@ -2,7 +2,7 @@
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`).
+ * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
  * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-2A`, `L05` coil back-EMF owned by `PHYS-1C`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
@@ -38,6 +38,7 @@ import {
   type ChannelContractSummary,
   type EdgeDensityContractSummary,
   type InductorTransientSummary,
+  type L03NeckScalingContractSummary,
   type LessonContractsArtifact,
   type PsuWaveBlockSummary,
   type PsuWaveContractSummary,
@@ -51,6 +52,7 @@ export type {
   ChannelContractSummary,
   EdgeDensityContractSummary,
   InductorTransientSummary,
+  L03NeckScalingContractSummary,
   LessonContractsArtifact,
   PsuWaveBlockSummary,
   PsuWaveContractSummary,
@@ -172,13 +174,6 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   },
   {
     source: 'lesson-parity',
-    key: 'f1-wide-vs-narrow:3:I_wide',
-    target: 'tier2',
-    verification:
-      'L03 Step 3 series current continuity (I_wide < -1.0 A, |I_wide - I_narrow| / |I_wide| < 0.20) in tests/long/lesson-contracts.test.ts; neck width scaling owned by PHYS-1B2',
-  },
-  {
-    source: 'lesson-parity',
     key: 'f1-wide-vs-narrow:3:I_narrow',
     target: 'tier2',
     verification:
@@ -190,13 +185,6 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
     target: 'tier2',
     verification:
       'L03 Step 3 monotonic narrowing Joule heating (T_wire(step 3) > T_wire(step 2) > 0.25 eV) in tests/long/lesson-contracts.test.ts',
-  },
-  {
-    source: 'lesson-parity',
-    key: 'f3-energy-through-field:-1:I_wire',
-    target: 'PHYS-1B2',
-    verification:
-      'Legacy stepless f3-energy-through-field finite GPU smoke in tests/long/lesson-contracts.test.ts; Poynting energy balance and legacy scaffolding cleanup owned by PHYS-1B2',
   },
   {
     source: 'lesson-parity',
@@ -282,9 +270,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F1',
-    target: 'PHYS-1B2',
+    target: 'tier1',
     verification:
-      'Tier 1 F1 isothermal bath-coupled strip scaling closed in PHYS-1B1 (tests/gpu/tier1-relations.test.ts); Tier 2 L03 neck width scaling (it.fails in tests/gpu/lessons-tier2.test.ts) owned by PHYS-1B2',
+      'Tier 1 F1 isothermal bath-coupled strip scaling and Tier 1 F3 resistiveLoop Poynting balance in tests/gpu/tier1-relations.test.ts; Tier 2 L03 Option L03-A neck conductance/current scaling in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'feasibility-lesson',
@@ -296,9 +284,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F3',
-    target: 'PHYS-1B2',
+    target: 'tier1',
     verification:
-      'Poynting flux vs Joule heating balance owned by PHYS-1B2; f3-energy-through-field GPU smoke in tests/long/lesson-contracts.test.ts',
+      'Tier 1 discrete Yee Poynting theorem (vacuum O(dt^2) and resistiveLoop balance) in tests/gpu/tier1-relations.test.ts; Tier 2 f3-energy-through-field balance in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'feasibility-lesson',
@@ -346,6 +334,7 @@ let siliconTempSweep: SiliconTempSweepSummary;
 let inductorTransient: InductorTransientSummary;
 let psuWaveContract: PsuWaveContractSummary;
 let zeroBiasContract: ZeroBiasContractSummary;
+let l03NeckScaling: L03NeckScalingContractSummary;
 
 // Cached scalars verified in passing it(...) tests for companion it.fails(...) tests (rule G3-2)
 let tier2PadEdgeRatios:
@@ -387,6 +376,7 @@ beforeAll(async () => {
   inductorTransient = artifact.inductorTransient!;
   psuWaveContract = artifact.psuWaveContract!;
   zeroBiasContract = artifact.zeroBiasContract!;
+  l03NeckScaling = artifact.l03NeckScaling!;
 
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -424,8 +414,8 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('restates all 36 retired CPU-comparison KNOWN_GAPS entries onto Tier 1, Tier 2, or owning phases', () => {
-    expect(KNOWN_GAP_RESTATEMENTS).toHaveLength(36);
+  it('restates all 34 retired CPU-comparison KNOWN_GAPS entries onto Tier 1, Tier 2, or owning phases', () => {
+    expect(KNOWN_GAP_RESTATEMENTS).toHaveLength(34);
     const lessonParityCount = KNOWN_GAP_RESTATEMENTS.filter(
       (e) => e.source === 'lesson-parity',
     ).length;
@@ -436,7 +426,7 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
       (e) => e.source === 'feasibility-lesson',
     ).length;
 
-    expect(lessonParityCount).toBe(23);
+    expect(lessonParityCount).toBe(21);
     expect(feasParityCount).toBe(5);
     expect(feasLessonCount).toBe(8);
 
@@ -513,6 +503,25 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
       expect(Number.isFinite(seedMean)).toBe(true);
       expect(Math.abs(seedMean)).toBeLessThan(0.03);
     }
+  });
+
+  it('L03 (f1-wide-vs-narrow) Option L03-A 3-seed constriction scaling: G_neck(6)/G_neck(3) >= 1.60 and |I_wide(6)|/|I_wide(3)| >= 1.20', () => {
+    expect(l03NeckScaling).toBeDefined();
+    expect(l03NeckScaling.presetId).toBe('f1-wide-vs-narrow');
+    expect(l03NeckScaling.warmSteps).toBe(400);
+    expect(l03NeckScaling.windowSteps).toBe(1_400);
+    expect(l03NeckScaling.gRatioSeedMeans).toHaveLength(3);
+    expect(l03NeckScaling.iRatioSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(l03NeckScaling.iNarrowSeedMeans[k]!).toBeGreaterThan(0.5);
+      expect(l03NeckScaling.iWideSeedMeans[k]!).toBeGreaterThan(0.5);
+      expect(l03NeckScaling.dVNarrowSeedMeans[k]!).toBeGreaterThan(0.2);
+      expect(l03NeckScaling.dVWideSeedMeans[k]!).toBeGreaterThan(0.2);
+      expect(l03NeckScaling.gRatioSeedMeans[k]!).toBeGreaterThanOrEqual(1.6);
+      expect(l03NeckScaling.iRatioSeedMeans[k]!).toBeGreaterThanOrEqual(1.2);
+    }
+    expect(l03NeckScaling.gRatioMean).toBeGreaterThanOrEqual(1.6);
+    expect(l03NeckScaling.iRatioMean).toBeGreaterThanOrEqual(1.2);
   });
 
   it('L03 (f1-wide-vs-narrow) Step 1 3-seed PSU emission-wave contract: shot-noise Fano bound <= 1.27 over steps 1000..6000 and <= 1.87 with mu > 0 in every 500-step block', () => {

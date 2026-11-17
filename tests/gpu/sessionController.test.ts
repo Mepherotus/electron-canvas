@@ -390,8 +390,8 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
           const phi = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
           const e = snap.electrons;
 
-          const highSites = ctrl.state.pump.activeHighSites.length;
-          const lowSites = ctrl.state.pump.activeLowSites.length;
+          const highSites = ctrl.state.pump.plusSiteCount;
+          const lowSites = ctrl.state.pump.minusSiteCount;
           const highId = ctrl.state.pump.activeHighId;
           const lowId = ctrl.state.pump.activeLowId;
           const eIdMap = ctrl.state.pump.electrodeIdOfSite;

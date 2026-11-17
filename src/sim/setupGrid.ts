@@ -1,11 +1,10 @@
 /**
  * @module src/sim/setupGrid.ts — Owns the staggered 2D Yee / potential setup grid arrays and electrode node masks used by host initialization and potential relaxation.
- * @scope Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `conductingSite`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `setConductingSites`, `samplePhi`, `sampleE`).
+ * @scope Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `samplePhi`, `sampleE`).
  * @anti-scope Must never import particle, bond, solver stage, UI, or WebGPU modules; must never own FDTD time-stepping or Mur boundary history buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
  * @invariants
  * - THE setupGrid module SHALL allocate staggered grid arrays sized from `nx = Math.round(widthSites / dx)` and `ny = Math.round(heightSites / dx)` with `Ex[nx * (ny + 1)]`, `Ey[(nx + 1) * ny]`, `Bz[nx * ny]`, and node-centered `rho` / `phi` / `phiPrev` / `nodeElectrodeId` of length `(nx + 1) * (ny + 1)`.
  * - WHEN `setElectrodes(electrodeIdOfSite, voltages)` runs, THE setupGrid module SHALL map site-level electrode IDs onto every adjacent potential node (`nodeElectrodeId`) and copy `voltages` when provided.
- * - WHEN `setConductingSites(materials, switchOpen)` runs, THE setupGrid module SHALL mark site indices as `0` for `Vacuum`, `Insulator`, `Switch` (codes `3`, `4`, `5`), or when `switchOpen` is true, and `1` otherwise.
  * - WHEN `samplePhi(x, y)` or `sampleE(x, y, out)` is called, THE setupGrid module SHALL bilinearly interpolate node-centered `phi` at `(i * dx, j * dx)` or staggered `Ex` at `((i + 0.5) * dx, j * dx)` and `Ey` at `(i * dx, (j + 0.5) * dx)` without allocating heap objects.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -32,7 +31,6 @@ export class SetupGrid {
   readonly phi: Float64Array;
   readonly phiPrev: Float64Array;
   readonly electrodeId: Int32Array;
-  readonly conductingSite: Uint8Array;
   readonly nodeElectrodeId: Int32Array;
   readonly electrodeVoltages: Float64Array;
   sourceOn: boolean = true;
@@ -62,7 +60,6 @@ export class SetupGrid {
     this.phi = new Float64Array((this.nx + 1) * (this.ny + 1));
     this.phiPrev = new Float64Array((this.nx + 1) * (this.ny + 1));
     this.electrodeId = new Int32Array(widthSites * heightSites);
-    this.conductingSite = new Uint8Array(widthSites * heightSites).fill(1);
     this.nodeElectrodeId = new Int32Array((this.nx + 1) * (this.ny + 1));
     this.electrodeVoltages = new Float64Array(16);
   }
@@ -123,15 +120,6 @@ export class SetupGrid {
     }
     if (voltages) {
       this.electrodeVoltages.set(voltages);
-    }
-  }
-
-  setConductingSites(materials: ArrayLike<number>, switchOpen: boolean): void {
-    const n = Math.min(this.conductingSite.length, materials.length);
-    for (let idx = 0; idx < n; idx++) {
-      const m = materials[idx];
-      this.conductingSite[idx] =
-        m === 3 || m === 4 || m === 5 || switchOpen ? 0 : 1;
     }
   }
 

@@ -1,6 +1,6 @@
 /**
- * @module tests/webgpu/evaluators.test.ts — Pure closed-form unit tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`) and silent-zero test guards.
- * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, and guard helpers without requiring a Dawn device.
+ * @module tests/webgpu/evaluators.test.ts — Pure closed-form unit tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `subBoxEnergyAndBathPower`) and silent-zero test guards.
+ * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, dual-Yee-face Poynting flux, boundary-trapezoid sub-box field energy, Langevin bath power, and guard helpers without requiring a Dawn device.
  * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
  * @invariants
  * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
@@ -16,6 +16,9 @@ import {
   snapshotMomentum,
   poissonResidual,
   continuityResidual,
+  yeeSubBoxInwardPoyntingPower,
+  yeeSubBoxEmEnergy,
+  subBoxEnergyAndBathPower,
   type EvaluatorContext,
 } from '../../src/webgpu/evaluators.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
@@ -591,6 +594,127 @@ describe('poissonResidual and continuityResidual closed-form oracles', () => {
     jy[2 * stride + 2] = Q;
     expectPositiveNorm('jy', jy);
     expect(continuityResidual(rho0, rho1, jx, jy, nx, ny)).toBe(0);
+  });
+});
+
+describe('Yee sub-box Poynting, field energy and Langevin bath oracles', () => {
+  const box = { i0: 2, i1: 5, j0: 2, j1: 5 };
+
+  it('P7: bottom-face inward Poynting flux is +invMu0 * Ex * Bz_avg * dx', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: Math.sqrt(50), epsilon0: 1 },
+    });
+    const nx = Math.round(ctx.width / ctx.world.dx);
+    const oneCell = { i0: 2, i1: 3, j0: 2, j1: 3 };
+    for (let i = oneCell.i0; i < oneCell.i1; i++) {
+      snap.ex[oneCell.j0 * nx + i] = -2;
+      snap.bz[oneCell.j0 * nx + i] = 2;
+      snap.bz[(oneCell.j0 - 1) * nx + i] = 2;
+    }
+    expectPositiveNorm('bottom-face Ex', snap.ex);
+    expect(yeeSubBoxInwardPoyntingPower(snap, ctx, oneCell)).toBeCloseTo(100.0, 6);
+  });
+
+  it('P6 & P8: top face averages both adjacent Bz cells and scales by invMu0 = eps0 * c^2', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: 2, epsilon0: 1 },
+    });
+    const nx = Math.round(ctx.width / ctx.world.dx);
+    const oneCell = { i0: 2, i1: 3, j0: 2, j1: 3 };
+    for (let i = oneCell.i0; i < oneCell.i1; i++) {
+      snap.ex[oneCell.j1 * nx + i] = 1;
+      snap.bz[oneCell.j1 * nx + i] = 3;
+      snap.bz[(oneCell.j1 - 1) * nx + i] = 1;
+    }
+    expectPositiveNorm('top-face Ex', snap.ex);
+    expect(yeeSubBoxInwardPoyntingPower(snap, ctx, oneCell)).toBeCloseTo(4.0, 6);
+  });
+
+  it('P9: shared boundary Ex faces carry the boundary trapezoid weight 0.5', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: 1, epsilon0: 1 },
+    });
+    const nx = Math.round(ctx.width / ctx.world.dx);
+    for (let j = box.j0; j <= box.j1; j++) {
+      for (let i = box.i0; i < box.i1; i++) {
+        snap.ex[j * nx + i] = 1;
+      }
+    }
+    // 3 columns x (0.5 + 1 + 1 + 0.5) rows x 0.5 * eps0 * dx^2 = 1.125
+    expect(yeeSubBoxEmEnergy(snap, ctx, box)).toBeCloseTo(1.125, 9);
+  });
+
+  it('P10: exact Dunkel-Hanggi bath power heats a cold damped free electron', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: {
+        c: 5,
+        electronMass: 1,
+        heatExchangeRate: 0.1,
+        surroundingsTemperature: 0.25,
+        dampedWall: true,
+        coreRepulsion: 0,
+      },
+      eCount: 1,
+    });
+    snap.electrons.x[0] = 2.0;
+    snap.electrons.y[0] = 2.0;
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    const energy = subBoxEnergyAndBathPower(snap, ctx, box);
+    expect(energy.bathPower).toBeCloseTo(-0.05, 4);
+  });
+
+  it('P10: bound electrons scale the noise only through dampedWall boundScale 0.2', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: {
+        c: 5,
+        electronMass: 1,
+        heatExchangeRate: 0.1,
+        surroundingsTemperature: 0.25,
+        dampedWall: true,
+        coreRepulsion: 0,
+      },
+      eCount: 1,
+      spotCount: 2,
+      nCount: 1,
+    });
+    snap.electrons.x[0] = 2.0;
+    snap.electrons.y[0] = 2.0;
+    snap.electrons.bound[0] = ElectronBoundState.Bound;
+    snap.electrons.slot[0] = 0;
+    snap.nuclei.x[0] = 0;
+    snap.nuclei.y[0] = 0;
+    snap.nuclei.siteX[0] = 0;
+    snap.nuclei.siteY[0] = 0;
+    ctx.bonds.spotA[0] = 0;
+    ctx.bonds.spotStiffness[0] = 1.0;
+    ctx.bonds.spotFreeingEnergy[0] = 1.0;
+    const energy = subBoxEnergyAndBathPower(snap, ctx, box);
+    expect(energy.bathPower).toBeCloseTo(-0.002, 5);
+  });
+
+  it('excludes Inactive electrons and rejects malformed sub-boxes', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: 5, heatExchangeRate: 0.1, surroundingsTemperature: 0.25, dampedWall: true },
+      eCount: 1,
+    });
+    snap.electrons.x[0] = 2.0;
+    snap.electrons.y[0] = 2.0;
+    snap.electrons.bound[0] = ElectronBoundState.Inactive;
+    expect(subBoxEnergyAndBathPower(snap, ctx, box).bathPower).toBe(0);
+    expect(() => yeeSubBoxEmEnergy(snap, ctx, { i0: 0, i1: 5, j0: 2, j1: 5 })).toThrow(/YeeSubBox/);
+    expect(() => yeeSubBoxInwardPoyntingPower(snap, ctx, { i0: 2, i1: 2, j0: 2, j1: 5 })).toThrow(/YeeSubBox/);
   });
 });
 

@@ -1,11 +1,12 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, `webgpu`, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
  * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
- * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, and `zeroBiasContract` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
+ * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
+ * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -19,6 +20,7 @@ import {
   type StepWindow,
 } from '../../../scripts/measure-core.js';
 import { resetMaterialsToDefault } from '../../../src/sim/materials.js';
+import { MaterialCode, paintRect } from '../../../src/sim/scene.js';
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
@@ -166,6 +168,21 @@ export interface ZeroBiasContractSummary {
   sd: number;
 }
 
+export interface L03NeckScalingContractSummary {
+  presetId: string;
+  stepIndex: number;
+  warmSteps: number;
+  windowSteps: number;
+  iNarrowSeedMeans: number[];
+  iWideSeedMeans: number[];
+  dVNarrowSeedMeans: number[];
+  dVWideSeedMeans: number[];
+  gRatioSeedMeans: number[];
+  iRatioSeedMeans: number[];
+  gRatioMean: number;
+  iRatioMean: number;
+}
+
 export interface LessonContractsArtifact {
   generatedAt: string;
   adapter: string;
@@ -179,6 +196,7 @@ export interface LessonContractsArtifact {
   inductorTransient: InductorTransientSummary | null;
   psuWaveContract: PsuWaveContractSummary | null;
   zeroBiasContract: ZeroBiasContractSummary | null;
+  l03NeckScaling: L03NeckScalingContractSummary | null;
 }
 
 export interface PlannedStep {
@@ -200,6 +218,7 @@ export interface CollectLessonContractsOptions {
   includeEdgeDensity?: boolean;
   includePsuWaveContract?: boolean;
   includeZeroBiasContract?: boolean;
+  includeL03NeckScaling?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
 
@@ -250,6 +269,13 @@ export type ContractJob =
       seed: number;
       seedIndex: number;
       warmSteps: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l03NeckScaling';
+      seed: number;
+      seedIndex: number;
     };
 
 export type ContractJobResult =
@@ -285,6 +311,16 @@ export type ContractJobResult =
       jobIndex: number;
       kind: 'zeroBias';
       meanI: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l03NeckScaling';
+      iNarrow: number;
+      iWide: number;
+      dVNarrow: number;
+      dVWide: number;
+      gRatio: number;
+      iRatio: number;
     };
 
 export interface SummarizeLessonContractsMeta {
@@ -604,6 +640,7 @@ interface ResolvedCollectorConfig {
   includeEdgeDensity: boolean;
   includePsuWaveContract: boolean;
   includeZeroBiasContract: boolean;
+  includeL03NeckScaling: boolean;
 }
 
 function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
@@ -623,6 +660,8 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     includeEdgeDensity: opts.includeEdgeDensity ?? true,
     includePsuWaveContract: opts.includePsuWaveContract ?? true,
     includeZeroBiasContract: opts.includeZeroBiasContract ?? true,
+    includeL03NeckScaling:
+      opts.includeL03NeckScaling ?? (opts.presetIds === undefined),
   };
 }
 
@@ -741,11 +780,92 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
     }
   }
 
+  if (cfg.includeL03NeckScaling && hasPreset('f1-wide-vs-narrow')) {
+    const estimatedCostSteps = 2 * (roundFrames(400) + roundFrames(1_400));
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'l03NeckScaling',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
   return jobs;
 }
 
 export function orderJobsLongestFirst(jobs: readonly ContractJob[]): ContractJob[] {
   return [...jobs].sort((a, b) => b.estimatedCostSteps - a.estimatedCostSteps || a.jobIndex - b.jobIndex);
+}
+
+export async function runL03NeckScalingSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{
+  iNarrow: number;
+  iWide: number;
+  dVNarrow: number;
+  dVWide: number;
+  gRatio: number;
+  iRatio: number;
+}> {
+  const measure = async (widenNeckTo6: boolean): Promise<{ i: number; dV: number }> => {
+    const session = new SimulationSession('f1-wide-vs-narrow');
+    session.scene.seed = seed;
+    if (widenNeckTo6) {
+      paintRect(session.scene, 32, 23, 52, 29, MaterialCode.Metal);
+    }
+    session.setSourceVoltage(8.0);
+    session.probes.push({
+      id: 'v_neck',
+      type: 'voltmeter',
+      label: 'V_neck',
+      ax: 32,
+      ay: 26.5,
+      bx: 52,
+      by: 26.5,
+    });
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      ctrl.syncGpuProbes();
+      ctrl.session.running = true;
+      const wideIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_wide');
+      const vIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_neck');
+      const pWide = ctrl.session.probes[wideIdx]!;
+      const pV = ctrl.session.probes[vIdx]!;
+      for (let f = 0; f < 100; f++) {
+        await ctrl.stepFrameSettled();
+      }
+      let sumI = 0;
+      let sumV = 0;
+      for (let f = 0; f < 350; f++) {
+        const diag = await ctrl.stepFrameSettled();
+        sumI += evaluateProbe(pWide, ctrl.state, diag, wideIdx);
+        sumV += evaluateProbe(pV, ctrl.state, diag, vIdx);
+      }
+      return { i: Math.abs(sumI / 350), dV: Math.abs(sumV / 350) };
+    } finally {
+      if (ctrl.gpuEngine) {
+        ctrl.gpuEngine.destroy();
+        ctrl.gpuEngine = null;
+      }
+      resetMaterialsToDefault();
+    }
+  };
+
+  const narrow = await measure(false);
+  const wide = await measure(true);
+  return {
+    iNarrow: narrow.i,
+    iWide: wide.i,
+    dVNarrow: narrow.dV,
+    dVWide: wide.dV,
+    gRatio: (wide.i / wide.dV) / (narrow.i / narrow.dV),
+    iRatio: wide.i / narrow.i,
+  };
 }
 
 export async function runContractJob(
@@ -802,6 +922,10 @@ export async function runContractJob(
     case 'zeroBias': {
       const meanI = await runZeroBiasSeed(job.seed, device, job.warmSteps, ZERO_BIAS_WINDOW_STEPS);
       return { jobIndex: job.jobIndex, kind: 'zeroBias', meanI };
+    }
+    case 'l03NeckScaling': {
+      const res = await runL03NeckScalingSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'l03NeckScaling', ...res };
     }
   }
 }
@@ -1055,6 +1179,40 @@ export function summarizeLessonContracts(
     };
   }
 
+  let l03NeckScaling: L03NeckScalingContractSummary | null = null;
+  if (cfg.includeL03NeckScaling && hasPreset('f1-wide-vs-narrow')) {
+    const iNarrowSeedMeans: number[] = [];
+    const iWideSeedMeans: number[] = [];
+    const dVNarrowSeedMeans: number[] = [];
+    const dVWideSeedMeans: number[] = [];
+    const gRatioSeedMeans: number[] = [];
+    const iRatioSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('l03NeckScaling', (j) => j.seed === seed && j.seedIndex === k);
+      iNarrowSeedMeans.push(res.iNarrow);
+      iWideSeedMeans.push(res.iWide);
+      dVNarrowSeedMeans.push(res.dVNarrow);
+      dVWideSeedMeans.push(res.dVWide);
+      gRatioSeedMeans.push(res.gRatio);
+      iRatioSeedMeans.push(res.iRatio);
+    }
+    l03NeckScaling = {
+      presetId: 'f1-wide-vs-narrow',
+      stepIndex: 1,
+      warmSteps: 400,
+      windowSteps: 1_400,
+      iNarrowSeedMeans,
+      iWideSeedMeans,
+      dVNarrowSeedMeans,
+      dVWideSeedMeans,
+      gRatioSeedMeans,
+      iRatioSeedMeans,
+      gRatioMean: mean(gRatioSeedMeans),
+      iRatioMean: mean(iRatioSeedMeans),
+    };
+  }
+
   if (cursor !== meta.jobs.length) {
     throw new Error(
       `meta.jobs disagrees with meta.opts: consumed ${cursor} of ${meta.jobs.length} jobs`,
@@ -1074,6 +1232,7 @@ export function summarizeLessonContracts(
     inductorTransient,
     psuWaveContract,
     zeroBiasContract,
+    l03NeckScaling,
   };
 }
 

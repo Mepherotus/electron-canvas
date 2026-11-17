@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/renderer.test.ts — Headless Dawn WebGPU verification for `CanvasRenderer` zero-readback render passes (`WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, `WGSL_RENDER_PARTICLES`).
- * @scope Verifies material grid rendering, default particle/field layers, `rebindState`, dipole tether rendering (`mode == 3u`), dual-mode convolved voltage maps (`potential` and `rho`), Poynting perceptual tone mapping, and `surfaceCharge`/`currentDensity` layers on `buildSimState` scenes.
+ * @scope Verifies material grid rendering, default particle/field layers, `rebindState`, dipole tether rendering (`mode == 3u`), dual-mode convolved voltage maps (`potential` and `rho`), `invMu0 = eps0 * c^2` Poynting luminance/arrow oracles, and `surfaceCharge`/`currentDensity` layers on `buildSimState` scenes.
  * @anti-scope Must never import `Engine`.
  * @invariants
  * - EVERY GPU render test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -12,7 +12,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { mixedScene, siliconStripScene } from './helpers/scenes.js';
+import { vacuumBox } from './helpers/microScenes.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import { CANONICAL_LESSON_WORLD } from '../../src/sim/world.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { ViewportCamera } from '../../src/ui/camera.js';
 import { type LayerVisibility, DEFAULT_LAYERS } from '../../src/ui/layers.js';
@@ -343,7 +345,8 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
 
     function perceptualTransfer(sMag: number): number {
       if (sMag <= 0) return 0;
-      return Math.min(1.0, Math.pow(sMag * 50.0, 0.35));
+      const sComp = Math.pow(Math.max(0.0, sMag * 2.0), 0.35);
+      return sComp / (1.0 + sComp);
     }
 
     function eFieldLengthTransfer(mag: number, pointScale = 1.0): number {
@@ -352,38 +355,128 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
     }
 
     function poyntingVectorLengthTransfer(mag: number, pointScale = 1.0): number {
-      const visualLen =
-        Math.min(1.0, Math.max(0.2, Math.pow(Math.max(0.0, mag * 50.0), 0.35))) *
-        0.9 *
-        pointScale;
-      return Math.max(0.2, visualLen);
+      const sComp = Math.pow(Math.max(0.0, mag * 2.0), 0.35);
+      const sTone = sComp / (1.0 + sComp);
+      const lenScale = Math.min(1.0, Math.max(0.22, sTone * 1.45)) * 0.9 * pointScale;
+      return Math.max(0.2, lenScale);
     }
 
-    it('perceptual tone mapping maps weak circuit Poynting flux (1e-4) to visible intensity (> 0.15) whereas legacy tanh crushes it to near zero (< 0.001)', () => {
+    it('perceptual tone mapping maps weak circuit Poynting flux (1e-4) to visible intensity (> 0.04) whereas legacy tanh crushes it to near zero (< 0.001)', () => {
       const sCircuit = 1e-4;
       expect(legacyTransfer(sCircuit)).toBeLessThan(0.001);
-      expect(perceptualTransfer(sCircuit)).toBeGreaterThan(0.15);
+      expect(perceptualTransfer(sCircuit)).toBeGreaterThan(0.04);
+      expect(perceptualTransfer(sCircuit)).toBeLessThan(0.06);
     });
 
-    it('perceptual tone mapping smoothly saturates high flux at battery gap (0.2) without overflowing', () => {
-      const sPsu = 0.2;
-      expect(perceptualTransfer(sPsu)).toBeLessThanOrEqual(1.0);
-      expect(perceptualTransfer(sPsu)).toBeGreaterThan(0.85);
+    it('perceptual tone mapping saturates monotonically without overflowing', () => {
+      expect(perceptualTransfer(0.2)).toBeGreaterThan(0.40);
+      expect(perceptualTransfer(0.2)).toBeLessThanOrEqual(1.0);
+      expect(perceptualTransfer(0.1)).toBeGreaterThan(perceptualTransfer(0.01));
+      expect(perceptualTransfer(1.0)).toBeGreaterThan(perceptualTransfer(0.1));
+      expect(perceptualTransfer(1.0)).toBeLessThan(1.0);
     });
 
-    it('E-field vector transfer function remains unmodified tanh scaling while Poynting uses power-law', () => {
+    it('E-field vector transfer function remains unmodified tanh scaling while Poynting uses monotone compression', () => {
       const weakMag = 0.05;
       const eLen = eFieldLengthTransfer(weakMag);
       const pLen = poyntingVectorLengthTransfer(weakMag);
       expect(eLen).toBeCloseTo(0.2);
-      expect(pLen).toBeCloseTo(0.9);
+      expect(pLen).toBeCloseTo(0.403, 3);
     });
 
-    it('WGSL shaders contain power-law tone mapping and contact pad masking', () => {
-      expect(WGSL_RENDER_GRID).toContain('pow(max(0.0, sMag * 50.0), 0.35)');
+    it('WGSL shaders contain invMu0 Poynting scaling, monotone compression and contact pad masking', () => {
+      expect(WGSL_RENDER_GRID).toContain('let sVec = renderParams.invMu0 * vec2<f32>(e.y * bz, -e.x * bz);');
+      expect(WGSL_RENDER_GRID).toContain('let visualMag = (sComp / (1.0 + sComp)) * psuMask;');
       expect(WGSL_RENDER_GRID).toContain('matCode == 6 || matCode == 7');
-      expect(WGSL_RENDER_VECTORS).toContain('pow(max(0.0, mag * 50.0), 0.35)');
+      expect(WGSL_RENDER_VECTORS).toContain('vecVal = renderParams.invMu0 * vec2<f32>(e.y * bz, -e.x * bz);');
+      expect(WGSL_RENDER_VECTORS).toContain('let sComp = pow(max(0.0, mag * 2.0), 0.35);');
+      expect(WGSL_RENDER_VECTORS).toContain('out.advect = vec2<f32>(select(0.0, 1.0, kind == 1u), renderParams.time);');
       expect(WGSL_RENDER_VECTORS).toContain('kind == 0u');
+      expect(WGSL_RENDER_GRID).not.toContain('sin(dot(vec2<f32>(sx, sy), vec2<f32>(wx, wy)) * 4.0');
+    });
+
+    const energyFlowOnly: LayerVisibility = {
+      freeElectrons: false,
+      bondingElectrons: false,
+      vacancies: false,
+      nucleiVibration: false,
+      electricField: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: true,
+      surfaceCharge: false,
+      currentDensity: false,
+    };
+
+    async function renderUniformEnergyFlow(
+      c: number,
+      ex: number,
+      bz: number,
+    ): Promise<Uint8Array> {
+      const width = 160;
+      const height = 120;
+      const scene = vacuumBox(16, 12, 'conducting', 1);
+      const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD, c });
+      state.grid.ex.fill(ex);
+      state.grid.bz.fill(bz);
+      const gpu = await WebGPUEngine.create(device, state);
+      const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+      const camera = new ViewportCamera(16, 12, width, height, 1.0);
+      const texture = device.createTexture({
+        size: { width, height },
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      renderer.renderToView(texture.createView(), camera, energyFlowOnly, {
+        fieldGain: 1.0,
+      });
+      const pixels = await readTexturePixels(texture, width, height);
+      renderer.destroy();
+      gpu.state.destroy();
+      texture.destroy();
+      return pixels;
+    }
+
+    function interiorRedStats(pixels: Uint8Array, width: number): {
+      meanRed: number;
+      minRed: number;
+      maxRed: number;
+    } {
+      let sum = 0;
+      let minRed = 255;
+      let maxRed = 0;
+      let count = 0;
+      for (let y = 20; y < 100; y++) {
+        for (let x = 20; x < 140; x++) {
+          const red = pixels[(y * width + x) * 4]!;
+          sum += red;
+          if (red < minRed) minRed = red;
+          if (red > maxRed) maxRed = red;
+          count++;
+        }
+      }
+      return { meanRed: sum / count, minRed, maxRed };
+    }
+
+    it('renders energyFlow luminance proportional to invMu0 = eps0 * c^2', async () => {
+      await withValidationScope(device, async () => {
+        const pixelsC10 = await renderUniformEnergyFlow(10, 0.02, 0.02);
+        const pixelsC2 = await renderUniformEnergyFlow(2, 0.02, 0.02);
+        expectPositiveNorm('pixelsC10', pixelsC10);
+        expectPositiveNorm('pixelsC2', pixelsC2);
+        const statsC10 = interiorRedStats(pixelsC10, 160);
+        const statsC2 = interiorRedStats(pixelsC2, 160);
+        expect(statsC10.meanRed).toBeGreaterThan(1.35 * statsC2.meanRed);
+      });
+    });
+
+    it('renders discrete Poynting arrows for |E x B| = 8e-5 at c = 10 (invMu0 = 100)', async () => {
+      await withValidationScope(device, async () => {
+        const pixels = await renderUniformEnergyFlow(10, 0.01, 0.008);
+        expectPositiveNorm('pixelsArrows', pixels);
+        const stats = interiorRedStats(pixels, 160);
+        expect(stats.maxRed - stats.minRed).toBeGreaterThan(25);
+      });
     });
 
     it('Phase 5C: renders surfaceCharge and currentDensity layers with zero WebGPU validation errors', async () => {

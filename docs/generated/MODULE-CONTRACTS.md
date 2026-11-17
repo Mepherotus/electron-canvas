@@ -106,8 +106,8 @@ Solves the 2D electrostatic Poisson equation for Gauss-consistent field initiali
 
 - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
 - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely using the 4-color 9-point isotropic Mehrstellen stencil without artificial potential clamping.
-- WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries, J/conductor-gated longitudinal cleaning (`alpha = 0.15`) on active current-carrying/conducting edges, and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
-- WHILE the `jAlpha = 0.15` longitudinal replenishment exists, THE poisson module SHALL apply it only where `eDotG >= 0 && eDotG < g2 && jDotG >= 0` on conducting edges with an active source, gated globally by `conductingSite` (all zero while any switch is open). This partially damps `E` toward `-grad(phi)`, contradicts the AGENTS.md coupling rule, differs from the GPU factor (`0.05`), and ignores `relaxCoupling` (`void relaxCoupling`); it is a known exception owned by ladder phases `PHYS-1` and `PHYS-2` (docs/KNOWN-INCONSISTENCIES.md §2.3) and SHALL NOT be extended or tuned.
+- WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
+- WHEN `relaxDirichletPhi` couples a non-electrode edge, THE poisson module SHALL add only the incremental potential gradient difference to that staggered edge component with no longitudinal replenishment, preserving solenoidal Faraday circulation.
 - **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
@@ -117,7 +117,7 @@ Solves the 2D electrostatic Poisson equation for Gauss-consistent field initiali
 ## Module `src/sim/psu.ts`
 
 Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, evaluates terminal waveforms, and builds exact dual-cell CIC overlap weights and sponge-disjoint Thevenin bridge operators.
-- **Scope:** Owns `MAX_ELECTRODES`, `MAX_BRANCHES`, `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `BranchDescriptorInfo`, `ElectrodeDriveData`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `contactBoundaryEdges`, `padOverlapWeights`, and `buildElectrodeDriveData`.
+- **Scope:** Owns `MAX_ELECTRODES`, `MAX_BRANCHES`, `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `BranchDescriptorInfo`, `ElectrodeDriveData`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `padOverlapWeights`, and `buildElectrodeDriveData`.
 - **Anti-scope:** Must never mutate particle positions or field arrays directly; must never import UI, DOM, or WebGPU modules; must never discover more than 15 electrodes (`id` in `1..15`) to fit within fixed 16-slot GPU tables.
 
 **Invariants:**
@@ -132,13 +132,14 @@ Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, e
 ## Module `src/sim/pump.ts`
 
 Discovers and tracks PSU electrode terminal geometry, active sink/source terminal sets, instantaneous electrode voltages, and contact-shielded nucleus flags for `SimState` and `WebGPUEngine`.
-- **Scope:** Owns `ContactSite`, `PumpState`, and `ElectronPump` (`rebuild`, `getState`, `setState`, `updateActiveTerminals`, `syncFromScene`, `computeVoltages`, `syncContactShielded`).
+- **Scope:** Owns `PumpState` and `ElectronPump` (`rebuild`, `getState`, `setState`, `updateActiveTerminals`, `syncFromScene`, `computeVoltages`, `syncContactShielded`) plus the `minusSiteCount`, `plusSiteCount`, `minusCentroid`, and `plusCentroid` terminal summaries.
 - **Anti-scope:** Must never import UI, DOM, or WebGPU modules; time-stepped electron pump recirculation lives in `src/webgpu/stages/pump.ts`.
 
 **Invariants:**
 
-- WHEN `rebuild` partitions `Scene` contacts, THE pump module SHALL exclude insulated gate electrodes (`isInsulatedGate === true`) from `conductionElectrodes`, `minusSites`, `plusSites`, and `activePumpMask` whenever at least one conduction-connected electrode exists, falling back to all discovered electrodes only when zero conduction-connected electrodes exist.
-- WHEN `updateActiveTerminals` evaluates `conductionElectrodes` with `conduction.length >= 2`, THE pump module SHALL select the global minimum-voltage conduction electrode as `activeLowSites`/`activeLowId` and the global maximum-voltage conduction electrode as `activeHighSites`/`activeHighId` whenever `Vmax - Vmin > 1e-4`, and otherwise fall back to `minusSites`/`plusSites` with `activeLowId = 0` and `activeHighId = 0`.
+- WHEN `rebuild` partitions `Scene` contacts, THE pump module SHALL exclude insulated gate electrodes (`isInsulatedGate === true`) from `conductionElectrodes` and from the `minusSiteCount`/`plusSiteCount`/`minusCentroid`/`plusCentroid` terminal summaries whenever at least one conduction-connected electrode exists, falling back to all discovered electrodes only when zero conduction-connected electrodes exist.
+- WHEN `updateActiveTerminals` evaluates `conductionElectrodes` with `conduction.length >= 2`, THE pump module SHALL select the global minimum-voltage conduction electrode as `activeLowId` and the global maximum-voltage conduction electrode as `activeHighId` whenever `Vmax - Vmin > 1e-4`, and otherwise fall back to `activeLowId = 0` and `activeHighId = 0`.
+- WHEN `computeVoltages` evaluates an electrode, THE pump module SHALL exclude it as an insulated gate exactly when `isInsulatedGateById[e.config.id]` is true (conduction-connected gates stay driven).
 - WHEN `syncContactShielded` runs in the `dampedWall` regime, THE pump module SHALL shield all nuclei whose rest site `(si, sj)` is an electrode site (`electrodeIdOfSite[sj * width + si] > 0`, excluding `Silicon`/`Donor`/`Acceptor`) and zero all non-electrode sites.
 - **See:** [docs/adr/0004-16-ribbon-sheet-current-battery-transfer.md](../adr/0004-16-ribbon-sheet-current-battery-transfer.md)
 - **See:** [docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md](../adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md)
@@ -173,14 +174,13 @@ Defines the 2D lattice scene grid, material painting primitives, switch barrier 
 ## Module `src/sim/setupGrid.ts`
 
 Owns the staggered 2D Yee / potential setup grid arrays and electrode node masks used by host initialization and potential relaxation.
-- **Scope:** Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `conductingSite`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `setConductingSites`, `samplePhi`, `sampleE`).
+- **Scope:** Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `samplePhi`, `sampleE`).
 - **Anti-scope:** Must never import particle, bond, solver stage, UI, or WebGPU modules; must never own FDTD time-stepping or Mur boundary history buffers; must never allocate heap objects in `sampleE` when an `out` vector is provided.
 
 **Invariants:**
 
 - THE setupGrid module SHALL allocate staggered grid arrays sized from `nx = Math.round(widthSites / dx)` and `ny = Math.round(heightSites / dx)` with `Ex[nx * (ny + 1)]`, `Ey[(nx + 1) * ny]`, `Bz[nx * ny]`, and node-centered `rho` / `phi` / `phiPrev` / `nodeElectrodeId` of length `(nx + 1) * (ny + 1)`.
 - WHEN `setElectrodes(electrodeIdOfSite, voltages)` runs, THE setupGrid module SHALL map site-level electrode IDs onto every adjacent potential node (`nodeElectrodeId`) and copy `voltages` when provided.
-- WHEN `setConductingSites(materials, switchOpen)` runs, THE setupGrid module SHALL mark site indices as `0` for `Vacuum`, `Insulator`, `Switch` (codes `3`, `4`, `5`), or when `switchOpen` is true, and `1` otherwise.
 - WHEN `samplePhi(x, y)` or `sampleE(x, y, out)` is called, THE setupGrid module SHALL bilinearly interpolate node-centered `phi` at `(i * dx, j * dx)` or staggered `Ex` at `((i + 0.5) * dx, j * dx)` and `Ey` at `(i * dx, (j + 0.5) * dx)` without allocating heap objects.
 - **See:** [docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md](../adr/0001-slowed-light-speed-yee-maxwell-fdtd.md)
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
@@ -194,7 +194,7 @@ Constructs and maintains the solver-free TypeScript simulation setup state (`Sim
 **Invariants:**
 
 - WHEN `initSimState` or `buildSimState` constructs a `SimState`, THE simState module SHALL validate `checkStability`, populate lattice particles and bonds with `new Rng(scene.seed)`, initialize zero-filled `padRho` matching `grid.rho.length`, deposit initial charges, solve the initial Poisson potential (`solvePoissonInit`), and synchronize electrode pins and contact shielding (`syncElectrodes`).
-- WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId` / `conductingSite`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep decoupled Dirichlet relaxation (`coupleE === false`) and copy `grid.phi` into `grid.phiPrev` without disturbing `grid.ex` / `grid.ey`.
+- WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep decoupled Dirichlet relaxation (`coupleE === false`) and copy `grid.phi` into `grid.phiPrev` without disturbing `grid.ex` / `grid.ey`.
 - WHEN `setSource`, `setSwitchOpen`, or `setGateVoltage` mutates source, switch, or insulated-gate configuration on `state`, THE simState module SHALL update `state.scene` (and `state.lastGateVoltage` / `pump.electrodes` for gates) and invoke `syncElectrodes(state)`.
 - WHEN `syncWorldParams(state, w)` or `setSurroundingsTemperature(state, T)` updates world settings on `state`, THE simState module SHALL resolve merged `WorldSettings` and synchronize `state.grid.c = state.world.c` (or update `state.world.surroundingsTemperature`).
 - WHEN `advanceClock(state, steps)` executes, THE simState module SHALL advance `state.time` by `steps * state.world.dt` and `state.stepCount` by `steps`.
@@ -635,7 +635,7 @@ Orchestrates the multi-stage WGSL compute pipeline (`WebGPUEngine`) and autonomo
 ## Module `src/webgpu/evaluators.ts`
 
 Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
-- **Scope:** Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `fermiEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
+- **Scope:** Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
 - **Anti-scope:** Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
 
 **Invariants:**
@@ -646,6 +646,9 @@ Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge,
 - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
 - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
 - WHEN `continuityResidual` is called on integer `accum` slices `rho0`, `rho1`, `jx`, and `jy`, THE evaluators module SHALL return the maximum absolute discrete continuity residual `|(rho1 - rho0) + (jxCurr - jxPrev) + (jyCurr - jyPrev)|` across all `(nx + 1) * (ny + 1)` nodes with out-of-bounds faces treated as `0`.
+- WHEN `yeeSubBoxInwardPoyntingPower` is called on a `YeeSubBox`, THE evaluators module SHALL telescope `S = eps0 * c^2 * (E x B)` through every face of the dual Yee sub-box using two-cell-averaged `Bz`, so vacuum `dU_EM - integral(Phi_in) dt` vanishes at `O(dt^2)`.
+- WHEN `yeeSubBoxEmEnergy` is called on a `YeeSubBox`, THE evaluators module SHALL weight shared boundary `Ex`/`Ey` faces by the boundary trapezoid `0.5` and interior faces by `1.0`.
+- WHEN `subBoxEnergyAndBathPower` is called, THE evaluators module SHALL add the exact per-step Dunkel-Hanggi Langevin bath power for in-box `Bound` electrons and, under `dampedWall`, `Free` electrons, plus all in-box nuclei, and restrict `fermiEnergy` to the same sub-box with node weights `1.0`/`0.5`/`0.25`/`0`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0019-isotropic-grid-operators-and-neutral-init.md](../adr/0019-isotropic-grid-operators-and-neutral-init.md)
 - **See:** [docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md](../adr/0003-esirkepov-exact-charge-conserving-current-deposition.md)
@@ -661,7 +664,7 @@ Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 Web
 - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
 - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
 - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
-- THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1-5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 7 `pumpReverseRegulation`, bit 24 `hasElectrodes`, bit 25 `contactUnsticking`, bit 26 `pumpInteriorReplenish`), so params whose regime equals the default and whose absolute bits 0, 7, 24, 25 and 26 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
+- THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bits 1, 2, 4, 5 regime overrides relative to `coreRadius > 0.3001`, bit 6 + bits 8-23 `wallRestitution`, bit 24 `hasElectrodes`, bits 3, 7, 25, 26 reserved `0`), so params whose regime equals the default and whose absolute bits 0 and 24 are clear pack as `0`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md](../adr/0007-fixed-point-atomic-accumulation-in-wgsl.md)
 - **See:** [docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md](../adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md)
@@ -675,6 +678,7 @@ Shared contracts, layer bitmasks, uniform structures, and camera interfaces for 
 **Invariants:**
 
 - THE webgpu/renderContracts module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
+- WHEN `RenderUniformValues.invMu0` is a finite positive number, THE webgpu/renderContracts module SHALL pack it verbatim at byte offset `52` (`f32[13]`) and otherwise pack `1.0`.
 - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE webgpu/renderContracts module SHALL round-trip all 10 boolean layer flags losslessly.
 - THE webgpu/renderContracts module SHALL define `CameraTransform` as the minimal viewport and projection contract required by `CanvasRenderer`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
@@ -813,7 +817,7 @@ Executes GPU compute passes for Newtonian nuclear Langevin thermalization, Dunke
 ## Module `src/webgpu/state.ts`
 
 Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
-- **Scope:** Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
+- **Scope:** Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
 - **Anti-scope:** Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
 
 **Invariants:**
@@ -840,7 +844,7 @@ Provides shared WGSL struct definitions, fixed-point atomic scaling constants, a
 **Invariants:**
 
 - THE wgsl/common module SHALL maintain exact byte-offset parity between `WGSL_STRUCTS` declarations and the binary packing functions in `src/webgpu/layout.ts`.
-- THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramContactUnsticking`, `paramPumpInteriorReplenish`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramRibbonTransfer`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
+- THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
 - THE wgsl/common module SHALL scale fixed-point atomic accumulations by `CHARGE_SCALE = 131072.0` ($2^{17}$) for charge/current and `FORCE_SCALE = 65536.0` ($2^{16}$) for nuclear reaction forces.
 - WHEN `sampleForceE` interpolates the electric field for Lorentz force gathering, THE wgsl/common module SHALL evaluate $(S_0(x)S_1(y) E_x, S_1(x)S_0(y) E_y)$ adjoint to Esirkepov edge current deposition.
 - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
@@ -859,6 +863,7 @@ Embedded WGSL vertex and fragment shaders for the multi-layer WebGPU canvas rend
 
 - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
 - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold comet tails at `speed > 0.35` and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
+- WHEN rendering the `energyFlow` layer, THE module SHALL form `S = renderParams.invMu0 * (E x B)` from `fieldGain`-scaled fields and compress `|S|` through the monotone `sComp / (1.0 + sComp)` transfer with `sComp = pow(max(0.0, |S| * 2.0), 0.35)`.
 - **See:** [docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md](../adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md)
 - **See:** [docs/adr/0005-non-particle-holes-as-bond-vacancies.md](../adr/0005-non-particle-holes-as-bond-vacancies.md)
 - **See:** [docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md](../adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md)

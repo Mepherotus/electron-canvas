@@ -5,7 +5,7 @@ import { buildSimState, refreshElectrodes } from '../../src/sim/simState.js';
 import { ElectronPump } from '../../src/sim/pump.js';
 
 describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
-  it('excludes insulated gate ContactPlus from active pump sites and centroids', () => {
+  it('excludes insulated gate ContactPlus from terminal counts and centroids', () => {
     const scene = createScene(32, 20, 42);
 
     // Conduction Source ContactMinus at [4..6) x [8..12) touching Donor
@@ -23,11 +23,9 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     const pump = new ElectronPump(scene);
 
     // Source ContactMinus: 2 * 4 = 8 sites
-    expect(pump.minusSites).toHaveLength(8);
     expect(pump.minusSiteCount).toBe(8);
 
     // Drain ContactPlus: 2 * 4 = 8 sites (Gate ContactPlus has 4 * 2 = 8 sites and is excluded!)
-    expect(pump.plusSites).toHaveLength(8);
     expect(pump.plusSiteCount).toBe(8);
 
     // Verify centroids
@@ -37,29 +35,12 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     expect(pump.plusCentroid.x).toBeCloseTo(23.0, 4);
     expect(pump.plusCentroid.y).toBeCloseTo(10.0, 4);
 
-    // Gate sites must NOT be active pump sites
-    for (let y = 4; y < 6; y++) {
-      for (let x = 12; x < 16; x++) {
-        const idx = y * scene.width + x;
-        expect(pump.isActivePumpSite(idx)).toBe(false);
-      }
-    }
-
-    // Drain sites MUST be active pump sites
-    for (let y = 8; y < 12; y++) {
-      for (let x = 22; x < 24; x++) {
-        const idx = y * scene.width + x;
-        expect(pump.isActivePumpSite(idx)).toBe(true);
-      }
-    }
-
-    // Source sites MUST be active pump sites
-    for (let y = 8; y < 12; y++) {
-      for (let x = 4; x < 6; x++) {
-        const idx = y * scene.width + x;
-        expect(pump.isActivePumpSite(idx)).toBe(true);
-      }
-    }
+    // The insulated gate stays a discovered electrode but never a conduction terminal.
+    const gateElec = pump.electrodes.find((e) => e.isInsulatedGate)!;
+    expect(gateElec).toBeDefined();
+    expect(pump.conductionElectrodes).not.toContain(gateElec);
+    const gateVoltages = pump.computeVoltages(0.5, true);
+    expect(gateVoltages[gateElec.config.id]).toBe(gateElec.config.dcVoltage);
   });
 
   it('falls back to all contact sites when zero conduction-connected sites exist', () => {
@@ -75,8 +56,8 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
 
     const pump = new ElectronPump(scene);
     // When 0 conduction-connected sites exist, fallback populates all contact sites
-    expect(pump.minusSites.length).toBe(9);
-    expect(pump.plusSites.length).toBe(9);
+    expect(pump.minusSiteCount).toBe(9);
+    expect(pump.plusSiteCount).toBe(9);
   });
 
   it('evaluates instantaneous voltages without startup ramp on insulated gates', () => {
@@ -147,16 +128,16 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     // Verify active terminals remain the conduction source and drain, never the gate
     expect(state.pump.activeLowId).toBe(source.config.id);
     expect(state.pump.activeHighId).toBe(drain.config.id);
-    expect(state.pump.activeLowSites).toBe(source.sites);
-    expect(state.pump.activeHighSites).toBe(drain.sites);
-
-    for (const s of gate.sites) {
-      const idx = s.j * scene.width + s.i;
-      expect(state.pump.isActivePumpSite(idx)).toBe(false);
-    }
+    expect(state.pump.minusSiteCount).toBe(source.sites.length);
+    expect(state.pump.plusSiteCount).toBe(drain.sites.length);
+    expect(state.pump.conductionElectrodes).not.toContain(gate);
+    expect(state.pump.minusCentroid.x).toBeCloseTo(source.centroid.x, 4);
+    expect(state.pump.plusCentroid.x).toBeCloseTo(drain.centroid.x, 4);
+    const voltages = state.pump.computeVoltages(0, true);
+    expect(voltages[gate.config.id]).toBe(20.0);
   });
 
-  it('tracks activeLowSites and activeHighSites dynamically when electrode voltages invert', () => {
+  it('tracks activeLowId and activeHighId dynamically when electrode voltages invert', () => {
     const scene = createScene(32, 16, 42);
     // Left pad (id=1): ContactMinus, Right pad (id=2): ContactPlus
     paintRect(scene, 4, 6, 8, 10, MaterialCode.ContactMinus);
@@ -170,8 +151,8 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
     // Initially id=1 is -2V (low), id=2 is +2V (high)
     expect(state.pump.activeLowId).toBe(1);
     expect(state.pump.activeHighId).toBe(2);
-    expect(state.pump.activeLowCentroid.x).toBeCloseTo(6.0, 2);
-    expect(state.pump.activeHighCentroid.x).toBeCloseTo(26.0, 2);
+    expect(state.pump.minusCentroid.x).toBeCloseTo(6.0, 2);
+    expect(state.pump.plusCentroid.x).toBeCloseTo(26.0, 2);
 
     // Invert electrode voltages directly and refreshElectrodes
     scene.electrodes![0].dcVoltage = +6.0;
@@ -180,8 +161,8 @@ describe('ElectronPump Unit & Multi-Terminal Partitioning', () => {
 
     expect(state.pump.activeLowId).toBe(2);
     expect(state.pump.activeHighId).toBe(1);
-    expect(state.pump.activeLowCentroid.x).toBeCloseTo(26.0, 2);
-    expect(state.pump.activeHighCentroid.x).toBeCloseTo(6.0, 2);
+    expect(state.pump.minusCentroid.x).toBeCloseTo(6.0, 2);
+    expect(state.pump.plusCentroid.x).toBeCloseTo(26.0, 2);
   });
 
   it('syncContactShielded shields all electrode nuclei (excluding semiconductors) and zero wire sites outside the electrode', () => {

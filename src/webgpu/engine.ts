@@ -330,8 +330,6 @@ export class WebGPUEngine {
     this.state.params.heatExchangeRate = world.heatExchangeRate;
     const fermiPressure = world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
     this.state.params.fermiPressure = fermiPressure;
-    this.state.params.contactUnsticking = world.contactUnsticking ?? (fermiPressure > 0);
-    this.state.params.pumpInteriorReplenish = world.pumpInteriorReplenish ?? (fermiPressure > 0);
     this.state.params.coreRepulsion = world.coreRepulsion;
     if (world.surroundingsTemperature !== undefined) {
       this.state.params.surroundingsT = world.surroundingsTemperature;

@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
- * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `snapshotEnergy`, `fermiEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
+ * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
@@ -9,6 +9,9 @@
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
  * - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
  * - WHEN `continuityResidual` is called on integer `accum` slices `rho0`, `rho1`, `jx`, and `jy`, THE evaluators module SHALL return the maximum absolute discrete continuity residual `|(rho1 - rho0) + (jxCurr - jxPrev) + (jyCurr - jyPrev)|` across all `(nx + 1) * (ny + 1)` nodes with out-of-bounds faces treated as `0`.
+ * - WHEN `yeeSubBoxInwardPoyntingPower` is called on a `YeeSubBox`, THE evaluators module SHALL telescope `S = eps0 * c^2 * (E x B)` through every face of the dual Yee sub-box using two-cell-averaged `Bz`, so vacuum `dU_EM - integral(Phi_in) dt` vanishes at `O(dt^2)`.
+ * - WHEN `yeeSubBoxEmEnergy` is called on a `YeeSubBox`, THE evaluators module SHALL weight shared boundary `Ex`/`Ey` faces by the boundary trapezoid `0.5` and interior faces by `1.0`.
+ * - WHEN `subBoxEnergyAndBathPower` is called, THE evaluators module SHALL add the exact per-step Dunkel-Hanggi Langevin bath power for in-box `Bound` electrons and, under `dampedWall`, `Free` electrons, plus all in-box nuclei, and restrict `fermiEnergy` to the same sub-box with node weights `1.0`/`0.5`/`0.25`/`0`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  * @see ../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
@@ -59,6 +62,18 @@ export interface SnapshotMomentum {
   pyElectrons: number;
   pxNuclei: number;
   pyNuclei: number;
+}
+
+/** Half-open dual-Yee sub-box in Yee-cell indices: nodes `[i0..i1] x [j0..j1]`. */
+export interface YeeSubBox {
+  i0: number;
+  i1: number;
+  j0: number;
+  j1: number;
+}
+
+export interface SubBoxEnergyAndBath extends SnapshotEnergy {
+  bathPower: number;
 }
 
 function corePairEnergy(
@@ -308,6 +323,269 @@ export function continuityResidual(
   return maxRes;
 }
 
+function subBoxDims(ctx: EvaluatorContext): {
+  dx: number;
+  nx: number;
+  ny: number;
+  eps0: number;
+  c: number;
+} {
+  const dx = ctx.world.dx;
+  return {
+    dx,
+    nx: Math.round(ctx.width / dx),
+    ny: Math.round(ctx.height / dx),
+    eps0: ctx.world.epsilon0,
+    c: ctx.world.c,
+  };
+}
+
+function assertSubBox(box: YeeSubBox, nx: number, ny: number): void {
+  if (!(box.i0 >= 1 && box.i0 < box.i1 && box.i1 < nx && box.j0 >= 1 && box.j0 < box.j1 && box.j1 < ny)) {
+    throw new RangeError(
+      `YeeSubBox must satisfy 1 <= i0 < i1 < nx and 1 <= j0 < j1 < ny (nx=${nx}, ny=${ny}, ${box.i0},${box.i1},${box.j0},${box.j1})`,
+    );
+  }
+}
+
+/**
+ * Exact discrete dual-Yee-face inward Poynting power `oint S . n dA` through a sub-box
+ * boundary, using two-cell-averaged `Bz` on every full face and `S = (E x B) / mu0` with
+ * `1 / mu0 = eps0 * c^2`.
+ */
+export function yeeSubBoxInwardPoyntingPower(
+  snap: GpuSnapshot,
+  ctx: EvaluatorContext,
+  box: YeeSubBox,
+): number {
+  const { dx, nx, ny, eps0, c } = subBoxDims(ctx);
+  assertSubBox(box, nx, ny);
+  const invMu0 = eps0 * c * c;
+  const { i0, i1, j0, j1 } = box;
+  const strideEy = nx + 1;
+  let flux = 0;
+  for (let i = i0; i < i1; i++) {
+    const exBot = snap.ex[j0 * nx + i]!;
+    const bzBotAvg = 0.5 * (snap.bz[j0 * nx + i]! + snap.bz[(j0 - 1) * nx + i]!);
+    flux += -invMu0 * exBot * bzBotAvg * dx;
+    const exTop = snap.ex[j1 * nx + i]!;
+    const bzTopAvg = 0.5 * (snap.bz[j1 * nx + i]! + snap.bz[(j1 - 1) * nx + i]!);
+    flux += invMu0 * exTop * bzTopAvg * dx;
+  }
+  for (let j = j0; j < j1; j++) {
+    const eyLeft = snap.ey[j * strideEy + i0]!;
+    const bzLeftAvg = 0.5 * (snap.bz[j * nx + i0]! + snap.bz[j * nx + i0 - 1]!);
+    flux += invMu0 * eyLeft * bzLeftAvg * dx;
+    const eyRight = snap.ey[j * strideEy + i1]!;
+    const bzRightAvg = 0.5 * (snap.bz[j * nx + i1]! + snap.bz[j * nx + i1 - 1]!);
+    flux += -invMu0 * eyRight * bzRightAvg * dx;
+  }
+  return flux;
+}
+
+/**
+ * Boundary-trapezoid electromagnetic energy `0.5 * (eps0 * (Ex^2 + Ey^2) + eps0 * c^2 * Bz^2) * dx^2`
+ * inside a dual-Yee sub-box; shared boundary faces count with weight `0.5`.
+ */
+export function yeeSubBoxEmEnergy(
+  snap: GpuSnapshot,
+  ctx: EvaluatorContext,
+  box: YeeSubBox,
+): number {
+  const { dx, nx, ny, eps0, c } = subBoxDims(ctx);
+  assertSubBox(box, nx, ny);
+  const { i0, i1, j0, j1 } = box;
+  const strideEy = nx + 1;
+  let sumEx2 = 0;
+  for (let j = j0; j <= j1; j++) {
+    const w = j === j0 || j === j1 ? 0.5 : 1.0;
+    for (let i = i0; i < i1; i++) {
+      const ex = snap.ex[j * nx + i]!;
+      sumEx2 += w * ex * ex;
+    }
+  }
+  let sumEy2 = 0;
+  for (let j = j0; j < j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const wy = i === i0 || i === i1 ? 0.5 : 1.0;
+      const ey = snap.ey[j * strideEy + i]!;
+      sumEy2 += wy * ey * ey;
+    }
+  }
+  let sumBz2 = 0;
+  for (let j = j0; j < j1; j++) {
+    for (let i = i0; i < i1; i++) {
+      const bz = snap.bz[j * nx + i]!;
+      sumBz2 += bz * bz;
+    }
+  }
+  return 0.5 * (eps0 * (sumEx2 + sumEy2) + eps0 * c * c * sumBz2) * (dx * dx);
+}
+
+/**
+ * Sub-box matter + field + Fermi energy and the exact per-step Langevin bath power
+ * (Dunkel-Hanggi splitting mirrored from `thermostatElectrons` / `thermostatNuclei`).
+ */
+export function subBoxEnergyAndBathPower(
+  snap: GpuSnapshot,
+  ctx: EvaluatorContext,
+  box: YeeSubBox,
+): SubBoxEnergyAndBath {
+  const { dx, nx, ny } = subBoxDims(ctx);
+  assertSubBox(box, nx, ny);
+  const { electrons, nuclei } = snap;
+  const { world, width, height, bonds, siteToNucleus } = ctx;
+  const c = world.c;
+  const invC2 = c > 0 ? 1 / (c * c) : 0;
+  const me = world.electronMass;
+  const x0 = box.i0 * dx;
+  const x1 = box.i1 * dx;
+  const y0 = box.j0 * dx;
+  const y1 = box.j1 * dx;
+  const inBox = (px: number, py: number): boolean =>
+    px >= x0 && px < x1 && py >= y0 && py < y1;
+
+  const bathRate = world.heatExchangeRate;
+  const bathT = world.surroundingsTemperature;
+  const dt = world.dt;
+  const dampedWall = !!world.dampedWall;
+  const bathActive = bathRate > 0 && dt > 0;
+  const ghNodes = [-Math.sqrt(3), 0, Math.sqrt(3)];
+  const ghWeights = [1 / 6, 2 / 3, 1 / 6];
+
+  let kineticElectrons = 0;
+  let bondPotential = 0;
+  let corePotential = 0;
+  let pBathElec = 0;
+
+  const mirrorBoundaryCore = !!world.mirrorBoundaryCore && world.latticeScattering === 'full';
+  const invSigma2 = world.coreRadius > 0 ? 1 / (world.coreRadius * world.coreRadius) : 0;
+  const U0 = world.coreRepulsion;
+  const maxSlots = 2 * bonds.spotCount;
+  const anc = { x: 0, y: 0, vx: 0, vy: 0 };
+
+  for (let p = 0; p < electrons.x.length; p++) {
+    const bState = electrons.bound[p]!;
+    if (bState === ElectronBoundState.Inactive) continue;
+    const ex = electrons.x[p]!;
+    const ey = electrons.y[p]!;
+    if (!inBox(ex, ey)) continue;
+    const vx = electrons.vx[p]!;
+    const vy = electrons.vy[p]!;
+    const v2 = vx * vx + vy * vy;
+    const gam0 = invC2 > 0 ? 1 / Math.sqrt(Math.max(1e-7, 1 - v2 * invC2)) : 1;
+    const u0x = gam0 * vx;
+    const u0y = gam0 * vy;
+    const ke0 = (me * (u0x * u0x + u0y * u0y)) / (gam0 + 1);
+    kineticElectrons += ke0;
+
+    if (bState === ElectronBoundState.Bound) {
+      const slot = electrons.slot[p]!;
+      if (slot >= 0) {
+        if (slot >= maxSlots) {
+          throw new RangeError(`Bound electron ${p} has slot ${slot} >= 2 * spotCount (${maxSlots})`);
+        }
+        const spot = Math.floor(slot / 2);
+        const kSpot = bonds.spotStiffness[spot]!;
+        const Ef = bonds.spotFreeingEnergy[spot]!;
+        slotAnchor(bonds, nuclei, slot, anc);
+        const bx = ex - anc.x;
+        const by = ey - anc.y;
+        bondPotential += Math.min(0.5 * kSpot * (bx * bx + by * by), Ef);
+      }
+    } else if (bState === ElectronBoundState.Free && U0 > 0 && world.coreRadius > 0) {
+      const siteI = Math.floor(ex);
+      const siteJ = Math.floor(ey);
+      const startI = Math.max(0, siteI - 1);
+      const endI = Math.min(width - 1, siteI + 1);
+      const startJ = Math.max(0, siteJ - 1);
+      const endJ = Math.min(height - 1, siteJ + 1);
+      for (let sj = startJ; sj <= endJ; sj++) {
+        for (let si = startI; si <= endI; si++) {
+          const k = siteToNucleus[sj * width + si]!;
+          if (k >= 0) {
+            corePotential += corePairEnergy(ex, ey, nuclei, k, world, U0, invSigma2, mirrorBoundaryCore);
+          }
+        }
+      }
+    }
+
+    if (
+      bathActive &&
+      (bState === ElectronBoundState.Bound || (bState === ElectronBoundState.Free && dampedWall))
+    ) {
+      const gammaEff = bathRate / gam0;
+      const gDt = gammaEff * dt;
+      const damping = gDt < 0.02 ? 1 - gDt : Math.exp(-gDt);
+      const factor = gDt < 0.02 ? 2 * bathRate * bathT * dt : (1 - damping * damping) * gam0 * bathT;
+      const sigmaU = factor > 0 && me > 0 ? Math.sqrt(factor / me) : 0;
+      const boundScale = dampedWall
+        ? Math.min(1.0, Math.max(0.20, (bathT - 0.25) * 1.5 + 0.20))
+        : 1.0;
+      const sigma = bState === ElectronBoundState.Bound ? sigmaU * boundScale : sigmaU;
+      let expectedKe1 = 0;
+      for (let a = 0; a < 3; a++) {
+        for (let b = 0; b < 3; b++) {
+          const u1x = u0x * damping + sigma * ghNodes[a]!;
+          const u1y = u0y * damping + sigma * ghNodes[b]!;
+          const u1Sq = u1x * u1x + u1y * u1y;
+          const gam1 = c > 0 ? Math.sqrt(1 + u1Sq * invC2) : 1;
+          expectedKe1 += ghWeights[a]! * ghWeights[b]! * ((me * u1Sq) / (gam1 + 1));
+        }
+      }
+      pBathElec += (ke0 - expectedKe1) / dt;
+    }
+  }
+
+  let kineticNuclei = 0;
+  let nucleusSprings = 0;
+  let pBathNuc = 0;
+  const springK = world.nucleusSpring;
+  for (let k = 0; k < nuclei.x.length; k++) {
+    const siteX = nuclei.siteX[k]!;
+    const siteY = nuclei.siteY[k]!;
+    if (!inBox(siteX, siteY)) continue;
+    const M = nuclei.mass[k]!;
+    const nvx = nuclei.vx[k]!;
+    const nvy = nuclei.vy[k]!;
+    const keN = 0.5 * M * (nvx * nvx + nvy * nvy);
+    kineticNuclei += keN;
+    const nucDx = nuclei.x[k]! - siteX;
+    const nucDy = nuclei.y[k]! - siteY;
+    nucleusSprings += 0.5 * springK * (nucDx * nucDx + nucDy * nucDy);
+    if (bathActive) {
+      const gDtNuc = bathRate * dt;
+      const dNuc = gDtNuc < 0.02 ? 1 - gDtNuc : Math.exp(-gDtNuc);
+      const factorNuc = gDtNuc < 0.02 ? 2 * bathRate * bathT * dt : (1 - dNuc * dNuc) * bathT;
+      pBathNuc += ((1 - dNuc * dNuc) * keN - factorNuc) / dt;
+    }
+  }
+
+  const field = yeeSubBoxEmEnergy(snap, ctx, box);
+  const fermi = fermiEnergy(snap, ctx, box);
+  const bathPower = pBathElec + pBathNuc;
+  const total =
+    fermi +
+    kineticElectrons +
+    kineticNuclei +
+    nucleusSprings +
+    bondPotential +
+    corePotential +
+    field;
+
+  return {
+    kineticElectrons,
+    kineticNuclei,
+    nucleusSprings,
+    bondPotential,
+    corePotential,
+    field,
+    fermi,
+    total,
+    bathPower,
+  };
+}
+
 const roundHalfEven = (x: number): number => {
   const r = Math.round(x);
   return Math.abs(x - Math.trunc(x)) === 0.5 ? (r % 2 === 0 ? r : r - 1) : r;
@@ -329,8 +607,10 @@ function fermiSitePassTs(code: number, switchOpen: boolean): boolean {
 /**
  * Evaluates the free-electron pair Fermi energy `U_F = K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)`
  * in Float64 using snapped CIC weights and walkable dual node areas `A_g = m_g / (4 * kN^2)`.
+ * An optional `box` restricts the node sum with trapezoidal weights (1.0 interior, 0.5 on box
+ * edges, 0.25 on box corners, 0 outside).
  */
-export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): number {
+export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext, box?: YeeSubBox): number {
   const K = ctx.world.fermiPressure ?? 0;
   if (!(K > 0) || !ctx.materials) return 0;
   const dx = ctx.world.dx;
@@ -349,7 +629,17 @@ export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): number {
       const L = i <= 0 ? -1 : Math.floor((i - 1) / kN), R = Math.floor(i / kN);
       const B = j <= 0 ? -1 : Math.floor((j - 1) / kN), T = Math.floor(j / kN);
       const m = pass(L, B) + pass(R, B) + pass(L, T) + pass(R, T);
-      invA[j * stride + i] = m > 0 ? invQ / m : 0;
+      let nodeWeight = 1.0;
+      if (box) {
+        if (i < box.i0 || i > box.i1 || j < box.j0 || j > box.j1) {
+          nodeWeight = 0.0;
+        } else {
+          const onI = i === box.i0 || i === box.i1;
+          const onJ = j === box.j0 || j === box.j1;
+          nodeWeight = onI && onJ ? 0.25 : onI || onJ ? 0.5 : 1.0;
+        }
+      }
+      invA[j * stride + i] = m > 0 ? (invQ / m) * nodeWeight : 0;
     }
   }
   const Q = new Float64Array(stride * (ny + 1));

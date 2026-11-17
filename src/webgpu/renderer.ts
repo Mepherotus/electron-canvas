@@ -388,6 +388,7 @@ export class CanvasRenderer {
       time?: number;
       voltageKernelRadius?: number;
       voltageMapMode?: VoltageMapMode | number;
+      invMu0?: number;
     },
   ): void {
     const flags = packLayerFlags(layers);
@@ -403,6 +404,13 @@ export class CanvasRenderer {
       : 1.0;
     const vRef = Math.max(1.0, Math.abs(sourceVoltage));
     const adaptiveGain = baseGain / Math.pow(vRef, 0.35);
+    const eps0 = Number.isFinite(this.state.params.eps0) && this.state.params.eps0 > 0
+      ? this.state.params.eps0
+      : 1.0;
+    const c = Number.isFinite(this.state.params.c) && this.state.params.c > 0
+      ? this.state.params.c
+      : 1.0;
+    const invMu0 = opts?.invMu0 ?? eps0 * c * c;
 
     const uniformValues: RenderUniformValues = {
       ndcTransform: ndc,
@@ -415,6 +423,7 @@ export class CanvasRenderer {
       voltageKernelRadius: opts?.voltageKernelRadius ?? 3,
       voltageMapMode:
         opts?.voltageMapMode === 'rho' || opts?.voltageMapMode === 1 ? 1 : 0,
+      invMu0,
     };
 
     packRenderUniforms(uniformValues, this.renderUniformArrayBuffer);

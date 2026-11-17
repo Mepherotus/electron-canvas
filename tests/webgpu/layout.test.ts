@@ -6,8 +6,6 @@ import {
   SIM_PARAMS_SIZE,
   SIM_PARAMS_USE_PINNED_PHI_OFFSET,
   SIM_FLAG_HAS_ELECTRODES,
-  SIM_FLAG_CONTACT_UNSTICKING,
-  SIM_FLAG_PUMP_INTERIOR_REPLENISH,
   COUNTER_LINES_SIZE,
   MATERIAL_TABLE_SIZE,
   STEP_STATE_SIZE,
@@ -230,7 +228,6 @@ describe('SimParams packing', () => {
     expect(unpacked.dampedWall).toBe(true);
     expect(unpacked.mirrorBoundaryCore).toBe(true);
     expect(unpacked.wallRestitution).toBe(1.0);
-    expect(unpacked.ribbonTransfer).toBe(true);
     expect(unpacked.dirichletRelaxation).toBe(true);
     expect(unpacked.junctionBarriers).toBe(true);
   });
@@ -253,21 +250,17 @@ describe('SimParams packing', () => {
       usePinnedPhi: 1,
       dampedWall: false,
       mirrorBoundaryCore: false,
-      ribbonTransfer: false,
       dirichletRelaxation: false,
       junctionBarriers: false,
       wallRestitution: 0.6,
-      pumpReverseRegulation: true,
     };
     const unpacked = unpackSimParams(packSimParams(decoupled));
     expect(unpacked.usePinnedPhi).toBe(1);
     expect(unpacked.dampedWall).toBe(false);
     expect(unpacked.mirrorBoundaryCore).toBe(false);
-    expect(unpacked.ribbonTransfer).toBe(false);
     expect(unpacked.dirichletRelaxation).toBe(false);
     expect(unpacked.junctionBarriers).toBe(false);
     expect(unpacked.wallRestitution).toBeCloseTo(0.6, 4);
-    expect(unpacked.pumpReverseRegulation).toBe(true);
 
     // Legacy core radius with every regime flag explicitly overridden on.
     const legacyOn = {
@@ -275,7 +268,6 @@ describe('SimParams packing', () => {
       coreRadius: 0.2,
       dampedWall: true,
       mirrorBoundaryCore: true,
-      ribbonTransfer: true,
       dirichletRelaxation: true,
       junctionBarriers: true,
     };
@@ -283,12 +275,10 @@ describe('SimParams packing', () => {
     expect(u2.usePinnedPhi).toBeUndefined();
     expect(u2.dampedWall).toBe(true);
     expect(u2.mirrorBoundaryCore).toBe(true);
-    expect(u2.ribbonTransfer).toBe(true);
     expect(u2.dirichletRelaxation).toBe(true);
     expect(u2.junctionBarriers).toBe(true);
     // Default restitution is elastic (1.0) in both regimes.
     expect(u2.wallRestitution).toBe(1.0);
-    expect(u2.pumpReverseRegulation).toBeUndefined();
   });
 
   it('keeps the flag word zero when regime flags equal the coreRadius default', () => {
@@ -298,7 +288,6 @@ describe('SimParams packing', () => {
       dampedWall: false,
       mirrorBoundaryCore: false,
       wallRestitution: 1.0,
-      ribbonTransfer: false,
       dirichletRelaxation: false,
       junctionBarriers: false,
     };
@@ -321,60 +310,16 @@ describe('SimParams packing', () => {
     expect(unpackSimParams(bufWithout).hasElectrodes).toBeUndefined();
   });
 
-  it('packs contactUnsticking (bit 25) and pumpInteriorReplenish (bit 26) defaulting from fermiPressure > 0 and honoring explicit overrides', () => {
-    // (1) Omitted flags at fermiPressure 0 and 0.6 equal fermiPressure > 0
-    const bufAt0 = packSimParams({ ...sampleParams, fermiPressure: 0 });
-    const flagsAt0 = new Uint32Array(bufAt0)[34];
-    expect((flagsAt0 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(false);
-    expect((flagsAt0 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(false);
-    expect(flagsAt0).toBe(0);
-
-    const bufAt06 = packSimParams({ ...sampleParams, fermiPressure: 0.6 });
-    const flagsAt06 = new Uint32Array(bufAt06)[34];
-    expect((flagsAt06 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(true);
-    expect((flagsAt06 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(true);
-
-    // (2) Explicit false at 0.6 and explicit true at 0 win
-    const explicitFalseAt06 = packSimParams({
-      ...sampleParams,
-      fermiPressure: 0.6,
-      contactUnsticking: false,
-      pumpInteriorReplenish: false,
-    });
-    const flagsFalseAt06 = new Uint32Array(explicitFalseAt06)[34];
-    expect((flagsFalseAt06 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(false);
-    expect((flagsFalseAt06 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(false);
-    expect(flagsFalseAt06).toBe(0);
-
-    const explicitTrueAt0 = packSimParams({
-      ...sampleParams,
-      fermiPressure: 0,
-      contactUnsticking: true,
-      pumpInteriorReplenish: true,
-    });
-    const flagsTrueAt0 = new Uint32Array(explicitTrueAt0)[34];
-    expect((flagsTrueAt0 & SIM_FLAG_CONTACT_UNSTICKING) !== 0).toBe(true);
-    expect((flagsTrueAt0 & SIM_FLAG_PUMP_INTERIOR_REPLENISH) !== 0).toBe(true);
-
-    // (3) unpackSimParams(packSimParams(v)) round-trips both fields
-    const rtTrue = unpackSimParams(explicitTrueAt0);
-    expect(rtTrue.contactUnsticking).toBe(true);
-    expect(rtTrue.pumpInteriorReplenish).toBe(true);
-
-    const rtFalse = unpackSimParams(explicitFalseAt06);
-    expect(rtFalse.contactUnsticking).toBe(false);
-    expect(rtFalse.pumpInteriorReplenish).toBe(false);
-
-    const rtSplit = unpackSimParams(
-      packSimParams({
-        ...sampleParams,
-        fermiPressure: 0,
-        contactUnsticking: true,
-        pumpInteriorReplenish: false,
-      }),
-    );
-    expect(rtSplit.contactUnsticking).toBe(true);
-    expect(rtSplit.pumpInteriorReplenish).toBe(false);
+  it('reserves retired flag bits 3, 7, 25, and 26 as zero regardless of regime or fermiPressure', () => {
+    const reservedMask = (1 << 3) | (1 << 7) | (1 << 25) | (1 << 26);
+    for (const pressure of [0, 0.6, 1.5]) {
+      for (const coreRadius of [0.2, 0.5]) {
+        const flags = new Uint32Array(
+          packSimParams({ ...sampleParams, coreRadius, fermiPressure: pressure }),
+        )[34]!;
+        expect(flags & reservedMask).toBe(0);
+      }
+    }
   });
 });
 

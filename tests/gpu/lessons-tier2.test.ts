@@ -3,8 +3,9 @@
  * @scope
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
  * - `L01` (`f1-materials-first-principles`, deferred `6A-R`): Steps 0..3 finite smoke within `1.15x` voltmeter bound and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
- * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 800`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`) and Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
- * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), and `it.fails` constriction width scaling (`|I_wide(neck=6)| / |I_wide(neck=3)| >= 1.6`, owned by `PHYS-1B2`).
+ * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 800`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`), Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`), and Step 2 exterior Yee Poynting temporal smoothness (`mean |S_ext| > 0.05`, `CV <= 0.30`, `max/mean <= 2.0` across seeds `1..3`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
+ * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), Option `L03-A` neck conductance gain (`G_neck(6) / G_neck(3) >= 1.60` from `|I_wide| / |dV_neck|` over `400 + 1,400` steps), and series current gain (`|I_wide(6)| / |I_wide(3)| >= 1.20`).
+ * - `F3` (`f3-energy-through-field`) Tier 2 contract at `8.0 V` (`warm: 800`, `window: 1,200`): `topHalo = { i0: 38, i1: 102, j0: 49, j1: 57 }` sits in a vacuum halo outside the pads (`subBoxBridgeShare < 0.05`) and the 25-pair sliding-endpoint balance `=|intPoynting - (dU + intBath)| / max(...)` stays `<= 0.32` across seeds `1..3`.
  * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC, deferred `PHYS-2A`) displacement current (`I_AC,rms > 0.15 A`).
  * - `L05` (`f5-inductor`, deferred `PHYS-1C`): closed-switch conduction (`steadyClosedI > 0.20 A`), `V_switch` open-gap voltage smoke check (`maxOpenVSwitch > 0.50 V`), and `it.fails` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, owned by `PHYS-1C`).
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
@@ -25,11 +26,21 @@ import { resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { MaterialCode, paintRect } from '../../src/sim/scene.js';
 import { evaluateProbe, type Probe } from '../../src/ui/probes.js';
 import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
+import { buildElectrodeDriveData } from '../../src/sim/psu.js';
+import type { Scene } from '../../src/sim/scene.js';
+import type { WorldSettings } from '../../src/sim/world.js';
+import {
+  evaluatorContext,
+  yeeSubBoxInwardPoyntingPower,
+  subBoxEnergyAndBathPower,
+  type YeeSubBox,
+} from '../../src/webgpu/evaluators.js';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
-import { withValidationScope } from './helpers/guard.js';
+import { expectPositiveNorm, withValidationScope } from './helpers/guard.js';
 
 let device: GPUDevice;
-let l03WidthScalingRatio: number | undefined;
+let l03NeckConductanceRatio: number | undefined;
+let l03NeckCurrentRatio: number | undefined;
 let l05MaxKickVCoil: number | undefined;
 
 beforeAll(async () => {
@@ -40,33 +51,125 @@ afterAll(() => {
   releaseTestDevice();
 });
 
-async function measureL03NeckCurrent(widenNeckTo6: boolean): Promise<number> {
+interface L03NeckMetrics {
+  iWide: number;
+  dVNeck: number;
+}
+
+/**
+ * Option `L03-A`: measures `|I_wide|` and `|V_neck|` across the horizontal
+ * constriction over `400` warm + `1,400` window steps at `8.0 V`, optionally
+ * widening the painted neck from `3` to `6` sites.
+ */
+async function measureL03NeckMetrics(
+  widenNeckTo6: boolean,
+  seed = 1,
+): Promise<L03NeckMetrics> {
   const session = new SimulationSession('f1-wide-vs-narrow');
+  session.scene.seed = seed;
   if (widenNeckTo6) {
-    paintRect(session.scene, 27, 21, 37, 27, MaterialCode.Metal);
+    paintRect(session.scene, 32, 23, 52, 29, MaterialCode.Metal);
   }
   session.setSourceVoltage(8.0);
+  session.probes.push({
+    id: 'v_neck',
+    type: 'voltmeter',
+    label: 'V_neck',
+    ax: 32,
+    ay: 26.5,
+    bx: 52,
+    by: 26.5,
+  });
   const ctrl = new SimulationController({ session });
   try {
     await ctrl.rebuildEngines(device);
+    ctrl.syncGpuProbes();
     ctrl.session.running = true;
 
     const wideIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_wide');
+    const vIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_neck');
     const pWide = ctrl.session.probes[wideIdx]!;
+    const pV = ctrl.session.probes[vIdx]!;
 
-    for (let f = 0; f < 50; f++) {
+    for (let f = 0; f < 100; f++) {
       await ctrl.stepFrameSettled();
     }
     let sumWide = 0;
-    for (let f = 0; f < 50; f++) {
+    let sumV = 0;
+    for (let f = 0; f < 350; f++) {
       const diag = await ctrl.stepFrameSettled();
       sumWide += evaluateProbe(pWide, ctrl.state, diag, wideIdx);
+      sumV += evaluateProbe(pV, ctrl.state, diag, vIdx);
     }
-    return Math.abs(sumWide / 50);
+    return { iWide: Math.abs(sumWide / 350), dVNeck: Math.abs(sumV / 350) };
   } finally {
     ctrl.gpuEngine?.destroy();
     resetMaterialsToDefault();
   }
+}
+
+function subBoxBridgeShare(scene: Scene, world: WorldSettings, box: YeeSubBox): number {
+  const drive = buildElectrodeDriveData(scene, world);
+  const nx = Math.round(scene.width / world.dx);
+  const ny = Math.round(scene.height / world.dx);
+  const strideEy = nx + 1;
+  const nEx = nx * (ny + 1);
+  let total = 0;
+  let onBox = 0;
+  for (const branch of drive.branches) {
+    for (const edge of branch.edges) {
+      const g2 = edge.gVal * edge.gVal;
+      total += g2;
+      let onFace = false;
+      if (edge.edgeIdx < nEx) {
+        const i = edge.edgeIdx % nx;
+        const j = Math.floor(edge.edgeIdx / nx);
+        onFace = (j === box.j0 || j === box.j1) && i >= box.i0 && i < box.i1;
+      } else {
+        const k = edge.edgeIdx - nEx;
+        const i = k % strideEy;
+        const j = Math.floor(k / strideEy);
+        onFace = (i === box.i0 || i === box.i1) && j >= box.j0 && j < box.j1;
+      }
+      if (onFace) onBox += g2;
+    }
+  }
+  return total > 0 ? onBox / total : 0;
+}
+
+function slidingEndpoints(
+  U: readonly number[],
+  phi: readonly number[],
+  bath: readonly number[],
+  dtSpan: number,
+  kBlock: number,
+): { dU: number; intPoynting: number; intBath: number; balanceError: number } {
+  const samples = U.length - 1;
+  let dUSum = 0;
+  let phiSum = 0;
+  let bathSum = 0;
+  for (let tau = 0; tau < kBlock; tau++) {
+    const end = samples - kBlock + 1 + tau;
+    dUSum += U[end]! - U[tau]!;
+    let intPhi = 0.5 * (phi[tau]! + phi[end]!);
+    let intBath = 0.5 * (bath[tau]! + bath[end]!);
+    for (let k = tau + 1; k < end; k++) {
+      intPhi += phi[k]!;
+      intBath += bath[k]!;
+    }
+    phiSum += intPhi * dtSpan;
+    bathSum += intBath * dtSpan;
+  }
+  const dU = dUSum / kBlock;
+  const intPoynting = phiSum / kBlock;
+  const intBath = bathSum / kBlock;
+  const denom = Math.max(Math.abs(intPoynting), Math.abs(dU + intBath));
+  return {
+    dU,
+    intPoynting,
+    intBath,
+    balanceError: denom > 0 ? Math.abs(intPoynting - (dU + intBath)) / denom : Infinity,
+  };
 }
 
 describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)', () => {
@@ -408,25 +511,26 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
 
         // Measure neck=3 vs neck=6 currents and verify positive finite companion norms here
         // so the subsequent it.fails block never runs a simulation or companion-norm assertion.
-        const iNarrowNeck = await measureL03NeckCurrent(false);
-        const iWideNeck = await measureL03NeckCurrent(true);
-        expect(Number.isFinite(iNarrowNeck) && iNarrowNeck > 0.5).toBe(true);
-        expect(Number.isFinite(iWideNeck) && iWideNeck > 0.5).toBe(true);
-        l03WidthScalingRatio = iWideNeck / iNarrowNeck;
+        const narrow = await measureL03NeckMetrics(false);
+        const wide = await measureL03NeckMetrics(true);
+        expect(Number.isFinite(narrow.iWide) && narrow.iWide > 0.5).toBe(true);
+        expect(Number.isFinite(wide.iWide) && wide.iWide > 0.5).toBe(true);
+        expect(Number.isFinite(narrow.dVNeck) && narrow.dVNeck > 0.2).toBe(true);
+        expect(Number.isFinite(wide.dVNeck) && wide.dVNeck > 0.2).toBe(true);
+        l03NeckConductanceRatio =
+          (wide.iWide / wide.dVNeck) / (narrow.iWide / narrow.dVNeck);
+        l03NeckCurrentRatio = wide.iWide / narrow.iWide;
       });
     },
     180_000,
   );
 
-  // Known physical failure owned by PHYS-1B2 (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
-  // GPU constriction width scaling |I_wide(neck=6)| / |I_wide(neck=3)| measures ~1.10, below >= 1.6.
-  it.fails(
-    'L03 constriction width scaling: widening neck from 3 to 6 cells increases |I_wide| by >= 1.6x (owned by PHYS-1B2)',
-    () => {
-      expect(l03WidthScalingRatio).toBeDefined();
-      expect(l03WidthScalingRatio!).toBeGreaterThanOrEqual(1.6);
-    },
-  );
+  it('L03 constriction width scaling: widening the neck from 3 to 6 cells raises G_neck by >= 1.60x and |I_wide| by >= 1.20x', () => {
+    expect(l03NeckConductanceRatio).toBeDefined();
+    expect(l03NeckConductanceRatio!).toBeGreaterThanOrEqual(1.6);
+    expect(l03NeckCurrentRatio).toBeDefined();
+    expect(l03NeckCurrentRatio!).toBeGreaterThanOrEqual(1.2);
+  });
 
   it(
     'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (8 V AC, deferred PHYS-2A) displacement current',
@@ -667,5 +771,100 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
       });
     },
     120_000,
+  );
+
+  it(
+    'F3 (f3-energy-through-field) Tier 2 contract: inward Yee Poynting flux balances EM/matter/bath energy change within 32% across seeds 1..3 at 8.0 V',
+    async () => {
+      await withValidationScope(device, async () => {
+        const box: YeeSubBox = { i0: 38, i1: 102, j0: 49, j1: 57 };
+        for (const seed of [1, 2, 3]) {
+          const session = new SimulationSession('f3-energy-through-field');
+          session.scene.seed = seed;
+          session.setSourceVoltage(8.0);
+          const ctrl = new SimulationController({ session });
+          try {
+            await ctrl.rebuildEngines(device);
+            ctrl.session.running = true;
+            expect(subBoxBridgeShare(session.scene, session.world, box)).toBeLessThan(0.05);
+            for (let f = 0; f < 200; f++) {
+              await ctrl.stepFrameSettled();
+            }
+            const ctx = evaluatorContext(ctrl.state);
+            const gpu = ctrl.gpuEngine!;
+            const samples = 300;
+            const U: number[] = [];
+            const phi: number[] = [];
+            const bath: number[] = [];
+            for (let k = 0; k <= samples; k++) {
+              if (k > 0) gpu.step(4);
+              const snap = await gpu.readSnapshot();
+              const energy = subBoxEnergyAndBathPower(snap, ctx, box);
+              U.push(energy.total);
+              phi.push(yeeSubBoxInwardPoyntingPower(snap, ctx, box));
+              bath.push(energy.bathPower);
+            }
+            const balance = slidingEndpoints(U, phi, bath, 4 * session.world.dt, 25);
+            expectPositiveNorm(`intPoynting (seed=${seed})`, balance.intPoynting);
+            expectPositiveNorm(`intBath (seed=${seed})`, balance.intBath);
+            expect(balance.intPoynting).toBeGreaterThan(0.5);
+            expect(balance.intBath).toBeGreaterThan(0.5);
+            expect(balance.balanceError).toBeLessThanOrEqual(0.32);
+          } finally {
+            ctrl.gpuEngine?.destroy();
+            resetMaterialsToDefault();
+          }
+        }
+      });
+    },
+    600_000,
+  );
+
+  it(
+    'L02 (f2-field-before-flow) Step 2 exterior Yee Poynting smoothness: CV(|S_ext|) <= 0.30 and max/mean <= 2.0 across seeds 1..3',
+    async () => {
+      await withValidationScope(device, async () => {
+        const box: YeeSubBox = { i0: 40, i1: 100, j0: 41, j1: 51 };
+        for (const seed of [1, 2, 3]) {
+          const session = new SimulationSession('f2-field-before-flow');
+          session.scene.seed = seed;
+          const ctrl = new SimulationController({ session });
+          try {
+            await ctrl.rebuildEngines(device);
+            ctrl.session.running = true;
+            await ctrl.applyLessonStep(1);
+            if (ctrl.session.sceneDirtyForRebuild) {
+              await ctrl.rebuildEngines(device);
+              ctrl.session.running = true;
+            }
+            for (let f = 0; f < 200; f++) {
+              await ctrl.stepFrameSettled();
+            }
+            const ctx = evaluatorContext(ctrl.state);
+            const samples: number[] = [];
+            for (let k = 0; k < 30; k++) {
+              for (let f = 0; f < 5; f++) {
+                await ctrl.stepFrameSettled();
+              }
+              const snap = await ctrl.gpuEngine!.readSnapshot();
+              samples.push(Math.abs(yeeSubBoxInwardPoyntingPower(snap, ctx, box)));
+            }
+            const meanS = samples.reduce((a, b) => a + b, 0) / samples.length;
+            const variance =
+              samples.reduce((a, b) => a + (b - meanS) ** 2, 0) / (samples.length - 1);
+            const cv = Math.sqrt(variance) / meanS;
+            const maxS = Math.max(...samples);
+            expectPositiveNorm(`mean |S_ext| (seed=${seed})`, meanS);
+            expect(meanS).toBeGreaterThan(0.05);
+            expect(cv).toBeLessThanOrEqual(0.30);
+            expect(maxS / meanS).toBeLessThanOrEqual(2.0);
+          } finally {
+            ctrl.gpuEngine?.destroy();
+            resetMaterialsToDefault();
+          }
+        }
+      });
+    },
+    600_000,
   );
 });

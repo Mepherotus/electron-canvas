@@ -123,11 +123,32 @@ describe('LayerVisibility and RenderUniforms Packing', () => {
     // offset 44: _pad0 u32
     expect(u32[11]).toBe(0);
 
-    // offset 48: _pad1 vec4<u32> (indices 12..15)
+    // offset 48: voltageMapMode u32
     expect(u32[12]).toBe(0);
-    expect(u32[13]).toBe(0);
+
+    // offset 52: invMu0 f32 (defaults to 1.0 when omitted)
+    expect(f32[13]).toBe(1.0);
+
+    // offset 56: _pad1 vec2<u32>
     expect(u32[14]).toBe(0);
     expect(u32[15]).toBe(0);
+  });
+
+  it('packs a finite positive invMu0 verbatim at byte offset 52 (f32[13])', () => {
+    const base: RenderUniformValues = {
+      ndcTransform: [1, 1, 0, 0],
+      viewportPx: [256, 160],
+      zoom: 1,
+      time: 0,
+      layerFlags: 0,
+      fieldGain: 1,
+      pointScale: 1,
+    };
+    expect(new Float32Array(packRenderUniforms({ ...base, invMu0: 25.0 }))[13]).toBe(25.0);
+    expect(new Float32Array(packRenderUniforms({ ...base, invMu0: 100.0 }))[13]).toBe(100.0);
+    expect(new Float32Array(packRenderUniforms({ ...base, invMu0: 0 }))[13]).toBe(1.0);
+    expect(new Float32Array(packRenderUniforms({ ...base, invMu0: Number.NaN }))[13]).toBe(1.0);
+    expect(new Float32Array(packRenderUniforms(base))[13]).toBe(1.0);
   });
 
   it('reuses an existing ArrayBuffer when passed to packRenderUniforms', () => {

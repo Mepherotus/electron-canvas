@@ -57,10 +57,10 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 46 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 49 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(46);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 46 }, (_, i) => i));
+    expect(jobs).toHaveLength(49);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 49 }, (_, i) => i));
 
     expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(33);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
@@ -68,18 +68,22 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     const inductor = jobs.filter((j) => j.kind === 'inductorTransient');
     const psuWave = jobs.filter((j) => j.kind === 'psuWave');
     const zeroBias = jobs.filter((j) => j.kind === 'zeroBias');
+    const l03NeckScaling = jobs.filter((j) => j.kind === 'l03NeckScaling');
 
     expect(sandbox).toHaveLength(1);
     expect(silicon).toHaveLength(3);
     expect(inductor).toHaveLength(3);
     expect(psuWave).toHaveLength(3);
     expect(zeroBias).toHaveLength(3);
+    expect(l03NeckScaling).toHaveLength(3);
 
     expect(sandbox[0]!.estimatedCostSteps).toBe(200);
     expect(silicon[0]!.estimatedCostSteps).toBe(1_000);
     expect(inductor[0]!.estimatedCostSteps).toBe(380);
     expect(psuWave[0]!.estimatedCostSteps).toBe(13_925);
     expect(zeroBias[0]!.estimatedCostSteps).toBe(35_052);
+    expect(l03NeckScaling[0]!.estimatedCostSteps).toBe(3_600);
+    expect(l03NeckScaling.map((j) => (j.kind === 'l03NeckScaling' ? j.seed : -1))).toEqual([1, 2, 3]);
   });
 
   it('respects presetIds predicates, keeps sandboxSmoke independent of presetIds, and preserves non-null derived objects for seeds: []', () => {
@@ -259,6 +263,7 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     expect(directArtifact.inductorTransient).toBeNull();
     expect(directArtifact.psuWaveContract).toBeNull();
     expect(directArtifact.zeroBiasContract).toBeNull();
+    expect(directArtifact.l03NeckScaling).toBeNull();
     expect(typeof directArtifact.adapter).toBe('string');
     expect(directArtifact.adapter.length).toBeGreaterThan(0);
     expect(directArtifact.adapterInfo).toBeDefined();

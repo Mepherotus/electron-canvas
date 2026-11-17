@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
- * @scope Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `buildPumpAux`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
+ * @scope Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
  * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
  * @invariants
  * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
@@ -18,11 +18,10 @@
  */
 
 import type { SimState } from '../sim/simState.js';
-import type { ElectronPump, ContactSite } from '../sim/pump.js';
+import type { ElectronPump } from '../sim/pump.js';
 import type { Scene } from '../sim/scene.js';
 import { DEFAULT_WORLD } from '../sim/world.js';
 import {
-  contactBoundaryEdges,
   buildElectrodeDriveData,
   MAX_ELECTRODES,
 } from '../sim/psu.js';
@@ -100,19 +99,12 @@ export interface GpuBuffers {
   nucleusForce: GPUBuffer;
   murPrev: GPUBuffer;
   counterAcc: GPUBuffer;
-  minusSites: GPUBuffer;
   stepState: GPUBuffer;
   phi: GPUBuffer;
   electrodeDrive: GPUBuffer;
   electrodeState: GPUBuffer;
   padMeta: GPUBuffer;
   padNodes: GPUBuffer;
-  /**
-   * Host-built pump topology (u32 words): header `[lowEdgeCount,
-   * highEdgeCount, totalSites, 0]`, reserved per-site section, then
-   * `(i, j, nx, ny)` boundary edges (low slice first).
-   */
-  pumpAux: GPUBuffer;
   probeDefs: GPUBuffer;
   probeResults: GPUBuffer;
 }
@@ -134,64 +126,13 @@ export interface GpuSnapshot {
   counters: Int32Array;
 }
 
-const PUMP_AUX_HEADER = 4;
-
-/**
- * Builds the `pumpAux` table for the given low/high contact slices. Host-side
- * (allocates); called on create and on every `updatePumpContacts`.
- */
-export function buildPumpAux(
-  scene: Scene,
-  lowSites: ReadonlyArray<ContactSite>,
-  highSites: ReadonlyArray<ContactSite>,
-  edgeCapacity: number,
-): Uint32Array {
-  const totalSites = scene.width * scene.height;
-  const lowEdges = contactBoundaryEdges(scene, lowSites);
-  const highEdges = contactBoundaryEdges(scene, highSites);
-  const lowCount = Math.min(lowEdges.length, edgeCapacity);
-  const highCount = Math.min(highEdges.length, Math.max(0, edgeCapacity - lowCount));
-  const words = new Uint32Array(PUMP_AUX_HEADER + totalSites + 4 * edgeCapacity);
-  words[0] = lowCount;
-  words[1] = highCount;
-  words[2] = totalSites;
-  const edgeWords = new Int32Array(words.buffer, (PUMP_AUX_HEADER + totalSites) * 4, 4 * edgeCapacity);
-  for (let k = 0; k < lowCount + highCount; k++) {
-    const e = k < lowCount ? lowEdges[k] : highEdges[k - lowCount];
-    edgeWords[4 * k + 0] = e.i;
-    edgeWords[4 * k + 1] = e.j;
-    edgeWords[4 * k + 2] = e.nx;
-    edgeWords[4 * k + 3] = e.ny;
-  }
-  return words;
-}
-
 export class GpuState {
   static create(device: GPUDevice, engine: SimState): GpuState {
     const totalSites = engine.scene.width * engine.scene.height;
-    const usePinned = false;
-    const lowSites =
-      usePinned && engine.pump.activeLowSites.length > 0
-        ? engine.pump.activeLowSites
-        : engine.pump.minusSites;
-    const highSites =
-      usePinned && engine.pump.activeHighSites.length > 0
-        ? engine.pump.activeHighSites
-        : engine.pump.plusSites;
-    const lowCentroid =
-      usePinned && engine.pump.activeLowSites.length > 0
-        ? engine.pump.activeLowCentroid
-        : engine.pump.minusCentroid;
-    const highCentroid =
-      usePinned && engine.pump.activeHighSites.length > 0
-        ? engine.pump.activeHighCentroid
-        : engine.pump.plusCentroid;
-
     const counts = {
       electrons: engine.electrons.count,
       nuclei: engine.nuclei.count,
       spots: engine.bonds.spotCount,
-      minusSites: lowSites.length,
       sites: totalSites,
     };
 
@@ -246,18 +187,14 @@ export class GpuState {
       externalEy: 0,
       captureRadius,
       counterCount,
-      minusCentroid: [lowCentroid.x, lowCentroid.y],
-      plusCentroid: [highCentroid.x, highCentroid.y],
-      minusSiteCount: lowSites.length,
-      plusSiteCount: highSites.length,
+      minusCentroid: [engine.pump.minusCentroid.x, engine.pump.minusCentroid.y],
+      plusCentroid: [engine.pump.plusCentroid.x, engine.pump.plusCentroid.y],
+      minusSiteCount: engine.pump.minusSiteCount,
+      plusSiteCount: engine.pump.plusSiteCount,
       fermiPressure,
-      contactUnsticking: engine.world.contactUnsticking ?? (fermiPressure > 0),
-      pumpInteriorReplenish:
-        engine.world.pumpInteriorReplenish ?? (fermiPressure > 0),
       dampedWall: !!engine.world.dampedWall,
       mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
       wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 1.0 : 1.0),
-      ribbonTransfer: !!engine.world.ribbonTransfer,
       dirichletRelaxation: !!engine.world.dirichletRelaxation,
       junctionBarriers: !!engine.world.junctionBarriers,
       hasElectrodes: engine.pump.electrodes.length > 0,
@@ -311,18 +248,6 @@ export class GpuState {
     const nucleusForceBufSize = Math.max(16, 2 * maxNucleiCap * 4);
     const murPrevBufSize = Math.max(16, (4 * layout.ny + 4 * layout.nx) * 4);
     const counterAccBufSize = Math.max(16, 8 * 4);
-    let totalAllContactSites = engine.pump.minusSites.length + engine.pump.plusSites.length;
-    for (const el of engine.pump.conductionElectrodes) {
-      totalAllContactSites = Math.max(totalAllContactSites, el.sites.length);
-    }
-    const minusSitesCapacity = Math.max(
-      1,
-      engine.pump.minusSites.length + engine.pump.plusSites.length + 16,
-      totalAllContactSites * 2,
-    );
-    const minusSitesBufSize = Math.max(16, minusSitesCapacity * 8);
-    const pumpAuxEdgeCapacity = 4 * minusSitesCapacity;
-    const pumpAuxData = buildPumpAux(engine.scene, lowSites, highSites, pumpAuxEdgeCapacity);
     const stepStateBufSize = Math.max(16, STEP_STATE_SIZE);
     const phiBufSize = Math.max(16, layout.nRho * 4);
     const drivePack = buildElectrodeDriveData(
@@ -426,11 +351,6 @@ export class GpuState {
         size: counterAccBufSize,
         usage: storageUsage,
       }),
-      minusSites: device.createBuffer({
-        label: 'minusSites',
-        size: minusSitesBufSize,
-        usage: storageUsage,
-      }),
       stepState: device.createBuffer({
         label: 'stepState',
         size: stepStateBufSize,
@@ -459,11 +379,6 @@ export class GpuState {
       padNodes: device.createBuffer({
         label: 'padNodes',
         size: padNodesBufSize,
-        usage: storageUsage,
-      }),
-      pumpAux: device.createBuffer({
-        label: 'pumpAux',
-        size: Math.max(16, pumpAuxData.byteLength),
         usage: storageUsage,
       }),
       probeDefs: device.createBuffer({
@@ -630,26 +545,7 @@ export class GpuState {
     const counterAccData = new Int32Array(8);
     device.queue.writeBuffer(buffers.counterAcc, 0, counterAccData.buffer);
 
-    // 18. minusSites (packed: lowSites [0..minus-1], highSites [minus..total-1])
-    const totalContactSites = lowSites.length + highSites.length;
-    if (totalContactSites > 0) {
-      const contactSitesData = new Uint32Array(totalContactSites * 2);
-      for (let i = 0; i < lowSites.length; i++) {
-        contactSitesData[2 * i + 0] = lowSites[i].i;
-        contactSitesData[2 * i + 1] = lowSites[i].j;
-      }
-      for (let i = 0; i < highSites.length; i++) {
-        const dst = lowSites.length + i;
-        contactSitesData[2 * dst + 0] = highSites[i].i;
-        contactSitesData[2 * dst + 1] = highSites[i].j;
-      }
-      device.queue.writeBuffer(buffers.minusSites, 0, contactSitesData.buffer);
-    }
-
-    // 18b. pump topology (boundary edges + lead reachability)
-    device.queue.writeBuffer(buffers.pumpAux, 0, pumpAuxData.buffer);
-
-    // 19. stepState
+    // 18. stepState
     const pumpState = engine.pump.getState();
     const stepStateVal: StepStateValues = {
       step: engine.stepCount,
@@ -735,7 +631,6 @@ export class GpuState {
       diagnosticRing,
       lines,
       engine,
-      pumpAuxEdgeCapacity,
       drivePack.padCount,
       drivePack.branchCount,
       drivePack.uniqueEdgeCount,
@@ -752,7 +647,6 @@ export class GpuState {
     electrons: number;
     nuclei: number;
     spots: number;
-    minusSites: number;
     sites: number;
   };
   readonly params: SimParamsValues;
@@ -765,7 +659,6 @@ export class GpuState {
   counterLines: Array<readonly [number, number, number, number]>;
   /** Host setup state this state was created from (scene + electrode voltages). */
   readonly sourceEngine: SimState | undefined;
-  readonly pumpAuxEdgeCapacity: number;
   padCount: number;
   driveBranchCount: number;
   uniqueEdgeCount: number;
@@ -781,7 +674,6 @@ export class GpuState {
       electrons: number;
       nuclei: number;
       spots: number;
-      minusSites: number;
       sites: number;
     },
     params: SimParamsValues,
@@ -791,7 +683,6 @@ export class GpuState {
     diagnosticRing: DiagnosticsStagingRing,
     counterLines: Array<readonly [number, number, number, number]> = [],
     sourceEngine?: SimState,
-    pumpAuxEdgeCapacity = 0,
     padCount = 0,
     driveBranchCount = 0,
     uniqueEdgeCount = 0,
@@ -812,7 +703,6 @@ export class GpuState {
     this.diagnosticRing = diagnosticRing;
     this.counterLines = [...counterLines];
     this.sourceEngine = sourceEngine;
-    this.pumpAuxEdgeCapacity = pumpAuxEdgeCapacity;
     this.padCount = padCount;
     this.driveBranchCount = driveBranchCount;
     this.uniqueEdgeCount = uniqueEdgeCount;
@@ -876,30 +766,11 @@ export class GpuState {
   }
 
   updatePumpContacts(pump: ElectronPump): void {
-    const usePinned = this.params.usePinnedPhi === 1;
-    const lowSites =
-      usePinned && pump.activeLowSites.length > 0
-        ? pump.activeLowSites
-        : pump.minusSites;
-    const highSites =
-      usePinned && pump.activeHighSites.length > 0
-        ? pump.activeHighSites
-        : pump.plusSites;
-    const lowCentroid =
-      usePinned && pump.activeLowSites.length > 0
-        ? pump.activeLowCentroid
-        : pump.minusCentroid;
-    const highCentroid =
-      usePinned && pump.activeHighSites.length > 0
-        ? pump.activeHighCentroid
-        : pump.plusCentroid;
-
-    this.params.minusCentroid = [lowCentroid.x, lowCentroid.y];
-    this.params.plusCentroid = [highCentroid.x, highCentroid.y];
-    this.params.minusSiteCount = lowSites.length;
-    this.params.plusSiteCount = highSites.length;
+    this.params.minusCentroid = [pump.minusCentroid.x, pump.minusCentroid.y];
+    this.params.plusCentroid = [pump.plusCentroid.x, pump.plusCentroid.y];
+    this.params.minusSiteCount = pump.minusSiteCount;
+    this.params.plusSiteCount = pump.plusSiteCount;
     this.params.hasElectrodes = pump.electrodes.length > 0;
-    this.counts.minusSites = lowSites.length;
     this.writeParams();
   }
 
@@ -990,19 +861,6 @@ export class GpuState {
     const reqClaims = Math.max(16, (2 * engine.bonds.spotCount + engine.nuclei.count) * 4);
     const reqBondChoice = Math.max(16, engine.electrons.count * 4);
     const reqNucleusForce = Math.max(16, 2 * engine.nuclei.count * 4);
-    const usePinned = this.params.usePinnedPhi === 1;
-    const lowSites =
-      usePinned && engine.pump.activeLowSites.length > 0
-        ? engine.pump.activeLowSites
-        : engine.pump.minusSites;
-    const highSites =
-      usePinned && engine.pump.activeHighSites.length > 0
-        ? engine.pump.activeHighSites
-        : engine.pump.plusSites;
-    const reqMinusSites = Math.max(16, (lowSites.length + highSites.length) * 8);
-    const reqEdges =
-      contactBoundaryEdges(engine.scene, lowSites).length +
-      contactBoundaryEdges(engine.scene, highSites).length;
     const drivePack = buildElectrodeDriveData(
       engine.scene,
       engine.world,
@@ -1019,8 +877,6 @@ export class GpuState {
       this.buffers.claims.size < reqClaims ||
       this.buffers.bondChoice.size < reqBondChoice ||
       this.buffers.nucleusForce.size < reqNucleusForce ||
-      this.buffers.minusSites.size < reqMinusSites ||
-      reqEdges > this.pumpAuxEdgeCapacity ||
       drivePack.driveWords.byteLength > this.buffers.electrodeDrive.size ||
       drivePack.padMetaWords.byteLength > this.buffers.padMeta.size ||
       drivePack.padNodesWords.byteLength > this.buffers.padNodes.size

@@ -783,6 +783,17 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         kind: 'zeroBias',
         meanI: 0.0001 * job.seed,
       };
+    case 'l03NeckScaling':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l03NeckScaling',
+        iNarrow: 1.0 + 0.1 * job.seed,
+        iWide: 1.6 + 0.1 * job.seed,
+        dVNarrow: 1.0,
+        dVWide: 0.9,
+        gRatio: 1.7 + 0.02 * job.seed,
+        iRatio: 1.3 + 0.01 * job.seed,
+      };
   }
 }
 

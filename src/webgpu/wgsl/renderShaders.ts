@@ -5,6 +5,7 @@
  * @invariants
  * - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
  * - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold comet tails at `speed > 0.35` and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
+ * - WHEN rendering the `energyFlow` layer, THE module SHALL form `S = renderParams.invMu0 * (E x B)` from `fieldGain`-scaled fields and compress `|S|` through the monotone `sComp / (1.0 + sComp)` transfer with `sComp = pow(max(0.0, |S| * 2.0), 0.35)`.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -58,7 +59,7 @@ struct RenderUniforms {
   pointScale: f32,            // offset 40, size 4
   voltageKernelRadius: u32,   // offset 44, size 4
   voltageMapMode: u32,        // offset 48, size 4
-  _pad1a: u32,                // offset 52, size 4
+  invMu0: f32,                // offset 52, size 4
   _pad1b: u32,                // offset 56, size 4
   _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
 };
@@ -423,9 +424,8 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
   if (((flags >> 7u) & 1u) == 1u) {
     let e = sampleE(vec2<f32>(wx, wy)) * renderParams.fieldGain;
     let bz = sampleB(vec2<f32>(wx, wy)) * renderParams.fieldGain;
-    let sx = e.y * bz;
-    let sy = -e.x * bz;
-    let sMag = length(vec2<f32>(sx, sy));
+    let sVec = renderParams.invMu0 * vec2<f32>(e.y * bz, -e.x * bz);
+    let sMag = length(sVec);
 
     // Attenuate artificial jumps inside Dirichlet PSU contact pads (ContactMinus = 6, ContactPlus = 7)
     var psuMask: f32 = 1.0;
@@ -433,11 +433,11 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
       psuMask = 0.15;
     }
 
-    // Perceptual power-law tone mapping: gamma = 0.35
-    let visualMag = clamp(pow(max(0.0, sMag * 50.0), 0.35), 0.0, 1.0) * psuMask;
+    // Smooth monotone perceptual compression: gamma = 0.35, saturating at 1.0
+    let sComp = pow(max(0.0, sMag * 2.0), 0.35);
+    let visualMag = (sComp / (1.0 + sComp)) * psuMask;
     let golden = vec3<f32>(245.0 / 255.0, 158.0 / 255.0, 11.0 / 255.0);
-    let wave = 0.5 + 0.5 * sin(dot(vec2<f32>(sx, sy), vec2<f32>(wx, wy)) * 4.0 - renderParams.time * 5.0);
-    color = mix(color, golden, visualMag * (0.45 + 0.35 * wave));
+    color = mix(color, golden, visualMag * 0.78);
   }
 
   return vec4<f32>(color, 1.0);
@@ -492,7 +492,7 @@ struct RenderUniforms {
   pointScale: f32,            // offset 40, size 4
   voltageKernelRadius: u32,   // offset 44, size 4
   voltageMapMode: u32,        // offset 48, size 4
-  _pad1a: u32,                // offset 52, size 4
+  invMu0: f32,                // offset 52, size 4
   _pad1b: u32,                // offset 56, size 4
   _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
 };
@@ -677,7 +677,7 @@ struct VsOutVectors {
   @builtin(position) pos: vec4<f32>, // offset 0, size 16
   @location(0) color: vec4<f32>,     // offset 16, size 16
   @location(1) uv: vec2<f32>,        // offset 32, size 8
-  @location(2) _pad0: vec2<f32>,     // offset 40, size 8 -> total stride: 48 bytes
+  @location(2) advect: vec2<f32>,     // offset 40, size 8 -> total stride: 48 bytes
 };
 
 fn degenerateVector() -> VsOutVectors {
@@ -685,7 +685,7 @@ fn degenerateVector() -> VsOutVectors {
   out.pos = vec4<f32>(0.0, 0.0, 0.0, 0.0);
   out.color = vec4<f32>(0.0, 0.0, 0.0, 0.0);
   out.uv = vec2<f32>(0.0, 0.0);
-  out._pad0 = vec2<f32>(0.0, 0.0);
+  out.advect = vec2<f32>(0.0, 0.0);
   return out;
 }
 
@@ -735,7 +735,7 @@ fn vsVectors(
     }
     let e = sampleE(centerWorld) * renderParams.fieldGain;
     let bz = sampleB(centerWorld) * renderParams.fieldGain;
-    vecVal = vec2<f32>(e.y * bz, -e.x * bz);
+    vecVal = renderParams.invMu0 * vec2<f32>(e.y * bz, -e.x * bz);
     arrowColor = vec3<f32>(1.0, 0.57, 0.0); // #FF9100 for S
   } else {
     if (isE || isS) {
@@ -760,9 +760,11 @@ fn vsVectors(
     lenScale = clamp(logMag, 0.0, 1.25) * 0.9 * renderParams.pointScale;
     alpha = clamp(logMag * 1.15, 0.18, 0.95);
   } else if (kind == 1u) {
-    // Poynting energy flow vectors: perceptual power-law HDR tone mapping
-    lenScale = clamp(pow(max(0.0, mag * 50.0), 0.35), 0.2, 1.0) * 0.9 * renderParams.pointScale;
-    alpha = clamp(pow(max(0.0, mag * 50.0), 0.35), 0.15, 1.0);
+    // Poynting energy flow vectors: monotone saturating compression
+    let sComp = pow(max(0.0, mag * 2.0), 0.35);
+    let sTone = sComp / (1.0 + sComp);
+    lenScale = clamp(sTone * 1.45, 0.22, 1.0) * 0.9 * renderParams.pointScale;
+    alpha = clamp(sTone * 1.35, 0.18, 0.96);
   } else {
     // Current density J streamlines: smooth emerald (#34d399) -> amber (#fbbf24)
     let jNorm = clamp(log(1.0 + mag * 16.0) / log(17.0), 0.0, 1.0);
@@ -793,7 +795,7 @@ fn vsVectors(
   out.pos = vec4<f32>(ndcPos, 0.0, 1.0);
   out.color = vec4<f32>(arrowColor, alpha);
   out.uv = corner;
-  out._pad0 = vec2<f32>(0.0, 0.0);
+  out.advect = vec2<f32>(select(0.0, 1.0, kind == 1u), renderParams.time);
   return out;
 }
 
@@ -807,7 +809,12 @@ fn fsVectors(in: VsOutVectors) -> @location(0) vec4<f32> {
   if (shape < 0.5) {
     discard;
   }
-  return in.color;
+  var outAlpha = in.color.a;
+  if (in.advect.x > 0.5) {
+    let pulse = 0.72 + 0.28 * sin(u * 3.14159265 - in.advect.y * 5.0);
+    outAlpha = clamp(outAlpha * pulse, 0.0, 1.0);
+  }
+  return vec4<f32>(in.color.rgb, outAlpha);
 }
 `;
 
@@ -859,7 +866,7 @@ struct RenderUniforms {
   pointScale: f32,            // offset 40, size 4
   voltageKernelRadius: u32,   // offset 44, size 4
   voltageMapMode: u32,        // offset 48, size 4
-  _pad1a: u32,                // offset 52, size 4
+  invMu0: f32,                // offset 52, size 4
   _pad1b: u32,                // offset 56, size 4
   _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
 };

@@ -411,10 +411,6 @@ export function applyElectrodeConfigPatch(
     state.pump.electrodeIdOfSite,
     voltages,
   );
-  state.grid.setConductingSites?.(
-    session.scene.materials,
-    session.scene.switchOpen,
-  );
   relaxDirichletPhi(state.grid, 16, true, state.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
   const effectiveV = computeEffectivePSUVoltage(

@@ -5,8 +5,8 @@
  * @invariants
  * - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
  * - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely using the 4-color 9-point isotropic Mehrstellen stencil without artificial potential clamping.
- * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries, J/conductor-gated longitudinal cleaning (`alpha = 0.15`) on active current-carrying/conducting edges, and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
- * - WHILE the `jAlpha = 0.15` longitudinal replenishment exists, THE poisson module SHALL apply it only where `eDotG >= 0 && eDotG < g2 && jDotG >= 0` on conducting edges with an active source, gated globally by `conductingSite` (all zero while any switch is open). This partially damps `E` toward `-grad(phi)`, contradicts the AGENTS.md coupling rule, differs from the GPU factor (`0.05`), and ignores `relaxCoupling` (`void relaxCoupling`); it is a known exception owned by ladder phases `PHYS-1` and `PHYS-2` (docs/KNOWN-INCONSISTENCIES.md §2.3) and SHALL NOT be extended or tuned.
+ * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
+ * - WHEN `relaxDirichletPhi` couples a non-electrode edge, THE poisson module SHALL add only the incremental potential gradient difference to that staggered edge component with no longitudinal replenishment, preserving solenoidal Faraday circulation.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -262,23 +262,9 @@ export function relaxDirichletPhi(
 
   // 3. Couple boundary and domain E toward -grad phi (curl-preserving longitudinal divergence cleaning)
   if (shouldCouple) {
-    let hasActiveSource = false;
-    for (let e = 1; e < g.electrodeVoltages.length; e++) {
-      if (Math.abs(g.electrodeVoltages[e]) > 1e-9) {
-        hasActiveSource = true;
-        break;
-      }
-    }
-    const jAlpha = 0.15;
-    const condSite = g.conductingSite;
-    const wSites = g.widthSites;
-    const hSites = g.heightSites;
-
     for (let j = 0; j <= ny; j++) {
       const rowPhi = j * stride;
       const rowEx = j * nx;
-      const sj0 = Math.floor((j - 0.5) * dx);
-      const sj1 = Math.floor((j + 0.5) * dx);
       for (let i = 0; i < nx; i++) {
         const e0 = nodeElectrodeId[rowPhi + i];
         const e1 = nodeElectrodeId[rowPhi + i + 1];
@@ -292,27 +278,7 @@ export function relaxDirichletPhi(
         } else {
           const gradNew = -(phi[rowPhi + i + 1] - phi[rowPhi + i]) / dx;
           const gradOld = -(g.phiPrev[rowPhi + i + 1] - g.phiPrev[rowPhi + i]) / dx;
-          let exVal = g.ex[rowEx + i] + (gradNew - gradOld);
-          if (hasActiveSource) {
-            const si = Math.floor((i + 0.5) * dx);
-            const isCond =
-              si >= 0 &&
-              si < wSites &&
-              (sj0 < 0 || sj0 >= hSites || condSite[sj0 * wSites + si] !== 0) &&
-              (sj1 < 0 || sj1 >= hSites || condSite[sj1 * wSites + si] !== 0);
-            if (isCond) {
-              const gx = gradNew;
-              const g2 = gx * gx;
-              const eDotG = exVal * gx;
-              const jDotG = g.jx[rowEx + i] * gx;
-              if (g2 > 1e-6 && eDotG >= 0 && eDotG < g2 && jDotG >= 0) {
-                // Only replenish forward DC Ampere drain along g; never overwrite opposing Faraday EMF
-                const scale = (jAlpha * (g2 - eDotG)) / g2;
-                exVal += scale * gx;
-              }
-            }
-          }
-          g.ex[rowEx + i] = exVal;
+          g.ex[rowEx + i] += gradNew - gradOld;
         }
       }
     }
@@ -321,7 +287,6 @@ export function relaxDirichletPhi(
       const rowPhi = j * stride;
       const rowPhiNext = (j + 1) * stride;
       const rowEy = j * stride;
-      const sj = Math.floor((j + 0.5) * dx);
       for (let i = 0; i <= nx; i++) {
         const e0 = nodeElectrodeId[rowPhi + i];
         const e1 = nodeElectrodeId[rowPhiNext + i];
@@ -335,28 +300,7 @@ export function relaxDirichletPhi(
         } else {
           const gradNew = -(phi[rowPhiNext + i] - phi[rowPhi + i]) / dx;
           const gradOld = -(g.phiPrev[rowPhiNext + i] - g.phiPrev[rowPhi + i]) / dx;
-          let eyVal = g.ey[rowEy + i] + (gradNew - gradOld);
-          if (hasActiveSource) {
-            const si0 = Math.floor((i - 0.5) * dx);
-            const si1 = Math.floor((i + 0.5) * dx);
-            const isCond =
-              sj >= 0 &&
-              sj < hSites &&
-              (si0 < 0 || si0 >= wSites || condSite[sj * wSites + si0] !== 0) &&
-              (si1 < 0 || si1 >= wSites || condSite[sj * wSites + si1] !== 0);
-            if (isCond) {
-              const gy = gradNew;
-              const g2 = gy * gy;
-              const eDotG = eyVal * gy;
-              const jDotG = g.jy[rowEy + i] * gy;
-              if (g2 > 1e-6 && eDotG >= 0 && eDotG < g2 && jDotG >= 0) {
-                // Only replenish forward DC Ampere drain along g; never overwrite opposing Faraday EMF
-                const scale = (jAlpha * (g2 - eDotG)) / g2;
-                eyVal += scale * gy;
-              }
-            }
-          }
-          g.ey[rowEy + i] = eyVal;
+          g.ey[rowEy + i] += gradNew - gradOld;
         }
       }
     }
