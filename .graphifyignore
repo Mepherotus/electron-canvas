@@ -68,3 +68,5 @@ docs/AGENT-COMMANDS.md
 .claude/
 .agents/
 .agent/
+.dsh/
+cordis.patch.yml

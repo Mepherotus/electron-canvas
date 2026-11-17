@@ -1,10 +1,10 @@
 /**
- * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, the model router and the dispatch ledger.
- * @scope Owns `createRepoTools`, `CONFIG`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
+ * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, Claude Code and `dsh`, the model router and the dispatch ledger.
+ * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
  * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
- * - WHEN a caller names `model`, or a dispatch reaches the Hub, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so `agentapi` never receives a `claude-*` id. A Claude model is reached only through the matcher or `approvedModel`.
+ * - WHEN a caller names `model`, or a dispatch reaches the Hub, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so `agentapi` never receives a `claude-*` or `deepseek-*` id. A Claude or DeepSeek (`dsh`) model is reached only through the matcher or `approvedModel`.
  * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
  * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
@@ -14,7 +14,9 @@
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
  * - WHEN a failed Claude Goldfish log shows only a per-minute rate limit (`429`, `rate limit`, `too many requests`), THE repo tools SHALL treat it as an ordinary failure and leave both plan windows unmarked; only a usage-limit message marks a window `exhausted`.
  * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
- * - WHEN a Worker ran on Claude and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
+ * - WHEN a Worker ran on Claude or `dsh` and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
+ * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, and launch (or return in `prompt_only`) the detached `ec-worker-<ID>` `tmux` session running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log` with `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
+ * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `git diff <baseHead>..HEAD` and working-tree diff on `docs/IMPLEMENTATION-LADDER.md` and fail closed with `ladderFirewallViolations` if any changed line is not a CLI-owned `Status` transition, Master Execution Matrix status update, or appended `[Handoff Note]` / `Missing Information / TODOs` entry.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
@@ -39,6 +41,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { goldfishDecision, readLock } from '../../../../scripts/goldfish-guard.mjs';
+
+export const HOSTS = ['antigravity', 'claude', 'dsh'];
 
 export const MODEL_ALLOWLIST = [
   'gemini-4-carbon-high',
@@ -140,6 +144,7 @@ export function redactSecret(value, secret) {
 
 export const CONFIG = {
   modelRegistryPath: '.agent/tmp/model-registry.json',
+  dshWorkerProfile: 'ec-worker',
   goldfishTimeoutSeconds: 3600,
   /** How long `dispatch_goldfish` polls the Claude pane for the Remote Control link. A miss returns `remoteUrl: null` and never fails the dispatch. */
   remoteUrlPollMs: 400,
@@ -281,10 +286,19 @@ export const CONFIG = {
       capabilities: { physicsMath: 0.48, adversarialAudit: 0.58, codebaseBreadth: 0.7, toolEndurance: 0.88, speed: 0.99 },
       semanticTags: ['docs-sweep', 'ears-headers', 'ci-chore'],
     },
+    'deepseek-flash': {
+      label: 'DeepSeek 4.1 Flash',
+      host: 'dsh', family: 'deepseek', quotaPool: 'deepseek_api', tierRank: 2, reasoningEffort: 'max',
+      roleSuitability: { elephant: 0.0, goldfish: 0.0, worker: 0.92 },
+      estBurn: { elephant: { window5hPct: 0.0, weeklyPct: 0.0 }, goldfish: { window5hPct: 0.0, weeklyPct: 0.0 }, worker: { window5hPct: 1.0, weeklyPct: 0.25 } },
+      capabilities: { physicsMath: 0.88, adversarialAudit: 0.78, codebaseBreadth: 0.92, toolEndurance: 0.95, speed: 0.94 },
+      semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'gpu-evaluators', 'simstate', 'typescript-types', 'stage-tests', 'tooling-scripts', 'vitest-port', 'ears-headers'],
+    },
   },
   quotaPools: {
     claude_pro: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 25, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 20, resetsAt: null } },
     antigravity_ultra: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 15, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 15, resetsAt: null } },
+    deepseek_api: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 10, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 10, resetsAt: null } },
   },
   roleHostPreferences: { elephant: 'claude', goldfish: 'antigravity', worker: 'antigravity' },
   hostElephants: { claude: 'claude-opus-5-5', antigravity: 'gemini-4-carbon-high' },
@@ -428,9 +442,15 @@ export function evaluateQuotaApprovalGate({ role, phaseId, match, pools, models 
   const downgradeQuota = lower ? quotaOf(lower) : null;
   const downgrade = lower ? { ...scored(lower), state: downgradeQuota.effectiveState, viable: downgradeQuota.effectiveState !== 'exhausted' } : { model: null, viable: false, reason: 'No lower-tier model on this provider.' };
 
-  const otherPool = Object.keys(pools).find((name) => name !== primaryMatch.quotaPool);
   const composite = (name) => Math.min(...Object.keys(CONFIG.windows).map((key) => liveWindow(pools[name][key], now).remainingPct));
-  const alternative = composite(otherPool) > composite(primaryMatch.quotaPool) ? fullScorecard.find((entry) => entry.quotaPool === otherPool && eligible(entry)) : null;
+  const otherCandidates = Object.keys(pools)
+    .filter((name) => name !== primaryMatch.quotaPool && composite(name) > composite(primaryMatch.quotaPool))
+    .map((poolName) => ({ poolName, entry: fullScorecard.find((entry) => entry.quotaPool === poolName && eligible(entry)) }))
+    .filter((c) => Boolean(c.entry))
+    .sort((a, b) => b.entry.fitScore - a.entry.fitScore);
+  const bestOther = otherCandidates[0] ?? null;
+  const otherPool = bestOther?.poolName ?? null;
+  const alternative = bestOther?.entry ?? null;
   const alternativeQuota = alternative ? quotaOf(alternative) : null;
   const switchProvider = alternative
     ? {
@@ -699,6 +719,84 @@ export function transcriptUsage(text) {
 
 const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const doubleQuote = (value) => `"${String(value).replace(/[\\"$`]/g, '\\$&')}"`;
+
+const STATUS_LINE_ALLOWED = /^\* \*\*Status:\*\*\s*(?:READY|IN_PROGRESS|DONE|BLOCKED(?:\s.*)?)$/;
+const HANDOFF_NOTE_ALLOWED = /^\s*\* \*\*\[Handoff Note\]:\*\*\s+\S/;
+const TODOS_HEADER_ALLOWED = /^\* \*\*Missing Information \/ TODOs:\*\*\s*$/;
+const MATRIX_STATUS_ROW = /^(\|\s*\*\*\d+\*\*\s*\|\s*\*\*`[^`]+`\*\*\s*\|\s*)`(?:READY|IN_PROGRESS|DONE|BLOCKED)`(\s*\|.*)$/;
+
+function matrixRowInvariantKey(line) {
+  const m = MATRIX_STATUS_ROW.exec(line);
+  return m ? `${m[1]}<STATUS>${m[2]}` : null;
+}
+
+function parseLadderDiffViolations(diffText) {
+  const violations = [];
+  const hunks = String(diffText ?? '').split(/^@@ [^\n]*\n/m).slice(1);
+  for (const hunk of hunks) {
+    const removed = [];
+    const added = [];
+    for (const line of hunk.split('\n')) {
+      if (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('\\ ') || line === '') continue;
+      if (line.startsWith('-')) removed.push(line.slice(1));
+      else if (line.startsWith('+')) added.push(line.slice(1));
+    }
+    const remUsed = new Array(removed.length).fill(false);
+    const addUsed = new Array(added.length).fill(false);
+    for (let i = 0; i < removed.length; i++) {
+      const exactIdx = added.findIndex((a, j) => !addUsed[j] && a === removed[i]);
+      if (exactIdx !== -1) {
+        remUsed[i] = true;
+        addUsed[exactIdx] = true;
+      }
+    }
+    for (let i = 0; i < removed.length; i++) {
+      if (remUsed[i]) continue;
+      const key = matrixRowInvariantKey(removed[i]);
+      if (!key) continue;
+      const pairIdx = added.findIndex((a, j) => !addUsed[j] && matrixRowInvariantKey(a) === key);
+      if (pairIdx !== -1) {
+        remUsed[i] = true;
+        addUsed[pairIdx] = true;
+      }
+    }
+    for (let i = 0; i < removed.length; i++) {
+      if (remUsed[i]) continue;
+      if (!STATUS_LINE_ALLOWED.test(removed[i])) violations.push(`- ${removed[i]}`);
+    }
+    for (let j = 0; j < added.length; j++) {
+      if (addUsed[j]) continue;
+      if (
+        !STATUS_LINE_ALLOWED.test(added[j]) &&
+        !HANDOFF_NOTE_ALLOWED.test(added[j]) &&
+        !TODOS_HEADER_ALLOWED.test(added[j])
+      ) {
+        violations.push(`+ ${added[j]}`);
+      }
+    }
+  }
+  return violations;
+}
+
+/** Post-hoc epistemic firewall check on `docs/IMPLEMENTATION-LADDER.md` against `baseHead` (`HEAD` + working tree). */
+export function verifyLadderFirewall(root, baseHead) {
+  if (!baseHead || !/^[0-9a-f]{7,40}$/i.test(String(baseHead))) {
+    return { ladderFirewallClean: false, ladderFirewallViolations: [`Invalid baseHead: ${String(baseHead)}`] };
+  }
+  const committed = spawnSync('git', ['--no-optional-locks', 'diff', '--unified=0', `${baseHead}..HEAD`, '--', 'docs/IMPLEMENTATION-LADDER.md'], { cwd: root, encoding: 'utf8' });
+  const working = spawnSync('git', ['--no-optional-locks', 'diff', '--unified=0', 'HEAD', '--', 'docs/IMPLEMENTATION-LADDER.md'], { cwd: root, encoding: 'utf8' });
+  if (committed.status !== 0 || working.status !== 0) {
+    return {
+      ladderFirewallClean: false,
+      ladderFirewallViolations: [`git diff against ${baseHead} failed: ${(committed.stderr || working.stderr || '').trim()}`],
+    };
+  }
+  const violations = [...new Set([
+    ...parseLadderDiffViolations(committed.stdout),
+    ...parseLadderDiffViolations(working.stdout),
+  ])];
+  return { ladderFirewallClean: violations.length === 0, ladderFirewallViolations: violations };
+}
 
 function defaultRunLadder(root) {
   return (args) => {
@@ -1194,6 +1292,7 @@ export function createRepoTools({
   const dispatchGoldfish = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel, remoteControl, goldfishEffort }) => {
     const id = requirePhase(phaseId);
     if (model !== undefined && model !== null) requireAllowlisted(model);
+    if (preferredHost === 'dsh') throw new Error('dsh is a Worker-only host.');
     if (customReadLock(root) !== null) throw new Error('A Goldfish lock is already active; finish it with complete_goldfish or clear it with restore_locks.');
     ladder('export-slice', id);
     const gate = await gateDispatch({ role: 'goldfish', id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel });
@@ -1559,6 +1658,17 @@ export function createRepoTools({
     return reasons;
   };
 
+  const workerTmuxSession = (id) => `ec-worker-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+
+  const buildDshWorkerPrompt = ({ id, checkpoint, profile }) => [
+    `Execute phase ${id}.${checkpoint === 'W1_START_AND_BASELINE' ? '' : ` Resume from ${checkpoint}: continue the work in the tree or the \`WIP ${id}\` stash, and revert nothing.`}`,
+    `1. Run \`npx tsx scripts/ladder.ts start ${id} --no-clip\` (when at \`W1_START_AND_BASELINE\`), then read \`.agent/tmp/phase-${id}-handoff.md\` in full and follow it and \`AGENTS.md\` exactly. \`.agent/tmp/phase-${id}-handoff.md\` is your sole specification input.`,
+    `2. NEVER read, grep, search, or edit \`docs/IMPLEMENTATION-LADDER.md\` directly (\`dsh\` has no \`PreToolUse\` hook, so \`complete_worker\` verifies \`docs/IMPLEMENTATION-LADDER.md\` post-hoc against \`baseHead\` and fails on any non-CLI edit). Change ladder state strictly via \`npx tsx scripts/ladder.ts <start|note|status-set|done> ... --no-clip\`.`,
+    `3. NEVER call \`web_search\` or \`web_fetch\` (all network search/fetch backends are disabled in profile \`${profile}\`).`,
+    `4. You run in a WSL2-native shell (there is no \`BypassSandbox\` parameter). Because stdio MCP tool calls have a 120 s timeout ceiling, ALWAYS run long gates (\`bash scripts/test-gpu.sh\`, \`timeout 20m npm run test:long:rtx\`, \`npm run mutation:verify\`, \`npm run mutation:baseline\`, \`npm run mutation:hardened\`, \`npm run graph:semantic\`, \`npm run browser:up\`, \`node scripts/cdp-visual-check.mjs\`, \`npm run browser:down\`) via bash with scratch logs in \`/tmp/ec-*.log\` (never pipe through \`| tail\`), never via MCP.`,
+    `5. Never read \`~/.dsh/\`, never stage \`cordis.patch.yml\` or \`.dsh/\`, and ensure zero host user-home path literals enter any tracked file, test, comment, or log.`,
+  ].join('\n');
+
   const dispatchWorker = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
     const id = requirePhase(phaseId);
     if (model !== undefined && model !== null) requireAllowlisted(model);
@@ -1575,6 +1685,53 @@ export function createRepoTools({
       noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: false });
       return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `${formatClaudeBin()} --remote-control ${shellQuote(`Worker ${id}`)} --model ${formatClaudeModelArg(selected.id)} ${shellQuote(prompt)}` };
     }
+    if (selected.host === 'dsh') {
+      const rawProfile = typeof env?.EC_DSH_PROFILE === 'string' && env.EC_DSH_PROFILE.trim() ? env.EC_DSH_PROFILE.trim() : CONFIG.dshWorkerProfile;
+      if (!ID_PATTERN.test(rawProfile)) throw new Error(`Invalid dsh profile ${rawProfile}.`);
+      const profile = rawProfile;
+      const tmuxSession = workerTmuxSession(id);
+      const handoffPath = `.agent/tmp/phase-${id}-handoff.md`;
+      const promptPath = `.agent/tmp/phase-${id}-worker-prompt.txt`;
+      const logPath = `/tmp/ec-worker-${id}.log`;
+      const exitPath = `.agent/tmp/phase-${id}-worker-dsh.exit`;
+      const baseHead = gitOutput('rev-parse', 'HEAD') || null;
+      const dshPrompt = buildDshWorkerPrompt({ id, checkpoint, profile });
+      fs.mkdirSync(path.dirname(tmp(`phase-${id}-worker-prompt.txt`)), { recursive: true });
+      fs.writeFileSync(tmp(`phase-${id}-worker-prompt.txt`), `${dshPrompt}\n`, 'utf8');
+      fs.rmSync(tmp(`phase-${id}-worker-dsh.exit`), { force: true });
+      const dshPath = `${path.dirname(process.execPath)}:${path.join(home, '.local', 'bin')}:${env?.PATH ?? process.env.PATH ?? ''}`;
+      const inner = `export PATH=${shellQuote(dshPath)}; set -o pipefail; dsh --profile ${profile} --permission-mode danger-full-access - < ${promptPath} 2>&1 | tee ${logPath}; echo $? > ${exitPath}`;
+      const launchCommand = `tmux kill-session -t ${shellQuote(tmuxSession)} 2>/dev/null || true; tmux new-session -d -x 160 -y 50 -s ${shellQuote(tmuxSession)} ${doubleQuote(inner)}; tmux set-option -t ${shellQuote(tmuxSession)} history-limit 50000 2>/dev/null || true`;
+      const launched = mode !== 'prompt_only';
+      recordDispatch({ phaseId: id, role: 'worker', model: selected.id, conversationId: tmuxSession, mode: launched ? 'dsh' : 'prompt_only' });
+      if (launched) spawnDetached(launchCommand, root);
+      noteDispatch({
+        registry,
+        role: 'worker',
+        id,
+        selected,
+        checkpoint,
+        launched,
+        extra: { baseHead, profile, tmuxSession, handoffPath, promptPath, logPath },
+      });
+      return {
+        dispatched: true,
+        quotaDecision: decision,
+        checkpoint,
+        mode: launched ? 'desktop' : 'prompt_only',
+        host: 'dsh',
+        phaseId: id,
+        model: selected.id,
+        profile,
+        tmuxSession,
+        handoffPath,
+        promptPath,
+        logPath,
+        baseHead,
+        launchCommand,
+        prompt: dshPrompt,
+      };
+    }
     const started = await handoff({ role: 'worker', phaseId: id, model: selected.id, prompt, title: `Worker ${id}`, mode });
     noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: started.mode === 'desktop' });
     return { dispatched: true, quotaDecision: decision, checkpoint, ...started };
@@ -1583,6 +1740,7 @@ export function createRepoTools({
   const dispatchElephant = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
     const id = requirePhase(phaseId);
     if (model !== undefined && model !== null) requireAllowlisted(model);
+    if (preferredHost === 'dsh') throw new Error('dsh is a Worker-only host.');
     const gate = await gateDispatch({ role: 'elephant', id, model, preferredHost, taskHints, confirmQuotaDecision, approvedModel });
     if (!gate.allowed) return gate.payload;
     const { selected, registry, decision } = gate;
@@ -1645,7 +1803,8 @@ export function createRepoTools({
 
   const switchRole = ({ role, host }) => {
     if (!CONFIG.roleWeights[role]) throw new Error(`Unknown role ${role}.`);
-    if (!CONFIG.hostElephants[host]) throw new Error(`Unknown host ${host}.`);
+    if (!HOSTS.includes(host)) throw new Error(`Unknown host ${host}.`);
+    if (host === 'dsh' && role !== 'worker') throw new Error('dsh is a Worker-only host.');
     const registry = readRegistry();
     registry.roleHostPreferences[role] = host;
     if (role === 'elephant') {
@@ -1671,7 +1830,8 @@ export function createRepoTools({
       }
     }
     for (const [role, host] of Object.entries(roleHostPreferences)) {
-      if (!CONFIG.roleWeights[role] || !CONFIG.hostElephants[host]) throw new Error(`Unknown preference ${role}: ${host}.`);
+      if (!CONFIG.roleWeights[role] || !HOSTS.includes(host)) throw new Error(`Unknown preference ${role}: ${host}.`);
+      if (host === 'dsh' && role !== 'worker') throw new Error('dsh is a Worker-only host.');
       registry.roleHostPreferences[role] = host;
     }
     modelsWithOverrides(capabilityOverrides);
@@ -1698,10 +1858,11 @@ export function createRepoTools({
     }
   };
 
-  /** Claude may not run the semantic refresh (`AGENTS.md` §8), so an Antigravity conversation finishes it, once. */
+  /** Claude may not run the semantic refresh (`AGENTS.md` §8), and a `dsh` run may leave it unfinalized, so an Antigravity conversation finishes it, once. */
   const startGraphFinalizer = async (id, mode) => {
     const registry = readRegistry();
-    if (registry.activeDispatches.worker?.host !== 'claude' || registry.activeDispatches.worker.phaseId !== id) return {};
+    const workerHost = registry.activeDispatches.worker?.host;
+    if ((workerHost !== 'claude' && workerHost !== 'dsh') || registry.activeDispatches.worker.phaseId !== id) return {};
     if (registry.graphFinalizers[id]) return { pendingGraphFinalizer: registry.graphFinalizers[id] };
     const started = await graphSemantic({ mode });
     if (started.mode === 'desktop') {
@@ -1766,12 +1927,25 @@ export function createRepoTools({
     add('src-clean', dirty === '', dirty);
     const log = path.join(root, 'docs', 'logs', 'WORKER-LOG.md');
     add('worker-log', fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes(id));
+    const activeWorker = readRegistry().activeDispatches.worker;
+    const baseHead = activeWorker && (!activeWorker.phaseId || activeWorker.phaseId === id) ? activeWorker.baseHead ?? null : null;
+    const firewall = baseHead ? verifyLadderFirewall(root, baseHead) : { ladderFirewallClean: true, ladderFirewallViolations: [] };
+    if (baseHead) add('ladder-firewall', firewall.ladderFirewallClean, firewall.ladderFirewallViolations.join('\n'));
     const state = readJson(STATUS_FILE)?.state ?? null;
     add('graph-finalized', state === 'finalized', `state: ${state}`);
     const passed = gates.every((g) => g.ok);
     const finalizer = state === 'finalized' ? {} : await startGraphFinalizer(id, mode);
     const share = passed ? buildShareBundle(id) : {};
-    return { passed, phaseId: id, gates, ...finalizer, ...share, cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [] };
+    return {
+      passed,
+      phaseId: id,
+      gates,
+      ladderFirewallClean: firewall.ladderFirewallClean,
+      ladderFirewallViolations: firewall.ladderFirewallViolations,
+      ...finalizer,
+      ...share,
+      cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [],
+    };
   };
 
   const restoreLocks = () => {

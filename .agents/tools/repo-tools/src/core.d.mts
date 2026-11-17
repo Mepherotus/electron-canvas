@@ -1,5 +1,6 @@
 /** Type declarations for `.agents/tools/repo-tools/src/core.mjs`. */
 
+export const HOSTS: readonly string[];
 export const MODEL_ALLOWLIST: readonly string[];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const CONFIG: Record<string, any>;
@@ -42,6 +43,7 @@ export function scoreModel(id: string, model: Json, demand: Json, role: Role, el
 export function rankModels(input: { role: Role; demand: Json; models?: Json; preferredHost: string; elephantFamily?: string | null }): Json;
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
+export function verifyLadderFirewall(root: string, baseHead: string): { ladderFirewallClean: boolean; ladderFirewallViolations: string[] };
 export function extractRemoteUrl(paneText: string | null | undefined): string | null;
 export function capClaudeEffort(level: string, modelId: string): string;
 export function resolveGoldfishEffort(input?: {

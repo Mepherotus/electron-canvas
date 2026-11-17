@@ -86,3 +86,7 @@ graphify-out/*
 # Graphify watch daemon state (scripts/graphify-daemon.mjs)
 .graphify-watch.pid
 .graphify-watch.log
+
+# DeepSeek Headless (dsh) local state and workspace patches
+.dsh/
+cordis.patch.yml

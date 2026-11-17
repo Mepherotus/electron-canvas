@@ -53,7 +53,8 @@
     "goldfish:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role goldfish:claude",
     "goldfish:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role goldfish:antigravity",
     "worker:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:antigravity",
-    "worker:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:claude"
+    "worker:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:claude",
+    "worker:dsh": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:dsh"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "^1.6.2",

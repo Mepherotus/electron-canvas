@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import { parseStatuslineRateLimits, runStatusline, syncStatuslineQuota } from '../../scripts/claude-statusline-quota.mjs';
-import { CONFIG, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, verifyLadderFirewall, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -34,9 +34,9 @@ const REPORT = `# Report\n### G1-1 🟡 Major — a gap\nbody\n### G2-1 🟢 Nit
 const NIT_REPORT = '### G1-1 🟢 Nit — x\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n';
 
 describe('requireAllowlisted', () => {
-  it('accepts only allowlisted overrides, so agentapi never receives a Claude id', () => {
+  it('accepts only allowlisted overrides, so agentapi never receives a Claude or dsh id', () => {
     expect(requireAllowlisted('gemini-3.8-flash-medium')).toBe('gemini-3.8-flash-medium');
-    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-oss-120b-medium']) expect(() => requireAllowlisted(model)).toThrow(/not allowlisted/);
+    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'deepseek-flash', 'gpt-oss-120b-medium']) expect(() => requireAllowlisted(model)).toThrow(/not allowlisted/);
   });
 });
 
@@ -76,11 +76,11 @@ describe('model matcher', () => {
     for (const entry of fullScorecard) expect(entry.tagSimilarity).toBeLessThanOrEqual(1);
   });
 
-  it('adds the diversity bonus only for a Goldfish of another family, and keeps both hosts in the scorecard', () => {
+  it('adds the diversity bonus only for a Goldfish of another family, and keeps all three hosts in the scorecard', () => {
     const demand = demandFromText({ phaseId: 'PX-1', role: 'goldfish', text: SESSION_SPEC });
     const { fullScorecard, primaryMatch } = rankModels({ role: 'goldfish', demand, preferredHost: 'antigravity', elephantFamily: 'claude' });
     expect(primaryMatch.host).toBe('antigravity');
-    expect(new Set(fullScorecard.map((e: { host: string }) => e.host)).size).toBe(2);
+    expect(new Set(fullScorecard.map((e: { host: string }) => e.host))).toEqual(new Set(['antigravity', 'claude', 'dsh']));
     expect(fullScorecard.find((e: { id: string }) => e.id === 'claude-opus-5-5').diversityBonus).toBe(0);
     expect(primaryMatch.diversityBonus).toBe(0.18);
     expect(rankModels({ role: 'worker', demand, preferredHost: 'claude', elephantFamily: 'argon' }).primaryMatch.diversityBonus).toBe(0);
@@ -1206,6 +1206,153 @@ describe('repo tools', () => {
       const res = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
       expect(res.pendingGraphFinalizer).toBeUndefined();
       expect(stubCalls(e)).toEqual([]);
+    });
+
+    it('routes worker:dsh to deepseek-flash, rejects elephant/goldfish on dsh, launches detached ec-worker tmux (or prompt_only), and enforces post-hoc baseHead ladder firewall + finalizer fallback', async () => {
+      expect(HOSTS).toEqual(['antigravity', 'claude', 'dsh']);
+      expect(defaultRegistry().quotaPools.deepseek_api).toMatchObject({
+        window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 10 },
+        weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 10 },
+      });
+
+      const workerDemand = demandFromText({ phaseId: 'PHYS-1B2', role: 'worker', text: PHYSICS_SPEC, hasMutants: true });
+      const dshMatch = rankModels({ role: 'worker', demand: workerDemand, preferredHost: 'dsh' });
+      expect(dshMatch.primaryMatch).toMatchObject({ id: 'deepseek-flash', host: 'dsh', quotaPool: 'deepseek_api', roleSuitability: 0.92 });
+      expect(rankModels({ role: 'goldfish', demand: workerDemand, preferredHost: 'dsh' }).primaryMatch.fitScore).toBe(-1);
+      expect(rankModels({ role: 'elephant', demand: workerDemand, preferredHost: 'dsh' }).primaryMatch.fitScore).toBe(-1);
+
+      const e = setup({ env: { PATH: '/usr/bin:/bin' } });
+      const initialLadder = [
+        '## Master Execution Matrix',
+        '',
+        '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+        '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+        `| **1** | **\`${ID}\`** | \`READY\` | Title | — | — | DeepSeek 4.1 Flash | \`Normal\` | \`Max\` |`,
+        '',
+        `## Phase \`${ID}\`: Title`,
+        '',
+        `* **Phase ID:** \`${ID}\``,
+        '* **Status:** READY',
+        '* **Depends On (Upstream):** —',
+        '* **Depended On By (Downstream):** —',
+        '* **Functional Description:**',
+        '  * Keep strict gate <= 0.32.',
+        '* **Architectural / Design Description:**',
+        '  * Exact hook points.',
+        '* **Prompt Metadata:**',
+        '  * **Model:** `DeepSeek 4.1 Flash` | **Mode:** `Normal` | **Effort:** `Max` | **Budget:** `< 110 tasks`',
+        '* **Prompt for the Implementation Agent:**',
+        '  ```markdown',
+        '  1. Implement Stage A.',
+        '  ```',
+        '* **Missing Information / TODOs:**',
+        '  * **[Handoff Note]:** Code-fit pass 2026-11-16: verified.',
+        '',
+      ].join('\n');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', initialLadder);
+      e.r.commit('seed ladder');
+
+      await expect(e.tools.ladderAction({ action: 'switch_role', role: 'elephant', host: 'dsh' })).rejects.toThrow(/dsh is a Worker-only host/);
+      await expect(e.tools.ladderAction({ action: 'switch_role', role: 'goldfish', host: 'dsh' })).rejects.toThrow(/dsh is a Worker-only host/);
+      await expect(e.tools.ladderAction({ action: 'dispatch_goldfish', phaseId: ID, preferredHost: 'dsh' })).rejects.toThrow(/dsh is a Worker-only host/);
+      await expect(e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'dsh' })).rejects.toThrow(/dsh is a Worker-only host/);
+      await expect(e.tools.ladderAction({ action: 'switch_role', role: 'worker', host: 'dsh' })).resolves.toMatchObject({
+        roleHostPreferences: { worker: 'dsh' },
+      });
+
+      const matchViaTool = await e.tools.ladderQuery({ query: 'match_model', role: 'worker', phaseId: ID, preferredHost: 'dsh' });
+      expect(matchViaTool.primaryMatch.id).toBe('deepseek-flash');
+
+      await review(e);
+      await resolveFix(e);
+      e.r.commit('post-review');
+      const expectedBaseHead = spawnSync('git', ['--no-optional-locks', 'rev-parse', 'HEAD'], { cwd: e.r.root, encoding: 'utf8' }).stdout.trim();
+
+      // 1. prompt_only skips spawnDetached and deducts zero burn.
+      const promptOnlyRes = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID, mode: 'prompt_only' });
+      expect(promptOnlyRes).toMatchObject({
+        dispatched: true,
+        mode: 'prompt_only',
+        host: 'dsh',
+        model: 'deepseek-flash',
+        profile: 'ec-worker',
+        tmuxSession: `ec-worker-${ID}`,
+        handoffPath: `.agent/tmp/phase-${ID}-handoff.md`,
+        promptPath: `.agent/tmp/phase-${ID}-worker-prompt.txt`,
+        logPath: `/tmp/ec-worker-${ID}.log`,
+        baseHead: expectedBaseHead,
+      });
+      expect(e.spawned).toEqual([]);
+      const regAfterPrompt = JSON.parse(readFileSync(e.tmp('model-registry.json'), 'utf8'));
+      expect(regAfterPrompt.quotaPools.deepseek_api.window5h.remainingPct).toBe(100);
+
+      // 2. desktop launches detached ec-worker-<ID> tmux with PATH export + stdin `- < promptPath` and records baseHead.
+      const desktopRes = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID, mode: 'desktop' });
+      expect(desktopRes).toMatchObject({
+        dispatched: true,
+        mode: 'desktop',
+        host: 'dsh',
+        model: 'deepseek-flash',
+        profile: 'ec-worker',
+        tmuxSession: `ec-worker-${ID}`,
+        baseHead: expectedBaseHead,
+      });
+      expect(e.spawned).toHaveLength(1);
+      expect(e.spawned[0]).toContain(`'ec-worker-${ID}'`);
+      expect(e.spawned[0]).toContain(`export PATH='${dirname(process.execPath)}:${join(e.home, '.local', 'bin')}:/usr/bin:/bin'`);
+      expect(e.spawned[0]).toContain(`dsh --profile ec-worker --permission-mode danger-full-access - < .agent/tmp/phase-${ID}-worker-prompt.txt 2>&1 | tee /tmp/ec-worker-${ID}.log`);
+      expect(e.spawned[0]).not.toContain(' -p ');
+      const promptOnDisk = readFileSync(e.tmp(`phase-${ID}-worker-prompt.txt`), 'utf8');
+      expect(promptOnDisk).toContain(`.agent/tmp/phase-${ID}-handoff.md`);
+      expect(promptOnDisk).toContain('docs/IMPLEMENTATION-LADDER.md');
+      expect(promptOnDisk).toContain('web_search');
+      expect(promptOnDisk).toContain('120 s');
+
+      const regAfterLaunch = JSON.parse(readFileSync(e.tmp('model-registry.json'), 'utf8'));
+      expect(regAfterLaunch.activeDispatches.worker).toMatchObject({
+        host: 'dsh',
+        model: 'deepseek-flash',
+        profile: 'ec-worker',
+        baseHead: expectedBaseHead,
+        promptPath: `.agent/tmp/phase-${ID}-worker-prompt.txt`,
+        logPath: `/tmp/ec-worker-${ID}.log`,
+      });
+      expect(regAfterLaunch.quotaPools.deepseek_api.window5h.remainingPct).toBe(99);
+
+      // 3. Legitimate CLI transitions (Status + Matrix row status + appended [Handoff Note]) pass verifyLadderFirewall and complete_worker.
+      const doneLadder = initialLadder
+        .replace('| `READY` |', '| `DONE` |')
+        .replace('* **Status:** READY', '* **Status:** DONE')
+        .replace('Code-fit pass 2026-11-16: verified.', 'Code-fit pass 2026-11-16: verified.\n  * **[Handoff Note]:** Measured ratio 1.85 -> 1.95.');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', doneLadder);
+      e.r.write('docs/logs/WORKER-LOG.md', `# Log\n${ID} done\n`);
+      e.r.write('graphify-out/.graphify_update_status.json', '{"state":"ast-only"}');
+      e.r.commit(`feat(${ID}): finish phase`);
+
+      expect(verifyLadderFirewall(e.r.root, expectedBaseHead)).toEqual({ ladderFirewallClean: true, ladderFirewallViolations: [] });
+
+      // Unfinalized graphify triggers pendingGraphFinalizer on Antigravity just like claude:
+      const unfinalized = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(unfinalized).toMatchObject({
+        passed: false,
+        ladderFirewallClean: true,
+        ladderFirewallViolations: [],
+        pendingGraphFinalizer: { model: 'gemini-4-hydrogen-low' },
+      });
+
+      // Tampering with Functional Description or Prompt Metadata fails closed with ladderFirewallViolations:
+      e.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', doneLadder.replace('Keep strict gate <= 0.32.', 'Keep relaxed gate <= 0.80.'));
+      const tampered = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(tampered.passed).toBe(false);
+      expect(tampered.ladderFirewallClean).toBe(false);
+      expect(tampered.ladderFirewallViolations.join('\n')).toContain('Keep relaxed gate <= 0.80.');
+
+      // Restoring clean CLI-only ladder + finalized graphify passes complete_worker immediately and preserves model-registry.json:
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', doneLadder);
+      const cleanDone = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+      expect(cleanDone).toMatchObject({ passed: true, ladderFirewallClean: true, ladderFirewallViolations: [] });
+      expect(existsSync(e.tmp('model-registry.json'))).toBe(true);
     });
 
     it('preserves coordinator Grep on GOLDFISH-LOG.md and stage Grep on own report without false breaches in complete_goldfish', async () => {

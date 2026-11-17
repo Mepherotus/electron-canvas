@@ -19,6 +19,8 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  ALLOWED_EFFORTS,
+  canonicalizeMetadataModel,
   checkHandoff,
   formatBriefEnvelope,
   formatGoldfishPrompt,
@@ -306,6 +308,21 @@ describe('validateLadder', () => {
       /Phase P2: unresolved reference `P9` in "Mutation Regression"/,
     );
   });
+
+  it('canonicalizes DeepSeek 4.1 Flash / deepseek-flash metadata and validates Effort levels including Max', () => {
+    expect(canonicalizeMetadataModel('deepseek-flash')).toBe('DeepSeek 4.1 Flash');
+    expect(canonicalizeMetadataModel('DeepSeek 4.1 Flash')).toBe('DeepSeek 4.1 Flash');
+    expect(canonicalizeMetadataModel('`deepseek-flash`')).toBe('DeepSeek 4.1 Flash');
+    expect(canonicalizeMetadataModel('Custom Fixture Model')).toBe('Custom Fixture Model');
+    expect([...ALLOWED_EFFORTS]).toEqual(['Low', 'Medium', 'High', 'XHigh', 'Extra', 'Max']);
+
+    for (const effort of ['Low', 'Medium', 'High', 'XHigh', 'Extra', 'Max']) {
+      const md = fixture().replace('**Effort:** `Low`', `**Effort:** \`${effort}\``).replace('**Model:** `M`', '**Model:** `DeepSeek 4.1 Flash`');
+      expect(errors(md), effort).toEqual([]);
+    }
+    const invalidEffort = fixture().replace('**Effort:** `Low`', '**Effort:** `Turbo`');
+    expect(errors(invalidEffort).join('\n')).toMatch(/invalid Effort "Turbo"/);
+  });
 });
 
 describe('validateLadder matrix drift', () => {
@@ -547,6 +564,16 @@ describe('ladder CLI writes', () => {
     const out = text(r);
     expect(out).toMatch(/^\| \*\*\d+\*\* \| \*\*`P1`\*\* \| `READY` \| Title of P1 \| — \| `P3` \| M \|/m);
     expect(out).toMatch(/^\| \*\*\d+\*\* \| \*\*`P2`\*\* \| `READY` \| Title of P2 \| `P3` \| — \| M \|/m);
+    expect(validateLadder(out, parseLadder(out)).errors).toEqual([]);
+  }, 30_000);
+
+  it('scaffold canonicalizes --model deepseek-flash to DeepSeek 4.1 Flash with default Effort Max', () => {
+    const r = setup();
+    const res = ladder(r, 'scaffold', 'P3', 'DSH Worker Phase', '--after', 'P1', '--model', 'deepseek-flash');
+    expect(res.status, res.stderr).toBe(0);
+    const out = text(r);
+    expect(out).toContain('| DeepSeek 4.1 Flash | `Normal` | `Max` |');
+    expect(out).toContain('* **Model:** `DeepSeek 4.1 Flash` | **Mode:** `Normal` | **Effort:** `Max` |');
     expect(validateLadder(out, parseLadder(out)).errors).toEqual([]);
   }, 30_000);
 });

@@ -18,19 +18,18 @@ import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { CONFIG, MODEL_ALLOWLIST } from './core.mjs';
+import { CONFIG, HOSTS, MODEL_ALLOWLIST } from './core.mjs';
 
 const WORKSPACE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const CORE_FILE = fileURLToPath(new URL('./core.mjs', import.meta.url));
 const GUARD_FILE = path.join(WORKSPACE_ROOT, 'scripts', 'goldfish-guard.mjs');
 
 const ROLES = ['elephant', 'goldfish', 'worker'];
-const HOSTS = ['antigravity', 'claude'];
 const DISPATCH_INPUTS = {
   preferredHost: { enum: HOSTS, description: 'Overrides roleHostPreferences for this dispatch.' },
   taskHints: { type: 'array', items: { type: 'string' }, description: 'Extra text for the demand profile.' },
   confirmQuotaDecision: { enum: ['downgrade', 'switch_provider', 'force_primary'], description: 'Set only after the operator answered QUOTA_APPROVAL_REQUIRED.' },
-  approvedModel: { enum: Object.keys(CONFIG.modelCapabilities), description: 'A model the operator chose. The only input that can name a Claude model.' },
+  approvedModel: { enum: Object.keys(CONFIG.modelCapabilities), description: 'A model the operator chose. Reaches Antigravity, Claude or dsh models.' },
 };
 
 const TOOLS = [

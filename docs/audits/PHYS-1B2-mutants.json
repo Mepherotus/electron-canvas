@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-1B2",
+  "note": "Snippets are pinned verbatim in the PHYS-1B2 spec in docs/IMPLEMENTATION-LADDER.md so each originalSnippet matches exactly once (0 INVALID). Keep local variable names (invMu0, sVec, sComp, visualMag, vecVal, bzTopAvg, exBot, bzBotAvg, bState, dampedWall, isInsulatedGateById, gradNew, gradOld) verbatim.",
+  "mutants": [
+    {
+      "id": "P1",
+      "targetFile": "src/webgpu/renderContracts.ts",
+      "targetTest": "tests/webgpu/layers.test.ts",
+      "archetype": "pack-render-uniforms-inv-mu0",
+      "originalSnippet": "f32[13] = invMu0;",
+      "mutatedSnippet": "f32[13] = 1.0;",
+      "failureMode": "packRenderUniforms ignores v.invMu0 and writes unit 1.0 at byte offset 52, dropping eps0 * c^2 (25x at c = 5, 100x at c = 10) from RenderUniforms.",
+      "analyticalOracle": "Byte-offset packing oracle in tests/webgpu/layers.test.ts: new Float32Array(packRenderUniforms({ ...base, invMu0: 25.0 }))[13] === 25.0."
+    },
+    {
+      "id": "P2",
+      "targetFile": "src/webgpu/renderer.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "renderer-computes-inv-mu0-from-c-squared",
+      "originalSnippet": "const invMu0 = opts?.invMu0 ?? eps0 * c * c;",
+      "mutatedSnippet": "const invMu0 = opts?.invMu0 ?? eps0;",
+      "failureMode": "CanvasRenderer.renderToView omits c^2 when computing invMu0 = eps0 * c^2, leaving rendered Poynting energyFlow luminance invariant to light speed c.",
+      "analyticalOracle": "GPU energyFlow luminance oracle in tests/gpu/renderer.test.ts: rendering identical nonzero (Ex, Bz) at c = 10 (invMu0 = 100) yields > 1.35x higher red channel mean than at c = 2 (invMu0 = 4)."
+    },
+    {
+      "id": "P3",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "grid-shader-scales-poynting-by-inv-mu0",
+      "originalSnippet": "let sVec = renderParams.invMu0 * vec2<f32>(e.y * bz, -e.x * bz);",
+      "mutatedSnippet": "let sVec = vec2<f32>(e.y * bz, -e.x * bz);",
+      "failureMode": "WGSL_RENDER_GRID omits renderParams.invMu0 in S = (E x B) / mu0, under-scaling the golden Poynting background overlay by 25x-100x.",
+      "analyticalOracle": "GPU energyFlow luminance oracle in tests/gpu/renderer.test.ts: outC10.meanRed > 1.35 * outC2.meanRed."
+    },
+    {
+      "id": "P4",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "grid-shader-monotone-poynting-compression",
+      "originalSnippet": "let visualMag = (sComp / (1.0 + sComp)) * psuMask;",
+      "mutatedSnippet": "let visualMag = 0.0 * psuMask;",
+      "failureMode": "WGSL_RENDER_GRID zeroes the smooth monotone sComp / (1 + sComp) Poynting compression, extinguishing the energyFlow background glow.",
+      "analyticalOracle": "GPU energyFlow luminance oracle in tests/gpu/renderer.test.ts: outC10.meanRed > 1.35 * outC2.meanRed fails when background glow is zeroed."
+    },
+    {
+      "id": "P5",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "vector-shader-scales-poynting-arrows-by-inv-mu0",
+      "originalSnippet": "vecVal = renderParams.invMu0 * vec2<f32>(e.y * bz, -e.x * bz);",
+      "mutatedSnippet": "vecVal = vec2<f32>(e.y * bz, -e.x * bz);",
+      "failureMode": "WGSL_RENDER_VECTORS omits renderParams.invMu0 on kind == 1u Poynting arrows, culling weak circuit energy-flow arrows below mag < 1e-4.",
+      "analyticalOracle": "GPU pixel arrow-contrast oracle in tests/gpu/renderer.test.ts: uniform |E x B| = 8e-5 at c = 10 (invMu0 = 100 -> |S| = 8e-3) renders discrete golden arrows with interior maxRed - minRed > 25, whereas omitting invMu0 culls all arrows (< 1e-4) leaving 0 contrast."
+    },
+    {
+      "id": "P6",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/gpu/tier1-relations.test.ts",
+      "archetype": "yee-poynting-dual-bz-average",
+      "originalSnippet": "const bzTopAvg = 0.5 * (snap.bz[j1 * nx + i]! + snap.bz[(j1 - 1) * nx + i]!);",
+      "mutatedSnippet": "const bzTopAvg = snap.bz[j1 * nx + i]!;",
+      "failureMode": "yeeSubBoxInwardPoyntingPower samples single-sided exterior Bz instead of the dual-cell average across horizontal face j1, introducing O(dx) spatial error that destroys exact Yee curl telescoping.",
+      "analyticalOracle": "Tier 1 vacuum discrete Yee Poynting conservation in tests/gpu/tier1-relations.test.ts (and unit dual-face oracle in tests/webgpu/evaluators.test.ts): |dU_EM - int Phi_in dt| / |dU_EM| < 5e-4 at dt = 0.025."
+    },
+    {
+      "id": "P7",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "yee-poynting-inward-flux-sign",
+      "originalSnippet": "flux += -invMu0 * exBot * bzBotAvg * dx;",
+      "mutatedSnippet": "flux += invMu0 * exBot * bzBotAvg * dx;",
+      "failureMode": "yeeSubBoxInwardPoyntingPower flips the sign of S_y = -(E x B)_y / mu0 = -invMu0 * Ex * Bz on the bottom face j0, subtracting inward Poynting power instead of adding it.",
+      "analyticalOracle": "Closed-form bottom-face inward Poynting flux oracle in tests/webgpu/evaluators.test.ts: Ex = -2, bzAvg = 2, invMu0 = 50, dx = 0.5 yields +100.0."
+    },
+    {
+      "id": "P8",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "yee-poynting-inv-mu0-scaling",
+      "originalSnippet": "  const invMu0 = eps0 * c * c;\n  const { i0, i1, j0, j1 } = box;\n  const strideEy = nx + 1;\n  let flux = 0;",
+      "mutatedSnippet": "  const invMu0 = eps0;\n  const { i0, i1, j0, j1 } = box;\n  const strideEy = nx + 1;\n  let flux = 0;",
+      "failureMode": "yeeSubBoxInwardPoyntingPower omits c^2 in invMu0 = eps0 * c^2, under-evaluating Poynting power flux by 25x at c = 5.",
+      "analyticalOracle": "Closed-form Poynting scaling oracle in tests/webgpu/evaluators.test.ts (and resistive F3 balance <= 0.32 in tests/gpu/tier1-relations.test.ts)."
+    },
+    {
+      "id": "P9",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/gpu/tier1-relations.test.ts",
+      "archetype": "yee-subbox-boundary-trapezoid-weight",
+      "originalSnippet": "const w = j === j0 || j === j1 ? 0.5 : 1.0;",
+      "mutatedSnippet": "const w = 1.0;",
+      "failureMode": "yeeSubBoxEmEnergy weights boundary horizontal Ex^2 faces by 1.0 instead of trapezoidal 0.5, over-counting shared boundary electric energy and breaking vacuum discrete Poynting conservation.",
+      "analyticalOracle": "Tier 1 vacuum discrete Yee Poynting theorem in tests/gpu/tier1-relations.test.ts (and boundary-face weight oracle in tests/webgpu/evaluators.test.ts): residual < 5e-4."
+    },
+    {
+      "id": "P10",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/gpu/tier1-relations.test.ts",
+      "archetype": "subbox-bath-power-includes-damped-free-electrons",
+      "originalSnippet": "(bState === ElectronBoundState.Bound || (bState === ElectronBoundState.Free && dampedWall))",
+      "mutatedSnippet": "(bState === ElectronBoundState.Bound)",
+      "failureMode": "subBoxEnergyAndBathPower omits Dunkel-Hanggi Langevin bath heat rejection from free conduction electrons in dampedWall mode, missing > 60% of steady Joule heat removal in metallic resistors.",
+      "analyticalOracle": "Tier 1 resistiveLoop Poynting vs. bath Joule energy balance in tests/gpu/tier1-relations.test.ts (and closed-form dampedWall bathPower oracle in tests/webgpu/evaluators.test.ts): balanceError <= 0.32."
+    },
+    {
+      "id": "P11",
+      "targetFile": "src/sim/pump.ts",
+      "targetTest": "tests/sim/pump.test.ts",
+      "archetype": "pump-excludes-insulated-gates-when-conduction-exists",
+      "originalSnippet": "isInsulatedGateById[e.config.id] = e.isInsulatedGate && conduction !== this.electrodes;",
+      "mutatedSnippet": "isInsulatedGateById[e.config.id] = false;",
+      "failureMode": "ElectronPump.rebuild folds insulated MOSFET gate cells into plusSiteCount/minusSiteCount and conduction terminal centroids even when conduction source/drain electrodes exist.",
+      "analyticalOracle": "3-terminal MOSFET partitioning oracle in tests/sim/pump.test.ts: plusSiteCount === 8 and plusCentroid.x === 23.0."
+    },
+    {
+      "id": "P12",
+      "targetFile": "src/sim/poisson.ts",
+      "targetTest": "tests/sim/poisson.test.ts",
+      "archetype": "curl-preserving-incremental-gradient-coupling",
+      "originalSnippet": "g.ex[rowEx + i] += gradNew - gradOld;",
+      "mutatedSnippet": "g.ex[rowEx + i] = gradNew;",
+      "failureMode": "relaxDirichletPhi overwrites interior Ex with electrostatic -grad(phi) instead of adding incremental -grad(phi - phiPrev), destroying solenoidal Faraday circulation.",
+      "analyticalOracle": "Solenoidal circulation preservation oracle in tests/sim/poisson.test.ts: postCirculation / initCirculation === 1.00 when phi == phiPrev == 0."
+    }
+  ]
+}

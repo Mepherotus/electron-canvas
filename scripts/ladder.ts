@@ -1,11 +1,12 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `canonicalizeMetadataModel`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
- * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `deepseek-flash` / `DeepSeek 4.1 Flash`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
  * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
@@ -85,6 +86,53 @@ const ALLOWED_STATUSES = new Set<string>([
   'BLOCKED',
   'DONE',
 ]);
+
+export const ALLOWED_EFFORTS = new Set<string>([
+  'Low',
+  'Medium',
+  'High',
+  'XHigh',
+  'Extra',
+  'Max',
+]);
+
+export const PROMPT_METADATA_MODELS: Readonly<Record<string, string>> = {
+  'gemini carbon': 'Gemini Carbon',
+  'gemini-4-carbon-high': 'Gemini Carbon',
+  'gemini-4-carbon-medium': 'Gemini Carbon',
+  'gemini-4-carbon-low': 'Gemini Carbon',
+  'gemini argon': 'Gemini Argon',
+  'gemini-4-argon-high': 'Gemini Argon',
+  'gemini-4-argon-medium': 'Gemini Argon',
+  'gemini-4-argon-low': 'Gemini Argon',
+  'gemini 4 hydrogen': 'Gemini 4 Hydrogen',
+  'gemini-4-hydrogen-xhigh': 'Gemini 4 Hydrogen',
+  'gemini-4-hydrogen-high': 'Gemini 4 Hydrogen',
+  'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
+  'gemini-4-hydrogen-low': 'Gemini 4 Hydrogen',
+  'orchestrator (carbon)': 'Orchestrator (Carbon)',
+  'gemini-pro-orchestrator': 'Orchestrator (Carbon)',
+  'orchestrator (argon)': 'Orchestrator (Argon)',
+  'gemini-pro-orchestrator-argon': 'Orchestrator (Argon)',
+  'gemini 3.8 flash': 'Gemini 3.8 Flash',
+  'gemini-3.8-flash-high': 'Gemini 3.8 Flash',
+  'gemini-3.8-flash-medium': 'Gemini 3.8 Flash',
+  'gemini-3.8-flash-low': 'Gemini 3.8 Flash',
+  'claude opus 5.5': 'Claude Opus 5.5',
+  'claude-opus-5-5': 'Claude Opus 5.5',
+  'claude sonnet 5.5': 'Claude Sonnet 5.5',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+  'claude fable 5.2': 'Claude Fable 5.2',
+  'claude-fable-5-2': 'Claude Fable 5.2',
+  'deepseek 4.1 flash': 'DeepSeek 4.1 Flash',
+  'deepseek-flash': 'DeepSeek 4.1 Flash',
+};
+
+/** Maps a known model ID or case-insensitive display alias to its canonical Prompt Metadata label, preserving custom labels unchanged. */
+export function canonicalizeMetadataModel(model: string): string {
+  const cleaned = model.replace(/^["'`]|["'`]$/g, '').trim();
+  return PROMPT_METADATA_MODELS[cleaned.toLowerCase()] ?? cleaned;
+}
 
 export interface PhaseNode {
   id: string;
@@ -433,6 +481,14 @@ export function validateLadder(
     }
     if (!p.modelMeta) {
       errors.push(`Phase ${p.id}: missing or empty "* **Prompt Metadata:**" section.`);
+    } else {
+      const effortToken = p.modelMeta.match(/\*\*Effort:\*\*\s*(?:`([^`]+)`|([^\s|]+))/)?.[1]
+        ?? p.modelMeta.match(/\*\*Effort:\*\*\s*(?:`([^`]+)`|([^\s|]+))/)?.[2];
+      if (effortToken && !ALLOWED_EFFORTS.has(effortToken.trim())) {
+        errors.push(
+          `Phase ${p.id}: invalid Effort "${effortToken.trim()}". Allowed: ${Array.from(ALLOWED_EFFORTS).join(' | ')}.`,
+        );
+      }
     }
     if (!p.prompt) {
       errors.push(
@@ -1243,6 +1299,7 @@ interface ScaffoldOptions {
   afterIds: string[];
   beforeIds: string[];
   model: string;
+  effort: string;
 }
 
 function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
@@ -1264,6 +1321,7 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
   const afterIds: string[] = [];
   const beforeIds: string[] = [];
   let model = 'Gemini Argon';
+  let explicitEffort: string | undefined;
 
   while (idx < args.length) {
     const token = args[idx]!;
@@ -1286,7 +1344,14 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
       continue;
     }
     if (token === '--model' && idx + 1 < args.length) {
-      model = args[idx + 1]!.replace(/^["'`]|["'`]$/g, '').trim() || model;
+      const rawModel = args[idx + 1]!.replace(/^["'`]|["'`]$/g, '').trim();
+      if (rawModel) model = canonicalizeMetadataModel(rawModel);
+      idx += 2;
+      continue;
+    }
+    if (token === '--effort' && idx + 1 < args.length) {
+      const rawEffort = args[idx + 1]!.replace(/^["'`]|["'`]$/g, '').trim();
+      if (rawEffort) explicitEffort = rawEffort;
       idx += 2;
       continue;
     }
@@ -1294,15 +1359,16 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
     idx++;
   }
 
+  const effort = explicitEffort ?? (model === 'DeepSeek 4.1 Flash' ? 'Max' : 'High');
   const title = titleParts.join(' ').replace(/^["']|["']$/g, '').trim();
   if (!rawId || !title) {
     console.error(
-      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"]',
+      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"] [--effort "<Effort>"]',
     );
     process.exit(1);
   }
 
-  return { id: rawId, title, afterIds, beforeIds, model };
+  return { id: rawId, title, afterIds, beforeIds, model, effort };
 }
 
 function appendDependencyToken(currentVal: string, newTokenId: string): string {
@@ -1361,7 +1427,7 @@ function updateMasterMatrixWithScaffold(
     return md;
   }
 
-  const newRow = `| **0** | **\`${opts.id}\`** | \`${matrixStatus}\` | ${opts.title} | ${upstreamCell} | ${downstreamCell} | ${opts.model} | \`Normal\` | \`High\` |`;
+  const newRow = `| **0** | **\`${opts.id}\`** | \`${matrixStatus}\` | ${opts.title} | ${upstreamCell} | ${downstreamCell} | ${opts.model} | \`Normal\` | \`${opts.effort}\` |`;
 
   const extractRowPhaseId = (row: string): string => {
     const m = row.match(MATRIX_ROW_ID_REGEX);
@@ -1506,7 +1572,7 @@ function scaffoldPhase(
     `* **Architectural / Design Description:**`,
     `  * Populate the exact module hook points, struct/buffer layouts and invariants for Phase \`${opts.id}\`.`,
     `* **Prompt Metadata:**`,
-    `  * **Model:** \`${opts.model}\` | **Mode:** \`Normal\` | **Effort:** \`High\` | **Budget:** \`< 140 tasks\``,
+    `  * **Model:** \`${opts.model}\` | **Mode:** \`Normal\` | **Effort:** \`${opts.effort}\` | **Budget:** \`< 140 tasks\``,
     `* **Prompt for the Implementation Agent:**`,
     '  ```markdown',
     `  Implement **Phase ${opts.id}: ${opts.title}** according to this handoff file and \`docs/UI-UX-SPEC.md\`.`,
