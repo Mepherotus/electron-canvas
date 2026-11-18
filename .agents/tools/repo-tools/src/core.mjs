@@ -9,7 +9,7 @@
  * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
  * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
- * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'medium'`), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (high/xhigh/max capped to the model), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
+ * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'low'` on Opus, `'medium'` otherwise), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (hard-capped at `'high'` for `/opus/i` models so Opus never runs at `'xhigh'` or `'max'`, and capped to `supportedEfforts` otherwise), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN a Claude Goldfish starts with Remote Control, `dispatch_goldfish` SHALL poll its pane for up to `CONFIG.remoteUrlTimeoutMs` and return the `https://claude.ai/code/` link as `remoteUrl` and `operatorLink`, also storing it in the lock and `activeDispatches.goldfish`; a missed link SHALL be `null` and SHALL NOT fail the dispatch.
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
  * - WHEN a failed Claude Goldfish log shows only a per-minute rate limit (`429`, `rate limit`, `too many requests`), THE repo tools SHALL treat it as an ordinary failure and leave both plan windows unmarked; only a usage-limit message marks a window `exhausted`.
@@ -80,6 +80,8 @@ const HYDROGEN_AGY_MODELS = new Set([
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const PHYSICS_GOLDFISH_EFFORTS = { G1: 'high', G2: 'xhigh', G3: 'max', G4: 'max', G5: 'high' };
 const STANDARD_GOLDFISH_EFFORTS = { G1: 'high', G2: 'xhigh', G3: 'high', G4: 'xhigh', G5: 'high' };
+const OPUS_PHYSICS_GOLDFISH_EFFORTS = { G1: 'medium', G2: 'high', G3: 'high', G4: 'high', G5: 'medium' };
+const OPUS_STANDARD_GOLDFISH_EFFORTS = { G1: 'medium', G2: 'high', G3: 'medium', G4: 'high', G5: 'medium' };
 const HUB_LABEL_BY_ID = Object.fromEntries(
   MODEL_ALLOWLIST.map((id) => {
     if (id === 'gemini-pro-orchestrator') return [id, 'orchestrator (carbon)'];
@@ -251,7 +253,7 @@ export const CONFIG = {
     },
     'claude-opus-5-5': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 2,
-      supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      supportedEfforts: ['low', 'medium', 'high'],
       roleSuitability: { elephant: 0.96, goldfish: 1.0, worker: 0.72 },
       estBurn: { elephant: { window5hPct: 60.0, weeklyPct: 12.0 }, goldfish: { window5hPct: 15.0, weeklyPct: 3.0 }, worker: { window5hPct: 70.0, weeklyPct: 15.0 } },
       capabilities: { physicsMath: 0.98, adversarialAudit: 0.99, codebaseBreadth: 0.85, toolEndurance: 0.55, speed: 0.6 },
@@ -614,22 +616,29 @@ export function applyClaudeQuotaWindow(existingWindow, update, now = Date.now())
   };
 }
 
-/** Caps an effort level downward to the highest level supported by `modelId`. */
+/** Caps an effort level downward to the highest level supported by `modelId` (hard-capping `/opus/i` models at `'high'`). */
 export function capClaudeEffort(level, modelId) {
   if (!CLAUDE_EFFORTS.includes(level)) throw new Error(`Unknown Claude effort ${level} (expected ${CLAUDE_EFFORTS.join(', ')}).`);
+  let capped = level;
+  if (/opus/i.test(String(modelId ?? '')) && CLAUDE_EFFORTS.indexOf(capped) > CLAUDE_EFFORTS.indexOf('high')) {
+    capped = 'high';
+  }
   const supported = CONFIG.modelCapabilities[modelId]?.supportedEfforts;
-  if (!Array.isArray(supported) || supported.includes(level)) return level;
-  for (let i = CLAUDE_EFFORTS.indexOf(level) - 1; i >= 0; i--) {
+  if (!Array.isArray(supported) || supported.includes(capped)) return capped;
+  for (let i = CLAUDE_EFFORTS.indexOf(capped) - 1; i >= 0; i--) {
     if (supported.includes(CLAUDE_EFFORTS[i])) return CLAUDE_EFFORTS[i];
   }
   return supported[0] ?? 'medium';
 }
 
-/** Resolves coordinator + per-stage Claude Goldfish efforts (asymmetric high/xhigh/max by profile, with optional override). */
+/** Resolves coordinator + per-stage Claude Goldfish efforts (hard-capping `/opus/i` at `'high'` with `{ coordinator: 'low', G1: 'medium', G2: 'high', G3: 'high', G4: 'high', G5: 'medium' }` on physics phases). */
 export function resolveGoldfishEffort({ id, stages = STAGES, profile, model = 'claude-opus-5-5', goldfishEffort } = {}) {
   const effectiveProfile = profile ?? (/^PHYS-/.test(String(id ?? '')) ? 'physics' : 'standard');
-  const defaults = effectiveProfile === 'physics' ? PHYSICS_GOLDFISH_EFFORTS : STANDARD_GOLDFISH_EFFORTS;
-  const effort = { coordinator: capClaudeEffort('medium', model) };
+  const isOpus = /opus/i.test(String(model ?? ''));
+  const defaults = isOpus
+    ? (effectiveProfile === 'physics' ? OPUS_PHYSICS_GOLDFISH_EFFORTS : OPUS_STANDARD_GOLDFISH_EFFORTS)
+    : (effectiveProfile === 'physics' ? PHYSICS_GOLDFISH_EFFORTS : STANDARD_GOLDFISH_EFFORTS);
+  const effort = { coordinator: capClaudeEffort(isOpus ? 'low' : 'medium', model) };
   const overrideObj = goldfishEffort && typeof goldfishEffort === 'object' ? goldfishEffort : null;
   if (typeof goldfishEffort === 'string') {
     capClaudeEffort(goldfishEffort, model);
@@ -637,7 +646,7 @@ export function resolveGoldfishEffort({ id, stages = STAGES, profile, model = 'c
     effort.coordinator = capClaudeEffort(overrideObj.coordinator, model);
   }
   for (const stage of stages) {
-    const raw = typeof goldfishEffort === 'string' ? goldfishEffort : (overrideObj?.[stage] ?? defaults[stage] ?? 'high');
+    const raw = typeof goldfishEffort === 'string' ? goldfishEffort : (overrideObj?.[stage] ?? defaults[stage] ?? (isOpus ? 'medium' : 'high'));
     effort[stage] = capClaudeEffort(raw, model);
   }
   return effort;

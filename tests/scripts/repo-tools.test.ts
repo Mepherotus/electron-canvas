@@ -9,7 +9,7 @@
  * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
  * - THE tests SHALL fail if the guard allows a forbidden path, another session's output or git history read while locked, or blocks anything while unlocked.
  * - THE tests SHALL fail if an operator's quota mark is lost to a Hub reading, if a viable lower tier is skipped, if a Glob's scope ignores its pattern, if an Antigravity write escapes the stage files, or if a guard error allows a call under a lock.
- * - THE tests SHALL fail if a Claude stage can open another stage's file, if the coordinator can review, write a stage file or start anything but the locked stages, if a `Stop` with a running stage writes the done marker, if shell quoting mangles the `--agents` JSON or the coordinator prompt, if a missed Remote Control link fails a dispatch, or if a `429` burst marks a quota window.
+ * - THE tests SHALL fail if a Claude stage can open another stage's file, if the coordinator can review, write a stage file or start anything but the locked stages, if a `Stop` with a running stage writes the done marker, if shell quoting mangles the `--agents` JSON or the coordinator prompt, if an `/opus/i` model resolves to `'xhigh'` or `'max'` effort, if a missed Remote Control link fails a dispatch, or if a `429` burst marks a quota window.
  * - THE tests SHALL fail if a `low` or `exhausted` quota window dispatches without a decision, if a stopped dispatch locks, starts or deducts, if a launch deducts twice or a prompt deducts at all, or if either host's hook format stops denying.
  * @see ../../.agents/tools/repo-tools/src/core.mjs
  * @see ../../scripts/goldfish-guard.mjs
@@ -881,7 +881,9 @@ describe('repo tools', () => {
         spawnSync('bash', ['-c', `${fakeTimeout}; ${inner}`], { encoding: 'utf8', cwd: out });
         const argv = readFileSync(join(out, 'argv'), 'utf8').split('\0').slice(0, -1);
         const stages = ['G1', 'G2', 'G3', 'G4', 'G5'];
-        expect(JSON.parse(argv[argv.indexOf('--agents') + 1])).toEqual(goldfishAgents({ id: ID, stages, root: e.r.root }));
+        expect(JSON.parse(argv[argv.indexOf('--agents') + 1])).toEqual(
+          goldfishAgents({ id: ID, stages, root: e.r.root, model: String(res.model) }),
+        );
         expect(argv.at(-1)).toBe(goldfishCoordinatorPrompt({ id: ID, stages }));
         expect(argv.at(-1)).toBe(res.prompt);
         expect(argv[argv.indexOf('--session-id') + 1]).toBe(res.conversationId);
@@ -1675,15 +1677,42 @@ describe('repo tools', () => {
       expect(hydrogenLow.payload.options.downgrade).toMatchObject({ viable: true, state: 'low', model: 'gemini-3.8-flash-medium' });
     });
 
-    it('passes --effort and asymmetric per-stage efforts for Claude Goldfish and supports goldfishEffort overrides', async () => {
+    it('passes --effort and asymmetric per-stage efforts for Claude Goldfish, hard-caps Opus <= high, and supports goldfishEffort overrides', async () => {
       expect(resolveGoldfishEffort({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'physics', model: 'claude-opus-5-5' })).toEqual({
-        coordinator: 'medium',
-        G1: 'high',
-        G2: 'xhigh',
-        G3: 'max',
-        G4: 'max',
+        coordinator: 'low',
+        G1: 'medium',
+        G2: 'high',
+        G3: 'high',
+        G4: 'high',
+        G5: 'medium',
+      });
+      expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-opus-5-5' })).toEqual({
+        coordinator: 'low',
+        G1: 'medium',
+        G2: 'high',
+        G3: 'medium',
+        G4: 'high',
+        G5: 'medium',
+      });
+      expect(resolveGoldfishEffort({
+        id: 'PHYS-2A',
+        stages: ['G1', 'G2', 'G3', 'G4', 'G5'],
+        profile: 'physics',
+        model: 'claude-opus-5-5',
+        goldfishEffort: { coordinator: 'max', G1: 'low', G2: 'xhigh', G3: 'max', G4: 'max', G5: 'xhigh' },
+      })).toEqual({
+        coordinator: 'high',
+        G1: 'low',
+        G2: 'high',
+        G3: 'high',
+        G4: 'high',
         G5: 'high',
       });
+      expect(capClaudeEffort('max', 'claude-opus-5-5')).toBe('high');
+      expect(capClaudeEffort('xhigh', 'claude-opus-5-5')).toBe('high');
+      expect(capClaudeEffort('max', 'claude-opus-custom')).toBe('high');
+      expect(capClaudeEffort('low', 'claude-opus-5-5')).toBe('low');
+
       expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-sonnet-5-5' })).toEqual({
         coordinator: 'medium',
         G1: 'high',
@@ -1702,11 +1731,28 @@ describe('repo tools', () => {
       expect(capClaudeEffort('max', 'claude-sonnet-5-5')).toBe('max');
 
       const agents = goldfishAgents({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], root: '/tmp/ec', profile: 'physics', model: 'claude-opus-5-5' });
-      expect(agents['goldfish-g1'].effort).toBe('high');
-      expect(agents['goldfish-g2'].effort).toBe('xhigh');
-      expect(agents['goldfish-g3'].effort).toBe('max');
-      expect(agents['goldfish-g4'].effort).toBe('max');
-      expect(agents['goldfish-g5'].effort).toBe('high');
+      expect(agents['goldfish-g1'].effort).toBe('medium');
+      expect(agents['goldfish-g2'].effort).toBe('high');
+      expect(agents['goldfish-g3'].effort).toBe('high');
+      expect(agents['goldfish-g4'].effort).toBe('high');
+      expect(agents['goldfish-g5'].effort).toBe('medium');
+
+      const opusE = setup();
+      const opusRes = await dispatch(opusE, {
+        preferredHost: 'claude',
+        approvedModel: 'claude-opus-5-5',
+        goldfishEffort: { coordinator: 'max', G2: 'xhigh', G3: 'max', G4: 'max' },
+      });
+      expect(opusRes.efforts).toEqual({
+        coordinator: 'high',
+        G1: 'medium',
+        G2: 'high',
+        G3: 'high',
+        G4: 'high',
+        G5: 'medium',
+      });
+      expect(opusE.spawned[0]).toContain("'--effort' 'high'");
+      expect(opusE.spawned[0]).not.toMatch(/\b(?:max|xhigh)\b/);
 
       const e = setup();
       await dispatch(e, { preferredHost: 'claude', goldfishEffort: { coordinator: 'high', G2: 'max' } });
@@ -1820,6 +1866,7 @@ describe('goldfishDecision', () => {
     expect(search('/repo/docs/audits/GPU-ONLY-1-mutation-report.json')).toBe('deny');
     expect(search('/repo/.agents/tools/repo-tools/src/core.mjs')).toBe('allow');
     expect(search('/repo/AGENTS.md')).toBe('allow');
+    expect(search('/repo/index.html')).toBe('allow');
     expect(search('/repo/.claude/settings.json')).toBe('allow');
     expect(search('/repo/.agents/hooks.json')).toBe('allow');
     expect(search('/repo/docs/IMPLEMENTATION-LADDER.md')).toBe('deny');
