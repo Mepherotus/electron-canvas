@@ -44,6 +44,8 @@ export function rankModels(input: { role: Role; demand: Json; models?: Json; pre
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
 export function verifyLadderFirewall(root: string, baseHead: string): { ladderFirewallClean: boolean; ladderFirewallViolations: string[] };
+export function isDshWebArgv(tokens: readonly string[]): boolean;
+export function detectRunningDshWeb(procDir?: string, selfPid?: number): { running: boolean; pid: number | null };
 export function extractRemoteUrl(paneText: string | null | undefined): string | null;
 export function capClaudeEffort(level: string, modelId: string): string;
 export function resolveGoldfishEffort(input?: {
@@ -85,6 +87,7 @@ export function createRepoTools(options: {
   conversationPollMs?: number;
   isGoldfishSessionAlive?: (id: string) => boolean;
   readGoldfishPane?: (tmuxSession: string) => string | null;
+  isDshWebRunning?: () => boolean | { running: boolean; pid?: number | null };
   sleep?: (ms: number) => Promise<void>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   goldfishDecision?: (...args: any[]) => any;

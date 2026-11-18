@@ -406,7 +406,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Sampled `480` two-step batches (`960` open steps, the same open horizon as the `L05` collector's `60 x 16` frames), which captures the first reverse lobe and passes; the window change is recorded in the ladder note.
 - **Suspected cause:** The handoff conflates sample count with step count for the F5 open transient; its pinned reverse-kick number was produced over the `960`-step `L05` horizon, not `480` steps.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-1C-handoff.md` → state the F5 open horizon as `480` two-step samples (`960` steps) and cite the lobe onset step next to `maxReverseBackEmf`.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` § Phase `PHYS-1C` Deliverable C (`960` open steps = `480` x `2`-step batches)
 
 ### 2026-11-18 | PHYS-1C | minor | tooling
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -416,7 +416,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added `ctrl.gpuEngine!.setSwitchOpen(true)` immediately after `ctrl.setSwitchOpen(true)` in `tests/long/helpers/lessonContractsCollect.ts`.
 - **Suspected cause:** The controller's switch setter predates the GPU-only engine split and is not routed through `syncGpuParams`.
 - **Proposed fix:** `src/ui/sessionController.ts` → make `setSwitchOpen` call `this.gpuEngine?.setSwitchOpen(open)` (or `syncGpuParams()`) so controller-driven replays and the UI share one switch path.
-- **Status:** open
+- **Status:** rejected: `src/ui/sessionController.ts:1501-1504` is `SimulationSession.setSwitchOpen` (the GPU-agnostic host model); `SimulationController.setSwitchOpen` at `src/ui/sessionController.ts:2879-2885` already calls `this.gpuEngine?.setSwitchOpen(open)` at `:2882` (verified `unpackSimParams` `0 -> 1` on Dawn), and all live UI switch controls (`#btn-switch`, `#switch-toggle`, canvas switch tap, `applyLessonStepFn`) call `syncGpuParams()`
 
 ### 2026-11-18 | PHYS-1C | minor | tests
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -426,7 +426,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran `npm test` alone after the RTX gate finished, then ran the full Dawn suite separately.
 - **Suspected cause:** The three tests depend on a free Chrome lock and bounded subprocess/esbuild timing, so they are not safe to run beside the RTX Chrome gate.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` § Verify → state that `npm test` and `npm run test:long:rtx` must run sequentially, not concurrently, because the Chrome lock and 5 s subprocess timeouts are shared.
-- **Status:** open
+- **Status:** adopted → `docs/AGENT-COMMANDS.md` § Tests & `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md`
 
 ### 2026-11-18 | PHYS-1C | minor | tooling
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -436,7 +436,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Killed the stale job and reran the missing file alone.
 - **Suspected cause:** The harness background-job wrapper does not reap or report the child exit when a redirect-only command is moved to background at the cap.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` § Ladder/gates → prefer one background job per long gate file with an explicit `EXIT=` marker and inspect the log rather than relying on the wrapper status.
-- **Status:** open
+- **Status:** adopted → `docs/AGENT-COMMANDS.md` § Tests & `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md`
 
 ### 2026-11-18 | PHYS-1C | minor | tooling
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -446,4 +446,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Re-ran `mutation:hardened` for the four stale specs at the amended HEAD, then retried `ladder done`.
 - **Suspected cause:** `checkMutationGate` uses tree-wide `gitHead` equality instead of the set of `targetFile`/`targetTest` paths actually mutated by each spec.
 - **Proposed fix:** `scripts/ladder.ts` (`checkMutationGate`) → treat a receipt as fresh when `src/` is clean and no file mutated or targeted by that spec's own mutants changed since its `gitHead`; keep the strict whole-tree rule only for the phase's own report.
-- **Status:** open
+- **Status:** rejected: `checkMutationGate` intentionally checks tree-wide `src/` and non-script `tests/` against `gitHead` because edits to shared modules or test helpers outside a spec's `targetFile`/`targetTest` can alter mutant kills; commit all `src/` and `tests/` edits before running `mutation:hardened` per Worker Contract item 8

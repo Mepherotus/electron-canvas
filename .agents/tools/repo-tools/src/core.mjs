@@ -1,6 +1,6 @@
 /**
  * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, Claude Code and `dsh`, the model router and the dispatch ledger.
- * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
+ * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
  * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
@@ -15,7 +15,7 @@
  * - WHEN a failed Claude Goldfish log shows only a per-minute rate limit (`429`, `rate limit`, `too many requests`), THE repo tools SHALL treat it as an ordinary failure and leave both plan windows unmarked; only a usage-limit message marks a window `exhausted`.
  * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
  * - WHEN a Worker ran on Claude or `dsh` and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
- * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, and launch (or return in `prompt_only`) the detached `ec-worker-<ID>` `tmux` session running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log` with `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
+ * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `mode`, `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, automatically downgrade `desktop` to `prompt_only` (`autoDowngradedToPromptOnly: true`) without spawning or deducting burn when `detectRunningDshWeb` / `isDshWebRunning` finds a live `dsh web` process, and otherwise launch the detached `ec-worker-<ID>` `tmux` session with `NODE_OPTIONS="--max-old-space-size=8192"` and `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin` running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
  * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `git diff <baseHead>` on `docs/IMPLEMENTATION-LADDER.md` and fail closed with `ladderFirewallViolations` if any changed line is not a CLI-owned `Status` transition, Master Execution Matrix status update, or appended `[Handoff Note]` / `Missing Information / TODOs` entry.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
@@ -794,6 +794,70 @@ export function verifyLadderFirewall(root, baseHead) {
   return { ladderFirewallClean: violations.length === 0, ladderFirewallViolations: violations };
 }
 
+const DSH_INFO_FLAGS = new Set([
+  '-h', '--help', '-V', '--version',
+  '--dump-config', '--dump-config-schema', '--dump-default-config',
+]);
+const DSH_VALUE_FLAGS = new Set(['--profile', '--from-default-profile', '--patch']);
+
+export function isDshWebArgv(tokens) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return false;
+  const exe = path.basename(tokens[0]);
+  const isNode = exe === 'node' || exe === 'nodejs';
+  if (
+    isNode &&
+    tokens.slice(1).some((t) => /(?:^|[\\/])\.dsh[\\/]profiles[\\/]web(?:[\\/]|$)|@deepseek-ai[\\/]dsh-web-app/.test(t))
+  ) {
+    return true;
+  }
+  const dshIdx = exe === 'dsh'
+    ? 0
+    : isNode && tokens[1] && (path.basename(tokens[1]) === 'dsh' || /@deepseek-ai[\\/]dsh-cli/.test(tokens[1]))
+      ? 1
+      : -1;
+  if (dshIdx < 0) return false;
+  const args = tokens.slice(dshIdx + 1);
+  if (args.length === 0 || args[0] === 'plugin' || args.some((a) => DSH_INFO_FLAGS.has(a))) return false;
+  let profile = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith('--profile=')) {
+      profile = arg.slice('--profile='.length);
+      continue;
+    }
+    if (DSH_VALUE_FLAGS.has(arg)) {
+      if (arg === '--profile' && i + 1 < args.length) profile = args[i + 1];
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('-')) continue;
+    if (profile === null) profile = arg;
+    break;
+  }
+  return profile === 'web';
+}
+
+export function detectRunningDshWeb(procDir = '/proc', selfPid = process.pid) {
+  let entries;
+  try {
+    entries = fs.readdirSync(procDir);
+  } catch {
+    return { running: false, pid: null };
+  }
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    const pid = Number(entry);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === selfPid) continue;
+    try {
+      const tokens = fs.readFileSync(path.join(procDir, entry, 'cmdline'), 'utf8').split('\0').filter(Boolean);
+      if (isDshWebArgv(tokens)) return { running: true, pid };
+    } catch {
+      // Process exited or unreadable; continue scanning.
+    }
+  }
+  return { running: false, pid: null };
+}
+
 function defaultRunLadder(root) {
   return (args) => {
     const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -802,20 +866,22 @@ function defaultRunLadder(root) {
   };
 }
 
-export function createRepoTools({
-  root,
-  home = os.homedir(),
-  runLadder = defaultRunLadder(root),
-  spawnDetached = defaultSpawnDetached,
-  conversationPollMs = CONVERSATION_POLL_MS,
-  isGoldfishSessionAlive = null,
-  readGoldfishPane = null,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  goldfishDecision: customGoldfishDecision = goldfishDecision,
-  readLock: customReadLock = readLock,
-  fetchImpl = globalThis.fetch,
-  env = process.env,
-}) {
+export function createRepoTools(options) {
+  const {
+    root,
+    home = os.homedir(),
+    runLadder = defaultRunLadder(root),
+    spawnDetached = defaultSpawnDetached,
+    conversationPollMs = CONVERSATION_POLL_MS,
+    isGoldfishSessionAlive = null,
+    readGoldfishPane = null,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    goldfishDecision: customGoldfishDecision = goldfishDecision,
+    readLock: customReadLock = readLock,
+    fetchImpl = globalThis.fetch,
+    env = process.env,
+  } = options;
+  const checkDshWeb = options.isDshWebRunning ?? (options.spawnDetached ? () => ({ running: false, pid: null }) : () => detectRunningDshWeb());
   const tmp = (name) => path.join(root, '.agent', 'tmp', name);
   const LOCK = tmp('goldfish-lock.json');
   const LEDGER = tmp('agy-usage-ledger.json');
@@ -1696,9 +1762,14 @@ export function createRepoTools({
       fs.writeFileSync(tmp(`phase-${id}-worker-prompt.txt`), `${dshPrompt}\n`, 'utf8');
       fs.rmSync(tmp(`phase-${id}-worker-dsh.exit`), { force: true });
       const dshPath = `${path.dirname(process.execPath)}:${path.join(home, '.local', 'bin')}:${env?.PATH ?? process.env.PATH ?? ''}`;
-      const inner = `export PATH=${shellQuote(dshPath)}; set -o pipefail; dsh --profile ${profile} --permission-mode danger-full-access - < ${promptPath} 2>&1 | tee ${logPath}; echo $? > ${exitPath}`;
+      const inner = `export NODE_OPTIONS="--max-old-space-size=8192"; export PATH=${shellQuote(dshPath)}; set -o pipefail; dsh --profile ${profile} --permission-mode danger-full-access - < ${promptPath} 2>&1 | tee ${logPath}; echo $? > ${exitPath}`;
       const launchCommand = `tmux kill-session -t ${shellQuote(tmuxSession)} 2>/dev/null || true; tmux new-session -d -x 160 -y 50 -s ${shellQuote(tmuxSession)} ${doubleQuote(inner)}; tmux set-option -t ${shellQuote(tmuxSession)} history-limit 50000 2>/dev/null || true`;
-      const launched = mode !== 'prompt_only';
+      const requestedMode = mode === 'prompt_only' ? 'prompt_only' : 'desktop';
+      const rawDshWeb = requestedMode === 'desktop' ? checkDshWeb() : { running: false, pid: null };
+      const dshWeb = typeof rawDshWeb === 'boolean' ? { running: rawDshWeb, pid: null } : { running: Boolean(rawDshWeb?.running), pid: rawDshWeb?.pid ?? null };
+      const autoDowngraded = requestedMode === 'desktop' && dshWeb.running;
+      const effectiveMode = autoDowngraded ? 'prompt_only' : requestedMode;
+      const launched = effectiveMode === 'desktop';
       recordDispatch({ phaseId: id, role: 'worker', model: selected.id, conversationId: tmuxSession, mode: launched ? 'dsh' : 'prompt_only' });
       if (launched) spawnDetached(launchCommand, root);
       noteDispatch({
@@ -1708,13 +1779,24 @@ export function createRepoTools({
         selected,
         checkpoint,
         launched,
-        extra: { baseHead, profile, tmuxSession, handoffPath, promptPath, logPath },
+        extra: { mode: effectiveMode, baseHead, profile, tmuxSession, handoffPath, promptPath, logPath },
       });
+      const autoPromptOnlyReason = autoDowngraded
+        ? `dsh web is running${dshWeb.pid ? ` (pid ${dshWeb.pid})` : ''}; downgraded desktop launch to prompt_only to avoid concurrent dsh profile/session collisions.`
+        : null;
       return {
         dispatched: true,
         quotaDecision: decision,
         checkpoint,
-        mode: launched ? 'desktop' : 'prompt_only',
+        mode: effectiveMode,
+        ...(autoDowngraded
+          ? {
+              requestedMode: 'desktop',
+              autoDowngradedToPromptOnly: true,
+              dshWebPid: dshWeb.pid ?? null,
+              autoPromptOnlyReason,
+            }
+          : {}),
         host: 'dsh',
         phaseId: id,
         model: selected.id,

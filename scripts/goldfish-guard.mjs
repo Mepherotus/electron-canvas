@@ -137,12 +137,17 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '';
     // A Glob's `pattern` is a path under `path`, and a Grep's `glob` narrows a repo-root or `docs/audits` `path`; a Grep's `pattern` is a regex and never widens scope.
     const baseScope = relativeTo(target);
-    const safeGrepGlob = GREP_TOOL.test(name) && typeof args.glob === 'string' && args.glob.length > 0 && !path.isAbsolute(args.glob) && !/[{}!]/.test(args.glob) && !args.glob.split('/').includes('..');
-    const scope = /^glob$/i.test(name) && typeof args.pattern === 'string'
-      ? relativeTo(path.join(String(target || '.'), args.pattern))
+    const safeMutantsSub = /^(?:\.\/)?(?:docs\/audits\/)?(?:\*\*\/)?(?:[A-Za-z0-9._*-]+|\{[A-Za-z0-9._*-]+(?:,[A-Za-z0-9._*-]+)*\})-mutants\.json$/;
+    const trimAuditsPrefix = (p) => (baseScope === 'docs/audits' && !path.isAbsolute(p) ? p.replace(/^(?:\.\/)?docs\/audits\//, '') : p);
+    const safeGrepGlob = GREP_TOOL.test(name) && typeof args.glob === 'string' && args.glob.length > 0 && !path.isAbsolute(args.glob) && (!/[{}!]/.test(args.glob) || safeMutantsSub.test(args.glob)) && !args.glob.split('/').includes('..');
+    const rawScope = /^glob$/i.test(name) && typeof args.pattern === 'string'
+      ? relativeTo(path.join(String(target || '.'), trimAuditsPrefix(args.pattern)))
       : safeGrepGlob && (baseScope === '' || baseScope === '.' || baseScope === 'docs/audits')
-        ? relativeTo(path.join(baseScope || '.', args.glob))
+        ? relativeTo(path.join(baseScope || '.', trimAuditsPrefix(args.glob)))
         : baseScope;
+    const scope = /^docs\/audits\/(?:\*\*\/)?(?:[A-Za-z0-9._*-]+|\{[A-Za-z0-9._*-]+(?:,[A-Za-z0-9._*-]+)*\})-mutants\.json$/.test(rawScope)
+      ? 'docs/audits/*-mutants.json'
+      : rawScope;
     const ownReviewGrep = GREP_TOOL.test(name) && new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice\\.md|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`).test(scope);
     if (!ownReviewGrep && !SEARCHABLE_ROOT.test(scope)) return deny('search-root', 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts.');
   }

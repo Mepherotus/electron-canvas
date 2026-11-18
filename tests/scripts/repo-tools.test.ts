@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import { parseStatuslineRateLimits, runStatusline, syncStatuslineQuota } from '../../scripts/claude-statusline-quota.mjs';
-import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, verifyLadderFirewall, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, detectRunningDshWeb, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, isDshWebArgv, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, verifyLadderFirewall, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -237,7 +237,7 @@ describe('repo tools', () => {
     home = null;
   });
 
-  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null; fetchImpl?: typeof fetch; env?: Record<string, string | undefined> } = {}): Env => {
+  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null; isDshWebRunning?: () => boolean | { running: boolean; pid?: number | null }; fetchImpl?: typeof fetch; env?: Record<string, string | undefined> } = {}): Env => {
     const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs', ...(opts.exporter ? ['scripts/export-audit-artifacts.mjs'] : [])], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
     repo = r;
     const h = mkdtempSync(join(tmpdir(), 'ec-repo-tools-home-'));
@@ -274,6 +274,7 @@ describe('repo tools', () => {
         ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
         ...(opts.isGoldfishSessionAlive ? { isGoldfishSessionAlive: opts.isGoldfishSessionAlive } : {}),
         ...(opts.readGoldfishPane ? { readGoldfishPane: opts.readGoldfishPane } : {}),
+        ...(opts.isDshWebRunning ? { isDshWebRunning: opts.isDshWebRunning } : {}),
       }),
       tmp: (name) => join(r.root, '.agent/tmp', name),
     };
@@ -1299,6 +1300,7 @@ describe('repo tools', () => {
       });
       expect(e.spawned).toHaveLength(1);
       expect(e.spawned[0]).toContain(`'ec-worker-${ID}'`);
+      expect(e.spawned[0]).toContain('export NODE_OPTIONS=\\"--max-old-space-size=8192\\";');
       expect(e.spawned[0]).toContain(`export PATH='${dirname(process.execPath)}:${join(e.home, '.local', 'bin')}:/usr/bin:/bin'`);
       expect(e.spawned[0]).toContain(`dsh --profile ec-worker --permission-mode danger-full-access - < .agent/tmp/phase-${ID}-worker-prompt.txt 2>&1 | tee /tmp/ec-worker-${ID}.log`);
       expect(e.spawned[0]).not.toContain(' -p ');
@@ -1355,6 +1357,99 @@ describe('repo tools', () => {
       const cleanDone = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
       expect(cleanDone).toMatchObject({ passed: true, ladderFirewallClean: true, ladderFirewallViolations: [] });
       expect(existsSync(e.tmp('model-registry.json'))).toBe(true);
+    });
+
+    it('detects dsh web argv / /proc fixtures and auto-downgrades desktop dsh dispatches to prompt_only without spawning', async () => {
+      // Positive isDshWebArgv shapes
+      expect(isDshWebArgv(['dsh', 'web'])).toBe(true);
+      expect(isDshWebArgv(['/usr/local/bin/dsh', '--profile', 'web'])).toBe(true);
+      expect(isDshWebArgv(['dsh', '--profile=web', '--permission-mode', 'default'])).toBe(true);
+      expect(isDshWebArgv(['node', '/usr/local/bin/dsh', '--patch', 'x.yml', 'web'])).toBe(true);
+      expect(isDshWebArgv(['node', '/opt/lib/node_modules/@deepseek-ai/dsh-cli/bin/dsh.js', 'web'])).toBe(true);
+      expect(isDshWebArgv(['node', '/opt/dsh-state/.dsh/profiles/web/entry.js'])).toBe(true);
+      expect(isDshWebArgv(['nodejs', '/opt/lib/@deepseek-ai/dsh-web-app/dist/server.js'])).toBe(true);
+
+      // Negative isDshWebArgv shapes
+      expect(isDshWebArgv([])).toBe(false);
+      expect(isDshWebArgv(['dsh'])).toBe(false);
+      expect(isDshWebArgv(['dsh', '--profile', 'ec-worker', '-'])).toBe(false);
+      expect(isDshWebArgv(['dsh', '--profile=ec-worker'])).toBe(false);
+      expect(isDshWebArgv(['dsh', 'plugin', 'web'])).toBe(false);
+      expect(isDshWebArgv(['dsh', 'web', '--help'])).toBe(false);
+      expect(isDshWebArgv(['dsh', '-V', 'web'])).toBe(false);
+      expect(isDshWebArgv(['dsh', '--dump-config', 'web'])).toBe(false);
+      expect(isDshWebArgv(['node', 'scripts/serve.js', 'web'])).toBe(false);
+
+      // Temp /proc directory fixture for detectRunningDshWeb
+      const procRoot = mkdtempSync(join(tmpdir(), 'ec-proc-fixture-'));
+      try {
+        expect(detectRunningDshWeb(join(procRoot, 'missing'), 100)).toEqual({ running: false, pid: null });
+        mkdirSync(join(procRoot, 'self'), { recursive: true });
+        mkdirSync(join(procRoot, '100'), { recursive: true });
+        writeFileSync(join(procRoot, '100', 'cmdline'), 'dsh\0web\0');
+        mkdirSync(join(procRoot, '2020'), { recursive: true });
+        writeFileSync(join(procRoot, '2020', 'cmdline'), 'dsh\0--profile\0ec-worker\0-\0');
+        mkdirSync(join(procRoot, '3030'), { recursive: true }); // no cmdline -> unreadable/exited
+        expect(detectRunningDshWeb(procRoot, 100)).toEqual({ running: false, pid: null });
+
+        mkdirSync(join(procRoot, '4242'), { recursive: true });
+        writeFileSync(join(procRoot, '4242', 'cmdline'), 'node\0/usr/local/bin/dsh\0--profile\0web\0');
+        expect(detectRunningDshWeb(procRoot, 100)).toEqual({ running: true, pid: 4242 });
+      } finally {
+        rmSync(procRoot, { recursive: true, force: true });
+      }
+
+      // dispatch_worker (host: 'dsh', mode: 'desktop') auto-downgrades when isDshWebRunning reports { running: true, pid: 4242 }
+      const e = setup({ env: { PATH: '/usr/bin:/bin' }, isDshWebRunning: () => ({ running: true, pid: 4242 }) });
+      e.r.write(
+        'docs/IMPLEMENTATION-LADDER.md',
+        [
+          '# Ladder',
+          '',
+          `## Phase \`${ID}\`: Test Phase`,
+          '',
+          `* **Phase ID:** \`${ID}\``,
+          '* **Status:** READY',
+          '* **Missing Information / TODOs:**',
+          '  * **[Handoff Note]:** Code-fit pass 2026-11-18: verified.',
+          '',
+        ].join('\n'),
+      );
+      e.r.commit('seed ladder');
+      await e.tools.ladderAction({ action: 'switch_role', role: 'worker', host: 'dsh' });
+      await finishGoldfish(e, NIT_REPORT);
+      await e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'FIX', note: 'done' }] });
+      e.r.commit('post-review');
+      const expectedBaseHead = spawnSync('git', ['--no-optional-locks', 'rev-parse', 'HEAD'], { cwd: e.r.root, encoding: 'utf8' }).stdout.trim();
+
+      const downgraded = await e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID, mode: 'desktop' });
+      expect(downgraded).toMatchObject({
+        dispatched: true,
+        host: 'dsh',
+        model: 'deepseek-flash',
+        mode: 'prompt_only',
+        requestedMode: 'desktop',
+        autoDowngradedToPromptOnly: true,
+        dshWebPid: 4242,
+        baseHead: expectedBaseHead,
+        handoffPath: `.agent/tmp/phase-${ID}-handoff.md`,
+        promptPath: `.agent/tmp/phase-${ID}-worker-prompt.txt`,
+      });
+      expect(String(downgraded.autoPromptOnlyReason)).toContain('4242');
+      expect(String(downgraded.launchCommand)).toContain('NODE_OPTIONS=\\"--max-old-space-size=8192\\"');
+      expect(e.spawned).toEqual([]);
+      expect(existsSync(e.tmp(`phase-${ID}-handoff.md`))).toBe(true);
+      expect(existsSync(e.tmp(`phase-${ID}-worker-prompt.txt`))).toBe(true);
+
+      const savedReg = JSON.parse(readFileSync(e.tmp('model-registry.json'), 'utf8'));
+      expect(savedReg.activeDispatches.worker).toMatchObject({
+        host: 'dsh',
+        mode: 'prompt_only',
+        baseHead: expectedBaseHead,
+        handoffPath: `.agent/tmp/phase-${ID}-handoff.md`,
+        promptPath: `.agent/tmp/phase-${ID}-worker-prompt.txt`,
+      });
+      expect(savedReg.quotaPools.deepseek_api.window5h.remainingPct).toBe(100);
     });
 
     it('preserves coordinator Grep on GOLDFISH-LOG.md and stage Grep on own report without false breaches in complete_goldfish', async () => {
@@ -1802,6 +1897,15 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Glob', { pattern: 'docs/**' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'docs/audits/*.json' })).toBe('deny');
     expect(verdict('Glob', { pattern: '*-mutants.json', path: 'docs/audits' })).toBe('allow');
+    expect(verdict('Glob', { pattern: '*-mutants.json', path: 'docs/audits/' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'docs/audits/*-mutants.json', path: 'docs/audits' })).toBe('allow');
+    expect(verdict('Glob', { pattern: 'docs/audits/*-mutants.json', path: 'docs/audits/' })).toBe('allow');
+    expect(verdict('Glob', { pattern: '**/*-mutants.json', path: 'docs/audits/' })).toBe('allow');
+    expect(verdict('Glob', { pattern: '{GPU-ONLY-1,PHYS-1C}-mutants.json', path: 'docs/audits' })).toBe('allow');
+    expect(verdict('Glob', { pattern: '*-mutation-report.json', path: 'docs/audits' })).toBe('deny');
+    expect(verdict('Glob', { pattern: '{*-mutants.json,*-mutation-report.json}', path: 'docs/audits' })).toBe('deny');
+    expect(verdict('Glob', { pattern: '*', path: 'docs/audits/' })).toBe('deny');
+    expect(verdict('Glob', { pattern: '*.json', path: 'docs/audits/' })).toBe('deny');
     expect(verdict('Glob', { pattern: 'tsconfig*.json' })).toBe('allow');
     expect(verdict('Glob', { pattern: 'vitest*.config.ts' })).toBe('allow');
     expect(verdict('Glob', { pattern: 'AGENTS.md' })).toBe('allow');
@@ -1823,6 +1927,11 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Grep', { pattern: 'src/ui' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'a..b', path: 'src' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '*-mutants.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits/', glob: 'docs/audits/*-mutants.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '{GPU-ONLY-1,GPU-ONLY-2,PHYS-1C}-mutants.json' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '*-mutation-report.json' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '{*-mutants.json,*-mutation-report.json}' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '*' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'P1', path: 'docs/audits', glob: '*.json' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x', path: '.', glob: 'src/**/*.ts' })).toBe('allow');
     expect(verdict('Grep', { pattern: 'x', glob: 'vitest*.config.ts' })).toBe('allow');
