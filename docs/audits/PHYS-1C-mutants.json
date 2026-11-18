@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-1C",
+  "note": "Snippets are pinned verbatim in the PHYS-1C spec in docs/IMPLEMENTATION-LADDER.md so each originalSnippet matches exactly once (0 INVALID) and touches 0 upstream mutant snippets across GPU-ONLY-1, GPU-ONLY-2, PHYS-0D, PHYS-1A, PHYS-1B1, and PHYS-1B2.",
+  "mutants": [
+    {
+      "id": "C1",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/push.test.ts",
+      "archetype": "intra-switch-unit-cell-confinement",
+      "originalSnippet": "    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {\n      return 1e30;\n    }\n    if (mFrom == mTo) {\n      return 0.0;\n    }",
+      "mutatedSnippet": "    if (mFrom == mTo) {\n      return 0.0;\n    }\n    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {\n      return 1e30;\n    }",
+      "failureMode": "transitionDelta evaluates mFrom == mTo -> 0.0 before checking params.switchOpen, allowing free electrons inside a multi-cell open Switch to slosh freely across internal Switch|Switch unit-cell faces.",
+      "analyticalOracle": "Intra-switch GPU reflection test in tests/gpu/push.test.ts: electron inside 2-cell open Switch [3, 5) x [2, 4) at (3.97, 2.5) with vx = +2.0 (fermiPressure = 0) reflects elastically at x = 4.0 (x < 4.0, vx < 0)."
+    },
+    {
+      "id": "C2",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/push.test.ts",
+      "archetype": "open-switch-impassable-barrier-height",
+      "originalSnippet": "    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {\n      return 1e30;\n    }",
+      "mutatedSnippet": "    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {\n      return 6.0;\n    }",
+      "failureMode": "transitionDelta lowers the open-Switch barrier from impassable 1e30 to finite 6.0 eV, letting relativistic flyback electrons (> 6.0 eV) arc across an open switch.",
+      "analyticalOracle": "High-energy open-switch GPU reflection test in tests/gpu/push.test.ts: electron in Metal [1, 3) x [2, 4) at (2.98, 2.5) with vx = +4.0 (c = 10, E_kin = 9.11 eV > 6.0 eV, fermiPressure = 0) reflects off open Switch [3, 5) x [2, 4) (x < 3.0, vx < 0)."
+    },
+    {
+      "id": "C3",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/push.test.ts",
+      "archetype": "open-switch-fermi-walkability-exclusion",
+      "originalSnippet": "  if (code <= 0 || (code == 8 && params.switchOpen != 0u)) {",
+      "mutatedSnippet": "  if (code <= 0) {",
+      "failureMode": "isConductorCode treats an open Switch (code == 8, switchOpen != 0u) as a walkable conductor in fermiSitePass, inflating shared boundary dual areas A_g and leaking Fermi degeneracy pressure across the open switch.",
+      "analyticalOracle": "Metal | open Switch vs Metal | Vacuum Fermi dual-area equivalence test in tests/gpu/push.test.ts: 6x6 scene with Metal [1, 3) x [2, 4) adjacent to open Switch [3, 5) x [2, 4) (Switch electrons Inactive, 2 free Metal electrons at (2.85, 2.75) and (2.90, 2.75), coreRepulsion = 0, fermiPressure = 0.6) produces identical post-[deposit, push] vx to Vacuum."
+    },
+    {
+      "id": "C4",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "yee-subbox-magnetic-flux-cell-area",
+      "originalSnippet": "  return sumBz * (dx * dx);",
+      "mutatedSnippet": "  return sumBz * dx;",
+      "failureMode": "yeeSubBoxMagneticFlux scales by dx instead of Yee cell area dx^2, mis-scaling discrete magnetic flux Phi_B by 2x at dx = 0.5 and breaking discrete Faraday loop balance.",
+      "analyticalOracle": "Closed-form yeeSubBoxMagneticFlux unit oracle in tests/webgpu/evaluators.test.ts at dx = 0.5 (and Tier 1 discrete Faraday loop residual < 1e-5 in tests/gpu/tier1-fields.test.ts)."
+    },
+    {
+      "id": "C5",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "yee-subbox-magnetic-energy-inv-mu0",
+      "originalSnippet": "  return 0.5 * eps0 * c * c * sumBzSq * (dx * dx);",
+      "mutatedSnippet": "  return 0.5 * eps0 * sumBzSq * (dx * dx);",
+      "failureMode": "yeeSubBoxMagneticEnergy omits c^2 in 1/mu0 = eps0 * c^2, under-evaluating stored magnetic energy U_B by 25x at c = 5.",
+      "analyticalOracle": "Closed-form yeeSubBoxMagneticEnergy unit oracle in tests/webgpu/evaluators.test.ts at c = 5 (and Tier 1 F5 loopRes.uB > 50.0 in tests/gpu/tier1-fields.test.ts)."
+    },
+    {
+      "id": "C6",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "yee-subbox-electric-circulation-top-edge-sign",
+      "originalSnippet": "    circ += (snap.ex[j0 * nx + i]! - snap.ex[j1 * nx + i]!) * dx;",
+      "mutatedSnippet": "    circ += (snap.ex[j0 * nx + i]! + snap.ex[j1 * nx + i]!) * dx;",
+      "failureMode": "yeeSubBoxElectricCirculation adds top-edge Ex instead of subtracting it along the counter-clockwise boundary path, breaking Stokes/Faraday curl telescoping.",
+      "analyticalOracle": "Tier 1 discrete Faraday loop integral |(Phi_{k+1} - Phi_k)/dt + 0.5*(C_k + C_{k+1})| < 1e-5 in tests/gpu/tier1-fields.test.ts (and unit circulation sign oracle in tests/webgpu/evaluators.test.ts)."
+    },
+    {
+      "id": "C7",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/gpu/tier1-fields.test.ts",
+      "archetype": "yee-subbox-electric-circulation-vertical-edge-sign",
+      "originalSnippet": "    circ += (snap.ey[j * strideEy + i1]! - snap.ey[j * strideEy + i0]!) * dx;",
+      "mutatedSnippet": "    circ += (snap.ey[j * strideEy + i0]! - snap.ey[j * strideEy + i1]!) * dx;",
+      "failureMode": "yeeSubBoxElectricCirculation reverses the right-minus-left Ey orientation around the boundary loop, breaking discrete Faraday curl telescoping.",
+      "analyticalOracle": "Tier 1 discrete Faraday loop integral |(Phi_{k+1} - Phi_k)/dt + 0.5*(C_k + C_{k+1})| < 1e-5 in tests/gpu/tier1-fields.test.ts (and unit circulation sign oracle in tests/webgpu/evaluators.test.ts)."
+    },
+    {
+      "id": "C8",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "l05-switch-lead-buffer-placement",
+      "originalSnippet": "  paintRect(scene, 30, 6, 32, 14, MaterialCode.Switch);",
+      "mutatedSnippet": "  paintRect(scene, 30, 6, 32, 14, MaterialCode.Metal);",
+      "failureMode": "buildF5SpiralScene omits the 2x8 Switch gap [30, 32) x [6, 14), preventing L05 circuit interruption and inductive flyback.",
+      "analyticalOracle": "f5-inductor scene layout contract in tests/ui/experiments.test.ts: switchCount === 16 inside [30, 32) x [6, 14)."
+    },
+    {
+      "id": "C9",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "l05-exterior-contact-plus-outside-core",
+      "originalSnippet": "  paintRect(scene, 14, 21, 24, 34, MaterialCode.ContactPlus);",
+      "mutatedSnippet": "  paintRect(scene, 24, 18, 28, 22, MaterialCode.ContactPlus);",
+      "failureMode": "buildF5SpiralScene places ContactPlus inside the [24, 46) x [14, 26) hollow Vacuum core instead of outside on the left, violating AGENTS.md §8 and canceling coil ampere-turns.",
+      "analyticalOracle": "f5-inductor scene layout contract in tests/ui/experiments.test.ts: contactPlusCount === 130 outside the core and all 258 core sites in [24, 46) x [14, 26) are pure Vacuum with 0 contacts."
+    },
+    {
+      "id": "C10",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "l05-canonical-pseudopotential-delocalization",
+      "originalSnippet": "    buildScene: () => buildF5SpiralScene(1, 8.0),\n    worldOverrides: {\n      ...CANONICAL_LESSON_WORLD,\n    },",
+      "mutatedSnippet": "    buildScene: () => buildF5SpiralScene(1, 8.0),\n    worldOverrides: {\n      ...CANONICAL_LESSON_WORLD,\n      coreRepulsion: 0.20,\n    },",
+      "failureMode": "f5-inductor overrides coreRepulsion back to 0.20 instead of CANONICAL_LESSON_WORLD (0.45), breaking ADR-0009 grid-well cancellation, trapping conduction electrons, and overdamping inductive flyback below 8.0 V.",
+      "analyticalOracle": "f5-inductor worldOverrides contract in tests/ui/experiments.test.ts: preset.worldOverrides.coreRepulsion === 0.45 and relaxCoupling === undefined (and L05 GPU flyback maxOpenVSwitch > 8.0 V)."
+    }
+  ]
+}
