@@ -274,7 +274,7 @@ describe('Stage-1 Classroom Experiments', () => {
     }
   });
 
-  it('builds f5-inductor spiral coil scene with switch, hollow magnetic core, and default probes', () => {
+  it('builds f5-inductor hollow-core coil scene with switch, exterior contacts, sponge clearance, and default probes', () => {
     const preset = getExperimentById('f5-inductor');
     const scene = preset.buildScene();
     expect(scene.width).toBe(70);
@@ -295,23 +295,65 @@ describe('Stage-1 Classroom Experiments', () => {
       if (mat === MaterialCode.ContactMinus) contactMinusCount++;
     }
     expect(metalCount).toBeGreaterThan(100);
-    expect(switchCount).toBe(6); // 2x3 Switch sites [10..12) x [6..9)
-    expect(contactPlusCount).toBe(12); // [24..27) x [19..23)
-    expect(contactMinusCount).toBe(25); // [4..9) x [5..10)
+    expect(switchCount).toBe(16); // 2x8 Switch sites [30, 32) x [6, 14)
+    expect(contactPlusCount).toBe(130); // [14, 24) x [21, 34)
+    expect(contactMinusCount).toBe(130); // [14, 24) x [6, 19)
 
-    // Central magnetic core [27..45) x [18..23) is hollow Vacuum
-    for (let y = 18; y < 23; y++) {
-      for (let x = 27; x < 45; x++) {
-        expect(scene.materials[y * scene.width + x]).toBe(MaterialCode.Vacuum);
+    // The [24, 46) x [14, 26) hollow core is 258 pure Vacuum sites with 0 contact sites
+    let vacCoreSites = 0;
+    for (let y = 14; y < 26; y++) {
+      for (let x = 24; x < 46; x++) {
+        const mat = scene.materials[y * scene.width + x]!;
+        expect(mat === MaterialCode.ContactPlus || mat === MaterialCode.ContactMinus).toBe(false);
+        if (mat === MaterialCode.Vacuum) vacCoreSites++;
       }
     }
+    expect(vacCoreSites).toBe(258);
 
-    // Default probes include ammeter and voltmeter
+    // Sponge clearance: every non-Vacuum site stays >= 6 sites (>= 12 Yee cells) from every
+    // domain edge, inside [14, 54) x [6, 34).
+    let minX = scene.width;
+    let maxX = -1;
+    let minY = scene.height;
+    let maxY = -1;
+    for (let y = 0; y < scene.height; y++) {
+      for (let x = 0; x < scene.width; x++) {
+        if (scene.materials[y * scene.width + x] === MaterialCode.Vacuum) continue;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    expect(minX).toBeGreaterThanOrEqual(14);
+    expect(maxX).toBeLessThan(54);
+    expect(minY).toBeGreaterThanOrEqual(6);
+    expect(maxY).toBeLessThan(34);
+    expect(minX).toBeGreaterThanOrEqual(6);
+    expect(minY).toBeGreaterThanOrEqual(6);
+    expect(scene.width - 1 - maxX).toBeGreaterThanOrEqual(6);
+    expect(scene.height - 1 - maxY).toBeGreaterThanOrEqual(6);
+
+    // Canonical delocalization owns the inductive loop; no legacy low-core-repulsion override.
+    expect(preset.worldOverrides?.coreRepulsion).toBe(0.45);
+    expect(preset.worldOverrides?.relaxCoupling).toBeUndefined();
+
+    // Default probes include the coil ammeter and the switch-gap voltmeter.
     expect(preset.defaultProbes).toHaveLength(2);
     const coilProbe = preset.defaultProbes.find((p) => p.type === 'ammeter' && p.label === 'I_coil');
     const switchProbe = preset.defaultProbes.find((p) => p.type === 'voltmeter' && p.label === 'V_switch');
-    expect(coilProbe).toBeDefined();
-    expect(switchProbe).toBeDefined();
+    expect(coilProbe).toEqual({ id: 'a1', type: 'ammeter', label: 'I_coil', x0: 36, y0: 26, x1: 36, y1: 34 });
+    expect(switchProbe).toEqual({ id: 'v1', type: 'voltmeter', label: 'V_switch', ax: 28, ay: 10, bx: 34, by: 10 });
+
+    const copyTexts = [
+      preset.title,
+      preset.guidance,
+      preset.prediction!.prompt,
+      ...(preset.steps ?? []).flatMap((step) => step.callouts.map((callout) => callout.bodyHtml)),
+    ];
+    for (const text of copyTexts) {
+      expect(text).not.toMatch(/spiral|3-turn|5×|5x|30\s*V/i);
+    }
   });
 
   it('positions default probes within scene bounds for presets with probes', () => {

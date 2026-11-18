@@ -51,8 +51,8 @@ Provide guided preset scenarios (`src/ui/experiments.ts`) that let users explore
 2. **Capacitor Charging & Polarization (`f4-capacitor`)**:
    - Observe surface charge buildup on plates, dielectric bound-electron polarization inside the `Insulator` gap, and displacement current transients.
 3. **Inductor Magnetic Storage & Inductive Kick (`f5-inductor`)**:
-   - 3-turn spiral coil around a hollow `Vacuum` core at $8.0\text{ V}$ ($c = 5$) with `I_coil` ammeter and `V_switch` voltmeter across a 2-cell `Switch` segment.
-   - Allow steady current and magnetic flux $B_z$ to build in the hollow core, then click `#btn-switch` (`SimulationSession.setSwitchOpen(true)`) to open the circuit and observe the transient Faraday back-EMF voltage spike across the switch contacts. The design target is a spike above $V_{\text{source}}$ (and $1.5 \times V_{\text{source}}$); as of November 2026 the measured peak is below $V_{\text{source}}$ with no flux collapse, and ladder phase `PHYS-1C` owns the fix. Do not promise the target in lesson text until `PHYS-1C` lands.
+   - 1-turn, 8-site-wide, $45^\circ$-chamfered C-loop around a 258-site hollow `Vacuum` core at $8.0\text{ V}$ ($c = 5$), with both `ContactMinus`/`ContactPlus` pads outside the core and `I_coil` ammeter plus `V_switch` voltmeter across the `6.0`-site switch span.
+   - Allow steady current and magnetic flux $B_z$ to build in the hollow core, then click `#btn-switch` (`SimulationSession.setSwitchOpen(true)`) to open the circuit and observe the transient Faraday flyback: the collapsing core flux reverses the coil polarity and drives `V_switch` above the $8.0\text{ V}$ supply, which the `L05` Tier 2 contract asserts (`maxOpenVSwitch > 8.0 V`, `minSignedVCoil < -0.50 V`) alongside the closed-state `steadyClosedVSwitch < 1.20 V` span.
 4. **PN Junction & Diode Rectification (`f7b-extrinsic-doping`, `f8-pn-diode`)**:
    - Compare N-type majority electron drift against P-type valence vacancy hopping.
    - Sweep forward and reverse bias across `[-20 V, +20 V]` or apply AC sine excitation to observe depletion-layer modulation and half-wave rectification.

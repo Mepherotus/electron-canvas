@@ -6,6 +6,7 @@
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
  * - WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces everywhere via `sampleForceE(e.pos)`, advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
+ * - WHEN `params.switchOpen != 0u` and a crossed unit-cell face adjoins a `Switch` (`code == 8`) site — including internal `Switch | Switch` faces — THE stages/push module SHALL return a `1e30` eV barrier from `transitionDelta` before the `mFrom == mTo` early-out, so `crossBarrier4Mom` specularly reflects every crossing with no position snapping, velocity kick or `fields.ts` change.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
@@ -170,37 +171,6 @@ fn isPDopedSite(i: i32, j: i32) -> bool {
   return false;
 }
 
-fn effectiveOffset(mat: u32) -> f32 {
-  if (mat == 8u) {
-    return 0.0;
-  }
-  return matEnergyOffset(mat);
-}
-
-fn transitionDeltaMat(mFrom: u32, mTo: u32, switchOpen: u32, dampedWall: bool) -> f32 {
-  if (mFrom == mTo) {
-    return 0.0;
-  }
-  if (dampedWall && mFrom > 0u && mTo == 0u) {
-    return 1e30;
-  }
-  if (switchOpen != 0u && (mFrom == 8u || mTo == 8u)) {
-    return 6.0;
-  }
-  if (dampedWall) {
-    if (isConductorCode(i32(mFrom)) && isPAcceptorCode(i32(mTo))) {
-      return 6.0;
-    }
-    if (
-      (isConductorCode(i32(mFrom)) || isSemiconductorCode(i32(mFrom))) &&
-      (isConductorCode(i32(mTo)) || isSemiconductorCode(i32(mTo)))
-    ) {
-      return 0.0;
-    }
-  }
-  return computeDelta(effectiveOffset(mTo), effectiveOffset(mFrom));
-}
-
 fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
   if (
     iFrom >= 0 && iFrom < i32(params.sceneW) &&
@@ -210,14 +180,14 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
   ) {
     let mFrom = siteAt(iFrom, jFrom).x;
     let mTo = siteAt(iTo, jTo).x;
+    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {
+      return 1e30;
+    }
     if (mFrom == mTo) {
       return 0.0;
     }
     if (paramDampedWall() && mFrom > 0 && mTo <= 0) {
       return 1e30;
-    }
-    if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {
-      return 6.0;
     }
     if (paramJunctionBarriers()) {
       if (isConductorCode(mFrom) && isPDopedSite(iTo, jTo)) {

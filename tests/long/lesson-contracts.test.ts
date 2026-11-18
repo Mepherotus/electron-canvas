@@ -2,8 +2,8 @@
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed open-switch transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
- * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `it.fails` physics targets (`L04` DC leakage owned by `PHYS-2A`, `L05` coil back-EMF owned by `PHYS-1C`).
+ * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
+ * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `L05` flyback bounds plus the remaining `L04` DC leakage `it.fails` owned by `PHYS-2A`.
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -14,6 +14,7 @@
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
  * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), and SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1.
  * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test.
+ * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -196,23 +197,23 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'lesson-parity',
     key: 'f5-inductor:1:V_switch',
-    target: 'PHYS-1C',
+    target: 'tier2',
     verification:
-      'L05 Step 1 finite GPU smoke and open-switch transient in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; inductive flyback owned by PHYS-1C',
+      'L05 hollow-core coil 3-seed transient (closed conduction, L05_CORE_BOX flux ratio, open-switch flyback > 8.0 V and coil polarity reversal) in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'lesson-parity',
     key: 'f5-inductor:2:V_switch',
-    target: 'PHYS-1C',
+    target: 'tier2',
     verification:
-      'L05 Step 2 finite GPU smoke and open-switch transient in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; inductive flyback owned by PHYS-1C',
+      'L05 hollow-core coil 3-seed transient (closed conduction, L05_CORE_BOX flux ratio, open-switch flyback > 8.0 V and coil polarity reversal) in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'lesson-parity',
     key: 'f5-inductor:3:V_switch',
-    target: 'PHYS-1C',
+    target: 'tier2',
     verification:
-      'L05 Step 3 finite GPU smoke and it.fails coil back-EMF (peak |V_coil| > 8.0 V) in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts; owned by PHYS-1C',
+      'L05 hollow-core coil 3-seed transient (closed conduction, L05_CORE_BOX flux ratio, open-switch flyback > 8.0 V and coil polarity reversal) in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'lesson-parity',
@@ -298,9 +299,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F5',
-    target: 'PHYS-1C',
+    target: 'tier1',
     verification:
-      'L05 it.fails inductive coil back-EMF (peak |V_coil| > 8.0 V) in tests/gpu/lessons-tier2.test.ts and tests/long/lesson-contracts.test.ts, owned by PHYS-1C',
+      'Tier 1 F5 wide hollow-core loop vs zero-core bifilar hairpin magnetic energy and reverse terminal kick scaling in tests/gpu/tier1-fields.test.ts',
   },
   {
     source: 'feasibility-lesson',
@@ -349,7 +350,6 @@ let tier2PadEdgeRatios:
     }
   | undefined;
 let l04Step1LeakageCurrent: number | undefined;
-let l05MaxKickVCoil: number | undefined;
 
 const interactivePresets = STAGE1_EXPERIMENTS.filter((p) => p.id !== 'sandbox-editor');
 
@@ -675,28 +675,26 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(i2).toBeGreaterThan(10 * i1);
   });
 
-  it('L05 (f5-inductor, deferred PHYS-1C) 3-seed open-switch gap voltage smoke and finite V_coil companion norm', () => {
-    expect(inductorTransient.steadyClosedIMean).toBeGreaterThan(0.20);
-    expect(inductorTransient.steadyClosedVSwitchMean).toBeLessThan(0.50);
-    expect(inductorTransient.maxOpenVSwitchMean).toBeGreaterThan(0.50);
+  it('L05 (f5-inductor) 3-seed hollow-core coil transient: closed conduction, L05_CORE_BOX Ampere-turn non-cancellation, flux collapse, flyback over-voltage and coil polarity reversal', () => {
+    expect(inductorTransient.steadyClosedISeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      const iClosed = inductorTransient.steadyClosedISeedMeans[k]!;
+      const vSwitchClosed = inductorTransient.steadyClosedVSwitchSeedMeans[k]!;
+      const iOpenTail = inductorTransient.openTailISeedMeans[k]!;
+      const phiClosed = inductorTransient.phiClosedSeedMeans[k]!;
+      const phiOpen = inductorTransient.phiOpenSeedMeans[k]!;
 
-    // Verify positive finite companion norm for the PHYS-1C it.fails test outside it.fails (rule G3-2)
-    expect(
-      Number.isFinite(inductorTransient.maxKickVCoilMean) &&
-        inductorTransient.maxKickVCoilMean > 0.1,
-    ).toBe(true);
-    l05MaxKickVCoil = inductorTransient.maxKickVCoilMean;
+      expect(iClosed).toBeGreaterThan(0.50);
+      expect(vSwitchClosed).toBeLessThan(1.20);
+      expect(iOpenTail).toBeLessThan(0.15 * iClosed);
+      expect(phiClosed).toBeGreaterThan(10.0);
+      expect(phiClosed / iClosed).toBeGreaterThanOrEqual(7.296);
+      expect(phiClosed / iClosed).toBeLessThanOrEqual(10.944);
+      expect(phiOpen).toBeLessThan(0.50 * phiClosed);
+      expect(inductorTransient.maxOpenVSwitchSeedMeans[k]!).toBeGreaterThan(8.0);
+      expect(inductorTransient.minSignedVCoilSeedMeans[k]!).toBeLessThan(-0.50);
+    }
   });
-
-  // Known physical failure owned by PHYS-1C (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
-  // Inductive coil back-EMF peak |V_coil| across (16, 17) -> (48, 17) measures ~2.40 V, below |V_source| = 8.0 V.
-  it.fails(
-    'L05 (f5-inductor) Faraday coil back-EMF: opening switch under load produces 3-seed peak |V_coil| > |V_source| = 8.0 V (owned by PHYS-1C)',
-    () => {
-      expect(l05MaxKickVCoil).toBeDefined();
-      expect(l05MaxKickVCoil!).toBeGreaterThan(8.0);
-    },
-  );
 
   it('L06 (f7-silicon-temperature, deferred PHYS-2A) 3-seed thermal carrier monotonicity: |I_silicon(T = 0.65)| > 2 * |I_silicon(T = 0.25)|', () => {
     expect(

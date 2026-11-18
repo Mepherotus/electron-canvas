@@ -4,7 +4,7 @@
  * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
  * @invariants
  * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
- * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `coreRepulsion: 0.20` for low-resistance solenoidal coil current buildup.
+ * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `CANONICAL_LESSON_WORLD` with a 1-turn `45°`-chamfered hollow-core C-loop whose contacts sit outside the `258`-site Vacuum core.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -247,41 +247,43 @@ function buildF4Scene(hasDielectric: boolean, seed = 1, voltage = 4.0): Scene {
 }
 
 /**
- * Builds F5-style 3-turn rectangular spiral coil inductor with switch and battery (70x40).
- * Configured with ContactMinus and Switch on the bottom-left and a hollow Vacuum magnetic core
- * [27..45) x [18..23) where Bz builds freely to produce a >= 5x Faraday flyback kick when the switch opens.
+ * Builds the F5 hollow-core inductor: a 1-turn symmetric 8-site-wide 45°-chamfered C-loop
+ * on 70x40 enclosing 258 pure Vacuum core sites in [24, 46) x [14, 26), driven by exterior
+ * ContactMinus [14, 24) x [6, 19) and ContactPlus [14, 24) x [21, 34) pads separated by a
+ * 2-site Vacuum bridge, with a 2x8 Switch [30, 32) x [6, 14) in the bottom arm.
  */
 export function buildF5SpiralScene(seed = 1, voltage = 8.0): Scene {
   const width = 70;
   const height = 40;
   const scene = createScene(width, height, seed);
 
-  // ContactMinus pad [4..9) x [5..10) and Metal lead [9..10) x [6..9):
-  paintRect(scene, 4, 5, 9, 10, MaterialCode.ContactMinus);
-  paintRect(scene, 9, 6, 10, 9, MaterialCode.Metal);
-  // Switch (2 sites long) [10..12) x [6..9) and Metal entrance [12..14) x [6..9):
-  paintRect(scene, 10, 6, 12, 9, MaterialCode.Switch);
-  paintRect(scene, 12, 6, 14, 9, MaterialCode.Metal);
+  // Exterior left pads (130 sites each) separated by the 2-site Vacuum bridge [14, 24) x [19, 21):
+  paintRect(scene, 14, 6, 24, 19, MaterialCode.ContactMinus);
+  paintRect(scene, 14, 21, 24, 34, MaterialCode.ContactPlus);
 
-  // Turn 1 (outermost, bounds [14, 58) x [6, 35), width 3):
-  paintRect(scene, 14, 6, 58, 9, MaterialCode.Metal);
-  paintRect(scene, 55, 9, 58, 35, MaterialCode.Metal);
-  paintRect(scene, 14, 32, 55, 35, MaterialCode.Metal);
-  paintRect(scene, 14, 11, 17, 32, MaterialCode.Metal);
+  // Bottom 8-wide arm: 6-site pre-switch Metal, 2x8 Switch, 14-site post-switch Metal:
+  paintRect(scene, 24, 6, 30, 14, MaterialCode.Metal);
+  paintRect(scene, 30, 6, 32, 14, MaterialCode.Switch);
+  paintRect(scene, 32, 6, 54, 14, MaterialCode.Metal);
 
-  // Turn 2 (bounds [19, 53) x [11, 30), width 3):
-  paintRect(scene, 17, 11, 53, 14, MaterialCode.Metal);
-  paintRect(scene, 50, 14, 53, 30, MaterialCode.Metal);
-  paintRect(scene, 19, 27, 50, 30, MaterialCode.Metal);
-  paintRect(scene, 19, 16, 22, 27, MaterialCode.Metal);
+  // Right 8-wide vertical arm and top 8-wide return arm:
+  paintRect(scene, 46, 6, 54, 34, MaterialCode.Metal);
+  paintRect(scene, 24, 26, 54, 34, MaterialCode.Metal);
 
-  // Turn 3 (bounds [24, 48) x [16, 25)):
-  paintRect(scene, 22, 16, 48, 18, MaterialCode.Metal);
-  paintRect(scene, 45, 18, 48, 25, MaterialCode.Metal);
-  paintRect(scene, 24, 23, 45, 25, MaterialCode.Metal);
-  // Innermost terminal connects to ContactPlus pad [24..27) x [19..23),
-  // leaving the central magnetic core [27..45) x [18..23) as pure Vacuum:
-  paintRect(scene, 24, 19, 27, 23, MaterialCode.ContactPlus);
+  // 45° right-side chamfers: 7-step outer miter plus 2-step inner fillet leave
+  // 258 pure Vacuum core sites inside [24, 46) x [14, 26):
+  for (let b = 0; b <= 6; b++) {
+    for (let d = 0; d <= 6 - b; d++) {
+      scene.materials[(6 + b) * width + (53 - d)] = MaterialCode.Vacuum;
+      scene.materials[(33 - b) * width + (53 - d)] = MaterialCode.Vacuum;
+    }
+  }
+  for (let b = 0; b <= 1; b++) {
+    for (let d = 0; d <= 1 - b; d++) {
+      scene.materials[(14 + b) * width + (45 - d)] = MaterialCode.Metal;
+      scene.materials[(25 - b) * width + (45 - d)] = MaterialCode.Metal;
+    }
+  }
 
   scene.source = { voltage, on: true };
   scene.switchOpen = false;
@@ -1204,12 +1206,12 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
 
   {
     id: 'f5-inductor',
-    title: '5. Spiral Coil Inductor & Magnetic Kick',
+    title: '5. Hollow-Core Coil Inductor & Magnetic Kick',
     subtitle: 'Magnetic induction opposes current changes and produces an inductive kick',
     guidance:
-      'As current spirals through the 3-turn coil, out-of-plane magnetic flux (Bz) builds up inside the hollow core. By Faraday’s law (∇ × E = −∂B/∂t), the rising magnetic flux induces a rotational back-EMF that opposes sudden current changes. Once coil current (I_coil) is established, flip the Switch toggle open to interrupt the path and watch the collapsing magnetic field generate a sharp inductive voltage spike on V_switch!',
+      'As current circulates around the wide chamfered 1-turn coil, out-of-plane magnetic flux (Bz) builds up inside the hollow core. By Faraday’s law (∇ × E = −∂B/∂t), the rising magnetic flux induces a rotational back-EMF that opposes sudden current changes. Once coil current (I_coil) is established, flip the Switch toggle open to interrupt the path and watch the collapsing magnetic field reverse the coil polarity and drive V_switch above the 8 V supply!',
     prediction: {
-      prompt: 'What happens when you open the switch while current is flowing through the spiral coil?',
+      prompt: 'What happens when you open the switch while current is flowing through the hollow-core coil loop?',
       options: [
         'Current stops instantly with zero voltage across the switch',
         'The collapsing magnetic field induces a large voltage spike (inductive kick) across the opening switch gap',
@@ -1222,8 +1224,6 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     buildScene: () => buildF5SpiralScene(1, 8.0),
     worldOverrides: {
       ...CANONICAL_LESSON_WORLD,
-      coreRepulsion: 0.20,
-      relaxCoupling: 0.05,
     },
     defaultLayers: {
       freeElectrons: true,
@@ -1254,16 +1254,16 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'a1', type: 'ammeter', label: 'I_coil', x0: 35, y0: 9, x1: 35, y1: 6 },
-      { id: 'v1', type: 'voltmeter', label: 'V_switch', ax: 10.2, ay: 7.5, bx: 11.8, by: 7.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_coil', x0: 36, y0: 26, x1: 36, y1: 34 },
+      { id: 'v1', type: 'voltmeter', label: 'V_switch', ax: 28.0, ay: 10.0, bx: 34.0, by: 10.0 },
     ],
     steps: [
       {
         id: 'step-1',
         label: '1. Ramping Current & Building Magnetic Flux (B_z)',
-        cameraRect: { x0: 6, y0: 3, x1: 64, y1: 37 },
-        spotlightRect: { x0: 14, y0: 6, x1: 58, y1: 35 },
-        protectRects: [{ x0: 14, y0: 6, x1: 58, y1: 35 }],
+        cameraRect: { x0: 8, y0: 2, x1: 60, y1: 38 },
+        spotlightRect: { x0: 14, y0: 6, x1: 54, y1: 34 },
+        protectRects: [{ x0: 14, y0: 6, x1: 54, y1: 34 }],
         sourceVoltage: 8.0,
         switchClosed: true,
         layers: {
@@ -1281,7 +1281,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c1-ramp',
             title: '1. Ramping Current & Building Magnetic Flux (B_z)',
             bodyHtml:
-              'With the <b>Switch CLOSED</b>, electrons enter at the bottom-left and circulate around the 3-turn coil, building out-of-plane magnetic flux <b>B<sub>z</sub></b> inside the hollow vacuum core.',
+              'With the <b>Switch CLOSED</b>, electrons enter at the bottom-left, pass the switch, and circulate around the wide chamfered coil, building out-of-plane magnetic flux <b>B<sub>z</sub></b> inside the hollow vacuum core.',
             targetCell: { x: 35, y: 20 },
           },
         ],
@@ -1289,9 +1289,9 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Steady-State Magnetic Energy Storage',
-        cameraRect: { x0: 18, y0: 10, x1: 54, y1: 31 },
-        spotlightRect: { x0: 27, y0: 18, x1: 45, y1: 23 },
-        protectRects: [{ x0: 27, y0: 18, x1: 45, y1: 23 }],
+        cameraRect: { x0: 12, y0: 4, x1: 58, y1: 36 },
+        spotlightRect: { x0: 24, y0: 14, x1: 46, y1: 26 },
+        protectRects: [{ x0: 14, y0: 6, x1: 54, y1: 34 }],
         sourceVoltage: 8.0,
         switchClosed: true,
         warmupSteps: 220,
@@ -1309,7 +1309,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c2-storage',
             title: '2. Steady-State Magnetic Energy Storage',
             bodyHtml:
-              'In steady state, dense magnetic flux <b>B<sub>z</sub></b> fills the hollow core (storing magnetic energy <code>B² / 2μ₀</code>) while the closed switch drops almost zero voltage.',
+              'In steady state, dense magnetic flux <b>B<sub>z</sub></b> fills the hollow core (storing magnetic energy <code>B² / 2μ₀</code>) while the closed switch drops little voltage.',
             targetCell: { x: 35, y: 20 },
           },
         ],
@@ -1317,11 +1317,11 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Opening the Switch: Faraday Flyback Spike',
-        cameraRect: { x0: 4, y0: 4, x1: 50, y1: 30 },
-        spotlightRect: { x0: 9, y0: 5, x1: 14, y1: 10 },
+        cameraRect: { x0: 12, y0: 2, x1: 56, y1: 32 },
+        spotlightRect: { x0: 27, y0: 5, x1: 35, y1: 15 },
         protectRects: [
-          { x0: 9, y0: 5, x1: 14, y1: 10 },
-          { x0: 27, y0: 18, x1: 45, y1: 23 },
+          { x0: 27, y0: 5, x1: 35, y1: 15 },
+          { x0: 14, y0: 6, x1: 54, y1: 34 },
         ],
         sourceVoltage: 8.0,
         switchClosed: false,
@@ -1339,8 +1339,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c3-flyback',
             title: '3. Opening the Switch: Faraday Flyback Spike',
             bodyHtml:
-              'Opening the switch interrupts coil current; the rapidly collapsing core flux (<b>−∂B<sub>z</sub>/∂t</b>) induces a rotational Faraday EMF (<b>∇ × E = −∂B/∂t</b>) that fires a <b>&gt;5×</b> flyback voltage spike across <b>V<sub>switch</sub></b>!',
-            targetCell: { x: 11, y: 7 },
+              'Opening the switch interrupts coil current; the rapidly collapsing core flux (<b>−∂B<sub>z</sub>/∂t</b>) induces a rotational Faraday EMF (<b>∇ × E = −∂B/∂t</b>) that reverses the coil polarity and fires a flyback voltage spike across <b>V<sub>switch</sub></b> above the 8 V supply!',
+            targetCell: { x: 31, y: 10 },
           },
         ],
       },
@@ -1349,6 +1349,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         label: '4. Prediction: Inductive Kick & Snubbing',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
+        protectRects: [{ x0: 14, y0: 6, x1: 54, y1: 34 }],
         sourceVoltage: 8.0,
         switchClosed: false,
         layers: {

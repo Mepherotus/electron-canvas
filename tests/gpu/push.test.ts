@@ -1,10 +1,11 @@
 /**
- * @module tests/gpu/push.test.ts — Stage-level GPU verification for `PushStage` boundary confinement, empty scenes, core-repulsion shielding, and temporary open-switch reflection checks.
- * @scope Verifies `f32` edge reflection, empty-particle dispatch, high-field L-corner conductor confinement, suppression of fictitious vacuum/contact boundary-core repulsion, and temporary `PHYS-0` open-switch reflection checks on `buildSimState` scenes.
+ * @module tests/gpu/push.test.ts — Stage-level GPU verification for `PushStage` boundary confinement, empty scenes, core-repulsion shielding, and strictly local open-switch unit-cell confinement.
+ * @scope Verifies `f32` edge reflection, empty-particle dispatch, high-field L-corner conductor confinement, suppression of fictitious vacuum/contact boundary-core repulsion, `1e30` intra-switch and high-energy open-switch reflection, and open-`Switch` Fermi dual-area exclusion on `buildSimState` scenes.
  * @anti-scope Analytical Boris cyclotron, `E x B`, pure-`E`, specular `F1.1`/`F1.2`, domain-wall, and stagger/deposit oracles live in `tests/gpu/tier1-particles.test.ts`; must never import `Engine` or CPU push routines.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY zero-target or reflection assertion SHALL pair with a positive companion norm via `expectPositiveNorm`.
+ * - WHEN the scene `Switch` is open, EVERY electron in a `Switch` unit cell SHALL stay inside its home `(floor(x0), floor(y0))` cell after a `push` step with no position snap or ad-hoc velocity kick.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -13,6 +14,7 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { createScene, paintRect, MaterialCode, siteMaterial } from '../../src/sim/scene.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 
 let device: GPUDevice;
@@ -136,8 +138,7 @@ describe('PushStage', () => {
   });
 
   // Temporary stage check owned by PHYS-0: open-switch reflection in PushStage.
-  it('open switch reflects electrons in GPU push stage', async () => {
-    await withValidationScope(device, async () => {
+  it('open switch reflects electrons in GPU push stage', async () => {    await withValidationScope(device, async () => {
       const scene = createScene(6, 6, 1);
       paintRect(scene, 1, 2, 3, 4, MaterialCode.Metal);
       paintRect(scene, 3, 2, 5, 4, MaterialCode.Switch);
@@ -206,6 +207,138 @@ describe('PushStage', () => {
       } finally {
         gpu.destroy();
       }
+    });
+  });
+
+  it('open switch reflects a free electron at an internal Switch|Switch unit-cell face', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(6, 6, 1);
+      paintRect(scene, 1, 2, 3, 4, MaterialCode.Metal);
+      paintRect(scene, 3, 2, 5, 4, MaterialCode.Switch);
+      scene.switchOpen = true;
+
+      const state = buildSimState(scene, {
+        coreRepulsion: 0.45,
+        coreRadius: 0.5,
+        latticeScattering: 'displacementOnly',
+        fermiPressure: 0,
+        heatExchangeRate: 0,
+      });
+      state.grid.ex.fill(0);
+      state.grid.ey.fill(0);
+      state.grid.bz.fill(0);
+
+      state.electrons.x[0] = 3.97;
+      state.electrons.y[0] = 2.5;
+      state.electrons.vx[0] = 2.0;
+      state.electrons.vy[0] = 0;
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        gpu.setSwitchOpen(true);
+        gpu.runStages(['push']);
+
+        const snap = await gpu.readSnapshot();
+        expectPositiveNorm('reflected |vx|', snap.electrons.vx[0]);
+        expect(snap.electrons.x[0]).toBeLessThan(4.0);
+        expect(snap.electrons.vx[0]).toBeLessThan(0);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('open switch barrier reflects flyback electrons above the retired 6 eV bound', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(6, 6, 1);
+      paintRect(scene, 1, 2, 3, 4, MaterialCode.Metal);
+      paintRect(scene, 3, 2, 5, 4, MaterialCode.Switch);
+      scene.switchOpen = true;
+
+      const state = buildSimState(scene, {
+        c: 10,
+        coreRepulsion: 0.45,
+        coreRadius: 0.5,
+        latticeScattering: 'displacementOnly',
+        fermiPressure: 0,
+        heatExchangeRate: 0,
+      });
+      state.grid.ex.fill(0);
+      state.grid.ey.fill(0);
+      state.grid.bz.fill(0);
+
+      // |v| = 4 at c = 10 gives (gamma - 1) m c^2 = 9.11 eV > 6.0 eV.
+      state.electrons.x[0] = 2.98;
+      state.electrons.y[0] = 2.5;
+      state.electrons.vx[0] = 4.0;
+      state.electrons.vy[0] = 0;
+
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        gpu.setSwitchOpen(true);
+        gpu.runStages(['push']);
+
+        const snap = await gpu.readSnapshot();
+        expectPositiveNorm('reflected |vx|', snap.electrons.vx[0]);
+        expect(snap.electrons.x[0]).toBeLessThan(3.0);
+        expect(snap.electrons.vx[0]).toBeLessThan(0);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('open Switch and Vacuum present identical Fermi walkability while closed Switch differs', async () => {
+    await withValidationScope(device, async () => {
+      const runFermiCase = async (switchState: 'vacuum' | 'open' | 'closed'): Promise<number> => {
+        const scene = createScene(6, 6, 1);
+        paintRect(scene, 1, 2, 3, 4, MaterialCode.Metal);
+        if (switchState !== 'vacuum') {
+          paintRect(scene, 3, 2, 5, 4, MaterialCode.Switch);
+          scene.switchOpen = switchState === 'open';
+        }
+
+        const state = buildSimState(scene, {
+          coreRepulsion: 0,
+          coreRadius: 0.5,
+          latticeScattering: 'displacementOnly',
+          fermiPressure: 0.6,
+          heatExchangeRate: 0,
+        });
+        state.grid.ex.fill(0);
+        state.grid.ey.fill(0);
+        state.grid.bz.fill(0);
+
+        state.electrons.bound.fill(ElectronBoundState.Inactive);
+        for (let k = 0; k < 2; k++) {
+          state.electrons.x[k] = 2.85 + 0.05 * k;
+          state.electrons.y[k] = 2.75;
+          state.electrons.vx[k] = 0;
+          state.electrons.vy[k] = 0;
+          state.electrons.bound[k] = ElectronBoundState.Free;
+        }
+
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          if (switchState !== 'vacuum') {
+            gpu.setSwitchOpen(switchState === 'open');
+          }
+          gpu.runStages(['deposit', 'push']);
+          const snap = await gpu.readSnapshot();
+          return snap.electrons.vx[0]!;
+        } finally {
+          gpu.destroy();
+        }
+      };
+
+      const vxVac = await runFermiCase('vacuum');
+      const vxOpenSw = await runFermiCase('open');
+      const vxClosedSw = await runFermiCase('closed');
+
+      expectPositiveNorm('vacuum Fermi |vx|', vxVac);
+      expect(Math.abs(vxVac)).toBeGreaterThan(1e-4);
+      expect(vxOpenSw).toBe(vxVac);
+      expect(Math.abs(vxClosedSw - vxVac)).toBeGreaterThan(1e-4);
     });
   });
 

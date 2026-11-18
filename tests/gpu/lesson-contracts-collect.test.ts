@@ -79,7 +79,7 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
 
     expect(sandbox[0]!.estimatedCostSteps).toBe(200);
     expect(silicon[0]!.estimatedCostSteps).toBe(1_000);
-    expect(inductor[0]!.estimatedCostSteps).toBe(380);
+    expect(inductor[0]!.estimatedCostSteps).toBe(2_160);
     expect(psuWave[0]!.estimatedCostSteps).toBe(13_925);
     expect(zeroBias[0]!.estimatedCostSteps).toBe(35_052);
     expect(l03NeckScaling[0]!.estimatedCostSteps).toBe(3_600);

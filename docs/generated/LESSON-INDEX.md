@@ -11,7 +11,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | `f1-wide-vs-narrow` | 2. Wide vs. Narrow Wire (Resistance & Heating) | 70×40 | 4 | 8 | — | 0.6 | in sync |
 | `f3-energy-through-field` | 3. Energy Travels Through the Field (Poynting Flow) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f4-capacitor` | 4. Capacitor & Dielectric Polarization | 70×40 | 4 | 4, -4, 8 | — | 0.6 | in sync |
-| `f5-inductor` | 5. Spiral Coil Inductor & Magnetic Kick | 70×40 | 4 | 8 | — | 0.6 | in sync |
+| `f5-inductor` | 5. Hollow-Core Coil Inductor & Magnetic Kick | 70×40 | 4 | 8 | — | 0.6 | in sync |
 | `f6-metal-temperature` | 6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f7-silicon-temperature` | 7. Intrinsic Silicon & Temperature (Thermistor) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | 32×20 | 0 | — | — | 0.6 | in sync |
@@ -105,15 +105,15 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | 3 | 3. Discharging & Polarity Reversal | -4 | — | — | — | — | scope yt | — | plus dc; minus dc | — | — |
 | 4 | 4. AC Displacement Current Across an Insulator | 8 | — | — | — | — | scope yt | — | plus ac amp 8 f 0.25; minus ac amp 8 f 0.25 | — | yes |
 
-## Lesson `f5-inductor` — 5. Spiral Coil Inductor & Magnetic Kick
+## Lesson `f5-inductor` — 5. Hollow-Core Coil Inductor & Magnetic Kick
 
 - Subtitle: Magnetic induction opposes current changes and produces an inductive kick
 - Scene: 70×40, preset source 8 V (on), field boundary `absorbing`, switch closed
-- Materials: Metal 802, Contact 12, ContactMinus 25, Switch 6
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.2`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`, `relaxCoupling=0.05`
+- Materials: Metal 510, Contact 130, ContactMinus 130, Switch 16
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
 - Visible brushes: metal, eraser, switch; probes editable: yes
-- Default probes: ammeter `I_coil` (35, 9) → (35, 6); voltmeter `V_switch` (10.2, 7.5) → (11.8, 7.5)
-- Prediction: What happens when you open the switch while current is flowing through the spiral coil?
+- Default probes: ammeter `I_coil` (36, 26) → (36, 34); voltmeter `V_switch` (28, 10) → (34, 10)
+- Prediction: What happens when you open the switch while current is flowing through the hollow-core coil loop?
 
 ### Storyboard of `f5-inductor`
 

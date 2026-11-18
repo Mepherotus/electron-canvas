@@ -1,11 +1,12 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
- * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, `webgpu`, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
  * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
  * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
+ * - WHEN `runInductorTransientSeed` runs `f5-inductor` at `stepsPerFrame = 16`, THE collector SHALL step `75` closed frames then `60` open frames, reducing signed 15-frame window means (`steadyClosedI`, `steadyClosedVSwitch`, `openTailI`), `L05_CORE_BOX` flux magnitudes (`phiClosed`, `phiOpen`), and `minSignedVCoil` over the open frames.
  * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -27,6 +28,11 @@ import {
   type ExperimentPreset,
 } from '../../../src/ui/experiments.js';
 import { evaluateProbe, type Probe } from '../../../src/ui/probes.js';
+import {
+  evaluatorContext,
+  yeeSubBoxMagneticFlux,
+  type YeeSubBox,
+} from '../../../src/webgpu/evaluators.js';
 import { SimulationController, SimulationSession } from '../../../src/ui/sessionController.js';
 
 export function mean(values: readonly number[]): number {
@@ -82,6 +88,9 @@ export const EDGE_DENSITY_PRESET_IDS = new Set([
   'f4-capacitor',
 ]);
 
+/** L05 `f5-inductor` Yee-cell core sub-box: `[50, 88) x [28, 52)` = 38 x 24 = 912 cells. */
+export const L05_CORE_BOX: YeeSubBox = { i0: 50, i1: 88, j0: 28, j1: 52 };
+
 export interface ChannelContractSummary {
   label: string;
   gpuRawSeedMeans: number[];
@@ -117,12 +126,20 @@ export interface StepContractSummary {
 export interface InductorTransientSummary {
   steadyClosedISeedMeans: number[];
   steadyClosedVSwitchSeedMeans: number[];
+  openTailISeedMeans: number[];
+  phiClosedSeedMeans: number[];
+  phiOpenSeedMeans: number[];
   maxOpenVSwitchSeedMeans: number[];
   maxKickVCoilSeedMeans: number[];
+  minSignedVCoilSeedMeans: number[];
   steadyClosedIMean: number;
   steadyClosedVSwitchMean: number;
+  openTailIMean: number;
+  phiClosedMean: number;
+  phiOpenMean: number;
   maxOpenVSwitchMean: number;
   maxKickVCoilMean: number;
+  minSignedVCoilMean: number;
 }
 
 export interface SiliconTempSweepSummary {
@@ -299,8 +316,12 @@ export type ContractJobResult =
       kind: 'inductorTransient';
       steadyClosedI: number;
       steadyClosedVSwitch: number;
+      openTailI: number;
+      phiClosed: number;
+      phiOpen: number;
       maxOpenVSwitch: number;
       maxKickVCoil: number;
+      minSignedVCoil: number;
     }
   | {
       jobIndex: number;
@@ -483,19 +504,24 @@ export async function runInductorTransientSeed(
 ): Promise<{
   steadyClosedI: number;
   steadyClosedVSwitch: number;
+  openTailI: number;
+  phiClosed: number;
+  phiOpen: number;
   maxOpenVSwitch: number;
   maxKickVCoil: number;
+  minSignedVCoil: number;
 }> {
   const session = new SimulationSession('f5-inductor');
   session.scene.seed = seed;
+  session.stepsPerFrame = 16;
   session.probes.push({
     id: 'v-coil',
     type: 'voltmeter',
     label: 'V_coil',
-    ax: 16,
-    ay: 17,
-    bx: 48,
-    by: 17,
+    ax: 35,
+    ay: 10,
+    bx: 35,
+    by: 30,
   });
   const ctrl = new SimulationController({ session });
   try {
@@ -509,29 +535,59 @@ export async function runInductorTransientSeed(
     const pICoil = ctrl.session.probes[iCoilIdx]!;
     const pVSwitch = ctrl.session.probes[vSwitchIdx]!;
     const pVCoil = ctrl.session.probes[vCoilIdx]!;
+    const ctx = evaluatorContext(ctrl.state);
 
-    let steadyClosedI = 0;
-    let steadyClosedVSwitch = 0;
+    let sumClosedI = 0;
+    let sumClosedVSw = 0;
+    let phiClosed = 0;
     for (let f = 0; f < 75; f++) {
       const diag = await ctrl.stepFrameSettled();
+      if (f >= 60) {
+        sumClosedI += evaluateProbe(pICoil, ctrl.state, diag, iCoilIdx);
+        sumClosedVSw += evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx);
+      }
       if (f === 74) {
-        steadyClosedI = Math.abs(evaluateProbe(pICoil, ctrl.state, diag, iCoilIdx));
-        steadyClosedVSwitch = Math.abs(evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx));
+        const snapClosed = await ctrl.gpuEngine!.readSnapshot();
+        phiClosed = Math.abs(yeeSubBoxMagneticFlux(snapClosed, ctx, L05_CORE_BOX));
       }
     }
+    const steadyClosedI = Math.abs(sumClosedI / 15);
+    const steadyClosedVSwitch = Math.abs(sumClosedVSw / 15);
 
     ctrl.setSwitchOpen(true);
+    ctrl.gpuEngine!.setSwitchOpen(true);
     let maxOpenVSwitch = 0;
     let maxKickVCoil = 0;
-    for (let f = 0; f < 20; f++) {
+    let minSignedVCoil = Number.POSITIVE_INFINITY;
+    let sumOpenTailI = 0;
+    let phiOpen = 0;
+    for (let f = 0; f < 60; f++) {
       const diag = await ctrl.stepFrameSettled();
-      const vSw = Math.abs(evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx));
-      const vCoil = Math.abs(evaluateProbe(pVCoil, ctrl.state, diag, vCoilIdx));
-      if (vSw > maxOpenVSwitch) maxOpenVSwitch = vSw;
-      if (vCoil > maxKickVCoil) maxKickVCoil = vCoil;
+      const vSw = evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx);
+      const vCoil = evaluateProbe(pVCoil, ctrl.state, diag, vCoilIdx);
+      if (Math.abs(vSw) > maxOpenVSwitch) maxOpenVSwitch = Math.abs(vSw);
+      if (Math.abs(vCoil) > maxKickVCoil) maxKickVCoil = Math.abs(vCoil);
+      if (vCoil < minSignedVCoil) minSignedVCoil = vCoil;
+      if (f >= 45) {
+        sumOpenTailI += evaluateProbe(pICoil, ctrl.state, diag, iCoilIdx);
+      }
+      if (f === 59) {
+        const snapOpen = await ctrl.gpuEngine!.readSnapshot();
+        phiOpen = Math.abs(yeeSubBoxMagneticFlux(snapOpen, ctx, L05_CORE_BOX));
+      }
     }
+    const openTailI = Math.abs(sumOpenTailI / 15);
 
-    return { steadyClosedI, steadyClosedVSwitch, maxOpenVSwitch, maxKickVCoil };
+    return {
+      steadyClosedI,
+      steadyClosedVSwitch,
+      openTailI,
+      phiClosed,
+      phiOpen,
+      maxOpenVSwitch,
+      maxKickVCoil,
+      minSignedVCoil,
+    };
   } finally {
     ctrl.gpuEngine?.destroy();
     resetMaterialsToDefault();
@@ -736,7 +792,7 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
   }
 
   if (cfg.includeInductorTransient && hasPreset('f5-inductor')) {
-    const estimatedCostSteps = (75 + 20) * STEPS_PER_FRAME;
+    const estimatedCostSteps = (75 + 60) * 16;
     for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
       jobs.push({
         jobIndex: jobs.length,
@@ -1119,25 +1175,41 @@ export function summarizeLessonContracts(
   if (cfg.includeInductorTransient && hasPreset('f5-inductor')) {
     const steadyClosedISeedMeans: number[] = [];
     const steadyClosedVSwitchSeedMeans: number[] = [];
+    const openTailISeedMeans: number[] = [];
+    const phiClosedSeedMeans: number[] = [];
+    const phiOpenSeedMeans: number[] = [];
     const maxOpenVSwitchSeedMeans: number[] = [];
     const maxKickVCoilSeedMeans: number[] = [];
+    const minSignedVCoilSeedMeans: number[] = [];
     for (let k = 0; k < cfg.seeds.length; k++) {
       const seed = cfg.seeds[k]!;
       const res = nextResult('inductorTransient', (j) => j.seed === seed && j.seedIndex === k);
       steadyClosedISeedMeans.push(res.steadyClosedI);
       steadyClosedVSwitchSeedMeans.push(res.steadyClosedVSwitch);
+      openTailISeedMeans.push(res.openTailI);
+      phiClosedSeedMeans.push(res.phiClosed);
+      phiOpenSeedMeans.push(res.phiOpen);
       maxOpenVSwitchSeedMeans.push(res.maxOpenVSwitch);
       maxKickVCoilSeedMeans.push(res.maxKickVCoil);
+      minSignedVCoilSeedMeans.push(res.minSignedVCoil);
     }
     inductorTransient = {
       steadyClosedISeedMeans,
       steadyClosedVSwitchSeedMeans,
+      openTailISeedMeans,
+      phiClosedSeedMeans,
+      phiOpenSeedMeans,
       maxOpenVSwitchSeedMeans,
       maxKickVCoilSeedMeans,
+      minSignedVCoilSeedMeans,
       steadyClosedIMean: mean(steadyClosedISeedMeans),
       steadyClosedVSwitchMean: mean(steadyClosedVSwitchSeedMeans),
+      openTailIMean: mean(openTailISeedMeans),
+      phiClosedMean: mean(phiClosedSeedMeans),
+      phiOpenMean: mean(phiOpenSeedMeans),
       maxOpenVSwitchMean: mean(maxOpenVSwitchSeedMeans),
       maxKickVCoilMean: mean(maxKickVCoilSeedMeans),
+      minSignedVCoilMean: mean(minSignedVCoilSeedMeans),
     };
   }
 

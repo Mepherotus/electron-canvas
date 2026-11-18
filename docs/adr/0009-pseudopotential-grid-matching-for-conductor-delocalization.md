@@ -25,3 +25,7 @@ Interactive lesson presets (`STAGE1_EXPERIMENTS` in `src/ui/experiments.ts`) sta
 
 ## Amendment (November 2026) — CPU solver retirement
 `src/sim/forces.ts` is frozen and retired under [ADR-0021](./0021-gpu-only-architecture-and-cpu-solver-retirement.md). This decision now applies to the WebGPU push stage (`src/webgpu/stages/push.ts`); world defaults stay in `src/sim/world.ts`.
+
+## Amendment (November 2026) — `f5-inductor` canonical delocalization
+
+The October amendment's example exception (`f5-inductor` using `coreRepulsion: 0.20` with `relaxCoupling: 0.05`) is superseded. `f5-inductor` now inherits `CANONICAL_LESSON_WORLD` unchanged (`latticeScattering: 'displacementOnly'`, `coreRadius: 0.50`, `coreRepulsion: 0.45`, `heatExchangeRate: 0.10`, `fermiPressure: 0.60`) in `src/ui/experiments.ts`, and its 1-turn, 8-site-wide, 45°-chamfered C-loop places both `ContactMinus` and `ContactPlus` pads outside the 258-site hollow `Vacuum` core. The `>98%` delocalization re-verification requirement applies to this new geometry.

@@ -1,10 +1,11 @@
 /**
- * @module tests/gpu/tier1-fields.test.ts — ADR-0021 Tier 1 Rank 2 analytical GPU verification for `FieldStage` (`halfB`, `updateE`, `solveTheveninDrive`, `applyBridgeDrive`, `boundaryE`, `relaxPhiColor0..3`).
- * @scope Verifies 1D D'Alembert plane-pulse propagation, conducting-wall method-of-images reflection and edge clamping, 1st-order Mur ABC absorption, Ampere current-source injection, 4-color 9-point Mehrstellen discrete eigenmode relaxation, collocated `dirichletBox` Thevenin bridge EMF / stability / Gauss conservation (`B5`, `B8`, `B9`), and single-electrode grounded-pad closed-form charging (`padCount === 1`).
+ * @module tests/gpu/tier1-fields.test.ts — ADR-0021 Tier 1 Rank 1/2 analytical GPU verification for `FieldStage` (`halfB`, `updateE`, `solveTheveninDrive`, `applyBridgeDrive`, `boundaryE`, `relaxPhiColor0..3`), discrete Faraday circulation and magnetic-energy oracles.
+ * @scope Verifies 1D D'Alembert plane-pulse propagation, conducting-wall method-of-images reflection and edge clamping, 1st-order Mur ABC absorption, Ampere current-source injection, 4-color 9-point Mehrstellen discrete eigenmode relaxation, collocated `dirichletBox` Thevenin bridge EMF / stability / Gauss conservation (`B5`, `B8`, `B9`), single-electrode grounded-pad closed-form charging (`padCount === 1`), discrete Faraday balance through an interrupted open-`Switch` loop with `100%` Switch unit-cell confinement, and wide hollow-core vs zero-core bifilar magnetic-energy / reverse-kick scaling (`F5`).
  * @anti-scope Must never import `Engine`, lesson presets, or CPU field steppers.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY bounded-residual or zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
+ * - WHEN `FULL_STEP` runs on an interrupted loop with an open `Switch`, THE test SHALL verify `|(Phi_B^{k+1} - Phi_B^k)/dt + 0.5 * (C^k + C^{k+1})| < 1e-5` and exact `Switch` home-cell confinement without position snapping.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -13,11 +14,22 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { vacuumBox, dirichletBox } from './helpers/microScenes.js';
 import { maxAbsDiff } from './helpers/round.js';
-import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
-import { buildSimState } from '../../src/sim/simState.js';
+import { createScene, paintRect, MaterialCode, type Scene } from '../../src/sim/scene.js';
+import { buildSimState, setSwitchOpen } from '../../src/sim/simState.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
 import { gaussError } from '../../src/sim/poisson.js';
 import { buildElectrodeDriveData } from '../../src/sim/psu.js';
-import { WebGPUEngine } from '../../src/webgpu/engine.js';
+import { CANONICAL_LESSON_WORLD } from '../../src/sim/world.js';
+import { evaluateProbe, type Probe } from '../../src/ui/probes.js';
+import { FULL_STEP, WebGPUEngine } from '../../src/webgpu/engine.js';
+import {
+  evaluatorContext,
+  snapshotTotalCharge,
+  yeeSubBoxElectricCirculation,
+  yeeSubBoxMagneticEnergy,
+  yeeSubBoxMagneticFlux,
+  type YeeSubBox,
+} from '../../src/webgpu/evaluators.js';
 import { FieldStage } from '../../src/webgpu/stages/fields.js';
 
 let device: GPUDevice;
@@ -433,4 +445,211 @@ describe('Tier 1 Rank 2: FieldStage Analytical Oracles', () => {
       }
     });
   });
+
+  it(
+    'conserves discrete Faraday circulation, Gauss law and Switch unit-cell confinement through an interrupted open-switch loop',
+    async () => {
+      await withValidationScope(device, async () => {
+        const scene = createScene(36, 24, 1);
+        paintRect(scene, 4, 4, 9, 11, MaterialCode.ContactMinus);
+        paintRect(scene, 4, 13, 9, 20, MaterialCode.ContactPlus);
+        paintRect(scene, 9, 4, 31, 8, MaterialCode.Metal);
+        paintRect(scene, 15, 4, 18, 8, MaterialCode.Switch);
+        paintRect(scene, 27, 4, 31, 20, MaterialCode.Metal);
+        paintRect(scene, 9, 16, 31, 20, MaterialCode.Metal);
+        scene.source = { voltage: 8.0, on: true };
+
+        const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD });
+        const ctx = evaluatorContext(state);
+        const coreBox: YeeSubBox = { i0: 20, i1: 50, j0: 16, j1: 32 };
+        const dt = state.world.dt;
+
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          gpu.setSource(8.0, true);
+          // Bridge-stability guard: an 8 V driven loop stays O(1) V/cell, while a
+          // sign-flipped Thevenin feedback grows ~1e6x in 20 steps and would wedge
+          // the later readback loop; fail fast before the 400-step warmup.
+          for (let step = 0; step < 20; step++) {
+            gpu.runStages(FULL_STEP);
+          }
+          const snapGuard = await gpu.readSnapshot();
+          let maxExGuard = 0;
+          for (const v of snapGuard.ex) maxExGuard = Math.max(maxExGuard, Math.abs(v));
+          expect(maxExGuard).toBeLessThan(1e3);
+          for (let step = 20; step < 400; step++) {
+            gpu.runStages(FULL_STEP);
+          }
+          const snapClosed = await gpu.readSnapshot();
+          const phiClosed = yeeSubBoxMagneticFlux(snapClosed, ctx, coreBox);
+          expectPositiveNorm('closed |Phi_B|', phiClosed);
+          expect(Math.abs(phiClosed)).toBeGreaterThan(0.5);
+
+          const switchElectrons: Array<{ index: number; homeI: number; homeJ: number }> = [];
+          for (let i = 0; i < snapClosed.electrons.x.length; i++) {
+            if (snapClosed.electrons.bound[i] !== ElectronBoundState.Free) continue;
+            const si = Math.floor(snapClosed.electrons.x[i]!);
+            const sj = Math.floor(snapClosed.electrons.y[i]!);
+            if (si >= 15 && si < 18 && sj >= 4 && sj < 8) {
+              switchElectrons.push({ index: i, homeI: si, homeJ: sj });
+            }
+          }
+          expect(switchElectrons.length).toBeGreaterThanOrEqual(10);
+
+          state.grid.ex.set(snapClosed.ex);
+          state.grid.ey.set(snapClosed.ey);
+          state.grid.rho.set(snapClosed.rho);
+          const gaussBefore = gaussError(state.grid);
+          const qBefore = snapshotTotalCharge(snapClosed);
+
+          setSwitchOpen(state, true);
+          gpu.setSwitchOpen(true);
+          gpu.runStages(FULL_STEP);
+
+          const snapAfter1 = await gpu.readSnapshot();
+          state.grid.ex.set(snapAfter1.ex);
+          state.grid.ey.set(snapAfter1.ey);
+          state.grid.rho.set(snapAfter1.rho);
+          const gaussAfter1 = gaussError(state.grid);
+          const qAfter1 = snapshotTotalCharge(snapAfter1);
+          expect(Math.abs(gaussAfter1 - gaussBefore)).toBeLessThan(1e-5);
+          expect(Math.abs(qAfter1 - qBefore)).toBeLessThan(1e-4);
+
+          let phiPrev = yeeSubBoxMagneticFlux(snapAfter1, ctx, coreBox);
+          let circPrev = yeeSubBoxElectricCirculation(snapAfter1, ctx, coreBox);
+          let maxResidual = 0;
+          let maxCirc = Math.abs(circPrev);
+          for (let k = 0; k < 112; k++) {
+            gpu.runStages(FULL_STEP);
+            const snap = await gpu.readSnapshot();
+            const phiNext = yeeSubBoxMagneticFlux(snap, ctx, coreBox);
+            const circNext = yeeSubBoxElectricCirculation(snap, ctx, coreBox);
+            const residual = Math.abs((phiNext - phiPrev) / dt + 0.5 * (circPrev + circNext));
+            if (residual > maxResidual) maxResidual = residual;
+            const absCirc = Math.abs(circNext);
+            if (absCirc > maxCirc) maxCirc = absCirc;
+            phiPrev = phiNext;
+            circPrev = circNext;
+          }
+          expect(maxCirc).toBeGreaterThan(0.1);
+          expect(maxResidual).toBeLessThan(1e-5);
+
+          const snapFinal = await gpu.readSnapshot();
+          let confined = 0;
+          for (const rec of switchElectrons) {
+            const si = Math.floor(snapFinal.electrons.x[rec.index]!);
+            const sj = Math.floor(snapFinal.electrons.y[rec.index]!);
+            if (
+              si === rec.homeI &&
+              sj === rec.homeJ &&
+              snapFinal.electrons.bound[rec.index] === ElectronBoundState.Free
+            ) {
+              confined++;
+            }
+          }
+          expect(confined).toBe(switchElectrons.length);
+        } finally {
+          gpu.destroy();
+        }
+      });
+    },
+    60_000,
+  );
+
+  it(
+    'stores >= 3x magnetic energy and produces >= 3x reverse inductive kick in a wide hollow-core loop vs a zero-core bifilar hairpin',
+    async () => {
+      await withValidationScope(device, async () => {
+        interface LoopResult {
+          uB: number;
+          maxReverseBackEmf: number;
+        }
+
+        const measureLoop = async (
+          paint: (scene: Scene) => void,
+          coilRegion: YeeSubBox,
+          vTermProbe: Probe,
+        ): Promise<LoopResult> => {
+          const scene = createScene(84, 52, 1);
+          paint(scene);
+          scene.source = { voltage: 14.0, on: true };
+          const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD });
+          const ctx = evaluatorContext(state);
+          const gpu = await WebGPUEngine.create(device, state);
+          try {
+            gpu.setSource(14.0, true);
+            // Same fast divergence guard as the Faraday loop: a sign-flipped bridge
+            // solve would otherwise hang the 1,200-step warmup before its assertion.
+            for (let step = 0; step < 20; step++) {
+              gpu.runStages(FULL_STEP);
+            }
+            const snapGuard = await gpu.readSnapshot();
+            let maxExGuard = 0;
+            for (const v of snapGuard.ex) maxExGuard = Math.max(maxExGuard, Math.abs(v));
+            expect(maxExGuard).toBeLessThan(1e3);
+            for (let step = 20; step < 1200; step++) {
+              gpu.runStages(FULL_STEP);
+            }
+            const snapClosed = await gpu.readSnapshot();
+            const uB = yeeSubBoxMagneticEnergy(snapClosed, ctx, coilRegion);
+            expectPositiveNorm('closed-loop uB', uB);
+
+            setSwitchOpen(state, true);
+            gpu.setSwitchOpen(true);
+            let maxReverseBackEmf = 0;
+            // 480 two-step samples = 960 open steps, matching the L05 collector's 60 x 16-step
+            // open frames; the first reverse terminal lobe peaks around step 950.
+            for (let batch = 0; batch < 480; batch++) {
+              for (let k = 0; k < 2; k++) {
+                gpu.runStages(FULL_STEP);
+              }
+              const snap = await gpu.readSnapshot();
+              state.grid.ex.set(snap.ex);
+              state.grid.ey.set(snap.ey);
+              const vTerm = evaluateProbe(vTermProbe, state);
+              if (-vTerm > maxReverseBackEmf) maxReverseBackEmf = -vTerm;
+            }
+            return { uB, maxReverseBackEmf };
+          } finally {
+            gpu.destroy();
+          }
+        };
+
+        const loopRes = await measureLoop(
+          (scene) => {
+            paintRect(scene, 8, 7, 17, 25, MaterialCode.ContactMinus);
+            paintRect(scene, 8, 27, 17, 45, MaterialCode.ContactPlus);
+            paintRect(scene, 17, 7, 52, 13, MaterialCode.Metal);
+            paintRect(scene, 23, 7, 25, 13, MaterialCode.Switch);
+            paintRect(scene, 46, 7, 52, 45, MaterialCode.Metal);
+            paintRect(scene, 17, 39, 52, 45, MaterialCode.Metal);
+          },
+          { i0: 34, i1: 104, j0: 14, j1: 90 },
+          { id: 'vt', type: 'voltmeter', label: 'V_t', ax: 30, ay: 10, bx: 30, by: 42 },
+        );
+        const hpRes = await measureLoop(
+          (scene) => {
+            paintRect(scene, 8, 19, 17, 25, MaterialCode.ContactMinus);
+            paintRect(scene, 8, 25, 17, 26, MaterialCode.Insulator);
+            paintRect(scene, 8, 26, 17, 32, MaterialCode.ContactPlus);
+            paintRect(scene, 17, 19, 74, 25, MaterialCode.Metal);
+            paintRect(scene, 23, 19, 25, 25, MaterialCode.Switch);
+            paintRect(scene, 17, 25, 68, 26, MaterialCode.Insulator);
+            paintRect(scene, 68, 19, 74, 32, MaterialCode.Metal);
+            paintRect(scene, 17, 26, 74, 32, MaterialCode.Metal);
+          },
+          { i0: 34, i1: 148, j0: 38, j1: 64 },
+          { id: 'vt', type: 'voltmeter', label: 'V_t', ax: 30, ay: 22, bx: 30, by: 29 },
+        );
+
+        expect(loopRes.uB).toBeGreaterThan(50.0);
+        expect(loopRes.uB).toBeGreaterThanOrEqual(3.0 * hpRes.uB);
+        expect(loopRes.maxReverseBackEmf).toBeGreaterThan(1.0);
+        expect(loopRes.maxReverseBackEmf).toBeGreaterThanOrEqual(
+          3.0 * Math.max(hpRes.maxReverseBackEmf, 0.25),
+        );
+      });
+    },
+    180_000,
+  );
 });

@@ -44,7 +44,7 @@
     },
     {
       "id": "f5-inductor",
-      "title": "5. Spiral Coil Inductor & Magnetic Kick",
+      "title": "5. Hollow-Core Coil Inductor & Magnetic Kick",
       "subtitle": "Magnetic induction opposes current changes and produces an inductive kick",
       "file": "f5-inductor.json",
       "hasPrediction": true,

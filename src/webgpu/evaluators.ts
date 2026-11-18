@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
- * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
+ * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `yeeSubBoxMagneticFlux`, `yeeSubBoxMagneticEnergy`, `yeeSubBoxElectricCirculation`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
@@ -11,6 +11,9 @@
  * - WHEN `continuityResidual` is called on integer `accum` slices `rho0`, `rho1`, `jx`, and `jy`, THE evaluators module SHALL return the maximum absolute discrete continuity residual `|(rho1 - rho0) + (jxCurr - jxPrev) + (jyCurr - jyPrev)|` across all `(nx + 1) * (ny + 1)` nodes with out-of-bounds faces treated as `0`.
  * - WHEN `yeeSubBoxInwardPoyntingPower` is called on a `YeeSubBox`, THE evaluators module SHALL telescope `S = eps0 * c^2 * (E x B)` through every face of the dual Yee sub-box using two-cell-averaged `Bz`, so vacuum `dU_EM - integral(Phi_in) dt` vanishes at `O(dt^2)`.
  * - WHEN `yeeSubBoxEmEnergy` is called on a `YeeSubBox`, THE evaluators module SHALL weight shared boundary `Ex`/`Ey` faces by the boundary trapezoid `0.5` and interior faces by `1.0`.
+ * - WHEN `yeeSubBoxMagneticFlux` is called on a `YeeSubBox`, THE evaluators module SHALL return `sum(Bz) * dx^2` over `i in [i0, i1)`, `j in [j0, j1)` so the discrete Faraday balance `dPhi_B/dt + C(E)` telescopes.
+ * - WHEN `yeeSubBoxMagneticEnergy` is called on a `YeeSubBox`, THE evaluators module SHALL return `0.5 * eps0 * c^2 * sum(Bz^2) * dx^2` with `1 / mu0 = eps0 * c^2`.
+ * - WHEN `yeeSubBoxElectricCirculation` is called on a `YeeSubBox`, THE evaluators module SHALL accumulate the counter-clockwise boundary loop `oint E . dl` as bottom-minus-top `Ex * dx` plus right-minus-left `Ey * dx`.
  * - WHEN `subBoxEnergyAndBathPower` is called, THE evaluators module SHALL add the exact per-step Dunkel-Hanggi Langevin bath power for in-box `Bound` electrons and, under `dampedWall`, `Free` electrons, plus all in-box nuclei, and restrict `fermiEnergy` to the same sub-box with node weights `1.0`/`0.5`/`0.25`/`0`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -420,6 +423,74 @@ export function yeeSubBoxEmEnergy(
     }
   }
   return 0.5 * (eps0 * (sumEx2 + sumEy2) + eps0 * c * c * sumBz2) * (dx * dx);
+}
+
+/**
+ * Discrete magnetic flux `Phi_B = sum(Bz) * dx^2` through the Yee cells of a
+ * dual-Yee sub-box, paired with `yeeSubBoxElectricCirculation` for the discrete
+ * Faraday balance `(Phi_B^{k+1} - Phi_B^k) / dt + 0.5 * (C^k + C^{k+1}) = O(dt^2)`.
+ */
+export function yeeSubBoxMagneticFlux(
+  snap: GpuSnapshot,
+  ctx: EvaluatorContext,
+  box: YeeSubBox,
+): number {
+  const { dx, nx, ny } = subBoxDims(ctx);
+  assertSubBox(box, nx, ny);
+  const { i0, i1, j0, j1 } = box;
+  let sumBz = 0;
+  for (let j = j0; j < j1; j++) {
+    for (let i = i0; i < i1; i++) {
+      sumBz += snap.bz[j * nx + i]!;
+    }
+  }
+  return sumBz * (dx * dx);
+}
+
+/**
+ * Magnetic energy `U_B = 0.5 / mu0 * int Bz^2 dA` inside a dual-Yee sub-box with
+ * `1 / mu0 = eps0 * c^2` and one Yee cell per `bz` sample.
+ */
+export function yeeSubBoxMagneticEnergy(
+  snap: GpuSnapshot,
+  ctx: EvaluatorContext,
+  box: YeeSubBox,
+): number {
+  const { dx, nx, ny, eps0, c } = subBoxDims(ctx);
+  assertSubBox(box, nx, ny);
+  const { i0, i1, j0, j1 } = box;
+  let sumBzSq = 0;
+  for (let j = j0; j < j1; j++) {
+    for (let i = i0; i < i1; i++) {
+      const bz = snap.bz[j * nx + i]!;
+      sumBzSq += bz * bz;
+    }
+  }
+  return 0.5 * eps0 * c * c * sumBzSq * (dx * dx);
+}
+
+/**
+ * Counter-clockwise discrete electric circulation `C(E) = oint E . dl` around
+ * the boundary of a dual-Yee sub-box, using bottom/top `Ex` rows and left/right
+ * `Ey` columns.
+ */
+export function yeeSubBoxElectricCirculation(
+  snap: GpuSnapshot,
+  ctx: EvaluatorContext,
+  box: YeeSubBox,
+): number {
+  const { dx, nx, ny } = subBoxDims(ctx);
+  assertSubBox(box, nx, ny);
+  const { i0, i1, j0, j1 } = box;
+  const strideEy = nx + 1;
+  let circ = 0;
+  for (let i = i0; i < i1; i++) {
+    circ += (snap.ex[j0 * nx + i]! - snap.ex[j1 * nx + i]!) * dx;
+  }
+  for (let j = j0; j < j1; j++) {
+    circ += (snap.ey[j * strideEy + i1]! - snap.ey[j * strideEy + i0]!) * dx;
+  }
+  return circ;
 }
 
 /**

@@ -1,10 +1,10 @@
 /**
- * @module tests/webgpu/evaluators.test.ts — Pure closed-form unit tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `subBoxEnergyAndBathPower`) and silent-zero test guards.
- * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, dual-Yee-face Poynting flux, boundary-trapezoid sub-box field energy, Langevin bath power, and guard helpers without requiring a Dawn device.
+ * @module tests/webgpu/evaluators.test.ts — Pure closed-form unit tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `yeeSubBoxMagneticFlux`, `yeeSubBoxMagneticEnergy`, `yeeSubBoxElectricCirculation`, `subBoxEnergyAndBathPower`) and silent-zero test guards.
+ * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, dual-Yee-face Poynting flux, boundary-trapezoid sub-box field energy, discrete Faraday sub-box flux/circulation, magnetic energy `0.5 * eps0 * c^2 * sum Bz^2 * dx^2`, Langevin bath power, and guard helpers without requiring a Dawn device.
  * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
  * @invariants
  * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
- * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, `docs/audits/PHYS-1A-mutants.json`, and `docs/audits/PHYS-1B1-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
+ * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, `docs/audits/PHYS-1A-mutants.json`, `docs/audits/PHYS-1B1-mutants.json`, and `docs/audits/PHYS-1C-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -18,6 +18,9 @@ import {
   continuityResidual,
   yeeSubBoxInwardPoyntingPower,
   yeeSubBoxEmEnergy,
+  yeeSubBoxMagneticFlux,
+  yeeSubBoxMagneticEnergy,
+  yeeSubBoxElectricCirculation,
   subBoxEnergyAndBathPower,
   type EvaluatorContext,
 } from '../../src/webgpu/evaluators.js';
@@ -648,6 +651,61 @@ describe('Yee sub-box Poynting, field energy and Langevin bath oracles', () => {
     }
     // 3 columns x (0.5 + 1 + 1 + 0.5) rows x 0.5 * eps0 * dx^2 = 1.125
     expect(yeeSubBoxEmEnergy(snap, ctx, box)).toBeCloseTo(1.125, 9);
+  });
+
+  it('P11: sums Bz over Yee cells and scales by the cell area dx^2', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: 1, epsilon0: 1 },
+    });
+    const nx = Math.round(ctx.width / ctx.world.dx);
+    const fluxBox = { i0: 2, i1: 4, j0: 2, j1: 4 };
+    for (let j = fluxBox.j0; j < fluxBox.j1; j++) {
+      for (let i = fluxBox.i0; i < fluxBox.i1; i++) {
+        snap.bz[j * nx + i] = 2;
+      }
+    }
+    // 4 Yee cells x Bz = 2 x dx^2 = 0.25 -> 2.0 (a dx scaling would give 4.0)
+    expect(yeeSubBoxMagneticFlux(snap, ctx, fluxBox)).toBeCloseTo(2.0, 9);
+  });
+
+  it('P12: magnetic energy includes 1 / mu0 = eps0 * c^2 and the Yee cell area', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: 5, epsilon0: 1 },
+    });
+    const nx = Math.round(ctx.width / ctx.world.dx);
+    const energyBox = { i0: 2, i1: 4, j0: 2, j1: 4 };
+    for (let j = energyBox.j0; j < energyBox.j1; j++) {
+      for (let i = energyBox.i0; i < energyBox.i1; i++) {
+        snap.bz[j * nx + i] = 2;
+      }
+    }
+    // 0.5 * eps0 * c^2 * 4 cells * Bz^2 = 4 * dx^2 = 0.25 -> 50.0
+    expect(yeeSubBoxMagneticEnergy(snap, ctx, energyBox)).toBeCloseTo(50.0, 9);
+  });
+
+  it('P13: circulates E counter-clockwise with bottom-minus-top Ex and right-minus-left Ey', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: 4,
+      height: 4,
+      world: { c: 1, epsilon0: 1 },
+    });
+    const nx = Math.round(ctx.width / ctx.world.dx);
+    const strideEy = nx + 1;
+    const circBox = { i0: 2, i1: 4, j0: 2, j1: 4 };
+    for (let i = circBox.i0; i < circBox.i1; i++) {
+      snap.ex[circBox.j0 * nx + i] = 1;
+      snap.ex[circBox.j1 * nx + i] = 2;
+    }
+    for (let j = circBox.j0; j < circBox.j1; j++) {
+      snap.ey[j * strideEy + circBox.i0] = 8;
+      snap.ey[j * strideEy + circBox.i1] = 4;
+    }
+    // (1 - 2) * 2 * 0.5 + (4 - 8) * 2 * 0.5 = -1 - 4 = -5
+    expect(yeeSubBoxElectricCirculation(snap, ctx, circBox)).toBeCloseTo(-5.0, 9);
   });
 
   it('P10: exact Dunkel-Hanggi bath power heats a cold damped free electron', () => {

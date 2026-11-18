@@ -7,7 +7,7 @@
  * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), Option `L03-A` neck conductance gain (`G_neck(6) / G_neck(3) >= 1.60` from `|I_wide| / |dV_neck|` over `400 + 1,400` steps), and series current gain (`|I_wide(6)| / |I_wide(3)| >= 1.20`).
  * - `F3` (`f3-energy-through-field`) Tier 2 contract at `8.0 V` (`warm: 800`, `window: 1,200`): `topHalo = { i0: 38, i1: 102, j0: 49, j1: 57 }` sits in a vacuum halo outside the pads (`subBoxBridgeShare < 0.05`) and the 25-pair sliding-endpoint balance `=|intPoynting - (dU + intBath)| / max(...)` stays `<= 0.32` across seeds `1..3`.
  * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC, deferred `PHYS-2A`) displacement current (`I_AC,rms > 0.15 A`).
- * - `L05` (`f5-inductor`, deferred `PHYS-1C`): closed-switch conduction (`steadyClosedI > 0.20 A`), `V_switch` open-gap voltage smoke check (`maxOpenVSwitch > 0.50 V`), and `it.fails` coil back-EMF (`peak |V_coil| > |V_source| = 8.0 V`, owned by `PHYS-1C`).
+ * - `L05` (`f5-inductor`) Tier 2 transient contract via `runInductorTransientSeed(1, device)`: closed conduction (`steadyClosedI > 0.50 A`), closed switch span (`steadyClosedVSwitch < 1.20 V`), 2D Ampere-turn non-cancellation (`L05_CORE_BOX` flux ratio `phiClosed / steadyClosedI` in `[7.296, 10.944]` with `phiClosed > 10.0`), post-open tail current (`openTailI < 0.15 * steadyClosedI`), flux collapse (`phiOpen < 0.50 * phiClosed`), and inductive flyback over-voltage (`maxOpenVSwitch > 8.0 V`) with coil polarity reversal (`minSignedVCoil < -0.50 V`), plus `subBoxBridgeShare < 0.02`.
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
@@ -37,11 +37,14 @@ import {
 } from '../../src/webgpu/evaluators.js';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { expectPositiveNorm, withValidationScope } from './helpers/guard.js';
+import {
+  L05_CORE_BOX,
+  runInductorTransientSeed,
+} from '../long/helpers/lessonContractsCollect.js';
 
 let device: GPUDevice;
 let l03NeckConductanceRatio: number | undefined;
 let l03NeckCurrentRatio: number | undefined;
-let l05MaxKickVCoil: number | undefined;
 
 beforeAll(async () => {
   device = await getTestDevice();
@@ -648,73 +651,25 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   );
 
   it(
-    'L05 (f5-inductor, deferred PHYS-1C): closed-switch conduction, V_switch open-switch gap voltage smoke check, and finite V_coil companion norm',
+    'L05 (f5-inductor) hollow-core coil transient: closed conduction, Ampere-turn non-cancellation, open-switch flyback over-voltage and coil polarity reversal',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f5-inductor');
-        const vCoilProbe: Probe = {
-          id: 'v-coil',
-          type: 'voltmeter',
-          label: 'V_coil',
-          ax: 16,
-          ay: 17,
-          bx: 48,
-          by: 17,
-        };
-        session.probes.push(vCoilProbe);
-        const ctrl = new SimulationController({ session });
-        try {
-          await ctrl.rebuildEngines(device);
-          ctrl.syncGpuProbes();
-          ctrl.session.running = true;
+        expect(subBoxBridgeShare(session.scene, session.world, L05_CORE_BOX)).toBeLessThan(0.02);
 
-          const iCoilIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_coil');
-          const vSwitchIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_switch');
-          const vCoilIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_coil');
-          const pICoil = ctrl.session.probes[iCoilIdx]!;
-          const pVSwitch = ctrl.session.probes[vSwitchIdx]!;
-          const pVCoil = ctrl.session.probes[vCoilIdx]!;
-
-          let steadyClosedI = 0;
-          for (let f = 0; f < 75; f++) {
-            const diag = await ctrl.stepFrameSettled();
-            if (f === 74) {
-              steadyClosedI = Math.abs(evaluateProbe(pICoil, ctrl.state, diag, iCoilIdx));
-            }
-          }
-
-          ctrl.setSwitchOpen(true);
-          let maxOpenVSwitch = 0;
-          let maxKickVCoil = 0;
-          for (let f = 0; f < 20; f++) {
-            const diag = await ctrl.stepFrameSettled();
-            const vSw = Math.abs(evaluateProbe(pVSwitch, ctrl.state, diag, vSwitchIdx));
-            const vCoil = Math.abs(evaluateProbe(pVCoil, ctrl.state, diag, vCoilIdx));
-            if (vSw > maxOpenVSwitch) maxOpenVSwitch = vSw;
-            if (vCoil > maxKickVCoil) maxKickVCoil = vCoil;
-          }
-
-          expect(steadyClosedI).toBeGreaterThan(0.20);
-          expect(maxOpenVSwitch).toBeGreaterThan(0.50);
-          expect(Number.isFinite(maxKickVCoil) && maxKickVCoil > 0.1).toBe(true);
-          l05MaxKickVCoil = maxKickVCoil;
-        } finally {
-          ctrl.gpuEngine?.destroy();
-          resetMaterialsToDefault();
-        }
+        const res = await runInductorTransientSeed(1, device);
+        expect(res.steadyClosedI).toBeGreaterThan(0.50);
+        expect(res.steadyClosedVSwitch).toBeLessThan(1.20);
+        expect(res.openTailI).toBeLessThan(0.15 * res.steadyClosedI);
+        expect(res.phiClosed).toBeGreaterThan(10.0);
+        expect(res.phiClosed / res.steadyClosedI).toBeGreaterThanOrEqual(7.296);
+        expect(res.phiClosed / res.steadyClosedI).toBeLessThanOrEqual(10.944);
+        expect(res.phiOpen).toBeLessThan(0.50 * res.phiClosed);
+        expect(res.maxOpenVSwitch).toBeGreaterThan(8.0);
+        expect(res.minSignedVCoil).toBeLessThan(-0.50);
       });
     },
     180_000,
-  );
-
-  // Known physical failure owned by PHYS-1C (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
-  // Opening the switch on f5-inductor produces peak |V_coil| ~ 2.39 V across (16, 17) -> (48, 17), below |V_source| = 8.0 V.
-  it.fails(
-    'L05 inductor Faraday back-EMF: opening switch under load produces peak |V_coil| > |V_source| = 8.0 V across coil leads (owned by PHYS-1C)',
-    () => {
-      expect(l05MaxKickVCoil).toBeDefined();
-      expect(l05MaxKickVCoil!).toBeGreaterThan(8.0);
-    },
   );
 
   it(

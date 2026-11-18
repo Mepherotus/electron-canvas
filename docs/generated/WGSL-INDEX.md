@@ -12,7 +12,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:18` | 4 | 5 |
 | `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:21` | 10 | 8 |
 | `WGSL_PUMP` | `src/webgpu/stages/pump.ts:19` | 1 | 5 |
-| `WGSL_PUSH` | `src/webgpu/stages/push.ts:30` | 2 | 8 |
+| `WGSL_PUSH` | `src/webgpu/stages/push.ts:31` | 2 | 8 |
 | `WGSL_THERMOSTAT` | `src/webgpu/stages/thermostat.ts:20` | 4 | 7 |
 | `WGSL_STRUCTS` | `src/webgpu/wgsl/common.ts:17` | 0 | 0 |
 | `WGSL_GROUP0` | `src/webgpu/wgsl/common.ts:123` | 0 | 0 |
@@ -190,7 +190,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `oneUlpBelow`, `nibbleSum`, `denseWFixedForPad`, `sampleMaxwellJuttnerVel`, `applyReservoirCicDelta`
 
-## `WGSL_PUSH` — `src/webgpu/stages/push.ts:30`
+## `WGSL_PUSH` — `src/webgpu/stages/push.ts:31`
 
 - Host: `src/webgpu/stages/push.ts::WGSL_PUSH` in [src/webgpu/stages/push.ts](../../src/webgpu/stages/push.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, `WGSL_SLOT_ANCHOR`
@@ -226,7 +226,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Functions of `WGSL_PUSH`
 
-`oneUlpBelow`, `reflectIntoCell`, `borisPush`, `computeDelta`, `isConductorCode`, `isSemiconductorCode`, `isPAcceptorCode`, `isIntrinsicSemiconductorCode`, `isPDopedSite`, `effectiveOffset`, `transitionDeltaMat`, `transitionDelta`, `crossBarrier4Mom`, `handleXCrossing`, `handleYCrossing`, `fermiSitePass`, `crossMaterialBoundary`, `reflectDomain`, `siteMatSafe`, `confineToMaterial`, `recordCrossing`, `sampleNucleusForceE`
+`oneUlpBelow`, `reflectIntoCell`, `borisPush`, `computeDelta`, `isConductorCode`, `isSemiconductorCode`, `isPAcceptorCode`, `isIntrinsicSemiconductorCode`, `isPDopedSite`, `transitionDelta`, `crossBarrier4Mom`, `handleXCrossing`, `handleYCrossing`, `fermiSitePass`, `crossMaterialBoundary`, `reflectDomain`, `siteMatSafe`, `confineToMaterial`, `recordCrossing`, `sampleNucleusForceE`
 
 ## `WGSL_THERMOSTAT` — `src/webgpu/stages/thermostat.ts:20`
 

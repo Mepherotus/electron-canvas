@@ -760,8 +760,12 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         kind: 'inductorTransient',
         steadyClosedI: 0.1 * job.seed,
         steadyClosedVSwitch: 0.01 * job.seed,
+        openTailI: 0.001 * job.seed,
+        phiClosed: 2.0 * job.seed,
+        phiOpen: 0.1 * job.seed,
         maxOpenVSwitch: 2.0 * job.seed,
         maxKickVCoil: 3.0 * job.seed,
+        minSignedVCoil: -1.0 * job.seed,
       };
     case 'psuWave':
       return {
