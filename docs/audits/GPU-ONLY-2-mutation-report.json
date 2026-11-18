@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/GPU-ONLY-2-mutants.json",
   "mutantsSha256": "3f785f45e9a1dfef7e96025a658b3d8531c4bad572af2f1d6df6085ec63222d5",
-  "gitHead": "1d6e7bdf54bcdc6d4162c5962a5f7067fefdd7ed",
-  "updatedAt": "2026-11-17T15:56:09.685Z",
+  "gitHead": "e0c63d25ec6aa533344d62ed53029676c3cb02f7",
+  "updatedAt": "2026-11-18T13:29:17.028Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -163,7 +163,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-11-17T15:56:09.685Z",
+      "timestamp": "2026-11-18T13:29:17.028Z",
       "typecheckRan": true,
       "counts": {
         "total": 13,
@@ -180,8 +180,8 @@
           "diffHash": "35ab6b8cacca",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected Float64Array[ 2.40130810206756, …(21.60503619001247) ] to deeply equal Float64Array[ 2.1694470327347517, …(21.73672784725204) ] | at tests/sim/simState.test.ts:25:31 | at file://Projects/Electron%",
-          "durationMs": 4702
+          "failingAssertion": "AssertionError: expected Float64Array[ 2.40130810206756, …(21.60503619001247) ] to deeply equal Float64Array[ 2.1694470327347517, …(21.73672784725204) ] | at tests/sim/simState.test.ts:25:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vi",
+          "durationMs": 3662
         },
         {
           "id": "S2",
@@ -191,8 +191,8 @@
           "diffHash": "456396d29665",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: state.grid.phi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/sim/simState.te",
-          "durationMs": 4355
+          "failingAssertion": "AssertionError: state.grid.phi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/sim/simState.test.ts:35:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 3927
         },
         {
           "id": "S3",
@@ -202,8 +202,8 @@
           "diffHash": "8c3e84d737c8",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 48 to be less than 1e-10 | at tests/sim/simState.test.ts:56:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/Electro",
-          "durationMs": 4248
+          "failingAssertion": "AssertionError: expected 48 to be less than 1e-10 | at tests/sim/simState.test.ts:56:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3926
         },
         {
           "id": "S4",
@@ -213,8 +213,8 @@
           "diffHash": "be11029133fe",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/sim/simState.test.ts:66:57 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects",
-          "durationMs": 4330
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/sim/simState.test.ts:66:57 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3661
         },
         {
           "id": "S5",
@@ -224,8 +224,8 @@
           "diffHash": "0afdf603905c",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0 to be greater than 0 | at tests/sim/simState.test.ts:88:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/Electron%",
-          "durationMs": 4146
+          "failingAssertion": "AssertionError: expected 0 to be greater than 0 | at tests/sim/simState.test.ts:88:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3569
         },
         {
           "id": "S6",
@@ -235,8 +235,8 @@
           "diffHash": "696d4e234008",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected Float64Array[ 0, 0, 0, 0, 0, 0, …(426) ] to deeply equal Float64Array[ 0, 0, 0, 0, 0, 0, …(426) ] | at tests/sim/simState.test.ts:105:32 | at file://node_modules/@vitest",
-          "durationMs": 3896
+          "failingAssertion": "AssertionError: expected Float64Array[ 0, 0, 0, 0, 0, 0, …(426) ] to deeply equal Float64Array[ 0, 0, 0, 0, 0, 0, …(426) ] | at tests/sim/simState.test.ts:105:32 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533",
+          "durationMs": 4194
         },
         {
           "id": "S7",
@@ -246,8 +246,8 @@
           "diffHash": "5826be1f3659",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 1 to be 3 // Object.is equality | at tests/sim/simState.test.ts:126:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects",
-          "durationMs": 4396
+          "failingAssertion": "AssertionError: expected 1 to be 3 // Object.is equality | at tests/sim/simState.test.ts:126:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3820
         },
         {
           "id": "S8",
@@ -257,8 +257,8 @@
           "diffHash": "60f53b52bdcb",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.025 to be close to 0.1, received difference is 0.07500000000000001, but expected 5e-13 | at tests/sim/simState.test.ts:135:24 | at file://node_modules/@vitest/runner/d",
-          "durationMs": 3990
+          "failingAssertion": "AssertionError: expected 0.025 to be close to 0.1, received difference is 0.07500000000000001, but expected 5e-13 | at tests/sim/simState.test.ts:135:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4267
         },
         {
           "id": "S9",
@@ -268,8 +268,8 @@
           "diffHash": "494f814f4077",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 1 to be 4 // Object.is equality | at tests/sim/simState.test.ts:136:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects",
-          "durationMs": 3958
+          "failingAssertion": "AssertionError: expected 1 to be 4 // Object.is equality | at tests/sim/simState.test.ts:136:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4703
         },
         {
           "id": "S10",
@@ -279,8 +279,8 @@
           "diffHash": "598967812db4",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 'absorbing' to be 'conducting' // Object.is equality | at tests/sim/simState.test.ts:143:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file:///hom",
-          "durationMs": 3790
+          "failingAssertion": "AssertionError: expected 'absorbing' to be 'conducting' // Object.is equality | at tests/sim/simState.test.ts:143:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4509
         },
         {
           "id": "S11",
@@ -290,8 +290,8 @@
           "diffHash": "44fdde7c65f6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 20 to be 4 // Object.is equality | at tests/sim/morph.test.ts:104:48 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/E",
-          "durationMs": 3773
+          "failingAssertion": "AssertionError: expected 20 to be 4 // Object.is equality | at tests/sim/morph.test.ts:104:48 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3970
         },
         {
           "id": "S12",
@@ -301,8 +301,8 @@
           "diffHash": "c023b07126f1",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0 to be greater than 0 | at tests/sim/simState.test.ts:165:25 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/Electron",
-          "durationMs": 3611
+          "failingAssertion": "AssertionError: expected 0 to be greater than 0 | at tests/sim/simState.test.ts:165:25 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4550
         },
         {
           "id": "M14",
@@ -312,8 +312,8 @@
           "diffHash": "74b078365204",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://~",
-          "durationMs": 1587
+          "failingAssertion": "AssertionError: expected [Function] to not throw an error but 'RangeError: Bound electron 0 has slot…' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | a",
+          "durationMs": 2477
         }
       ]
     }

@@ -397,3 +397,53 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `thermostatElectrons` (`src/webgpu/stages/thermostat.ts`) converts the kicked proper velocity back to `v` with `1 / sqrt(1 + |u1|^2 / c^2)`, so the evaluator must use the same relation; the handoff only names the mirror source.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-1B2-handoff.md` → pin `gam1 = sqrt(1 + u1Sq * invC2)` and `ke0 = me * |u0|^2 / (gam0 + 1)` in the `subBoxEnergyAndBathPower` bullet.
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §1 item 2 (pin relativistic proper-velocity vs coordinate-velocity variable conventions in evaluator specs)
+
+### 2026-11-18 | PHYS-1C | major | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Reproducing the `F5` Tier 1 geometry-control reverse terminal kick in `tests/gpu/tier1-fields.test.ts` from the handoff's `240 x 2-step` (`480`) open-step sampling window.
+- **Friction:** The handoff pins `sample 480 open steps (240 x 2-step batches)` with `maxReverseBackEmf = max(0, -vTerm) > 1.0 V`, but the `84 x 52` loop's terminal voltage only crosses zero after ~`780` open steps and the first reverse lobe peaks at `vTerm = -3.75 V` around step `952` (global min `-4.98 V` at step ~`1100`); the `480`-step window never leaves the `+2.49 V` forward lobe, so the test fails at `expected 0 to be greater than 1` despite the matched code-fit report of `3.0528 V`.
+- **Impact:** One failed Dawn gate (`tier1-fields` 1/8) plus ~30 minutes of per-step voltage tracing to distinguish a real physics error from a window mismatch.
+- **Workaround:** Sampled `480` two-step batches (`960` open steps, the same open horizon as the `L05` collector's `60 x 16` frames), which captures the first reverse lobe and passes; the window change is recorded in the ladder note.
+- **Suspected cause:** The handoff conflates sample count with step count for the F5 open transient; its pinned reverse-kick number was produced over the `960`-step `L05` horizon, not `480` steps.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-1C-handoff.md` → state the F5 open horizon as `480` two-step samples (`960` steps) and cite the lobe onset step next to `maxReverseBackEmf`.
+- **Status:** open
+
+### 2026-11-18 | PHYS-1C | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Driving `f5-inductor` through `SimulationController` in `runInductorTransientSeed` while reproducing the `L05` flyback contract.
+- **Friction:** The handoff says `call ctrl.setSwitchOpen(true)`, but `SimulationController.setSwitchOpen` (`src/ui/sessionController.ts:1501-1504`) only updates `scene.switchOpen` and the host `SimState`; it never writes `params.switchOpen`, which only `WebGPUEngine.setSwitchOpen` (`src/webgpu/engine.ts:323`) sets. Without an extra `ctrl.gpuEngine!.setSwitchOpen(true)`, the GPU barrier and `reduceDiagnostics` voltmeter branch stay closed during the open frames.
+- **Impact:** ~10 minutes of tracing why the controller-driven L05 run kept the closed-switch probe branch.
+- **Workaround:** Added `ctrl.gpuEngine!.setSwitchOpen(true)` immediately after `ctrl.setSwitchOpen(true)` in `tests/long/helpers/lessonContractsCollect.ts`.
+- **Suspected cause:** The controller's switch setter predates the GPU-only engine split and is not routed through `syncGpuParams`.
+- **Proposed fix:** `src/ui/sessionController.ts` → make `setSwitchOpen` call `this.gpuEngine?.setSwitchOpen(open)` (or `syncGpuParams()`) so controller-driven replays and the UI share one switch path.
+- **Status:** open
+
+### 2026-11-18 | PHYS-1C | minor | tests
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running the Stage C gate `(npm test && timeout 20m bash scripts/test-gpu.sh)` concurrently with `timeout 20m npm run test:long:rtx`.
+- **Friction:** The concurrent RTX Chrome session held `/tmp/electron-canvas-chrome-nvidia.lock` and saturated the CPU; `npm test` reported three `Test timed out in 5000ms` failures in `tests/scripts/gpu-session.test.ts` (re-entrant lock), `tests/scripts/measure.test.ts` (esbuild browser bundle), and `tests/scripts/repo-tools.test.ts` (goldfish REJECT/DEFER approval), while all three pass individually and `npm test` alone is `56/56` files, `1012/1012` tests.
+- **Impact:** One aborted combined gate (`EXIT=1` before the Dawn suite started) and a ~2-minute rerun.
+- **Workaround:** Ran `npm test` alone after the RTX gate finished, then ran the full Dawn suite separately.
+- **Suspected cause:** The three tests depend on a free Chrome lock and bounded subprocess/esbuild timing, so they are not safe to run beside the RTX Chrome gate.
+- **Proposed fix:** `docs/AGENT-COMMANDS.md` § Verify → state that `npm test` and `npm run test:long:rtx` must run sequentially, not concurrently, because the Chrome lock and 5 s subprocess timeouts are shared.
+- **Status:** open
+
+### 2026-11-18 | PHYS-1C | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running the Stage B three-file Dawn gate (`lesson-contracts-collect`, `sessionController`, `lessons-tier2`).
+- **Friction:** The bash tool moved the call to background after its 10-minute cap; the background wrapper then reported `running` after the vitest process had already exited at `lessons-tier2` (39 + 10 tests logged), and the third file (`lesson-contracts-collect`) never ran or logged a summary.
+- **Impact:** One stale job plus a separate rerun of `tests/gpu/lesson-contracts-collect.test.ts` (`6/6` pass in `42 s`).
+- **Workaround:** Killed the stale job and reran the missing file alone.
+- **Suspected cause:** The harness background-job wrapper does not reap or report the child exit when a redirect-only command is moved to background at the cap.
+- **Proposed fix:** `docs/AGENT-COMMANDS.md` § Ladder/gates → prefer one background job per long gate file with an explicit `EXIT=` marker and inspect the log rather than relying on the wrapper status.
+- **Status:** open
+
+### 2026-11-18 | PHYS-1C | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Amending the implementation commit with divergence guards in `tests/gpu/tier1-fields.test.ts` after `mutation:hardened` receipts had already passed.
+- **Friction:** `npx tsx scripts/ladder.ts done PHYS-1C` rejected the gate with `stale; src/ or tests/ changed since 615ee34` for `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, and `PHYS-1A`, even though none of those specs target `tests/gpu/tier1-fields.test.ts`; the staleness check compares each receipt's `gitHead` against the whole tree, so a one-file test hardening invalidated four unrelated 56-mutant receipts and forced a second hardened sweep.
+- **Impact:** One refused `ladder done` plus four extra hardened runs (~10 minutes of GPU/CPU gates).
+- **Workaround:** Re-ran `mutation:hardened` for the four stale specs at the amended HEAD, then retried `ladder done`.
+- **Suspected cause:** `checkMutationGate` uses tree-wide `gitHead` equality instead of the set of `targetFile`/`targetTest` paths actually mutated by each spec.
+- **Proposed fix:** `scripts/ladder.ts` (`checkMutationGate`) → treat a receipt as fresh when `src/` is clean and no file mutated or targeted by that spec's own mutants changed since its `gitHead`; keep the strict whole-tree rule only for the phase's own report.
+- **Status:** open
