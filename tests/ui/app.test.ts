@@ -1492,7 +1492,7 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
         const si = siteIdx % width;
         const sj = Math.floor(siteIdx / width);
         if (session.scene.materials[sj * width + si] === MaterialCode.Silicon) {
-          expect(bonds.spotStiffness[s]).toBeCloseTo(2.35 * 0.75);
+          expect(bonds.spotStiffness[s]).toBeCloseTo(2.35);
           checkedSpots++;
         }
       }

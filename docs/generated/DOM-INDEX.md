@@ -126,11 +126,11 @@ Every element with an `id` in `index.html`, grouped by its nearest identified an
 | `#mat-valence-electrons` | `input[type=range]` | — |
 | `#val-mat-bond-slots` | `span` | 0 <div class="control-group compact" style="margin-top: 4 |
 | `#mat-bond-slots` | `input[type=range]` | — |
-| `#val-mat-binding-energy` | `span` | 0.00 eV <div class="control-group compact" style=" |
+| `#val-mat-binding-energy` | `span` | 0.00 eV <div class="control-group compact" style= |
 | `#mat-binding-energy` | `input[type=range]` | — |
 | `#val-mat-bond-stiffness` | `span` | 1.00 <div class="control-group compact" style="mar |
 | `#mat-bond-stiffness` | `input[type=range]` | — |
-| `#val-mat-energy-offset` | `span` | 0.00 eV <div class |
+| `#val-mat-energy-offset` | `span` | 0.00 eV <div clas |
 | `#mat-energy-offset` | `input[type=range]` | — |
 
 ## Container `#center-column`

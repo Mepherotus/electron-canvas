@@ -1296,10 +1296,7 @@ export class SimulationSession {
             continue;
           }
           bonds.spotFreeingEnergy[s] = newMat.bindingEnergy;
-          bonds.spotStiffness[s] =
-            newMat.bindingEnergy >= 3.0
-              ? newMat.bondStiffness
-              : newMat.bondStiffness * 0.75;
+          bonds.spotStiffness[s] = newMat.bondStiffness;
         }
       }
     }

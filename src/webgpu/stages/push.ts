@@ -1,12 +1,13 @@
 /**
  * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, adjoint Esirkepov electric gather, relativistic Boris velocity integration, and 4-momentum material boundary crossings.
- * @scope Owns `WGSL_PUSH` (`pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
+ * @scope Owns `WGSL_PUSH` (`spotOrbitalParams`, `pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
  * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
  * - WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces everywhere via `sampleForceE(e.pos)`, advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
  * - WHEN `params.switchOpen != 0u` and a crossed unit-cell face adjoins a `Switch` (`code == 8`) site — including internal `Switch | Switch` faces — THE stages/push module SHALL return a `1e30` eV barrier from `transitionDelta` before the `mFrom == mTo` early-out, so `crossBarrier4Mom` specularly reflects every crossing with no position snapping, velocity kick or `fields.ts` change.
+ * - WHEN `pushElectrons` evaluates a bound electron, THE stages/push module SHALL read `spotOrbitalParams(sp)` (on-site `dir == 4u` host orbitals track live `matBondStiffness`/`matBindingEnergy`; dopant spots keep their baked `spotStiffness`/`spotFreeingEnergy`) and apply the smooth saturating Gaussian force `fBond = -(k * exp(-0.5 * k * distSq / Ef)) * d` with equal-and-opposite `FORCE_SCALE` nucleus reaction (`-0.5 * fBond` per shared nucleus, `-fBond` on the on-site host), with no harmonic or quartic-wall stiffening and no `springU < Ef` cutoff so a saddle-point maximum restoring force exists at `q E_crit = sqrt(k * Eb / e)`.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
@@ -126,6 +127,22 @@ fn isSemiconductorCode(code: i32) -> bool {
   }
   let u = u32(code);
   return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0;
+}
+
+fn spotOrbitalParams(sp: Spot) -> vec2<f32> {
+  var k = sp.stiffness;
+  var Ef = sp.freeingEnergy;
+  if (sp.dir == 4u && sp.a >= 0) {
+    let code = sites[nuclei[u32(sp.a)].siteIndex].x;
+    if (code > 0) {
+      let u = u32(code);
+      if (matValenceElectrons(u) == matBondSlots(u) || matBindingEnergy(u) <= 0.0) {
+        k = matBondStiffness(u);
+        Ef = matBindingEnergy(u);
+      }
+    }
+  }
+  return vec2<f32>(k, Ef);
 }
 
 fn isPAcceptorCode(code: i32) -> bool {
@@ -520,47 +537,32 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
     let slot = e.slot;
     let spotIdx = u32(slot / 2);
     let sp = spots[spotIdx];
-    let k = sp.stiffness;
-    var Ef = sp.freeingEnergy;
-    if (sp.dir == 4u && sp.a >= 0 && sp.freeingEnergy < 5.5) {
-      let siteIdx = nuclei[u32(sp.a)].siteIndex;
-      Ef = matBindingEnergy(u32(max(sites[siteIdx].x, 0)));
-    }
+    let orb = spotOrbitalParams(sp);
+    let k = orb.x;
+    let Ef = orb.y;
 
     let anc = slotAnchor(slot);
     let d = e.pos - anc.pos;
     let distSq = dot(d, d);
     let springU = 0.5 * k * distSq;
 
-    if (sp.dir == 4u) {
-      if (k < 3.5 || distSq < 1.6 * 1.6) {
-        let kEff = select(k, k * (1.0 + 12.0 * distSq * distSq), k < 3.5);
-        let fBond = -kEff * d;
-        fe = fe + fBond;
-        let nA = sp.a;
-        let rx = -fBond.x;
-        let ry = -fBond.y;
-        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rx, FORCE_SCALE));
-        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ry, FORCE_SCALE));
-      }
-    } else if (springU < Ef) {
-      let fBond = -k * d;
+    if (k > 0.0 && Ef > 0.0) {
+      let fBond = -(k * exp(-springU / Ef)) * d;
       fe = fe + fBond;
-
       let nA = sp.a;
       let nB = sp.b;
       if (nB >= 0) {
-        let rx = -0.5 * fBond.x;
-        let ry = -0.5 * fBond.y;
-        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rx, FORCE_SCALE));
-        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ry, FORCE_SCALE));
-        atomicAdd(&nucleusForce[2u * u32(nB)], toFixed(rx, FORCE_SCALE));
-        atomicAdd(&nucleusForce[2u * u32(nB) + 1u], toFixed(ry, FORCE_SCALE));
-      } else {
-        let rx = -fBond.x;
-        let ry = -fBond.y;
-        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rx, FORCE_SCALE));
-        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ry, FORCE_SCALE));
+        let rxHalf = -0.5 * fBond.x;
+        let ryHalf = -0.5 * fBond.y;
+        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rxHalf, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ryHalf, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nB)], toFixed(rxHalf, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nB) + 1u], toFixed(ryHalf, FORCE_SCALE));
+      } else if (nA >= 0) {
+        let rxHost = -fBond.x;
+        let ryHost = -fBond.y;
+        atomicAdd(&nucleusForce[2u * u32(nA)], toFixed(rxHost, FORCE_SCALE));
+        atomicAdd(&nucleusForce[2u * u32(nA) + 1u], toFixed(ryHost, FORCE_SCALE));
       }
     }
   } else if (e.bound == 0u) {

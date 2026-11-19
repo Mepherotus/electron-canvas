@@ -798,6 +798,31 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         gRatio: 1.7 + 0.02 * job.seed,
         iRatio: 1.3 + 0.01 * job.seed,
       };
+    case 'l04DcStep1':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l04DcStep1',
+        iInExact: 0.001 * job.seed,
+        condCrossPerStep: 0.0001 * job.seed,
+        sagPct: 1.0 + job.seed,
+        freedSlots: 0,
+      };
+    case 'l04DcMatrix':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l04DcMatrix',
+        conditionIndex: job.conditionIndex,
+        iInExact: 0.001 * job.seed + job.conditionIndex * 0.0001,
+        condCrossPerStep: 0.0001 * job.seed,
+        sagPct: 1.0 + job.seed,
+        freedSlots: 0,
+      };
+    case 'l04AcStep3':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l04AcStep3',
+        iAcRms: 0.5 + 0.01 * job.seed,
+      };
   }
 }
 

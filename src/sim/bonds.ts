@@ -1,13 +1,15 @@
 /**
  * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and subluminal Maxwell–Jüttner electrons.
- * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
+ * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `sampleBoundOrbitalVel`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
  * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never snap or teleport particle coordinates (`e.pos`) across grid cells during bond events; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
  * @invariants
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
+ * - THE bonds module SHALL keep host orbital `spotStiffness` equal to the live `MATERIALS[code].bondStiffness` with no `0.75` multiplier.
  * - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
  * - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL sample free-electron velocities from the exact 2D Maxwell–Jüttner distribution via `sampleThermalElectronVel` (`|v| < c` when `c > 0`) and bound-electron thermal offsets via `addProperVel2D`, place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and append 128 dormant reservoir electrons (`bound = ElectronBoundState.Inactive`, `slot = -1`, zero RNG draws) per conduction electrode (`!isInsulatedGate`, `0` on insulated gates) when `dampedWall` is true.
+ * - WHEN `populate` or `morphSceneCells` initializes a bonded site, THE bonds module SHALL sample anchor-frame bound-electron proper velocities from the truncated relativistic Boltzmann distribution via `sampleBoundOrbitalVel` (`ke < 0.92 * Eb`, `0` `rng` draws when `T <= 0 || m <= 0 || Eb <= 0`) and add them with `addProperVel2D` so bound electrons carry no spurious $t = 0$ cold escapes.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL run its bonded-site pass before its non-bonded pass, so `electrons[0]` is bound in a scene with both and a `Donor` site's free electron sits in the bonded pass (a stage test that needs a free electron must set `bound` and `slot` itself).
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -162,7 +164,7 @@ export function buildBondTopology(
         spotDir[s] = 4;
         spotCapacity[s] = Math.max(1, mat.bondSlots);
 
-        const hostStiffness = mat.bindingEnergy >= 3.0 ? mat.bondStiffness : mat.bondStiffness * 0.75;
+        const hostStiffness = mat.bondStiffness;
         const hostFreeing = mat.bindingEnergy;
         const dopant = isDopantIon(scene, i, j, m);
         if (dopant && mat.valenceElectrons > mat.bondSlots) {
@@ -495,6 +497,31 @@ export function sampleThermalElectronVel(
 }
 
 /**
+ * Samples a bound-orbital anchor-frame proper-velocity offset from the truncated
+ * Boltzmann kinetic-energy distribution `ke < 0.92 * Eb` (`U_orb < 0` in the
+ * saturating Gaussian orbital well), returning `[0, 0]` without consuming `rng`
+ * draws when `T <= 0`, `m <= 0` or `Eb <= 0`.
+ */
+export function sampleBoundOrbitalVel(
+  rng: Rng,
+  T: number,
+  m: number,
+  c: number,
+  Eb: number,
+): [number, number] {
+  if (!(T > 0) || !(m > 0) || !(Eb > 0)) return [0, 0];
+  const u1 = rng.next();
+  const u2 = rng.next();
+  const eCap = 0.92 * Eb;
+  const uMax = 1 - Math.exp(-Math.min(80, eCap / T));
+  const ke = -T * Math.log(1 - u1 * uMax);
+  const theta = 2 * Math.PI * u2;
+  const gamma = 1 + ke / (m * c * c);
+  const uMag = c > 0 ? c * Math.sqrt(Math.max(0, gamma * gamma - 1)) : Math.sqrt((2 * ke) / m);
+  return [uMag * Math.cos(theta), uMag * Math.sin(theta)];
+}
+
+/**
  * Adds a 2D proper-velocity offset `(dux, duy)` to coordinate velocity `(vx, vy)`,
  * returning a strictly subluminal coordinate velocity when `c > 0`.
  */
@@ -607,7 +634,6 @@ export function populate(
   // 4. Populate electrons: slots and free electrons
   const electrons = new Electrons(width * height * 5);
   const anc = { x: 0, y: 0, vx: 0, vy: 0 };
-  const sigmaE = T > 0 ? Math.sqrt(T / w.electronMass) : 0;
 
   if (dampedWall) {
     // Mark host semiconductor sites that have their valence electron absorbed by an adjacent P-type dopant ion
@@ -681,17 +707,15 @@ export function populate(
         if (s < 0) continue;
         const targetSlot = 2 * s;
         slotAnchor(bonds, nuclei, targetSlot, anc);
-        const vScale = mat.bindingEnergy < 3.0 ? Math.min(1.0, Math.max(0.20, (T - 0.25) * 1.5 + 0.20)) : 0.5;
+        const [dux, duy] = sampleBoundOrbitalVel(
+          rng,
+          T,
+          w.electronMass,
+          w.c,
+          bonds.spotFreeingEnergy[s],
+        );
         const [bvx, bvy] =
-          T > 0
-            ? addProperVel2D(
-                anc.vx,
-                anc.vy,
-                rng.normal() * sigmaE * vScale,
-                rng.normal() * sigmaE * vScale,
-                w.c,
-              )
-            : [anc.vx, anc.vy];
+          T > 0 ? addProperVel2D(anc.vx, anc.vy, dux, duy, w.c) : [anc.vx, anc.vy];
 
         const dopant = isDopantIon(scene, i, j, m);
         if (mat.bindingEnergy >= 3.0 && !dopant) {

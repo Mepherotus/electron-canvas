@@ -1,6 +1,6 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
@@ -8,6 +8,7 @@
  * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
  * - WHEN `runInductorTransientSeed` runs `f5-inductor` at `stepsPerFrame = 16`, THE collector SHALL step `75` closed frames then `60` open frames, reducing signed 15-frame window means (`steadyClosedI`, `steadyClosedVSwitch`, `openTailI`), `L05_CORE_BOX` flux magnitudes (`phiClosed`, `phiOpen`), and `minSignedVCoil` over the open frames.
  * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
+ * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, quarter-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, and the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) plus `3` `stepIndex: 3` (`8 V AC, f = 0.25`) `iAcRms` jobs when `includeL04Matrix` is enabled.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -90,6 +91,38 @@ export const EDGE_DENSITY_PRESET_IDS = new Set([
 
 /** L05 `f5-inductor` Yee-cell core sub-box: `[50, 88) x [28, 52)` = 38 x 24 = 912 cells. */
 export const L05_CORE_BOX: YeeSubBox = { i0: 50, i1: 88, j0: 28, j1: 52 };
+
+/** L04 `f4-capacitor` DC condition gate: `3,200` warm + `12,800` window steps at `stepsPerFrame = 16`. */
+export const L04_DC_STEP1_WARM_STEPS = 3_200;
+export const L04_DC_STEP1_WINDOW_STEPS = 12_800;
+export const L04_DC_STEPS_PER_FRAME = 16;
+
+/** L04 `f4-capacitor` Step 3 AC window: `100` warm + `160` window frames at `stepsPerFrame = 4` (4 AC cycles). */
+export const L04_AC_STEP3_WARM_FRAMES = 100;
+export const L04_AC_STEP3_WINDOW_FRAMES = 160;
+export const L04_AC_STEPS_PER_FRAME = 4;
+export const L04_AC_STEP3_STEPS = (L04_AC_STEP3_WARM_FRAMES + L04_AC_STEP3_WINDOW_FRAMES) * L04_AC_STEPS_PER_FRAME;
+
+/** Mid-gap ammeter probe injected onto `f4-capacitor` for the bound-subtracted conduction-crossing check. */
+export const L04_MID_AMMETER = {
+  id: 'a_mid',
+  type: 'ammeter',
+  label: 'I_mid',
+  x0: 35,
+  y0: 15,
+  x1: 35,
+  y1: 25,
+} as const;
+
+/** L04 DC matrix conditions: 6 bias/temperature points x 3 seeds at `16,000` steps. */
+export const L04_DC_MATRIX_CONDITIONS = [
+  { label: '+4V', voltage: 4.0, temperature: null },
+  { label: '-4V', voltage: -4.0, temperature: null },
+  { label: '+10V', voltage: 10.0, temperature: null },
+  { label: '-10V', voltage: -10.0, temperature: null },
+  { label: '+10V-T0.50', voltage: 10.0, temperature: 0.5 },
+  { label: '+25V', voltage: 25.0, temperature: null },
+] as const;
 
 export interface ChannelContractSummary {
   label: string;
@@ -200,6 +233,42 @@ export interface L03NeckScalingContractSummary {
   iRatioMean: number;
 }
 
+export interface L04DcConditionSummary {
+  iInExactSeedMeans: number[];
+  condCrossPerStepSeedMeans: number[];
+  sagPctSeedMeans: number[];
+  freedSlotsSeedMeans: number[];
+  iInExactMean: number;
+}
+
+export interface L04MatrixConditionSummary {
+  label: string;
+  voltage: number;
+  temperature: number | null;
+  iInExactSeedMeans: number[];
+  condCrossPerStepSeedMeans: number[];
+  sagPctSeedMeans: number[];
+  freedSlotsSeedMeans: number[];
+  iInExactMean: number;
+}
+
+export interface L04AcStep3Summary {
+  iAcRmsSeedMeans: number[];
+  iAcRmsMean: number;
+}
+
+export interface L04MatrixSummary {
+  conditions: L04MatrixConditionSummary[];
+  acStep3: L04AcStep3Summary;
+}
+
+export interface L04DcConditionResult {
+  iInExact: number;
+  condCrossPerStep: number;
+  sagPct: number;
+  freedSlots: number;
+}
+
 export interface LessonContractsArtifact {
   generatedAt: string;
   adapter: string;
@@ -214,6 +283,8 @@ export interface LessonContractsArtifact {
   psuWaveContract: PsuWaveContractSummary | null;
   zeroBiasContract: ZeroBiasContractSummary | null;
   l03NeckScaling: L03NeckScalingContractSummary | null;
+  l04DcStep1: L04DcConditionSummary | null;
+  l04Matrix: L04MatrixSummary | null;
 }
 
 export interface PlannedStep {
@@ -236,6 +307,8 @@ export interface CollectLessonContractsOptions {
   includePsuWaveContract?: boolean;
   includeZeroBiasContract?: boolean;
   includeL03NeckScaling?: boolean;
+  includeL04DcStep1?: boolean;
+  includeL04Matrix?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
 
@@ -293,6 +366,28 @@ export type ContractJob =
       kind: 'l03NeckScaling';
       seed: number;
       seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l04DcStep1';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l04DcMatrix';
+      seed: number;
+      seedIndex: number;
+      conditionIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l04AcStep3';
+      seed: number;
+      seedIndex: number;
     };
 
 export type ContractJobResult =
@@ -342,6 +437,17 @@ export type ContractJobResult =
       dVWide: number;
       gRatio: number;
       iRatio: number;
+    }
+  | ({ jobIndex: number; kind: 'l04DcStep1' } & L04DcConditionResult)
+  | ({
+      jobIndex: number;
+      kind: 'l04DcMatrix';
+      conditionIndex: number;
+    } & L04DcConditionResult)
+  | {
+      jobIndex: number;
+      kind: 'l04AcStep3';
+      iAcRms: number;
     };
 
 export interface SummarizeLessonContractsMeta {
@@ -697,6 +803,8 @@ interface ResolvedCollectorConfig {
   includePsuWaveContract: boolean;
   includeZeroBiasContract: boolean;
   includeL03NeckScaling: boolean;
+  includeL04DcStep1: boolean;
+  includeL04Matrix: boolean;
 }
 
 function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
@@ -718,6 +826,9 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     includeZeroBiasContract: opts.includeZeroBiasContract ?? true,
     includeL03NeckScaling:
       opts.includeL03NeckScaling ?? (opts.presetIds === undefined),
+    includeL04DcStep1:
+      opts.includeL04DcStep1 ?? (opts.presetIds === undefined),
+    includeL04Matrix: opts.includeL04Matrix ?? false,
   };
 }
 
@@ -849,6 +960,45 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
     }
   }
 
+  if (cfg.includeL04DcStep1) {
+    const estimatedCostSteps =
+      L04_DC_STEP1_WARM_STEPS + L04_DC_STEP1_WINDOW_STEPS;
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps,
+        kind: 'l04DcStep1',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeL04Matrix) {
+    const dcCostSteps = L04_DC_STEP1_WARM_STEPS + L04_DC_STEP1_WINDOW_STEPS;
+    for (let conditionIndex = 0; conditionIndex < L04_DC_MATRIX_CONDITIONS.length; conditionIndex++) {
+      for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+        jobs.push({
+          jobIndex: jobs.length,
+          estimatedCostSteps: dcCostSteps,
+          kind: 'l04DcMatrix',
+          seed: cfg.seeds[seedIndex]!,
+          seedIndex,
+          conditionIndex,
+        });
+      }
+    }
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: L04_AC_STEP3_STEPS,
+        kind: 'l04AcStep3',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
   return jobs;
 }
 
@@ -924,6 +1074,182 @@ export async function runL03NeckScalingSeed(
   };
 }
 
+
+function configureL04Drive(
+  ctrl: SimulationController,
+  voltage: number,
+  temperature: number | null,
+): void {
+  ctrl.session.scene.source.voltage = voltage;
+  ctrl.session.scene.source.on = true;
+  if (temperature !== null) {
+    ctrl.session.world.surroundingsTemperature = temperature;
+  }
+  ctrl.syncGpuParams();
+}
+
+async function withL04Controller<T>(
+  device: GPUDevice,
+  seed: number,
+  stepIndex: number,
+  stepsPerFrame: number,
+  body: (ctrl: SimulationController) => Promise<T>,
+): Promise<T> {
+  const session = new SimulationSession('f4-capacitor');
+  session.scene.seed = seed;
+  session.stepsPerFrame = stepsPerFrame;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    await ctrl.applyLessonStep(stepIndex);
+    if (ctrl.session.sceneDirtyForRebuild) {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.running = true;
+    }
+    ctrl.session.probes.push({ ...L04_MID_AMMETER });
+    ctrl.syncGpuProbes();
+    return await body(ctrl);
+  } finally {
+    if (ctrl.gpuEngine) {
+      ctrl.gpuEngine.destroy();
+      ctrl.gpuEngine = null;
+    }
+    resetMaterialsToDefault();
+  }
+}
+
+function l04BoundRightCount(snap: {
+  electrons: { bound: ArrayLike<number>; x: ArrayLike<number>; y: ArrayLike<number> };
+}): number {
+  let count = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (
+      snap.electrons.bound[i] === 1 &&
+      snap.electrons.x[i]! >= 35 &&
+      snap.electrons.y[i]! >= 15 &&
+      snap.electrons.y[i]! <= 25
+    ) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Counts active `Insulator` bond slots (`sub < spotCapacity[sp]`) with no occupied electron. */
+function l04FreedSlotCount(
+  ctrl: SimulationController,
+  snap: { slotOccupant: ArrayLike<number> },
+): number {
+  const bonds = ctrl.state.bonds;
+  const scene = ctrl.session.scene;
+  let count = 0;
+  for (let sp = 0; sp < bonds.spotCount; sp++) {
+    const hostSite = ctrl.state.nuclei.site[bonds.spotA[sp]!]!;
+    const i = hostSite % scene.width;
+    const j = Math.floor(hostSite / scene.width);
+    if (scene.materials[j * scene.width + i] !== MaterialCode.Insulator) continue;
+    const capacity = bonds.spotCapacity[sp]!;
+    for (let sub = 0; sub < capacity; sub++) {
+      if (snap.slotOccupant[2 * sp + sub]! < 0) count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Runs one `f4-capacitor` DC condition: `3,200` warm steps plus `800` settled frames
+ * (`12,800` steps) at `stepsPerFrame = 16`, measuring the quarter-window exact
+ * cumulative-counter current `iInExact = (qLate - qEarly) / (601 * 16 * dt)`, the
+ * bound-subtracted mid-gap `condCrossPerStep`, `sagPct`, and `freedSlots`.
+ */
+export async function runL04DcCondition(
+  device: GPUDevice,
+  seed: number,
+  stepIndex: number,
+  voltage: number,
+  temperature: number | null = null,
+): Promise<L04DcConditionResult> {
+  return withL04Controller(device, seed, stepIndex, L04_DC_STEPS_PER_FRAME, async (ctrl) => {
+    configureL04Drive(ctrl, voltage, temperature);
+    const spf = Math.max(1, ctrl.session.stepsPerFrame);
+    const dt = ctrl.session.world.dt;
+    const ammeterLabels = ctrl.session.probes.filter((p) => p.type === 'ammeter');
+    const inCounterIdx = ammeterLabels.findIndex((p) => p.label === 'I_in');
+    const midCounterIdx = ammeterLabels.findIndex((p) => p.label === 'I_mid');
+    const pV = ctrl.session.probes.find((p) => p.label === 'V_cap')!;
+
+    let diag = (await ctrl.stepFrameSettled())!;
+    for (let f = 1; f < 200; f++) {
+      diag = (await ctrl.stepFrameSettled())!;
+    }
+    const snapWarm = await ctrl.gpuEngine!.readSnapshot();
+    const qValues: number[] = [-diag.counters[inCounterIdx]!];
+    const vValues: number[] = [0];
+    const cMidWarm = diag.counters[midCounterIdx]!;
+    let lastDiag = diag;
+    for (let m = 1; m <= 800; m++) {
+      lastDiag = (await ctrl.stepFrameSettled())!;
+      qValues.push(-lastDiag.counters[inCounterIdx]!);
+      // `probeValues.get(vCapId)`: the ProbeManager HUD map fed by
+      // `stepFrameSettled()` (same source as the `hud` replay channel).
+      vValues.push(ctrl.probeManager.latestValues.get(pV.id) ?? 0);
+    }
+    const snapEnd = await ctrl.gpuEngine!.readSnapshot();
+    const cMidEnd = lastDiag.counters[midCounterIdx]!;
+
+    const qEarly = mean(qValues.slice(0, 200));
+    const qLate = mean(qValues.slice(601, 801));
+    const iInExact = (qLate - qEarly) / (601 * spf * dt);
+    const vEarly = mean(vValues.slice(1, 201));
+    const vLate = mean(vValues.slice(601, 801));
+    const sagPct =
+      ((Math.abs(vEarly) - Math.abs(vLate)) / Math.max(1e-6, Math.abs(vEarly))) * 100;
+    const condCrossPerStep =
+      Math.abs(
+        cMidEnd - cMidWarm + (l04BoundRightCount(snapEnd) - l04BoundRightCount(snapWarm)),
+      ) / L04_DC_STEP1_WINDOW_STEPS;
+    return {
+      iInExact,
+      condCrossPerStep,
+      sagPct,
+      freedSlots: l04FreedSlotCount(ctrl, snapEnd),
+    };
+  });
+}
+
+/**
+ * Runs the `f4-capacitor` Step 3 (`8 V AC, f = 0.25`) window: `100` warm frames
+ * plus `160` window frames at `stepsPerFrame = 4` (4 AC cycles), returning the RMS
+ * exact-counter current around its window mean.
+ */
+export async function runL04AcStep3(device: GPUDevice, seed: number): Promise<number> {
+  return withL04Controller(device, seed, 3, L04_AC_STEPS_PER_FRAME, async (ctrl) => {
+    const spf = Math.max(1, ctrl.session.stepsPerFrame);
+    const dt = ctrl.session.world.dt;
+    const ammeterLabels = ctrl.session.probes.filter((p) => p.type === 'ammeter');
+    const inCounterIdx = ammeterLabels.findIndex((p) => p.label === 'I_in');
+    let diag = (await ctrl.stepFrameSettled())!;
+    for (let f = 1; f < L04_AC_STEP3_WARM_FRAMES; f++) {
+      diag = (await ctrl.stepFrameSettled())!;
+    }
+    let prev = diag.counters[inCounterIdx]!;
+    const currents: number[] = [];
+    for (let m = 1; m <= L04_AC_STEP3_WINDOW_FRAMES; m++) {
+      diag = (await ctrl.stepFrameSettled())!;
+      const counter = diag.counters[inCounterIdx]!;
+      currents.push(-(counter - prev) / (spf * dt));
+      prev = counter;
+    }
+    const windowMean = mean(currents);
+    let sumSq = 0;
+    for (const value of currents) {
+      sumSq += (value - windowMean) * (value - windowMean);
+    }
+    return Math.sqrt(sumSq / Math.max(1, currents.length));
+  });
+}
+
 export async function runContractJob(
   device: GPUDevice,
   job: ContractJob,
@@ -982,6 +1308,30 @@ export async function runContractJob(
     case 'l03NeckScaling': {
       const res = await runL03NeckScalingSeed(job.seed, device);
       return { jobIndex: job.jobIndex, kind: 'l03NeckScaling', ...res };
+    }
+    case 'l04DcStep1': {
+      const res = await runL04DcCondition(device, job.seed, 1, 4.0);
+      return { jobIndex: job.jobIndex, kind: 'l04DcStep1', ...res };
+    }
+    case 'l04DcMatrix': {
+      const condition = L04_DC_MATRIX_CONDITIONS[job.conditionIndex]!;
+      const res = await runL04DcCondition(
+        device,
+        job.seed,
+        1,
+        condition.voltage,
+        condition.temperature,
+      );
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l04DcMatrix',
+        conditionIndex: job.conditionIndex,
+        ...res,
+      };
+    }
+    case 'l04AcStep3': {
+      const iAcRms = await runL04AcStep3(device, job.seed);
+      return { jobIndex: job.jobIndex, kind: 'l04AcStep3', iAcRms };
     }
   }
 }
@@ -1285,6 +1635,80 @@ export function summarizeLessonContracts(
     };
   }
 
+  let l04DcStep1: L04DcConditionSummary | null = null;
+  if (cfg.includeL04DcStep1) {
+    const iInExactSeedMeans: number[] = [];
+    const condCrossPerStepSeedMeans: number[] = [];
+    const sagPctSeedMeans: number[] = [];
+    const freedSlotsSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('l04DcStep1', (j) => j.seed === seed && j.seedIndex === k);
+      iInExactSeedMeans.push(res.iInExact);
+      condCrossPerStepSeedMeans.push(res.condCrossPerStep);
+      sagPctSeedMeans.push(res.sagPct);
+      freedSlotsSeedMeans.push(res.freedSlots);
+    }
+    l04DcStep1 = {
+      iInExactSeedMeans,
+      condCrossPerStepSeedMeans,
+      sagPctSeedMeans,
+      freedSlotsSeedMeans,
+      iInExactMean: mean(iInExactSeedMeans),
+    };
+  }
+
+  let l04Matrix: L04MatrixSummary | null = null;
+  if (cfg.includeL04Matrix) {
+    const conditions: L04MatrixConditionSummary[] = [];
+    for (
+      let conditionIndex = 0;
+      conditionIndex < L04_DC_MATRIX_CONDITIONS.length;
+      conditionIndex++
+    ) {
+      const condition = L04_DC_MATRIX_CONDITIONS[conditionIndex]!;
+      const iInExactSeedMeans: number[] = [];
+      const condCrossPerStepSeedMeans: number[] = [];
+      const sagPctSeedMeans: number[] = [];
+      const freedSlotsSeedMeans: number[] = [];
+      for (let k = 0; k < cfg.seeds.length; k++) {
+        const seed = cfg.seeds[k]!;
+        const res = nextResult(
+          'l04DcMatrix',
+          (j) =>
+            j.conditionIndex === conditionIndex && j.seed === seed && j.seedIndex === k,
+        );
+        iInExactSeedMeans.push(res.iInExact);
+        condCrossPerStepSeedMeans.push(res.condCrossPerStep);
+        sagPctSeedMeans.push(res.sagPct);
+        freedSlotsSeedMeans.push(res.freedSlots);
+      }
+      conditions.push({
+        label: condition.label,
+        voltage: condition.voltage,
+        temperature: condition.temperature,
+        iInExactSeedMeans,
+        condCrossPerStepSeedMeans,
+        sagPctSeedMeans,
+        freedSlotsSeedMeans,
+        iInExactMean: mean(iInExactSeedMeans),
+      });
+    }
+    const iAcRmsSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('l04AcStep3', (j) => j.seed === seed && j.seedIndex === k);
+      iAcRmsSeedMeans.push(res.iAcRms);
+    }
+    l04Matrix = {
+      conditions,
+      acStep3: {
+        iAcRmsSeedMeans,
+        iAcRmsMean: mean(iAcRmsSeedMeans),
+      },
+    };
+  }
+
   if (cursor !== meta.jobs.length) {
     throw new Error(
       `meta.jobs disagrees with meta.opts: consumed ${cursor} of ${meta.jobs.length} jobs`,
@@ -1305,6 +1729,8 @@ export function summarizeLessonContracts(
     psuWaveContract,
     zeroBiasContract,
     l03NeckScaling,
+    l04DcStep1,
+    l04Matrix,
   };
 }
 

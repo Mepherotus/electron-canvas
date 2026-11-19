@@ -4,7 +4,7 @@
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
- * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
+ * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate the Option S slot-referenced positive-definite bond potential (occupied active slot `Ef * (1 - exp(-springU / Ef))`, active vacant slot `+Ef` for `sub < spotCapacity[sp]`, never unused second slots on `1`-slot spots), cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
  * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons plus continuous pad reservoir charge `sum(rhoPad) * dx^2` when `snap.rhoPad` and `snap.dx > 0` are present.
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
  * - WHEN `poissonResidual` is called on an isolated Mehrstellen potential array, THE evaluators module SHALL return the maximum absolute unnormalised 9-point residual `|4 * axial + diagonal + 6 * (dx^2 / eps0) * rho[idx] - 20 * phi[idx]|` over interior nodes where `!(pinned && pinned[idx] > 0)`.
@@ -33,7 +33,11 @@ export interface EvaluatorContext {
   switchOpen?: boolean;
   width: number;
   height: number;
-  bonds: Pick<BondTopology, 'spotCount' | 'spotA' | 'spotB' | 'spotDir' | 'spotStiffness' | 'spotFreeingEnergy'>;
+  bonds: Pick<
+    BondTopology,
+    'spotCount' | 'spotA' | 'spotB' | 'spotDir' | 'spotStiffness' | 'spotFreeingEnergy'
+  > &
+    Partial<Pick<BondTopology, 'spotCapacity'>>;
   siteToNucleus: Int32Array;
 }
 
@@ -162,7 +166,18 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
     const bx = electrons.x[i] - anc.x;
     const by = electrons.y[i] - anc.y;
     const springU = 0.5 * kSpot * (bx * bx + by * by);
-    bondPotential += Math.min(springU, Ef);
+    bondPotential += kSpot > 0 && Ef > 0 ? Ef * (1 - Math.exp(-springU / Ef)) : 0;
+  }
+  if (bonds.spotCapacity && snap.slotOccupant.length >= maxSlots) {
+    const spotCapacity = bonds.spotCapacity;
+    for (let sp = 0; sp < bonds.spotCount; sp++) {
+      const kSpot = bonds.spotStiffness[sp];
+      const Ef = bonds.spotFreeingEnergy[sp];
+      if (kSpot <= 0 || Ef <= 0) continue;
+      for (let sub = 0; sub < spotCapacity[sp]!; sub++) {
+        if (snap.slotOccupant[2 * sp + sub] < 0) bondPotential += Ef;
+      }
+    }
   }
 
   let corePotential = 0;
@@ -557,12 +572,13 @@ export function subBoxEnergyAndBathPower(
           throw new RangeError(`Bound electron ${p} has slot ${slot} >= 2 * spotCount (${maxSlots})`);
         }
         const spot = Math.floor(slot / 2);
-        const kSpot = bonds.spotStiffness[spot]!;
-        const Ef = bonds.spotFreeingEnergy[spot]!;
+        const kSub = bonds.spotStiffness[spot]!;
+        const efSub = bonds.spotFreeingEnergy[spot]!;
         slotAnchor(bonds, nuclei, slot, anc);
         const bx = ex - anc.x;
         const by = ey - anc.y;
-        bondPotential += Math.min(0.5 * kSpot * (bx * bx + by * by), Ef);
+        const springSub = 0.5 * kSub * (bx * bx + by * by);
+        bondPotential += kSub > 0 && efSub > 0 ? efSub * (1 - Math.exp(-springSub / efSub)) : 0;
       }
     } else if (bState === ElectronBoundState.Free && U0 > 0 && world.coreRadius > 0) {
       const siteI = Math.floor(ex);
@@ -590,21 +606,31 @@ export function subBoxEnergyAndBathPower(
       const damping = gDt < 0.02 ? 1 - gDt : Math.exp(-gDt);
       const factor = gDt < 0.02 ? 2 * bathRate * bathT * dt : (1 - damping * damping) * gam0 * bathT;
       const sigmaU = factor > 0 && me > 0 ? Math.sqrt(factor / me) : 0;
-      const boundScale = dampedWall
-        ? Math.min(1.0, Math.max(0.20, (bathT - 0.25) * 1.5 + 0.20))
-        : 1.0;
-      const sigma = bState === ElectronBoundState.Bound ? sigmaU * boundScale : sigmaU;
       let expectedKe1 = 0;
       for (let a = 0; a < 3; a++) {
         for (let b = 0; b < 3; b++) {
-          const u1x = u0x * damping + sigma * ghNodes[a]!;
-          const u1y = u0y * damping + sigma * ghNodes[b]!;
+          const u1x = u0x * damping + sigmaU * ghNodes[a]!;
+          const u1y = u0y * damping + sigmaU * ghNodes[b]!;
           const u1Sq = u1x * u1x + u1y * u1y;
           const gam1 = c > 0 ? Math.sqrt(1 + u1Sq * invC2) : 1;
           expectedKe1 += ghWeights[a]! * ghWeights[b]! * ((me * u1Sq) / (gam1 + 1));
         }
       }
       pBathElec += (ke0 - expectedKe1) / dt;
+    }
+  }
+
+  if (bonds.spotCapacity && snap.slotOccupant.length >= maxSlots) {
+    const spotCapacity = bonds.spotCapacity;
+    for (let spSub = 0; spSub < bonds.spotCount; spSub++) {
+      const kSubSpot = bonds.spotStiffness[spSub]!;
+      const efSubSpot = bonds.spotFreeingEnergy[spSub]!;
+      if (kSubSpot <= 0 || efSubSpot <= 0) continue;
+      for (let sLocal = 0; sLocal < spotCapacity[spSub]!; sLocal++) {
+        if (snap.slotOccupant[2 * spSub + sLocal]! >= 0) continue;
+        slotAnchor(bonds, nuclei, 2 * spSub + sLocal, anc);
+        if (inBox(anc.x, anc.y)) bondPotential += efSubSpot;
+      }
     }
   }
 

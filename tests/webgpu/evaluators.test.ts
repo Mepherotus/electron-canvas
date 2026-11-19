@@ -39,6 +39,7 @@ function makeEmptyFixture(
     eCount?: number;
     nCount?: number;
     spotCount?: number;
+    spotCapacity?: Uint8Array;
     nx?: number;
     ny?: number;
   } = {},
@@ -112,6 +113,7 @@ function makeEmptyFixture(
       spotDir: new Uint8Array(spotCount),
       spotStiffness: new Float64Array(spotCount),
       spotFreeingEnergy: new Float64Array(spotCount),
+      ...(overrides.spotCapacity ? { spotCapacity: overrides.spotCapacity } : {}),
     },
     siteToNucleus: new Int32Array(width * height).fill(-1),
   };
@@ -179,7 +181,7 @@ describe('snapshotEnergy closed-form oracles', () => {
     expect(e.nucleusSprings).toBeCloseTo(0.9, 6);
   });
 
-  it('M3 & M4: caps bondPotential at Ef, ignores Free electrons with stale slot >= 0, and throws on out-of-range slot', () => {
+  it('M3 & M4: saturates bondPotential via Option S Gaussian orbital, ignores Free electrons with stale slot >= 0, and throws on out-of-range slot', () => {
     const { snap, ctx } = makeEmptyFixture({
       eCount: 3,
       nCount: 1,
@@ -221,7 +223,11 @@ describe('snapshotEnergy closed-form oracles', () => {
 
     const e = snapshotEnergy(snap, ctx);
     expectPositiveNorm('bondPotential', e.bondPotential);
-    expect(e.bondPotential).toBeCloseTo(1.4, 6);
+    expect(e.bondPotential).toBeCloseTo(
+      (1 - Math.exp(-3)) + 5 * (1 - Math.exp(-0.08)),
+      6,
+    );
+    expect(e.bondPotential).toBeLessThan(3.4);
 
     // Zero-target check for Free electron with stale slot when Bound electrons are at anchor
     snap.electrons.x[0] = 1.5;
@@ -231,6 +237,48 @@ describe('snapshotEnergy closed-form oracles', () => {
     // Out-of-range slot throws RangeError
     snap.electrons.slot[0] = 4; // == 2 * spotCount
     expect(() => snapshotEnergy(snap, ctx)).toThrow(RangeError);
+  });
+
+  it('V3: active vacant valence slots contribute +Ef under Option S while unused second slots contribute 0', () => {
+    const { snap, ctx } = makeEmptyFixture({
+      spotCount: 2,
+      spotCapacity: new Uint8Array([1, 2]),
+      nCount: 1,
+    });
+    snap.nuclei.x[0] = 1.5;
+    snap.nuclei.y[0] = 1.5;
+    snap.nuclei.siteX[0] = 1.5;
+    snap.nuclei.siteY[0] = 1.5;
+    ctx.bonds.spotA[0] = 0;
+    ctx.bonds.spotB[0] = -1;
+    ctx.bonds.spotDir[0] = 4;
+    ctx.bonds.spotStiffness[0] = 2.0;
+    ctx.bonds.spotFreeingEnergy[0] = 1.25;
+    ctx.bonds.spotA[1] = 0;
+    ctx.bonds.spotB[1] = -1;
+    ctx.bonds.spotDir[1] = 4;
+    ctx.bonds.spotStiffness[1] = 2.0;
+    ctx.bonds.spotFreeingEnergy[1] = 3.5;
+    const energy = snapshotEnergy(snap, ctx);
+    expect(energy.bondPotential).toBeCloseTo(1.25 + 3.5 + 3.5, 6);
+    expectPositiveNorm('Option S vacant bondPotential', energy.bondPotential);
+    // A second spot with capacity 1 must not count its unused second slot.
+    const narrow = makeEmptyFixture({
+      spotCount: 1,
+      spotCapacity: new Uint8Array([1]),
+      nCount: 1,
+    });
+    narrow.snap.nuclei.x[0] = 1.5;
+    narrow.snap.nuclei.y[0] = 1.5;
+    narrow.snap.nuclei.siteX[0] = 1.5;
+    narrow.snap.nuclei.siteY[0] = 1.5;
+    narrow.ctx.bonds.spotA[0] = 0;
+    narrow.ctx.bonds.spotB[0] = -1;
+    narrow.ctx.bonds.spotDir[0] = 4;
+    narrow.ctx.bonds.spotStiffness[0] = 2.0;
+    narrow.ctx.bonds.spotFreeingEnergy[0] = 0.8;
+    expect(narrow.snap.slotOccupant).toEqual(new Int32Array([-1, -1]));
+    expect(snapshotEnergy(narrow.snap, narrow.ctx).bondPotential).toBeCloseTo(0.8, 6);
   });
 
   it('M5: enforces distSq <= 1e-24 coincidence guard in displacementOnly mode with displaced nucleus', () => {
@@ -729,7 +777,7 @@ describe('Yee sub-box Poynting, field energy and Langevin bath oracles', () => {
     expect(energy.bathPower).toBeCloseTo(-0.05, 4);
   });
 
-  it('P10: bound electrons scale the noise only through dampedWall boundScale 0.2', () => {
+  it('P10: bound electrons receive the unscaled Dunkel-Hanggi noise', () => {
     const { snap, ctx } = makeEmptyFixture({
       width: 4,
       height: 4,
@@ -757,7 +805,7 @@ describe('Yee sub-box Poynting, field energy and Langevin bath oracles', () => {
     ctx.bonds.spotStiffness[0] = 1.0;
     ctx.bonds.spotFreeingEnergy[0] = 1.0;
     const energy = subBoxEnergyAndBathPower(snap, ctx, box);
-    expect(energy.bathPower).toBeCloseTo(-0.002, 5);
+    expect(energy.bathPower).toBeCloseTo(-0.05, 4);
   });
 
   it('excludes Inactive electrons and rejects malformed sub-boxes', () => {

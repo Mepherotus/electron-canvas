@@ -7,7 +7,7 @@
  * - WHEN `morphSceneCells` applies `patches` to `state.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
  * - WHEN `material` is `'donor'`/`MaterialCode.Donor` or `'acceptor'`/`MaterialCode.Acceptor` with `stride > 1`, THE morph module SHALL place the dopant on `(i % stride === 0 && j % stride === 0)` and fill non-dopant parity sites with `MaterialCode.Silicon`.
  * - THE morph module SHALL preserve all exterior nuclei and free electrons outside `patchSites` with their exact continuous positions `(x, y)` and velocities `(vx, vy)`.
- * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the local charge-neutral `dampedWall` rules from `populate()`, rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, call `refreshElectrodes(state, false)`, prune `state.padRho` outside current `padOverlapWeights` while folding surviving `state.padRho` into `state.grid.rho`, and top up `Inactive` reservoir slots to `128 * conductionCount` when `dampedWall` is active and a contact site was touched.
+ * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the local charge-neutral `dampedWall` rules from `populate()` and sample repopulated bound-orbital velocities via `sampleBoundOrbitalVel` + `addProperVel2D` (`ke < 0.92 * Eb`), rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, call `refreshElectrodes(state, false)`, prune `state.padRho` outside current `padOverlapWeights` while folding surviving `state.padRho` into `state.grid.rho`, and top up `Inactive` reservoir slots to `128 * conductionCount` when `dampedWall` is active and a contact site was touched.
  * @see ../../docs/UI-UX-SPEC.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -30,6 +30,8 @@ import {
   hasHostSiliconNeighbor8,
   buildBondTopology,
   slotAnchor,
+  addProperVel2D,
+  sampleBoundOrbitalVel,
 } from './bonds.js';
 import { depositCharge } from './deposit.js';
 import { padOverlapWeights } from './psu.js';
@@ -516,12 +518,15 @@ export function morphSceneCells(
       const mat = MATERIALS[m];
       const targetSlot = 2 * s;
       slotAnchor(newBonds, oldNuclei, targetSlot, anc);
-      const vScale =
-        mat.bindingEnergy < 3.0
-          ? Math.min(1.0, Math.max(0.2, (T - 0.25) * 1.5 + 0.2))
-          : 0.5;
-      const bvx = T > 0 ? anc.vx + rng.normal() * sigmaE * vScale : anc.vx;
-      const bvy = T > 0 ? anc.vy + rng.normal() * sigmaE * vScale : anc.vy;
+      const [dux, duy] = sampleBoundOrbitalVel(
+        rng,
+        T,
+        w.electronMass,
+        w.c,
+        newBonds.spotFreeingEnergy[s],
+      );
+      const [bvx, bvy] =
+        T > 0 ? addProperVel2D(anc.vx, anc.vy, dux, duy, w.c) : [anc.vx, anc.vy];
 
       const dopant = isDopantIon(scene, i, j, m);
       if (mat.bindingEnergy >= 3.0 && !dopant) {

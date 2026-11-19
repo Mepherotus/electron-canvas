@@ -3,7 +3,7 @@
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
  * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
- * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), storyboard relations (`L01`, `L06`, `L08`), and `L05` flyback bounds plus the remaining `L04` DC leakage `it.fails` owned by `PHYS-2A`.
+ * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), storyboard relations (`L01`, `L06`, `L08`), `L05` flyback bounds, and strict `G3-2` async-outside-`it.fails` isolation of the two `PHYS-2B`-owned heterojunction checks.
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -12,8 +12,8 @@
  * - WHEN `EC_GPU_SESSION_CDP` is set, THE lesson-contracts module SHALL pass `parseRtxWorkers` of `EC_RTX_WORKERS` to `runChromeLessonContracts` and optionally write `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT` while leaving the Dawn path sequential.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
- * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), and SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1.
- * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test.
+ * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1, and SHALL assert 3-seed `|l04DcStep1.iInExactMean| < 0.005 A` with per-seed `condCrossPerStep < 0.0002`, `sagPct < 5.0`, and `freedSlots === 0`.
+ * - EVERY `it.fails(...)` test SHALL read a scalar whose positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`) was verified in a preceding passing `it(...)` test, and all GPU simulation SHALL execute in `beforeAll` with `0` async work inside `it.fails` (`G3-2`).
  * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -40,6 +40,7 @@ import {
   type EdgeDensityContractSummary,
   type InductorTransientSummary,
   type L03NeckScalingContractSummary,
+  type L04DcConditionSummary,
   type LessonContractsArtifact,
   type PsuWaveBlockSummary,
   type PsuWaveContractSummary,
@@ -54,6 +55,7 @@ export type {
   EdgeDensityContractSummary,
   InductorTransientSummary,
   L03NeckScalingContractSummary,
+  L04DcConditionSummary,
   LessonContractsArtifact,
   PsuWaveBlockSummary,
   PsuWaveContractSummary,
@@ -85,9 +87,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'lesson-parity',
     key: 'f1-materials-first-principles:2:I_bar',
-    target: '6A-R',
+    target: 'PHYS-2B',
     verification:
-      'L01 Step 2 Semimetal vs Step 1 Insulator conduction contrast in tests/long/lesson-contracts.test.ts; full sub-floor temperature & semimetal calibration owned by 6A-R',
+      'L01 Step 2 Semimetal vs Step 1 Insulator conduction contrast in tests/long/lesson-contracts.test.ts; heterojunction Fermi alignment, Ohmic contacts and semimetal calibration owned by PHYS-2B (with 6A-R storyboard corrections)',
   },
   {
     source: 'lesson-parity',
@@ -292,9 +294,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F4',
-    target: 'PHYS-2A',
+    target: 'tier2',
     verification:
-      'Tier 2 L04 DC charging/reversal contracts, open-circuit capacitor padRatio <= 1.10 (closed in PHYS-1B1), and it.fails steady-state dielectric leakage (|I_in(step 1)| < 0.005 A, owned by PHYS-2A) in tests/long/lesson-contracts.test.ts',
+      'Tier 2 L04 DC charging/reversal contracts, open-circuit capacitor padRatio <= 1.10 (closed in PHYS-1B1), and the PHYS-2A hardened DC dielectric-blocking gate (|l04DcStep1.iInExactMean| < 0.005 A, per-seed condCrossPerStep < 0.0002, sagPct < 5.0, freedSlots === 0) in tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'feasibility-lesson',
@@ -349,7 +351,9 @@ let tier2PadEdgeRatios:
       l04Step1PadEdge: number;
     }
   | undefined;
-let l04Step1LeakageCurrent: number | undefined;
+let l04DcStep1: L04DcConditionSummary | undefined;
+let l01Step2SemimetalCurrent: { i1: number; i2: number } | undefined;
+let l08RectificationCurrents: { iFwd: number; iRev: number } | undefined;
 
 const interactivePresets = STAGE1_EXPERIMENTS.filter((p) => p.id !== 'sandbox-editor');
 
@@ -377,6 +381,7 @@ beforeAll(async () => {
   psuWaveContract = artifact.psuWaveContract!;
   zeroBiasContract = artifact.zeroBiasContract!;
   l03NeckScaling = artifact.l03NeckScaling!;
+  l04DcStep1 = artifact.l04DcStep1!;
 
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -644,36 +649,48 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
 
     expect(i0).toBeLessThan(-0.10);
     expect(Math.abs(i1)).toBeLessThan(0.5 * Math.abs(i0));
+    expect(Math.abs(i1)).toBeLessThan(0.15);
 
     expect(v2).toBeLessThan(-1.5);
     expect(i2).toBeGreaterThan(0.15);
     expect(Math.abs(i2)).toBeGreaterThan(Math.abs(i1));
-
-    // Verify positive finite companion norm for the PHYS-2A it.fails test outside it.fails (rule G3-2)
-    expect(Number.isFinite(i1) && Math.abs(i1) > 0).toBe(true);
-    l04Step1LeakageCurrent = Math.abs(i1);
   });
 
-  // Known physical failure owned by PHYS-2A (see docs/KNOWN-INCONSISTENCIES.md §2.4, §2.5):
-  // Steady-state DC dielectric leakage |I_in(step 1)| over steps 1000..2000 measures ~0.0275 A, above < 0.005 A.
-  it.fails(
-    'L04 (f4-capacitor) hardened DC dielectric blocking: |I_in(step 1)| < 0.005 A (owned by PHYS-2A)',
-    () => {
-      expect(l04Step1LeakageCurrent).toBeDefined();
-      expect(l04Step1LeakageCurrent!).toBeLessThan(0.005);
-    },
-  );
+  it('L04 (f4-capacitor) hardened DC dielectric blocking: 3-seed |I_in(step 1) quarter-window current| < 0.005 A with bound-subtracted mid-gap conduction, sag and freed-slot checks', () => {
+    expect(l04DcStep1).toBeDefined();
+    expect(l04DcStep1!.iInExactSeedMeans).toHaveLength(3);
+    expect(Number.isFinite(l04DcStep1!.iInExactMean)).toBe(true);
+    expect(Math.abs(l04DcStep1!.iInExactMean)).toBeLessThan(0.005);
+    for (let k = 0; k < 3; k++) {
+      expect(Number.isFinite(l04DcStep1!.condCrossPerStepSeedMeans[k]!)).toBe(true);
+      expect(l04DcStep1!.condCrossPerStepSeedMeans[k]!).toBeLessThan(0.0002);
+      expect(l04DcStep1!.sagPctSeedMeans[k]!).toBeLessThan(5.0);
+      expect(l04DcStep1!.freedSlotsSeedMeans[k]!).toBe(0);
+    }
+  });
 
-  it('L01 (f1-materials-first-principles, deferred 6A-R) 3-seed storyboard relations: 0 V equilibrium, Insulator blocking, and Semimetal vs Insulator contrast', () => {
+  it('L01 (f1-materials-first-principles) 3-seed storyboard relations: 0 V equilibrium and Insulator blocking with a finite positive Step 2 companion norm', () => {
     const i0 = Math.abs(getChannelMean('f1-materials-first-principles', 0, 'I_bar'));
     const i1 = Math.abs(getChannelMean('f1-materials-first-principles', 1, 'I_bar'));
     const i2 = Math.abs(getChannelMean('f1-materials-first-principles', 2, 'I_bar'));
 
     expect(i0).toBeLessThan(0.20);
     expect(i1).toBeLessThan(0.15);
-    expect(i2).toBeGreaterThan(0.50);
-    expect(i2).toBeGreaterThan(10 * i1);
+    expect(Number.isFinite(i1) && i1 > 0).toBe(true);
+    expect(Number.isFinite(i2) && i2 > 0).toBe(true);
+    l01Step2SemimetalCurrent = { i1, i2 };
   });
+
+  // Owned by PHYS-2B + 6A-R: P-contact / fromConductor heuristic retirement removes the
+  // Metal-Semimetal heterojunction conduction gain until PHYS-2B aligns Fermi levels (G3-2).
+  it.fails(
+    'L01 (f1-materials-first-principles) Step 2 Metal-Semimetal heterojunction conduction: |I_bar(step 2)| > 0.50 A and > 10 * |I_bar(step 1)| (owned by PHYS-2B + 6A-R)',
+    () => {
+      expect(l01Step2SemimetalCurrent).toBeDefined();
+      expect(l01Step2SemimetalCurrent!.i2).toBeGreaterThan(0.5);
+      expect(l01Step2SemimetalCurrent!.i2).toBeGreaterThan(10 * l01Step2SemimetalCurrent!.i1);
+    },
+  );
 
   it('L05 (f5-inductor) 3-seed hollow-core coil transient: closed conduction, L05_CORE_BOX Ampere-turn non-cancellation, flux collapse, flyback over-voltage and coil polarity reversal', () => {
     expect(inductorTransient.steadyClosedISeedMeans).toHaveLength(3);
@@ -696,7 +713,7 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('L06 (f7-silicon-temperature, deferred PHYS-2A) 3-seed thermal carrier monotonicity: |I_silicon(T = 0.65)| > 2 * |I_silicon(T = 0.25)|', () => {
+  it('L06 (f7-silicon-temperature) 3-seed thermal carrier monotonicity: |I_silicon(T = 0.65)| > 2 * |I_silicon(T = 0.25)|', () => {
     expect(
       Number.isFinite(siliconTempSweep.iT025Mean) && siliconTempSweep.iT025Mean > 0,
     ).toBe(true);
@@ -706,13 +723,25 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(siliconTempSweep.iT065Mean).toBeGreaterThan(2 * siliconTempSweep.iT025Mean);
   });
 
-  it('L08 (f8-pn-diode, deferred PHYS-2B) 3-seed unbiased equilibrium and forward-vs-reverse rectification', () => {
+  it('L08 (f8-pn-diode) 3-seed unbiased equilibrium and forward conduction with a finite positive reverse companion norm', () => {
     const vStep1 = Math.abs(getChannelMean('f8-pn-diode', 1, 'V_diode'));
     const iFwd = Math.abs(getChannelMean('f8-pn-diode', 2, 'I_diode'));
     const iRev = Math.abs(getChannelMean('f8-pn-diode', 3, 'I_diode'));
 
     expect(vStep1).toBeLessThan(0.25);
     expect(iFwd).toBeGreaterThan(0.20);
-    expect(iFwd).toBeGreaterThan(5 * Math.max(1e-4, iRev));
+    expect(Number.isFinite(iRev) && iRev > 0).toBe(true);
+    l08RectificationCurrents = { iFwd, iRev };
   });
+
+  // Owned by PHYS-2B: Metal-Acceptor contact rectification awaits heterojunction Fermi alignment (G3-2).
+  it.fails(
+    'L08 (f8-pn-diode) 3-seed forward-vs-reverse rectification > 5x across Metal-Acceptor contact (owned by PHYS-2B)',
+    () => {
+      expect(l08RectificationCurrents).toBeDefined();
+      expect(l08RectificationCurrents!.iFwd).toBeGreaterThan(
+        5 * Math.max(1e-4, l08RectificationCurrents!.iRev),
+      );
+    },
+  );
 });

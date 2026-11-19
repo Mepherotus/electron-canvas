@@ -26,11 +26,11 @@
       "id": "M3",
       "targetFile": "src/webgpu/evaluators.ts",
       "targetTest": "tests/webgpu/evaluators.test.ts",
-      "archetype": "freeing-cap",
-      "originalSnippet": "bondPotential += Math.min(springU, Ef);",
+      "archetype": "evaluator-gaussian-orbital-saturation",
+      "originalSnippet": "bondPotential += kSpot > 0 && Ef > 0 ? Ef * (1 - Math.exp(-springU / Ef)) : 0;",
       "mutatedSnippet": "bondPotential += springU;",
-      "failureMode": "A stretched bond counts more than its freeing energy, hiding bond-event energy errors.",
-      "analyticalOracle": "Bound electron with 0.5 * k * d^2 = 3 Ef: bondPotential = Ef exactly, and with a short bond, 0.5 * k * d^2."
+      "failureMode": "Replaces Option S saturating Gaussian orbital potential Ef * (1 - exp(-springU / Ef)) in snapshotEnergy with unbounded harmonic springU.",
+      "analyticalOracle": "Unit fixture in tests/webgpu/evaluators.test.ts: two occupied covalent spots with Ef = 1, springU = 3 and Ef = 5, springU = 0.4 yield bondPotential = (1 - exp(-3)) + 5 * (1 - exp(-0.08)), strictly below harmonic 3.4."
     },
     {
       "id": "M4",

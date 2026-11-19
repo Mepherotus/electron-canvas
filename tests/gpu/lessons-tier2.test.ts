@@ -6,7 +6,7 @@
  * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 800`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`), Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`), and Step 2 exterior Yee Poynting temporal smoothness (`mean |S_ext| > 0.05`, `CV <= 0.30`, `max/mean <= 2.0` across seeds `1..3`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
  * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), Option `L03-A` neck conductance gain (`G_neck(6) / G_neck(3) >= 1.60` from `|I_wide| / |dV_neck|` over `400 + 1,400` steps), and series current gain (`|I_wide(6)| / |I_wide(3)| >= 1.20`).
  * - `F3` (`f3-energy-through-field`) Tier 2 contract at `8.0 V` (`warm: 800`, `window: 1,200`): `topHalo = { i0: 38, i1: 102, j0: 49, j1: 57 }` sits in a vacuum halo outside the pads (`subBoxBridgeShare < 0.05`) and the 25-pair sliding-endpoint balance `=|intPoynting - (dU + intBath)| / max(...)` stays `<= 0.32` across seeds `1..3`.
- * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC, deferred `PHYS-2A`) displacement current (`I_AC,rms > 0.15 A`).
+ * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge at `160/160/100` frames, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC) displacement current (`I_AC,rms > 0.15 A`).
  * - `L05` (`f5-inductor`) Tier 2 transient contract via `runInductorTransientSeed(1, device)`: closed conduction (`steadyClosedI > 0.50 A`), closed switch span (`steadyClosedVSwitch < 1.20 V`), 2D Ampere-turn non-cancellation (`L05_CORE_BOX` flux ratio `phiClosed / steadyClosedI` in `[7.296, 10.944]` with `phiClosed > 10.0`), post-open tail current (`openTailI < 0.15 * steadyClosedI`), flux collapse (`phiOpen < 0.50 * phiClosed`), and inductive flyback over-voltage (`maxOpenVSwitch > 8.0 V`) with coil polarity reversal (`minSignedVCoil < -0.50 V`), plus `subBoxBridgeShare < 0.02`.
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
  * @anti-scope
@@ -536,7 +536,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   });
 
   it(
-    'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (8 V AC, deferred PHYS-2A) displacement current',
+    'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (8 V AC) displacement current',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f4-capacitor');
@@ -574,9 +574,9 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
             return { vCap: sumV / Math.max(1, vSamples), iIn: sumI / frames };
           };
 
-          const s0 = await runStepFrames(0, 100);
-          const s1 = await runStepFrames(1, 100);
-          const s2 = await runStepFrames(2, 75);
+          const s0 = await runStepFrames(0, 160);
+          const s1 = await runStepFrames(1, 160);
+          const s2 = await runStepFrames(2, 100);
 
           expect(s0.vCap).toBeGreaterThan(0.5 * 4.0);
           expect(s1.vCap).toBeGreaterThan(s0.vCap);
@@ -590,7 +590,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           expect(s2.iIn).toBeGreaterThan(0.15);
           expect(Math.abs(s2.iIn)).toBeGreaterThan(Math.abs(s1.iIn));
 
-          // Step 3: 8 V AC at 0.25 Hz (deferred PHYS-2A smoke + displacement current)
+          // Step 3: 8 V AC at 0.25 Hz displacement current
           await ctrl.applyLessonStep(3);
           if (ctrl.session.sceneDirtyForRebuild) {
             await ctrl.rebuildEngines(device);

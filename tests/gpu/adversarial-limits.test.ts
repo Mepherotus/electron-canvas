@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/adversarial-limits.test.ts — Adversarial stress tests for WebGPU compute stages, mobile GPU ceilings, buffer alignment, boundary reflections, relativistic 4-momentum `energyOffset` interface steps, Esirkepov charge conservation, and potential relaxation stabilities.
- * @scope Verifies Dawn/mobile workgroup and storage-buffer limits, 16-byte struct alignment, specular domain and corner reflections, relativistic `energyOffset` transmission/reflection (`Metal` to `Insulator` 4.0 eV, `Metal` to `Vacuum` 6.0 eV, and `dampedWall` Vacuum confinement), discrete integer charge continuity on stationary/grazing trajectories, high-voltage and extreme-aspect potential relaxation, `PadReservoirStage` discrete Gauss / `rho_pad` + `q_free` conservation, and closed-box energy conservation on `buildSimState` scenes.
+ * @scope Verifies Dawn/mobile workgroup and storage-buffer limits, 16-byte struct alignment, specular domain and corner reflections, relativistic `energyOffset` transmission/reflection (`Metal` to `Insulator` 14.0 eV, `Metal` to `Vacuum` 6.0 eV, and `dampedWall` Vacuum confinement), discrete integer charge continuity on stationary/grazing trajectories, high-voltage and extreme-aspect potential relaxation, `PadReservoirStage` discrete Gauss / `rho_pad` + `q_free` conservation, and closed-box energy conservation on `buildSimState` scenes.
  * @anti-scope Must never import `Engine` or `FieldGrid`; must never pin the conductor-to-P-doped `+6.0` barrier in `transitionDelta` removed by `PHYS-3` or clamp free-electron coordinate speed below `params.c`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -232,9 +232,9 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
     });
   });
 
-  it('enforces physical energyOffset step across Metal-to-Insulator (4.0 eV) and Metal-to-Vacuum (6.0 eV) interfaces', async () => {
+  it('enforces physical energyOffset step across Metal-to-Insulator (14.0 eV) and Metal-to-Vacuum (6.0 eV) interfaces', async () => {
     await withValidationScope(device, async () => {
-      // 1. Metal -> Insulator (delta = 4.0 eV) above threshold at c = 5: vx = 3.0 (gamma = 1.25, Ke = 6.25 eV) -> gamma' = 1.09
+      // 1. Metal -> Insulator (delta = 14.0 eV) above threshold at c = 5: vx = 4.0 (gamma = 5/3, Ke = 40/3 eV) -> gamma' = 5/3 - 14/25 = 83/75
       const transScene = createScene(8, 6, 99);
       paintRect(transScene, 1, 1, 4, 5, MaterialCode.Metal);
       paintRect(transScene, 4, 1, 7, 5, MaterialCode.Insulator);
@@ -251,16 +251,16 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       transState.grid.bz.fill(0);
       transState.electrons.bound[0] = 0;
       transState.electrons.slot[0] = -1;
-      transState.electrons.x[0] = 3.98;
+      transState.electrons.x[0] = 3.95;
       transState.electrons.y[0] = 3.0;
-      transState.electrons.vx[0] = 3.0;
+      transState.electrons.vx[0] = 4.0;
       transState.electrons.vy[0] = 0.0;
 
       const transGpu = await WebGPUEngine.create(device, transState);
       try {
         transGpu.runStages(['push']);
         const snap = await transGpu.readSnapshot();
-        const expectedVx = 5 * Math.sqrt(1 - 1 / (1.09 * 1.09));
+        const expectedVx = 5 * Math.sqrt(1 - 1 / ((83 / 75) * (83 / 75)));
         expectPositiveNorm('transmitted vx', snap.electrons.vx[0]);
         expect(snap.electrons.x[0]).toBeGreaterThan(4.0);
         expect(Math.abs(snap.electrons.vx[0] - expectedVx)).toBeLessThan(1e-5);
@@ -268,7 +268,7 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
         transGpu.destroy();
       }
 
-      // 2. Metal -> Insulator (delta = 4.0 eV) below threshold at c = 5: vx = 2.5 (Ke ~ 3.8675 eV < 4.0 eV) -> elastic reflection vx' = -2.5
+      // 2. Metal -> Insulator (delta = 14.0 eV) below threshold at c = 5: vx = 3.5 (gamma ~ 1.40028, Ke ~ 10.007 eV < 14.0 eV) -> elastic reflection vx' = -3.5
       const reflInsScene = createScene(8, 6, 99);
       paintRect(reflInsScene, 1, 1, 4, 5, MaterialCode.Metal);
       paintRect(reflInsScene, 4, 1, 7, 5, MaterialCode.Insulator);
@@ -285,19 +285,19 @@ describe('Tier 5 Adversarial: Boundary Reflection Anomalies & Kinetic Conservati
       reflInsState.grid.bz.fill(0);
       reflInsState.electrons.bound[0] = 0;
       reflInsState.electrons.slot[0] = -1;
-      reflInsState.electrons.x[0] = 3.98;
+      reflInsState.electrons.x[0] = 3.95;
       reflInsState.electrons.y[0] = 3.0;
-      reflInsState.electrons.vx[0] = 2.5;
+      reflInsState.electrons.vx[0] = 3.5;
       reflInsState.electrons.vy[0] = 0.0;
 
       const reflInsGpu = await WebGPUEngine.create(device, reflInsState);
       try {
         reflInsGpu.runStages(['push']);
         const snap = await reflInsGpu.readSnapshot();
-        const expectedX = 2 * 4.0 - (3.98 + 2.5 * reflInsState.world.dt);
+        const expectedX = 2 * 4.0 - (3.95 + 3.5 * reflInsState.world.dt);
         expectPositiveNorm('reflected insulator |vx|', snap.electrons.vx[0]);
         expect(snap.electrons.x[0]).toBeLessThan(4.0);
-        expect(Math.abs(snap.electrons.vx[0] - -2.5)).toBeLessThan(1e-5);
+        expect(Math.abs(snap.electrons.vx[0] - -3.5)).toBeLessThan(1e-5);
         expect(Math.abs(snap.electrons.x[0] - expectedX)).toBeLessThan(1e-5);
       } finally {
         reflInsGpu.destroy();

@@ -96,7 +96,7 @@ describe('materials and scene painting', () => {
     const s = createScene(2, 2, 1);
     expect(effectiveOffset(s, MaterialCode.Vacuum)).toBe(6.0);
     expect(effectiveOffset(s, MaterialCode.Metal)).toBe(0);
-    expect(effectiveOffset(s, MaterialCode.Insulator)).toBe(4.0);
+    expect(effectiveOffset(s, MaterialCode.Insulator)).toBe(14.0);
     expect(effectiveOffset(s, MaterialCode.Silicon)).toBe(1.0);
     expect(effectiveOffset(s, MaterialCode.Donor)).toBe(1.0);
     expect(effectiveOffset(s, MaterialCode.Acceptor)).toBe(1.0);
@@ -155,10 +155,10 @@ describe('materials and scene painting', () => {
       valence: 4,
       valenceElectrons: 1,
       bondSlots: 1,
-      bondStiffness: 4.0,
-      freeingEnergy: 5.0,
-      bindingEnergy: 5.0,
-      energyOffset: 4.0,
+      bondStiffness: 1.35,
+      freeingEnergy: 22.0,
+      bindingEnergy: 22.0,
+      energyOffset: 14.0,
     });
     expect(MATERIALS[MaterialCode.Silicon]).toEqual({
       code: MaterialCode.Silicon,
@@ -168,7 +168,7 @@ describe('materials and scene painting', () => {
       valenceElectrons: 1,
       bondSlots: 1,
       bondStiffness: 2.0,
-      freeingEnergy: 1.5,
+      freeingEnergy: 0.8,
       bindingEnergy: 0.8,
       energyOffset: 1.0,
     });
@@ -180,7 +180,7 @@ describe('materials and scene painting', () => {
       valenceElectrons: 2,
       bondSlots: 1,
       bondStiffness: 2.0,
-      freeingEnergy: 1.5,
+      freeingEnergy: 0.8,
       bindingEnergy: 0.8,
       energyOffset: 1.0,
     });
@@ -192,7 +192,7 @@ describe('materials and scene painting', () => {
       valenceElectrons: 0,
       bondSlots: 1,
       bondStiffness: 2.0,
-      freeingEnergy: 1.5,
+      freeingEnergy: 0.8,
       bindingEnergy: 0.8,
       energyOffset: 1.0,
     });

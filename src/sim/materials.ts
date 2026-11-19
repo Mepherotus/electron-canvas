@@ -5,6 +5,8 @@
  * @invariants
  * - THE materials module SHALL maintain a 9-entry `MATERIALS` table indexed 0..8 matching `MaterialCode` enum values (`Vacuum` through `Switch`), parameterized by active-shell `valenceElectrons`, `bondSlots`, and `bindingEnergy`.
  * - THE materials module SHALL ensure `coreCharge === valence` for all lattice materials with nuclei so initial lattice population is charge-neutral.
+ * - THE materials module SHALL keep `freeingEnergy === bindingEnergy` for every bonded species (`Silicon`, `Donor`, `Acceptor`: `0.8`; `Insulator`: `22.0`) so the Option S orbital well depth is the single ionization energy scale.
+ * - THE materials module SHALL calibrate `DEFAULT_MATERIALS[MaterialCode.Insulator]` to `bondStiffness: 1.35`, `freeingEnergy: 22.0`, `bindingEnergy: 22.0`, `energyOffset: 14.0` so a single active-shell bond per site yields bulk `eps_r(0) = 1 + q^2 / (eps0 * k) = 1.741` and saddle field `q E_crit = sqrt(k * Eb / e) = 3.305 V/site`.
  * - WHEN `isBonded(code)` is queried, THE materials module SHALL return `true` if and only if `MATERIALS[code].bondSlots > 0 && MATERIALS[code].bondStiffness > 0`.
  * - WHEN `updateMaterialSpec(code, patch)` or `resetMaterialsToDefault(code)` is called, THE materials module SHALL deterministically update or restore `MATERIALS[code]` in-place, so `MATERIALS` stays the single material table.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -86,10 +88,10 @@ export const DEFAULT_MATERIALS: Readonly<Record<MaterialCode, Readonly<Material>
     valence: 4,
     valenceElectrons: 1,
     bondSlots: 1,
-    bondStiffness: 4.0,
-    freeingEnergy: 5.0,
-    bindingEnergy: 5.0,
-    energyOffset: 4.0,
+    bondStiffness: 1.35,
+    freeingEnergy: 22.0,
+    bindingEnergy: 22.0,
+    energyOffset: 14.0,
   },
   [MaterialCode.Silicon]: {
     code: MaterialCode.Silicon,
@@ -99,7 +101,7 @@ export const DEFAULT_MATERIALS: Readonly<Record<MaterialCode, Readonly<Material>
     valenceElectrons: 1,
     bondSlots: 1,
     bondStiffness: 2.0,
-    freeingEnergy: 1.5,
+    freeingEnergy: 0.8,
     bindingEnergy: 0.8,
     energyOffset: 1.0,
   },
@@ -111,7 +113,7 @@ export const DEFAULT_MATERIALS: Readonly<Record<MaterialCode, Readonly<Material>
     valenceElectrons: 2,
     bondSlots: 1,
     bondStiffness: 2.0,
-    freeingEnergy: 1.5,
+    freeingEnergy: 0.8,
     bindingEnergy: 0.8,
     energyOffset: 1.0,
   },
@@ -123,7 +125,7 @@ export const DEFAULT_MATERIALS: Readonly<Record<MaterialCode, Readonly<Material>
     valenceElectrons: 0,
     bondSlots: 1,
     bondStiffness: 2.0,
-    freeingEnergy: 1.5,
+    freeingEnergy: 0.8,
     bindingEnergy: 0.8,
     energyOffset: 1.0,
   },

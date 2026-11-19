@@ -647,6 +647,11 @@ describe('Tier 1 Rank 2: Particle Push, Stagger, Boundary & Deposit Oracles', ()
 
       const upGpu = await WebGPUEngine.create(device, upState);
       try {
+        device.queue.writeBuffer(
+          upGpu.state.buffers.materials,
+          MaterialCode.Insulator * 16,
+          new Float32Array([4.0]),
+        );
         upGpu.runStages(['push']);
         const snapUp = await upGpu.readSnapshot();
 

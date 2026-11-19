@@ -81,7 +81,7 @@ export function ensureMaterialEditorDOM(
         <label for="mat-binding-energy">Binding Energy</label>
         <span id="val-mat-binding-energy" class="slider-val">0.00 eV</span>
       </div>
-      <input id="mat-binding-energy" type="range" min="0" max="6" step="0.05" value="0" />
+      <input id="mat-binding-energy" type="range" min="0" max="25" step="0.05" value="0" />
     </div>
     <div class="control-group compact">
       <div class="slider-header">
@@ -95,7 +95,7 @@ export function ensureMaterialEditorDOM(
         <label for="mat-energy-offset">Energy Offset</label>
         <span id="val-mat-energy-offset" class="slider-val">0.00 eV</span>
       </div>
-      <input id="mat-energy-offset" type="range" min="-2" max="2" step="0.05" value="0" />
+      <input id="mat-energy-offset" type="range" min="-2" max="16" step="0.05" value="0" />
     </div>
   `;
   container.appendChild(drawer);

@@ -1,11 +1,11 @@
 /**
  * @module tests/gpu/bonds.test.ts — Stage-level GPU verification for `BondStage` slot/bound/slotOccupant transitions, bit-exact coordinate preservation, relativistic whole-system momentum conservation, and lowest-index `atomicMin` arbitration.
- * @scope Verifies Newtonian and relativistic (`|v| = 3.5, c = 5`) capture and P-contact hole injection momentum conservation, conflict arbitration, hopping, freeing, 200-step invariant preservation, and parameterized material specs (`valenceElectrons`, `bondSlots`, live `bindingEnergy` update) on `buildSimState` scenes via `snapshotMomentum`.
- * @anti-scope Must never import `Engine`, call `stageBondEvents`, or pin internal heuristic constants removed by `PHYS-0B` and `PHYS-3` (`thermoScale`, `0.25`/`0.65 * Ef` gates, `vOut` floor, `hostStiffness`, `1 + 12 * distSq^2` wall, `efScale`, `0.54` capture radius, `dotDv > -0.10`, P-contact `0.01`/`0.05`/`0.08` thresholds, or `vTarget` saddle kick).
+ * @scope Verifies Newtonian and relativistic (`|v| = 3.5, c = 5`) capture and conservative over-barrier ionization recoil momentum conservation, conflict arbitration, hopping, freeing, 200-step invariant preservation, and parameterized material specs (`valenceElectrons`, `bondSlots`, live `bindingEnergy` update) on `buildSimState` scenes via `snapshotMomentum`.
+ * @anti-scope Must never import `Engine`, call `stageBondEvents`, or pin internal heuristic constants retired by `PHYS-2A` (`thermoScale`, `0.25`/`0.65 * Ef` gates, `vOut` floor, `0.75` host stiffness, `1 + 12 * distSq^2` wall, `efScale`, `0.54` capture radius, `dotDv > -0.10`, P-contact `0.01`/`0.05`/`0.08` thresholds, or `vTarget` saddle kick).
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY bond event test SHALL verify bit-identical `electrons.x` and `electrons.y` across `bondEvents` and pair momentum/transition checks with `expectPositiveNorm`.
- * - WHEN relativistic electrons (`|v| = 3.5, c = 5`) capture or release at a P-contact, THE `BondStage` SHALL conserve relativistic whole-system momentum `p_e + p_nuc` within `1e-4` (killing `PHYS-1A` mutant `A9`).
+ * - WHEN relativistic electrons (`|v| = 3.5, c = 5`) capture or ionize above the host orbital barrier, THE `BondStage` SHALL conserve relativistic whole-system momentum `p_e + p_nuc` within `1e-4` (killing `PHYS-1A` mutant `A9`).
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0005-valence-bond-slot-grid-and-emergent-holes.md
  */
@@ -289,6 +289,7 @@ describe('BondStage', () => {
       const ancB = anchorOf(state, slotB);
       state.electrons.x[b] = ancB.x + 1.5;
       state.electrons.y[b] = ancB.y;
+      state.electrons.vx[b] = 3.0;
 
       const gpu = await WebGPUEngine.create(device, state);
       try {
@@ -351,7 +352,7 @@ describe('BondStage', () => {
     });
   });
 
-  it('P-contact hole injection in host-silicon mode frees carrier, preserves coordinates, and conserves whole-system momentum', async () => {
+  it('conservative over-barrier ionization in host-silicon mode frees carrier, preserves coordinates, and conserves whole-system momentum', async () => {
     await withValidationScope(device, async () => {
       const scene = createScene(10, 6, 42);
       paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
@@ -379,7 +380,7 @@ describe('BondStage', () => {
           targetNuc = state.bonds.spotA[slot >> 1];
           state.electrons.x[i] = anc.x + 0.15;
           state.electrons.y[i] = anc.y;
-          state.electrons.vx[i] = 0.1;
+          state.electrons.vx[i] = 3.8;
           state.electrons.vy[i] = 0;
           state.nuclei.vx[targetNuc] = 0.02;
           state.nuclei.vy[targetNuc] = -0.01;
@@ -427,7 +428,7 @@ describe('BondStage', () => {
     });
   });
 
-  it('relativistic (|v| = 3.5, c = 5) capture and P-contact release conserve relativistic whole-system momentum', async () => {
+  it('relativistic (|v| = 3.5, c = 5) capture and over-barrier ionization conserve relativistic whole-system momentum', async () => {
     await withValidationScope(device, async () => {
       // 1. Relativistic capture at |v| = 3.5, c = 5 (gamma ~ 1.40028)
       const capState = buildSimState(siliconStripScene(5), {
@@ -476,7 +477,7 @@ describe('BondStage', () => {
         gpuCap.destroy();
       }
 
-      // 2. Relativistic P-contact hole injection release at |v| = 3.5, c = 5
+      // 2. Relativistic over-barrier ionization release at |v| = 3.5, c = 5
       const scene = createScene(10, 6, 42);
       paintRect(scene, 2, 2, 5, 4, MaterialCode.Acceptor);
       paintRect(scene, 5, 2, 8, 4, MaterialCode.Metal);

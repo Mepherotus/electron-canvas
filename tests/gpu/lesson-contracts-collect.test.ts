@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 46-job decomposition, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 52-job decomposition, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
@@ -57,10 +57,10 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 49 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 52 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(49);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 49 }, (_, i) => i));
+    expect(jobs).toHaveLength(52);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 52 }, (_, i) => i));
 
     expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(33);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
@@ -69,6 +69,9 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     const psuWave = jobs.filter((j) => j.kind === 'psuWave');
     const zeroBias = jobs.filter((j) => j.kind === 'zeroBias');
     const l03NeckScaling = jobs.filter((j) => j.kind === 'l03NeckScaling');
+    const l04DcStep1 = jobs.filter((j) => j.kind === 'l04DcStep1');
+    const l04Matrix = jobs.filter((j) => j.kind === 'l04DcMatrix');
+    const l04AcStep3 = jobs.filter((j) => j.kind === 'l04AcStep3');
 
     expect(sandbox).toHaveLength(1);
     expect(silicon).toHaveLength(3);
@@ -76,6 +79,9 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     expect(psuWave).toHaveLength(3);
     expect(zeroBias).toHaveLength(3);
     expect(l03NeckScaling).toHaveLength(3);
+    expect(l04DcStep1).toHaveLength(3);
+    expect(l04Matrix).toHaveLength(0);
+    expect(l04AcStep3).toHaveLength(0);
 
     expect(sandbox[0]!.estimatedCostSteps).toBe(200);
     expect(silicon[0]!.estimatedCostSteps).toBe(1_000);
@@ -84,6 +90,32 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     expect(zeroBias[0]!.estimatedCostSteps).toBe(35_052);
     expect(l03NeckScaling[0]!.estimatedCostSteps).toBe(3_600);
     expect(l03NeckScaling.map((j) => (j.kind === 'l03NeckScaling' ? j.seed : -1))).toEqual([1, 2, 3]);
+    expect(l04DcStep1[0]!.estimatedCostSteps).toBe(16_000);
+    expect(l04DcStep1.map((j) => (j.kind === 'l04DcStep1' ? j.seed : -1))).toEqual([1, 2, 3]);
+
+    const matrixOpts: CollectLessonContractsOptions = {
+      presetIds: [],
+      seeds: [1, 2, 3],
+      includeSandboxSmoke: false,
+      includeSiliconSweep: false,
+      includeInductorTransient: false,
+      includeEdgeDensity: false,
+      includePsuWaveContract: false,
+      includeZeroBiasContract: false,
+      includeL03NeckScaling: false,
+      includeL04Matrix: true,
+    };
+    const matrixJobs = planContractJobs(matrixOpts);
+    expect(matrixJobs).toHaveLength(21);
+    const matrixDc = matrixJobs.filter((j) => j.kind === 'l04DcMatrix');
+    const matrixAc = matrixJobs.filter((j) => j.kind === 'l04AcStep3');
+    expect(matrixDc).toHaveLength(18);
+    expect(matrixAc).toHaveLength(3);
+    expect(matrixDc[0]!.estimatedCostSteps).toBe(16_000);
+    expect(matrixAc[0]!.estimatedCostSteps).toBe(1_040);
+    expect(matrixDc.map((j) => (j.kind === 'l04DcMatrix' ? j.conditionIndex : -1))).toEqual([
+      0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5,
+    ]);
   });
 
   it('respects presetIds predicates, keeps sandboxSmoke independent of presetIds, and preserves non-null derived objects for seeds: []', () => {
@@ -93,6 +125,7 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     const narrowJobs = planContractJobs(narrowOpts);
     expect(narrowJobs.filter((j) => j.kind === 'preset')).toHaveLength(3);
     expect(narrowJobs.filter((j) => j.kind === 'sandboxSmoke')).toHaveLength(1);
+    expect(narrowJobs.filter((j) => j.kind === 'l04DcStep1')).toHaveLength(0);
     expect(narrowJobs).toHaveLength(4);
 
     const noSandboxJobs = planContractJobs({
@@ -264,6 +297,8 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     expect(directArtifact.psuWaveContract).toBeNull();
     expect(directArtifact.zeroBiasContract).toBeNull();
     expect(directArtifact.l03NeckScaling).toBeNull();
+    expect(directArtifact.l04DcStep1).toBeNull();
+    expect(directArtifact.l04Matrix).toBeNull();
     expect(typeof directArtifact.adapter).toBe('string');
     expect(directArtifact.adapter.length).toBeGreaterThan(0);
     expect(directArtifact.adapterInfo).toBeDefined();

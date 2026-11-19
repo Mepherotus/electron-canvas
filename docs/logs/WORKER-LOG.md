@@ -447,3 +447,33 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `checkMutationGate` uses tree-wide `gitHead` equality instead of the set of `targetFile`/`targetTest` paths actually mutated by each spec.
 - **Proposed fix:** `scripts/ladder.ts` (`checkMutationGate`) → treat a receipt as fresh when `src/` is clean and no file mutated or targeted by that spec's own mutants changed since its `gitHead`; keep the strict whole-tree rule only for the phase's own report.
 - **Status:** rejected: `checkMutationGate` intentionally checks tree-wide `src/` and non-script `tests/` against `gitHead` because edits to shared modules or test helpers outside a spec's `targetFile`/`targetTest` can alter mutant kills; commit all `src/` and `tests/` edits before running `mutation:hardened` per Worker Contract item 8
+
+### 2026-11-18 | PHYS-2A | major | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Implementing the exact per-event Fermi chemical-potential deltas `fermiDeltaFreeing` / `fermiDeltaCapture` in `src/webgpu/stages/bonds.ts` and closing the single-event freeing/capture conservation oracles.
+- **Friction:** The handoff pins the accumulation as `accFree += invA * w * (rho[fBase + g] + 0.5 * w)` and `-invA * w * (qOther + 0.5 * w)`, but `snapshotEnergy`/`fermiEnergy` compute `F = 0.5 * K * (sum_g invA_g * Q_g^2 - sum_p w_pg^2)`, whose discrete *change* when one electron is added/removed is `K * sum invA * w * Q_other` with no `0.5 w^2` self term; the literal spec formula over/under-pays `0.5 * K * sum invA * w^2` and the unmutated single-event oracles missed `|Delta E| < 1e-5` by that amount. Additionally, `freeingApply`'s recoil parameterisation `dp = p0 - pCm` is only correct with `p0 = electronMom(e.vel)` (the electron momentum), not the total pair momentum `P0 = p0 + M * v_nuc`; using `P0` limits `pFinal` to a narrow sheet between `pCm` and `P0` and silently delivered a near-zero recoil for hot carriers whose nucleus carried comparable momentum.
+- **Impact:** ~40 minutes of debugging plus a failed `tier1-bonds` run (25 eV relative energy spike at step 3 of the closed-box trace) before the correct discrete derivative was derived from the evaluator code.
+- **Workaround:** Implemented the exact evaluator-consistent derivatives (`accFree += invA * w * rho[...]`, `accCap += -invA * w * qOther`) and the `dp = p0 - pCm` recoil; Tier 1 single-event freeing `|Delta E|` fell below `1e-5` and the ensemble drift dropped by two orders of magnitude.
+- **Suspected cause:** The handoff folded the pair-energy derivative of a plain `0.5 K Q^2` form while the evaluator subtracts per-particle self weights; the recoil description names `p0` ambiguously.
+- **Proposed fix:** `.agent` handoff generator / `docs/IMPLEMENTATION-LADDER.md` PHYS-2A slice → state the evaluator-consistent accumulation `invA * w * Q_other` explicitly and define `p0 = electronMom(e.vel)` vs `P0 = p0 + M * v_nuc` in the recoil parameterisation.
+- **Status:** open
+
+### 2026-11-18 | PHYS-2A | major | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Implementing the `V1` `T = 0` closed-form saddle-point breakdown oracle (`0.92 * E_crit` bound, `1.08 * E_crit` ionizes) for a single Silicon cell in an `80x25` open scene.
+- **Friction:** The handoff pins `dampedWall: true` for every Tier 1 fixture and a single Silicon cell at `(40, 12)`, but `pushElectrons` calls `confineToMaterial` for *bound* electrons under `dampedWall`, clamping them inside the one material cell (`|dx| < 0.5`), while the saddle radius is `r_* = sqrt(E_b / k) = sqrt(2) = 1.414`; the electron can never reach the saddle, so `1.08 * E_crit` cannot ionize with any field strength. With the default Silicon orbital (`E_b = 0.8`, `r_* = 0.632`) the same clamp also caps reach.
+- **Impact:** ~30 minutes of parameter probing (dampedWall true/false x override/no-override x legacy/on-site topology) before the correct fixture was found; the implementation is otherwise exact.
+- **Workaround:** The `E_crit` fixture uses the legacy directional dangling-spot topology (`dampedWall: false` with one active `dir == 0` electron) so exactly one orbital exists and undamped saddle escape is not capped at the cell half-width; `0.92 * E_crit` stays bound at `dx = 0.572 < 1.414` and `1.08 * E_crit` frees (`bound === 0`, `slot === -1`).
+- **Suspected cause:** The fixture bullet was written from the code-fit PoC without noticing that `confineToMaterial` gates on `dampedWall` for bound electrons, and the PoC number `0.4409` in the handoff note actually matches the clamped/default-Silicon configuration, not the overridden `k = 2.0, Eb = 4.0` one.
+- **Proposed fix:** `.agent` handoff generator / `docs/IMPLEMENTATION-LADDER.md` PHYS-2A slice → pin `dampedWall: false` + one active directional dangling spot for the `E_crit` fixture, or retire bound-electron `confineToMaterial` in a separate phase.
+- **Status:** open
+
+### 2026-11-18 | PHYS-2A | minor | tests
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running the Stage B Dawn gate `bash scripts/test-gpu.sh tests/gpu/evaluators.test.ts tests/gpu/bonds.test.ts tests/gpu/tier1-bonds.test.ts tests/gpu/tier1-bonds-ensemble.test.ts tests/gpu/sessionController.test.ts`.
+- **Friction:** The ensemble file (`~65 s` per the handoff) actually takes `~4.8 min` on Dawn `llvmpipe` here (6 x 2,000-step closed-box replays with 2 snapshots per step, 6 x 1,600-step capacitor runs, 5 x 1,600-step F7 sweeps), and the GPU config's `120 s` per-test timeout killed F4 until per-test `900_000 ms` timeouts were added; the combined Stage B gate therefore runs ~9 minutes.
+- **Impact:** One F4 timeout, one rerun, and the C1 `test-gpu.sh` budget now includes a ~5-minute ensemble file.
+- **Workaround:** Added explicit `900_000` per-test timeouts to all three ensemble tests and kept the file out of `test:gpu:ci` (it is discovered by `scripts/test-gpu.sh` only).
+- **Suspected cause:** llvmpipe submission overhead dominates the tiny-scene replays; the long-file timing in the handoff was measured on a faster machine.
+- **Proposed fix:** `.agent` handoff generator → quote both Dawn and RTX ensemble timings, and default the GPU vitest config to a larger per-file timeout for `tests/gpu/tier1-*.test.ts`.
+- **Status:** open

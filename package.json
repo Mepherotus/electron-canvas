@@ -6,7 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "test:gpu": "bash scripts/test-gpu.sh",
-    "test:gpu:ci": "bash scripts/test-gpu.sh tests/gpu/device.test.ts tests/gpu/layout.test.ts tests/gpu/rng.test.ts tests/gpu/state.test.ts tests/gpu/fields.test.ts tests/gpu/push.test.ts tests/gpu/bonds.test.ts tests/gpu/pump.test.ts tests/gpu/deposit.test.ts tests/gpu/thermostat.test.ts tests/gpu/evaluators.test.ts tests/gpu/engine.test.ts tests/gpu/renderer.test.ts tests/gpu/wgsl-check.test.ts tests/gpu/lesson-parity-smoke.test.ts tests/gpu/tier1-particles.test.ts tests/gpu/tier1-fields.test.ts tests/gpu/tier1-probes.test.ts tests/gpu/tier1-fermi.test.ts",
+    "test:gpu:ci": "bash scripts/test-gpu.sh tests/gpu/device.test.ts tests/gpu/layout.test.ts tests/gpu/rng.test.ts tests/gpu/state.test.ts tests/gpu/fields.test.ts tests/gpu/push.test.ts tests/gpu/bonds.test.ts tests/gpu/pump.test.ts tests/gpu/deposit.test.ts tests/gpu/thermostat.test.ts tests/gpu/evaluators.test.ts tests/gpu/engine.test.ts tests/gpu/renderer.test.ts tests/gpu/wgsl-check.test.ts tests/gpu/lesson-parity-smoke.test.ts tests/gpu/tier1-particles.test.ts tests/gpu/tier1-bonds.test.ts tests/gpu/tier1-fields.test.ts tests/gpu/tier1-probes.test.ts tests/gpu/tier1-fermi.test.ts",
     "test:long": "GPU_VITEST_CONFIG=vitest.long.config.ts bash scripts/test-gpu.sh",
     "test:long:rtx": "node scripts/gpu-session.mjs --adapter nvidia -- npx vitest run --config vitest.long.config.ts tests/long/lesson-contracts.test.ts",
     "test:all": "npm run typecheck && npm test && npm run test:gpu && npm run build",
@@ -54,7 +54,8 @@
     "goldfish:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role goldfish:antigravity",
     "worker:agy": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:antigravity",
     "worker:claude": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:claude",
-    "worker:dsh": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:dsh"
+    "worker:dsh": "node .agents/tools/repo-tools/src/core.mjs --switch-role worker:dsh",
+    "test:long:rtx:l04": "node scripts/gpu-session.mjs --adapter nvidia -- npx vitest run --config vitest.long.config.ts tests/long/l04-capacitor-12k.test.ts"
   },
   "devDependencies": {
     "@colbymchenry/codegraph": "^1.6.2",

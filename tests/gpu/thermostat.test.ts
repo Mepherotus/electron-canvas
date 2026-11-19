@@ -146,6 +146,63 @@ describe('ThermostatStage and finishStep', () => {
     });
   });
 
+  it('stage-isolated dampedWall bound-electron Dunkel-Hanggi thermostat equilibrates virial 0.5 <p . v> to T within 5%', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(14, 14, 9);
+      paintRect(scene, 1, 1, 13, 13, MaterialCode.Silicon);
+      const T = 0.5;
+      const state = buildSimState(scene, {
+        coreRadius: 0.5,
+        dampedWall: true,
+        heatExchangeRate: 0.5,
+        surroundingsTemperature: T,
+        fermiPressure: 0,
+        coreRepulsion: 0,
+      });
+      for (let i = 0; i < state.electrons.count; i++) {
+        if (state.electrons.bound[i] === 1) {
+          state.electrons.vx[i] = 0;
+          state.electrons.vy[i] = 0;
+        }
+      }
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        for (let n = 0; n < 1500; n++) {
+          gpu.runStages(['thermostat', 'finishStep']);
+        }
+        const c = state.world.c;
+        const me = state.world.electronMass;
+        const invC2 = 1 / (c * c);
+        let sumPV = 0;
+        let samples = 0;
+        let maxKe = 0;
+        for (let frame = 0; frame < 100; frame++) {
+          for (let n = 0; n < 20; n++) {
+            gpu.runStages(['thermostat', 'finishStep']);
+          }
+          const snap = await gpu.readSnapshot();
+          for (let i = 0; i < snap.electrons.x.length; i++) {
+            if (snap.electrons.bound[i] !== 1) continue;
+            const vx = snap.electrons.vx[i];
+            const vy = snap.electrons.vy[i];
+            const v2 = vx * vx + vy * vy;
+            const gamma = 1 / Math.sqrt(Math.max(1e-7, 1 - v2 * invC2));
+            sumPV += gamma * me * v2;
+            samples++;
+            const ke = (gamma - 1) * me * c * c;
+            if (ke > maxKe) maxKe = ke;
+          }
+        }
+        expect(samples).toBeGreaterThan(10000);
+        expectPositiveNorm('bound electron kinetic energy', maxKe);
+        const meanVirialHalf = 0.5 * (sumPV / samples);
+        expect(Math.abs(meanVirialHalf - T) / T).toBeLessThan(0.05);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
   it('thermostat off leaves velocities unchanged bit for bit', async () => {
     await withValidationScope(device, async () => {
       const scene = mixedScene();

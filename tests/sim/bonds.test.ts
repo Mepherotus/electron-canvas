@@ -1,23 +1,32 @@
 /**
  * @module tests/sim/bonds.test.ts — Unit verification of valence bond-slot topology, charge-neutral initial population, parameterized semiconductor/metal material specs, and 2D Maxwell-Jüttner thermal electron sampling.
- * @scope Verifies `populate` and `vacancySlots` across intrinsic Silicon, Acceptor/Donor sublattices, Metal free-electron lattices, live `MaterialSpec` transitions, and relativistic (`T = 5, c = 5`) subluminal Maxwell-Jüttner virial/kinetic equipartition.
+ * @scope Verifies `populate`, `vacancySlots`, unscaled host `spotStiffness`, `sampleBoundOrbitalVel` truncated-Boltzmann proper-velocity sampling, `morphSceneCells` thermal bound-orbital re-population, and relativistic (`T = 5, c = 5`) subluminal Maxwell-Jüttner virial/kinetic equipartition.
  * @anti-scope Time-stepping bond dynamics live in `src/webgpu/stages/bonds.ts` and are verified in `tests/gpu/bonds.test.ts`.
  * @invariants
  * - WHEN `populate` initializes any neutral scene, THE total lattice + electron charge SHALL equal zero.
  * - WHEN `populate` samples thermal electrons at `T = 5, c = 5`, EVERY electron SHALL satisfy `|v| < c` and match 2D Maxwell-Jüttner virial `0.5 <p . v> == T` and `<K_e> == T (1 + T / (m_e c^2 + T))` within `5%` (killing `PHYS-1A` mutant `A11`).
+ * - WHEN `populate` builds dampedWall host orbitals, EVERY host spot `spotStiffness` SHALL equal the live `MATERIALS[code].bondStiffness` with no `0.75` multiplier (killing `PHYS-2A` mutant `V4`).
+ * - WHEN `sampleBoundOrbitalVel(rng, T = 0.25, m = 1, c = 5, Eb = 0.8)` samples `N = 4,000` anchor-frame proper velocities, THE mean relativistic kinetic energy SHALL match the truncated Boltzmann closed form `T - a e^{-a/T} / (1 - e^{-a/T})` with `a = 0.92 * Eb = 0.736` within `5%`, and EVERY draw SHALL stay below `0.8 eV` (killing `PHYS-2A` mutant `V5`).
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0005-valence-bond-slot-grid-and-emergent-holes.md
  */
 
 import { describe, test, expect } from 'vitest';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
-import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
+import {
+  updateMaterialSpec,
+  resetMaterialsToDefault,
+  MATERIALS,
+} from '../../src/sim/materials.js';
 import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
 import { Rng } from '../../src/sim/rng.js';
 import {
   populate,
   vacancySlots,
+  sampleBoundOrbitalVel,
+  morphSceneCells,
 } from '../../src/sim/bonds.js';
+import { buildSimState } from '../../src/sim/simState.js';
 import { totalCharge } from './helpers.js';
 
 describe('Bond topology, population, and dynamics', () => {
@@ -119,6 +128,75 @@ describe('Bond topology, population, and dynamics', () => {
     } finally {
       resetMaterialsToDefault();
     }
+  });
+
+  test('dampedWall host orbitals inherit unscaled material bondStiffness (V4)', () => {
+    const s = createScene(8, 8, 3);
+    paintRect(s, 1, 1, 7, 7, MaterialCode.Silicon);
+    const { bonds } = populate(s, { ...DEFAULT_WORLD, dampedWall: true }, new Rng(1));
+    expect(bonds.spotCount).toBe(36);
+    const kSilicon = MATERIALS[MaterialCode.Silicon].bondStiffness;
+    for (let sp = 0; sp < bonds.spotCount; sp++) {
+      expect(bonds.spotStiffness[sp]).toBe(kSilicon);
+    }
+  });
+
+  test('sampleBoundOrbitalVel matches truncated relativistic Boltzmann kinetic energy (V5)', () => {
+    const rng = new Rng(20241);
+    const T = 0.25;
+    const m = 1;
+    const c = 5;
+    const Eb = 0.8;
+    const N = 4000;
+    const a = 0.92 * Eb;
+    const expected = T - (a * Math.exp(-a / T)) / (1 - Math.exp(-a / T));
+    let sumKe = 0;
+    let maxKe = 0;
+    for (let n = 0; n < N; n++) {
+      const [dux, duy] = sampleBoundOrbitalVel(rng, T, m, c, Eb);
+      const u2 = dux * dux + duy * duy;
+      const gamma = Math.sqrt(1 + u2 / (c * c));
+      const ke = (gamma - 1) * m * c * c;
+      sumKe += ke;
+      if (ke > maxKe) maxKe = ke;
+    }
+    expect(Math.abs(sumKe / N - expected) / expected).toBeLessThan(0.05);
+    expect(maxKe).toBeLessThan(Eb);
+    expect(sampleBoundOrbitalVel(rng, 0, m, c, Eb)).toEqual([0, 0]);
+    expect(sampleBoundOrbitalVel(rng, T, 0, c, Eb)).toEqual([0, 0]);
+    expect(sampleBoundOrbitalVel(rng, T, m, c, 0)).toEqual([0, 0]);
+  });
+
+  test('morphSceneCells repopulates bound orbitals with non-zero thermal velocities below binding energy', () => {
+    const s = createScene(16, 12, 7);
+    const state = buildSimState(s, {
+      surroundingsTemperature: 0.25,
+      coreRadius: 0.5,
+      dampedWall: true,
+    });
+    const res = morphSceneCells(state, [
+      { x0: 4, y0: 4, x1: 12, y1: 8, material: MaterialCode.Silicon },
+    ]);
+    expect(res.changedSites.size).toBe(45);
+    const c = state.world.c;
+    const me = state.world.electronMass;
+    let boundCount = 0;
+    let movingCount = 0;
+    let maxKe = 0;
+    for (let k = 0; k < state.electrons.count; k++) {
+      if (state.electrons.bound[k] !== 1) continue;
+      boundCount++;
+      const vx = state.electrons.vx[k];
+      const vy = state.electrons.vy[k];
+      const v2 = vx * vx + vy * vy;
+      if (v2 > 0) movingCount++;
+      const gamma = 1 / Math.sqrt(Math.max(1e-7, 1 - v2 / (c * c)));
+      const ke = (gamma - 1) * me * c * c;
+      if (ke > maxKe) maxKe = ke;
+    }
+    expect(boundCount).toBe(45);
+    expect(movingCount).toBeGreaterThan(0);
+    expect(maxKe).toBeLessThan(MATERIALS[MaterialCode.Silicon].bindingEnergy);
   });
 
   test('64x64 Metal populate at T = 5, c = 5 samples subluminal 2D Maxwell-Jüttner equilibrium', () => {

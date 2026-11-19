@@ -157,9 +157,9 @@ describe('GpuState and WebGPUEngine skeleton', () => {
         expect(params.nucleusCount).toBe(state.nuclei.count);
         expect(params.spotCount).toBe(state.bonds.spotCount);
 
-        const expectedCaptureRadius = Math.ceil(Math.sqrt((2 * 5) / 4) + 1.62);
+        const expectedCaptureRadius = Math.ceil(Math.sqrt((2 * 22.0) / 1.35) + 1.62);
         expect(params.captureRadius).toBe(expectedCaptureRadius);
-        expect(params.captureRadius).toBe(4);
+        expect(params.captureRadius).toBe(8);
       } finally {
         gpu.destroy();
       }
