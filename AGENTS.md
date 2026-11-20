@@ -44,7 +44,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - Clamp canvas DPR to 2.0. Touch targets are at least 48 × 48 px. Layout contract: `docs/UI-UX-SPEC.md`. View the app on `http://127.0.0.1:8124/` with cleared storage; never clear `localhost:8124`, which holds the owner's canvases.
 
 ## 6. Headless Dawn & Tests
-- Pin the `GPU` from `create([])` in module scope until after `device.destroy()` (ADR-0012). Standalone Node entry points call `Object.assign(globalThis, globals)` first.
+- Pin the `GPU` from `create([])` in module scope until after `device.destroy()` (ADR-0012). Standalone Node entry points call `Object.assign(globalThis, globals)` first; ad-hoc Dawn scripts use `getTestDevice()` / `releaseTestDevice()`, drain `await device.queue.onSubmittedWorkDone()` every `<= 100–200` steps, end with `process.exit(0)`, and run under `timeout` inside `flock /tmp/electron-canvas-gpu.lock` (prefer the RTX Chrome bundle for `> 500`-step sweeps).
 - Run Dawn through `scripts/test-gpu.sh` (holds an exclusive `flock`); `scripts/mutation-runner.mjs` holds the same lock once around its Dawn pool. `vitest.gpu.config.ts` keeps `reporters: ['basic']`.
 - Headless Dawn here is `llvmpipe`, a CPU renderer; never quote its timings as GPU performance.
 - Tests assert behaviour, not prose; when a test must read a comment, it matches key phrases only.
@@ -59,7 +59,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - Model holes as particles; use lumped `V = L dI/dt`; add Drude collision-rate knobs.
 - Sniff global topology (`hasDiode`, `isReverseBias`, P/N centroids) or use wire-snatching replenishment (`markLeadReachable`) in a microscopic stage.
 - Place Dirichlet PSU contacts over an inductor's core; coil cores stay hollow `Vacuum`.
-- Let a Dawn `GPU` be collected while a `GPUDevice` lives, or run `staging.mapAsync` in parallel (`Promise.all`).
+- Let a Dawn `GPU` be collected while a `GPUDevice` lives, enqueue `> 200` headless Dawn steps without `await device.queue.onSubmittedWorkDone()`, leave an ad-hoc Dawn script without `releaseTestDevice(); process.exit(0);` + `timeout` inside `flock`, or run `staging.mapAsync` in parallel (`Promise.all`).
 - Write wall-clock assertions tighter than 0.15 ms; give timing tests 3x–5x headroom.
 - Count an `INVALID` mutant as killed, or mark a phase with `docs/audits/<ID>-mutants.json` DONE without a passing hardened report.
 - Run LLM Graphify extraction from Claude (`npm run graph:semantic`, `graphify extract`, `graphify label`, `/graphify --update`, `/graphify-update`); Antigravity owns it. Never pass `--force` to `graphify update`.

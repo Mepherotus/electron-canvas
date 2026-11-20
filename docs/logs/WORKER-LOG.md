@@ -456,7 +456,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Implemented the exact evaluator-consistent derivatives (`accFree += invA * w * rho[...]`, `accCap += -invA * w * qOther`) and the `dp = p0 - pCm` recoil; Tier 1 single-event freeing `|Delta E|` fell below `1e-5` and the ensemble drift dropped by two orders of magnitude.
 - **Suspected cause:** The handoff folded the pair-energy derivative of a plain `0.5 K Q^2` form while the evaluator subtracts per-particle self weights; the recoil description names `p0` ambiguously.
 - **Proposed fix:** `.agent` handoff generator / `docs/IMPLEMENTATION-LADDER.md` PHYS-2A slice → state the evaluator-consistent accumulation `invA * w * Q_other` explicitly and define `p0 = electronMom(e.vel)` vs `P0 = p0 + M * v_nuc` in the recoil parameterisation.
-- **Status:** open
+- **Status:** adopted → verified exact in `PHYS-2A` drift audit and pinned explicitly in `docs/IMPLEMENTATION-LADDER.md` § Phase `PHYS-2B` (`fermiDeltaFreeing` / `fermiDeltaCapture` + `DEBT-01` `captureApply` `wonNeighborhood3x3`)
 
 ### 2026-11-18 | PHYS-2A | major | spec
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -466,7 +466,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** The `E_crit` fixture uses the legacy directional dangling-spot topology (`dampedWall: false` with one active `dir == 0` electron) so exactly one orbital exists and undamped saddle escape is not capped at the cell half-width; `0.92 * E_crit` stays bound at `dx = 0.572 < 1.414` and `1.08 * E_crit` frees (`bound === 0`, `slot === -1`).
 - **Suspected cause:** The fixture bullet was written from the code-fit PoC without noticing that `confineToMaterial` gates on `dampedWall` for bound electrons, and the PoC number `0.4409` in the handoff note actually matches the clamped/default-Silicon configuration, not the overridden `k = 2.0, Eb = 4.0` one.
 - **Proposed fix:** `.agent` handoff generator / `docs/IMPLEMENTATION-LADDER.md` PHYS-2A slice → pin `dampedWall: false` + one active directional dangling spot for the `E_crit` fixture, or retire bound-electron `confineToMaterial` in a separate phase.
-- **Status:** open
+- **Status:** scheduled: PHYS-2B Stage 0 (`DEBT-05` — migrate `V1` `E_crit` to `60 x 5` homogeneous `Silicon` `[10, 70) x [10, 15)` under canonical `dampedWall: true` so `confineToMaterial` never clamps `r_* = 1.414`)
 
 ### 2026-11-18 | PHYS-2A | minor | tests
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -476,7 +476,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added explicit `900_000` per-test timeouts to all three ensemble tests and kept the file out of `test:gpu:ci` (it is discovered by `scripts/test-gpu.sh` only).
 - **Suspected cause:** llvmpipe submission overhead dominates the tiny-scene replays; the long-file timing in the handoff was measured on a faster machine.
 - **Proposed fix:** `.agent` handoff generator → quote both Dawn and RTX ensemble timings, and default the GPU vitest config to a larger per-file timeout for `tests/gpu/tier1-*.test.ts`.
-- **Status:** open
+- **Status:** scheduled: PHYS-2B Stage 0 (`DEBT-05` — sample `V14` readbacks on `step <= 50 || step % 25 === 0`, cutting `V14` Dawn runtime `253.6 s -> 35.5 s`, plus `DEBT-12` in `PERF-1`)
 
 ### 2026-11-19 | PHYS-2A | major | tests
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -486,4 +486,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** recorded the raw per-seed diagnostics in a ladder note, kept every threshold and physics constant untouched, and did not weaken or skip any test.
 - **Suspected cause:** Tier 2 contracts calibrated on pre-PHYS-2A statistics (PHYS-1B1 / PHYS-0D) are being evaluated over windows too short for the new calibrated dynamics (slower dielectric relaxation and larger bound-orbital thermal excursions).
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PHYS-2A target list / `tests/long/lesson-contracts.test.ts` + `tests/long/l04-capacitor-12k.test.ts` → retarget both contracts to `6A-R` (storyboard statistics) or `PHYS-3` (final physics sign-off) with operator-approved re-baselines or longer/stabler averaging windows; never a silent threshold change.
-- **Status:** open
+- **Status:** scheduled: PHYS-2B Stage 0 (`DEBT-05` — `'f4-capacitor': 800`, `measure-core.ts:665` `f > warmFrames && step % 40 === 0`, and contiguous `slice(1, 401)` vs `slice(401, 801)` in `runL04DcCondition` without loosening any threshold)

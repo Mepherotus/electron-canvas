@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-2B",
+  "note": "Snippets are pinned verbatim in the PHYS-2B spec in docs/IMPLEMENTATION-LADDER.md and verified unique against the Stage A..D PoC reference (/tmp/ec-2b-ref) so every originalSnippet matches its target file exactly once after PHYS-2B lands (0 INVALID under --reference on pre-implementation HEAD).",
+  "mutants": [
+    {
+      "id": "P1",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "concurrent-capture-3x3-neighborhood-guard",
+      "originalSnippet": "  if (!(wonSlot && wonA && wonP && wonNeighborhood3x3(eBefore.pos, i))) {",
+      "mutatedSnippet": "  if (!(wonSlot && wonA && wonP)) {",
+      "failureMode": "DEBT-01: captureApply omits wonNeighborhood3x3(eBefore.pos, i), allowing two concurrent free electrons inside one 3x3 CIC Fermi stencil to capture in the same step and double-count their mutual pair Fermi energy.",
+      "analyticalOracle": "Two free electrons in adjacent 3x3 CIC cells capturing into two vacant slots with disjoint host nuclei and disjoint orthogonal latticeSinkPairs in 1 bondEvents pass (tests/gpu/tier1-bonds.test.ts): exactly 1 captures and |dE_total| < 1e-5 eV."
+    },
+    {
+      "id": "P2",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "coincident-core-energy-lattice-mode-select",
+      "originalSnippet": "            total += select(U0, 0.0, params.latticeMode == 1u);",
+      "mutatedSnippet": "            total += select(0.0, U0, params.latticeMode == 1u);",
+      "failureMode": "DEBT-02: localCoreEnergy inverts WGSL select(falseVal, trueVal, cond) at r2R <= 1e-24, returning 0 instead of U0 in full latticeMode (0u) and U0 instead of 0 in displacementOnly (1u), disagreeing with evaluators.ts.",
+      "analyticalOracle": "Zero-separation (r2R <= 1e-24, unshielded, coreRepulsion > 0) ionization conservation in tests/gpu/tier1-bonds.test.ts across latticeMode 0u and 1u: |dE_total| < 1e-5 eV."
+    },
+    {
+      "id": "P3",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "cross-interface-valence-tunnel-block",
+      "originalSnippet": "  return abs(siteStepOffset(ei, ej) - siteStepOffset(ni, nj)) > 1e-4;",
+      "mutatedSnippet": "  return false;",
+      "failureMode": "DEBT-03: blocksCrossInterfaceValence allows non-vertical interband freeing/capture across heterojunction band-offset steps (e.g., P-valence stretching into N-conduction), creating broken-gap leakage.",
+      "analyticalOracle": "Heterojunction cross-interface freeing/capture isolation test in tests/gpu/tier1-bonds.test.ts: a bound Acceptor electron stretched into an adjacent Donor cell with freeing KE > 0 is blocked from direct interband freeing (bound === 1)."
+    },
+    {
+      "id": "P4",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "bound-orbital-dielectric-confinement",
+      "originalSnippet": "  if (!allowInsulator && c <= 8) {\n    let u = u32(c);\n    if (matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) >= 3.5) {\n      return true;\n    }\n  }",
+      "mutatedSnippet": "  if (false && !allowInsulator && c <= 8) {\n    let u = u32(c);\n    if (matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) >= 3.5) {\n      return true;\n    }\n  }",
+      "failureMode": "DEBT-13: isBoundImpassable stops confining non-Insulator bound == 1u semiconductor valence orbitals at the SiO2 Insulator boundary, permitting bound channel orbitals to intrude into the gate oxide.",
+      "analyticalOracle": "1-step push micro-oracle in tests/gpu/tier1-bonds.test.ts: bound == 1u Silicon electron crossing a Si|Insulator face reflects specularly via reflectIntoCell with semiInOxOrGate === 0 and |dE_total| < 1e-5 eV."
+    },
+    {
+      "id": "P5",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "wigner-reactive-flux-hop-gate",
+      "originalSnippet": "      let hopAxis = vacAnc.pos - currAnc.pos;\n      let hopVel = e.vel - 0.5 * (currAnc.vel + vacAnc.vel);\n      if (dot(hopVel, hopAxis) < 0.0) {\n        continue;\n      }",
+      "mutatedSnippet": "      let hopAxis = vacAnc.pos - currAnc.pos;\n      let hopVel = e.vel - 0.5 * (currAnc.vel + vacAnc.vel);\n      if (false && dot(hopVel, hopAxis) < 0.0) {\n        continue;\n      }",
+      "failureMode": "DEBT-04: hopChoose drops the Wigner transition-state velocity-direction gate dot(hopVel, hopAxis) >= 0.0, allowing receding electrons near a bond midpoint to hop backward and suppress hole mobility.",
+      "analyticalOracle": "Receding-velocity valence hop test in tests/gpu/tier1-bonds.test.ts: a bound electron moving away from an adjacent vacant slot (dot(hopVel, hopAxis) < 0) does not hop, while dot >= 0 hops conservatively (|dE_total| < 1e-5 eV)."
+    },
+    {
+      "id": "P6",
+      "targetFile": "src/ui/bandProfile.ts",
+      "targetTest": "tests/ui/bandProfile.test.ts",
+      "archetype": "band-profile-dynamic-pnsign",
+      "originalSnippet": "    const pnSign = nSumT / nCnt >= pSumT / pCnt ? 1 : -1;",
+      "mutatedSnippet": "    const pnSign = 1;",
+      "failureMode": "DEBT-06: sampleBandProfile hardcodes pnSign = 1, breaking orientation invariance so reversing a voltmeter probe from P->N to N->P misclassifies signed depletion spans and W_dep.",
+      "analyticalOracle": "Orientation-invariant signed-depletion bandProfile unit test in tests/ui/bandProfile.test.ts: W_dep(P -> N) === W_dep(N -> P) > 0 under identical built-in PN electric field."
+    },
+    {
+      "id": "P7",
+      "targetFile": "src/ui/bandProfile.ts",
+      "targetTest": "tests/ui/bandProfile.test.ts",
+      "archetype": "band-profile-live-fermi-pressure",
+      "originalSnippet": "  const kFermi = Math.max(0, engine.world?.fermiPressure ?? DEFAULT_FERMI_PRESSURE);",
+      "mutatedSnippet": "  const kFermi = 0.6;",
+      "failureMode": "DEBT-06: sampleBandProfile hardcodes kFermi = 0.6 instead of reading engine.world.fermiPressure, decoupling HUD E_C/E_V/E_F alignment from the live simulation world.",
+      "analyticalOracle": "Unit test in tests/ui/bandProfile.test.ts with world.fermiPressure = 0.80: Metal (ef - ec) === 0.80 and Donor (ef - ec) === 0.20."
+    },
+    {
+      "id": "P8",
+      "targetFile": "src/sim/bonds.ts",
+      "targetTest": "tests/sim/bonds.test.ts",
+      "archetype": "onsite-own-spot-visibility",
+      "originalSnippet": "        if (selfDir >= 0) {\n          spotsOfNucleus[k * 4 + selfDir] = s;\n        }",
+      "mutatedSnippet": "        if (selfDir === 0 && spotsOfNucleus[k * 4 + 1] < 0 && spotsOfNucleus[k * 4 + 2] < 0 && spotsOfNucleus[k * 4 + 3] < 0) {\n          spotsOfNucleus[k * 4 + 0] = s;\n        }",
+      "failureMode": "DEBT-10: buildBondTopology omits nucleus k's own dir == 4 spot from spotsOfNucleus whenever k has any bonded neighbor, hiding boundary and 1-cell-layer semiconductor spots from captureChoose's r = 1 (3x3) stencil.",
+      "analyticalOracle": "Unit test in tests/sim/bonds.test.ts on a 1-cell-thick Metal|Acceptor|Metal slab: every boundary Acceptor nucleus lists its own dir == 4 spot index in spotsOfNucleus[4*k .. 4*k+3]."
+    },
+    {
+      "id": "P9",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "ohmic-cond-to-p-post-reflection-capture",
+      "originalSnippet": "          if (dampedWall && !isOhmicCondToP) {\n            if (!(dot(dVec, dv) <= 0.0)) {",
+      "mutatedSnippet": "          if (dampedWall) {\n            if (!(dot(dVec, dv) <= 0.0)) {",
+      "failureMode": "DEBT-08: captureChoose re-imposes dot(dVec, dv) <= 0 on Conductor -> vacant P-Acceptor capture after pushElectrons reflects v_perp -> -v_perp, choking Ohmic P-contact hole extraction.",
+      "analyticalOracle": "Post-reflection (vx < 0) 1-cell Metal -> Acceptor capture test in tests/gpu/tier1-bonds.test.ts: electron captures conservatively with |dE_total| < 1e-5 eV and |dP| < 1e-5."
+    },
+    {
+      "id": "P10",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "fermi-site-deficit-force-counterterm",
+      "originalSnippet": "      let ddx = ((1.0 - fy) * (d10 - d00) + fy * (d11 - d01)) * fk;\n      let ddy = ((1.0 - fx) * (d01 - d00) + fx * (d11 - d10)) * fk;\n      fe = fe - params.fermiPressure * vec2<f32>(ddx, ddy);",
+      "mutatedSnippet": "      let ddx = 0.0;\n      let ddy = 0.0;\n      fe = fe - params.fermiPressure * vec2<f32>(ddx, ddy);",
+      "failureMode": "R1-A: pushElectrons omits the conservative -K * grad(fermiNodeDeficit) force counterterm, breaking Hamiltonian conservation against evaluators.ts and driving uncompensated Metal -> Silicon Fermi spillover.",
+      "analyticalOracle": "Single-crossing micro-oracle in tests/gpu/tier1-bonds.test.ts: free electron crossing a Metal|Silicon interface under push with fermiPressure = 0.6 (E = B = 0) conserves total energy to |dE_total| < 1e-4 eV."
+    },
+    {
+      "id": "P11",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "semiconductor-insulator-eb-cutoff-3p5",
+      "originalSnippet": "fn isSemiconductorCode(code: i32) -> bool {\n  if (code <= 0 || code > 8) {\n    return false;\n  }\n  let u = u32(code);\n  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5;\n}",
+      "mutatedSnippet": "fn isSemiconductorCode(code: i32) -> bool {\n  if (code <= 0 || code > 8) {\n    return false;\n  }\n  let u = u32(code);\n  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 5.5;\n}",
+      "failureMode": "F4-A / R1-A: widening the semiconductor cutoff from 3.5 to 5.5 misclassifies L01 stepIndex 1 Insulator (Eb = 4.5) as a walkable semiconductor (fermiSitePass == 1), creating an interface dipole.",
+      "analyticalOracle": "1-step push micro-oracle in tests/gpu/tier1-bonds.test.ts: free-electron force at a Si|Insulator(Eb = 4.5) interface node equals the Si|Insulator(Eb = 22) control at identical pinned energyOffset = 14.0 and fermiPressure = 0.6 (|dv| < 1e-6)."
+    },
+    {
+      "id": "P12",
+      "targetFile": "src/sim/materials.ts",
+      "targetTest": "tests/sim/scene.test.ts",
+      "archetype": "homojunction-energy-offset-co-update",
+      "originalSnippet": "    } else if (mat.valenceElectrons < mat.bondSlots) {\n      mat.energyOffset = Math.max(0.05, mat.bindingEnergy - 0.05);\n    } else {\n      mat.energyOffset = 0.5 * mat.bindingEnergy;\n    }",
+      "mutatedSnippet": "    } else if (mat.valenceElectrons < mat.bondSlots) {\n      mat.energyOffset = Math.max(0.05, mat.bindingEnergy - 0.55);\n    } else {\n      mat.energyOffset = 0.6 + 0.5 * mat.bindingEnergy;\n    }",
+      "failureMode": "F4-A: updateMaterialSpec uses pDelta = 0.55 on Acceptor (introducing a 0.55 eV P-contact Schottky barrier) and double-counts +0.60 eV on Silicon energyOffset.",
+      "analyticalOracle": "Unit test in tests/sim/scene.test.ts: updateMaterialSpec(Silicon, { bindingEnergy: 2.0 }) sets energyOffset = 1.0 (0.5 * Eb) and updateMaterialSpec(Acceptor, { bindingEnergy: 2.0 }) sets energyOffset = 1.95 (Eb - 0.05)."
+    },
+    {
+      "id": "P13",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "contact-saddle-boost-crest-reflection",
+      "originalSnippet": "  if (saddle > 0.0) {\n    let crestDelta = max(0.0, delta) + saddle;",
+      "mutatedSnippet": "  if (false && saddle > 0.0) {\n    let crestDelta = max(0.0, delta) + saddle;",
+      "failureMode": "R1-A: crossBarrier4Mom skips the symmetric crestDelta = max(0.0, delta) + saddle reflection test, allowing Conductor electrons to inject directly into P-Acceptor conduction band and breaking diode reverse blocking.",
+      "analyticalOracle": "Sub-saddle vs super-saddle crossBarrier4Mom test in tests/gpu/tier1-bonds.test.ts: sub-saddle electron (delta < K_perp < delta + saddle) reflects with dE = 0, while super-saddle transmits across true delta with |dE| < 1e-5 eV."
+    },
+    {
+      "id": "P14",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "evaluator-fermi-deficit-energy-term",
+      "originalSnippet": "  for (let g = 0; g < Q.length; g++) sum += Q[g]! * Q[g]! * invA[g]! + 2 * Q[g]! * defNode[g]!;",
+      "mutatedSnippet": "  for (let g = 0; g < Q.length; g++) sum += Q[g]! * Q[g]! * invA[g]!;",
+      "failureMode": "R1-A: snapshotEnergy omits the linear +2 * Q[g] * defNode[g] Fermi reference-deficit potential energy term, disagreeing with push.ts and bonds.ts.",
+      "analyticalOracle": "Unit test in tests/webgpu/evaluators.test.ts: single free electron in Silicon with fermiPressure = 0.6 has snapshotEnergy.fermi === 0.6 (vs 0.0 in Metal)."
+    },
+    {
+      "id": "P15",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "evaluator-vacant-slot-host-band-offset",
+      "originalSnippet": "        for (let sub = 0; sub < spotCapacity[sp]!; sub++) {\n          if (snap.slotOccupant[2 * sp + sub] < 0) bondPotential -= hostOff;\n        }",
+      "mutatedSnippet": "        for (let sub = 0; sub < spotCapacity[sp]!; sub++) {\n          if (snap.slotOccupant[2 * sp + sub] < 0) bondPotential -= 0;\n        }",
+      "failureMode": "R1-A: snapshotEnergy omits -hostOff = -(E_C + K) on active vacant valence slots, creating a gauge jump whenever an electron ionizes or captures across a heterojunction.",
+      "analyticalOracle": "Unit test in tests/webgpu/evaluators.test.ts with ctx.materials set on a vacant Silicon slot: bondPotential equals Eb - (E_C(Si) + fermiPressure)."
+    },
+    {
+      "id": "P16",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/sessionController.test.ts",
+      "archetype": "source-referenced-insulated-gate-emf",
+      "originalSnippet": "      let emf = select(vPlus - vMinus, vPlus, (plusFlags & 2u) != 0u && minus >= 0);",
+      "mutatedSnippet": "      let emf = vPlus - vMinus;",
+      "failureMode": "G-4: solveTheveninDrive drives an insulated Gate bridge to V_G - V_S = vPlus - vMinus instead of V_G - V_S = V_GS (vPlus), imposing a +V_DS/2 mid-rail offset that inverts the MOSFET channel at V_GS = 0 V.",
+      "analyticalOracle": "f9-mosfet-transistor V_GS = 0 V gate-to-source voltage check in tests/gpu/sessionController.test.ts: |V_gs(V_GS = 0)| < 0.25 V with V_DS = +2.5 V."
+    },
+    {
+      "id": "P17",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "damped-wall-capture-radius-3x3",
+      "originalSnippet": "  let r = select(i32(params.captureRadius), 1, dampedWall);",
+      "mutatedSnippet": "  let r = i32(params.captureRadius);",
+      "failureMode": "DEBT-10 / G4-13: captureChoose widens the dampedWall capture neighborhood from r = 1 (3x3) back to params.captureRadius (>= 2), allowing free Metal electrons to tunnel across a 1-cell SiO2 Insulator barrier into an adjacent Acceptor slot.",
+      "analyticalOracle": "1-cell SiO2 non-tunneling micro-oracle in tests/gpu/tier1-bonds.test.ts (Metal | 1-cell Insulator | Acceptor, dampedWall: true): free Metal electron cannot capture across the 1-cell Insulator (bound === 0)."
+    },
+    {
+      "id": "P18",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "heterogeneous-hop-host-band-offset",
+      "originalSnippet": "  let uCurrHop = nucBandOffset(nA) + orbitalPotential(\n    currOrb.x,\n    currOrb.y,\n    dot(dCurrHop, dCurrHop),\n  );\n  let uNewHop = nucBandOffset(newSp.a) + orbitalPotential(\n    newOrb.x,\n    newOrb.y,\n    dot(dNewHop, dNewHop),\n  );",
+      "mutatedSnippet": "  let uCurrHop = orbitalPotential(\n    currOrb.x,\n    currOrb.y,\n    dot(dCurrHop, dCurrHop),\n  );\n  let uNewHop = orbitalPotential(\n    newOrb.x,\n    newOrb.y,\n    dot(dNewHop, dNewHop),\n  );",
+      "failureMode": "G3-1: hopApply drops nucBandOffset(host) from uCurrHop/uNewHop, failing to book the heterogeneous vacancy energy shift hostOff(newHost) - hostOff(oldHost) on cross-host hops (Acceptor -> vacant Donor) and breaking energy conservation by 2.60 eV.",
+      "analyticalOracle": "1-step Acceptor -> vacant Donor heterogeneous hop conservation test in tests/gpu/tier1-bonds.test.ts: hop commits with |dE_total| < 1e-5 eV and |dP| < 1e-5."
+    }
+  ]
+}
