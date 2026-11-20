@@ -68,7 +68,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
 | **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
 | **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
-| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5` | Gemini Argon | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5`, `TOOLS-6` | Gemini Argon | `Normal` | `High` |
 | **26** | **`TOOLS-5`** | `DONE` | Flat (Task, Seed) Worker Pool in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
 | **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
 | **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -78,7 +78,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **32** | **`PHYS-1B2`** | `DONE` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **33** | **`PHYS-1C`** | `DONE` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **34** | **`PHYS-2A`** | `DONE` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Carbon | `Normal` | `High` |
-| **35** | **`PHYS-2B`** | `READY` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Argon | `Normal` | `High` |
+| **35** | **`PHYS-2B`** | `READY` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
 | **36** | **`PHYS-3`** | `BLOCKED` | World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Argon | `Normal` | `High` |
 | **37** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `Medium` |
 | **38** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
@@ -94,10 +94,11 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **49** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
 | **50** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **51** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
-| **52** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
-| **53** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **54** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+| **51** | **`TOOLS-6`** | `READY` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A` | Gemini 4 Neon | `Normal` | `XHigh` |
+| **52** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **53** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
+| **54** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **55** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
@@ -1624,7 +1625,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 * **Phase ID:** `TOOLS-2`
 * **Status:** DONE
 * **Depends On (Upstream):** `GPU-ONLY-6`
-* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5`
+* **Depended On By (Downstream):** `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5`, `TOOLS-6`
 * **Functional Description:**
   * **Problem:** `npm run measure` and `npm run test:long` run only on headless Dawn / `llvmpipe`, a CPU renderer (~18–22 min for `tests/long/lesson-contracts.test.ts`). `scripts/gpu-session.mjs` can already start a headless Windows Chrome on the RTX 3070 and tear it down, but nothing routes the measurement code through it (`docs/AGENT-COMMANDS.md`, GPU Session: deferred to `GPU-ONLY-4B`/`GPU-ONLY-5`, never delivered). `PERF-1` Stages B and C specified the same capability; this phase absorbs them.
   * **Deliver:**
@@ -2592,6 +2593,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **[Handoff Note]:** PHYS-2A implementation numbers (Dawn llvmpipe unless noted): Stage A/B landed as one atomic build. Tier 1 tier1-bonds.test.ts (6 tests, 4.1 s): 1-step push electron-plus-host momentum |dP|<=1e-5 with |dp_e|>1e-3; single over-barrier freeing |dE|<=1e-5, |dP|<=1e-5; post-push single-carrier capture |dE|<=1e-5, |dP|<=1e-5; downhill hop |dE|<=1e-5, |dP|<=1e-5 with |dp_nuc|>1e-6; 2-electron adjacent freeing contention frees exactly 1 carrier and conserves |dE|<1e-5/|dP|<1e-5; T=0 E_crit ramp 0.92x bound at dx=0.57 < r*=1.414 and 1.08x ionizes. tier1-bonds-ensemble.test.ts (3 tests, 304 s): 2,000-step closed-box Silicon/Insulator seeds 1..3 energy max drift <=2% (measured <=1.1%), per-bondEvents |dP| <= 4.1e-6 <<1e-4, |charge|<1e-4, freeChanges=2 and slotChanges 37..120; F4 Insulator/Vacuum charge ratio 1.34..1.54 >=1.30 on every seed; F7 Arrhenius slope -0.607 (in [-0.75,-0.35]) R^2=0.992 (>=0.96) with 0 params.surroundingsT reads. Stage gates: wgsl-check 9 modules 0 errors, typecheck clean, npm test 1017 tests green, GPU subset 60 tests green (sessionController 39/39), full GPU suite split into two subsets (full run hit the 20-min ceiling after 18/32 files; remaining 17 files + reruns green in 404 s). RTX long gate: 31/32 pass; l04DcStep1 3-seed iInExactMean=-0.000284 A (<0.005), condCrossPerStep [0.000156,0,0] (<0.0002), sagPct [-2.11,2.52,3.59] (<5), freedSlots [0,0,0]. Deviations recorded: freeingApply recoil dp = p0 - pCm with p0 = electronMom(e.vel) (using total P0 stalled hot-carrier recoil); Fermi deltas use the evaluator-consistent invA*w*Q_other (handoff +0.5*w overpaid 0.5*K*sum invA*w^2 and missed the <1e-5 single-event oracle); T=0 E_crit fixture uses the legacy directional dangling-spot topology (dampedWall:false, one active dir==0 electron) because dampedWall confineToMaterial caps bound |dx|<0.5 below r*=1.414; E_crit ramp is the pinned 2,000 linear + 400 hold steps sampled every 100 steps for the <8 s file budget.
   * **[Handoff Note]:** KNOWN RTX REGRESSION (not a PHYS-2A phase target, needs Elephant decision): npm run test:long:rtx now fails 1 of 32 tests: 'Tier 2 3-seed open-circuit capacitor pad-interior-depletion contract' (tests/long/lesson-contracts.test.ts, f4-capacitor stepIndex 0 padRatio). RTX nvidia measured padRatioSeedMeans [1.0905, 1.2410, 1.0804] mean 1.1351 > 1.10 (stepIndex 1 mean 1.0851 passes). Base HEAD a012cb1 in a detached worktree measured the same probe as [1.1291,1.0675,0.9766] mean 1.0561 (PASS), and the external-review PoC table quoted RTX [1.031,0.974] (PASS); Dawn (llvmpipe) on the new tree measures [1.0851,1.0475,0.9425] mean 1.0250 (PASS). The probe is a 3-seed mean of FREE-electron edge/interior density inside the 64 contact-pad sites, has seed-to-seed spread 0.94..1.24 on identical physics, and the gap carries no free carriers during the step (snapshot free-by-material = Metal 37-38, ContactPlus 27-28, ContactMinus 35; no gap carriers, freedSlots=0), so the change is a chaotic reshuffle of pad electrons by the mandated Insulator/orbital/thermostat recalibration rather than a cold-trap regression. The threshold is untouched and the physics constants are untouched; the contract needs either re-validation under the PHYS-2A calibrated dielectric (owner PHYS-3 final physics sign-off or 6A-R storyboard correction) or a statistically stronger edge-density estimator, NOT a weakened bound.
   * **[Handoff Note]:** C1 final-tree gate results: export:lessons/typecheck/npm test (56 files, 1017 tests)/headers:audit (63 files, 0 errors)/graph:docs/build all green; mutation:verify 8 specs = 105/105 mutants [OK], 0 INVALID (PHYS-2A 11.5 s). Dawn GPU suite (bash scripts/test-gpu.sh) split into four named subsets to respect the 20-min cap (one-shot total ~27 min): S1 sessionController+lessons-tier2 49/49 green (711 s); S2 tier1-conservation/convergence/relations+lesson-parity-smoke 11/11 green (266 s); S3a tier1-bonds-ensemble+tier1-particles/fields/probes/fermi+adversarial-limits+fields+pump 54/54 green (352 s); S3b remaining 18 files initially 103/104, only tests/gpu/state.test.ts captureRadius still pinned to pre-PHYS-2A Insulator (4 vs new 8) - synced to ceil(sqrt(2*22.0/1.35)+1.62)=8 and rerun 9/9 green. CDP visual gate: browser:up -> cdp-visual-check (2 screenshots 1920x1080/390x844, 0 errors, 1 powerPreference warning) -> browser:down all green. RTX gates: npm run test:long:rtx 31/32 pass in 360 s - only the pre-existing Tier 2 L04 pad-interior-depletion contract fails (f4-capacitor stepIndex 0 padRatio seed means [1.0905,1.2410,1.0804] mean 1.1351 > 1.10; documented above as chaos-fragile under the mandated recalibration, threshold untouched); npm run test:long:rtx:l04 2/3 pass in 527 s - matrix sagPct +4V [-1.277,2.275,1.687], -4V [5.956,-7.263,-3.137] (ONLY miss: -4V seed 1 = 5.96% > 5%), +10V [-2.174,-0.381,1.348], -10V [-0.486,0.210,0.822], +10V-T0.50 [-2.306,1.259,3.212], +25V [-1.210,-0.663,-0.117]; per-condition |mean iInExact| <= 0.003667 A < 0.005, per-condition max condCrossPerStep <= 0.000156 < 0.0002, freedSlots 0 everywhere, AC iAcRms [3.254,3.432,3.445] > 0.15. Deviation note: V_cap samples use the ProbeManager HUD map (controller.probeManager.latestValues, same source as the replay hud channel) per the handoff probeValues.get(vCapId) wording, which reduced the -4V seed 1 sag from the raw-probe 7.13% to 5.96% but did not clear 5%. The sag estimator is a 200-frame mean difference of a slow-rise/ringing open-circuit V_cap sampled 400 frames apart; per-seed swings are +/-7% with sign flips and the PoC quoted max 4.67%. Both RTX misses are pre-existing/flaky Tier-2 statistics affected by the mandated physics recalibration, not phase-target conservation failures; thresholds and physics constants are untouched and both are flagged for Elephant retarget (6A-R/PHYS-3).
+  * **[Handoff Note]:** Elephant drift audit (2026-11-19): complete_worker('PHYS-2A') passed (105/105 hardened mutants KILLED, ladderFirewallClean: true). Verified Deviations A (self-subtracted Delta U_F) & B (dp = p0 - pCm recoil) exact to ~1e-7 eV; queued 6 Stage 0 remediations into PHYS-2B (Debt #1-#2, #5 + V14 readback cadence + dampedWall:true V1 E_crit, tracked in docs/KNOWN-INCONSISTENCIES.md §3).
 
 ---
 
@@ -2615,7 +2617,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
     * Delete `paramJunctionBarriers()`, `isPDopedSite`, `isIntrinsicSemiconductorCode`, and `isPAcceptorCode` special-casing in `transitionDelta` / `transitionDeltaMat` (`src/webgpu/stages/push.ts`) so interface steps read only `matEnergyOffset(mat)` (plus local `Switch` state).
     * Synchronize `src/ui/bandProfile.ts` (`1D Band & Potential Profile`) with the exact conduction/valence band offsets and Fermi level so HUD band diagrams match the live GPU Hamiltonian.
 * **Prompt Metadata:**
-  * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 130 tasks`
+  * **Model:** `Gemini Carbon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 140 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Implement **Phase PHYS-2B: Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`)** from this handoff slice. Measure on `WebGPUEngine` only.
@@ -2627,6 +2629,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `PHYS-2B-1` (Code-Fit PoC Gate):** Prototype the exact $E_C(m)$ / $\bar{n}_{\text{ref}}$ band alignment + heterogeneous `energyOffset` step potential accounting in `snapshotEnergy` + `Silicon`/`Donor`/`Acceptor` `bindingEnergy` vs dopant-density ($n_i(T = 0.25) \ll N_D, N_A$; `PHYS-2A` `G3-8`: $n_i/N \approx 0.095$ at `Eb = 0.8 eV`) on `L01`, `L07`, `L08`, and `L10` after `PHYS-2A` is `DONE`, verifying Ohmic N-contact and P-contact hole exchange (via `PHYS-2A` valence capture/ionization without interface hacks), `L08` `>= 20x` rectification, and `L10` inversion channel before Goldfish dispatch.
   * **[Handoff Note]:** PHYS-2A Checkpoint PHYS-2A-1 & Goldfish G3-8 handoff (2026-11-18): PHYS-2A deletes the non-conservative P-contact `samplePhi`/`fieldOk` hole injection and `fromConductor` capture hacks in `src/webgpu/stages/bonds.ts` and isolates two `G3-2`-cached `it.fails` blocks in `tests/long/lesson-contracts.test.ts` owned by `PHYS-2B` — (1) `L01` (`f1-materials-first-principles` `stepIndex: 2` Metal-Semimetal conduction `|I_bar(step 2)| > 0.50 A` and `> 10 * |I_bar(step 1)|`, Dawn `0.0519 A` / RTX `0.0503 A`), and (2) `L08` (`f8-pn-diode` 3-seed rectification `iFwd > 5 * Math.max(1e-4, iRev)`, Dawn `1.78x` / RTX `1.39x`). `PHYS-2B` owns heterogeneous `energyOffset` accounting in `snapshotEnergy`, `Silicon`/`Donor`/`Acceptor` `Eb` vs dopant-density extrinsic-regime calibration ($n_i \ll N_D, N_A$ at $T = 0.25\text{ eV}$), and flipping both `lesson-contracts.test.ts` `it.fails` blocks back to passing `it(...)` alongside `tests/gpu/sessionController.test.ts` `f8-pn-diode` `>= 8x` and upgrading `L08` to `>= 20x`.
+  * **[Handoff Note]:** Operator rulings at Checkpoint `PHYS-2B-1` (2026-11-19 / 2026-11-20, PoC parked in `~/.cache/ec-2b-verify-parked/`, full ledger in `docs/KNOWN-INCONSISTENCIES.md` §3 `DEBT-01`..`DEBT-10`, `FRIC-01`..`FRIC-02`): (1) **Approved `R1-A`, `R2-A`, `R3` & Stage 0 fold-in** (`DEBT-01` `captureApply` `wonNeighborhood3x3`, `DEBT-02` `localCoreEnergy` `select(U0, 0.0, params.latticeMode == 1u)`, `DEBT-05` `'f4-capacitor': 800`, `'f8-pn-diode': 1600`, `measure-core.ts:665` `f > warmFrames && step % 40 === 0`, contiguous `runL04DcCondition` `slice(1, 401)` vs `slice(401, 801)`, `V14` `step <= 50 || step % 25 === 0`, `60x5` `dampedWall: true` `V1` `E_crit`; `L01` `stepIndex: 2` `temperature: 0.25`; `10,000`-step `< 0.02 A` + `<= 1.25x` `Metal` companion drift + `2,000`-step `<= 0.02` conservation; bilateral `Metal|Donor|Metal` & `Metal|Acceptor|Metal` `[0.75, 1.33]` non-rectification). (2) **`DEBT-10` (`#10`):** keep `r = 1` (`3x3`) in `captureChoose` and expose `nuc(k)`'s own on-site spot directly — never widen `r` to `2` (`tunnels across 1-cell SiO2, fails on 1-cell layers, 2.8x Conductor cost`). (3) **`DEBT-08` (`#8`):** bypass `dot(dVec, dv) <= 0` on cross-interface `Conductor -> vacant P/Si` valence capture (`push` reflects `v_perp -> -v_perp` before `bondEvents`), gating strictly on `r <= captureRadius && dErelease >= 0` with exact momentum/energy conservation in `captureApply`. (4) **`DEBT-07` (`#7` + Friction `#4`):** keep bulk `E_C` strictly cell-local (`MATERIALS[m]` / `isDopantIon`), restrict Ohmic contact detection to direct `Conductor <-> doped` crossings (`0` bleed into `L10`'s `2`-cell `Silicon` channel), and **test higher `bondStiffness` `k` on a true homojunction (`Eb(Si) == Eb(Donor) == Eb(Acceptor)`) first after `#10 + #8`** before any split-`Eb` operator checkpoint. (5) **`DEBT-03`, `DEBT-04`, `DEBT-06` (`#6`):** Wigner `dot(hopVel, hopAxis) >= 0.0` in `hopChoose`, `blocksCrossInterfaceValence` in `freeing`/`capture` only (never `hopChoose`), and dynamic orientation-invariant `pnSign` in `bandProfile.ts`. (6) **`DEBT-09` (`#9`) & `FRIC-01`/`FRIC-02`:** single-line `counterAcc` for `L10` `|I_G| < 0.01 A`, `1,600`-warmup continuous current in `sessionController.test.ts:608-712` (`>= 8x` unchanged), coupled pins (`experiments.test.ts:480`, `lesson-contracts.test.ts:733`), `< 50 ms` `tests/ui/lessons.test.ts` `[-2..+2]` ammeter clearance lint across `L01–L13`, and `AGENTS.md` §6/§8 Dawn `getTestDevice()`/`releaseTestDevice()`/`process.exit(0)` + periodic queue-drain guardrails. Role routing locked: `claude-opus-5-5 <= 'high'` Goldfish, `worker:dsh` (`deepseek-flash`) Worker.
 
 ---
 
@@ -3429,11 +3432,49 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 
 ---
 
+## Phase `TOOLS-6`: Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup
+
+* **Phase ID:** `TOOLS-6`
+* **Status:** READY
+* **Depends On (Upstream):** `TOOLS-2`
+* **Depended On By (Downstream):** `REL-0`, `7A`
+* **Functional Description:**
+  * Turns `docs/KNOWN-INCONSISTENCIES.md` §3 (`Structured Tech-Debt, Discrete-PIC & Harness Ledger`) into a mechanically enforced DAG contract so simulation-derived discretization, operator-splitting, measurement-stencil, and harness debt can never be orphaned, left open on a `DONE` phase, or omitted from Worker/Goldfish slices.
+  * Resolves `FRIC-03` (`withChromeSession` orphaned Chrome process / stale `/tmp/electron-canvas-chrome-<key>.lock` after parent async cancellation) and codifies the Elephant Drift-Audit debt-registration rule.
+  * **Deliverables:**
+    1. **CLI & Gate Locks over `docs/KNOWN-INCONSISTENCIES.md` §3 (`scripts/ladder.ts`, `.agents/tools/repo-tools/src/core.mjs`):**
+       * `ladder debt add | list | close` subcommands parsing and updating the §3 markdown table deterministically (`--no-clip` respected).
+       * `ladder:validate` check failing whenever any §3 row names an unknown `Owning Phase` or has `Status: OPEN` while its `Owning Phase` is `DONE`.
+       * `export-slice <ID>` and `handoff <ID>` auto-injection of all `OPEN` §3 rows owned by `<ID>` into generated Goldfish review slices and Worker handoff files.
+       * `ladder done <ID>` and `complete_worker('<ID>')` mechanical refusal (non-zero exit / failed gate receipt) while any §3 row owned by `<ID>` remains `OPEN`.
+    2. **`withChromeSession` Cancellation & Lock Self-Healing (`scripts/gpu-session.mjs`, `FRIC-03`):**
+       * Record lock-holder PID metadata and reap orphaned `C:\temp\ec-session-<adapter>` Chrome processes / stale port bindings cleanly when a parent caller is cancelled or killed, without ever touching port `9222` or active live-PID sessions.
+    3. **Elephant Contract Update (`.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §3):**
+       * Require every Drift Audit and PoC gate to register newly uncovered discretization, operator-splitting, stencil, or harness debt in `docs/KNOWN-INCONSISTENCIES.md` §3 with a non-`DONE` `Owning Phase` in the same turn.
+* **Architectural / Design Description:**
+  * Hook points: `scripts/ladder.ts`, `.agents/tools/repo-tools/src/core.mjs`, `scripts/gpu-session.mjs`, `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md`, `docs/AGENT-COMMANDS.md`, and unit tests in `tests/scripts/ladder-cli.test.ts`, `tests/scripts/repo-tools.test.ts`, and `tests/scripts/gpu-session.test.ts`.
+  * **Out of scope:** `src/` simulation or UI code (keeps physics mutation receipts untouched).
+* **Prompt Metadata:**
+  * **Model:** `Gemini 4 Neon` | **Mode:** `Normal` | **Effort:** `XHigh` | **Budget:** `< 80 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Using this handoff file, implement **Phase TOOLS-6: Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup**.
+
+  0. Do not touch `src/` or non-script `tests/` so physics mutation receipts remain valid.
+  1. Implement `ladder debt add|list|close`, `ladder:validate` orphan/`DONE`-owner checks, `export-slice`/`handoff` `OPEN`-row auto-injection, and `ladder done` / `complete_worker` refusal on `OPEN` rows in `scripts/ladder.ts` and `.agents/tools/repo-tools/src/core.mjs`.
+  2. Implement `FRIC-03` orphaned-lock/port self-healing on async cancellation in `scripts/gpu-session.mjs`, then close `FRIC-03` via `npx tsx scripts/ladder.ts debt close FRIC-03 --no-clip`.
+  3. Update `references/elephant-contract.md` §3 and `docs/AGENT-COMMANDS.md`, add full unit tests in `tests/scripts/`, and run `npm run typecheck && npm test && npm run ladder:validate`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `TOOLS-6-1`:** Run code-fit pass before dispatch to confirm current `OPEN` rows in `docs/KNOWN-INCONSISTENCIES.md` §3 all point to non-`DONE` phases (`PHYS-2B`, `TOOLS-6`, `PHYS-3`, `PERF-1`).
+
+---
+
 ## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
 
 * **Phase ID:** `REL-0`
 * **Status:** BLOCKED (CI-2, DOCS-2, PHYS-3)
-* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
@@ -3468,7 +3509,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 
 * **Phase ID:** `7A`
 * **Status:** BLOCKED
-* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`
+* **Depends On (Upstream):** `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6`
 * **Depended On By (Downstream):** `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`
 * **Functional Description:**
   * **Scope (owner decisions, 2026-11-10; tidied by `GPU-ONLY-7`):**

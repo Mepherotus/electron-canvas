@@ -8,7 +8,7 @@
  * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
  * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
- * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
+ * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Neon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
  * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'low'` on Opus, `'medium'` otherwise), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (hard-capped at `'high'` for `/opus/i` models so Opus never runs at `'xhigh'` or `'max'`, and capped to `supportedEfforts` otherwise), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN a Claude Goldfish starts with Remote Control, `dispatch_goldfish` SHALL poll its pane for up to `CONFIG.remoteUrlTimeoutMs` and return the `https://claude.ai/code/` link as `remoteUrl` and `operatorLink`, also storing it in the lock and `activeDispatches.goldfish`; a missed link SHALL be `null` and SHALL NOT fail the dispatch.
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
@@ -48,6 +48,10 @@ export const MODEL_ALLOWLIST = [
   'gemini-4-carbon-high',
   'gemini-4-carbon-medium',
   'gemini-4-carbon-low',
+  'gemini-4-neon-xhigh',
+  'gemini-4-neon-high',
+  'gemini-4-neon-medium',
+  'gemini-4-neon-low',
   'gemini-4-argon-high',
   'gemini-4-argon-medium',
   'gemini-4-argon-low',
@@ -56,6 +60,7 @@ export const MODEL_ALLOWLIST = [
   'gemini-4-hydrogen-medium',
   'gemini-4-hydrogen-low',
   'gemini-pro-orchestrator',
+  'gemini-pro-orchestrator-neon',
   'gemini-pro-orchestrator-argon',
   'gemini-3.8-flash-high',
   'gemini-3.8-flash-medium',
@@ -65,10 +70,15 @@ const FRONTIER_AGY_MODELS = new Set([
   'gemini-4-carbon-high',
   'gemini-4-carbon-medium',
   'gemini-4-carbon-low',
+  'gemini-4-neon-xhigh',
+  'gemini-4-neon-high',
+  'gemini-4-neon-medium',
+  'gemini-4-neon-low',
   'gemini-4-argon-high',
   'gemini-4-argon-medium',
   'gemini-4-argon-low',
   'gemini-pro-orchestrator',
+  'gemini-pro-orchestrator-neon',
   'gemini-pro-orchestrator-argon',
 ]);
 const HYDROGEN_AGY_MODELS = new Set([
@@ -85,6 +95,7 @@ const OPUS_STANDARD_GOLDFISH_EFFORTS = { G1: 'medium', G2: 'high', G3: 'medium',
 const HUB_LABEL_BY_ID = Object.fromEntries(
   MODEL_ALLOWLIST.map((id) => {
     if (id === 'gemini-pro-orchestrator') return [id, 'orchestrator (carbon)'];
+    if (id === 'gemini-pro-orchestrator-neon') return [id, 'orchestrator (neon)'];
     if (id === 'gemini-pro-orchestrator-argon') return [id, 'orchestrator (argon)'];
     return [id, id.replace(/^gemini-/, 'gemini ').replace(/-(xhigh|high|medium|low)$/, ' ($1)').replace(/-/g, ' ').toLowerCase()];
   }),
@@ -178,6 +189,34 @@ export const CONFIG = {
       capabilities: { physicsMath: 0.8, adversarialAudit: 0.76, codebaseBreadth: 0.86, toolEndurance: 0.9, speed: 0.9 },
       semanticTags: ['typescript-types', 'code-fit', 'stage-tests'],
     },
+    'gemini-4-neon-xhigh': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 3,
+      roleSuitability: { elephant: 0.99, goldfish: 0.92, worker: 0.99 },
+      estBurn: { elephant: { window5hPct: 2.75, weeklyPct: 0.72 }, goldfish: { window5hPct: 0.95, weeklyPct: 0.26 }, worker: { window5hPct: 3.65, weeklyPct: 0.92 } },
+      capabilities: { physicsMath: 0.89, adversarialAudit: 0.9, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.79 },
+      semanticTags: ['adversarial-g1-g5', 'wgsl', 'webgpu', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'drift-audit', 'gpu-evaluators', 'simstate', 'ui-state', 'session-controller', 'typescript-types', 'test-oracle-audit', 'mutant-sufficiency', 'stage-tests', 'ci-chore'],
+    },
+    'gemini-4-neon-high': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 3,
+      roleSuitability: { elephant: 0.99, goldfish: 0.9, worker: 1.0 },
+      estBurn: { elephant: { window5hPct: 2.45, weeklyPct: 0.65 }, goldfish: { window5hPct: 0.82, weeklyPct: 0.22 }, worker: { window5hPct: 3.25, weeklyPct: 0.82 } },
+      capabilities: { physicsMath: 0.86, adversarialAudit: 0.88, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.88 },
+      semanticTags: ['wgsl', 'webgpu', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'drift-audit', 'simstate', 'ui-state', 'session-controller', 'typescript-types', 'test-oracle-audit', 'mutant-sufficiency', 'stage-tests', 'css-layout', 'ci-chore', 'graph-semantic'],
+    },
+    'gemini-4-neon-medium': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.88, goldfish: 0.83, worker: 0.92 },
+      estBurn: { elephant: { window5hPct: 1.65, weeklyPct: 0.44 }, goldfish: { window5hPct: 0.6, weeklyPct: 0.16 }, worker: { window5hPct: 2.2, weeklyPct: 0.55 } },
+      capabilities: { physicsMath: 0.82, adversarialAudit: 0.81, codebaseBreadth: 0.93, toolEndurance: 0.95, speed: 0.92 },
+      semanticTags: ['webgpu', 'multi-file-refactor', 'ui-state', 'session-controller', 'typescript-types', 'stage-tests'],
+    },
+    'gemini-4-neon-low': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 1,
+      roleSuitability: { elephant: 0.7, goldfish: 0.75, worker: 0.82 },
+      estBurn: { elephant: { window5hPct: 1.1, weeklyPct: 0.28 }, goldfish: { window5hPct: 0.45, weeklyPct: 0.11 }, worker: { window5hPct: 1.45, weeklyPct: 0.36 } },
+      capabilities: { physicsMath: 0.72, adversarialAudit: 0.72, codebaseBreadth: 0.85, toolEndurance: 0.91, speed: 0.96 },
+      semanticTags: ['typescript-types', 'stage-tests'],
+    },
     'gemini-4-argon-high': {
       host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 3,
       roleSuitability: { elephant: 0.98, goldfish: 0.88, worker: 1.0 },
@@ -206,6 +245,14 @@ export const CONFIG = {
       estBurn: { elephant: { window5hPct: 2.74, weeklyPct: 0.72 }, goldfish: { window5hPct: 1.0, weeklyPct: 0.3 }, worker: { window5hPct: 3.65, weeklyPct: 0.91 } },
       capabilities: { physicsMath: 0.97, adversarialAudit: 0.0, codebaseBreadth: 0.98, toolEndurance: 0.97, speed: 0.74 },
       semanticTags: ['wgsl', 'webgpu', 'electrostatics', 'pic-solver', 'multi-file-refactor', 'mutation-harness', 'gpu-evaluators', 'simstate', 'stage-tests'],
+    },
+    'gemini-pro-orchestrator-neon': {
+      label: 'Orchestrator (Neon)',
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 2, promptOnly: true,
+      roleSuitability: { elephant: 0.91, goldfish: 0.0, worker: 0.98 },
+      estBurn: { elephant: { window5hPct: 1.98, weeklyPct: 0.52 }, goldfish: { window5hPct: 0.8, weeklyPct: 0.22 }, worker: { window5hPct: 2.65, weeklyPct: 0.66 } },
+      capabilities: { physicsMath: 0.91, adversarialAudit: 0.0, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.9 },
+      semanticTags: ['webgpu', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'ui-state', 'session-controller', 'typescript-types', 'stage-tests'],
     },
     'gemini-pro-orchestrator-argon': {
       label: 'Orchestrator (Argon)',
@@ -385,7 +432,8 @@ export function demandFromText({ phaseId, role, text, hasMutants = false, taskHi
   const spec = text.replace(/^## Worker Contract[\s\S]*?^---$/m, '');
   const body = [spec.split(CONFIG.specEnd)[0], ...taskHints].join('\n');
   const full = [spec, ...taskHints].join('\n');
-  const physics = /^PHYS-/.test(phaseId) || CONFIG.physicsWork.test(body);
+  const nonPhysicsPhase = /^(?:6|UX-|CI-|DOCS-|TOOLS-|REL-|PERF-)/.test(phaseId);
+  const physics = /^PHYS-/.test(phaseId) || (!nonPhysicsPhase && CONFIG.physicsWork.test(body));
   const light = !/^PHYS-/.test(phaseId) && (CONFIG.review.skipsG3G4.test(full) || !/src\//.test(body));
   const session = /src\/ui\/|sessionController/.test(body);
   const profile = light ? 'light' : physics ? 'physics' : session ? 'session' : 'standard';
@@ -942,7 +990,10 @@ export function createRepoTools(options) {
     const dir = path.join(home, '.gemini', 'antigravity', 'daemon');
     let files = [];
     try {
-      files = fs.readdirSync(dir).filter((f) => /^hub_\d+\.json$/.test(f));
+      files = fs
+        .readdirSync(dir)
+        .filter((f) => /^hub_\d+\.json$/.test(f))
+        .sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
     } catch {
       return null;
     }
@@ -1737,7 +1788,8 @@ export function createRepoTools(options) {
     `2. NEVER read, grep, search, or edit \`docs/IMPLEMENTATION-LADDER.md\` directly even at \`W4\` closeout (\`dsh\` has no \`PreToolUse\` hook, so \`complete_worker\` verifies \`docs/IMPLEMENTATION-LADDER.md\` post-hoc against \`baseHead\` and fails on any non-CLI edit). Check phase status exclusively via \`npx tsx scripts/ladder.ts status --no-clip\` and change ladder state strictly via \`npx tsx scripts/ladder.ts <start|note|status-set|done> ... --no-clip\`.`,
     `3. NEVER call \`web_search\` or \`web_fetch\` (all network search/fetch backends are disabled in profile \`${profile}\`).`,
     `4. You run in a WSL2-native shell (there is no \`BypassSandbox\` parameter). Because stdio MCP tool calls have a 120 s timeout ceiling, ALWAYS run long gates (\`bash scripts/test-gpu.sh\`, \`timeout 20m npm run test:long:rtx\`, \`npm run mutation:verify\`, \`npm run mutation:baseline\`, \`npm run mutation:hardened\`, \`npm run graph:semantic\`, \`npm run browser:up\`, \`node scripts/cdp-visual-check.mjs\`, \`npm run browser:down\`) via bash with explicit \`timeout: 1200000\` (20 min) on the bash tool call and scratch logs in \`/tmp/ec-*.log\` (never pipe through \`| tail\`), never via MCP.`,
-    `5. Never read \`~/.dsh/\`, never stage \`cordis.patch.yml\` or \`.dsh/\`, and ensure zero host user-home path literals enter any tracked file, test, comment, or log.`,
+    `5. ANY single red assertion or non-zero exit in \`npm test\`, \`bash scripts/test-gpu.sh\`, \`npm run test:long:rtx\`, or any phase-specific \`npm run test:long:rtx:*\` subset is a mandatory gate stop: record measured values via \`npx tsx scripts/ladder.ts note ${id} "..." --no-clip\`, append friction to \`docs/logs/WORKER-LOG.md\`, run \`npx tsx scripts/ladder.ts status-set ${id} BLOCKED --no-clip\`, and stop without committing — NEVER run \`ladder done ${id}\` with a "documented miss".`,
+    `6. Never read \`~/.dsh/\`, never stage \`cordis.patch.yml\` or \`.dsh/\`, and ensure zero host user-home path literals enter any tracked file, test, comment, or log.`,
   ].join('\n');
 
   const dispatchWorker = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {

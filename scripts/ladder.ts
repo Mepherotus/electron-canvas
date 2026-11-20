@@ -6,7 +6,7 @@
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
- * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `deepseek-flash` / `DeepSeek 4.1 Flash`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
+ * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `gemini-4-neon-*` / `Gemini 4 Neon`, `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`, `deepseek-flash` / `DeepSeek 4.1 Flash`, and legacy `Gemini Argon`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
  * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
@@ -101,6 +101,12 @@ export const PROMPT_METADATA_MODELS: Readonly<Record<string, string>> = {
   'gemini-4-carbon-high': 'Gemini Carbon',
   'gemini-4-carbon-medium': 'Gemini Carbon',
   'gemini-4-carbon-low': 'Gemini Carbon',
+  'gemini 4 neon': 'Gemini 4 Neon',
+  'gemini neon': 'Gemini 4 Neon',
+  'gemini-4-neon-xhigh': 'Gemini 4 Neon',
+  'gemini-4-neon-high': 'Gemini 4 Neon',
+  'gemini-4-neon-medium': 'Gemini 4 Neon',
+  'gemini-4-neon-low': 'Gemini 4 Neon',
   'gemini argon': 'Gemini Argon',
   'gemini-4-argon-high': 'Gemini Argon',
   'gemini-4-argon-medium': 'Gemini Argon',
@@ -112,6 +118,8 @@ export const PROMPT_METADATA_MODELS: Readonly<Record<string, string>> = {
   'gemini-4-hydrogen-low': 'Gemini 4 Hydrogen',
   'orchestrator (carbon)': 'Orchestrator (Carbon)',
   'gemini-pro-orchestrator': 'Orchestrator (Carbon)',
+  'orchestrator (neon)': 'Orchestrator (Neon)',
+  'gemini-pro-orchestrator-neon': 'Orchestrator (Neon)',
   'orchestrator (argon)': 'Orchestrator (Argon)',
   'gemini-pro-orchestrator-argon': 'Orchestrator (Argon)',
   'gemini 3.8 flash': 'Gemini 3.8 Flash',
@@ -614,11 +622,11 @@ export function loadGoldfishContract(root: string = process.cwd()): string {
 export function formatWorkerCloseout(phaseId: string): string {
   return [
     '## Closeout Checklist',
-    '1. Verify: `npm run typecheck && npm test`, plus `bash scripts/test-gpu.sh`, `npm run headers:audit` and `npm run build` as applicable.',
+    '1. Verify: `npm run typecheck && npm test`, plus `bash scripts/test-gpu.sh`, `test:long:rtx*`, `npm run headers:audit` and `npm run build` as applicable (0 red tests).',
     `2. If \`docs/audits/${phaseId}-mutants.json\` exists: \`mutation:baseline\`, then \`mutation:hardened\`.`,
     `3. Append to \`docs/logs/WORKER-LOG.md\`, then run \`npm run ladder done ${phaseId} --no-clip\`.`,
-    '4. Run `npm run graph:semantic` (`BypassSandbox: true`) and confirm its final line reports `finalized` (status file `"state":"finalized"`).',
-    'Then commit by contract item 8. If the phase ends `BLOCKED`: log friction only; no `done`, no commit, no revert.',
+    '4. Run `npm run graph:semantic` (`BypassSandbox: true`); confirm final line reports `finalized`.',
+    'Then commit by contract item 8. If `BLOCKED` (any red test): log friction only; no `done`, commit or revert.',
   ].join('\n');
 }
 

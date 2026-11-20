@@ -309,12 +309,23 @@ describe('validateLadder', () => {
     );
   });
 
-  it('canonicalizes DeepSeek 4.1 Flash / deepseek-flash metadata and validates Effort levels including Max', () => {
+  it('canonicalizes Gemini 4 Neon, Orchestrator (Neon), legacy Gemini Argon, and DeepSeek 4.1 Flash metadata and validates Effort levels including Max', () => {
+    expect(canonicalizeMetadataModel('gemini-4-neon-xhigh')).toBe('Gemini 4 Neon');
+    expect(canonicalizeMetadataModel('gemini-4-neon-high')).toBe('Gemini 4 Neon');
+    expect(canonicalizeMetadataModel('gemini-4-neon-medium')).toBe('Gemini 4 Neon');
+    expect(canonicalizeMetadataModel('gemini-4-neon-low')).toBe('Gemini 4 Neon');
+    expect(canonicalizeMetadataModel('Gemini Neon')).toBe('Gemini 4 Neon');
+    expect(canonicalizeMetadataModel('Gemini 4 Neon')).toBe('Gemini 4 Neon');
+    expect(canonicalizeMetadataModel('gemini-pro-orchestrator-neon')).toBe('Orchestrator (Neon)');
+    expect(canonicalizeMetadataModel('Gemini Argon')).toBe('Gemini Argon');
+    expect(canonicalizeMetadataModel('gemini-4-argon-high')).toBe('Gemini Argon');
     expect(canonicalizeMetadataModel('deepseek-flash')).toBe('DeepSeek 4.1 Flash');
     expect(canonicalizeMetadataModel('DeepSeek 4.1 Flash')).toBe('DeepSeek 4.1 Flash');
     expect(canonicalizeMetadataModel('`deepseek-flash`')).toBe('DeepSeek 4.1 Flash');
     expect(canonicalizeMetadataModel('Custom Fixture Model')).toBe('Custom Fixture Model');
     expect([...ALLOWED_EFFORTS]).toEqual(['Low', 'Medium', 'High', 'XHigh', 'Extra', 'Max']);
+    expect(loadWorkerContract(REPO_ROOT)).toContain('Zero-red-assertion closeout invariant');
+    expect(formatWorkerCloseout('P1')).toContain('0 red tests');
 
     for (const effort of ['Low', 'Medium', 'High', 'XHigh', 'Extra', 'Max']) {
       const md = fixture().replace('**Effort:** `Low`', `**Effort:** \`${effort}\``).replace('**Model:** `M`', '**Model:** `DeepSeek 4.1 Flash`');

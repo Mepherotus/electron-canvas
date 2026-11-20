@@ -578,12 +578,12 @@ describe('repo tools', () => {
       expect(stubCalls(e)).toHaveLength(1);
     });
 
-    it('records a FIX with a ladder note, then dispatches on Argon for a physics handoff', async () => {
+    it('records a FIX with a ladder note, then dispatches on Neon High for a standard WebGPU handoff', async () => {
       const e = setup();
       await finishGoldfish(e);
       await expect(resolve(e, 'FIX')).resolves.toMatchObject({ requiresOperatorApproval: false });
       expect(e.calls).toContainEqual(['note', ID, 'Goldfish resolved: FIX G1-1']);
-      await expect(worker(e)).resolves.toMatchObject({ dispatched: true, mode: 'desktop', model: 'gemini-4-argon-high' });
+      await expect(worker(e)).resolves.toMatchObject({ dispatched: true, mode: 'desktop', model: 'gemini-4-neon-high' });
       expect(e.calls.map((c) => c[0])).toContain('handoff');
     });
 
@@ -1551,12 +1551,16 @@ describe('repo tools', () => {
     await expect(setup({ hub: false }).tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'prompt_only', command: 'npm run graph:semantic' });
   });
 
-  describe('Carbon, Hydrogen, Orchestrator routing & Claude Goldfish effort', () => {
-    it('exposes the 15-model Antigravity allowlist and isolates frontier window5h from hydrogenWindow5h in live Hub sync', async () => {
+  describe('Carbon, Neon, Hydrogen, Orchestrator routing & Claude Goldfish effort', () => {
+    it('exposes the 20-model Antigravity allowlist and isolates frontier window5h (including Neon) from hydrogenWindow5h in live Hub sync', async () => {
       expect(MODEL_ALLOWLIST).toEqual([
         'gemini-4-carbon-high',
         'gemini-4-carbon-medium',
         'gemini-4-carbon-low',
+        'gemini-4-neon-xhigh',
+        'gemini-4-neon-high',
+        'gemini-4-neon-medium',
+        'gemini-4-neon-low',
         'gemini-4-argon-high',
         'gemini-4-argon-medium',
         'gemini-4-argon-low',
@@ -1565,6 +1569,7 @@ describe('repo tools', () => {
         'gemini-4-hydrogen-medium',
         'gemini-4-hydrogen-low',
         'gemini-pro-orchestrator',
+        'gemini-pro-orchestrator-neon',
         'gemini-pro-orchestrator-argon',
         'gemini-3.8-flash-high',
         'gemini-3.8-flash-medium',
@@ -1576,9 +1581,12 @@ describe('repo tools', () => {
           cascadeModelConfigData: {
             clientModelConfigs: [
               { label: 'Gemini 4 Carbon (High)', modelOrAlias: { model: 'gemini-4-carbon-high' }, quotaInfo: { remainingFraction: 0.2, resetTime: '2026-11-15T00:00:00Z' } },
+              { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', quotaInfo: { remainingFraction: 0.22 } },
+              { label: 'Gemini 4 Neon (XHigh)', quotaInfo: { remainingFraction: 0.22 } },
               { label: 'Gemini 4 Argon (High)', modelId: 'gemini-4-argon-high', quotaInfo: { remainingFraction: 0.25 } },
               { label: 'Gemini 4 Hydrogen (XHigh)', quotaInfo: { remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' } },
               { label: 'Orchestrator (Carbon)', quotaInfo: { remainingFraction: 0.85 } },
+              { label: 'Orchestrator (Neon)', quotaInfo: { remainingFraction: 0.82 } },
               { label: 'Orchestrator (Argon)', quotaInfo: { remainingFraction: 0.8 } },
               { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.95 } },
             ],
@@ -1587,9 +1595,12 @@ describe('repo tools', () => {
       });
       expect(parsed).toEqual([
         { model: 'gemini-4-carbon-high', remainingFraction: 0.2, resetTime: '2026-11-15T00:00:00Z' },
+        { model: 'gemini-4-neon-high', remainingFraction: 0.22, resetTime: null },
+        { model: 'gemini-4-neon-xhigh', remainingFraction: 0.22, resetTime: null },
         { model: 'gemini-4-argon-high', remainingFraction: 0.25, resetTime: null },
         { model: 'gemini-4-hydrogen-xhigh', remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' },
         { model: 'gemini-pro-orchestrator', remainingFraction: 0.85, resetTime: null },
+        { model: 'gemini-pro-orchestrator-neon', remainingFraction: 0.82, resetTime: null },
         { model: 'gemini-pro-orchestrator-argon', remainingFraction: 0.8, resetTime: null },
         { model: 'gemini-3.8-flash-medium', remainingFraction: 0.95, resetTime: null },
       ]);
@@ -1600,7 +1611,7 @@ describe('repo tools', () => {
           userStatus: {
             cascadeModelConfigData: {
               clientModelConfigs: [
-                { label: 'Gemini 4 Carbon (High)', quotaInfo: { remainingFraction: 0.1, resetTime: '2026-11-15T00:00:00Z' } },
+                { label: 'Gemini 4 Neon (High)', quotaInfo: { remainingFraction: 0.1, resetTime: '2026-11-15T00:00:00Z' } },
                 { label: 'Gemini 4 Argon (High)', quotaInfo: { remainingFraction: 0.25 } },
                 { label: 'Gemini 4 Hydrogen (XHigh)', quotaInfo: { remainingFraction: 0.95, resetTime: '2026-11-15T01:00:00Z' } },
                 { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.98 } },
@@ -1620,15 +1631,44 @@ describe('repo tools', () => {
       }
     });
 
-    it('ranks Carbon High above Argon High for physics across roles, and Hydrogen High for light Workers', () => {
+    it('ranks Carbon High for PHYS-* Elephants and Neon High/XHigh for TOOLS-4 and post-PHYS-3 phases (6A-R..7A), while keeping Hydrogen High for light Workers', async () => {
       for (const role of ['elephant', 'goldfish', 'worker'] as const) {
         const demand = demandFromText({ phaseId: 'PHYS-1B', role, text: 'PHYS-1B: Poisson-Nernst-Planck field solver and WGSL compute' });
         const match = rankModels({ role, demand, preferredHost: 'antigravity' });
         expect(match.primaryMatch.id, role).toBe('gemini-4-carbon-high');
       }
+
+      const ladderMd = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+      const blocks = ladderMd.split(/^(?=## Phase `)/m).filter((b) => b.startsWith('## Phase `') && !b.startsWith('## Phase `<'));
+      const pickElephant = (phaseId: string) => {
+        const text = blocks.find((b) => b.startsWith(`## Phase \`${phaseId}\`:`)) ?? '';
+        expect(text.length, phaseId).toBeGreaterThan(0);
+        const hasMutants = existsSync(join(REPO_ROOT, 'docs/audits', `${phaseId}-mutants.json`));
+        const demand = demandFromText({ phaseId, role: 'elephant', text, hasMutants });
+        return rankModels({ role: 'elephant', demand, preferredHost: 'antigravity' }).primaryMatch;
+      };
+      expect(pickElephant('PHYS-2B').id).toBe('gemini-4-carbon-high');
+      expect(pickElephant('PHYS-3').id).toBe('gemini-4-carbon-high');
+      for (const id of ['TOOLS-4', '6A-R', '6.0', '6B', '6C', '6D', 'UX-0', 'UX-1', 'PERF-1', 'REL-0', '7A']) {
+        const primary = pickElephant(id);
+        expect(['gemini-4-neon-high', 'gemini-4-neon-xhigh'], id).toContain(primary.id);
+        expect(primary.family, id).toBe('argon');
+      }
+      expect(CONFIG.modelCapabilities['gemini-4-neon-high'].estBurn.elephant.window5hPct).toBeLessThan(
+        CONFIG.modelCapabilities['gemini-4-carbon-high'].estBurn.elephant.window5hPct * 0.7,
+      );
+
       const lightDemand = demandFromText({ phaseId: 'TOOLS-5', role: 'worker', text: 'TOOLS-5: scripts/ tooling harness, vitest tests and docs sweep (skip G3 and G4)' });
       const lightMatch = rankModels({ role: 'worker', demand: lightDemand, preferredHost: 'antigravity' });
       expect(lightMatch.primaryMatch.id).toBe('gemini-4-hydrogen-high');
+
+      const dshEnv = setup();
+      await finishGoldfish(dshEnv);
+      await dshEnv.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'FIX', note: 'done' }] });
+      const dshRes = await dshEnv.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID, preferredHost: 'dsh', mode: 'prompt_only' });
+      expect(dshRes.model).toBe('deepseek-flash');
+      expect(dshRes.prompt).toContain(`status-set ${ID} BLOCKED --no-clip`);
+      expect(dshRes.prompt).toContain(`NEVER run \`ladder done ${ID}\``);
     });
 
     it('excludes Orchestrator from Goldfish suitability and forces promptOnly prompt_only Worker dispatch with zero burn', async () => {
