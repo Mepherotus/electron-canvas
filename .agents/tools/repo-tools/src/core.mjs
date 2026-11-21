@@ -1478,11 +1478,13 @@ export function createRepoTools(options) {
     return { file, text: body, stages: stages.map((s) => s.stage), countsMatch: parsed.every((p) => p.countsMatch) };
   };
 
-  /** Mutants whose `originalSnippet` the report does not quote verbatim, raw or JSON-escaped: a rebuilt-from-memory report misses them. */
+  /** Mutants whose `originalSnippet` the report does not quote verbatim, raw, Markdown-pipe-unescaped, or JSON-escaped: a rebuilt-from-memory report misses them. */
   const missingSnippets = (id, text) => {
     const spec = readJson(path.join(root, 'docs', 'audits', `${id}-mutants.json`));
     const mutants = Array.isArray(spec) ? spec : (spec?.mutants ?? []);
-    const quoted = (s) => text.includes(s) || (typeof s === 'string' && text.includes(s.replace(/\r?\n/g, '\\n')));
+    const unescaped = text.replace(/\\\|/g, '|');
+    const has = (needle) => text.includes(needle) || unescaped.includes(needle);
+    const quoted = (s) => has(s) || (typeof s === 'string' && has(s.replace(/\r?\n/g, '\\n')));
     return mutants.filter((m) => !quoted(m.originalSnippet)).map((m) => m.id);
   };
 
@@ -1544,8 +1546,18 @@ export function createRepoTools(options) {
     const breachLock = useSession ? { phaseId: id, sessionId } : { phaseId: id };
     // A whole call is rechecked as the guard saw it: a Glob's path and pattern decide together. Truncated args fall back to one path at a time.
     if (args && typeof args === 'object') return customGoldfishDecision({ name: entry.tool, args }, breachLock, root, entry.conversationId, entry.agentType ?? null).decision === 'deny';
-    return [...String(entry.args ?? '').matchAll(AUDITED_PATH_ARG)].some(([, key, value]) =>
-      customGoldfishDecision({ name: entry.tool, args: { [key]: value } }, breachLock, root, entry.conversationId, entry.agentType ?? null).decision === 'deny');
+    const rawArgs = String(entry.args ?? '');
+    const truncatedBeforeGlob = /^(?:Grep|grep_search)$/i.test(String(entry.tool ?? '')) && !/"glob"\s*:/.test(rawArgs);
+    return [...rawArgs.matchAll(AUDITED_PATH_ARG)].some(([, key, value]) => {
+      const verdict = customGoldfishDecision({ name: entry.tool, args: { [key]: value } }, breachLock, root, entry.conversationId, entry.agentType ?? null);
+      if (verdict.decision !== 'deny') return false;
+      // When an allowed Grep's serialized args were truncated before `glob`, replaying `{ path }` alone lacks `glob` on glob-narrowable roots (`.`, `docs/audits`).
+      if (truncatedBeforeGlob && key === 'path' && verdict.rule === 'search-root') {
+        const rel = path.relative(root, path.resolve(root, value)).replace(/\\/g, '/').replace(/^\.\//, '');
+        if (rel === '' || rel === '.' || rel === 'docs/audits') return false;
+      }
+      return true;
+    });
   };
 
   const readAudit = (file) => {

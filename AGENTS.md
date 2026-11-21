@@ -36,7 +36,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - **Verification (ADR-0021):** discrete conservation, then closed-form or manufactured solutions, then GPU self-convergence. Tier 1 tests are geometry-minimal micro-scenarios with no lesson presets. Tier 2 contracts cover only lessons on the new architecture in trusted regimes; others get smoke checks or a deferred contract.
 - **Stability (`checkStability`, `src/sim/world.ts`):** check before changing grid or `dt`: `1/dx` integer `>= 2`, `dt < dx / v_max`, `dx <= lambda_D`, `omega_p * dt <= 0.2`, and for FDTD `c * dt * sqrt(2) / dx <= 1`.
 - **Fields:** `Ex`, `Ey`, `Bz` evolve by 2D Maxwell FDTD with 1st-order Mur ABC + 4-Yee-cell open-boundary `Bz` sponge on open edges and a parameter-free pad-buffered continuous Thevenin boundary closure (`solveTheveninDrive` / `applyBridgeDrive` in `src/webgpu/stages/fields.ts` + post-`halfB` `PadReservoirStage` in `src/webgpu/stages/pump.ts`). `phi` relaxes as a read-only diagnostic 4-color 9-point Mehrstellen gauge solve over `rho_total` (pure-Neumann mirror edges with `phi[0] = 0` on open boundaries, homogeneous Dirichlet `0` on conducting boundaries, zero interior `nodeElectrodeId` pins, zero feedback into `E`).
-- **Emergent behaviour:** holes are empty valence slots (`slotOccupant == -1`, ADR-0005). Inductance comes from the coil's own `Bz` flux, resistance from electron-lattice interaction. Back-EMF may exceed the source voltage.
+- **Emergent behaviour:** holes are empty valence slots (`slotOccupant == -1`, ADR-0005). Inductance comes from the coil's own `Bz` flux; resistance and Joule heat rejection come from electron-lattice dipole scattering together with the single global `WorldSettings.heatExchangeRate` Dunkel–Hänggi optical-phonon/Umklapp bath (`ADR-0010` November 2026 amendment). Back-EMF may exceed the source voltage.
 - **Fermi pressure:** `DEFAULT_WORLD.fermiPressure = DEFAULT_FERMI_PRESSURE` (free-electron pair energy normalized by walkable dual area `A_g`); tests whose premise is no Fermi force set `fermiPressure: 0` in their own scene.
 - Details: `pic-semiconductor-physics` skill.
 
@@ -56,7 +56,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - Commit Empirical / Golden-Value Output Snapshots of Coupled Simulations in a file, test constant or gate; deterministic initial-buffer bytes during a setup refactor are allowed.
 - Damp total `E` toward `-grad(phi)`, clamp `phi` to rails or `rho` to ranges, or truncate continuous potential kernels with hard cutoffs.
 - Snap or teleport particle coordinates, or apply ad-hoc velocity kicks, during bond freeing, hopping or interface release.
-- Model holes as particles; use lumped `V = L dI/dt`; add Drude collision-rate knobs.
+- Model holes as particles; use lumped `V = L dI/dt`; add ad-hoc or per-material Drude collision-rate knobs (the single global `WorldSettings.heatExchangeRate` Dunkel–Hänggi bath in `ADR-0010` is the sole permitted thermal coupling).
 - Sniff global topology (`hasDiode`, `isReverseBias`, P/N centroids) or use wire-snatching replenishment (`markLeadReachable`) in a microscopic stage.
 - Place Dirichlet PSU contacts over an inductor's core; coil cores stay hollow `Vacuum`.
 - Let a Dawn `GPU` be collected while a `GPUDevice` lives, enqueue `> 200` headless Dawn steps without `await device.queue.onSubmittedWorkDone()`, leave an ad-hoc Dawn script without `releaseTestDevice(); process.exit(0);` + `timeout` inside `flock`, or run `staging.mapAsync` in parallel (`Promise.all`).

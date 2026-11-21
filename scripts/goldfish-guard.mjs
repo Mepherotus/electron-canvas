@@ -28,7 +28,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const AUDIT_ARGS_CHARS = 500;
+const AUDIT_ARGS_CHARS = 4096;
 const FREE_TEXT_ARGS = ['Prompt', 'Content', 'Message', 'content', 'new_string', 'old_string', 'prompt', 'description'];
 const SPILLED_OUTPUT = /(?:^|\/)\.gemini\/antigravity(?:-cli)?\/brain\/([0-9a-f-]+)\/\.system_generated\/steps\/\d+\/output\.txt$/;
 

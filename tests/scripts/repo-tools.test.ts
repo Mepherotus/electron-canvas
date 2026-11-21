@@ -402,6 +402,51 @@ describe('repo tools', () => {
       expect(res).toMatchObject({ missingSnippets: ['M4'] });
     });
 
+    it('unescapes Markdown table pipe escapes (\\|) when checking missingSnippets', async () => {
+      const e = setup();
+      e.r.write(`docs/audits/${ID}-mutants.json`, JSON.stringify({
+        mutants: [
+          { id: 'M1', originalSnippet: '  if (e.bound == 1u || e.bound == 0u) {' },
+          { id: 'M2', originalSnippet: '  if (v.a) flags |= F1;\n  if (v.b) flags |= F2;' },
+          { id: 'M3', originalSnippet: 'unquoted_symbol();' },
+        ],
+      }));
+      const report = [
+        '### G1-1 🟢 Nit — table',
+        '| ID | Snippet |',
+        '|---|---|',
+        '| M1 | `  if (e.bound == 1u \\|\\| e.bound == 0u) {` |',
+        '| M2 | `  if (v.a) flags \\|= F1;\\n  if (v.b) flags \\|= F2;` |',
+        '',
+        '0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit',
+        '',
+      ].join('\n');
+      const res = await finishGoldfish(e, report);
+      expect(res).toMatchObject({ missingSnippets: ['M3'] });
+    });
+
+    it('does not misclassify an allowed Grep audit line truncated before glob on docs/audits as a breach, while still flagging forbidden paths and non-narrowable roots', async () => {
+      const e = setup();
+      await dispatch(e);
+      const auditsPath = join(e.r.root, 'docs/audits');
+      const forbiddenPath = join(e.r.root, 'docs/IMPLEMENTATION-LADDER.md');
+      const nonNarrowablePath = join(e.r.root, 'docs/logs');
+      const truncatedAuditsGrep = `{"pattern":"\\"originalSnippet\\": \\".*(${'a'.repeat(420)})","path":${JSON.stringify(auditsPath)}`;
+      const truncatedForbiddenGrep = `{"pattern":"x","path":${JSON.stringify(forbiddenPath)}`;
+      const truncatedLogsGrep = `{"pattern":"x","path":${JSON.stringify(nonNarrowablePath)}`;
+      const rows = [
+        JSON.stringify({ decision: 'allow', tool: 'Grep', conversationId: 'c1', args: truncatedAuditsGrep }),
+        JSON.stringify({ decision: 'allow', tool: 'Grep', conversationId: 'c1', args: truncatedForbiddenGrep }),
+        JSON.stringify({ decision: 'allow', tool: 'Grep', conversationId: 'c1', args: truncatedLogsGrep }),
+      ];
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${rows.join('\n')}\n`);
+      e.r.write(`.agent/tmp/phase-${ID}-goldfish.md`, NIT_REPORT);
+      e.r.write('docs/logs/GOLDFISH-LOG.md', `${ID}\n`);
+      const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+      expect(res.breaches).toHaveLength(2);
+      expect(res.breaches.every((b: { args: string }) => !b.args.includes('docs/audits'))).toBe(true);
+    });
+
     describe('unverifiedCitations', () => {
       const report = (evidence: string): string => `### G1-1 🟢 Nit — x\n- **Slice location:** \`src/a.ts:999\`\n- **Evidence:** ${evidence}\n- **Why it matters:** see \`src/a.ts:999\`\n\n0 🔴 Blocker | 0 🟡 Major | 1 🟢 Nit\n`;
       const setupWithThreeLines = () => {

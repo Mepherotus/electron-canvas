@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-3",
+  "description": "Semantic mutation specification for Phase PHYS-3: unconditional Dunkel-Hanggi electron thermostatting & dormant-reservoir immunity (Option PHYS-3-U0), unconditional GPU diagnostic Mehrstellen phi relaxation, hasConductionElectrodes host Poisson setup, unified DEFAULT_WORLD & direct _pad0 flags, valenceElectrons-aware computeMaxFreeDensity (DEBT-11), capture stencil lower bound (r = 1 vs r = 0), legacy worldOverrides stripping, legacy coreRepulsion=2.0 snapshot heal, and WeakMap shader-module cache error eviction. Exact duplicates of upstream PHYS-1B2:P10 and PHYS-2B:P9 are enforced by the 9-spec Mutation Regression gate.",
+  "mutants": [
+    {
+      "id": "U1",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "unconditional-free-electron-thermostat",
+      "originalSnippet": "  if (e.bound == 1u || e.bound == 0u) {",
+      "mutatedSnippet": "  if (e.bound == 1u) {",
+      "failureMode": "Skips free-electron (bound == 0u) Dunkel-Hanggi Ornstein-Uhlenbeck thermostatting under Option PHYS-3-U0, leaving conduction electrons decoupled from the thermal bath.",
+      "analyticalOracle": "tests/gpu/thermostat.test.ts free-electron heatExchangeRate: 2.0 damping test (under both dampedWall: true and dampedWall: false): hot free electrons relax toward surroundingsTemperature T."
+    },
+    {
+      "id": "U2",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/thermostat.test.ts",
+      "archetype": "inactive-reservoir-thermostat-immunity",
+      "originalSnippet": "  if (e.bound == 2u) {\n    return;\n  }",
+      "mutatedSnippet": "  if (false && e.bound == 2u) {\n    return;\n  }",
+      "failureMode": "Thermostats dormant contact-reservoir (bound == 2u / Inactive) electrons instead of returning early, injecting spurious thermal kinetic energy into inactive slots.",
+      "analyticalOracle": "tests/gpu/thermostat.test.ts bound == 2u (Inactive) reservoir immunity test: dormant reservoir electron velocities remain bit-exact 0 under heatExchangeRate: 2.0 and T > 0."
+    },
+    {
+      "id": "U3",
+      "targetFile": "src/webgpu/stages/fields.ts",
+      "targetTest": "tests/gpu/evaluators.test.ts",
+      "archetype": "unconditional-gpu-mehrstellen-phi",
+      "originalSnippet": "    const phiWorkgroups = Math.ceil(totalNodes / 64);\n    if (phiWorkgroups > 0) {",
+      "mutatedSnippet": "    const phiWorkgroups = Math.ceil(totalNodes / 64);\n    if (false && phiWorkgroups > 0) {",
+      "failureMode": "Disables unconditional GPU 4-color 9-point Mehrstellen relaxPhiColor0..3 dispatch inside encodeAdvanceE, freezing diagnostic phi at its initial buffer state.",
+      "analyticalOracle": "tests/gpu/evaluators.test.ts stepped encodeAdvanceE diagnostic phi test: gpu.step(n) on a charged conducting box (no manual relaxPhi dispatch) yields expectPositiveNorm(maxAbsPhi) and bounded poissonResidual."
+    },
+    {
+      "id": "U4",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "conduction-electrode-setup-phi-relax",
+      "originalSnippet": "  if (hasConductionElectrodes) {\n    const sweeps = Math.max(40, Math.round((40 * Math.max(scene.width, scene.height)) / 70));\n    relaxDirichletPhi(grid, sweeps, false);\n    grid.phiPrev.set(grid.phi);\n  }",
+      "mutatedSnippet": "  if (false && hasConductionElectrodes) {\n    const sweeps = Math.max(40, Math.round((40 * Math.max(scene.width, scene.height)) / 70));\n    relaxDirichletPhi(grid, sweeps, false);\n    grid.phiPrev.set(grid.phi);\n  }",
+      "failureMode": "Skips host interior Dirichlet phi relaxation in refreshElectrodes when conduction electrodes exist, leaving diagnostic phi uninitialized and desynchronized from phiPrev.",
+      "analyticalOracle": "tests/sim/simState.test.ts conduction-electrode setup test: refreshElectrodes populates non-zero interior phi (max|phi| > 0) and syncs grid.phiPrev identically to grid.phi."
+    },
+    {
+      "id": "U5",
+      "targetFile": "src/sim/world.ts",
+      "targetTest": "tests/sim/world.test.ts",
+      "archetype": "unified-resolve-world-defaults",
+      "originalSnippet": "    dampedWall: w?.dampedWall ?? true,\n    mirrorBoundaryCore: w?.mirrorBoundaryCore ?? true,\n    wallRestitution: w?.wallRestitution ?? 1.0,",
+      "mutatedSnippet": "    dampedWall: w?.dampedWall ?? false,\n    mirrorBoundaryCore: w?.mirrorBoundaryCore ?? false,\n    wallRestitution: w?.wallRestitution ?? 0.5,",
+      "failureMode": "Inverts unified resolveWorldSettings defaults for dampedWall, mirrorBoundaryCore, and wallRestitution, reintroducing legacy undamped/inelastic defaults.",
+      "analyticalOracle": "tests/sim/world.test.ts resolveWorldSettings({}) assertions: dampedWall === true, mirrorBoundaryCore === true, wallRestitution === 1.0."
+    },
+    {
+      "id": "U6",
+      "targetFile": "src/sim/scene.ts",
+      "targetTest": "tests/sim/scene.test.ts",
+      "archetype": "compute-max-free-density-donor-and-valence",
+      "originalSnippet": "const freeCapable = isBonded(m) ? Math.max(0, mat.valenceElectrons - mat.bondSlots) : mat.valenceElectrons;",
+      "mutatedSnippet": "const freeCapable = isBonded(m) ? 0 : mat.valenceElectrons;",
+      "failureMode": "Ignores excess Donor free-electron density (valenceElectrons - bondSlots) in computeMaxFreeDensity (DEBT-11), allowing checkStability to miss Debye-length violations on Donor-doped scenes.",
+      "analyticalOracle": "tests/sim/scene.test.ts computeMaxFreeDensity tests: Donor-only scene returns 1, Silicon-only returns 0, and Metal patched to valenceElectrons = 4 returns 4."
+    },
+    {
+      "id": "U7",
+      "targetFile": "src/webgpu/layout.ts",
+      "targetTest": "tests/webgpu/layout.test.ts",
+      "archetype": "direct-pad0-flag-packing",
+      "originalSnippet": "  if (v.dampedWall ?? true) flags |= SIM_FLAG_DAMPED_WALL;\n  if (v.mirrorBoundaryCore ?? true) flags |= SIM_FLAG_MIRROR_BOUNDARY_CORE;",
+      "mutatedSnippet": "  if (!(v.dampedWall ?? true)) flags |= SIM_FLAG_DAMPED_WALL;\n  if (!(v.mirrorBoundaryCore ?? true)) flags |= SIM_FLAG_MIRROR_BOUNDARY_CORE;",
+      "failureMode": "Inverts direct _pad0 boolean bit packing for SIM_FLAG_DAMPED_WALL and SIM_FLAG_MIRROR_BOUNDARY_CORE in packSimParams.",
+      "analyticalOracle": "tests/webgpu/layout.test.ts packSimParams/unpackSimParams round-trip tests verifying default flags word === 6 (2u | 4u) and explicit false clears both bits."
+    },
+    {
+      "id": "U8",
+      "targetFile": "src/webgpu/wgsl/common.ts",
+      "targetTest": "tests/gpu/adversarial-limits.test.ts",
+      "archetype": "wgsl-param-damped-wall-bit",
+      "originalSnippet": "fn paramDampedWall() -> bool {\n  return (params._pad0 & 2u) != 0u;\n}",
+      "mutatedSnippet": "fn paramDampedWall() -> bool {\n  return (params._pad0 & 2u) == 0u;\n}",
+      "failureMode": "Inverts WGSL paramDampedWall() bit decode so vacuum confinement vs thermionic emission flips across all compute shaders.",
+      "analyticalOracle": "tests/gpu/adversarial-limits.test.ts Metal->Vacuum transmission (dampedWall: false) and confinement (dampedWall: true) assertions."
+    },
+    {
+      "id": "U9",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "capture-stencil-lower-bound-3x3",
+      "originalSnippet": "  let siteI = i32(floor(e.pos.x));\n  let siteJ = i32(floor(e.pos.y));\n  let r = 1;",
+      "mutatedSnippet": "  let siteI = i32(floor(e.pos.x));\n  let siteJ = i32(floor(e.pos.y));\n  let r = 0;",
+      "failureMode": "Collapses unified r = 1 (3x3) capture search stencil to r = 0 (1x1), blocking adjacent-cell Conductor -> P-Acceptor capture (lower-bound complement to PHYS-2B:P17).",
+      "analyticalOracle": "tests/gpu/tier1-bonds.test.ts P9 adjacent-cell Metal -> Acceptor capture micro-oracle: free Metal electron captures into adjacent vacant Acceptor slot with |dE| < 1e-5 eV."
+    },
+    {
+      "id": "U10",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "strip-legacy-world-keys-on-deserialize",
+      "originalSnippet": "      delete wo[legacyKey];",
+      "mutatedSnippet": "      void legacyKey;",
+      "failureMode": "Fails to strip retired KNOWN_LEGACY_WORLD_KEYS from serialized worldOverrides during snapshot validation, leaking dead keys into restored sessions.",
+      "analyticalOracle": "tests/ui/share.test.ts v: 1 and v: 2 round-trip deserialization test asserting (legacyKey in result.worldOverrides) === false for every key in KNOWN_LEGACY_WORLD_KEYS."
+    },
+    {
+      "id": "U11",
+      "targetFile": "src/ui/sessionController.ts",
+      "targetTest": "tests/ui/app.test.ts",
+      "archetype": "heal-legacy-core-repulsion-2-snapshot",
+      "originalSnippet": "      if (\n        state.worldOverrides?.coreRepulsion === 2.0 &&",
+      "mutatedSnippet": "      if (\n        state.worldOverrides?.coreRepulsion === -2.0 &&",
+      "failureMode": "Disables legacy coreRepulsion === 2.0 snapshot migration on canonical coreRepulsion = 0.45 presets inside fromSerializedState.",
+      "analyticalOracle": "tests/ui/app.test.ts fromSerializedState heal test ('heals stale coreRepulsion=2.0 in fromSerializedState when preset uses coreRepulsion=0.45 on coreRadius=0.5'): restored world.coreRepulsion === 0.45."
+    },
+    {
+      "id": "U12",
+      "targetFile": "src/webgpu/compile.ts",
+      "targetTest": "tests/gpu/device.test.ts",
+      "archetype": "shader-cache-rejection-eviction",
+      "originalSnippet": "  })().catch((err) => {\n    perDevice?.delete(code);\n    throw err;\n  });",
+      "mutatedSnippet": "  })();",
+      "failureMode": "Retains rejected WGSL shader module promises in SHADER_MODULE_CACHE so failed compilations poison retries on the same GPUDevice.",
+      "analyticalOracle": "tests/gpu/device.test.ts cache-eviction test spying on device.createShaderModule: two failed compilations of the same broken WGSL invoke createShaderModule twice (1 call under mutant)."
+    }
+  ]
+}
