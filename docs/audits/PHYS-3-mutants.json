@@ -19,7 +19,7 @@
       "targetTest": "tests/gpu/thermostat.test.ts",
       "archetype": "inactive-reservoir-thermostat-immunity",
       "originalSnippet": "  if (e.bound == 2u) {\n    return;\n  }",
-      "mutatedSnippet": "  if (false && e.bound == 2u) {\n    return;\n  }",
+      "mutatedSnippet": "  if (e.bound == 2u) {\n    var e2 = e;\n    e2.vel = vec2<f32>(1.0, 0.0);\n    electrons[i] = e2;\n    return;\n  }",
       "failureMode": "Thermostats dormant contact-reservoir (bound == 2u / Inactive) electrons instead of returning early, injecting spurious thermal kinetic energy into inactive slots.",
       "analyticalOracle": "tests/gpu/thermostat.test.ts bound == 2u (Inactive) reservoir immunity test: dormant reservoir electron velocities remain bit-exact 0 under heatExchangeRate: 2.0 and T > 0."
     },

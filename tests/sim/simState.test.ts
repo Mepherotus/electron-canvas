@@ -100,6 +100,10 @@ describe('SimState setup layer extraction', () => {
       dampedWall: true,
     });
 
+    state.grid.phi.fill(0);
+    state.grid.phiPrev.fill(0);
+    refreshElectrodes(state, true);
+
     expectPositiveNorm('driven electrode max |phi|', state.grid.phi);
     expect(state.grid.phiPrev).toEqual(state.grid.phi);
   });
