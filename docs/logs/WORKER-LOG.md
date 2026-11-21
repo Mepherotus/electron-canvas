@@ -496,7 +496,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Cleared `state.grid.ex`, `state.grid.ey`, and `state.grid.bz` in the V14 test before `WebGPUEngine.create`; kept the 2.0% threshold and the `step <= 50 || step % 25 === 0` sampling unchanged.
 - **Suspected cause:** `.agent/tmp/phase-PHYS-2B-handoff.md` §"Closed-box ensemble" lists `dt`, `fermiPressure`, `heatExchangeRate`, `T` and `dampedWall` but omits the required zero-field initial condition for a `push`-only loop.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §Closed-box ensemble → add "zero `grid.ex/ey/bz` before `WebGPUEngine.create` because the loop omits `advanceE`".
-- **Status:** open
+- **Status:** adopted → `22188f2` (`tests/gpu/tier1-bonds-ensemble.test.ts` `V14` zeroes `grid.ex/ey/bz` before `WebGPUEngine.create`)
 
 ### 2026-11-21 | PHYS-2B | minor | tests
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -506,7 +506,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Kept the handoff's 1,600-step warmup and the 0.25 V threshold; recorded the per-seed values in a ladder note and let the RTX gate decide the binding result.
 - **Suspected cause:** L08's `0 V` equilibrium is a metastable built-in dipole at `T = 0.25`; seed 3's sparse dopant arrangement relaxes on a longer timescale than the 1,600-step window.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §L08 → specify the equilibrium estimator (window start/seed exclusions) or an explicit longer settle for `stepIndex: 0/1`, rather than a single 1,600-step warm step.
-- **Status:** open
+- **Status:** adopted → `6c816d7` (RTX 3-seed gate passes with `'f8-pn-diode': 1_600`; neutral-start `l08SteadyDc` tracked in `DEBT-14` -> `PHYS-3` Stage 0)
 
 ### 2026-11-21 | PHYS-2B | major | physics
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -516,7 +516,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added a `confineToMaterial` early-out that leaves an electron already inside an opened `Switch` (`iOld` and `iCur` both `code == 8`) in place, while still refusing entry from outside; `L05` then measures `0.142 / 0.001 / 0.288 A` and every other L05 bound holds.
 - **Suspected cause:** The handoff's `isBoundImpassable` contract does not distinguish bound-orbital dielectric confinement from free-carrier Lie–Trotter switch expulsion, and the pre-existing `L05` transient assumes carriers already inside the switch are not teleported to the nearest material.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §Specular dielectric orbital confinement → state the opened-Switch interior exception, or scope `isBoundImpassable`'s Switch branch to bound orbitals and let `transitionDelta`'s `1e30` barrier handle free carriers.
-- **Status:** open
+- **Status:** adopted → `22188f2` (`src/webgpu/stages/push.ts` `confineToMaterial` opened-Switch interior exception; `ADR-0005` November 2026 amendment)
 
 ### 2026-11-21 | PHYS-2B | minor | tests
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -526,4 +526,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Removed the final `+ contactSaddleBoost` term (the crest test inside `crossBarrier4Mom` already handles reflection, and a crest-reflected particle stays in the old cell so the final check is skipped); `P13` then KILLED with `vx = 1.506` on the sub-saddle case.
 - **Suspected cause:** The architecture description says "extend `crossBarrier4Mom` with a crest test" but the Stage D reference also adds the boost to the post-crossing `deltaFinal`, making the mutation non-observable.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §Time-reversal-symmetric saddleBoost → say the post-crossing `deltaFinal` uses `max(0, stepFinal)` only, never a second saddle add.
-- **Status:** open
+- **Status:** adopted → `22188f2` (`src/webgpu/stages/push.ts` `crossMaterialBoundary` uses single crest test in `crossBarrier4Mom`; `P13` killed)

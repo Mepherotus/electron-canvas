@@ -301,4 +301,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G2 used a test pin as a stand-in for `index.html`. G4 traced the mutants statically. G5 compared step counts with the timeouts.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` (`index.html` still not reachable, and `docs/audits/` directory Grep blocked). `GOLDFISH_STAGE_TOOLS` (`.agents/tools/repo-tools/src/core.mjs:124`) gives stages no shell. The PoC sits in `/tmp`, outside the repo.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → check that `index.html` is really reachable by Read/Grep, and allow count-mode Grep over `docs/audits/*-mutants.json`. `docs/IMPLEMENTATION-LADDER.md § Phase PHYS-2B` → record the PoC numbers, suite wall times and the per-file upstream mutant counts in the slice, and move the PoC from `/tmp/ec-2b-ref` into the repo (`artifacts/`).
-- **Status:** open
+- **Status:** scheduled → `TOOLS-6` (goldfish-guard `index.html` & `docs/audits/*-mutants.json` count-mode Grep)
