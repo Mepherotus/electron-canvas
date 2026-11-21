@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/tier1-relations.test.ts — ADR-0021 Tier 1 relational GPU physics verification (`F1` current scaling, `F2` signal arrival before charge drift, and `F3` discrete Yee Poynting energy balance) on `uniformStrip`, `vacuumBox`, and `resistiveLoop`.
- * @scope Verifies isothermal bath-coupled (`heatExchangeRate: 0.5`, 3000-step window) `F1` voltage scaling (`I(4 V) / I(2 V)` in `[1.6, 2.4]`) and `F1` width scaling (`I(H=6) / I(H=3)` in `[1.6, 2.4]`), 3-seed `F2` signal arrival before charge drift (`tFar <= 5 L / c` over an 80-snapshot $t = 10.0$ scan after 200 warmup + 60 baseline snapshots, with collective net near-contact charge drift `|mean(x - x0)| <= 1` site at `tFar` and positive 400-step forward drift), vacuum dual-Yee Poynting `O(dt^2)` conservation, and 3-seed `resistiveLoop` Poynting-vs-Joule/bath `F3` balance (`balanceError <= 0.32`, `subBoxBridgeShare < 0.05`) with zero stored golden reference numbers.
+ * @scope Verifies isothermal bath-coupled (`heatExchangeRate: 0.5`, 3000-step window) 3-seed `F1` voltage scaling (`mean I(4 V) / mean I(2 V)` in `[1.6, 2.4]`) and `F1` width scaling (`mean I(H=6) / mean I(H=3)` in `[1.6, 2.4]`), 3-seed `F2` signal arrival before charge drift (`tFar <= 5 L / c` over an 80-snapshot $t = 10.0$ scan after 200 warmup + 60 baseline snapshots, with collective net near-contact charge drift `|mean(x - x0)| <= 1` site at `tFar` and positive 400-step forward drift), vacuum dual-Yee Poynting `O(dt^2)` conservation, and 3-seed `resistiveLoop` Poynting-vs-Joule/bath `F3` balance (`balanceError <= 0.32`, `subBoxBridgeShare < 0.05`) with zero stored golden reference numbers.
  * @anti-scope Must never import `Engine`, lesson presets, or CPU `feasibility/` runners; must never store coupled simulation output snapshots.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -38,6 +38,16 @@ afterAll(() => {
   releaseTestDevice();
 });
 
+async function stepDrained(gpu: WebGPUEngine, totalSteps: number): Promise<void> {
+  let done = 0;
+  while (done < totalSteps) {
+    const chunk = Math.min(200, totalSteps - done);
+    gpu.step(chunk);
+    done += chunk;
+    await gpu.state.device.queue.onSubmittedWorkDone();
+  }
+}
+
 async function measureStripCurrent(L: number, H: number, V: number, seed = 1): Promise<number> {
   const scene = uniformStrip(L, H, V, seed);
   const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD, heatExchangeRate: 0.5 });
@@ -45,11 +55,11 @@ async function measureStripCurrent(L: number, H: number, V: number, seed = 1): P
 
   const gpu = await WebGPUEngine.create(device, state);
   try {
-    gpu.step(500);
+    await stepDrained(gpu, 500);
     const snap0 = await gpu.readSnapshot();
     const c0 = snap0.counters[0];
 
-    gpu.step(3000);
+    await stepDrained(gpu, 3000);
     const snap1 = await gpu.readSnapshot();
     const c1 = snap1.counters[0];
 
@@ -57,6 +67,19 @@ async function measureStripCurrent(L: number, H: number, V: number, seed = 1): P
   } finally {
     gpu.destroy();
   }
+}
+
+const mean = (values: readonly number[]): number =>
+  values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
+
+const baseStripCurrentCache = new Map<number, Promise<number>>();
+function getBaseStripCurrent(seed: number): Promise<number> {
+  let pending = baseStripCurrentCache.get(seed);
+  if (!pending) {
+    pending = measureStripCurrent(20, 3, 2, seed);
+    baseStripCurrentCache.set(seed, pending);
+  }
+  return pending;
 }
 
 function meanFarVx(bound: Uint32Array, x: Float32Array, vx: Float32Array): number {
@@ -73,39 +96,45 @@ function meanFarVx(bound: Uint32Array, x: Float32Array, vx: Float32Array): numbe
 
 describe('Tier 1 Relational Oracles on uniformStrip (F1, F2)', () => {
   it(
-    'F1 isothermal bath-coupled voltage scaling: doubling strip voltage (4 V vs 2 V at H = 3, heatExchangeRate = 0.5) scales steady current by [1.6, 2.4]',
+    'F1 isothermal bath-coupled voltage scaling: doubling strip voltage (4 V vs 2 V at H = 3, heatExchangeRate = 0.5) scales 3-seed mean current by [1.6, 2.4]',
     async () => {
       await withValidationScope(device, async () => {
-        const i2V = await measureStripCurrent(20, 3, 2, 1);
-        const i4V = await measureStripCurrent(20, 3, 4, 1);
+        const i2V: number[] = [];
+        const i4V: number[] = [];
+        for (const seed of [1, 2, 3]) {
+          i2V.push(await getBaseStripCurrent(seed));
+          i4V.push(await measureStripCurrent(20, 3, 4, seed));
+        }
+        expectPositiveNorm('I(2 V) seed mean', mean(i2V));
+        expectPositiveNorm('I(4 V) seed mean', mean(i4V));
 
-        expectPositiveNorm('I(2 V)', i2V);
-        expectPositiveNorm('I(4 V)', i4V);
-
-        const ratio = i4V / i2V;
+        const ratio = mean(i4V) / mean(i2V);
         expect(ratio).toBeGreaterThanOrEqual(1.6);
         expect(ratio).toBeLessThanOrEqual(2.4);
       });
     },
-    240_000,
+    600_000,
   );
 
   it(
-    'F1 isothermal bath-coupled width scaling: doubling strip width (H = 6 vs H = 3 at 2 V, heatExchangeRate = 0.5) scales steady current by [1.6, 2.4]',
+    'F1 isothermal bath-coupled width scaling: doubling strip width (H = 6 vs H = 3 at 2 V, heatExchangeRate = 0.5) scales 3-seed mean current by [1.6, 2.4]',
     async () => {
       await withValidationScope(device, async () => {
-        const iH3 = await measureStripCurrent(20, 3, 2, 1);
-        const iH6 = await measureStripCurrent(20, 6, 2, 1);
+        const iH3: number[] = [];
+        const iH6: number[] = [];
+        for (const seed of [1, 2, 3]) {
+          iH3.push(await getBaseStripCurrent(seed));
+          iH6.push(await measureStripCurrent(20, 6, 2, seed));
+        }
+        expectPositiveNorm('I(H = 3) seed mean', mean(iH3));
+        expectPositiveNorm('I(H = 6) seed mean', mean(iH6));
 
-        expectPositiveNorm('I(H = 3)', iH3);
-        expectPositiveNorm('I(H = 6)', iH6);
-
-        const ratio = iH6 / iH3;
+        const ratio = mean(iH6) / mean(iH3);
         expect(ratio).toBeGreaterThanOrEqual(1.6);
         expect(ratio).toBeLessThanOrEqual(2.4);
       });
     },
-    240_000,
+    600_000,
   );
 
   it(

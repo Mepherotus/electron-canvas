@@ -50,7 +50,7 @@ describe('parseMeasureArgs', () => {
       '--seeds', '1-3',
       '--warm', '10',
       '--window=20',
-      '--world', 'junctionBarriers=false,pumpRate=4',
+      '--world', 'dampedWall=false,pumpRate=4',
       '--material', 'Silicon.bindingEnergy=0.04',
       '--paint', 'silicon:8,5,24,8',
       '--paint', 'Metal:0,0,2,2',
@@ -65,7 +65,7 @@ describe('parseMeasureArgs', () => {
     expect(o.warm).toBe(10);
     expect(o.window).toBe(20);
     expect(o.post).toBe(20);
-    expect(o.world).toEqual({ junctionBarriers: false, pumpRate: 4 });
+    expect(o.world).toEqual({ dampedWall: false, pumpRate: 4 });
     expect(o.materials).toEqual([{ code: MaterialCode.Silicon, key: 'bindingEnergy', value: 0.04 }]);
     expect(o.paints.map((p) => p.code)).toEqual([MaterialCode.Silicon, MaterialCode.Metal]);
     expect(o.voltmeters[0]).toEqual({ label: 'V_wide', x0: 8.5, y0: 7.5, x1: 13.5, y1: 7.5 });
@@ -823,6 +823,63 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         kind: 'l04AcStep3',
         iAcRms: 0.5 + 0.01 * job.seed,
       };
+    case 'tier1ZeroBiasEquilibrium':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1ZeroBiasEquilibrium',
+        sceneId: job.sceneId,
+        meanI: 0.001,
+        maxEnergyRelDrift: 0.001,
+      };
+    case 'tier1BilateralOhmic':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1BilateralOhmic',
+        species: job.species,
+        iPlus4: 1.0,
+        iMinus4: -1.0,
+        iZero: 0.0,
+      };
+    case 'l07ExtrinsicDoping':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l07ExtrinsicDoping',
+        iNCold: 0.001,
+        rhoNCold: 0,
+        rhoPCold: 0,
+        iN: 1,
+        iP: 0.8,
+        iInt: 0.01,
+        rhoNHot: 0,
+        rhoPHot: 0,
+      };
+    case 'l08SteadyDc':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l08SteadyDc',
+        iFwd: 1,
+        iRev: 0.001,
+      };
+    case 'l10Mosfet':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l10Mosfet',
+        iDsOff: 0.01,
+        iDsOn: 0.04,
+        freeOx: 0,
+        freedOx: 0,
+        semiInOxOrGate: 0,
+        netOxRate: 0,
+      };
+    case 'metalTempSweep':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'metalTempSweep',
+        iCold: 1,
+        iHot: 1.4,
+        meanFreeCold: 10,
+        meanFreeHot: 10,
+      };
   }
 }
 
@@ -839,6 +896,12 @@ describe('runChromeLessonContracts persistent worker pool', () => {
       includeEdgeDensity: false,
       includePsuWaveContract: false,
       includeZeroBiasContract: false,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
       adapterInfo: {
         vendor: 'nvidia-fallback',
         architecture: 'ampere-fallback',
@@ -1046,6 +1109,12 @@ describe('runChromeLessonContracts persistent worker pool', () => {
           includeEdgeDensity: false,
           includePsuWaveContract: false,
           includeZeroBiasContract: false,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
           adapterInfo: { vendor: 'nvidia', architecture: 'single-fallback' },
         },
         workers: 1,
@@ -1063,6 +1132,12 @@ describe('runChromeLessonContracts persistent worker pool', () => {
           includeEdgeDensity: false,
           includePsuWaveContract: false,
           includeZeroBiasContract: false,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
           adapterInfo: { vendor: 'nvidia', architecture: 'single-job-fallback' },
         },
         workers: 4,

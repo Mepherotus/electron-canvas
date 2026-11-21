@@ -24,7 +24,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: How covalent bond slots and binding energy alone govern electrical conduction
 - Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 210, Contact 56, ContactMinus 56
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: metal, insulator, silicon, eraser; probes editable: yes
 - Default probes: voltmeter `V_bar` (21, 26.5) → (48, 26.5); ammeter `I_bar` (35, 23) → (35, 30)
 - Prediction: What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and a cold semiconductor?
@@ -43,7 +43,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Electromagnetic waves propagate much faster than electron drift
 - Scene: 70×40, preset source 4 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 160, Contact 99, ContactMinus 99
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: none (guided); probes editable: no
 - Default probes: —
 - Prediction: When the battery is switched on, which electrons in the circuit start moving first?
@@ -62,7 +62,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Current capacity and resistance scale with conductor cross-section
 - Scene: 70×40, preset source 4 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 216, Contact 48, ContactMinus 48
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=full`, `coreRepulsion=0.55`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.01`, `fermiPressure=0.6`, `nucleusMass=0.9`, `nucleusSpring=25`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=full`, `coreRepulsion=0.55`, `coreRadius=0.5`, `heatExchangeRate=0.01`, `nucleusMass=0.9`, `nucleusSpring=25`
 - Visible brushes: metal, eraser; probes editable: yes
 - Default probes: voltmeter `V_wire` (18, 26.5) → (52, 26.5); ammeter `I_wide` (22, 22) → (22, 30); ammeter `I_narrow` (42, 24) → (42, 29); thermometer `T_wire` at (42, 26.5)
 - Prediction: If you double the width of the conducting wire while keeping the voltage fixed, what happens to the total electric current?
@@ -81,7 +81,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Energy flows through the surrounding electromagnetic field into the conductor
 - Scene: 70×40, preset source 4 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 840, Insulator 20, Contact 90, ContactMinus 90
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: metal, eraser; probes editable: yes
 - Default probes: ammeter `I_wire` (35, 25) → (35, 28); thermometer `T_wire` at (35, 26.5)
 - Prediction: Where does electrical energy travel from the battery to the resistive wire?
@@ -91,7 +91,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Charge separation on parallel plates and dielectric bound charge shift
 - Scene: 70×40, preset source 4 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 36, Insulator 40, Contact 32, ContactMinus 32
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: insulator, eraser; probes editable: yes
 - Default probes: voltmeter `V_cap` (32.5, 20) → (37.5, 20); ammeter `I_in` (30, 18) → (30, 22)
 - Prediction: What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?
@@ -110,7 +110,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Magnetic induction opposes current changes and produces an inductive kick
 - Scene: 70×40, preset source 8 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 510, Contact 130, ContactMinus 130, Switch 16
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: metal, eraser, switch; probes editable: yes
 - Default probes: ammeter `I_coil` (36, 26) → (36, 34); voltmeter `V_switch` (28, 10) → (34, 10)
 - Prediction: What happens when you open the switch while current is flowing through the hollow-core coil loop?
@@ -129,7 +129,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Thermal energy accelerates classical conduction electrons across lattice potential barriers
 - Scene: 70×40, preset source 3 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 840, Insulator 20, Contact 90, ContactMinus 90
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: metal, eraser; probes editable: yes
 - Default probes: ammeter `I_metal` (35, 25) → (35, 28); thermometer `T_wire` at (35, 26.5)
 - Prediction: When temperature increases in this classical particle simulation, what happens to the electric current flow?
@@ -139,7 +139,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Thermal energy breaks valence bonds to generate electron-hole carrier pairs
 - Scene: 70×40, preset source 3 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 592, Insulator 16, Silicon 320, Contact 72, ContactMinus 72
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=6`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=6`
 - Visible brushes: silicon, metal, eraser; probes editable: yes
 - Default probes: thermometer `T_silicon` at (35, 26); ammeter `I_silicon` (18, 6) → (18, 14)
 - Prediction: When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?
@@ -149,7 +149,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)
 - Scene: 32×20, preset source 2 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 36, Donor 48, Acceptor 48, Contact 24, ContactMinus 24
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=4`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=4`
 - Visible brushes: silicon, donor, acceptor, metal, eraser, psu; probes editable: yes
 - Default probes: ammeter `I_n` (16, 4) → (16, 8); ammeter `I_p` (16, 11) → (16, 15)
 - Prediction: In the bottom P-type semiconductor bar, positive "holes" carry electric current. How does current flow through the crystal without positive nuclei moving?
@@ -159,7 +159,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias
 - Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 518, Silicon 100, Donor 20, Acceptor 20, Contact 63, ContactMinus 63
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=4`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=4`
 - Visible brushes: donor, acceptor, silicon, metal, eraser; probes editable: yes
 - Default probes: voltmeter `V_diode` (24, 26) → (46, 26); ammeter `I_diode` (35, 22) → (35, 31)
 - Prediction: What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?
@@ -178,7 +178,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Gate electrostatic field creates an electron inversion channel to control Source–Drain current
 - Scene: 32×20, preset source 2 V (on), field boundary `absorbing`, switch closed
 - Materials: Insulator 24, Silicon 20, Donor 50, Acceptor 40, Contact 30, ContactMinus 10
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=2`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=2`
 - Visible brushes: silicon, donor, acceptor, insulator, metal, contactPlus, contactMinus, eraser, psu; probes editable: yes
 - Default probes: ammeter `I_drain` (24, 8) → (24, 14); voltmeter `V_gs` (5, 11) → (15, 5)
 - Prediction: What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?
@@ -188,6 +188,6 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Full unconstrained editor with all materials, layers, probes, and world settings
 - Scene: 70×40, preset source 1 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 592, Insulator 16, Contact 72, ContactMinus 72
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=8`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: metal, insulator, contactPlus, contactMinus, switch, eraser, silicon, donor, acceptor, psu; probes editable: yes
 - Default probes: —

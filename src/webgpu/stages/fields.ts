@@ -4,10 +4,10 @@
  * @anti-scope Must never allocate auxiliary PML storage buffers; must never update adjacent or diagonal 9-point stencil nodes in the same compute dispatch (2-color Red-Black is forbidden for 9-point stencils); must never bind more than 8 storage buffers; must never clamp interior `E` or `Bz` inside electrodes or couple `phi` back into `E`.
  * @invariants
  * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` across all Yee cells and apply the 4-cell outer perimeter quadratic sponge when `paramDampedWall()` and `params.boundary == 0u`.
- * - WHEN `encodeAdvanceE` is dispatched, THE stages/fields module SHALL execute `murSnapshot` (when `params.boundary == 0u`), `updateE`, `solveTheveninDrive` and `applyBridgeDrive` (unconditionally whenever `state.driveBranchCount > 0`), `boundaryE`, and `relaxPhiColor0..3` (when `paramDirichletRelaxation()`).
+ * - WHEN `encodeAdvanceE` is dispatched, THE stages/fields module SHALL execute `murSnapshot` (when `params.boundary == 0u`), `updateE`, `solveTheveninDrive` and `applyBridgeDrive` (unconditionally whenever `state.driveBranchCount > 0`), `boundaryE`, and `relaxPhiColor0..3` unconditionally whenever `phiWorkgroups > 0`.
  * - WHEN `solveTheveninDrive` evaluates a branch whose plus pad is an insulated Gate (`plusFlags & 2u`), THE stages/fields module SHALL drive `emf = vPlus` source-referenced to the first `ContactMinus` pad (`V_G = V_S + V_GS`) instead of `vPlus - vMinus`, so a +V_DS mid-rail offset never inverts a zero-bias channel.
  * - WHEN `solveTheveninDrive` and `applyBridgeDrive` execute, THE stages/fields module SHALL evaluate each pad's instantaneous target potential at `(stepState.step + 1) * dt` (using `electrodeState[p]` when `paramUsePinnedPhi()` and `0` when `sourceOn == 0`), integrate collocated `vBridge = -sum(g_b * E * dx^2)`, solve `iExt = M^{-1} dv` with `dv = 0` when `params.sourceOn == 0u && !paramUsePinnedPhi()` (open PSU relay) and `dv = emf - vBridge` otherwise (including passive `sourceOn == 1u, voltage == 0` short-circuit discharge), subtract `(dt / eps0) * J_ext` from `fieldEB`, and add `-dt * div_h(J_ext)` to both `rho[2 * nRho .. 3 * nRho)` and `rho[0 .. nRho)`.
- * - WHILE `dirichletRelaxation` is enabled (`paramDirichletRelaxation()`), THE stages/fields module SHALL relax read-only diagnostic `phi` against `rho[0 .. nRho)` using 4-color 9-point isotropic Mehrstellen sweeps with zero interior `nodeElectrodeId` pins, enforcing homogeneous Neumann mirror outer edges plus corner gauge `phi[0] = 0.0` when `params.boundary == 0u` and `phi = 0.0` outer edges when `params.boundary != 0u`.
+ * - THE stages/fields module SHALL relax read-only diagnostic `phi` against `rho[0 .. nRho)` every step using 4-color 9-point isotropic Mehrstellen sweeps with zero interior `nodeElectrodeId` pins, enforcing homogeneous Neumann mirror outer edges plus corner gauge `phi[0] = 0.0` when `params.boundary == 0u` and `phi = 0.0` outer edges when `params.boundary != 0u`.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
@@ -644,29 +644,27 @@ export class FieldStage {
     }
 
     // 5. Read-only diagnostic 4-color 9-point Mehrstellen relaxPhiColor0..3
-    if (this.state.params.dirichletRelaxation) {
-      const stride = nx + 1;
-      const totalNodes = stride * (ny + 1);
-      const phiWorkgroups = Math.ceil(totalNodes / 64);
-      if (phiWorkgroups > 0) {
-        pass.setBindGroup(0, this.state.group0);
-        pass.setBindGroup(1, this.group1);
+    const stride = nx + 1;
+    const totalNodes = stride * (ny + 1);
+    const phiWorkgroups = Math.ceil(totalNodes / 64);
+    if (phiWorkgroups > 0) {
+      pass.setBindGroup(0, this.state.group0);
+      pass.setBindGroup(1, this.group1);
 
-        const maxSiteExtent = Math.max(nx, ny) * (this.state.params.dx || 0.5);
-        const sweeps = Math.max(6, Math.round((6 * maxSiteExtent) / 70));
-        for (let r = 0; r < sweeps; r++) {
-          pass.setPipeline(this.pipelineRelaxPhiColor1);
-          pass.dispatchWorkgroups(phiWorkgroups);
+      const maxSiteExtent = Math.max(nx, ny) * (this.state.params.dx || 0.5);
+      const sweeps = Math.max(6, Math.round((6 * maxSiteExtent) / 70));
+      for (let r = 0; r < sweeps; r++) {
+        pass.setPipeline(this.pipelineRelaxPhiColor1);
+        pass.dispatchWorkgroups(phiWorkgroups);
 
-          pass.setPipeline(this.pipelineRelaxPhiColor2);
-          pass.dispatchWorkgroups(phiWorkgroups);
+        pass.setPipeline(this.pipelineRelaxPhiColor2);
+        pass.dispatchWorkgroups(phiWorkgroups);
 
-          pass.setPipeline(this.pipelineRelaxPhiColor0);
-          pass.dispatchWorkgroups(phiWorkgroups);
+        pass.setPipeline(this.pipelineRelaxPhiColor0);
+        pass.dispatchWorkgroups(phiWorkgroups);
 
-          pass.setPipeline(this.pipelineRelaxPhiColor3);
-          pass.dispatchWorkgroups(phiWorkgroups);
-        }
+        pass.setPipeline(this.pipelineRelaxPhiColor3);
+        pass.dispatchWorkgroups(phiWorkgroups);
       }
     }
   }

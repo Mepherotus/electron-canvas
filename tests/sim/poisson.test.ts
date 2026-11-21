@@ -91,8 +91,8 @@ describe('curl-preserving potential coupling (phiPrev)', () => {
     const idx = grid.indexRho(midI, midJ);
     grid.rho[idx] = 10.0;
 
-    // Run relaxation with coupleE = true, relaxCoupling = 0.02
-    relaxDirichletPhi(grid, 6, true, 0.02);
+    // Run relaxation with coupleE = true
+    relaxDirichletPhi(grid, 6, true);
 
     const stride = grid.nx + 1;
     const rPhi = midJ * stride;

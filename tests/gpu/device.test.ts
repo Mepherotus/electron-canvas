@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { createComputePipelines, ShaderCompileError } from '../../src/webgpu/compile.js';
 
@@ -28,6 +28,29 @@ describe('GPU device', () => {
     await expect(createComputePipelines(device, 'broken', 'fn main( {', layoutFor(device), ['main'])).rejects.toThrow(
       /broken:\d+:\d+/,
     );
+  });
+
+  it('caches validated shader modules per device and code, and evicts failed compilations', async () => {
+    const valid = '@compute @workgroup_size(1) fn main() { let a = 1u; }';
+    const broken = 'fn cachedBroken( {';
+    const spy = vi.spyOn(device, 'createShaderModule');
+    try {
+      await createComputePipelines(device, 'cache-valid', valid, layoutFor(device), ['main']);
+      await createComputePipelines(device, 'cache-valid', valid, layoutFor(device), ['main']);
+      const validCalls = spy.mock.calls.filter(([desc]) => desc.code === valid);
+      expect(validCalls).toHaveLength(1);
+
+      await expect(
+        createComputePipelines(device, 'cache-broken', broken, layoutFor(device), ['main']),
+      ).rejects.toBeInstanceOf(ShaderCompileError);
+      await expect(
+        createComputePipelines(device, 'cache-broken', broken, layoutFor(device), ['main']),
+      ).rejects.toBeInstanceOf(ShaderCompileError);
+      const brokenCalls = spy.mock.calls.filter(([desc]) => desc.code === broken);
+      expect(brokenCalls).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('rejects workgroups above 256 invocations', async () => {

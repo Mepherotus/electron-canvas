@@ -46,6 +46,50 @@ let device: GPUDevice;
 let l03NeckConductanceRatio: number | undefined;
 let l03NeckCurrentRatio: number | undefined;
 
+interface F6MetalMetrics {
+  i: number;
+  meanFree: number;
+}
+
+/** Single-seed Classical F6 metallic-effusion smoke at `T = 0.25` or `0.85 eV`. */
+async function measureF6MetalTemperature(temperature: number): Promise<F6MetalMetrics> {
+  const session = new SimulationSession('f6-metal-temperature');
+  session.scene.seed = 1;
+  session.scene.source = { voltage: 3.0, on: true };
+  session.world.surroundingsTemperature = temperature;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    const idx = ctrl.session.probes.findIndex((p) => p.label === 'I_metal');
+    const probe = ctrl.session.probes[idx]!;
+    let sumI = 0;
+    let freeSum = 0;
+    let freeSamples = 0;
+    for (let f = 0; f < 400; f++) {
+      const diag = await ctrl.stepFrameSettled();
+      if (f < 100) continue;
+      sumI += evaluateProbe(probe, ctrl.state, diag, idx);
+      if ((f - 100) % 10 === 0) {
+        const snap = await ctrl.gpuEngine!.readSnapshot();
+        let free = 0;
+        for (let k = 0; k < snap.electrons.bound.length; k++) {
+          if (snap.electrons.bound[k] === 0) free++;
+        }
+        freeSum += free;
+        freeSamples++;
+      }
+    }
+    return {
+      i: Math.abs(sumI / 300),
+      meanFree: freeSum / Math.max(1, freeSamples),
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
 beforeAll(async () => {
   device = await getTestDevice();
 });
@@ -822,4 +866,19 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     },
     600_000,
   );
+
+  it('Classical F6 (f6-metal-temperature) 1-seed effusion smoke: |I(0.85)| / |I(0.25)| > 1.05 with meanFree ratio in [0.90, 1.10]', async () => {
+    await withValidationScope(device, async () => {
+      const cold = await measureF6MetalTemperature(0.25);
+      const hot = await measureF6MetalTemperature(0.85);
+      expectPositiveNorm('|I(0.25 eV)|', cold.i);
+      expectPositiveNorm('|I(0.85 eV)|', hot.i);
+      expect(hot.i / cold.i).toBeGreaterThan(1.05);
+      expectPositiveNorm('meanFree(0.25 eV)', cold.meanFree);
+      expectPositiveNorm('meanFree(0.85 eV)', hot.meanFree);
+      const freeRatio = hot.meanFree / cold.meanFree;
+      expect(freeRatio).toBeGreaterThanOrEqual(0.90);
+      expect(freeRatio).toBeLessThanOrEqual(1.10);
+    });
+  }, 300_000);
 });

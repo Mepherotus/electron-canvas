@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/tier1-bonds.test.ts — ADR-0021 Tier 1 first-principles oracles for the conservative valence-bond Hamiltonian: stage-isolated push reaction, single-event freeing/capture/hop energy and relativistic momentum conservation, concurrent `atomicMin` claim arbitration, and `T = 0` closed-form saddle-point dielectric breakdown.
- * @scope Verifies `PushStage` host-orbital reaction (`V2`), `BondStage` `freeingChoose`/`freeingApply` (`V7`, `V9`, `V11`), `captureChoose`/`captureApply` (`V8`, `V12`), `hopChoose`/`hopApply` (`V13`), simultaneous 2-electron freeing contention (`V10`), and the `E_crit = sqrt(k * Eb / e)` Gaussian orbital saddle-point breakdown (`V1`) on homogeneous single-material dampedWall Silicon blocks.
+ * @scope Verifies `PushStage` host-orbital reaction (`V2`), `BondStage` `freeingChoose`/`freeingApply` (`V7`, `V9`, `V11`), `captureChoose`/`captureApply` (`V8`, `V12`), `hopChoose`/`hopApply` (`V13`), simultaneous 2-electron freeing contention (`V10`), the `E_crit = sqrt(k * Eb / e)` Gaussian orbital saddle-point breakdown (`V1`) on homogeneous single-material dampedWall Silicon blocks, and the `T = 0.25 eV` discrete integer-`siteX` `±0.50` P-type vacancy-drift micro-oracle.
  * @anti-scope Must never import `Engine`, lesson presets, or CPU solver routines; must never store coupled multi-step run output as a reference; heterogeneous `energyOffset` potential accounting belongs to `PHYS-2B`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -826,4 +826,126 @@ describe('Tier 1 PHYS-2B heterojunction micro-oracles', () => {
       }
     });
   });
+});
+
+describe('Tier 1 PHYS-3 F8 discrete-siteX P-type vacancy drift', () => {
+  interface F8DriftMetrics {
+    vacCount0: number;
+    vacCount1: number;
+    freeCount1: number;
+    dxVac: number;
+    hoppedSlots: number;
+    chargeDrift: number;
+  }
+
+  async function runF8Drift(seed: number, ex: number): Promise<F8DriftMetrics> {
+    resetMaterialsToDefault();
+    const scene = createScene(36, 12, seed);
+    scene.fieldBoundary = 'absorbing';
+    paintRect(scene, 2, 1, 34, 11, MaterialCode.Silicon);
+    paintRect(scene, 12, 2, 24, 10, MaterialCode.Acceptor);
+    const state = buildSimState(scene, {
+      surroundingsTemperature: 0.25,
+      heatExchangeRate: 0.1,
+    });
+    const hostSiteX = new Int32Array(state.bonds.spotCount);
+    for (let sp = 0; sp < state.bonds.spotCount; sp++) {
+      hostSiteX[sp] = Math.floor(state.nuclei.x[state.bonds.spotA[sp]!]!);
+    }
+    const validSlots: number[] = [];
+    for (let sp = 0; sp < state.bonds.spotCount; sp++) {
+      const capacity = state.bonds.spotCapacity[sp] ?? 0;
+      for (let sub = 0; sub < capacity; sub++) validSlots.push(2 * sp + sub);
+    }
+    const initialVacant = new Uint8Array(2 * state.bonds.spotCount);
+    let vacCount0 = 0;
+    let meanSiteX0 = 0;
+    for (const slot of validSlots) {
+      if (state.bonds.slotOccupant[slot]! !== -1) continue;
+      initialVacant[slot] = 1;
+      vacCount0++;
+      meanSiteX0 += hostSiteX[slot >> 1]!;
+    }
+    meanSiteX0 /= Math.max(1, vacCount0);
+
+    let q0 = 0;
+    for (let i = 0; i < state.electrons.bound.length; i++) {
+      if (state.electrons.bound[i] !== ElectronBoundState.Inactive) q0 -= 1;
+    }
+
+    const gpu = await WebGPUEngine.create(device, state);
+    try {
+      gpu.setExternalField(ex, 0);
+      for (let done = 0; done < 400; done += 100) {
+        gpu.step(100);
+        await gpu.state.device.queue.onSubmittedWorkDone();
+      }
+      const snap = await gpu.state.readSnapshot();
+      let vacCount1 = 0;
+      let meanSiteX1 = 0;
+      let hoppedSlots = 0;
+      for (const slot of validSlots) {
+        if (snap.slotOccupant[slot]! === -1) {
+          vacCount1++;
+          meanSiteX1 += hostSiteX[slot >> 1]!;
+        } else if (initialVacant[slot] === 1) {
+          hoppedSlots++;
+        }
+      }
+      meanSiteX1 /= Math.max(1, vacCount1);
+      let freeCount1 = 0;
+      let q1 = 0;
+      for (let i = 0; i < snap.electrons.bound.length; i++) {
+        const boundState = snap.electrons.bound[i]!;
+        if (boundState === ElectronBoundState.Inactive) continue;
+        q1 -= 1;
+        if (boundState === ElectronBoundState.Free) freeCount1++;
+      }
+      return {
+        vacCount0,
+        vacCount1,
+        freeCount1,
+        dxVac: meanSiteX1 - meanSiteX0,
+        hoppedSlots,
+        chargeDrift: Math.abs(q1 - q0),
+      };
+    } finally {
+      gpu.destroy();
+      resetMaterialsToDefault();
+    }
+  }
+
+  it(
+    'F8: T = 0.25 eV ±0.50 V external field drifts P-type vacancies by siteX mean > +0.15 / < -0.15 with 24 conserved vacancies',
+    async () => {
+      await withValidationScope(device, async () => {
+        const plus: F8DriftMetrics[] = [];
+        const minus: F8DriftMetrics[] = [];
+        for (const seed of [1, 2, 3]) {
+          const p = await runF8Drift(seed, 0.5);
+          expect(p.vacCount0).toBe(24);
+          expect(p.chargeDrift).toBeLessThan(1e-6);
+          expect(p.vacCount1 - p.freeCount1).toBe(24);
+          expect(p.freeCount1).toBeLessThanOrEqual(2);
+          expectPositiveNorm(`F8 seed=${seed} hoppedSlots`, p.hoppedSlots);
+          expect(p.dxVac).toBeGreaterThan(0);
+          plus.push(p);
+
+          const m = await runF8Drift(seed, -0.5);
+          expect(m.vacCount0).toBe(24);
+          expect(m.chargeDrift).toBeLessThan(1e-6);
+          expect(m.vacCount1 - m.freeCount1).toBe(24);
+          expect(m.freeCount1).toBeLessThanOrEqual(2);
+          expectPositiveNorm(`F8 seed=${seed} hoppedSlots`, m.hoppedSlots);
+          expect(m.dxVac).toBeLessThan(0);
+          minus.push(m);
+        }
+        const meanPlus = plus.reduce((sum, p) => sum + p.dxVac, 0) / plus.length;
+        const meanMinus = minus.reduce((sum, m) => sum + m.dxVac, 0) / minus.length;
+        expect(meanPlus).toBeGreaterThan(0.15);
+        expect(meanMinus).toBeLessThan(-0.15);
+      });
+    },
+    120_000,
+  );
 });

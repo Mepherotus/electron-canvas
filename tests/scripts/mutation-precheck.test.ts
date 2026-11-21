@@ -40,6 +40,18 @@ describe('testReadsTarget', () => {
 });
 
 describe('validateSpec quarantine', () => {
+  const QUARANTINE_CONFIG = {
+    quarantinedSnippets: [
+      { id: 'junction-barrier-hack', pattern: /\b(?:paramJunctionBarriers|isPDopedSite)\b/, owner: 'PHYS-3', reason: 'conductor-to-P-doped +6.0 eV barrier heuristic' },
+      { id: 'semi-bond-heuristics', pattern: /\b(?:thermoScale|efScale|isSemiSpot|vTarget)\b/, owner: 'PHYS-3', reason: 'piecewise semiconductor bond/hopping heuristic' },
+      { id: 'jalpha-replenishment', pattern: /\bjAlpha\b/, owner: 'PHYS-2', reason: 'one-way longitudinal replenishment heuristic' },
+    ],
+    quarantineAllowlist: {},
+  };
+  it('ships an empty quarantine list after PHYS-3 retires the legacy heuristics', () => {
+    expect(CONFIG.quarantinedSnippets).toEqual([]);
+  });
+
   const quarantined = (id: string, extra: object = {}) => ({
     id,
     targetFile: 'src/webgpu/stages/push.ts',
@@ -55,7 +67,7 @@ describe('validateSpec quarantine', () => {
     ['semi-bond-heuristics', 'PHYS-3', 'vTarget = 1.0;'],
     ['jalpha-replenishment', 'PHYS-2', 'const jAlpha = 0.05;'],
   ])('rejects a snippet of %s and names its owner', (rule, owner, snippet) => {
-    const errors = validateSpec([quarantined('Q1', { originalSnippet: snippet, mutatedSnippet: 'x' })]);
+    const errors = validateSpec([quarantined('Q1', { originalSnippet: snippet, mutatedSnippet: 'x' })], { config: QUARANTINE_CONFIG });
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('Q1');
     expect(errors[0]).toContain(rule);
@@ -63,17 +75,17 @@ describe('validateSpec quarantine', () => {
   });
 
   it('checks the mutated snippet as well as the original, and matches whole words only', () => {
-    expect(validateSpec([quarantined('Q1')]).join('\n')).toContain('semi-bond-heuristics');
-    expect(validateSpec([quarantined('Q2', { mutatedSnippet: 'let a = myThermoScale2;' })])).toEqual([]);
+    expect(validateSpec([quarantined('Q1')], { config: QUARANTINE_CONFIG }).join('\n')).toContain('semi-bond-heuristics');
+    expect(validateSpec([quarantined('Q2', { mutatedSnippet: 'let a = myThermoScale2;' })], { config: QUARANTINE_CONFIG })).toEqual([]);
   });
 
   it('lets an allowlisted mutant or allowQuarantined through, for that phase only', () => {
-    const config = { ...CONFIG, quarantineAllowlist: { 'PX-1': ['Q1'] } };
+    const config = { ...QUARANTINE_CONFIG, quarantineAllowlist: { 'PX-1': ['Q1'] } };
     expect(validateSpec([quarantined('Q1')], { phaseId: 'PX-1', config })).toEqual([]);
     expect(validateSpec([quarantined('Q1')], { phaseId: 'PX-2', config })).toHaveLength(1);
     expect(validateSpec([quarantined('Q2')], { phaseId: 'PX-1', config })).toHaveLength(1);
     expect(validateSpec([quarantined('Q1')], { config })).toHaveLength(1);
-    expect(validateSpec([quarantined('Q3', { allowQuarantined: true })])).toEqual([]);
+    expect(validateSpec([quarantined('Q3', { allowQuarantined: true })], { config: QUARANTINE_CONFIG })).toEqual([]);
   });
 
   it('infers the phase from the spec file name', () => {

@@ -78,8 +78,8 @@
       "targetFile": "src/sim/bonds.ts",
       "targetTest": "tests/sim/bonds.test.ts",
       "archetype": "onsite-own-spot-visibility",
-      "originalSnippet": "        if (selfDir >= 0) {\n          spotsOfNucleus[k * 4 + selfDir] = s;\n        }",
-      "mutatedSnippet": "        if (selfDir === 0 && spotsOfNucleus[k * 4 + 1] < 0 && spotsOfNucleus[k * 4 + 2] < 0 && spotsOfNucleus[k * 4 + 3] < 0) {\n          spotsOfNucleus[k * 4 + 0] = s;\n        }",
+      "originalSnippet": "      if (selfDir >= 0) {\n        spotsOfNucleus[k * 4 + selfDir] = s;\n      }",
+      "mutatedSnippet": "      if (selfDir === 0 && spotsOfNucleus[k * 4 + 1] < 0 && spotsOfNucleus[k * 4 + 2] < 0 && spotsOfNucleus[k * 4 + 3] < 0) {\n        spotsOfNucleus[k * 4 + 0] = s;\n      }",
       "failureMode": "DEBT-10: buildBondTopology omits nucleus k's own dir == 4 spot from spotsOfNucleus whenever k has any bonded neighbor, hiding boundary and 1-cell-layer semiconductor spots from captureChoose's r = 1 (3x3) stencil.",
       "analyticalOracle": "Unit test in tests/sim/bonds.test.ts on a 1-cell-thick Metal|Acceptor|Metal slab: every boundary Acceptor nucleus lists its own dir == 4 spot index in spotsOfNucleus[4*k .. 4*k+3]."
     },
@@ -88,8 +88,8 @@
       "targetFile": "src/webgpu/stages/bonds.ts",
       "targetTest": "tests/gpu/tier1-bonds.test.ts",
       "archetype": "ohmic-cond-to-p-post-reflection-capture",
-      "originalSnippet": "          if (dampedWall && !isOhmicCondToP) {\n            if (!(dot(dVec, dv) <= 0.0)) {",
-      "mutatedSnippet": "          if (dampedWall) {\n            if (!(dot(dVec, dv) <= 0.0)) {",
+      "originalSnippet": "          if (!isOhmicCondToP) {\n            if (!(dot(dVec, dv) <= 0.0)) {",
+      "mutatedSnippet": "          if (true) {\n            if (!(dot(dVec, dv) <= 0.0)) {",
       "failureMode": "DEBT-08: captureChoose re-imposes dot(dVec, dv) <= 0 on Conductor -> vacant P-Acceptor capture after pushElectrons reflects v_perp -> -v_perp, choking Ohmic P-contact hole extraction.",
       "analyticalOracle": "Post-reflection (vx < 0) 1-cell Metal -> Acceptor capture test in tests/gpu/tier1-bonds.test.ts: electron captures conservatively with |dE_total| < 1e-5 eV and |dP| < 1e-5."
     },
@@ -168,8 +168,8 @@
       "targetFile": "src/webgpu/stages/bonds.ts",
       "targetTest": "tests/gpu/tier1-bonds.test.ts",
       "archetype": "damped-wall-capture-radius-3x3",
-      "originalSnippet": "  let r = select(i32(params.captureRadius), 1, dampedWall);",
-      "mutatedSnippet": "  let r = i32(params.captureRadius);",
+      "originalSnippet": "  let siteJ = i32(floor(e.pos.y));\n  let r = 1;",
+      "mutatedSnippet": "  let siteJ = i32(floor(e.pos.y));\n  let r = i32(params.captureRadius);",
       "failureMode": "DEBT-10 / G4-13: captureChoose widens the dampedWall capture neighborhood from r = 1 (3x3) back to params.captureRadius (>= 2), allowing free Metal electrons to tunnel across a 1-cell SiO2 Insulator barrier into an adjacent Acceptor slot.",
       "analyticalOracle": "1-cell SiO2 non-tunneling micro-oracle in tests/gpu/tier1-bonds.test.ts (Metal | 1-cell Insulator | Acceptor, dampedWall: true): free Metal electron cannot capture across the 1-cell Insulator (bound === 0)."
     },

@@ -37,7 +37,7 @@ export interface WorldSettingStability {
 
 export interface WorldSettingDescription {
   readonly id: string;
-  readonly key: 'c' | 'heatExchangeRate' | 'fermiPressure' | 'dx' | 'dt' | 'coreRepulsion' | 'relaxCoupling';
+  readonly key: 'c' | 'heatExchangeRate' | 'fermiPressure' | 'dx' | 'dt' | 'coreRepulsion';
   readonly name: string;
   readonly symbol: string;
   readonly description: string;
@@ -137,7 +137,7 @@ export const WORLD_SETTINGS_DESCRIPTIONS: Readonly<Record<string, WorldSettingDe
       violationSymptoms:
         'Catastrophic exponential divergence of electric and magnetic fields to NaN or Infinity within a few time steps.',
     },
-    defaultVal: 10,
+    defaultVal: 5,
     unit: 'cells/s',
   },
   heatExchangeRate: {
@@ -160,7 +160,7 @@ export const WORLD_SETTINGS_DESCRIPTIONS: Readonly<Record<string, WorldSettingDe
       violationSymptoms:
         'Thermostat velocity overcorrection leading to artificial kinetic energy oscillations or spurious lattice heating.',
     },
-    defaultVal: 0.01,
+    defaultVal: 0.1,
   },
   fermiPressure: {
     id: 'setting-fermi',
@@ -250,29 +250,7 @@ export const WORLD_SETTINGS_DESCRIPTIONS: Readonly<Record<string, WorldSettingDe
       violationSymptoms:
         'Excessive pinball scattering, spurious carrier acceleration, and breakdown of symplectic energy conservation.',
     },
-    defaultVal: 2.0,
-  },
-  relaxCoupling: {
-    id: 'setting-coupling',
-    key: 'relaxCoupling',
-    name: 'Poisson Longitudinal Coupling',
-    symbol: 'α',
-    description:
-      'Coupling fraction injecting incremental electrostatic potential gradients into the Yee electric field while strictly preserving curl-induced Faraday induction.',
-    effect: {
-      increase:
-        'Accelerates electrostatic space-charge neutrality relaxation; if α > 0.05, damps and destroys rotational Faraday induction fields.',
-      decrease:
-        'Maximizes fidelity of electromagnetic wave propagation and inductive back-EMF; slower electrostatic charge convergence.',
-    },
-    stability: {
-      formula: 'α ≤ 0.05 (curl-preserving: E = (1 - α)(E + ∇φ_prev) - ∇φ)',
-      boundary: 'Faraday curl preservation boundary (α ≤ 0.05).',
-      safeRange: '0.01 – 0.05',
-      violationSymptoms:
-        'Erasure of rotational Faraday induction (∇ × E = -∂B/∂t), loss of inductive back-EMF, and artificial electromagnetic damping.',
-    },
-    defaultVal: 0.02,
+    defaultVal: 0.45,
   },
 });
 

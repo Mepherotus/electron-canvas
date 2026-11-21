@@ -211,7 +211,6 @@ describe('Tier 1: Fermi Degeneracy Pressure Oracles', () => {
             coreRepulsion: 0,
             heatExchangeRate: 0,
             dampedWall: false,
-            ribbonTransfer: false,
           });
           state.grid.ex.fill(0);
           state.grid.ey.fill(0);
@@ -555,7 +554,6 @@ describe('Tier 1: Fermi Degeneracy Pressure Oracles', () => {
             coreRepulsion: 0,
             heatExchangeRate: 0,
             dampedWall: false,
-            ribbonTransfer: false,
           });
           state.grid.ex.fill(0);
           state.grid.ey.fill(0);

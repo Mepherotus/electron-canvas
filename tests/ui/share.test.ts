@@ -17,6 +17,7 @@ import {
   saveLastPresetId,
   loadLastPresetId,
   computePresetHash,
+  KNOWN_LEGACY_WORLD_KEYS,
   serializeScene,
   deserializeScene,
   type SerializedExperimentState,
@@ -698,47 +699,30 @@ describe('Experiment Share & Storage Codec', () => {
       }
     });
 
-    it('preserves boolean contactUnsticking and pumpInteriorReplenish in worldOverrides and reproduces legacy bits when omitted', () => {
+    it('strips every KNOWN_LEGACY_WORLD_KEYS entry from v: 1 and v: 2 hash round-trips', () => {
       const baseScene = serializeScene(createScene(10, 10, 1));
-      const baseState: SerializedExperimentState = {
-        v: 2,
-        presetId: 'f1-wide-vs-narrow',
-        scene: baseScene,
-        layers: 1,
-        probes: [],
-        worldOverrides: {
-          fermiPressure: 0.6,
-          contactUnsticking: false,
-          pumpInteriorReplenish: true,
-        },
-      };
+      for (const v of [1, 2] as const) {
+        const legacyOverrides: Record<string, unknown> = { fermiPressure: 0.6 };
+        for (const key of KNOWN_LEGACY_WORLD_KEYS) {
+          legacyOverrides[key] = key === 'relaxCoupling' ? 0.02 : true;
+        }
+        const state = {
+          v,
+          presetId: 'f1-wide-vs-narrow',
+          scene: baseScene,
+          layers: 1,
+          probes: [],
+          worldOverrides: legacyOverrides,
+        } as unknown as SerializedExperimentState;
 
-      const hash = encodeExperimentHash(baseState);
-      const decoded = decodeExperimentHash(hash);
-      expect(decoded).not.toBeNull();
-      expect(decoded!.worldOverrides?.fermiPressure).toBe(0.6);
-      expect(decoded!.worldOverrides?.contactUnsticking).toBe(false);
-      expect(decoded!.worldOverrides?.pumpInteriorReplenish).toBe(true);
-
-      // Legacy snapshot lacking the boolean fields reproduces today's fermiPressure > 0 default
-      const legacyState: SerializedExperimentState = {
-        v: 2,
-        presetId: 'f1-wide-vs-narrow',
-        scene: baseScene,
-        layers: 1,
-        probes: [],
-        worldOverrides: {
-          fermiPressure: 0.6,
-        },
-      };
-      const decodedLegacy = decodeExperimentHash(encodeExperimentHash(legacyState));
-      expect(decodedLegacy).not.toBeNull();
-      expect(decodedLegacy!.worldOverrides?.contactUnsticking).toBeUndefined();
-      expect(decodedLegacy!.worldOverrides?.pumpInteriorReplenish).toBeUndefined();
-      const effectiveFlag =
-        decodedLegacy!.worldOverrides?.contactUnsticking ??
-        (decodedLegacy!.worldOverrides?.fermiPressure ?? 0) > 0;
-      expect(effectiveFlag).toBe(true);
+        const decoded = decodeExperimentHash(encodeExperimentHash(state));
+        expect(decoded).not.toBeNull();
+        expect(decoded!.v).toBe(v);
+        expect(decoded!.worldOverrides?.fermiPressure).toBe(0.6);
+        for (const key of KNOWN_LEGACY_WORLD_KEYS) {
+          expect(key in decoded!.worldOverrides!).toBe(false);
+        }
+      }
     });
   });
 });

@@ -15,7 +15,6 @@
  */
 
 import type { SetupGrid } from './setupGrid.js';
-import { DEFAULT_RELAX_COUPLING } from './world.js';
 
 export interface PoissonResult {
   iterations: number;
@@ -184,7 +183,6 @@ export function relaxDirichletPhi(
   g: SetupGrid,
   sweeps = 6,
   coupleE: boolean | number = true,
-  relaxCoupling = DEFAULT_RELAX_COUPLING,
 ): void {
   // Snapshot potential before sweeps for curl-preserving longitudinal coupling
   g.phiPrev.set(g.phi);
@@ -199,7 +197,6 @@ export function relaxDirichletPhi(
   const sixH2OverEps0 = 6 * h2 * invEps0;
 
   const shouldCouple = coupleE !== false;
-  void relaxCoupling;
 
   const phi = g.phi;
   const rho = g.rho;

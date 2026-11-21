@@ -265,7 +265,7 @@ export const MEASURE_USAGE = `Usage: npm run measure -- --preset <id> [options]
   --probes <labels>       Keep only these default-probe labels (default: all)
   --voltmeter L:ax,ay,bx,by   Extra voltmeter channel (repeatable)
   --ammeter L:x0,y0,x1,y1     Extra ammeter channel (repeatable)
-  --world k=v[,k=v]       WorldSettings overrides, e.g. junctionBarriers=false,pumpRate=4
+  --world k=v[,k=v]       WorldSettings overrides, e.g. dampedWall=false,pumpRate=4
   --material M.key=v      Material override, e.g. Silicon.bindingEnergy=0.04 (repeatable)
   --paint M:x0,y0,x1,y1   Paint a half-open rect before building the state (repeatable)
   --open-switch           After the window, open the switch and record the transient
@@ -530,12 +530,7 @@ export function parseMeasureArgs(argv: readonly string[]): MeasureOptions {
     options.post = options.window;
   }
 
-  const knownWorldKeys = new Set([
-    ...Object.keys(resolveWorldSettings({})),
-    'relaxCoupling',
-    'contactUnsticking',
-    'pumpInteriorReplenish',
-  ]);
+  const knownWorldKeys = new Set([...Object.keys(resolveWorldSettings({}))]);
   for (const key of Object.keys(world)) {
     if (!knownWorldKeys.has(key)) {
       throw new Error(`--world: unknown WorldSettings key "${key}"`);

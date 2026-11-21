@@ -172,6 +172,84 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
     }
   });
 
+  it('keeps every active storyboard ammeter at least 2 cells clear of unprotected cumulative cell patches (ADR-0013)', () => {
+    let checkedProbes = 0;
+    let cumulativePatchCells = 0;
+    const violations: string[] = [];
+
+    for (const preset of STAGE1_EXPERIMENTS) {
+      const scene = preset.buildScene();
+      const width = scene.width;
+      const height = scene.height;
+      const protectedCells = new Set<number>();
+      for (const step of preset.steps ?? []) {
+        for (const rect of step.protectRects ?? []) {
+          const x0 = Math.max(0, Math.floor(Math.min(rect.x0, rect.x1)));
+          const x1 = Math.min(width - 1, Math.floor(Math.max(rect.x0, rect.x1)));
+          const y0 = Math.max(0, Math.floor(Math.min(rect.y0, rect.y1)));
+          const y1 = Math.min(height - 1, Math.floor(Math.max(rect.y0, rect.y1)));
+          for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) protectedCells.add(y * width + x);
+          }
+        }
+      }
+
+      const cumulative = new Set<number>();
+      const steps = preset.steps ?? [];
+      for (let k = 0; k < steps.length; k++) {
+        const step = steps[k]!;
+        for (const patch of step.cellPatches ?? []) {
+          const x0 = Math.max(0, Math.floor(Math.min(patch.x0, patch.x1)));
+          const x1 = Math.min(width - 1, Math.floor(Math.max(patch.x0, patch.x1)));
+          const y0 = Math.max(0, Math.floor(Math.min(patch.y0, patch.y1)));
+          const y1 = Math.min(height - 1, Math.floor(Math.max(patch.y0, patch.y1)));
+          for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) {
+              cumulativePatchCells++;
+              const site = y * width + x;
+              // Storyboard `protectRects` declare the lesson-owned device body;
+              // patches inside that body are the measured device, not new corners.
+              if (!protectedCells.has(site)) cumulative.add(site);
+            }
+          }
+        }
+
+        const activeProbes = step.probes ?? preset.defaultProbes;
+        for (const probe of activeProbes) {
+          if (probe.type !== 'ammeter') continue;
+          checkedProbes++;
+          const vertical = probe.x0 === probe.x1;
+          const bandX0 = vertical
+            ? Math.floor(probe.x0) - 2
+            : Math.floor(Math.min(probe.x0, probe.x1));
+          const bandX1 = vertical
+            ? Math.floor(probe.x0) + 2
+            : Math.ceil(Math.max(probe.x0, probe.x1)) - 1;
+          const bandY0 = vertical
+            ? Math.floor(Math.min(probe.y0, probe.y1))
+            : Math.floor(probe.y0) - 2;
+          const bandY1 = vertical
+            ? Math.ceil(Math.max(probe.y0, probe.y1)) - 1
+            : Math.floor(probe.y0) + 2;
+          for (let y = bandY0; y <= bandY1; y++) {
+            for (let x = bandX0; x <= bandX1; x++) {
+              if (x < 0 || y < 0 || x >= width || y >= height) continue;
+              if (cumulative.has(y * width + x)) {
+                violations.push(
+                  `${preset.id} step ${k} ${probe.label} patch cell (${x}, ${y})`,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect(cumulativePatchCells).toBeGreaterThan(0);
+    expect(checkedProbes).toBeGreaterThan(0);
+    expect(violations).toEqual([]);
+  });
+
   describe('Phase 6A: Curriculum Block A Storyboards & Quantitative Benchmarks (L01–L05)', () => {
     const blockAIds = [
       'f1-materials-first-principles',

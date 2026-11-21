@@ -8,7 +8,7 @@
  * - WHEN masking declarations, THE precheck SHALL replace only string initialisers of `WGSL`-named constants, so any other exported type change still escalates.
  * - WHEN a mutant's `targetTest` reads its `targetFile` from disk, THE precheck SHALL report it INVALID, because a Vite overlay cannot reach that read.
  * - WHEN `--reference` is set, THE precheck SHALL report a missing target file or a zero-match snippet as SKIPPED instead of INVALID, and SHALL still reject identical or ambiguous snippets.
- * - WHEN a mutant's `originalSnippet` or `mutatedSnippet` matches a `CONFIG.quarantinedSnippets` pattern, `validateSpec` SHALL reject it unless `CONFIG.quarantineAllowlist` names it for the phase or it sets `allowQuarantined: true`, so a mutant cannot lock in a heuristic a later phase removes.
+ * - WHEN `CONFIG.quarantinedSnippets` is non-empty and a mutant's `originalSnippet` or `mutatedSnippet` matches one of its patterns, `validateSpec` SHALL reject it unless `CONFIG.quarantineAllowlist` names it for the phase or it sets `allowQuarantined: true`; the shipped config is empty after PHYS-3 retires every legacy heuristic.
  * @see ./mutation-runner.mjs
  * @see ./wgsl-check.ts
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
@@ -37,13 +37,9 @@ const BASELINE_ID = '__baseline__';
 const ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const WGSL_DECL = /\bWGSL_[A-Z0-9_]+\s*=\s*`/;
 
-/** Project rules: heuristics that later phases delete, so no new mutant may pin them. */
+/** Project rules: no legacy heuristic remains quarantined after PHYS-3. */
 export const CONFIG = {
-  quarantinedSnippets: [
-    { id: 'junction-barrier-hack', pattern: /\b(?:paramJunctionBarriers|isPDopedSite)\b/, owner: 'PHYS-3', reason: 'conductor-to-P-doped +6.0 eV barrier heuristic' },
-    { id: 'semi-bond-heuristics', pattern: /\b(?:thermoScale|efScale|isSemiSpot|vTarget)\b/, owner: 'PHYS-3', reason: 'piecewise semiconductor bond/hopping heuristic' },
-    { id: 'jalpha-replenishment', pattern: /\bjAlpha\b/, owner: 'PHYS-2', reason: 'one-way longitudinal replenishment heuristic' },
-  ],
+  quarantinedSnippets: [],
   /** Phase id -> mutant ids that may pin a quarantined heuristic. */
   quarantineAllowlist: {},
 };

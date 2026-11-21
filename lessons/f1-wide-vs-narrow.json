@@ -88,10 +88,7 @@
     "latticeScattering": "full",
     "coreRepulsion": 0.55,
     "coreRadius": 0.5,
-    "surroundingsTemperature": 0.25,
-    "pumpRate": 8,
     "heatExchangeRate": 0.01,
-    "fermiPressure": 0.6,
     "nucleusMass": 0.9,
     "nucleusSpring": 25
   },

@@ -194,9 +194,7 @@ export class GpuState {
       fermiPressure,
       dampedWall: !!engine.world.dampedWall,
       mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
-      wallRestitution: engine.world.wallRestitution ?? (engine.world.dampedWall ? 1.0 : 1.0),
-      dirichletRelaxation: !!engine.world.dirichletRelaxation,
-      junctionBarriers: !!engine.world.junctionBarriers,
+      wallRestitution: engine.world.wallRestitution ?? 1.0,
       hasElectrodes: engine.pump.electrodes.length > 0,
     };
 
@@ -417,9 +415,7 @@ export class GpuState {
 
     // 5. nuclei
     if (counts.nuclei > 0) {
-      if (engine.world.dampedWall) {
-        engine.pump?.syncContactShielded?.(engine);
-      }
+      engine.pump?.syncContactShielded?.(engine);
       device.queue.writeBuffer(
         buffers.nuclei,
         0,
@@ -807,9 +803,7 @@ export class GpuState {
       this.device.queue.writeBuffer(this.buffers.electrons, 0, buf);
     }
     if (this.counts.nuclei > 0) {
-      if (engine.world.dampedWall) {
-        engine.pump?.syncContactShielded?.(engine);
-      }
+      engine.pump?.syncContactShielded?.(engine);
       const buf = packNuclei(
         engine.nuclei,
         engine.bonds.spotsOfNucleus,

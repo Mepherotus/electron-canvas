@@ -221,12 +221,7 @@ fn sampleRawVoltageSource(p: vec2<f32>) -> f32 {
   if (renderParams.voltageMapMode == 1u) {
     return sampleRho(p);
   }
-  // If phi at p is near 0 and rho is non-zero (e.g. legacy test with coreRadius <= 0.3001), fallback to phi + 0.5 * rho
-  let phiVal = samplePhi(p);
-  if (params.coreRadius <= 0.3001 && abs(phiVal) < 1e-6) {
-    return sampleRho(p);
-  }
-  return phiVal;
+  return samplePhi(p);
 }
 
 fn sampleConvolvedVoltage(p: vec2<f32>) -> f32 {

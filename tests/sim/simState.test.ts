@@ -26,7 +26,7 @@ describe('SimState setup layer extraction', () => {
     expect(state.electrons.y).toEqual(replayed.electrons.y);
   });
 
-  it('S2: buildSimState runs solvePoissonInit on non-dirichletRelaxation scenes to satisfy Gauss law', () => {
+  it('S2: buildSimState runs solvePoissonInit on undriven scenes to satisfy Gauss law', () => {
     const scene = createScene(10, 8, 19);
     paintRect(scene, 2, 2, 8, 6, MaterialCode.Metal);
     const state = buildSimState(scene, DEFAULT_WORLD);
@@ -89,7 +89,7 @@ describe('SimState setup layer extraction', () => {
     expect(wireUnshieldedCount).toBeGreaterThan(0);
   });
 
-  it('S6: dirichletRelaxation scene snapshots phi into phiPrev after initial relaxation', () => {
+  it('S6: conduction-electrode scene snapshots phi into phiPrev after initial relaxation', () => {
     const scene = createScene(12, 8, 37);
     scene.source.voltage = 2.0;
     scene.source.on = true;
@@ -98,7 +98,6 @@ describe('SimState setup layer extraction', () => {
     const state = buildSimState(scene, {
       ...DEFAULT_WORLD,
       dampedWall: true,
-      dirichletRelaxation: true,
     });
 
     expectPositiveNorm('driven electrode max |phi|', state.grid.phi);
@@ -165,7 +164,7 @@ describe('SimState setup layer extraction', () => {
     expect(afterPinned).toBeGreaterThan(0);
   });
 
-  it('B6: buildSimState with dampedWall and dirichletRelaxation decouples initial Dirichlet phi from E so t = 0 satisfies Gauss law', () => {
+  it('B6: buildSimState with conduction electrodes decouples initial Dirichlet phi from E so t = 0 satisfies Gauss law', () => {
     const scene = createScene(16, 12, 53);
     paintRect(scene, 2, 3, 5, 9, MaterialCode.ContactPlus);
     paintRect(scene, 5, 4, 11, 8, MaterialCode.Metal);
@@ -176,7 +175,6 @@ describe('SimState setup layer extraction', () => {
       ...DEFAULT_WORLD,
       coreRadius: 0.5,
       dampedWall: true,
-      dirichletRelaxation: true,
     });
     expectPositiveNorm('state.grid.phi', state.grid.phi);
     expect(gaussError(state.grid)).toBeLessThan(1e-9);

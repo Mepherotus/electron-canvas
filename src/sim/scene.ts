@@ -1,10 +1,11 @@
 /**
  * @module src/sim/scene.ts — Defines the 2D lattice scene grid, material painting primitives, switch barrier offsets, and PSU electrode configurations.
- * @scope Owns `Scene`, `ElectrodeConfig`, `createScene`, `paintRect`, `siteMaterial`, `materialAt`, and `effectiveOffset`.
+ * @scope Owns `Scene`, `ElectrodeConfig`, `createScene`, `paintRect`, `siteMaterial`, `materialAt`, `computeMaxFreeDensity`, and `effectiveOffset`.
  * @anti-scope Must never import simulation engines, UI controllers, or WebGPU modules; must never mutate particle or field arrays.
  * @invariants
  * - THE scene module SHALL allocate a flat `Uint8Array` of length `width * height` initialized to `MaterialCode.Vacuum`.
  * - IF out-of-bounds site coordinates `(i, j)` are passed to `siteMaterial` or `paintRect`, THEN THE scene module SHALL treat out-of-bounds sites as `MaterialCode.Vacuum` and clip painted rectangles to `[0, width) x [0, height)`.
+ * - WHEN `computeMaxFreeDensity(scene)` executes, THE scene module SHALL return the maximum per-site free-carrier capacity from `MATERIALS`, using `valenceElectrons - bondSlots` for bonded materials and `valenceElectrons` otherwise, without consulting resolved world settings.
  * - WHILE `scene.switchOpen === true`, THE scene module SHALL return `6.0` from `effectiveOffset(scene, MaterialCode.Switch)` so an open switch acts as an insulating barrier.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  */
@@ -109,6 +110,29 @@ export function siteMaterial(scene: Scene, i: number, j: number): MaterialCode {
  */
 export function materialAt(scene: Scene, x: number, y: number): MaterialCode {
   return siteMaterial(scene, Math.floor(x), Math.floor(y));
+}
+
+/**
+ * Returns the maximum per-site free-carrier capacity across the scene.
+ *
+ * Bonded materials only contribute carriers in excess of their covalent
+ * `bondSlots` (Donor `1`, Silicon/Acceptor/Insulator `0`); unbonded materials
+ * contribute their full `valenceElectrons` (Metal/Contact `1`).
+ */
+export function computeMaxFreeDensity(scene: Scene): number {
+  let maxDensity = 0;
+  const totalSites = scene.width * scene.height;
+  for (let idx = 0; idx < totalSites; idx++) {
+    const m = scene.materials[idx] as MaterialCode;
+    const mat = MATERIALS[m];
+    if (mat) {
+      const freeCapable = isBonded(m) ? Math.max(0, mat.valenceElectrons - mat.bondSlots) : mat.valenceElectrons;
+      if (freeCapable > maxDensity) {
+        maxDensity = freeCapable;
+      }
+    }
+  }
+  return maxDensity;
 }
 
 /**

@@ -18,6 +18,7 @@ import { mixedScene } from './helpers/scenes.js';
 import { buildSimState, type SimState } from '../../src/sim/simState.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
 import {
   ProbeManager,
   type AmmeterProbe,
@@ -265,94 +266,66 @@ describe('ThermostatStage and finishStep', () => {
     });
   });
 
-  it('damps and thermalizes free electrons in dampedWall regime (coreRadius = 0.5) while leaving them untouched in legacy regime (coreRadius = 0.3)', async () => {
+  it('thermostats free electrons under both dampedWall regimes, respects heatExchangeRate = 0, and leaves bound == 2u reservoir electrons bit-exact', async () => {
     await withValidationScope(device, async () => {
       const scene = createScene(20, 20, 1);
       paintRect(scene, 2, 2, 18, 18, MaterialCode.Metal);
 
-      // 1. Delocalized / dampedWall world: coreRadius = 0.50 -> free electrons ARE Langevin-damped and thermalized
-      const gamma = 2.0;
-      const T = 0.25;
-      const stateDamped = buildSimState(scene, {
-        coreRadius: 0.5,
-        heatExchangeRate: gamma,
-        surroundingsTemperature: T,
-      });
-      for (let i = 0; i < stateDamped.electrons.count; i++) {
-        if (stateDamped.electrons.bound[i] === 0) {
-          stateDamped.electrons.vx[i] = 1.5;
-          stateDamped.electrons.vy[i] = 0.0;
-        }
-      }
-
-      const gpuDamped = await WebGPUEngine.create(device, stateDamped);
-      try {
-        gpuDamped.runStages(['thermostat']);
-
-        const snapDamped = await gpuDamped.readSnapshot();
-        const dt = stateDamped.world.dt;
-        const c = stateDamped.world.c;
-        const invC2 = 1 / (c * c);
-        const gamma0 = 1 / Math.sqrt(1 - 1.5 * 1.5 * invC2);
-        const u0x = gamma0 * 1.5;
-        const gDt = (gamma / gamma0) * dt;
-        const damping = Math.exp(-gDt);
-        const uMeanX = u0x * damping;
-        const sigmaU2 = (1 - damping * damping) * gamma0 * (T / stateDamped.world.electronMass);
-        const denomSq = 1 + (uMeanX * uMeanX + 2 * sigmaU2) * invC2;
-        const expectedMeanVx = uMeanX / Math.sqrt(denomSq);
-        const expectedVar = sigmaU2 / denomSq;
-
-        let count = 0;
-        let gpuSumVx = 0;
-        let gpuSumVy2 = 0;
-        for (let i = 0; i < stateDamped.electrons.count; i++) {
-          if (stateDamped.electrons.bound[i] === 0) {
-            count++;
-            gpuSumVx += snapDamped.electrons.vx[i];
-            gpuSumVy2 += snapDamped.electrons.vy[i] * snapDamped.electrons.vy[i];
-          }
-        }
-        expect(count).toBeGreaterThan(100);
-        expectPositiveNorm('gpuSumVx / count', gpuSumVx / count);
-        expect(Math.abs(gpuSumVx / count - expectedMeanVx)).toBeLessThan(0.05);
-        expect(Math.abs(gpuSumVy2 / count - expectedVar) / expectedVar).toBeLessThan(0.25);
-      } finally {
-        gpuDamped.destroy();
-      }
-
-      // 2. Standard world: coreRadius = 0.30 (DEFAULT_WORLD, dampedWall = false) -> free electrons UNTOUCHED
-      const stateStandard = buildSimState(scene, {
-        coreRadius: 0.3,
-        heatExchangeRate: 2.0,
-        surroundingsTemperature: 0.25,
-      });
-      for (let i = 0; i < stateStandard.electrons.count; i++) {
-        if (stateStandard.electrons.bound[i] === 0) {
-          stateStandard.electrons.vx[i] = 1.5;
-          stateStandard.electrons.vy[i] = 0.0;
-          break;
-        }
-      }
-
-      const gpuStandard = await WebGPUEngine.create(device, stateStandard);
-      try {
-        gpuStandard.runStages(['thermostat']);
-
-        const snapStandard = await gpuStandard.readSnapshot();
+      const run = async (
+        damped: boolean,
+        gamma: number,
+      ): Promise<{ freeVx: number; inactiveVx: number; inactiveVy: number }> => {
+        const state = buildSimState(scene, {
+          coreRadius: damped ? 0.5 : 0.3,
+          dampedWall: damped,
+          mirrorBoundaryCore: damped,
+          heatExchangeRate: gamma,
+          surroundingsTemperature: 0.25,
+        });
         let freeIdx = -1;
-        for (let i = 0; i < stateStandard.electrons.count; i++) {
-          if (stateStandard.electrons.bound[i] === 0) {
+        for (let i = 0; i < state.electrons.count; i++) {
+          if (state.electrons.bound[i] === 0) {
             freeIdx = i;
+            state.electrons.vx[i] = 1.5;
+            state.electrons.vy[i] = 0.0;
             break;
           }
         }
         expect(freeIdx).toBeGreaterThanOrEqual(0);
-        expectPositiveNorm('snapStandard.electrons.vx[freeIdx]', snapStandard.electrons.vx[freeIdx]);
-        expect(snapStandard.electrons.vx[freeIdx]).toBe(1.5);
-      } finally {
-        gpuStandard.destroy();
-      }
+        const inactiveIdx = (freeIdx + 1) % state.electrons.count;
+        state.electrons.bound[inactiveIdx] = ElectronBoundState.Inactive;
+        state.electrons.vx[inactiveIdx] = 0.0;
+        state.electrons.vy[inactiveIdx] = 0.0;
+
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          gpu.runStages(['thermostat']);
+          const snap = await gpu.readSnapshot();
+          return {
+            freeVx: snap.electrons.vx[freeIdx],
+            inactiveVx: snap.electrons.vx[inactiveIdx],
+            inactiveVy: snap.electrons.vy[inactiveIdx],
+          };
+        } finally {
+          gpu.destroy();
+        }
+      };
+
+      const untouched = await run(true, 0);
+      expect(untouched.freeVx).toBe(1.5);
+
+      const dampedTrue = await run(true, 2.0);
+      expect(dampedTrue.freeVx).toBeLessThan(1.5);
+      expect(1.5 - dampedTrue.freeVx).toBeGreaterThan(0.01);
+
+      const dampedFalse = await run(false, 2.0);
+      expect(dampedFalse.freeVx).toBeLessThan(1.5);
+      expect(1.5 - dampedFalse.freeVx).toBeGreaterThan(0.01);
+
+      expect(dampedTrue.inactiveVx).toBe(0);
+      expect(dampedTrue.inactiveVy).toBe(0);
+      expect(dampedFalse.inactiveVx).toBe(0);
+      expect(dampedFalse.inactiveVy).toBe(0);
     });
   });
 

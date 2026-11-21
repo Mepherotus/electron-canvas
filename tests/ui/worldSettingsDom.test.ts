@@ -39,7 +39,7 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
       type: 'number',
       min: '1',
       max: '20',
-      value: '10',
+      value: '5',
       labelSubstring: 'Light Speed',
     },
     {
@@ -48,7 +48,7 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
       min: '0',
       max: '0.5',
       step: '0.01',
-      value: '0.01',
+      value: '0.1',
       labelSubstring: 'Heat Exchange',
     },
     {
@@ -77,15 +77,6 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
       step: '0.05',
       value: '0.45',
       labelSubstring: 'Repulsion',
-    },
-    {
-      id: 'setting-coupling',
-      type: 'number',
-      min: '0',
-      max: '0.1',
-      step: '0.01',
-      value: '0.02',
-      labelSubstring: 'Coupling',
     },
   ];
 
@@ -163,7 +154,6 @@ describe('World Settings Dialog DOM Structure (Task 3)', () => {
       { id: 'setting-dx', key: 'dx', formula: 'λ_D' },
       { id: 'setting-dt', key: 'dt', formula: 'ω_p' },
       { id: 'setting-repulsion', key: 'coreRepulsion', formula: 'k_core' },
-      { id: 'setting-coupling', key: 'relaxCoupling', formula: '0.05' },
     ];
 
     it('contains the live stability status banner and metric elements in #dialog-world-settings', () => {

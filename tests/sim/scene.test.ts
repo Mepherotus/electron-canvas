@@ -13,6 +13,7 @@ import {
   siteMaterial,
   materialAt,
   effectiveOffset,
+  computeMaxFreeDensity,
 } from '../../src/sim/scene.js';
 
 describe('materials and scene painting', () => {
@@ -253,6 +254,31 @@ describe('materials and scene painting', () => {
       );
       updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 2.0, energyOffset: 3.5 });
       expect(MATERIALS[MaterialCode.Silicon].energyOffset).toBe(3.5);
+    } finally {
+      resetMaterialsToDefault();
+    }
+  });
+});
+
+describe('computeMaxFreeDensity', () => {
+  test('Donor-only scene returns the excess free-electron density', () => {
+    const s = createScene(4, 4, 1);
+    paintRect(s, 0, 0, 4, 4, MaterialCode.Donor);
+    expect(computeMaxFreeDensity(s)).toBe(1);
+  });
+
+  test('Silicon-only scene returns zero free carriers', () => {
+    const s = createScene(4, 4, 1);
+    paintRect(s, 0, 0, 4, 4, MaterialCode.Silicon);
+    expect(computeMaxFreeDensity(s)).toBe(0);
+  });
+
+  test('Metal patched to valenceElectrons = 4 returns 4', () => {
+    const s = createScene(4, 4, 1);
+    paintRect(s, 0, 0, 4, 4, MaterialCode.Metal);
+    try {
+      updateMaterialSpec(MaterialCode.Metal, { valenceElectrons: 4 });
+      expect(computeMaxFreeDensity(s)).toBe(4);
     } finally {
       resetMaterialsToDefault();
     }

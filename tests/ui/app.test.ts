@@ -940,7 +940,6 @@ describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
         if (id === 'setting-dx') return { value: '0.5' }; // dx unchanged
         if (id === 'setting-dt') return { value: '0.025' };
         if (id === 'setting-repulsion') return { value: '2.0' };
-        if (id === 'setting-coupling') return { value: '0.02' };
         if (id === 'dialog-world-settings') return { close: () => {} };
         return null;
       },
@@ -967,7 +966,6 @@ describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
         if (id === 'setting-dx') return { value: '0.25' }; // dx changed
         if (id === 'setting-dt') return { value: '0.015' }; // valid dt for Courant (c = 10: 0.8485 <= 1)
         if (id === 'setting-repulsion') return { value: '2.0' };
-        if (id === 'setting-coupling') return { value: '0.02' };
         if (dialogWorldSettings(id)) return { close: () => {} };
         return null;
       },
@@ -1051,7 +1049,7 @@ describe('Reset All and Reset Single World Settings to Defaults (Task 5)', () =>
     expect(html).toContain('data-setting="dx"');
     expect(html).toContain('data-setting="dt"');
     expect(html).toContain('data-setting="coreRepulsion"');
-    expect(html).toContain('data-setting="relaxCoupling"');
+    expect(html).not.toContain('data-setting="relaxCoupling"');
   });
 
   it('defines UI_STRINGS.tooltips for btn-reset-world-settings and btn-reset-setting', () => {
@@ -1071,7 +1069,6 @@ describe('Reset All and Reset Single World Settings to Defaults (Task 5)', () =>
       'setting-dx': { value: '0.8' },
       'setting-dt': { value: '0.04' },
       'setting-repulsion': { value: '8.0' },
-      'setting-coupling': { value: '0.08' },
     };
 
     const mockDoc = {
@@ -1081,13 +1078,12 @@ describe('Reset All and Reset Single World Settings to Defaults (Task 5)', () =>
     };
 
     (app as any).resetWorldSettingsModal(mockDoc);
-    expect(inputs['setting-c'].value).toBe('10');
-    expect(inputs['setting-heat'].value).toBe('0.01');
+    expect(inputs['setting-c'].value).toBe('5');
+    expect(inputs['setting-heat'].value).toBe('0.1');
     expect(inputs['setting-fermi'].value).toBe('0.6');
     expect(inputs['setting-dx'].value).toBe('0.5');
     expect(inputs['setting-dt'].value).toBe('0.025');
     expect(inputs['setting-repulsion'].value).toBe('0.45');
-    expect(inputs['setting-coupling'].value).toBe('0.02');
   });
 
   it('BrowserApp.resetWorldSettingsModal resets only the specified setting key when passed', () => {

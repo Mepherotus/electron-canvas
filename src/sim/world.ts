@@ -5,7 +5,7 @@
  * @invariants
  * - THE world module SHALL verify grid commensurability (`1 / dx` integer `>= 2` within `1e-6 * round(1 / dx)`) and four dimensionless stability ratios in `checkStability`: light Courant (`c * dt * sqrt(2) / dx <= 1.0`), plasma frequency (`omega_p * dt <= 0.2`), Debye length (`dx / lambda_D <= 1.0`), and particle CFL (`v_max * dt / dx < 1.0`).
  * - IF any parameter (`dx`, `dt`, `c`, `epsilon0`, `electronMass`, `nucleusMass`) is non-positive or any stability ratio is violated, THEN THE world module SHALL report `ok: false` with explicit human-readable violation strings.
- * - WHEN `resolveWorldSettings` is called, THE world module SHALL resolve omitted regime properties (`dampedWall`, `mirrorBoundaryCore`, `ribbonTransfer`, `dirichletRelaxation`, `junctionBarriers`) from `dampedWall` or `coreRadius > 0.3001`, and default `wallRestitution` to `1.0` in both regimes unless explicitly overridden.
+ * - WHEN `resolveWorldSettings` is called, THE world module SHALL default omitted `dampedWall` and `mirrorBoundaryCore` to `true` and `wallRestitution` to `1.0`, with no `coreRadius > 0.3001` regime inference and no retired regime keys.
  * - WHEN `DEFAULT_WORLD` is exported, THE world module SHALL set `fermiPressure` to `DEFAULT_FERMI_PRESSURE` (`0.60`) and freeze the object via `Object.freeze` so baseline defaults can never be mutated at runtime.
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -39,8 +39,6 @@ export interface WorldSettings {
   heatExchangeRate: number;
   /** Maximum charge injection/removal rate of the electron pump */
   pumpRate: number;
-  /** Optional Poisson potential relaxation longitudinal E coupling factor (default 0.02) */
-  relaxCoupling?: number;
   /** Optional Fermi degeneracy pressure coupling constant (default DEFAULT_FERMI_PRESSURE = 0.60) */
   fermiPressure?: number;
   /** Optional damped wall reflection and boundary sponge flag */
@@ -49,19 +47,7 @@ export interface WorldSettings {
   mirrorBoundaryCore?: boolean;
   /** Optional wall velocity restitution multiplier (default 1.0) */
   wallRestitution?: number;
-  /** Optional 16-ribbon sheet current battery transfer flag */
-  ribbonTransfer?: boolean;
-  /** Optional Dirichlet Poisson potential relaxation flag */
-  dirichletRelaxation?: boolean;
-  /** Optional semiconductor-conductor junction barrier flag */
-  junctionBarriers?: boolean;
-  /** Optional contact-edge localRho unsticking boost flag (defaults from fermiPressure > 0 at GPU pack time) */
-  contactUnsticking?: boolean;
-  /** Optional PSU pump minus-pad interior replenishment flag (defaults from fermiPressure > 0 at GPU pack time) */
-  pumpInteriorReplenish?: boolean;
 }
-
-export const DEFAULT_RELAX_COUPLING = 0.02;
 
 /**
  * Default Fermi degeneracy pressure coupling constant (`K_deg = 0.60`).
@@ -75,57 +61,49 @@ export const DEFAULT_RELAX_COUPLING = 0.02;
  */
 export const DEFAULT_FERMI_PRESSURE = 0.60;
 
-export const DEFAULT_WORLD: WorldSettings = {
-  c: 10,
+export const DEFAULT_WORLD: WorldSettings = Object.freeze({
+  c: 5,
   dx: 0.5,
   dt: 0.025,
   epsilon0: 1,
   electronMass: 1,
   nucleusMass: 200,
   nucleusSpring: 20,
-  coreRepulsion: 2.0,
-  coreRadius: 0.3,
-  latticeScattering: 'full',
-  surroundingsTemperature: 0.5,
-  heatExchangeRate: 0.001,
-  pumpRate: 1,
+  coreRepulsion: 0.45,
+  coreRadius: 0.5,
+  latticeScattering: 'displacementOnly',
+  surroundingsTemperature: 0.25,
+  heatExchangeRate: 0.1,
+  pumpRate: 8,
   fermiPressure: DEFAULT_FERMI_PRESSURE,
-};
+  dampedWall: true,
+  mirrorBoundaryCore: true,
+  wallRestitution: 1.0,
+});
 
-export const CANONICAL_LESSON_WORLD: Partial<WorldSettings> = {
+export const CANONICAL_LESSON_WORLD: Readonly<Partial<WorldSettings>> = Object.freeze({
   c: 5,
-  epsilon0: 1.0,
+  epsilon0: 1,
   latticeScattering: 'displacementOnly',
   coreRepulsion: 0.45,
   coreRadius: 0.5,
-  surroundingsTemperature: 0.25,
-  pumpRate: 8,
   heatExchangeRate: 0.1,
-  fermiPressure: DEFAULT_FERMI_PRESSURE,
-};
+});
 
 /**
- * Resolves WorldSettings by populating optional solver regime properties with
- * backward-compatible defaults when omitted:
- * defaults to `(w?.dampedWall ?? ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001))`.
+ * Resolves WorldSettings by populating the remaining optional regime properties
+ * with the frozen first-principles defaults.
  */
 export function resolveWorldSettings(
   w?: Partial<WorldSettings>,
 ): WorldSettings {
   const merged: WorldSettings = { ...DEFAULT_WORLD, ...w };
-  const defaultRegime =
-    w?.dampedWall ??
-    ((w?.coreRadius ?? DEFAULT_WORLD.coreRadius) > 0.3001);
 
   return {
     ...merged,
-    dampedWall: w?.dampedWall ?? defaultRegime,
-    mirrorBoundaryCore: w?.mirrorBoundaryCore ?? defaultRegime,
-    wallRestitution:
-      w?.wallRestitution ?? (defaultRegime ? 1.0 : 1.0),
-    ribbonTransfer: w?.ribbonTransfer ?? defaultRegime,
-    dirichletRelaxation: w?.dirichletRelaxation ?? defaultRegime,
-    junctionBarriers: w?.junctionBarriers ?? defaultRegime,
+    dampedWall: w?.dampedWall ?? true,
+    mirrorBoundaryCore: w?.mirrorBoundaryCore ?? true,
+    wallRestitution: w?.wallRestitution ?? 1.0,
   };
 }
 

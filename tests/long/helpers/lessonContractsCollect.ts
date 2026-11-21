@@ -1,6 +1,6 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
@@ -9,6 +9,8 @@
  * - WHEN `runInductorTransientSeed` runs `f5-inductor` at `stepsPerFrame = 16`, THE collector SHALL step `75` closed frames then `60` open frames, reducing signed 15-frame window means (`steadyClosedI`, `steadyClosedVSwitch`, `openTailI`), `L05_CORE_BOX` flux magnitudes (`phiClosed`, `phiOpen`), and `minSignedVCoil` over the open frames.
  * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
  * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, contiguous half-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, and the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) plus `3` `stepIndex: 3` (`8 V AC, f = 0.25`) `iAcRms` jobs when `includeL04Matrix` is enabled.
+ * - WHEN `advanceDcSteps` runs an unsampled DC warmup, THE collector SHALL step the active engine in chunks, advance `advanceClock` and `simTime` bookkeeping, and await `onSubmittedWorkDone` after every chunk.
+ * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -22,7 +24,15 @@ import {
   type StepWindow,
 } from '../../../scripts/measure-core.js';
 import { resetMaterialsToDefault } from '../../../src/sim/materials.js';
-import { MaterialCode, paintRect } from '../../../src/sim/scene.js';
+import { MaterialCode, createScene, paintRect, type Scene } from '../../../src/sim/scene.js';
+import { ElectronBoundState } from '../../../src/sim/particles.js';
+import {
+  CANONICAL_LESSON_WORLD,
+  DEFAULT_WORLD,
+  resolveWorldSettings,
+  type WorldSettings,
+} from '../../../src/sim/world.js';
+import { advanceClock } from '../../../src/sim/simState.js';
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
@@ -31,9 +41,11 @@ import {
 import { evaluateProbe, type Probe } from '../../../src/ui/probes.js';
 import {
   evaluatorContext,
+  snapshotEnergy,
   yeeSubBoxMagneticFlux,
   type YeeSubBox,
 } from '../../../src/webgpu/evaluators.js';
+import { WebGPUEngine } from '../../../src/webgpu/engine.js';
 import { SimulationController, SimulationSession } from '../../../src/ui/sessionController.js';
 
 export function mean(values: readonly number[]): number {
@@ -90,6 +102,25 @@ export const EDGE_DENSITY_PRESET_IDS = new Set([
   'f1-wide-vs-narrow',
   'f4-capacitor',
 ]);
+
+/** Tier 1 zero-bias equilibrium scene ids, in planner order. */
+export const TIER1_ZERO_BIAS_SCENE_IDS = ['metal-silicon', 'madm', 'np', 'metal'] as const;
+
+/** Tier 1 jobs pin a deterministic undamped canonical-temperature world. */
+const TIER1_WORLD: Partial<WorldSettings> = {
+  dt: 0.025,
+  surroundingsTemperature: 0.25,
+  heatExchangeRate: 0,
+  dampedWall: true,
+};
+
+/** Tier 1 bilateral Ohmic jobs pin the full canonical lesson regime explicitly. */
+export const CANONICAL_BILATERAL_WORLD: Partial<WorldSettings> = {
+  ...CANONICAL_LESSON_WORLD,
+  dampedWall: true,
+  mirrorBoundaryCore: true,
+  wallRestitution: 1.0,
+};
 
 /** L05 `f5-inductor` Yee-cell core sub-box: `[50, 88) x [28, 52)` = 38 x 24 = 912 cells. */
 export const L05_CORE_BOX: YeeSubBox = { i0: 50, i1: 88, j0: 28, j1: 52 };
@@ -183,6 +214,73 @@ export interface SiliconTempSweepSummary {
   iT065SeedMeans: number[];
   iT025Mean: number;
   iT065Mean: number;
+}
+
+export interface Tier1ZeroBiasSceneSummary {
+  sceneId: string;
+  meanISeedMeans: number[];
+  maxEnergyRelDriftSeedMeans: number[];
+}
+
+export interface Tier1ZeroBiasEquilibriumSummary {
+  scenes: Tier1ZeroBiasSceneSummary[];
+}
+
+export interface Tier1BilateralOhmicSpeciesSummary {
+  species: 'donor' | 'acceptor';
+  iPlus4SeedMeans: number[];
+  iMinus4SeedMeans: number[];
+  iZeroSeedMeans: number[];
+  ratioSeedMeans: number[];
+  iPlus4Mean: number;
+  iMinus4Mean: number;
+  meanRatio: number;
+}
+
+export interface Tier1BilateralOhmicSummary {
+  species: Tier1BilateralOhmicSpeciesSummary[];
+}
+
+export interface L07ExtrinsicDopingSummary {
+  iNColdSeedMeans: number[];
+  rhoNColdSeedMeans: number[];
+  rhoPColdSeedMeans: number[];
+  iNSeedMeans: number[];
+  iPSeedMeans: number[];
+  iIntSeedMeans: number[];
+  rNSeedMeans: number[];
+  rPSeedMeans: number[];
+  rhoNHotSeedMeans: number[];
+  rhoPHotSeedMeans: number[];
+}
+
+export interface L08SteadyDcSummary {
+  iFwdSeedMeans: number[];
+  iRevSeedMeans: number[];
+}
+
+export interface L10MosfetSummary {
+  iDsOffSeedMeans: number[];
+  iDsOnSeedMeans: number[];
+  freeOxSeedMeans: number[];
+  freedOxSeedMeans: number[];
+  semiInOxOrGateSeedMeans: number[];
+  netOxRateSeedMeans: number[];
+}
+
+export interface MetalTempSweepSummary {
+  iColdSeedMeans: number[];
+  iHotSeedMeans: number[];
+  meanFreeColdSeedMeans: number[];
+  meanFreeHotSeedMeans: number[];
+  iRatioSeedMeans: number[];
+  meanFreeRatioSeedMeans: number[];
+  iColdMean: number;
+  iHotMean: number;
+  meanFreeColdMean: number;
+  meanFreeHotMean: number;
+  meanIRatio: number;
+  meanFreeRatio: number;
 }
 
 export interface PsuWaveBlockSummary {
@@ -288,6 +386,12 @@ export interface LessonContractsArtifact {
   l03NeckScaling: L03NeckScalingContractSummary | null;
   l04DcStep1: L04DcConditionSummary | null;
   l04Matrix: L04MatrixSummary | null;
+  tier1ZeroBiasEquilibrium: Tier1ZeroBiasEquilibriumSummary | null;
+  tier1BilateralOhmic: Tier1BilateralOhmicSummary | null;
+  l07ExtrinsicDoping: L07ExtrinsicDopingSummary | null;
+  l08SteadyDc: L08SteadyDcSummary | null;
+  l10Mosfet: L10MosfetSummary | null;
+  metalTempSweep: MetalTempSweepSummary | null;
 }
 
 export interface PlannedStep {
@@ -312,6 +416,12 @@ export interface CollectLessonContractsOptions {
   includeL03NeckScaling?: boolean;
   includeL04DcStep1?: boolean;
   includeL04Matrix?: boolean;
+  includeTier1ZeroBiasEquilibrium?: boolean;
+  includeTier1BilateralOhmic?: boolean;
+  includeL07ExtrinsicDoping?: boolean;
+  includeL08SteadyDc?: boolean;
+  includeL10Mosfet?: boolean;
+  includeMetalTempSweep?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
 
@@ -391,6 +501,50 @@ export type ContractJob =
       kind: 'l04AcStep3';
       seed: number;
       seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1ZeroBiasEquilibrium';
+      sceneId: string;
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1BilateralOhmic';
+      species: 'donor' | 'acceptor';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l07ExtrinsicDoping';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l08SteadyDc';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l10Mosfet';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'metalTempSweep';
+      seed: number;
+      seedIndex: number;
     };
 
 export type ContractJobResult =
@@ -451,6 +605,57 @@ export type ContractJobResult =
       jobIndex: number;
       kind: 'l04AcStep3';
       iAcRms: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1ZeroBiasEquilibrium';
+      sceneId: string;
+      meanI: number;
+      maxEnergyRelDrift: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1BilateralOhmic';
+      species: 'donor' | 'acceptor';
+      iPlus4: number;
+      iMinus4: number;
+      iZero: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l07ExtrinsicDoping';
+      iNCold: number;
+      rhoNCold: number;
+      rhoPCold: number;
+      iN: number;
+      iP: number;
+      iInt: number;
+      rhoNHot: number;
+      rhoPHot: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l08SteadyDc';
+      iFwd: number;
+      iRev: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l10Mosfet';
+      iDsOff: number;
+      iDsOn: number;
+      freeOx: number;
+      freedOx: number;
+      semiInOxOrGate: number;
+      netOxRate: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'metalTempSweep';
+      iCold: number;
+      iHot: number;
+      meanFreeCold: number;
+      meanFreeHot: number;
     };
 
 export interface SummarizeLessonContractsMeta {
@@ -808,6 +1013,12 @@ interface ResolvedCollectorConfig {
   includeL03NeckScaling: boolean;
   includeL04DcStep1: boolean;
   includeL04Matrix: boolean;
+  includeTier1ZeroBiasEquilibrium: boolean;
+  includeTier1BilateralOhmic: boolean;
+  includeL07ExtrinsicDoping: boolean;
+  includeL08SteadyDc: boolean;
+  includeL10Mosfet: boolean;
+  includeMetalTempSweep: boolean;
 }
 
 function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
@@ -832,6 +1043,12 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     includeL04DcStep1:
       opts.includeL04DcStep1 ?? (opts.presetIds === undefined),
     includeL04Matrix: opts.includeL04Matrix ?? false,
+    includeTier1ZeroBiasEquilibrium: opts.includeTier1ZeroBiasEquilibrium ?? true,
+    includeTier1BilateralOhmic: opts.includeTier1BilateralOhmic ?? true,
+    includeL07ExtrinsicDoping: opts.includeL07ExtrinsicDoping ?? true,
+    includeL08SteadyDc: opts.includeL08SteadyDc ?? true,
+    includeL10Mosfet: opts.includeL10Mosfet ?? true,
+    includeMetalTempSweep: opts.includeMetalTempSweep ?? true,
   };
 }
 
@@ -996,6 +1213,84 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
         jobIndex: jobs.length,
         estimatedCostSteps: L04_AC_STEP3_STEPS,
         kind: 'l04AcStep3',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeTier1ZeroBiasEquilibrium) {
+    for (const sceneId of TIER1_ZERO_BIAS_SCENE_IDS) {
+      for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+        jobs.push({
+          jobIndex: jobs.length,
+          estimatedCostSteps: 10_000,
+          kind: 'tier1ZeroBiasEquilibrium',
+          sceneId,
+          seed: cfg.seeds[seedIndex]!,
+          seedIndex,
+        });
+      }
+    }
+  }
+
+  if (cfg.includeTier1BilateralOhmic) {
+    for (const species of ['donor', 'acceptor'] as const) {
+      for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+        jobs.push({
+          jobIndex: jobs.length,
+          estimatedCostSteps: 16_800,
+          kind: 'tier1BilateralOhmic',
+          species,
+          seed: cfg.seeds[seedIndex]!,
+          seedIndex,
+        });
+      }
+    }
+  }
+
+  if (cfg.includeL07ExtrinsicDoping && hasPreset('f7b-extrinsic-doping')) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 10_200,
+        kind: 'l07ExtrinsicDoping',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeL08SteadyDc && hasPreset('f8-pn-diode')) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 5_200,
+        kind: 'l08SteadyDc',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeL10Mosfet && hasPreset('f9-mosfet-transistor')) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 2_000,
+        kind: 'l10Mosfet',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeMetalTempSweep && hasPreset('f6-metal-temperature')) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 3_200,
+        kind: 'metalTempSweep',
         seed: cfg.seeds[seedIndex]!,
         seedIndex,
       });
@@ -1253,6 +1548,544 @@ export async function runL04AcStep3(device: GPUDevice, seed: number): Promise<nu
   });
 }
 
+type GpuSnap = Awaited<ReturnType<WebGPUEngine['readSnapshot']>>;
+
+function makeTier1Scene(sceneId: string, seed: number): Scene {
+  const scene = createScene(16, 8, seed);
+  switch (sceneId) {
+    case 'metal-silicon':
+      paintRect(scene, 2, 1, 8, 7, MaterialCode.Metal);
+      paintRect(scene, 8, 1, 14, 7, MaterialCode.Silicon);
+      break;
+    case 'madm':
+      paintRect(scene, 2, 1, 5, 7, MaterialCode.Metal);
+      paintRect(scene, 5, 1, 8, 7, MaterialCode.Acceptor);
+      paintRect(scene, 8, 1, 11, 7, MaterialCode.Donor);
+      paintRect(scene, 11, 1, 14, 7, MaterialCode.Metal);
+      break;
+    case 'np':
+      paintRect(scene, 2, 1, 8, 7, MaterialCode.Donor);
+      paintRect(scene, 8, 1, 14, 7, MaterialCode.Acceptor);
+      break;
+    case 'metal':
+      paintRect(scene, 2, 1, 14, 7, MaterialCode.Metal);
+      break;
+    default:
+      throw new Error(`Unknown tier1 zero-bias scene "${sceneId}"`);
+  }
+  return scene;
+}
+
+function makeBilateralScene(
+  species: 'donor' | 'acceptor',
+  seed: number,
+  voltage: number,
+): Scene {
+  const scene = createScene(24, 8, seed);
+  paintRect(scene, 1, 1, 4, 7, MaterialCode.ContactMinus);
+  paintRect(scene, 4, 1, 7, 7, MaterialCode.Metal);
+  paintRect(
+    scene,
+    7,
+    1,
+    17,
+    7,
+    species === 'donor' ? MaterialCode.Donor : MaterialCode.Acceptor,
+  );
+  paintRect(scene, 17, 1, 20, 7, MaterialCode.Metal);
+  paintRect(scene, 20, 1, 23, 7, MaterialCode.ContactPlus);
+  scene.source = { voltage, on: true };
+  return scene;
+}
+
+function makeTier1Session(
+  scene: Scene,
+  probes: Probe[] = [],
+  world: Partial<WorldSettings> = TIER1_WORLD,
+): SimulationSession {
+  const session = new SimulationSession('sandbox-editor');
+  session.scene = scene;
+  session.probes = probes.map((probe) => ({ ...probe }));
+  session.world = resolveWorldSettings({ ...DEFAULT_WORLD, ...world });
+  session.lastGateVoltage = undefined;
+  session.stepsPerFrame = 4;
+  session.running = false;
+  return session;
+}
+
+/**
+ * Steps an unsampled DC warmup in fixed chunks, mirroring `stepFrameSettled`'s
+ * `engine.step` + `advanceClock` + `simTime` bookkeeping while draining the
+ * device queue after every chunk (ADR-0017 / AGENTS.md §6).
+ */
+export async function advanceDcSteps(
+  ctrl: SimulationController,
+  totalSteps: number,
+  chunkSize = 200,
+): Promise<void> {
+  const engine = ctrl.gpuEngine;
+  if (!engine) throw new Error('advanceDcSteps requires an active GPU engine');
+  const dt = ctrl.state.world.dt;
+  let done = 0;
+  while (done < totalSteps) {
+    const chunk = Math.min(chunkSize, totalSteps - done);
+    engine.step(chunk);
+    advanceClock(ctrl.state, chunk);
+    ctrl.simTime += chunk * dt;
+    done += chunk;
+    await engine.state.device.queue.onSubmittedWorkDone();
+  }
+}
+
+function leftHalfActiveCharge(snap: GpuSnap): number {
+  let charge = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] === ElectronBoundState.Inactive) continue;
+    if (snap.electrons.x[i]! < 8.0) charge -= 1;
+  }
+  return charge;
+}
+
+function meanRhoRegion(
+  rho: ArrayLike<number>,
+  nx: number,
+  i0: number,
+  i1: number,
+  j0: number,
+  j1: number,
+): number {
+  const stride = nx + 1;
+  let sum = 0;
+  let count = 0;
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      sum += rho[i + j * stride]!;
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+/** Host nucleus rest-site material of a bound electron's slot (`-1` when unhosted). */
+function hostMaterialOfSlot(
+  state: SimulationController['state'],
+  slot: number,
+): number | undefined {
+  if (slot < 0) return undefined;
+  const spot = slot >> 1;
+  const spotA = state.bonds.spotA[spot];
+  if (spotA === undefined) return undefined;
+  const hostSite = state.nuclei.site[spotA];
+  if (hostSite === undefined) return undefined;
+  return state.scene.materials[hostSite];
+}
+
+function oxideRegionCounts(
+  state: SimulationController['state'],
+  snap: GpuSnap,
+): { freeOx: number; freedOx: number; semiInOxOrGate: number } {
+  const width = state.scene.width;
+  let freeOx = 0;
+  let freedOx = 0;
+  let semiInOxOrGate = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    const x = snap.electrons.x[i]!;
+    const y = snap.electrons.y[i]!;
+    const bound = snap.electrons.bound[i]!;
+    if (bound === ElectronBoundState.Free) {
+      if (x >= 10 && x < 22 && y >= 7 && y < 9) freeOx++;
+      continue;
+    }
+    if (bound !== ElectronBoundState.Bound || y >= 9.0) continue;
+    const hostMat = hostMaterialOfSlot(state, snap.electrons.slot[i]!);
+    if (hostMat !== MaterialCode.Insulator) semiInOxOrGate++;
+  }
+  const bones = state.bonds;
+  for (let sp = 0; sp < bones.spotCount; sp++) {
+    const hostSite = state.nuclei.site[bones.spotA[sp]!]!;
+    const si = hostSite % width;
+    const sj = Math.floor(hostSite / width);
+    if (si < 10 || si >= 22 || sj < 7 || sj >= 9) continue;
+    if (state.scene.materials[sj * width + si] !== MaterialCode.Insulator) continue;
+    const capacity = bones.spotCapacity?.[sp] ?? 0;
+    for (let sub = 0; sub < capacity; sub++) {
+      if (snap.slotOccupant[2 * sp + sub]! < 0) freedOx++;
+    }
+  }
+  return { freeOx, freedOx, semiInOxOrGate };
+}
+
+/** Bound electrons whose host slot is oxide, with no x clip, above the `y = 7.125` counter. */
+function insulatorHostedCount(state: SimulationController['state'], snap: GpuSnap): number {
+  let count = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
+    if (snap.electrons.y[i]! <= 7.125) continue;
+    if (hostMaterialOfSlot(state, snap.electrons.slot[i]!) === MaterialCode.Insulator) count++;
+  }
+  return count;
+}
+
+async function runTier1ZeroBiasEquilibriumSeed(
+  sceneId: string,
+  seed: number,
+  device: GPUDevice,
+): Promise<{ meanI: number; maxEnergyRelDrift: number }> {
+  const session = makeTier1Session(makeTier1Scene(sceneId, seed));
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    const engine = ctrl.gpuEngine!;
+    const ctx = evaluatorContext(ctrl.state);
+    const dt = ctrl.session.world.dt;
+    const initial = await engine.readSnapshot();
+    const e0 = snapshotEnergy(initial, ctx).total;
+    let maxRelDrift = 0;
+    let qAt2000 = 0;
+    let qAt10000 = 0;
+    for (let done = 0; done < 10_000; ) {
+      const chunk = Math.min(100, 10_000 - done);
+      engine.step(chunk);
+      done += chunk;
+      await engine.state.device.queue.onSubmittedWorkDone();
+      if (done === 2_000) {
+        qAt2000 = leftHalfActiveCharge(await engine.readSnapshot());
+      }
+      if (done % 25 === 0) {
+        const snap = await engine.readSnapshot();
+        const e = snapshotEnergy(snap, ctx).total;
+        if (Math.abs(e0) > 1e-12) {
+          maxRelDrift = Math.max(maxRelDrift, Math.abs(e - e0) / Math.abs(e0));
+        }
+      }
+    }
+    qAt10000 = leftHalfActiveCharge(await engine.readSnapshot());
+    return {
+      meanI: Math.abs(qAt10000 - qAt2000) / (8_000 * dt),
+      maxEnergyRelDrift: maxRelDrift,
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runTier1BilateralOhmicSeed(
+  species: 'donor' | 'acceptor',
+  seed: number,
+  device: GPUDevice,
+): Promise<{ iPlus4: number; iMinus4: number; iZero: number }> {
+  const measure = async (voltage: number): Promise<number> => {
+    const probe: Probe = {
+      id: 'i-mid',
+      type: 'ammeter',
+      label: 'I_mid',
+      x0: 12,
+      y0: 1,
+      x1: 12,
+      y1: 7,
+    };
+    const session = makeTier1Session(
+      makeBilateralScene(species, seed, voltage),
+      [probe],
+      CANONICAL_BILATERAL_WORLD,
+    );
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.running = true;
+      ctrl.setSource(voltage, true);
+      await advanceDcSteps(ctrl, 800);
+      const engine = ctrl.gpuEngine!;
+      const dt = ctrl.state.world.dt;
+      const countStart = (await engine.readSnapshot()).counters[0]!;
+      await advanceDcSteps(ctrl, 4_800);
+      const countEnd = (await engine.readSnapshot()).counters[0]!;
+      return (countEnd - countStart) / (4_800 * dt);
+    } finally {
+      ctrl.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+  };
+  return {
+    iPlus4: await measure(4),
+    iMinus4: await measure(-4),
+    iZero: await measure(0),
+  };
+}
+
+async function runL07ExtrinsicDopingSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{
+  iNCold: number;
+  rhoNCold: number;
+  rhoPCold: number;
+  iN: number;
+  iP: number;
+  iInt: number;
+  rhoNHot: number;
+  rhoPHot: number;
+}> {
+  const run = async (
+    voltage: number,
+    intrinsicSiliconControl: boolean,
+  ): Promise<{
+    iN: number;
+    iP: number;
+    rhoN: number;
+    rhoP: number;
+  }> => {
+    const session = new SimulationSession('f7b-extrinsic-doping');
+    session.scene.seed = seed;
+    if (intrinsicSiliconControl) {
+      paintRect(session.scene, 8, 5, 24, 8, MaterialCode.Silicon);
+      paintRect(session.scene, 8, 12, 24, 15, MaterialCode.Silicon);
+    }
+    session.stepsPerFrame = 16;
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.stepsPerFrame = 16;
+      ctrl.session.running = true;
+      ctrl.setSource(voltage, true);
+      await advanceDcSteps(ctrl, 1_600);
+      const probes = ctrl.session.probes;
+      const idxN = probes.findIndex((p) => p.label === 'I_n');
+      const idxP = probes.findIndex((p) => p.label === 'I_p');
+      const spf = Math.max(1, ctrl.session.stepsPerFrame);
+      const windowFrames = Math.ceil(1_800 / spf);
+      let sumN = 0;
+      let sumP = 0;
+      let rhoN = 0;
+      let rhoP = 0;
+      let rhoSamples = 0;
+      for (let f = 0; f < windowFrames; f++) {
+        const diag = await ctrl.stepFrameSettled();
+        sumN += evaluateProbe(probes[idxN]!, ctrl.state, diag, idxN);
+        sumP += evaluateProbe(probes[idxP]!, ctrl.state, diag, idxP);
+        if (f % 5 === 0) {
+          const snap = await ctrl.gpuEngine!.readSnapshot();
+          rhoN += meanRhoRegion(snap.rho, ctrl.state.grid.nx, 16, 48, 9, 17);
+          rhoP += meanRhoRegion(snap.rho, ctrl.state.grid.nx, 16, 48, 23, 31);
+          rhoSamples++;
+        }
+      }
+      const denom = Math.max(1, windowFrames);
+      return {
+        iN: sumN / denom,
+        iP: sumP / denom,
+        rhoN: rhoN / Math.max(1, rhoSamples),
+        rhoP: rhoP / Math.max(1, rhoSamples),
+      };
+    } finally {
+      ctrl.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+  };
+
+  const cold = await run(0, false);
+  const hot = await run(2.0, false);
+  const intrinsic = await run(2.0, true);
+  return {
+    iNCold: cold.iN,
+    rhoNCold: cold.rhoN,
+    rhoPCold: cold.rhoP,
+    iN: hot.iN,
+    iP: hot.iP,
+    iInt: 0.5 * (intrinsic.iN + intrinsic.iP),
+    rhoNHot: hot.rhoN,
+    rhoPHot: hot.rhoP,
+  };
+}
+
+async function runL08SteadyDcSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ iFwd: number; iRev: number }> {
+  const run = async (voltage: number): Promise<number> => {
+    const session = new SimulationSession('f8-pn-diode');
+    session.scene.seed = seed;
+    session.stepsPerFrame = 4;
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.stepsPerFrame = 4;
+      ctrl.session.running = true;
+      ctrl.setSource(voltage, true);
+      await advanceDcSteps(ctrl, 1_600);
+      const idx = ctrl.session.probes.findIndex((p) => p.label === 'I_diode');
+      const probe = ctrl.session.probes[idx]!;
+      const spf = Math.max(1, ctrl.session.stepsPerFrame);
+      const windowFrames = Math.ceil(1_000 / spf);
+      let sum = 0;
+      for (let f = 0; f < windowFrames; f++) {
+        const diag = await ctrl.stepFrameSettled();
+        sum += evaluateProbe(probe, ctrl.state, diag, idx);
+      }
+      return sum / Math.max(1, windowFrames);
+    } finally {
+      ctrl.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+  };
+  return { iFwd: await run(13.0), iRev: await run(-6.0) };
+}
+
+async function runL10MosfetSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{
+  iDsOff: number;
+  iDsOn: number;
+  freeOx: number;
+  freedOx: number;
+  semiInOxOrGate: number;
+  netOxRate: number;
+}> {
+  const run = async (
+    vgs: number,
+  ): Promise<{
+    iDs: number;
+    freeOx: number;
+    freedOx: number;
+    semiInOxOrGate: number;
+    netOxRate: number;
+  }> => {
+    const session = new SimulationSession('f9-mosfet-transistor');
+    session.scene.seed = seed;
+    session.scene.source = { voltage: 2.5, on: true };
+    session.lastGateVoltage = vgs;
+    session.stepsPerFrame = 4;
+    session.probes.push({
+      id: 'c-ox-7125',
+      type: 'ammeter',
+      label: 'I_ox7125',
+      x0: 0,
+      y0: 7.125,
+      x1: 32,
+      y1: 7.125,
+    });
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.stepsPerFrame = 4;
+      ctrl.session.running = true;
+      ctrl.setSource(2.5, true);
+      ctrl.setGateVoltage(vgs);
+      const engine = ctrl.gpuEngine!;
+      const probeIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_drain');
+      const ammeterIndex = ctrl.session.probes
+        .filter((p) => p.type === 'ammeter')
+        .findIndex((p) => p.id === 'c-ox-7125');
+      const spf = Math.max(1, ctrl.session.stepsPerFrame);
+      const windowFrames = Math.ceil(600 / spf);
+      const dt = ctrl.state.world.dt;
+      await advanceDcSteps(ctrl, 400);
+      const startSnap = await engine.readSnapshot();
+      const countStart = startSnap.counters[ammeterIndex]!;
+      const dInsStart = insulatorHostedCount(ctrl.state, startSnap);
+      let sumI = 0;
+      let freeOx = 0;
+      let freedOx = 0;
+      let semiInOxOrGate = 0;
+      for (let f = 0; f < windowFrames; f++) {
+        const diag = await ctrl.stepFrameSettled();
+        sumI += evaluateProbe(ctrl.session.probes[probeIdx]!, ctrl.state, diag, probeIdx);
+        if (f % 5 === 0) {
+          const snap = await engine.readSnapshot();
+          const counts = oxideRegionCounts(ctrl.state, snap);
+          freeOx = Math.max(freeOx, counts.freeOx);
+          freedOx = Math.max(freedOx, counts.freedOx);
+          semiInOxOrGate = Math.max(semiInOxOrGate, counts.semiInOxOrGate);
+        }
+      }
+      const endSnap = await engine.readSnapshot();
+      const countEnd = endSnap.counters[ammeterIndex]!;
+      const dInsEnd = insulatorHostedCount(ctrl.state, endSnap);
+      const netOxRate =
+        Math.abs(countEnd - countStart - (dInsEnd - dInsStart)) /
+        (Math.max(1, windowFrames) * spf * dt);
+      return {
+        iDs: sumI / Math.max(1, windowFrames),
+        freeOx,
+        freedOx,
+        semiInOxOrGate,
+        netOxRate,
+      };
+    } finally {
+      ctrl.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+  };
+
+  const off = await run(0);
+  const on = await run(7.5);
+  return {
+    iDsOff: off.iDs,
+    iDsOn: on.iDs,
+    freeOx: Math.max(off.freeOx, on.freeOx),
+    freedOx: Math.max(off.freedOx, on.freedOx),
+    semiInOxOrGate: Math.max(off.semiInOxOrGate, on.semiInOxOrGate),
+    netOxRate: Math.max(off.netOxRate, on.netOxRate),
+  };
+}
+
+async function runMetalTempSweepSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ iCold: number; iHot: number; meanFreeCold: number; meanFreeHot: number }> {
+  const run = async (temperature: number): Promise<{ i: number; meanFree: number }> => {
+    const session = new SimulationSession('f6-metal-temperature');
+    session.scene.seed = seed;
+    session.scene.source = { voltage: 3.0, on: true };
+    session.world.surroundingsTemperature = temperature;
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.running = true;
+      const idx = ctrl.session.probes.findIndex((p) => p.label === 'I_metal');
+      const spf = Math.max(1, ctrl.session.stepsPerFrame);
+      const warmFrames = Math.ceil(400 / spf);
+      const windowFrames = Math.ceil(1_200 / spf);
+      let sumI = 0;
+      let freeSum = 0;
+      let freeSamples = 0;
+      for (let f = 0; f < warmFrames + windowFrames; f++) {
+        const diag = await ctrl.stepFrameSettled();
+        if (f < warmFrames) continue;
+        sumI += evaluateProbe(ctrl.session.probes[idx]!, ctrl.state, diag, idx);
+        if ((f - warmFrames) % 10 === 0) {
+          const snap = await ctrl.gpuEngine!.readSnapshot();
+          let free = 0;
+          for (let k = 0; k < snap.electrons.bound.length; k++) {
+            if (snap.electrons.bound[k] === ElectronBoundState.Free) free++;
+          }
+          freeSum += free;
+          freeSamples++;
+        }
+      }
+      return {
+        i: Math.abs(sumI / Math.max(1, windowFrames)),
+        meanFree: freeSum / Math.max(1, freeSamples),
+      };
+    } finally {
+      ctrl.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+  };
+
+  const cold = await run(0.25);
+  const hot = await run(0.85);
+  return {
+    iCold: cold.i,
+    iHot: hot.i,
+    meanFreeCold: cold.meanFree,
+    meanFreeHot: hot.meanFree,
+  };
+}
+
 export async function runContractJob(
   device: GPUDevice,
   job: ContractJob,
@@ -1335,6 +2168,40 @@ export async function runContractJob(
     case 'l04AcStep3': {
       const iAcRms = await runL04AcStep3(device, job.seed);
       return { jobIndex: job.jobIndex, kind: 'l04AcStep3', iAcRms };
+    }
+    case 'tier1ZeroBiasEquilibrium': {
+      const res = await runTier1ZeroBiasEquilibriumSeed(job.sceneId, job.seed, device);
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1ZeroBiasEquilibrium',
+        sceneId: job.sceneId,
+        ...res,
+      };
+    }
+    case 'tier1BilateralOhmic': {
+      const res = await runTier1BilateralOhmicSeed(job.species, job.seed, device);
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1BilateralOhmic',
+        species: job.species,
+        ...res,
+      };
+    }
+    case 'l07ExtrinsicDoping': {
+      const res = await runL07ExtrinsicDopingSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'l07ExtrinsicDoping', ...res };
+    }
+    case 'l08SteadyDc': {
+      const res = await runL08SteadyDcSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'l08SteadyDc', ...res };
+    }
+    case 'l10Mosfet': {
+      const res = await runL10MosfetSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'l10Mosfet', ...res };
+    }
+    case 'metalTempSweep': {
+      const res = await runMetalTempSweepSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'metalTempSweep', ...res };
     }
   }
 }
@@ -1719,6 +2586,181 @@ export function summarizeLessonContracts(
     };
   }
 
+  let tier1ZeroBiasEquilibrium: Tier1ZeroBiasEquilibriumSummary | null = null;
+  if (cfg.includeTier1ZeroBiasEquilibrium) {
+    const scenes: Tier1ZeroBiasSceneSummary[] = [];
+    for (const sceneId of TIER1_ZERO_BIAS_SCENE_IDS) {
+      const meanISeedMeans: number[] = [];
+      const maxEnergyRelDriftSeedMeans: number[] = [];
+      for (let k = 0; k < cfg.seeds.length; k++) {
+        const seed = cfg.seeds[k]!;
+        const res = nextResult(
+          'tier1ZeroBiasEquilibrium',
+          (j) => j.sceneId === sceneId && j.seed === seed && j.seedIndex === k,
+        );
+        meanISeedMeans.push(res.meanI);
+        maxEnergyRelDriftSeedMeans.push(res.maxEnergyRelDrift);
+      }
+      scenes.push({ sceneId, meanISeedMeans, maxEnergyRelDriftSeedMeans });
+    }
+    tier1ZeroBiasEquilibrium = { scenes };
+  }
+
+  let tier1BilateralOhmic: Tier1BilateralOhmicSummary | null = null;
+  if (cfg.includeTier1BilateralOhmic) {
+    const species: Tier1BilateralOhmicSpeciesSummary[] = [];
+    for (const speciesId of ['donor', 'acceptor'] as const) {
+      const iPlus4SeedMeans: number[] = [];
+      const iMinus4SeedMeans: number[] = [];
+      const iZeroSeedMeans: number[] = [];
+      const ratioSeedMeans: number[] = [];
+      for (let k = 0; k < cfg.seeds.length; k++) {
+        const seed = cfg.seeds[k]!;
+        const res = nextResult(
+          'tier1BilateralOhmic',
+          (j) => j.species === speciesId && j.seed === seed && j.seedIndex === k,
+        );
+        iPlus4SeedMeans.push(res.iPlus4);
+        iMinus4SeedMeans.push(res.iMinus4);
+        iZeroSeedMeans.push(res.iZero);
+        ratioSeedMeans.push(Math.abs(res.iPlus4 / res.iMinus4));
+      }
+      const iPlus4Mean = mean(iPlus4SeedMeans);
+      const iMinus4Mean = mean(iMinus4SeedMeans);
+      species.push({
+        species: speciesId,
+        iPlus4SeedMeans,
+        iMinus4SeedMeans,
+        iZeroSeedMeans,
+        ratioSeedMeans,
+        iPlus4Mean,
+        iMinus4Mean,
+        meanRatio: Math.abs(iPlus4Mean / iMinus4Mean),
+      });
+    }
+    tier1BilateralOhmic = { species };
+  }
+
+  let l07ExtrinsicDoping: L07ExtrinsicDopingSummary | null = null;
+  if (cfg.includeL07ExtrinsicDoping && hasPreset('f7b-extrinsic-doping')) {
+    const iNColdSeedMeans: number[] = [];
+    const rhoNColdSeedMeans: number[] = [];
+    const rhoPColdSeedMeans: number[] = [];
+    const iNSeedMeans: number[] = [];
+    const iPSeedMeans: number[] = [];
+    const iIntSeedMeans: number[] = [];
+    const rNSeedMeans: number[] = [];
+    const rPSeedMeans: number[] = [];
+    const rhoNHotSeedMeans: number[] = [];
+    const rhoPHotSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('l07ExtrinsicDoping', (j) => j.seed === seed && j.seedIndex === k);
+      iNColdSeedMeans.push(Math.abs(res.iNCold));
+      rhoNColdSeedMeans.push(res.rhoNCold);
+      rhoPColdSeedMeans.push(res.rhoPCold);
+      const iN = Math.abs(res.iN);
+      const iP = Math.abs(res.iP);
+      const iInt = Math.abs(res.iInt);
+      iNSeedMeans.push(iN);
+      iPSeedMeans.push(iP);
+      iIntSeedMeans.push(iInt);
+      rNSeedMeans.push(iN / Math.max(1e-4, iInt));
+      rPSeedMeans.push(iP / Math.max(1e-4, iInt));
+      rhoNHotSeedMeans.push(res.rhoNHot);
+      rhoPHotSeedMeans.push(res.rhoPHot);
+    }
+    l07ExtrinsicDoping = {
+      iNColdSeedMeans,
+      rhoNColdSeedMeans,
+      rhoPColdSeedMeans,
+      iNSeedMeans,
+      iPSeedMeans,
+      iIntSeedMeans,
+      rNSeedMeans,
+      rPSeedMeans,
+      rhoNHotSeedMeans,
+      rhoPHotSeedMeans,
+    };
+  }
+
+  let l08SteadyDc: L08SteadyDcSummary | null = null;
+  if (cfg.includeL08SteadyDc && hasPreset('f8-pn-diode')) {
+    const iFwdSeedMeans: number[] = [];
+    const iRevSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('l08SteadyDc', (j) => j.seed === seed && j.seedIndex === k);
+      iFwdSeedMeans.push(res.iFwd);
+      iRevSeedMeans.push(res.iRev);
+    }
+    l08SteadyDc = { iFwdSeedMeans, iRevSeedMeans };
+  }
+
+  let l10Mosfet: L10MosfetSummary | null = null;
+  if (cfg.includeL10Mosfet && hasPreset('f9-mosfet-transistor')) {
+    const iDsOffSeedMeans: number[] = [];
+    const iDsOnSeedMeans: number[] = [];
+    const freeOxSeedMeans: number[] = [];
+    const freedOxSeedMeans: number[] = [];
+    const semiInOxOrGateSeedMeans: number[] = [];
+    const netOxRateSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('l10Mosfet', (j) => j.seed === seed && j.seedIndex === k);
+      iDsOffSeedMeans.push(res.iDsOff);
+      iDsOnSeedMeans.push(res.iDsOn);
+      freeOxSeedMeans.push(res.freeOx);
+      freedOxSeedMeans.push(res.freedOx);
+      semiInOxOrGateSeedMeans.push(res.semiInOxOrGate);
+      netOxRateSeedMeans.push(res.netOxRate);
+    }
+    l10Mosfet = {
+      iDsOffSeedMeans,
+      iDsOnSeedMeans,
+      freeOxSeedMeans,
+      freedOxSeedMeans,
+      semiInOxOrGateSeedMeans,
+      netOxRateSeedMeans,
+    };
+  }
+
+  let metalTempSweep: MetalTempSweepSummary | null = null;
+  if (cfg.includeMetalTempSweep && hasPreset('f6-metal-temperature')) {
+    const iColdSeedMeans: number[] = [];
+    const iHotSeedMeans: number[] = [];
+    const meanFreeColdSeedMeans: number[] = [];
+    const meanFreeHotSeedMeans: number[] = [];
+    const iRatioSeedMeans: number[] = [];
+    const meanFreeRatioSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('metalTempSweep', (j) => j.seed === seed && j.seedIndex === k);
+      iColdSeedMeans.push(res.iCold);
+      iHotSeedMeans.push(res.iHot);
+      meanFreeColdSeedMeans.push(res.meanFreeCold);
+      meanFreeHotSeedMeans.push(res.meanFreeHot);
+      iRatioSeedMeans.push(res.iHot / Math.max(1e-12, res.iCold));
+      meanFreeRatioSeedMeans.push(
+        res.meanFreeHot / Math.max(1e-12, res.meanFreeCold),
+      );
+    }
+    metalTempSweep = {
+      iColdSeedMeans,
+      iHotSeedMeans,
+      meanFreeColdSeedMeans,
+      meanFreeHotSeedMeans,
+      iRatioSeedMeans,
+      meanFreeRatioSeedMeans,
+      iColdMean: mean(iColdSeedMeans),
+      iHotMean: mean(iHotSeedMeans),
+      meanFreeColdMean: mean(meanFreeColdSeedMeans),
+      meanFreeHotMean: mean(meanFreeHotSeedMeans),
+      meanIRatio: mean(iRatioSeedMeans),
+      meanFreeRatio: mean(meanFreeRatioSeedMeans),
+    };
+  }
+
   if (cursor !== meta.jobs.length) {
     throw new Error(
       `meta.jobs disagrees with meta.opts: consumed ${cursor} of ${meta.jobs.length} jobs`,
@@ -1741,6 +2783,12 @@ export function summarizeLessonContracts(
     l03NeckScaling,
     l04DcStep1,
     l04Matrix,
+    tier1ZeroBiasEquilibrium,
+    tier1BilateralOhmic,
+    l07ExtrinsicDoping,
+    l08SteadyDc,
+    l10Mosfet,
+    metalTempSweep,
   };
 }
 

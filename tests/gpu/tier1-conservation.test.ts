@@ -13,8 +13,20 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { closedBox } from './helpers/microScenes.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import type { WorldSettings } from '../../src/sim/world.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { evaluatorContext, snapshotEnergy } from '../../src/webgpu/evaluators.js';
+
+const UNDAMPED_FULL_WORLD: Partial<WorldSettings> = {
+  dampedWall: false,
+  mirrorBoundaryCore: false,
+  latticeScattering: 'full',
+  c: 10,
+  coreRepulsion: 2.0,
+  coreRadius: 0.3,
+  heatExchangeRate: 0,
+  surroundingsTemperature: 0.5,
+};
 
 let device: GPUDevice;
 
@@ -29,7 +41,7 @@ afterAll(() => {
 describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)', () => {
   it('F6.1: Total energy drift <= 2% over 2,000 steps in closed conducting box', async () => {
     await withValidationScope(device, async () => {
-      const state = buildSimState(closedBox(20, 20, 11), { heatExchangeRate: 0 });
+      const state = buildSimState(closedBox(20, 20, 11), UNDAMPED_FULL_WORLD);
       const ctx = evaluatorContext(state);
       const gpu = await WebGPUEngine.create(device, state);
 
@@ -52,7 +64,7 @@ describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)'
 
   it('F6.2: Conservative energy exchange between particles and EM Yee grid over 100 steps', async () => {
     await withValidationScope(device, async () => {
-      const state = buildSimState(closedBox(16, 16, 12), { heatExchangeRate: 0 });
+      const state = buildSimState(closedBox(16, 16, 12), UNDAMPED_FULL_WORLD);
       const ctx = evaluatorContext(state);
       const gpu = await WebGPUEngine.create(device, state);
 
@@ -95,7 +107,7 @@ describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)'
           K: number,
         ): Promise<{ slope: number; max100: number; uf0: number }> {
           const state = buildSimState(closedBox(20, 20, seed), {
-            heatExchangeRate: 0,
+            ...UNDAMPED_FULL_WORLD,
             fermiPressure: K,
             dt,
           });

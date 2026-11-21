@@ -183,7 +183,7 @@ describe('SimParams packing', () => {
 
     expect(u32[32]).toBe(16); // minusSiteCount at offset 128
     expect(u32[33]).toBe(16); // plusSiteCount at offset 132
-    expect(u32[34]).toBe(0); // _pad0 at offset 136
+    expect(u32[34]).toBe(6); // _pad0: SIM_FLAG_DAMPED_WALL | SIM_FLAG_MIRROR_BOUNDARY_CORE
     expect(f32[35]).toBeCloseTo(0); // fermiPressure at offset 140
   });
 
@@ -228,15 +228,13 @@ describe('SimParams packing', () => {
     expect(unpacked.dampedWall).toBe(true);
     expect(unpacked.mirrorBoundaryCore).toBe(true);
     expect(unpacked.wallRestitution).toBe(1.0);
-    expect(unpacked.dirichletRelaxation).toBe(true);
-    expect(unpacked.junctionBarriers).toBe(true);
   });
 
   it('packs and unpacks usePinnedPhi when set', () => {
     const withPinned = { ...sampleParams, usePinnedPhi: 1 };
     const buf = packSimParams(withPinned);
     const u32 = new Uint32Array(buf);
-    expect(u32[34]).toBe(1); // usePinnedPhi at offset 136
+    expect(u32[34]).toBe(1 | 6); // usePinnedPhi | default regime bits at offset 136
 
     const unpacked = unpackSimParams(buf);
     expect(unpacked.usePinnedPhi).toBe(1);
@@ -250,16 +248,12 @@ describe('SimParams packing', () => {
       usePinnedPhi: 1,
       dampedWall: false,
       mirrorBoundaryCore: false,
-      dirichletRelaxation: false,
-      junctionBarriers: false,
       wallRestitution: 0.6,
     };
     const unpacked = unpackSimParams(packSimParams(decoupled));
     expect(unpacked.usePinnedPhi).toBe(1);
     expect(unpacked.dampedWall).toBe(false);
     expect(unpacked.mirrorBoundaryCore).toBe(false);
-    expect(unpacked.dirichletRelaxation).toBe(false);
-    expect(unpacked.junctionBarriers).toBe(false);
     expect(unpacked.wallRestitution).toBeCloseTo(0.6, 4);
 
     // Legacy core radius with every regime flag explicitly overridden on.
@@ -268,45 +262,39 @@ describe('SimParams packing', () => {
       coreRadius: 0.2,
       dampedWall: true,
       mirrorBoundaryCore: true,
-      dirichletRelaxation: true,
-      junctionBarriers: true,
     };
     const u2 = unpackSimParams(packSimParams(legacyOn));
     expect(u2.usePinnedPhi).toBeUndefined();
     expect(u2.dampedWall).toBe(true);
     expect(u2.mirrorBoundaryCore).toBe(true);
-    expect(u2.dirichletRelaxation).toBe(true);
-    expect(u2.junctionBarriers).toBe(true);
     // Default restitution is elastic (1.0) in both regimes.
     expect(u2.wallRestitution).toBe(1.0);
   });
 
-  it('keeps the flag word zero when regime flags equal the coreRadius default', () => {
-    const legacyDefault = {
+  it('packs the frozen default regime as 6 and keeps the word zero when both bits are clear', () => {
+    const noRegime = {
       ...sampleParams,
       coreRadius: 0.2,
       dampedWall: false,
       mirrorBoundaryCore: false,
       wallRestitution: 1.0,
-      dirichletRelaxation: false,
-      junctionBarriers: false,
     };
-    expect(new Uint32Array(packSimParams(legacyDefault))[34]).toBe(0);
-    expect(new Uint32Array(packSimParams(sampleParams))[34]).toBe(0);
+    expect(new Uint32Array(packSimParams(noRegime))[34]).toBe(0);
+    expect(new Uint32Array(packSimParams(sampleParams))[34]).toBe(6);
   });
 
   it('round-trips hasElectrodes (bit 24) through packSimParams -> unpackSimParams', () => {
     const withElectrodes = { ...sampleParams, hasElectrodes: true };
     const buf = packSimParams(withElectrodes);
     const u32 = new Uint32Array(buf);
-    expect(u32[34]).toBe(SIM_FLAG_HAS_ELECTRODES);
+    expect(u32[34]).toBe(SIM_FLAG_HAS_ELECTRODES | 6);
 
     const unpacked = unpackSimParams(buf);
     expect(unpacked.hasElectrodes).toBe(true);
 
     const withoutElectrodes = { ...sampleParams, hasElectrodes: false };
     const bufWithout = packSimParams(withoutElectrodes);
-    expect(new Uint32Array(bufWithout)[34]).toBe(0);
+    expect(new Uint32Array(bufWithout)[34]).toBe(6);
     expect(unpackSimParams(bufWithout).hasElectrodes).toBeUndefined();
   });
 

@@ -17,7 +17,7 @@ describe('WebGPU benchmark harness', () => {
     const result = await runBenchmark(device, 'F7', { steps: 50, batch: 25, warmupSteps: 0 });
 
     expect(result.scene).toBe('F7');
-    expect(result.particles).toBe(3000);
+    expect(result.particles).toBe(1200);
     expect(result.sites).toBe(1200);
     expect(result.fieldCells).toBe(4800);
     expect(result.steps).toBe(50);

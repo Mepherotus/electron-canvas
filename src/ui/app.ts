@@ -2213,7 +2213,6 @@ export async function initApp(): Promise<void> {
     'setting-dx',
     'setting-dt',
     'setting-repulsion',
-    'setting-coupling',
   ];
   for (const id of worldSettingInputIds) {
     const input = document.getElementById(id);

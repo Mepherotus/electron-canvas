@@ -15,6 +15,7 @@ import { mixedScene } from './helpers/scenes.js';
 import { metalBlockScene } from '../sim/helpers.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import type { WorldSettings } from '../../src/sim/world.js';
 import { ElectronBoundState } from '../../src/sim/particles.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { DepositStage } from '../../src/webgpu/stages/deposit.js';
@@ -27,6 +28,17 @@ import {
   poissonResidual,
   continuityResidual,
 } from '../../src/webgpu/evaluators.js';
+
+const UNDAMPED_FULL_WORLD: Partial<WorldSettings> = {
+  dampedWall: false,
+  mirrorBoundaryCore: false,
+  latticeScattering: 'full',
+  c: 10,
+  coreRepulsion: 2.0,
+  coreRadius: 0.3,
+  heatExchangeRate: 0,
+  surroundingsTemperature: 0.5,
+};
 
 let device: GPUDevice;
 
@@ -69,6 +81,46 @@ describe('Dawn GPU evaluators and validation guard', () => {
     });
   });
 
+  it(
+    'U3: stepped encodeAdvanceE relaxes read-only phi on a charged conducting box without a manual relaxPhi dispatch',
+    async () => {
+      await withValidationScope(device, async () => {
+        const scene = createScene(10, 8, 21);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 2, 2, 8, 6, MaterialCode.Metal);
+        scene.source = { voltage: 3.0, on: true };
+        const state = buildSimState(scene);
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          gpu.step(40);
+          await gpu.state.device.queue.onSubmittedWorkDone();
+          const nx = gpu.state.layout.nx;
+          const ny = gpu.state.layout.ny;
+          const stride = nx + 1;
+          const totalNodes = stride * (ny + 1);
+          const phiBuffer = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.phi));
+          const rhoBuffer = new Float32Array(await gpu.state.readBuffer(gpu.state.buffers.rho));
+          const phi = phiBuffer.slice(0, totalNodes);
+          const rho = rhoBuffer.slice(0, totalNodes);
+          expectPositiveNorm('stepped diagnostic phi', phi);
+          const residual = poissonResidual(
+            phi,
+            rho,
+            nx,
+            ny,
+            state.world.dx,
+            state.world.epsilon0,
+          );
+          expect(Number.isFinite(residual)).toBe(true);
+          expect(residual).toBeLessThan(0.05);
+        } finally {
+          gpu.destroy();
+        }
+      });
+    },
+    120_000,
+  );
+
   it('Rank 1 momentum conservation: |dP_e + dP_n| stays within rounding budget over 100 push-only steps', async () => {
     await withValidationScope(device, async () => {
       const width = 24;
@@ -78,7 +130,7 @@ describe('Dawn GPU evaluators and validation guard', () => {
       scene.fieldBoundary = 'conducting';
 
       const state = buildSimState(scene, {
-        heatExchangeRate: 0,
+        ...UNDAMPED_FULL_WORLD,
         nucleusSpring: 0,
         fermiPressure: 0,
       });
@@ -152,7 +204,7 @@ describe('Dawn GPU evaluators and validation guard', () => {
     await withValidationScope(device, async () => {
       const scene = metalBlockScene();
       scene.fieldBoundary = 'conducting';
-      const state = buildSimState(scene, { heatExchangeRate: 0 });
+      const state = buildSimState(scene, UNDAMPED_FULL_WORLD);
       const ctx = evaluatorContext(state);
 
       const gpu = await WebGPUEngine.create(device, state);

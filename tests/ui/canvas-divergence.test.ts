@@ -9,7 +9,7 @@ import {
   DEFAULT_MATERIALS,
   resetMaterialsToDefault,
 } from '../../src/sim/materials.js';
-import { DEFAULT_WORLD, DEFAULT_RELAX_COUPLING, StabilityError } from '../../src/sim/world.js';
+import { DEFAULT_WORLD, StabilityError } from '../../src/sim/world.js';
 import { applyPatchMaterials } from '../../src/sim/morph.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { exportLessonPresetToJson } from '../../src/ui/lessonExport.js';

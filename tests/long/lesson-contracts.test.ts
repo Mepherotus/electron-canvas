@@ -35,18 +35,25 @@ import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
 import {
   ZERO_BIAS_WINDOW_STEPS,
   collectLessonContracts,
+  mean,
   planPresetSteps,
   type ChannelContractSummary,
   type EdgeDensityContractSummary,
   type InductorTransientSummary,
   type L03NeckScalingContractSummary,
   type L04DcConditionSummary,
+  type L07ExtrinsicDopingSummary,
+  type L08SteadyDcSummary,
+  type L10MosfetSummary,
   type LessonContractsArtifact,
+  type MetalTempSweepSummary,
   type PsuWaveBlockSummary,
   type PsuWaveContractSummary,
   type PsuWaveSeedSummary,
   type SiliconTempSweepSummary,
   type StepContractSummary,
+  type Tier1BilateralOhmicSummary,
+  type Tier1ZeroBiasEquilibriumSummary,
   type ZeroBiasContractSummary,
 } from './helpers/lessonContractsCollect.js';
 
@@ -56,12 +63,18 @@ export type {
   InductorTransientSummary,
   L03NeckScalingContractSummary,
   L04DcConditionSummary,
+  L07ExtrinsicDopingSummary,
+  L08SteadyDcSummary,
+  L10MosfetSummary,
   LessonContractsArtifact,
+  MetalTempSweepSummary,
   PsuWaveBlockSummary,
   PsuWaveContractSummary,
   PsuWaveSeedSummary,
   SiliconTempSweepSummary,
   StepContractSummary,
+  Tier1BilateralOhmicSummary,
+  Tier1ZeroBiasEquilibriumSummary,
   ZeroBiasContractSummary,
 };
 
@@ -87,9 +100,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'lesson-parity',
     key: 'f1-materials-first-principles:2:I_bar',
-    target: 'PHYS-2B',
+    target: 'tier2',
     verification:
-      'L01 Step 2 Semimetal vs Step 1 Insulator conduction contrast in tests/long/lesson-contracts.test.ts; heterojunction Fermi alignment, Ohmic contacts and semimetal calibration owned by PHYS-2B (with 6A-R storyboard corrections)',
+      'L01 Step 2 Semimetal vs Step 1 Insulator conduction contrast in tests/long/lesson-contracts.test.ts; closed in PHYS-2B; remaining L01 T-floor storyboard cleanup tracked in 6A-R',
   },
   {
     source: 'lesson-parity',
@@ -220,16 +233,16 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'lesson-parity',
     key: 'f8-pn-diode:1:V_diode',
-    target: 'PHYS-2B',
+    target: 'tier2',
     verification:
-      'L08 Step 1 unbiased equilibrium (|V_diode(step 1)| < 0.25 V) in tests/long/lesson-contracts.test.ts; junction band alignment and depletion model owned by PHYS-2B',
+      'L08 Step 1 unbiased equilibrium (|V_diode(step 1)| < 0.25 V) in tests/long/lesson-contracts.test.ts; closed in PHYS-2B',
   },
   {
     source: 'lesson-parity',
     key: 'f8-pn-diode:3:V_diode:bound-cpu',
-    target: 'PHYS-2B',
+    target: 'tier2',
     verification:
-      'L08 Step 3 GPU voltmeter bound (|V_diode(step 3)| <= 1.15 * 6.0 = 6.90 V) and forward/reverse rectification in tests/long/lesson-contracts.test.ts; owned by PHYS-2B',
+      'L08 Step 3 GPU voltmeter bound (<= 6.90 V) and neutral-start l08SteadyDc rectification (>= 10x conductance / >= 20x current) in tests/long/lesson-contracts.test.ts; closed in PHYS-2B/PHYS-3',
   },
 
   // 5 entries from tests/long/feasibility-parity.test.ts
@@ -308,9 +321,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F6',
-    target: 'PHYS-3',
+    target: 'tier2',
     verification:
-      'Tier 1 F6.1 and F6.3 closed-box symplectic energy conservation closed in PHYS-1A (tests/gpu/tier1-conservation.test.ts); metal displacementOnly R(T) scaling owned by PHYS-3',
+      'Tier 1 F6.1/F6.3 closed-box energy conservation (PHYS-1A, tests/gpu/tier1-conservation.test.ts) and Classical F6 constant-density metallic effusion contract metalTempSweep (>= 1.30x 3-seed mean current gain inside (1.0, 1.844], meanFree ratio in [0.90, 1.10]) in tests/long/lesson-contracts.test.ts; closed in PHYS-3',
   },
   {
     source: 'feasibility-lesson',
@@ -322,9 +335,9 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
   {
     source: 'feasibility-lesson',
     key: 'F8',
-    target: 'PHYS-2B',
+    target: 'tier1',
     verification:
-      'L08 3-seed PN junction equilibrium and rectification in tests/long/lesson-contracts.test.ts and tests/gpu/sessionController.test.ts; junction band alignment and depletion model owned by PHYS-2B',
+      'Tier 1 F8 discrete-siteX P-type vacancy-drift micro-oracle in tests/gpu/tier1-bonds.test.ts and L08 3-seed PN junction contracts in tests/long/lesson-contracts.test.ts; closed in PHYS-2B/PHYS-3',
   },
 ];
 
@@ -338,6 +351,12 @@ let inductorTransient: InductorTransientSummary;
 let psuWaveContract: PsuWaveContractSummary;
 let zeroBiasContract: ZeroBiasContractSummary;
 let l03NeckScaling: L03NeckScalingContractSummary;
+let tier1ZeroBiasEquilibrium: Tier1ZeroBiasEquilibriumSummary;
+let tier1BilateralOhmic: Tier1BilateralOhmicSummary;
+let l07ExtrinsicDoping: L07ExtrinsicDopingSummary;
+let l08SteadyDc: L08SteadyDcSummary;
+let l10Mosfet: L10MosfetSummary;
+let metalTempSweep: MetalTempSweepSummary;
 
 // Cached scalars verified in passing it(...) tests for companion it.fails(...) tests (rule G3-2)
 let tier2PadEdgeRatios:
@@ -382,6 +401,12 @@ beforeAll(async () => {
   zeroBiasContract = artifact.zeroBiasContract!;
   l03NeckScaling = artifact.l03NeckScaling!;
   l04DcStep1 = artifact.l04DcStep1!;
+  tier1ZeroBiasEquilibrium = artifact.tier1ZeroBiasEquilibrium!;
+  tier1BilateralOhmic = artifact.tier1BilateralOhmic!;
+  l07ExtrinsicDoping = artifact.l07ExtrinsicDoping!;
+  l08SteadyDc = artifact.l08SteadyDc!;
+  l10Mosfet = artifact.l10Mosfet!;
+  metalTempSweep = artifact.metalTempSweep!;
 
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -727,6 +752,128 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(iFwd).toBeGreaterThan(0.20);
     expect(Number.isFinite(iRev) && iRev > 0).toBe(true);
     l08RectificationCurrents = { iFwd, iRev };
+  });
+
+  it('Tier 1 3-seed zero-bias equilibrium: |<I>| < 0.02 A on Metal|Si, MADM and NP against a homogeneous Metal energy-drift control', () => {
+    expect(tier1ZeroBiasEquilibrium.scenes).toHaveLength(4);
+    expect(tier1ZeroBiasEquilibrium.scenes.map((scene) => scene.sceneId)).toEqual([
+      'metal-silicon',
+      'madm',
+      'np',
+      'metal',
+    ]);
+    const control = tier1ZeroBiasEquilibrium.scenes.find((scene) => scene.sceneId === 'metal');
+    expect(control).toBeDefined();
+    expect(control!.maxEnergyRelDriftSeedMeans).toHaveLength(3);
+    for (const scene of tier1ZeroBiasEquilibrium.scenes) {
+      expect(scene.meanISeedMeans).toHaveLength(3);
+      expect(scene.maxEnergyRelDriftSeedMeans).toHaveLength(3);
+      for (let k = 0; k < 3; k++) {
+        expect(Number.isFinite(scene.meanISeedMeans[k]!)).toBe(true);
+        expect(scene.meanISeedMeans[k]!).toBeLessThan(0.02);
+        expect(Number.isFinite(scene.maxEnergyRelDriftSeedMeans[k]!)).toBe(true);
+        if (scene.sceneId !== 'metal') {
+          expect(scene.maxEnergyRelDriftSeedMeans[k]!).toBeLessThanOrEqual(
+            1.45 * control!.maxEnergyRelDriftSeedMeans[k]!,
+          );
+        }
+      }
+    }
+  });
+
+  it('Tier 1 3-seed bilateral Ohmic non-rectification: |I(+4 V) / I(-4 V)| in [0.75, 1.33] for Metal|Donor|Metal and Metal|Acceptor|Metal', () => {
+    expect(tier1BilateralOhmic.species).toHaveLength(2);
+    expect(tier1BilateralOhmic.species.map((entry) => entry.species)).toEqual([
+      'donor',
+      'acceptor',
+    ]);
+    for (const entry of tier1BilateralOhmic.species) {
+      expect(entry.iPlus4SeedMeans).toHaveLength(3);
+      expect(entry.iMinus4SeedMeans).toHaveLength(3);
+      expect(entry.iZeroSeedMeans).toHaveLength(3);
+      expect(entry.ratioSeedMeans).toHaveLength(3);
+      expect(Number.isFinite(entry.iPlus4Mean)).toBe(true);
+      expect(Number.isFinite(entry.iMinus4Mean)).toBe(true);
+      expect(Math.abs(entry.iPlus4Mean)).toBeGreaterThan(0);
+      expect(Math.abs(entry.iMinus4Mean)).toBeGreaterThan(0);
+      for (let k = 0; k < 3; k++) {
+        expect(Number.isFinite(entry.ratioSeedMeans[k]!)).toBe(true);
+      }
+      expect(Number.isFinite(entry.meanRatio)).toBe(true);
+      expect(entry.meanRatio).toBeGreaterThanOrEqual(0.75);
+      expect(entry.meanRatio).toBeLessThanOrEqual(1.33);
+    }
+  });
+
+  it('L07 (f7b-extrinsic-doping) 3-seed extrinsic-doping majority-carrier contract: rN >= 5.0, rP >= 1.5, |I_N| > 2.5 |I_P| and neutral-bar charge bounds', () => {
+    expect(l07ExtrinsicDoping.iNSeedMeans).toHaveLength(3);
+    expect(l07ExtrinsicDoping.rNSeedMeans).toHaveLength(3);
+    expect(l07ExtrinsicDoping.rPSeedMeans).toHaveLength(3);
+    const iNMean = Math.abs(mean(l07ExtrinsicDoping.iNSeedMeans));
+    const iPMean = Math.abs(mean(l07ExtrinsicDoping.iPSeedMeans));
+    const iIntMean = Math.abs(mean(l07ExtrinsicDoping.iIntSeedMeans));
+    expect(Number.isFinite(iNMean) && iNMean > 0).toBe(true);
+    expect(Number.isFinite(iPMean) && iPMean > 0).toBe(true);
+    expect(Number.isFinite(iIntMean) && iIntMean > 0).toBe(true);
+    expect(iNMean / Math.max(1e-4, iIntMean)).toBeGreaterThanOrEqual(5.0);
+    expect(iPMean / Math.max(1e-4, iIntMean)).toBeGreaterThanOrEqual(1.5);
+    expect(iNMean).toBeGreaterThan(2.5 * iPMean);
+    expect(Math.abs(mean(l07ExtrinsicDoping.rhoNColdSeedMeans))).toBeLessThan(0.02);
+    expect(Math.abs(mean(l07ExtrinsicDoping.rhoPColdSeedMeans))).toBeLessThan(0.02);
+    expect(Math.abs(mean(l07ExtrinsicDoping.rhoNHotSeedMeans))).toBeLessThan(0.04);
+    expect(Math.abs(mean(l07ExtrinsicDoping.rhoPHotSeedMeans))).toBeLessThan(0.05);
+  });
+
+  it('L08 (f8-pn-diode) 3-seed neutral-start steady DC rectification: |I_rev| < 0.02 A, mean I_fwd > 0.25 A and conductance ratio >= 10', () => {
+    expect(l08SteadyDc.iFwdSeedMeans).toHaveLength(3);
+    expect(l08SteadyDc.iRevSeedMeans).toHaveLength(3);
+    const iFwdMean = mean(l08SteadyDc.iFwdSeedMeans);
+    const iRevMean = mean(l08SteadyDc.iRevSeedMeans);
+    expect(iFwdMean).toBeGreaterThan(0.25);
+    expect(Math.abs(iRevMean)).toBeLessThan(0.02);
+    const conductanceRatio =
+      (iFwdMean / 13.0) / Math.max(1e-4 / 6.0, Math.abs(iRevMean) / 6.0);
+    expect(conductanceRatio).toBeGreaterThanOrEqual(10.0);
+    // The binding conductance ratio algebraically implies
+    // I_fwd / max(1e-4, |I_rev|) >= 21.67 > 20.0 at 13 V / 6 V bias.
+    expect(iFwdMean / Math.max(1e-4, Math.abs(iRevMean))).toBeGreaterThan(20.0);
+  });
+
+  it('L10 (f9-mosfet-transistor) 3-seed insulated-gate integrity and floating-body inversion: zero oxide carriers, net non-polarization crossing rate < 0.01 A and I_DS(+7.5 V) >= 3x I_DS(0 V)', () => {
+    expect(l10Mosfet.iDsOffSeedMeans).toHaveLength(3);
+    expect(l10Mosfet.iDsOnSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(l10Mosfet.freeOxSeedMeans[k]!).toBe(0);
+      expect(l10Mosfet.freedOxSeedMeans[k]!).toBe(0);
+      expect(l10Mosfet.semiInOxOrGateSeedMeans[k]!).toBe(0);
+      expect(Number.isFinite(l10Mosfet.netOxRateSeedMeans[k]!)).toBe(true);
+      expect(l10Mosfet.netOxRateSeedMeans[k]!).toBeLessThan(0.01);
+    }
+    const iDsOnMean = Math.abs(mean(l10Mosfet.iDsOnSeedMeans));
+    const iDsOffMean = Math.abs(mean(l10Mosfet.iDsOffSeedMeans));
+    expect(iDsOnMean).toBeGreaterThanOrEqual(3.0 * Math.max(1e-3, iDsOffMean));
+  });
+
+  it('Classical F6 (f6-metal-temperature) 3-seed constant-density metallic effusion: mean current gain >= 1.30 inside (1.0, 1.844] with meanFree ratio in [0.90, 1.10]', () => {
+    expect(metalTempSweep.iColdSeedMeans).toHaveLength(3);
+    expect(metalTempSweep.iHotSeedMeans).toHaveLength(3);
+    expect(metalTempSweep.meanFreeColdSeedMeans).toHaveLength(3);
+    expect(metalTempSweep.meanFreeHotSeedMeans).toHaveLength(3);
+    expect(Number.isFinite(metalTempSweep.iColdMean) && metalTempSweep.iColdMean > 0).toBe(true);
+    expect(Number.isFinite(metalTempSweep.iHotMean) && metalTempSweep.iHotMean > 0).toBe(true);
+    expect(metalTempSweep.meanIRatio).toBeGreaterThanOrEqual(1.30);
+    expect(metalTempSweep.iHotMean / metalTempSweep.iColdMean).toBeGreaterThanOrEqual(1.30);
+    expect(metalTempSweep.meanIRatio).toBeGreaterThan(1.0);
+    expect(metalTempSweep.meanIRatio).toBeLessThanOrEqual(1.844);
+    for (let k = 0; k < 3; k++) {
+      expect(metalTempSweep.iRatioSeedMeans[k]!).toBeGreaterThan(1.0);
+      expect(metalTempSweep.meanFreeColdSeedMeans[k]!).toBeGreaterThan(0);
+      expect(metalTempSweep.meanFreeHotSeedMeans[k]!).toBeGreaterThan(0);
+    }
+    expect(metalTempSweep.meanFreeRatio).toBeGreaterThanOrEqual(0.90);
+    expect(metalTempSweep.meanFreeRatio).toBeLessThanOrEqual(1.10);
+    expect(metalTempSweep.meanFreeHotMean / metalTempSweep.meanFreeColdMean).toBeGreaterThanOrEqual(0.90);
+    expect(metalTempSweep.meanFreeHotMean / metalTempSweep.meanFreeColdMean).toBeLessThanOrEqual(1.10);
   });
 
   it('L08 (f8-pn-diode) 3-seed sequential storyboard bounds, depletion widening and conductance rectification', () => {

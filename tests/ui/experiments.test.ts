@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkStability, DEFAULT_WORLD } from '../../src/sim/world.js';
+import { checkStability, DEFAULT_WORLD, resolveWorldSettings } from '../../src/sim/world.js';
 import { MaterialCode } from '../../src/sim/scene.js';
 import {
   buildSimState,
@@ -185,8 +185,9 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(f2.worldOverrides?.latticeScattering).toBe('displacementOnly');
     expect(f2.worldOverrides?.coreRepulsion).toBe(0.45);
     expect(f2.worldOverrides?.coreRadius).toBe(0.5);
-    expect(f2.worldOverrides?.surroundingsTemperature).toBe(0.25);
-    expect(f2.worldOverrides?.pumpRate).toBe(8);
+    const f2World = resolveWorldSettings(f2.worldOverrides);
+    expect(f2World.surroundingsTemperature).toBe(0.25);
+    expect(f2World.pumpRate).toBe(8);
 
     const f4 = getExperimentById('f4-capacitor');
     const f4Scene = f4.buildScene();
@@ -336,7 +337,7 @@ describe('Stage-1 Classroom Experiments', () => {
 
     // Canonical delocalization owns the inductive loop; no legacy low-core-repulsion override.
     expect(preset.worldOverrides?.coreRepulsion).toBe(0.45);
-    expect(preset.worldOverrides?.relaxCoupling).toBeUndefined();
+    expect('relaxCoupling' in (preset.worldOverrides ?? {})).toBe(false);
 
     // Default probes include the coil ammeter and the switch-gap voltmeter.
     expect(preset.defaultProbes).toHaveLength(2);
@@ -477,7 +478,7 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(scene.height).toBe(40);
     expect(scene.source.voltage).toBe(6.0);
     expect(scene.source.on).toBe(true);
-    expect(preset.worldOverrides?.junctionBarriers).toBeUndefined();
+    expect('junctionBarriers' in (preset.worldOverrides ?? {})).toBe(false);
 
     let siliconCount = 0;
     let acceptorCount = 0;

@@ -58,8 +58,8 @@
       "targetFile": "src/sim/simState.ts",
       "targetTest": "tests/sim/simState.test.ts",
       "archetype": "setup-decouples-dirichlet-phi-from-e",
-      "originalSnippet": "relaxDirichletPhi(grid, sweeps, false, world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);",
-      "mutatedSnippet": "relaxDirichletPhi(grid, sweeps, true, world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);",
+      "originalSnippet": "relaxDirichletPhi(grid, sweeps, false);",
+      "mutatedSnippet": "relaxDirichletPhi(grid, sweeps, true);",
       "failureMode": "refreshElectrodes couples initial host Dirichlet phi into grid.ex/grid.ey at t = 0, injecting non-Gauss boundary charge onto grid.ex/ey without corresponding rho_pad and violating t = 0 Gauss's law.",
       "analyticalOracle": "dampedWall + dirichletRelaxation setup Gauss oracle in tests/sim/simState.test.ts: buildSimState satisfies gaussError(state.grid) < 1e-9 at t = 0 even with source.voltage != 0."
     },

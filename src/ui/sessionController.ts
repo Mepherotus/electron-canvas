@@ -35,6 +35,7 @@
 import {
   type SimState,
   buildSimState,
+  computeMaxFreeDensity,
   refreshElectrodes,
   setSource,
   setSwitchOpen,
@@ -48,7 +49,6 @@ import {
 import {
   DEFAULT_WORLD,
   DEFAULT_FERMI_PRESSURE,
-  DEFAULT_RELAX_COUPLING,
   checkStability,
   resolveWorldSettings,
   type WorldSettings,
@@ -62,7 +62,6 @@ import {
 } from '../sim/scene.js';
 import {
   DEFAULT_MATERIALS,
-  isBonded,
   updateMaterialSpec,
   resetMaterialsToDefault,
   type Material,
@@ -134,17 +133,15 @@ export const SETTING_KEY_TO_ID: Record<string, string> = {
   dx: 'setting-dx',
   dt: 'setting-dt',
   coreRepulsion: 'setting-repulsion',
-  relaxCoupling: 'setting-coupling',
 };
 
 export const CANONICAL_WORLD_SETTINGS_DEFAULTS = {
-  c: 10,
-  heatExchangeRate: 0.01,
+  c: 5,
+  heatExchangeRate: 0.1,
   fermiPressure: DEFAULT_FERMI_PRESSURE,
   dx: 0.5,
   dt: 0.025,
   coreRepulsion: 0.45,
-  relaxCoupling: DEFAULT_RELAX_COUPLING,
 } as const;
 
 /**
@@ -411,7 +408,7 @@ export function applyElectrodeConfigPatch(
     state.pump.electrodeIdOfSite,
     voltages,
   );
-  relaxDirichletPhi(state.grid, 16, true, state.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+  relaxDirichletPhi(state.grid, 16, true);
 
   const effectiveV = computeEffectivePSUVoltage(
     state,
@@ -732,7 +729,7 @@ export function getCanvasDivergence(session: SimulationSession): CanvasDivergenc
     structural.push('UI profile edited');
   }
 
-  // 11. World settings changed (every key of DEFAULT_WORLD except surroundingsTemperature, plus relaxCoupling)
+  // 11. World settings changed (every key of DEFAULT_WORLD except surroundingsTemperature)
   const worldKeys = new Set<keyof WorldSettings>([
     ...(Object.keys(DEFAULT_WORLD) as Array<keyof WorldSettings>),
     ...(Object.keys(session.worldOverrides ?? {}) as Array<keyof WorldSettings>),
@@ -741,10 +738,7 @@ export function getCanvasDivergence(session: SimulationSession): CanvasDivergenc
   let worldChanged = false;
   for (const k of worldKeys) {
     if (k === 'surroundingsTemperature') continue;
-    const defaultVal =
-      k === 'relaxCoupling'
-        ? (DEFAULT_WORLD.relaxCoupling ?? DEFAULT_RELAX_COUPLING)
-        : DEFAULT_WORLD[k];
+    const defaultVal = DEFAULT_WORLD[k];
     const effVal = session.worldOverrides?.[k] ?? defaultVal;
     const baseVal = session.preset.worldOverrides?.[k] ?? defaultVal;
     if (effVal !== baseVal) {
@@ -2501,7 +2495,6 @@ export class SimulationSession {
       session.world = { ...session.world, ...state.worldOverrides };
       session.worldOverrides = { ...state.worldOverrides };
       if (
-        session.world.coreRadius > 0.3001 &&
         state.worldOverrides?.coreRepulsion === 2.0 &&
         session.preset.worldOverrides?.coreRepulsion !== undefined &&
         session.preset.worldOverrides.coreRepulsion < 1.0
@@ -2599,22 +2592,7 @@ export class SimulationSession {
             dx: cand,
             surroundingsTemperature: buildT,
           });
-          let maxDensity = 0;
-          const totalSites = session.scene.width * session.scene.height;
-          for (let idx = 0; idx < totalSites; idx++) {
-            const m = session.scene.materials[idx] as MaterialCode;
-            const mat = MATERIALS[m];
-            if (mat) {
-              const freeCapable = isBonded(m)
-                ? (candWorld.junctionBarriers
-                  ? (m === MaterialCode.Donor ? 1 : 0)
-                  : Math.max(0, mat.valence - 4))
-                : mat.valence;
-              if (freeCapable > maxDensity) {
-                maxDensity = freeCapable;
-              }
-            }
-          }
+          const maxDensity = computeMaxFreeDensity(session.scene);
           if (checkStability(candWorld, maxDensity).ok) {
             nextDx = cand;
             break;

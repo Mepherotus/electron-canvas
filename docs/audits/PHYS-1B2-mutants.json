@@ -98,7 +98,7 @@
       "targetFile": "src/webgpu/evaluators.ts",
       "targetTest": "tests/gpu/tier1-relations.test.ts",
       "archetype": "subbox-bath-power-includes-damped-free-electrons",
-      "originalSnippet": "(bState === ElectronBoundState.Bound || (bState === ElectronBoundState.Free && dampedWall))",
+      "originalSnippet": "(bState === ElectronBoundState.Bound || bState === ElectronBoundState.Free)",
       "mutatedSnippet": "(bState === ElectronBoundState.Bound)",
       "failureMode": "subBoxEnergyAndBathPower omits Dunkel-Hanggi Langevin bath heat rejection from free conduction electrons in dampedWall mode, missing > 60% of steady Joule heat removal in metallic resistors.",
       "analyticalOracle": "Tier 1 resistiveLoop Poynting vs. bath Joule energy balance in tests/gpu/tier1-relations.test.ts (and closed-form dampedWall bathPower oracle in tests/webgpu/evaluators.test.ts): balanceError <= 0.32."

@@ -7,7 +7,7 @@
  * - Live `setSource`, `flipPolarity`, `setSwitchOpen`, and `setGateVoltage` mid-run (including `f9-mosfet-transistor` gate charging `|qPadGate| > 1e-3`).
  * - Target-only electrode upload (`buffers.electrodeState[0..16)`): the per-frame UI path never clobbers the GPU's live interior `phi`.
  * - Live-state lesson `cellPatches` (`HOTFIX-3`, `PHYS-0D` `G2-4`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)`, blocking concurrent stepping while `pendingLessonPreparation` is active, and flagging `sceneDirtyForRebuild = true` without GPU validation errors when a patch exceeds existing buffer capacity.
- * - 2-seed (`[1, 2]`) `f8-pn-diode` companion and vacuum-confinement checks (`meanFwdJ > 0.35`, finite positive companion norms, `freeInVacuum === 0`) alongside the synchronous `PHYS-2B`-owned `8x / 2x / 4x` rectification `it.fails` target (`G3-2`).
+ * - 2-seed (`[1, 2]`) `f8-pn-diode` companion and vacuum-confinement checks (`meanFwdJ > 0.35`, finite positive companion norms, `freeInVacuum === 0`) alongside the synchronous `PHYS-2B`-owned `8x / 2x / 4x` rectification assertions (`G3-2`).
  * @anti-scope
  * - Must never issue parallel `mapAsync` readbacks (ADR-0012); all snapshots are awaited sequentially.
  * - Must never let the Dawn `GPU` instance be collected while the device is alive (handled by `helpers/device.ts`).
@@ -190,8 +190,7 @@ describe('SimulationController + WebGPUEngine physical invariants', () => {
         }
         expect(mismatches).toBe(0);
         const hasElectrodes = ctrl.state.pump.electrodes.length > 0;
-        const dampedRegime = ctrl.state.world.dampedWall ?? ctrl.state.world.coreRadius > 0.3001;
-        if (hasElectrodes && dampedRegime && ctrl.state.nuclei.count > 0) {
+        if (hasElectrodes && ctrl.state.nuclei.count > 0) {
           let shielded = 0;
           for (let k = 0; k < ctrl.state.nuclei.count; k++) shielded += cpuShield[k];
           expect(shielded, 'contact/lead nuclei must be shielded at construction').toBeGreaterThan(0);

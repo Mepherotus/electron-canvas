@@ -11,7 +11,6 @@
 import {
   type WorldSettings,
   DEFAULT_WORLD,
-  DEFAULT_RELAX_COUPLING,
   checkStability,
   type StabilityReport,
 } from '../sim/world.js';
@@ -95,10 +94,6 @@ export function populateWorldSettingsModal(
   if (settingRepulsion) {
     settingRepulsion.value = session.world.coreRepulsion.toString();
   }
-  const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
-  if (settingCoupling) {
-    settingCoupling.value = (session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING).toString();
-  }
 
   const dialog = targetDoc.getElementById('dialog-world-settings') as HTMLDialogElement | null;
   if (dialog) {
@@ -123,7 +118,6 @@ export function updateWorldSettingsLiveStatus(
   let settingDx: HTMLInputElement | { value: string } | null = null;
   let settingDt: HTMLInputElement | { value: string } | null = null;
   let settingRepulsion: HTMLInputElement | { value: string } | null = null;
-  let settingCoupling: HTMLInputElement | { value: string } | null = null;
 
   if (targetDoc) {
     settingC = targetDoc.getElementById('setting-c') as (HTMLInputElement | { value: string }) | null;
@@ -132,7 +126,6 @@ export function updateWorldSettingsLiveStatus(
     settingDx = targetDoc.getElementById('setting-dx') as (HTMLSelectElement | { value: string }) | null;
     settingDt = targetDoc.getElementById('setting-dt') as (HTMLInputElement | { value: string }) | null;
     settingRepulsion = targetDoc.getElementById('setting-repulsion') as (HTMLInputElement | { value: string }) | null;
-    settingCoupling = targetDoc.getElementById('setting-coupling') as (HTMLInputElement | { value: string }) | null;
   }
 
   const defaultFermi = session.world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
@@ -142,7 +135,6 @@ export function updateWorldSettingsLiveStatus(
   const parsedDx = settingDx && settingDx.value && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : session.world.dx;
   const parsedDt = settingDt && settingDt.value && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : session.world.dt;
   const parsedRepulsion = settingRepulsion && settingRepulsion.value && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : session.world.coreRepulsion;
-  const parsedCoupling = settingCoupling && settingCoupling.value && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
   const testWorld: WorldSettings = {
     ...session.world,
@@ -152,7 +144,6 @@ export function updateWorldSettingsLiveStatus(
     dx: Number.isFinite(parsedDx) ? parsedDx : session.world.dx,
     dt: Number.isFinite(parsedDt) ? parsedDt : session.world.dt,
     coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : session.world.coreRepulsion,
-    relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
   };
 
   const baseReport = checkStability(testWorld, 1.0);
@@ -280,7 +271,6 @@ export async function applyWorldSettingsModal(
   const settingDx = targetDoc.getElementById('setting-dx') as HTMLSelectElement | null;
   const settingDt = targetDoc.getElementById('setting-dt') as HTMLInputElement | null;
   const settingRepulsion = targetDoc.getElementById('setting-repulsion') as HTMLInputElement | null;
-  const settingCoupling = targetDoc.getElementById('setting-coupling') as HTMLInputElement | null;
 
   const fallbackFermi = app.session.world.fermiPressure ?? DEFAULT_WORLD.fermiPressure ?? 0;
   const parsedC = settingC && settingC.value.trim() !== '' ? parseFloat(settingC.value) : app.session.world.c;
@@ -289,7 +279,6 @@ export async function applyWorldSettingsModal(
   const parsedDx = settingDx && settingDx.value.trim() !== '' ? parseFloat(settingDx.value) : app.session.world.dx;
   const parsedDt = settingDt && settingDt.value.trim() !== '' ? parseFloat(settingDt.value) : app.session.world.dt;
   const parsedRepulsion = settingRepulsion && settingRepulsion.value.trim() !== '' ? parseFloat(settingRepulsion.value) : app.session.world.coreRepulsion;
-  const parsedCoupling = settingCoupling && settingCoupling.value.trim() !== '' ? parseFloat(settingCoupling.value) : (app.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
 
   const testWorld: WorldSettings = {
     ...app.session.world,
@@ -299,7 +288,6 @@ export async function applyWorldSettingsModal(
     dx: Number.isFinite(parsedDx) ? parsedDx : app.session.world.dx,
     dt: Number.isFinite(parsedDt) ? parsedDt : app.session.world.dt,
     coreRepulsion: Number.isFinite(parsedRepulsion) ? parsedRepulsion : app.session.world.coreRepulsion,
-    relaxCoupling: Number.isFinite(parsedCoupling) ? parsedCoupling : (app.session.world.relaxCoupling ?? DEFAULT_RELAX_COUPLING),
   };
 
   const report = checkStability(testWorld, 1.0);
@@ -325,7 +313,6 @@ export async function applyWorldSettingsModal(
   app.session.world.dx = testWorld.dx;
   app.session.world.dt = testWorld.dt;
   app.session.world.coreRepulsion = testWorld.coreRepulsion;
-  app.session.world.relaxCoupling = testWorld.relaxCoupling;
   app.session.worldOverrides = {
     ...(app.session.worldOverrides ?? {}),
     c: testWorld.c,
@@ -334,7 +321,6 @@ export async function applyWorldSettingsModal(
     dx: testWorld.dx,
     dt: testWorld.dt,
     coreRepulsion: testWorld.coreRepulsion,
-    relaxCoupling: testWorld.relaxCoupling,
   };
 
   if (dxChanged) {

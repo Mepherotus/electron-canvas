@@ -4,7 +4,7 @@
  * @anti-scope Must never define WGSL structs without explicit byte offset/size/stride annotations and 16-byte multiple strides; must never import runtime WebGPU or UI modules.
  * @invariants
  * - THE wgsl/common module SHALL maintain exact byte-offset parity between `WGSL_STRUCTS` declarations and the binary packing functions in `src/webgpu/layout.ts`.
- * - THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`) exactly as `packSimFlags` encodes it.
+ * - THE wgsl/common module SHALL decode the `_pad0` flag word in `WGSL_GROUP0` helpers (`paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramWallRestitution`) exactly as `packSimFlags` encodes it, with no `coreRadius` regime inference.
  * - THE wgsl/common module SHALL scale fixed-point atomic accumulations by `CHARGE_SCALE = 131072.0` ($2^{17}$) for charge/current and `FORCE_SCALE = 65536.0` ($2^{16}$) for nuclear reaction forces.
  * - WHEN `sampleForceE` interpolates the electric field for Lorentz force gathering, THE wgsl/common module SHALL evaluate $(S_0(x)S_1(y) E_x, S_1(x)S_0(y) E_y)$ adjoint to Esirkepov edge current deposition.
  * - WHEN `WGSL_SLOT_ANCHOR` computes a bond slot anchor, THE wgsl/common module SHALL handle both directional inter-nuclear bonds (`dir < 4u`) and on-site host-silicon orbitals (`dir == 4u`).
@@ -53,7 +53,7 @@ struct SimParams {
   plusCentroid: vec2<f32>,   // offset 120, size 8
   minusSiteCount: u32,       // offset 128, size 4
   plusSiteCount: u32,        // offset 132, size 4
-  _pad0: u32,                // offset 136, size 4 (flag word: bit0 usePinnedPhi; bits1,2,4,5 regime overrides vs coreRadius > 0.3001; bit6 + bits8-23 wallRestitution; bit24 hasElectrodes; bits3,7,25,26 reserved 0; see packSimFlags)
+  _pad0: u32,                // offset 136, size 4 (flag word: bit0 usePinnedPhi; bit1 dampedWall; bit2 mirrorBoundaryCore; bit6 + bits8-23 wallRestitution; bit24 hasElectrodes; bits3-5,7,25,26 reserved 0; see packSimFlags)
   fermiPressure: f32,        // offset 140, size 4 -> total stride: 144 bytes
 };
 
@@ -126,13 +126,6 @@ export const WGSL_GROUP0 = `
 @group(0) @binding(2) var<uniform> materials: MaterialTable;
 
 // Regime / pin flag word decoding (mirrors packSimFlags in layout.ts).
-// Regime bits are overrides relative to the legacy default coreRadius > 0.3001.
-fn paramDefaultRegime() -> bool {
-  return params.coreRadius > 0.3001;
-}
-fn paramRegimeFlag(bit: u32) -> bool {
-  return paramDefaultRegime() != ((params._pad0 & bit) != 0u);
-}
 fn paramUsePinnedPhi() -> bool {
   return (params._pad0 & 1u) != 0u;
 }
@@ -140,22 +133,16 @@ fn paramHasElectrodes() -> bool {
   return (params._pad0 & (1u << 24u)) != 0u;
 }
 fn paramDampedWall() -> bool {
-  return paramRegimeFlag(2u);
+  return (params._pad0 & 2u) != 0u;
 }
 fn paramMirrorBoundaryCore() -> bool {
-  return paramRegimeFlag(4u);
-}
-fn paramDirichletRelaxation() -> bool {
-  return paramRegimeFlag(16u);
-}
-fn paramJunctionBarriers() -> bool {
-  return paramRegimeFlag(32u);
+  return (params._pad0 & 4u) != 0u;
 }
 fn paramWallRestitution() -> f32 {
   if ((params._pad0 & 64u) != 0u) {
     return f32((params._pad0 >> 8u) & 0xFFFFu) / 65535.0;
   }
-  return select(1.0, 1.0, paramDampedWall());
+  return 1.0;
 }
 fn matEnergyOffset(mat: u32) -> f32 {
   return materials.m[min(mat, 8u)].x;

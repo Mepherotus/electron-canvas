@@ -7,7 +7,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | Module | File | Entry points | Composed storage buffers |
 | :--- | :--- | :--- | ---: |
 | `WGSL_BOND_HELPERS` | `src/webgpu/stages/bonds.ts:27` | 0 | 0 |
-| `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:637` | 7 | 8 |
+| `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:612` | 7 | 8 |
 | `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:18` | 4 | 5 |
 | `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:22` | 10 | 8 |
 | `WGSL_PUMP` | `src/webgpu/stages/pump.ts:19` | 1 | 5 |
@@ -15,13 +15,13 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_THERMOSTAT` | `src/webgpu/stages/thermostat.ts:20` | 4 | 7 |
 | `WGSL_STRUCTS` | `src/webgpu/wgsl/common.ts:17` | 0 | 0 |
 | `WGSL_GROUP0` | `src/webgpu/wgsl/common.ts:123` | 0 | 0 |
-| `WGSL_SITES` | `src/webgpu/wgsl/common.ts:183` | 0 | 0 |
-| `WGSL_FIELD_SAMPLE` | `src/webgpu/wgsl/common.ts:209` | 0 | 0 |
-| `WGSL_SLOT_ANCHOR` | `src/webgpu/wgsl/common.ts:356` | 0 | 0 |
-| `WGSL_FIXED` | `src/webgpu/wgsl/common.ts:407` | 0 | 0 |
+| `WGSL_SITES` | `src/webgpu/wgsl/common.ts:170` | 0 | 0 |
+| `WGSL_FIELD_SAMPLE` | `src/webgpu/wgsl/common.ts:196` | 0 | 0 |
+| `WGSL_SLOT_ANCHOR` | `src/webgpu/wgsl/common.ts:343` | 0 | 0 |
+| `WGSL_FIXED` | `src/webgpu/wgsl/common.ts:394` | 0 | 0 |
 | `WGSL_RENDER_GRID` | `src/webgpu/wgsl/renderShaders.ts:14` | 2 | 4 |
-| `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:447` | 2 | 3 |
-| `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:821` | 4 | 4 |
+| `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:442` | 2 | 3 |
+| `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:816` | 4 | 4 |
 | `WGSL_RNG` | `src/webgpu/wgsl/rng.ts:17` | 0 | 0 |
 
 ## `WGSL_BOND_HELPERS` — `src/webgpu/stages/bonds.ts:27`
@@ -35,9 +35,9 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Functions of `WGSL_BOND_HELPERS`
 
-`isConductorCode`, `isSemiconductorCode`, `isNDopedCode`, `isPAcceptorCode`, `isIntrinsicHostCode`, `isSparseDopantIon`, `effectiveHostCode`, `isEmbeddedDopantIon`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `siteStepOffset`, `posBandOffset`, `nucBandOffset`, `semiContactDoping`, `blocksCrossInterfaceValence`, `fermiSiteDeficit`, `fermiSitePass`, `fermiNodeInvA`, `fermiNodeDeficit`, `snappedNodeWeight`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `claimFreeingNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `claimFreeingNeighborhood3x3`, `freeingNeighborhoodFlagged`, `wonNeighborhood3x3`, `capturePartnerOf`, `findKickPartner`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`
+`isConductorCode`, `isSemiconductorCode`, `isNDopedCode`, `isPAcceptorCode`, `isIntrinsicHostCode`, `isSparseDopantIon`, `effectiveHostCode`, `isEmbeddedDopantIon`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `siteStepOffset`, `posBandOffset`, `nucBandOffset`, `semiContactDoping`, `blocksCrossInterfaceValence`, `fermiSiteDeficit`, `fermiSitePass`, `fermiNodeInvA`, `fermiNodeDeficit`, `snappedNodeWeight`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `claimFreeingNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `claimFreeingNeighborhood3x3`, `freeingNeighborhoodFlagged`, `wonNeighborhood3x3`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`
 
-## `WGSL_BONDS` — `src/webgpu/stages/bonds.ts:637`
+## `WGSL_BONDS` — `src/webgpu/stages/bonds.ts:612`
 
 - Host: `src/webgpu/stages/bonds.ts::WGSL_BONDS` in [src/webgpu/stages/bonds.ts](../../src/webgpu/stages/bonds.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`, `WGSL_SITES`, `WGSL_SLOT_ANCHOR`, `WGSL_BOND_HELPERS`
@@ -289,7 +289,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `plusCentroid: vec2<f32>, // offset 120, size 8`
 - `minusSiteCount: u32, // offset 128, size 4`
 - `plusSiteCount: u32, // offset 132, size 4`
-- `_pad0: u32, // offset 136, size 4 (flag word: bit0 usePinnedPhi; bits1,2,4,5 regime overrides vs coreRadius > 0.3001; bit6 + bits8-23 wallRestitution; bit24 hasElectrodes; bits3,7,25,26 reserved 0; see packSimFlags)`
+- `_pad0: u32, // offset 136, size 4 (flag word: bit0 usePinnedPhi; bit1 dampedWall; bit2 mirrorBoundaryCore; bit6 + bits8-23 wallRestitution; bit24 hasElectrodes; bits3-5,7,25,26 reserved 0; see packSimFlags)`
 - `fermiPressure: f32, // offset 140, size 4 -> total stride: 144 bytes`
 
 ### Struct `CounterLines` (in `WGSL_STRUCTS`)
@@ -376,9 +376,9 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Functions of `WGSL_GROUP0`
 
-`paramDefaultRegime`, `paramRegimeFlag`, `paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramDirichletRelaxation`, `paramJunctionBarriers`, `paramWallRestitution`, `matEnergyOffset`, `matBondStiffness`, `matBindingEnergy`, `matPackedFlags`, `matHasNucleus`, `matBondSlots`, `matValenceElectrons`
+`paramUsePinnedPhi`, `paramHasElectrodes`, `paramDampedWall`, `paramMirrorBoundaryCore`, `paramWallRestitution`, `matEnergyOffset`, `matBondStiffness`, `matBindingEnergy`, `matPackedFlags`, `matHasNucleus`, `matBondSlots`, `matValenceElectrons`
 
-## `WGSL_SITES` — `src/webgpu/wgsl/common.ts:183`
+## `WGSL_SITES` — `src/webgpu/wgsl/common.ts:170`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_SITES` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_BONDS`, `WGSL_PUSH`
@@ -387,7 +387,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `siteAt`, `siteOffset`, `isBondedAt`
 
-## `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:209`
+## `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:196`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_FIELD_SAMPLE` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_PUSH`, `WGSL_THERMOSTAT`
@@ -396,7 +396,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleE`, `sampleForceE`, `sampleB`
 
-## `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:356`
+## `WGSL_SLOT_ANCHOR` — `src/webgpu/wgsl/common.ts:343`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_SLOT_ANCHOR` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_BONDS`, `WGSL_PUSH`
@@ -410,7 +410,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `slotAnchor`
 
-## `WGSL_FIXED` — `src/webgpu/wgsl/common.ts:407`
+## `WGSL_FIXED` — `src/webgpu/wgsl/common.ts:394`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_FIXED` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
 - Included by: `WGSL_PUSH`
@@ -498,7 +498,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleE`, `sampleB`, `sampleRho`, `samplePhi`, `sampleRawVoltageSource`, `sampleConvolvedVoltage`, `siteAt`, `isNonConductingAt`
 
-## `WGSL_RENDER_VECTORS` — `src/webgpu/wgsl/renderShaders.ts:447`
+## `WGSL_RENDER_VECTORS` — `src/webgpu/wgsl/renderShaders.ts:442`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_VECTORS` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 
@@ -576,7 +576,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleJ`, `sampleE`, `sampleB`, `degenerateVector`
 
-## `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:821`
+## `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:816`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_PARTICLES` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 

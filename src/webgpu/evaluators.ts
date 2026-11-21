@@ -15,7 +15,7 @@
  * - WHEN `yeeSubBoxMagneticFlux` is called on a `YeeSubBox`, THE evaluators module SHALL return `sum(Bz) * dx^2` over `i in [i0, i1)`, `j in [j0, j1)` so the discrete Faraday balance `dPhi_B/dt + C(E)` telescopes.
  * - WHEN `yeeSubBoxMagneticEnergy` is called on a `YeeSubBox`, THE evaluators module SHALL return `0.5 * eps0 * c^2 * sum(Bz^2) * dx^2` with `1 / mu0 = eps0 * c^2`.
  * - WHEN `yeeSubBoxElectricCirculation` is called on a `YeeSubBox`, THE evaluators module SHALL accumulate the counter-clockwise boundary loop `oint E . dl` as bottom-minus-top `Ex * dx` plus right-minus-left `Ey * dx`.
- * - WHEN `subBoxEnergyAndBathPower` is called, THE evaluators module SHALL add the exact per-step Dunkel-Hanggi Langevin bath power for in-box `Bound` electrons and, under `dampedWall`, `Free` electrons, plus all in-box nuclei, and restrict `fermiEnergy` to the same sub-box with node weights `1.0`/`0.5`/`0.25`/`0`.
+ * - WHEN `subBoxEnergyAndBathPower` is called, THE evaluators module SHALL add the exact per-step Dunkel-Hanggi Langevin bath power for in-box `Bound` and `Free` electrons plus all in-box nuclei, and restrict `fermiEnergy` to the same sub-box with node weights `1.0`/`0.5`/`0.25`/`0`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
  * @see ../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
@@ -554,7 +554,6 @@ export function subBoxEnergyAndBathPower(
   const bathRate = world.heatExchangeRate;
   const bathT = world.surroundingsTemperature;
   const dt = world.dt;
-  const dampedWall = !!world.dampedWall;
   const bathActive = bathRate > 0 && dt > 0;
   const ghNodes = [-Math.sqrt(3), 0, Math.sqrt(3)];
   const ghWeights = [1 / 6, 2 / 3, 1 / 6];
@@ -624,7 +623,7 @@ export function subBoxEnergyAndBathPower(
 
     if (
       bathActive &&
-      (bState === ElectronBoundState.Bound || (bState === ElectronBoundState.Free && dampedWall))
+      (bState === ElectronBoundState.Bound || bState === ElectronBoundState.Free)
     ) {
       const gammaEff = bathRate / gam0;
       const gDt = gammaEff * dt;

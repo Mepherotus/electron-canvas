@@ -9,10 +9,9 @@ describe('WORLD_SETTINGS_DESCRIPTIONS in strings.ts', () => {
     'dx',
     'dt',
     'coreRepulsion',
-    'relaxCoupling',
   ] as const;
 
-  it('contains entries for all 7 world settings', () => {
+  it('contains entries for all 6 world settings', () => {
     expect(WORLD_SETTINGS_DESCRIPTIONS).toBeDefined();
     for (const key of expectedKeys) {
       expect(WORLD_SETTINGS_DESCRIPTIONS[key], `Missing key: ${key}`).toBeDefined();
@@ -41,7 +40,6 @@ describe('WORLD_SETTINGS_DESCRIPTIONS in strings.ts', () => {
     expect(WORLD_SETTINGS_DESCRIPTIONS.c.stability.formula).toContain('Δx');
     expect(WORLD_SETTINGS_DESCRIPTIONS.dx.stability.formula).toContain('λ_D');
     expect(WORLD_SETTINGS_DESCRIPTIONS.dt.stability.formula).toContain('ω_p');
-    expect(WORLD_SETTINGS_DESCRIPTIONS.relaxCoupling.stability.formula).toContain('0.05');
   });
 
   it('exposes worldSettings in UI_STRINGS', () => {

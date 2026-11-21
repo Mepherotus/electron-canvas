@@ -2463,8 +2463,8 @@
             <span class="setting-symbol">(c)</span>
           </label>
           <div class="setting-input-wrapper">
-            <input type="number" id="setting-c" min="1" max="20" value="10" />
-            <button type="button" class="btn-reset-setting" data-setting="c" title="Reset to default (10)" aria-label="Reset c to default" style="min-width: 48px; min-height: 48px;">↺</button>
+            <input type="number" id="setting-c" min="1" max="20" value="5" />
+            <button type="button" class="btn-reset-setting" data-setting="c" title="Reset to default (5)" aria-label="Reset c to default" style="min-width: 48px; min-height: 48px;">↺</button>
           </div>
         </div>
         <p class="setting-description">Numerical speed of light on the Yee FDTD grid. Slowed down relative to carrier drift velocity so electromagnetic wave propagation and retardation can be visually observed in real time.</p>
@@ -2486,8 +2486,8 @@
             <span class="setting-symbol">(γ)</span>
           </label>
           <div class="setting-input-wrapper">
-            <input type="number" id="setting-heat" min="0" max="0.5" step="0.01" value="0.01" />
-            <button type="button" class="btn-reset-setting" data-setting="heatExchangeRate" title="Reset to default (0.01)" aria-label="Reset heatExchangeRate to default" style="min-width: 48px; min-height: 48px;">↺</button>
+            <input type="number" id="setting-heat" min="0" max="0.5" step="0.01" value="0.1" />
+            <button type="button" class="btn-reset-setting" data-setting="heatExchangeRate" title="Reset to default (0.1)" aria-label="Reset heatExchangeRate to default" style="min-width: 48px; min-height: 48px;">↺</button>
           </div>
         </div>
         <p class="setting-description">Coupling coefficient of the Langevin thermostat transferring kinetic energy between the electron gas and the substrate lattice thermal reservoir.</p>
@@ -2595,29 +2595,6 @@
         <div class="setting-stability">
           <div class="stability-badge"><strong>Stability:</strong> <code>k_core · Δt² / (m_e · r_core) &lt; 1.0</code> &bull; Safe: 0.5 – 6.0</div>
           <p class="stability-warning">Excessive pinball scattering, spurious carrier acceleration, and breakdown of symplectic energy conservation.</p>
-        </div>
-      </article>
-
-      <!-- Card 7: Poisson Longitudinal Coupling (relaxCoupling) -->
-      <article class="world-setting-card" data-setting="relaxCoupling" hidden>
-        <div class="setting-card-header">
-          <label for="setting-coupling" class="setting-label">
-            <span>Poisson Longitudinal Coupling</span>
-            <span class="setting-symbol">(α)</span>
-          </label>
-          <div class="setting-input-wrapper">
-            <input type="number" id="setting-coupling" min="0" max="0.1" step="0.01" value="0.02" />
-            <button type="button" class="btn-reset-setting" data-setting="relaxCoupling" title="Reset to default (0.02)" aria-label="Reset relaxCoupling to default" style="min-width: 48px; min-height: 48px;">↺</button>
-          </div>
-        </div>
-        <p class="setting-description">Coupling fraction injecting incremental electrostatic potential gradients into the Yee electric field while strictly preserving curl-induced Faraday induction.</p>
-        <div class="setting-effects">
-          <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Accelerates electrostatic space-charge neutrality relaxation; if α &gt; 0.05, damps and destroys rotational Faraday induction fields.</div>
-          <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Maximizes fidelity of electromagnetic wave propagation and inductive back-EMF; slower electrostatic charge convergence.</div>
-        </div>
-        <div class="setting-stability">
-          <div class="stability-badge"><strong>Stability:</strong> <code>α ≤ 0.05 (curl-preserving: E = (1 - α)(E + ∇φ_prev) - ∇φ)</code> &bull; Safe: 0.01 – 0.05</div>
-          <p class="stability-warning">Erasure of rotational Faraday induction (∇ × E = -∂B/∂t), loss of inductive back-EMF, and artificial electromagnetic damping.</p>
         </div>
       </article>
 

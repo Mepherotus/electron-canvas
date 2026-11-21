@@ -5,7 +5,7 @@
  * @invariants
  * - WHEN `populate` initializes any neutral scene, THE total lattice + electron charge SHALL equal zero.
  * - WHEN `populate` samples thermal electrons at `T = 5, c = 5`, EVERY electron SHALL satisfy `|v| < c` and match 2D Maxwell-Jüttner virial `0.5 <p . v> == T` and `<K_e> == T (1 + T / (m_e c^2 + T))` within `5%` (killing `PHYS-1A` mutant `A11`).
- * - WHEN `populate` builds dampedWall host orbitals, EVERY host spot `spotStiffness` SHALL equal the live `MATERIALS[code].bondStiffness` with no `0.75` multiplier (killing `PHYS-2A` mutant `V4`).
+ * - WHEN `populate` builds host on-site `dir = 4` orbitals, EVERY host spot `spotStiffness` SHALL equal the live `MATERIALS[code].bondStiffness` with no `0.75` multiplier (killing `PHYS-2A` mutant `V4`).
  * - WHEN `sampleBoundOrbitalVel(rng, T = 0.25, m = 1, c = 5, Eb = 0.8)` samples `N = 4,000` anchor-frame proper velocities, THE mean relativistic kinetic energy SHALL match the truncated Boltzmann closed form `T - a e^{-a/T} / (1 - e^{-a/T})` with `a = 0.92 * Eb = 0.736` within `5%`, and EVERY draw SHALL stay below `0.8 eV` (killing `PHYS-2A` mutant `V5`).
  * @see ../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../docs/adr/0005-valence-bond-slot-grid-and-emergent-holes.md
@@ -30,16 +30,16 @@ import { buildSimState } from '../../src/sim/simState.js';
 import { totalCharge } from './helpers.js';
 
 describe('Bond topology, population, and dynamics', () => {
-  test('3×3 silicon: 12 shared + 12 dangling spots, 36 electrons, neutral', () => {
+  test('3×3 silicon: 9 on-site dir=4 spots, 9 bound electrons, neutral', () => {
     const s = createScene(3, 3, 1);
     paintRect(s, 0, 0, 3, 3, MaterialCode.Silicon);
     const { nuclei, electrons, bonds } = populate(s, DEFAULT_WORLD, new Rng(1));
-    const shared = [...bonds.spotB].filter((b) => b >= 0).length;
-    expect(shared).toBe(12);
-    expect(bonds.spotCount - shared).toBe(12);
-    expect(electrons.count).toBe(36);
+    expect(bonds.spotCount).toBe(9);
+    expect([...bonds.spotB].every((b) => b < 0)).toBe(true);
+    expect([...bonds.spotDir].every((d) => d === 4)).toBe(true);
+    expect(electrons.count).toBe(9);
+    expect([...electrons.bound].every((b) => b === 1)).toBe(true);
     expect(totalCharge(nuclei, electrons)).toBe(0);
-    expect(vacancySlots(bonds)).toHaveLength(0);
   });
 
   test('acceptor leaves exactly one vacancy; donor adds one free electron', () => {

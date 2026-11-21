@@ -1,10 +1,10 @@
 /**
  * @module src/sim/simState.ts — Constructs and maintains the solver-free TypeScript simulation setup state (`SimState`) for GPU upload, electrode refreshing, and cell morphing.
- * @scope Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, `setSource`, `setSwitchOpen`, `hasInsulatedGate`, `getGateVoltage`, `setGateVoltage`, `setSurroundingsTemperature`, `syncWorldParams`, and `advanceClock`.
+ * @scope Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, `setSource`, `setSwitchOpen`, `hasInsulatedGate`, `getGateVoltage`, `setGateVoltage`, `setSurroundingsTemperature`, `syncWorldParams`, and `advanceClock`; re-exports `computeMaxFreeDensity` from `scene.ts`.
  * @anti-scope Must never import the CPU time-stepping solver (`Engine`, `FieldGrid`, `forces`, `bondDynamics`, `thermostat`), UI DOM modules, or WebGPU APIs.
  * @invariants
- * - WHEN `initSimState` or `buildSimState` constructs a `SimState`, THE simState module SHALL validate `checkStability`, populate lattice particles and bonds with `new Rng(scene.seed)`, initialize zero-filled `padRho` matching `grid.rho.length`, deposit initial charges, solve the initial Poisson potential (`solvePoissonInit`), and synchronize electrode pins and contact shielding (`syncElectrodes`).
- * - WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or run 40-sweep decoupled Dirichlet relaxation (`coupleE === false`) and copy `grid.phi` into `grid.phiPrev` without disturbing `grid.ex` / `grid.ey`.
+ * - WHEN `initSimState` or `buildSimState` constructs a `SimState`, THE simState module SHALL validate `checkStability` against `computeMaxFreeDensity(scene)`, populate lattice particles and bonds with `new Rng(scene.seed)`, initialize zero-filled `padRho` matching `grid.rho.length`, deposit initial charges, solve the initial Poisson potential (`solvePoissonInit`), and synchronize electrode pins and contact shielding (`syncElectrodes`).
+ * - WHEN `refreshElectrodes(state, relaxInterior)` executes, THE simState module SHALL synchronize `pump` from `state.scene`, preserve `state.lastGateVoltage` on insulated gates when conduction electrodes exist, update `grid.electrodeId` / `nodeElectrodeId`, populate `nuclei.contactShielded` via `pump.syncContactShielded(state)`, and either pin electrode nodes only (`relaxInterior === false`) or, when conduction electrodes exist, run 40-sweep decoupled Dirichlet relaxation (`coupleE === false`) and copy `grid.phi` into `grid.phiPrev` without disturbing `grid.ex` / `grid.ey`.
  * - WHEN `setSource`, `setSwitchOpen`, or `setGateVoltage` mutates source, switch, or insulated-gate configuration on `state`, THE simState module SHALL update `state.scene` (and `state.lastGateVoltage` / `pump.electrodes` for gates) and invoke `syncElectrodes(state)`.
  * - WHEN `syncWorldParams(state, w)` or `setSurroundingsTemperature(state, T)` updates world settings on `state`, THE simState module SHALL resolve merged `WorldSettings` and synchronize `state.grid.c = state.world.c` (or update `state.world.surroundingsTemperature`).
  * - WHEN `advanceClock(state, steps)` executes, THE simState module SHALL advance `state.time` by `steps * state.world.dt` and `state.stepCount` by `steps`.
@@ -14,7 +14,6 @@
 
 import {
   type WorldSettings,
-  DEFAULT_RELAX_COUPLING,
   resolveWorldSettings,
   checkStability,
   StabilityError,
@@ -22,9 +21,7 @@ import {
 } from './world.js';
 import {
   type Scene,
-  MaterialCode,
-  MATERIALS,
-  isBonded,
+  computeMaxFreeDensity,
 } from './scene.js';
 import { SetupGrid } from './setupGrid.js';
 import { type Electrons, type Nuclei, ElectronBoundState } from './particles.js';
@@ -35,6 +32,8 @@ import { Rng } from './rng.js';
 import { syncElectrodesFromSourceVoltage } from './psu.js';
 import type { CrossingCounter } from './diagnostics.js';
 import { ElectronPump } from './pump.js';
+
+export { computeMaxFreeDensity };
 
 export interface SimState<G extends SetupGrid = SetupGrid> {
   readonly scene: Scene;
@@ -61,21 +60,9 @@ export function initSimState<G extends SetupGrid>(
 ): SimState<G> {
   const resolvedWorld = resolveWorldSettings(world);
   const rng = new Rng(scene.seed);
-
-  let maxDensity = 0;
   const totalSites = scene.width * scene.height;
-  for (let idx = 0; idx < totalSites; idx++) {
-    const m = scene.materials[idx] as MaterialCode;
-    const mat = MATERIALS[m];
-    if (mat) {
-      const freeCapable = isBonded(m)
-        ? (resolvedWorld.junctionBarriers ? (m === MaterialCode.Donor ? 1 : 0) : Math.max(0, mat.valence - 4))
-        : mat.valence;
-      if (freeCapable > maxDensity) {
-        maxDensity = freeCapable;
-      }
-    }
-  }
+
+  const maxDensity = computeMaxFreeDensity(scene);
 
   const stability = checkStability(resolvedWorld, maxDensity);
   if (!stability.ok) {
@@ -141,7 +128,7 @@ export function syncElectrodes(state: SimState): void {
 }
 
 export function refreshElectrodes(state: SimState, relaxInterior = true): void {
-  const { scene, pump, grid, world } = state;
+  const { scene, pump, grid } = state;
   pump.syncFromScene(scene);
   if (!scene.electrodes) {
     scene.electrodes = pump.electrodes.map((e) => e.config);
@@ -188,9 +175,9 @@ export function refreshElectrodes(state: SimState, relaxInterior = true): void {
     return;
   }
 
-  if (world.dirichletRelaxation) {
+  if (hasConductionElectrodes) {
     const sweeps = Math.max(40, Math.round((40 * Math.max(scene.width, scene.height)) / 70));
-    relaxDirichletPhi(grid, sweeps, false, world.relaxCoupling ?? DEFAULT_RELAX_COUPLING);
+    relaxDirichletPhi(grid, sweeps, false);
     grid.phiPrev.set(grid.phi);
   }
 }

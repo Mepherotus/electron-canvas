@@ -68,9 +68,6 @@
     "latticeScattering": "displacementOnly",
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
-    "surroundingsTemperature": 0.25,
-    "pumpRate": 8,
-    "heatExchangeRate": 0.1,
-    "fermiPressure": 0.6
+    "heatExchangeRate": 0.1
   }
 }

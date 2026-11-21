@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 52-job decomposition, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 82-job decomposition, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
@@ -57,10 +57,10 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 52 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 82 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(52);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 52 }, (_, i) => i));
+    expect(jobs).toHaveLength(82);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 82 }, (_, i) => i));
 
     expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(33);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
@@ -72,6 +72,12 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     const l04DcStep1 = jobs.filter((j) => j.kind === 'l04DcStep1');
     const l04Matrix = jobs.filter((j) => j.kind === 'l04DcMatrix');
     const l04AcStep3 = jobs.filter((j) => j.kind === 'l04AcStep3');
+    const tier1ZeroBias = jobs.filter((j) => j.kind === 'tier1ZeroBiasEquilibrium');
+    const tier1Bilateral = jobs.filter((j) => j.kind === 'tier1BilateralOhmic');
+    const l07 = jobs.filter((j) => j.kind === 'l07ExtrinsicDoping');
+    const l08 = jobs.filter((j) => j.kind === 'l08SteadyDc');
+    const l10 = jobs.filter((j) => j.kind === 'l10Mosfet');
+    const metalTemp = jobs.filter((j) => j.kind === 'metalTempSweep');
 
     expect(sandbox).toHaveLength(1);
     expect(silicon).toHaveLength(3);
@@ -93,6 +99,28 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     expect(l04DcStep1[0]!.estimatedCostSteps).toBe(16_000);
     expect(l04DcStep1.map((j) => (j.kind === 'l04DcStep1' ? j.seed : -1))).toEqual([1, 2, 3]);
 
+    expect(tier1ZeroBias).toHaveLength(12);
+    expect(tier1ZeroBias[0]!.estimatedCostSteps).toBe(10_000);
+    expect(tier1ZeroBias.map((j) => (j.kind === 'tier1ZeroBiasEquilibrium' ? j.sceneId : ''))).toEqual([
+      'metal-silicon', 'metal-silicon', 'metal-silicon',
+      'madm', 'madm', 'madm',
+      'np', 'np', 'np',
+      'metal', 'metal', 'metal',
+    ]);
+    expect(tier1Bilateral).toHaveLength(6);
+    expect(tier1Bilateral[0]!.estimatedCostSteps).toBe(16_800);
+    expect(tier1Bilateral.map((j) => (j.kind === 'tier1BilateralOhmic' ? j.species : ''))).toEqual([
+      'donor', 'donor', 'donor', 'acceptor', 'acceptor', 'acceptor',
+    ]);
+    expect(l07).toHaveLength(3);
+    expect(l08).toHaveLength(3);
+    expect(l10).toHaveLength(3);
+    expect(metalTemp).toHaveLength(3);
+    expect(l07[0]!.estimatedCostSteps).toBe(10_200);
+    expect(l08[0]!.estimatedCostSteps).toBe(5_200);
+    expect(l10[0]!.estimatedCostSteps).toBe(2_000);
+    expect(metalTemp[0]!.estimatedCostSteps).toBe(3_200);
+
     const matrixOpts: CollectLessonContractsOptions = {
       presetIds: [],
       seeds: [1, 2, 3],
@@ -104,6 +132,12 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
       includeZeroBiasContract: false,
       includeL03NeckScaling: false,
       includeL04Matrix: true,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
     };
     const matrixJobs = planContractJobs(matrixOpts);
     expect(matrixJobs).toHaveLength(21);
@@ -121,6 +155,12 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
   it('respects presetIds predicates, keeps sandboxSmoke independent of presetIds, and preserves non-null derived objects for seeds: []', () => {
     const narrowOpts: CollectLessonContractsOptions = {
       presetIds: ['f1-materials-first-principles'],
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
     };
     const narrowJobs = planContractJobs(narrowOpts);
     expect(narrowJobs.filter((j) => j.kind === 'preset')).toHaveLength(3);
@@ -131,6 +171,12 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     const noSandboxJobs = planContractJobs({
       presetIds: ['f1-materials-first-principles'],
       includeSandboxSmoke: false,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
     });
     expect(noSandboxJobs).toHaveLength(3);
 
@@ -192,6 +238,12 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
       includeInductorTransient: false,
       includePsuWaveContract: false,
       includeZeroBiasContract: false,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeL10Mosfet: false,
+      includeMetalTempSweep: false,
     };
     const jobs = planContractJobs(opts);
     expect(jobs).toHaveLength(4);
@@ -253,6 +305,12 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     includePsuWaveContract: false,
     includeZeroBiasContract: false,
     includeSandboxSmoke: false,
+    includeTier1ZeroBiasEquilibrium: false,
+    includeTier1BilateralOhmic: false,
+    includeL07ExtrinsicDoping: false,
+    includeL08SteadyDc: false,
+    includeL10Mosfet: false,
+    includeMetalTempSweep: false,
   };
 
   let device: GPUDevice;
@@ -299,6 +357,12 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     expect(directArtifact.l03NeckScaling).toBeNull();
     expect(directArtifact.l04DcStep1).toBeNull();
     expect(directArtifact.l04Matrix).toBeNull();
+    expect(directArtifact.tier1ZeroBiasEquilibrium).toBeNull();
+    expect(directArtifact.tier1BilateralOhmic).toBeNull();
+    expect(directArtifact.l07ExtrinsicDoping).toBeNull();
+    expect(directArtifact.l08SteadyDc).toBeNull();
+    expect(directArtifact.l10Mosfet).toBeNull();
+    expect(directArtifact.metalTempSweep).toBeNull();
     expect(typeof directArtifact.adapter).toBe('string');
     expect(directArtifact.adapter.length).toBeGreaterThan(0);
     expect(directArtifact.adapterInfo).toBeDefined();

@@ -62,7 +62,6 @@ function createWorldSettingsMockDoc() {
   getOrCreate('setting-dx', 'select');
   getOrCreate('setting-dt', 'input');
   getOrCreate('setting-repulsion', 'input');
-  getOrCreate('setting-coupling', 'input');
   getOrCreate('btn-open-world-settings', 'button');
   getOrCreate('btn-apply-world-settings', 'button');
   getOrCreate('world-settings-live-status', 'div');
@@ -94,14 +93,13 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
   });
 
   describe('populateWorldSettingsModal', () => {
-    it('populates all 7 input values from session.world (fermiPressure defaults to 0)', () => {
+    it('populates all 6 input values from session.world (fermiPressure defaults to 0)', () => {
       session.world.fermiPressure = 0;
       session.world.c = 10;
       session.world.heatExchangeRate = 0.001;
       session.world.dx = 0.5;
       session.world.dt = 0.025;
       session.world.coreRepulsion = 2.0;
-      delete session.world.relaxCoupling;
 
       browserApp.populateWorldSettingsModal(mockDoc);
 
@@ -111,20 +109,17 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(mockDoc.getElementById('setting-dx')?.value).toBe('0.5');
       expect(mockDoc.getElementById('setting-dt')?.value).toBe('0.025');
       expect(mockDoc.getElementById('setting-repulsion')?.value).toBe('2');
-      expect(mockDoc.getElementById('setting-coupling')?.value).toBe('0.02');
 
       const dialog = mockDoc.getElementById('dialog-world-settings');
       expect(dialog?.isOpen).toBe(true);
     });
 
-    it('populates non-zero custom fermiPressure and relaxCoupling when present', () => {
+    it('populates non-zero custom fermiPressure when present', () => {
       session.world.fermiPressure = 0.85;
-      session.world.relaxCoupling = 0.05;
 
       browserApp.populateWorldSettingsModal(mockDoc);
 
       expect(mockDoc.getElementById('setting-fermi')?.value).toBe('0.85');
-      expect(mockDoc.getElementById('setting-coupling')?.value).toBe('0.05');
     });
 
     it('renders #setting-dx as a <select> in index.html without "Safe: 0.35" and injects 0.125 only when session.world.dx === 0.125', () => {
@@ -199,7 +194,6 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       mockDoc.getElementById('setting-heat')!.value = '0.02';
       mockDoc.getElementById('setting-fermi')!.value = '0.6';
       mockDoc.getElementById('setting-repulsion')!.value = '2.0';
-      mockDoc.getElementById('setting-coupling')!.value = '0.02';
 
       const result = await browserApp.applyWorldSettingsModal(mockDoc);
 
@@ -226,7 +220,6 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       mockDoc.getElementById('setting-dx')!.value = '0.25';
       mockDoc.getElementById('setting-dt')!.value = '0.02';
       mockDoc.getElementById('setting-repulsion')!.value = '3.0';
-      mockDoc.getElementById('setting-coupling')!.value = '0.04';
 
       const result = await browserApp.applyWorldSettingsModal(mockDoc);
 
@@ -241,7 +234,6 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(session.world.dx).toBe(0.25);
       expect(session.world.dt).toBe(0.02);
       expect(session.world.coreRepulsion).toBe(3.0);
-      expect(session.world.relaxCoupling).toBe(0.04);
     });
 
     it('hot-syncs world settings without calling rebuildEngines when dx is unchanged', async () => {
@@ -259,7 +251,6 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       mockDoc.getElementById('setting-dx')!.value = '0.5'; // unchanged
       mockDoc.getElementById('setting-dt')!.value = '0.02';
       mockDoc.getElementById('setting-repulsion')!.value = '2.5';
-      mockDoc.getElementById('setting-coupling')!.value = '0.03';
 
       const result = await browserApp.applyWorldSettingsModal(mockDoc);
 
@@ -291,7 +282,6 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       mockDoc.getElementById('setting-heat')!.value = '';
       mockDoc.getElementById('setting-fermi')!.value = '';
       mockDoc.getElementById('setting-repulsion')!.value = '';
-      mockDoc.getElementById('setting-coupling')!.value = '';
 
       const result = await browserApp.applyWorldSettingsModal(mockDoc);
       expect(result).toBe(true);
@@ -320,8 +310,9 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
 
       expect(report.ok).toBe(true);
       const statusBanner = mockDoc.getElementById('world-settings-live-status');
-      expect(statusBanner?.className).toContain('status-stable');
-      expect(mockDoc.getElementById('metric-courant')?.textContent).toMatch(/0\.7/);
+      expect(statusBanner?.className).toContain('status-warning');
+      expect(report.warnings.join(' ')).toMatch(/speed ratio/);
+      expect(mockDoc.getElementById('metric-courant')?.textContent).toMatch(/0\.35/);
       expect(mockDoc.getElementById('metric-plasma')?.textContent).toMatch(/0\.025/);
     });
 
@@ -338,9 +329,8 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(statusBanner?.textContent).toContain('Courant');
     });
 
-    it('does not raise a Faraday warning when relaxCoupling exceeds 0.05 and hides the relaxCoupling card in index.html', () => {
+    it('retires the relaxCoupling card and reports no Faraday warning', () => {
       browserApp.populateWorldSettingsModal(mockDoc);
-      mockDoc.getElementById('setting-coupling')!.value = '0.08';
 
       const report = browserApp.updateWorldSettingsLiveStatus(mockDoc);
       expect(report.ok).toBe(true);
@@ -348,7 +338,8 @@ describe('BrowserApp World Settings Modal & Validation Gate (Task 4)', () => {
       expect(statusBanner?.textContent ?? '').not.toMatch(/Faraday/i);
 
       const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
-      expect(html).toMatch(/<article\s+class="world-setting-card"\s+data-setting="relaxCoupling"\s+hidden>/);
+      expect(html).not.toMatch(/data-setting="relaxCoupling"/);
+      expect(html).not.toMatch(/id="setting-coupling"/);
     });
 
     it('is invoked by populateWorldSettingsModal upon opening the modal', () => {

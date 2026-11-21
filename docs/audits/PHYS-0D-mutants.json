@@ -148,10 +148,10 @@
       "targetFile": "src/sim/world.ts",
       "targetTest": "tests/sim/world.test.ts",
       "archetype": "wall-restitution-default",
-      "originalSnippet": "w?.wallRestitution ?? (defaultRegime ? 1.0 : 1.0),",
-      "mutatedSnippet": "w?.wallRestitution ?? (defaultRegime ? 0.35 : 1.0),",
+      "originalSnippet": "wallRestitution: w?.wallRestitution ?? 1.0,",
+      "mutatedSnippet": "wallRestitution: w?.wallRestitution ?? 0.35,",
       "failureMode": "The damped regime keeps the inelastic wall that cold-traps electrons at pad edges.",
-      "analyticalOracle": "resolveWorldSettings with coreRadius > 0.3001 and no wallRestitution gives 1.0."
+      "analyticalOracle": "resolveWorldSettings with no wallRestitution override gives 1.0 in both dampedWall regimes."
     }
   ]
 }
