@@ -1,14 +1,14 @@
 /**
  * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for conservative valence-bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping with exact total energy + relativistic momentum conservation including local nuclear core and Fermi chemical potentials.
  * @scope Owns `WGSL_BOND_HELPERS` (`isConductorCode`, `isSemiconductorCode`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `fermiSitePass`, `fermiNodeInvA`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `wonNeighborhood3x3`, `capturePartnerOf`, `findKickPartner`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`), `WGSL_BONDS` (`resetClaims`, `freeingChoose`, `freeingApply`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`) and `BondStage`.
- * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers; must never read `params.surroundingsT`, `fieldPhi`, or `fieldEB`, and must never reintroduce heuristic temperature/field ionization gates (`thermoScale`, `efScale`, `isSemiSpot`, `vTarget`, `fromConductor`, `bestVacFEdotU`, `2.5` stiffness gates).
+ * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; `isOhmicCondToP` is a conservative Lie–Trotter capture-geometry bypass, never a `fromConductor` gate; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers; must never read `params.surroundingsT`, `fieldPhi`, or `fieldEB`, and must never reintroduce heuristic temperature/field ionization gates (`thermoScale`, `efScale`, `isSemiSpot`, `vTarget`, `fromConductor`, `bestVacFEdotU`, `2.5` stiffness gates).
  * @invariants
  * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) via `resetClaims` before the freeing and hop choose passes, retaining `freeing` slot/nucleus/3x3 claims across `captureChoose` so an overlapping same-step capture defers by one step.
  * - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
  * - WHEN multiple electron threads compete for the same empty bond slot `s`, `3x3` Fermi/core neighborhood, or host nucleus claim, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[...], i)` so the lowest electron index `i` wins deterministically.
  * - WHEN `freeingChoose` / `freeingApply` evaluate a `dir == 4u` on-site orbital, THE stages/bonds module SHALL use `spotOrbitalParams` (live `matBondStiffness` / `matBindingEnergy` for intrinsic host orbitals, baked `spotStiffness` / `spotFreeingEnergy` for dopant spots), the Option S potential `orbitalPotential`, the local `3x3` Gaussian core potential `localCoreEnergy`, and the `rho[nRho .. 2 * nRho)` Fermi chemical potential `fermiDeltaFreeing`, then conserve exact total energy and relativistic electron-plus-nucleus momentum in the 4-step Newton recoil solve.
- * - WHEN `captureChoose` / `captureApply` capture a free electron, THE stages/bonds module SHALL require `dot(dVec, dv) <= 0` with `electronKe(dv) + orbitalPotential(...) < 0` under `dampedWall`, a valid phonon sink (`latticeSinkPairs`) or kick partner (`findKickPartner`), subtract the capturing electron's own pre-push snapped CIC weights at `e.oldPos` (`fermiDeltaCapture`), and deposit the exact released energy as momentum-free pair kicks.
- * - WHEN `hopChoose` / `hopApply` move a bound electron to a vacant adjacent slot, THE stages/bonds module SHALL require the Option S potential not to increase (`uNew <= uCurr`) and deposit the released `dEhop` as a momentum-free pair kick between claimed nuclei without modifying `e.pos` or `e.vel`.
+ * - WHEN `captureChoose` / `captureApply` capture a free electron, THE stages/bonds module SHALL use the dampedWall `r = 1` 3x3 stencil, block cross-interface valence transfer with `blocksCrossInterfaceValence`, require `dot(dVec, dv) <= 0` with `electronKe(dv) + orbitalPotential(...) < 0` except for the `isOhmicCondToP` post-reflection bypass, require the universal `dErelease >= 0` gate, subtract the capturing electron's own pre-push snapped CIC weights plus `fermiNodeDeficit` (`fermiDeltaCapture`), and deposit the exact released energy as momentum-free pair kicks.
+ * - WHEN `hopChoose` / `hopApply` move a bound electron to a vacant adjacent slot, THE stages/bonds module SHALL require the heterogeneous host-aware Option S potential not to increase (`uNew <= uCurr`) with the Wigner reactive-flux gate `dot(e.vel - 0.5 * (currAnc.vel + vacAnc.vel), hopAxis) >= 0`, skip the electron's own nucleus, and deposit the released `dEhop` as a momentum-free pair kick between claimed nuclei without modifying `e.pos` or `e.vel`.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
@@ -34,23 +34,117 @@ fn isConductorCode(code: i32) -> bool {
 }
 
 fn isSemiconductorCode(code: i32) -> bool {
-  if (code <= 0) {
+  if (code <= 0 || code > 8) {
     return false;
   }
   let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0;
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5;
+}
+
+fn isNDopedCode(code: i32) -> bool {
+  if (code <= 0 || code > 8) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5 && matValenceElectrons(u) > matBondSlots(u);
+}
+
+fn isPAcceptorCode(code: i32) -> bool {
+  if (code <= 0 || code > 8) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5 && matValenceElectrons(u) < matBondSlots(u);
+}
+
+fn isIntrinsicHostCode(code: i32) -> bool {
+  if (code <= 0 || code > 8) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5 && matValenceElectrons(u) == matBondSlots(u);
+}
+
+fn isSparseDopantIon(i: i32, j: i32) -> i32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return 0;
+  }
+  let mc = siteAt(i, j).x;
+  let d = select(0, 1, isNDopedCode(mc)) - select(0, 1, isPAcceptorCode(mc));
+  if (d == 0) {
+    return 0;
+  }
+  let w = i32(params.sceneW);
+  let h = i32(params.sceneH);
+  var same = 0;
+  if (i + 1 < w && siteAt(i + 1, j).x == mc) { same = same + 1; }
+  if (i - 1 >= 0 && siteAt(i - 1, j).x == mc) { same = same + 1; }
+  if (j + 1 < h && siteAt(i, j + 1).x == mc) { same = same + 1; }
+  if (j - 1 >= 0 && siteAt(i, j - 1).x == mc) { same = same + 1; }
+  if (same >= 2) { return 0; }
+  return d;
+}
+
+fn effectiveHostCode(i: i32, j: i32) -> i32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return 0;
+  }
+  let code = siteAt(i, j).x;
+  if (!isIntrinsicHostCode(code)) {
+    return code;
+  }
+  var nSparse = 0;
+  var pSparse = 0;
+  for (var dj = -1; dj <= 1; dj = dj + 1) {
+    for (var di = -1; di <= 1; di = di + 1) {
+      if (di == 0 && dj == 0) { continue; }
+      let sd = isSparseDopantIon(i + di, j + dj);
+      if (sd > 0) { nSparse = nSparse + 1; }
+      else if (sd < 0) { pSparse = pSparse + 1; }
+    }
+  }
+  if (nSparse > pSparse) { return 4; }
+  if (pSparse > nSparse) { return 5; }
+  if (nSparse > 0) { return 9; }
+  return code;
+}
+
+fn isEmbeddedDopantIon(i: i32, j: i32, code: i32) -> bool {
+  if (!isNDopedCode(code) && !isPAcceptorCode(code)) {
+    return false;
+  }
+  var same = 0;
+  let w = i32(params.sceneW);
+  let h = i32(params.sceneH);
+  if (i + 1 < w && siteAt(i + 1, j).x == code) { same = same + 1; }
+  if (i - 1 >= 0 && siteAt(i - 1, j).x == code) { same = same + 1; }
+  if (j + 1 < h && siteAt(i, j + 1).x == code) { same = same + 1; }
+  if (j - 1 >= 0 && siteAt(i, j - 1).x == code) { same = same + 1; }
+  if (same < 2) {
+    return true;
+  }
+  return (i % 2 == 0) && (j % 2 == 0);
 }
 
 fn spotOrbitalParams(sp: Spot) -> vec2<f32> {
   var k = sp.stiffness;
   var Ef = sp.freeingEnergy;
   if (sp.dir == 4u && sp.a >= 0) {
-    let code = sites[nuclei[u32(sp.a)].siteIndex].x;
+    let siteIdx = nuclei[u32(sp.a)].siteIndex;
+    let code = sites[siteIdx].x;
     if (code > 0) {
-      let u = u32(code);
-      if (matValenceElectrons(u) == matBondSlots(u) || matBindingEnergy(u) <= 0.0) {
-        k = matBondStiffness(u);
-        Ef = matBindingEnergy(u);
+      let si = i32(siteIdx % params.sceneW);
+      let sj = i32(siteIdx / params.sceneW);
+      if (!isEmbeddedDopantIon(si, sj, code) || sp.freeingEnergy < 3.5) {
+        let hc = effectiveHostCode(si, sj);
+        if (hc == 9) {
+          k = 0.5 * (matBondStiffness(4u) + matBondStiffness(5u));
+          Ef = 0.5 * (matBindingEnergy(4u) + matBindingEnergy(5u));
+        } else if (hc > 0) {
+          let u = u32(hc);
+          k = matBondStiffness(u);
+          Ef = matBindingEnergy(u);
+        }
       }
     }
   }
@@ -108,7 +202,7 @@ fn localCoreEnergy(pos: vec2<f32>) -> f32 {
         let r2R = dot(dR, dR);
         if (r2R <= 1e-24) {
           if (!shielded || mirrorBoundaryCore) {
-            total += select(0.0, U0, params.latticeMode == 1u);
+            total += select(U0, 0.0, params.latticeMode == 1u);
           }
           continue;
         }
@@ -134,6 +228,73 @@ fn localCoreEnergy(pos: vec2<f32>) -> f32 {
   return total;
 }
 
+fn siteStepOffset(i: i32, j: i32) -> f32 {
+  let code = effectiveHostCode(i, j);
+  if (code <= 0) {
+    return 0.0;
+  }
+  if (code == 8) {
+    return select(0.0, 6.0, params.switchOpen != 0u);
+  }
+  if (code == 9) {
+    return 0.5 * (matEnergyOffset(4u) + matEnergyOffset(5u));
+  }
+  return matEnergyOffset(u32(code));
+}
+
+fn posBandOffset(pos: vec2<f32>) -> f32 {
+  return siteStepOffset(i32(floor(pos.x)), i32(floor(pos.y)));
+}
+
+fn nucBandOffset(nA: i32) -> f32 {
+  if (nA < 0) {
+    return 0.0;
+  }
+  let host = nuclei[u32(nA)].siteIndex;
+  return siteStepOffset(i32(host % params.sceneW), i32(host / params.sceneW)) + max(0.0, params.fermiPressure);
+}
+
+fn semiContactDoping(si: i32, sj: i32) -> i32 {
+  let hc = effectiveHostCode(si, sj);
+  if (isNDopedCode(hc)) { return 1; }
+  if (isPAcceptorCode(hc)) { return -1; }
+  return 0;
+}
+
+fn blocksCrossInterfaceValence(ei: i32, ej: i32, ni: i32, nj: i32) -> bool {
+  if (
+    ei < 0 || ei >= i32(params.sceneW) || ej < 0 || ej >= i32(params.sceneH) ||
+    ni < 0 || ni >= i32(params.sceneW) || nj < 0 || nj >= i32(params.sceneH)
+  ) {
+    return false;
+  }
+  let me = effectiveHostCode(ei, ej);
+  let mn = effectiveHostCode(ni, nj);
+  let ce = me >= 0 && me <= 8 && isConductorCode(me);
+  let cn = mn >= 0 && mn <= 8 && isConductorCode(mn);
+  if (ce || cn) {
+    if ((ce && !cn && semiContactDoping(ni, nj) == -1) || (cn && !ce && semiContactDoping(ei, ej) == -1)) {
+      return false;
+    }
+    return true;
+  }
+  return abs(siteStepOffset(ei, ej) - siteStepOffset(ni, nj)) > 1e-4;
+}
+
+fn fermiSiteDeficit(i: i32, j: i32) -> f32 {
+  let code = effectiveHostCode(i, j);
+  if (code == 9) {
+    return 0.875;
+  }
+  if (!isSemiconductorCode(code)) {
+    return 0.0;
+  }
+  if (isNDopedCode(code)) {
+    return 0.75;
+  }
+  return 1.0;
+}
+
 fn fermiSitePass(i: i32, j: i32) -> f32 {
   let code = siteAt(i, j).x;
   return select(0.0, 1.0, isConductorCode(code) || isSemiconductorCode(code));
@@ -152,6 +313,25 @@ fn fermiNodeInvA(gi: i32, gj: i32) -> f32 {
   }
   let invQ = 4.0 * f32(kN) * f32(kN);
   return invQ / f32(m);
+}
+
+fn fermiNodeDeficit(gi: i32, gj: i32) -> f32 {
+  let kN = max(2, i32(round(1.0 / params.dx)));
+  let L = select(-1, (gi - 1) / kN, gi > 0);
+  let R = gi / kN;
+  let B = select(-1, (gj - 1) / kN, gj > 0);
+  let T = gj / kN;
+  let pLB = fermiSitePass(L, B);
+  let pRB = fermiSitePass(R, B);
+  let pLT = fermiSitePass(L, T);
+  let pRT = fermiSitePass(R, T);
+  let m = pLB + pRB + pLT + pRT;
+  if (m <= 0.0) {
+    return 0.0;
+  }
+  let dSum = pLB * fermiSiteDeficit(L, B) + pRB * fermiSiteDeficit(R, B) +
+    pLT * fermiSiteDeficit(L, T) + pRT * fermiSiteDeficit(R, T);
+  return dSum / m;
 }
 
 fn snappedNodeWeight(c: u32, sfx: f32, sfy: f32) -> f32 {
@@ -205,7 +385,7 @@ fn fermiDeltaFreeing(pos: vec2<f32>) -> f32 {
     let gj = j0 + i32(c >> 1u);
     let w = snappedNodeWeight(c, sfx, sfy);
     let g = u32(gj) * fStride + u32(gi);
-    accFree += fermiNodeInvA(gi, gj) * w * rho[fBase + g];
+    accFree += w * (fermiNodeInvA(gi, gj) * rho[fBase + g] + fermiNodeDeficit(gi, gj));
   }
   return params.fermiPressure * accFree;
 }
@@ -231,7 +411,7 @@ fn fermiDeltaCapture(pos: vec2<f32>, oldPos: vec2<f32>) -> f32 {
     let g = u32(gj) * fStride + u32(gi);
     let selfW = snapSelfWeight(gi, gj, oldPos);
     let qOther = max(0.0, rho[fBase + g] - selfW);
-    accCap += -fermiNodeInvA(gi, gj) * w * qOther;
+    accCap += -w * (fermiNodeInvA(gi, gj) * qOther + fermiNodeDeficit(gi, gj));
   }
   return params.fermiPressure * accCap;
 }
@@ -509,6 +689,12 @@ fn freeingChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   if (!(M > 0.0)) {
     return;
   }
+  let hostSite = nuclei[u32(nA)].siteIndex;
+  let hostI = i32(hostSite % params.sceneW);
+  let hostJ = i32(hostSite / params.sceneW);
+  if (blocksCrossInterfaceValence(i32(floor(e.pos.x)), i32(floor(e.pos.y)), hostI, hostJ)) {
+    return;
+  }
   let anc = slotAnchor(slot);
   let d = e.pos - anc.pos;
   let distSq = dot(d, d);
@@ -517,7 +703,8 @@ fn freeingChoose(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   let uOrb = orbitalPotential(k, Eb, distSq);
-  let dEneed = max(0.0, localCoreEnergy(e.pos) + fermiDeltaFreeing(e.pos) - uOrb);
+  let rawDelta = (posBandOffset(e.pos) - nucBandOffset(nA)) + localCoreEnergy(e.pos) + fermiDeltaFreeing(e.pos) - uOrb;
+  let dEneed = max(0.0, rawDelta);
   let P0 = electronMom(e.vel) + M * nuclei[u32(nA)].vel;
   let vCm = solveCmVel(P0, M);
   let ke0 = electronKe(e.vel) + 0.5 * M * dot(nuclei[u32(nA)].vel, nuclei[u32(nA)].vel);
@@ -576,7 +763,7 @@ fn freeingApply(@builtin(global_invocation_id) id: vec3<u32>) {
   let Eb = orb.y;
   let uOrb = orbitalPotential(k, Eb, distSq);
   let uFree = localCoreEnergy(e.pos) + fermiDeltaFreeing(e.pos);
-  let dEneed = max(0.0, uFree - uOrb);
+  let rawDelta = (posBandOffset(e.pos) - nucBandOffset(nA)) + uFree - uOrb;
   let p0 = electronMom(e.vel);
   let P0 = p0 + M * nuclei[u32(nA)].vel;
   let vCm = solveCmVel(P0, M);
@@ -584,19 +771,38 @@ fn freeingApply(@builtin(global_invocation_id) id: vec3<u32>) {
   let dp = p0 - pCm;
   let ke0 = electronKe(e.vel) + 0.5 * M * dot(nuclei[u32(nA)].vel, nuclei[u32(nA)].vel);
   let keCm = electronKe(vCm) + 0.5 * M * dot(vCm, vCm);
-  let keTarget = ke0 - dEneed;
-  var lam = 0.5;
-  for (var it = 0; it < 4; it = it + 1) {
-    let pTry = pCm + lam * dp;
-    let vTry = velFromMom(pTry);
-    let vNTry = (P0 - pTry) / M;
-    let keTry = electronKe(vTry) + 0.5 * M * dot(vNTry, vNTry);
-    let fTry = keTry - keTarget;
-    let dfTry = dot(vTry - vNTry, dp);
-    let denom = select(dfTry, 1e-6, abs(dfTry) < 1e-12);
-    lam = clamp(lam - fTry / denom, 0.0, 1.0);
+  let keTarget = max(keCm, ke0 - rawDelta);
+  var pFinal = pCm;
+  if (rawDelta >= 0.0) {
+    var lam = 0.5;
+    for (var it = 0; it < 4; it = it + 1) {
+      let pTry = pCm + lam * dp;
+      let vTry = velFromMom(pTry);
+      let vNTry = (P0 - pTry) / M;
+      let keTry = electronKe(vTry) + 0.5 * M * dot(vNTry, vNTry);
+      let fTry = keTry - keTarget;
+      let dfTry = dot(vTry - vNTry, dp);
+      let denom = select(dfTry, 1e-6, abs(dfTry) < 1e-12);
+      lam = clamp(lam - fTry / denom, 0.0, 1.0);
+    }
+    pFinal = pCm + lam * dp;
+  } else {
+    let dpLen = length(dp);
+    let dLen = length(d);
+    let uDir = select(select(vec2<f32>(1.0, 0.0), d / max(dLen, 1e-12), dLen > 1e-6), dp / max(dpLen, 1e-12), dpLen > 1e-6);
+    var s = dpLen + sqrt(max(0.0, -2.0 * params.electronMass * rawDelta));
+    for (var it = 0; it < 4; it = it + 1) {
+      let pTry = pCm + s * uDir;
+      let vTry = velFromMom(pTry);
+      let vNTry = (P0 - pTry) / M;
+      let keTry = electronKe(vTry) + 0.5 * M * dot(vNTry, vNTry);
+      let fTry = keTry - keTarget;
+      let dfTry = dot(vTry - vNTry, uDir);
+      let denom = select(dfTry, 1e-6, abs(dfTry) < 1e-12);
+      s = max(0.0, s - fTry / denom);
+    }
+    pFinal = pCm + s * uDir;
   }
-  let pFinal = pCm + lam * dp;
   var nucA = nuclei[u32(nA)];
   if (nA >= 0) {
     e.vel = velFromMom(pFinal);
@@ -628,7 +834,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   let dampedWall = paramDampedWall();
   let siteI = i32(floor(e.pos.x));
   let siteJ = i32(floor(e.pos.y));
-  let r = i32(params.captureRadius);
+  let r = select(i32(params.captureRadius), 1, dampedWall);
 
   let startJ = max(0, siteJ - r);
   let endJ = min(i32(params.sceneH) - 1, siteJ + r);
@@ -660,9 +866,25 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
         if (!(spK > 0.0) || !(spEb > 0.0)) {
           continue;
         }
+        let nA = sp.a;
+        if (nA < 0) {
+          continue;
+        }
+        let nucCand = nuclei[u32(nA)];
+        if (!(nucCand.mass > 0.0)) {
+          continue;
+        }
+        let candHostI = i32(nucCand.siteIndex % params.sceneW);
+        let candHostJ = i32(nucCand.siteIndex / params.sceneW);
+        if (blocksCrossInterfaceValence(siteI, siteJ, candHostI, candHostJ)) {
+          continue;
+        }
+        let isOhmicCondToP = dampedWall &&
+          isConductorCode(siteAt(siteI, siteJ).x) &&
+          semiContactDoping(candHostI, candHostJ) == -1;
         let rCap = select(
           sqrt((2.0 * spEb) / spK),
-          min(0.70710678, sqrt(spEb / spK)),
+          select(min(0.70710678, sqrt(spEb / spK)), min(1.05, sqrt((2.0 * spEb) / spK)), isOhmicCondToP),
           dampedWall,
         );
         for (var sub = 0u; sub < sp.capacity; sub = sub + 1u) {
@@ -677,7 +899,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
             continue;
           }
           let dv = e.vel - anc.vel;
-          if (dampedWall) {
+          if (dampedWall && !isOhmicCondToP) {
             if (!(dot(dVec, dv) <= 0.0)) {
               continue;
             }
@@ -685,8 +907,13 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
               continue;
             }
           }
-          let nA = sp.a;
-          if (nA < 0) {
+          let uOrbCand = orbitalPotential(spK, spEb, d * d);
+          let uFreeCand = (posBandOffset(e.pos) - nucBandOffset(nA)) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);
+          let vAfterCand = select(anc.vel, anc.vel + 0.2 * (e.vel - anc.vel), dampedWall);
+          let vNucAfterCand = nucCand.vel + (electronMom(e.vel) - electronMom(vAfterCand)) / nucCand.mass;
+          let keBeforeCand = electronKe(e.vel) + 0.5 * nucCand.mass * dot(nucCand.vel, nucCand.vel);
+          let keAfterCand = electronKe(vAfterCand) + 0.5 * nucCand.mass * dot(vNucAfterCand, vNucAfterCand);
+          if (keBeforeCand - keAfterCand + (uFreeCand - uOrbCand) < 0.0) {
             continue;
           }
           var sink = vec4<i32>(-1, -1, -1, -1);
@@ -767,7 +994,7 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
   } else {
     wonP = partner >= 0 && wonNucleus(partner, i);
   }
-  if (!(wonSlot && wonA && wonP)) {
+  if (!(wonSlot && wonA && wonP && wonNeighborhood3x3(eBefore.pos, i))) {
     bondChoice[i] = -1;
     return;
   }
@@ -783,7 +1010,7 @@ fn captureApply(@builtin(global_invocation_id) id: vec3<u32>) {
   let spK = orb.x;
   let spEb = orb.y;
   let uOrbCap = orbitalPotential(spK, spEb, d * d);
-  let uFreeCap = localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);
+  let uFreeCap = (posBandOffset(e.pos) - nucBandOffset(nA)) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);
   let vAfter = select(anc.vel, anc.vel + 0.2 * (e.vel - anc.vel), dampedWall);
   let vNucAfter = nucA.vel + (electronMom(e.vel) - electronMom(vAfter)) / M;
   let keBefore = electronKe(e.vel) + 0.5 * M * dot(nucA.vel, nucA.vel);
@@ -838,7 +1065,7 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let currAnc = slotAnchor(currentSlot);
   let dCurr = e.pos - currAnc.pos;
-  let uCurr = orbitalPotential(kCurr, ebCurr, dot(dCurr, dCurr));
+  let uCurr = nucBandOffset(nA) + orbitalPotential(kCurr, ebCurr, dot(dCurr, dCurr));
   var bestSlot: i32 = -1;
   var bestDrop: f32 = 0.0;
   var bestSink = vec4<i32>(-1, -1, -1, -1);
@@ -850,6 +1077,9 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
       continue;
     }
     let adjSp = spots[u32(adjSpot)];
+    if (dampedWall && adjSp.a == nA) {
+      continue;
+    }
     let adjOrb = spotOrbitalParams(adjSp);
     let kVac = adjOrb.x;
     let ebVac = adjOrb.y;
@@ -863,12 +1093,17 @@ fn hopChoose(@builtin(global_invocation_id) id: vec3<u32>) {
         continue;
       }
       let vacAnc = slotAnchor(cand);
+      let hopAxis = vacAnc.pos - currAnc.pos;
+      let hopVel = e.vel - 0.5 * (currAnc.vel + vacAnc.vel);
+      if (dot(hopVel, hopAxis) < 0.0) {
+        continue;
+      }
       let dNew = e.pos - vacAnc.pos;
       let distNew = length(dNew);
       if (distNew > rCap) {
         continue;
       }
-      let uNew = orbitalPotential(kVac, ebVac, distNew * distNew);
+      let uNew = nucBandOffset(adjSp.a) + orbitalPotential(kVac, ebVac, distNew * distNew);
       if (!(uNew <= uCurr)) {
         continue;
       }
@@ -955,12 +1190,12 @@ fn hopApply(@builtin(global_invocation_id) id: vec3<u32>) {
   let currAnc = slotAnchor(currentSlot);
   let dCurrHop = e.pos - currAnc.pos;
   let dNewHop = e.pos - vacAnc.pos;
-  let uCurrHop = orbitalPotential(
+  let uCurrHop = nucBandOffset(nA) + orbitalPotential(
     currOrb.x,
     currOrb.y,
     dot(dCurrHop, dCurrHop),
   );
-  let uNewHop = orbitalPotential(
+  let uNewHop = nucBandOffset(newSp.a) + orbitalPotential(
     newOrb.x,
     newOrb.y,
     dot(dNewHop, dNewHop),
@@ -980,6 +1215,8 @@ fn hopApply(@builtin(global_invocation_id) id: vec3<u32>) {
     pairKickNuclei(nA, partner, dEhop);
   }
 }
+
+
 `;
 
 export class BondStage {

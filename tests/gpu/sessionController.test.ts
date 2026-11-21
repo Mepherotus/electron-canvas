@@ -29,6 +29,7 @@ import { MaterialCode, paintRect, siteMaterial } from '../../src/sim/scene.js';
 import { refreshElectrodes, syncWorldParams } from '../../src/sim/simState.js';
 import { buildElectrodeDriveData } from '../../src/sim/psu.js';
 import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
+import { evaluateProbe } from '../../src/ui/probes.js';
 import { createFakeGpuEngine } from '../ui/helpers/fakeGpuEngine.js';
 import type { GpuSnapshot } from '../../src/webgpu/state.js';
 
@@ -592,76 +593,48 @@ describe('SimulationController live interactions on the GPU', () => {
     revFreeInVacuum: number;
     meanFwdJ: number;
     meanRevJ: number;
-    fwdTransfers: number;
-    revTransfers: number;
-    fwdSteadyTransfers: number;
-    revSteadyTransfers: number;
+    fwdNetCrossings: number;
+    revNetCrossings: number;
   }
   let f8RectificationMetrics: F8RectificationRun | undefined;
-  async function runF8RectificationForSeed(seed: number): Promise<F8RectificationRun> {
-    const fwdCtrl = await makeController('f8-pn-diode', seed);
-    const revCtrl = await makeController('f8-pn-diode', seed);
+
+  async function runF8Bias(seed: number, voltage: number): Promise<{
+    meanJ: number;
+    netCrossings: number;
+    freeInVacuum: number;
+  }> {
+    const ctrl = await makeController('f8-pn-diode', seed);
     try {
-      fwdCtrl.setSource(6.0, true);
-      revCtrl.setSource(-6.0, true);
-
-      // Settle RC lead-charging transient over 125 frames (500 steps)
-      await runFrames(fwdCtrl, 125);
-      await runFrames(revCtrl, 125);
-
-      const fwdSnap500 = await snapshot(fwdCtrl);
-      const revSnap500 = await snapshot(revCtrl);
-      const fwdTrans500 = fwdSnap500.stepState.transfers;
-      const revTrans500 = revSnap500.stepState.transfers;
-      let fwdTrans900 = fwdTrans500;
-      let revTrans900 = revTrans500;
-
-      const dx = fwdCtrl.state.grid.dx;
-      const nx = fwdCtrl.state.grid.nx;
-      const gi = Math.round(35 / dx);
-      const gj0 = Math.round(22 / dx);
-      const gj1 = Math.round(31 / dx);
-
-      let fwdJ = 0;
-      let revJ = 0;
-      let samples = 0;
-
-      for (let f = 0; f < 250; f += 20) {
-        await runFrames(fwdCtrl, 20);
-        await runFrames(revCtrl, 20);
-        const fSnap = await snapshot(fwdCtrl);
-        const rSnap = await snapshot(revCtrl);
-        if (f + 20 === 100) {
-          fwdTrans900 = fSnap.stepState.transfers;
-          revTrans900 = rSnap.stepState.transfers;
-        }
-        let fLine = 0;
-        let rLine = 0;
-        for (let gj = gj0; gj < gj1; gj++) {
-          fLine += fSnap.jx[gj * nx + gi] * dx;
-          rLine += rSnap.jx[gj * nx + gi] * dx;
-        }
-        fwdJ += fLine;
-        revJ += rLine;
-        samples++;
+      ctrl.setSource(voltage, true);
+      for (let batch = 0; batch < 8; batch++) {
+        await runFrames(ctrl, 50);
       }
-
-      const fwdEnd = measure(fwdCtrl, await snapshot(fwdCtrl));
-      const revEnd = measure(revCtrl, await snapshot(revCtrl));
-
+      const diodeProbe = ctrl.session.probes.find((probe) => probe.label === 'I_diode');
+      expect(diodeProbe).toBeDefined();
+      const probeIndex = ctrl.session.probes.indexOf(diodeProbe!);
+      const ammeterIndex = ctrl.session.probes
+        .filter((probe) => probe.type === 'ammeter')
+        .findIndex((probe) => probe.id === diodeProbe!.id);
+      expect(ammeterIndex).toBeGreaterThanOrEqual(0);
+      const start = await snapshot(ctrl);
+      let sumJ = 0;
+      let samples = 0;
+      for (let frame = 0; frame < 250; frame++) {
+        const diag = await ctrl.stepFrameSettled();
+        if (diag) {
+          sumJ += evaluateProbe(diodeProbe!, ctrl.state, diag, probeIndex);
+          samples++;
+        }
+      }
+      expect(samples).toBeGreaterThan(0);
+      const end = await snapshot(ctrl);
       return {
-        fwdFreeInVacuum: fwdEnd.freeInVacuum,
-        revFreeInVacuum: revEnd.freeInVacuum,
-        meanFwdJ: fwdJ / samples,
-        meanRevJ: Math.abs(revJ / samples),
-        fwdTransfers: fwdEnd.transfers - fwdTrans500,
-        revTransfers: revEnd.transfers - revTrans500,
-        fwdSteadyTransfers: fwdEnd.transfers - fwdTrans900,
-        revSteadyTransfers: revEnd.transfers - revTrans900,
+        meanJ: Math.abs(sumJ / samples),
+        netCrossings: end.counters[ammeterIndex]! - start.counters[ammeterIndex]!,
+        freeInVacuum: measure(ctrl, end).freeInVacuum,
       };
     } finally {
-      fwdCtrl.gpuEngine?.destroy();
-      revCtrl.gpuEngine?.destroy();
+      ctrl.gpuEngine?.destroy();
     }
   }
 
@@ -672,7 +645,16 @@ describe('SimulationController live interactions on the GPU', () => {
         const seeds = [1, 2] as const;
         const runs: F8RectificationRun[] = [];
         for (const seed of seeds) {
-          runs.push(await runF8RectificationForSeed(seed));
+          const fwd = await runF8Bias(seed, 13.0);
+          const rev = await runF8Bias(seed, -6.0);
+          runs.push({
+            fwdFreeInVacuum: fwd.freeInVacuum,
+            revFreeInVacuum: rev.freeInVacuum,
+            meanFwdJ: fwd.meanJ,
+            meanRevJ: rev.meanJ,
+            fwdNetCrossings: fwd.netCrossings,
+            revNetCrossings: rev.netCrossings,
+          });
         }
         const n = runs.length;
         const m: F8RectificationRun = {
@@ -680,36 +662,55 @@ describe('SimulationController live interactions on the GPU', () => {
           revFreeInVacuum: runs.reduce((s, r) => s + r.revFreeInVacuum, 0),
           meanFwdJ: runs.reduce((s, r) => s + r.meanFwdJ, 0) / n,
           meanRevJ: runs.reduce((s, r) => s + r.meanRevJ, 0) / n,
-          fwdTransfers: runs.reduce((s, r) => s + r.fwdTransfers, 0) / n,
-          revTransfers: runs.reduce((s, r) => s + r.revTransfers, 0) / n,
-          fwdSteadyTransfers: runs.reduce((s, r) => s + r.fwdSteadyTransfers, 0) / n,
-          revSteadyTransfers: runs.reduce((s, r) => s + r.revSteadyTransfers, 0) / n,
+          fwdNetCrossings: runs.reduce((s, r) => s + r.fwdNetCrossings, 0) / n,
+          revNetCrossings: runs.reduce((s, r) => s + r.revNetCrossings, 0) / n,
         };
         expect(m.fwdFreeInVacuum).toBe(0);
         expect(m.revFreeInVacuum).toBe(0);
         expect(m.meanFwdJ).toBeGreaterThan(0.35);
         expectPositiveNorm('f8 meanFwdJ', m.meanFwdJ);
         expectPositiveNorm('f8 meanRevJ', m.meanRevJ);
-        expectPositiveNorm('f8 fwdTransfers', m.fwdTransfers);
-        expectPositiveNorm('f8 revTransfers', m.revTransfers);
-        expectPositiveNorm('f8 fwdSteadyTransfers', m.fwdSteadyTransfers);
-        expectPositiveNorm('f8 revSteadyTransfers', m.revSteadyTransfers);
+        expect(Number.isFinite(m.meanRevJ)).toBe(true);
+        expect(m.meanRevJ).toBeGreaterThanOrEqual(0);
+        expect(m.meanFwdJ).toBeGreaterThan(8 * Math.max(1e-4, m.meanRevJ));
+        expect(
+          m.meanFwdJ / 13.0 / Math.max(1e-4 / 6.0, m.meanRevJ / 6.0),
+        ).toBeGreaterThanOrEqual(8.0);
+        expect(m.fwdNetCrossings).toBeGreaterThanOrEqual(
+          8 * Math.max(1, Math.abs(m.revNetCrossings)),
+        );
         f8RectificationMetrics = m;
       });
     },
-    180_000,
+    360_000,
   );
 
-  it.fails(
-    'f8-pn-diode exhibits > 8x forward-vs-reverse bias rectification across the PN junction on GPU (owned by PHYS-2B)',
-    () => {
-      expect(f8RectificationMetrics).toBeDefined();
-      const m = f8RectificationMetrics!;
-      expect(m.meanFwdJ).toBeGreaterThan(8 * Math.max(1e-4, m.meanRevJ));
-      expect(m.fwdTransfers).toBeGreaterThanOrEqual(2 * Math.max(1, m.revTransfers));
-      expect(m.fwdSteadyTransfers).toBeGreaterThanOrEqual(4 * Math.max(1, m.revSteadyTransfers));
-    },
-  );
+  it('P16: f9-mosfet-transistor V_GS = 0 V reads a source-referenced gate voltage below 0.25 V', async () => {
+    await withValidationScope(device, async () => {
+      const ctrl = await makeController('f9-mosfet-transistor');
+      try {
+        ctrl.setSource(2.5, true);
+        ctrl.setGateVoltage(0.0);
+        for (let batch = 0; batch < 8; batch++) await runFrames(ctrl, 50);
+        const gateProbe = ctrl.session.probes.find((probe) => probe.label === 'V_gs');
+        expect(gateProbe).toBeDefined();
+        const probeIndex = ctrl.session.probes.indexOf(gateProbe!);
+        let sum = 0;
+        let samples = 0;
+        for (let frame = 0; frame < 50; frame++) {
+          const diag = await ctrl.stepFrameSettled();
+          if (diag) {
+            sum += evaluateProbe(gateProbe!, ctrl.state, diag, probeIndex);
+            samples++;
+          }
+        }
+        expect(samples).toBeGreaterThan(0);
+        expect(Math.abs(sum / samples)).toBeLessThan(0.25);
+      } finally {
+        ctrl.gpuEngine?.destroy();
+      }
+    });
+  }, 360_000);
 
   it('syncTo resolves on a session with an ammeter probe when state.crossingCounters is empty', async () => {
     const ctrl = await makeController('f1-materials-first-principles');

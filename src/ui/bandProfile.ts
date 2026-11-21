@@ -10,8 +10,8 @@
  * @invariants
  * - THE bandProfile module SHALL sample 32 equidistant points (`k = 0..31`, `t_k = k / 31`) along the first active voltmeter `(ax, ay) -> (bx, by)` or default horizontal midline `(0.15 * W, 0.5 * H) -> (0.85 * W, 0.5 * H)`.
  * - THE bandProfile module SHALL apply exponential moving average (EMA) temporal smoothing with `alpha = 0.15` to the 32 spatial `phi(x_k)` and `eTang(x_k)` samples when a persistent `BandProfileState` is supplied.
- * - AT each sample point `k`, THE bandProfile module SHALL compute `-q*phi(x_k) = -phi_ema(x_k)`, `E_C(x_k) = -phi_ema(x_k) + effectiveOffset(scene, matCode) + 0.5 * E_bind(x_k)`, and `E_V(x_k) = E_C(x_k) - E_bind(x_k)` where `E_bind(x_k) = MATERIALS[matCode].bindingEnergy`, so adjusting `#mat-binding-energy` immediately widens or narrows `E_C - E_V` live.
- * - THE bandProfile module SHALL identify contiguous semiconductor depletion spans where `|E_t(x_k)| > 0.08 V/cell` and report total depletion width `W_dep` in lattice cells.
+ * - AT each sample point `k`, THE bandProfile module SHALL compute `-q*phi(x_k) = -phi_ema(x_k)`, `E_C(x_k) = -phi_ema(x_k) + effectiveOffset(scene, matCode) + kFermi * deficit`, `E_V(x_k) = E_C(x_k) - E_bind(x_k)` when `E_bind > 0`, and a conductor/donor `E_F = E_C + kFermi * nRef` or otherwise `E_F = E_C - 0.5 * E_bind + dopingShift * 0.25`, with `kFermi = engine.world.fermiPressure ?? DEFAULT_FERMI_PRESSURE`.
+ * - THE bandProfile module SHALL identify contiguous semiconductor depletion spans where `pnSign * E_t(x_k) < -0.08 V/cell`, deriving `pnSign` from the sample-weighted `E_F - midGap` sign over P- and N-type samples so reversing the voltmeter leaves `W_dep` invariant.
  */
 
 import type { SimState } from '../sim/simState.js';
@@ -24,6 +24,7 @@ import {
 } from '../sim/scene.js';
 import type { DecodedDiagnostics } from '../webgpu/layout.js';
 import type { Probe, VoltmeterProbe } from './probes.js';
+import { DEFAULT_FERMI_PRESSURE } from '../sim/world.js';
 
 export const BAND_PROFILE_SAMPLE_COUNT = 32;
 export const BAND_PROFILE_EMA_ALPHA = 0.15;
@@ -103,10 +104,32 @@ function resolveEffectiveSemiconductorMaterial(
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const centerMat = siteMaterial(scene, ix, iy);
-  if (centerMat !== MaterialCode.Donor && centerMat !== MaterialCode.Acceptor) {
+  if (centerMat !== MaterialCode.Silicon) {
     return centerMat;
   }
-  // Dopant ions sit inside a host Silicon lattice; check if surrounded by Silicon
+  const sparseType = (sx: number, sy: number): number => {
+    const mc = siteMaterial(scene, sx, sy);
+    if (mc !== MaterialCode.Donor && mc !== MaterialCode.Acceptor) return 0;
+    let same = 0;
+    if (siteMaterial(scene, sx + 1, sy) === mc) same++;
+    if (siteMaterial(scene, sx - 1, sy) === mc) same++;
+    if (siteMaterial(scene, sx, sy + 1) === mc) same++;
+    if (siteMaterial(scene, sx, sy - 1) === mc) same++;
+    if (same >= 2) return 0;
+    return mc === MaterialCode.Donor ? 1 : -1;
+  };
+  let nSparse = 0;
+  let pSparse = 0;
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      if (di === 0 && dj === 0) continue;
+      const sd = sparseType(ix + di, iy + dj);
+      if (sd > 0) nSparse++;
+      else if (sd < 0) pSparse++;
+    }
+  }
+  if (nSparse > pSparse) return MaterialCode.Donor;
+  if (pSparse > nSparse) return MaterialCode.Acceptor;
   return centerMat;
 }
 
@@ -138,7 +161,7 @@ function computeLocalDopingOffset(
 
 export function sampleBandProfile(
   scene: Scene,
-  engine: Pick<SimState, 'grid'>,
+  engine: Pick<SimState, 'grid'> & Partial<Pick<SimState, 'world'>>,
   probes: ReadonlyArray<Probe>,
   gpuDiagnostics?: DecodedDiagnostics | null,
   state?: BandProfileState,
@@ -182,11 +205,13 @@ export function sampleBandProfile(
 
   const eOut = { x: 0, y: 0 };
   const samples: BandProfileSample[] = [];
+  const kFermi = Math.max(0, engine.world?.fermiPressure ?? DEFAULT_FERMI_PRESSURE);
+  const nMax = BAND_PROFILE_SAMPLE_COUNT - 1;
 
   for (let k = 0; k < BAND_PROFILE_SAMPLE_COUNT; k++) {
-    const t = k / (BAND_PROFILE_SAMPLE_COUNT - 1);
-    const x = ax + t * dxSeg;
-    const y = ay + t * dySeg;
+    const t = k / nMax;
+    const x = ((nMax - k) * ax + k * bx) / nMax;
+    const y = ((nMax - k) * ay + k * by) / nMax;
 
     let rawPhi: number;
     let rawETang: number;
@@ -221,22 +246,30 @@ export function sampleBandProfile(
 
     const matCode = resolveEffectiveSemiconductorMaterial(scene, x, y);
     // Use Silicon bindingEnergy for Donor/Acceptor embedded in Silicon so the semiconductor band gap is continuous across P-N junctions
-    const baseMat =
-      matCode === MaterialCode.Donor || matCode === MaterialCode.Acceptor
-        ? MATERIALS[MaterialCode.Silicon]
-        : MATERIALS[matCode];
+    const baseMat = MATERIALS[matCode];
     const bindingEnergy = baseMat?.bindingEnergy ?? 0;
     const offset = effectiveOffset(scene, matCode);
 
     const qPhi = -phiEma;
-    const ec = qPhi + offset + 0.5 * bindingEnergy;
-    const ev = ec - bindingEnergy;
-    const dopingShift = isSemiconductorMaterial(matCode)
+    const isConductor =
+      matCode !== MaterialCode.Vacuum &&
+      Boolean(MATERIALS[matCode]?.hasNucleus) &&
+      (MATERIALS[matCode]?.bondSlots ?? 0) === 0 &&
+      (MATERIALS[matCode]?.valenceElectrons ?? 0) > 0 &&
+      !(matCode === MaterialCode.Switch && scene.switchOpen);
+    const isSemi = isSemiconductorMaterial(matCode);
+    const nRef = isConductor ? 1 : matCode === MaterialCode.Donor ? 0.25 : 0;
+    const deficit = isConductor ? 0 : isSemi ? 1 - nRef : 0;
+    const ec = qPhi + offset + kFermi * deficit;
+    const ev = bindingEnergy > 0 ? ec - bindingEnergy : ec;
+    const dopingShift = isSemi
       ? computeLocalDopingOffset(scene, x, y, bindingEnergy)
       : 0;
-    const ef = qPhi + offset + dopingShift * 0.25;
-
-    const isSemi = isSemiconductorMaterial(matCode);
+    const ef = isConductor
+      ? ec + kFermi * nRef
+      : matCode === MaterialCode.Donor
+        ? ec + kFermi * nRef
+        : ec - 0.5 * bindingEnergy + dopingShift * 0.25;
     const isDepleted =
       isSemi && Math.abs(eTangEma) > DEPLETION_FIELD_THRESHOLD;
 
@@ -255,6 +288,33 @@ export function sampleBandProfile(
       bindingEnergy,
       isDepleted,
     });
+  }
+
+  let pSumT = 0;
+  let pCnt = 0;
+  let nSumT = 0;
+  let nCnt = 0;
+  for (let k = 0; k < samples.length; k++) {
+    const sample = samples[k];
+    if (!isSemiconductorMaterial(sample.matCode)) continue;
+    const midGap = sample.ec - 0.5 * (sample.ec - sample.ev);
+    const intrinsicShift = sample.ef - midGap;
+    if (intrinsicShift < -1e-4) {
+      pSumT += sample.t;
+      pCnt++;
+    } else if (intrinsicShift > 1e-4) {
+      nSumT += sample.t;
+      nCnt++;
+    }
+  }
+  if (pCnt > 0 && nCnt > 0) {
+    const pnSign = nSumT / nCnt >= pSumT / pCnt ? 1 : -1;
+    for (let k = 0; k < samples.length; k++) {
+      const sample = samples[k];
+      sample.isDepleted =
+        isSemiconductorMaterial(sample.matCode) &&
+        pnSign * sample.eTangential < -DEPLETION_FIELD_THRESHOLD;
+    }
   }
 
   if (state) {

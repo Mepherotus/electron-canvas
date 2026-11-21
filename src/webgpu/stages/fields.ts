@@ -5,6 +5,7 @@
  * @invariants
  * - WHEN `encodeHalfB` is dispatched, THE stages/fields module SHALL advance `Bz` by `0.5 * dt` across all Yee cells and apply the 4-cell outer perimeter quadratic sponge when `paramDampedWall()` and `params.boundary == 0u`.
  * - WHEN `encodeAdvanceE` is dispatched, THE stages/fields module SHALL execute `murSnapshot` (when `params.boundary == 0u`), `updateE`, `solveTheveninDrive` and `applyBridgeDrive` (unconditionally whenever `state.driveBranchCount > 0`), `boundaryE`, and `relaxPhiColor0..3` (when `paramDirichletRelaxation()`).
+ * - WHEN `solveTheveninDrive` evaluates a branch whose plus pad is an insulated Gate (`plusFlags & 2u`), THE stages/fields module SHALL drive `emf = vPlus` source-referenced to the first `ContactMinus` pad (`V_G = V_S + V_GS`) instead of `vPlus - vMinus`, so a +V_DS mid-rail offset never inverts a zero-bias channel.
  * - WHEN `solveTheveninDrive` and `applyBridgeDrive` execute, THE stages/fields module SHALL evaluate each pad's instantaneous target potential at `(stepState.step + 1) * dt` (using `electrodeState[p]` when `paramUsePinnedPhi()` and `0` when `sourceOn == 0`), integrate collocated `vBridge = -sum(g_b * E * dx^2)`, solve `iExt = M^{-1} dv` with `dv = 0` when `params.sourceOn == 0u && !paramUsePinnedPhi()` (open PSU relay) and `dv = emf - vBridge` otherwise (including passive `sourceOn == 1u, voltage == 0` short-circuit discharge), subtract `(dt / eps0) * J_ext` from `fieldEB`, and add `-dt * div_h(J_ext)` to both `rho[2 * nRho .. 3 * nRho)` and `rho[0 .. nRho)`.
  * - WHILE `dirichletRelaxation` is enabled (`paramDirichletRelaxation()`), THE stages/fields module SHALL relax read-only diagnostic `phi` against `rho[0 .. nRho)` using 4-color 9-point isotropic Mehrstellen sweeps with zero interior `nodeElectrodeId` pins, enforcing homogeneous Neumann mirror outer edges plus corner gauge `phi[0] = 0.0` when `params.boundary == 0u` and `phi = 0.0` outer edges when `params.boundary != 0u`.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
@@ -219,9 +220,10 @@ fn solveTheveninDrive(@builtin(local_invocation_index) tid: u32) {
     if (tid == 0u) {
       let plus = bitcast<i32>(electrodeDrive[brBase]);
       let minus = bitcast<i32>(electrodeDrive[brBase + 1u]);
+      let plusFlags = select(0u, electrodeDrive[8u + u32(plus) * 8u + 1u], plus >= 0 && u32(plus) < padCount);
       let vPlus = select(0.0, wgPadTargets[u32(plus)], plus >= 0 && u32(plus) < padCount);
       let vMinus = select(0.0, wgPadTargets[u32(minus)], minus >= 0 && u32(minus) < padCount);
-      let emf = vPlus - vMinus;
+      let emf = select(vPlus - vMinus, vPlus, (plusFlags & 2u) != 0u && minus >= 0);
       let totalVBridge = wgVBridge[0];
       electrodeState[24u + b] = totalVBridge;
       dv[b] = select(emf - totalVBridge, 0.0, params.sourceOn == 0u && !paramUsePinnedPhi());

@@ -1,12 +1,13 @@
 /**
  * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and subluminal Maxwell–Jüttner electrons.
- * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `sampleBoundOrbitalVel`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
+ * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `sampleBoundOrbitalVel`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, `isSparseDopantSite`, `resolveSparseHostCode`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.
  * @anti-scope Must never import UI or WebGPU rendering modules; must never create mobile positive carrier particles for Acceptor sites; must never snap or teleport particle coordinates (`e.pos`) across grid cells during bond events; must never allocate heap objects inside `slotAnchor` when an `out` receiver is supplied.
  * @invariants
  * - THE bonds module SHALL allocate exactly 2 occupant slots per bond spot (`slotOccupant.length === 2 * spotCount`) initialized to `-1` when empty.
  * - THE bonds module SHALL keep host orbital `spotStiffness` equal to the live `MATERIALS[code].bondStiffness` with no `0.75` multiplier.
  * - THE bonds module SHALL enforce cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`) across all lattice sites.
  * - THE bonds module SHALL maintain continuous phase-space coordinates without `e.pos` snapping across grid cells during bond freeing, hopping, or interface transfer.
+ * - WHEN `buildBondTopology` builds the dampedWall on-site topology, THE bonds module SHALL resolve each intrinsic host's sparse-dopant neighbourhood to `Donor` / `Acceptor` / virtual code `9` via `resolveSparseHostCode`, average donor/acceptor stiffness and binding energy for code `9`, and SHALL store every boundary nucleus's own `dir == 4` spot in its first unused `spotsOfNucleus[k * 4 + selfDir]` slot when it has fewer than four bonded cardinal neighbours.
  * - WHEN `slotAnchor` is called with structural `spotA` / `spotB` / `spotDir` and nucleus `x` / `y` / `vx` / `vy` arrays, THE bonds module SHALL write the anchor position and velocity into `out` without allocating heap objects.
  * - WHEN `populate` initializes a scene, THE bonds module SHALL sample free-electron velocities from the exact 2D Maxwell–Jüttner distribution via `sampleThermalElectronVel` (`|v| < c` when `c > 0`) and bound-electron thermal offsets via `addProperVel2D`, place `Donor` free electrons at the exact site center `(i + 0.5, j + 0.5)` matching host nuclei while metallic conduction electrons (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`) sample a compact jittered offset `i + 0.5 + (rng.next() - 0.5) * 0.15` around `(i + 0.5, j + 0.5)` when `dampedWall` is true (or `[i, i + 1) x [j, j + 1)` when `dampedWall` is false) so `t = 0` starts near local charge neutrality without launching a step-0 Langmuir shockwave, and append 128 dormant reservoir electrons (`bound = ElectronBoundState.Inactive`, `slot = -1`, zero RNG draws) per conduction electrode (`!isInsulatedGate`, `0` on insulated gates) when `dampedWall` is true.
  * - WHEN `populate` or `morphSceneCells` initializes a bonded site, THE bonds module SHALL sample anchor-frame bound-electron proper velocities from the truncated relativistic Boltzmann distribution via `sampleBoundOrbitalVel` (`ke < 0.92 * Eb`, `0` `rng` draws when `T <= 0 || m <= 0 || Eb <= 0`) and add them with `addProperVel2D` so bound electrons carry no spurious $t = 0$ cold escapes.
@@ -82,8 +83,69 @@ export function isHostSilicon(
   if (i < 0 || i >= scene.width || j < 0 || j >= scene.height) return false;
   const m = siteMaterial(scene, i, j);
   const mat = MATERIALS[m];
-  if (!mat || !isBonded(m) || mat.bindingEnergy >= 3.0) return false;
+  if (!mat || !isBonded(m) || mat.bindingEnergy >= 3.5) return false;
   return !isDopantIon(scene, i, j, m);
+}
+
+/**
+ * Returns `+1` for a sparse donor, `-1` for a sparse acceptor, and `0` for a
+ * non-dopant site or a dopant embedded in a contiguous painted region
+ * (`>= 2` orthogonal same-material neighbours).
+ */
+export function isSparseDopantSite(
+  scene: Scene,
+  i: number,
+  j: number,
+): number {
+  if (i < 0 || i >= scene.width || j < 0 || j >= scene.height) return 0;
+  const mc = siteMaterial(scene, i, j);
+  const mat = MATERIALS[mc];
+  if (!mat || !isBonded(mc) || mat.bindingEnergy >= 3.5 || mat.valenceElectrons === mat.bondSlots) {
+    return 0;
+  }
+  let same = 0;
+  if (siteMaterial(scene, i + 1, j) === mc) same++;
+  if (siteMaterial(scene, i - 1, j) === mc) same++;
+  if (siteMaterial(scene, i, j + 1) === mc) same++;
+  if (siteMaterial(scene, i, j - 1) === mc) same++;
+  if (same >= 2) return 0;
+  return mat.valenceElectrons > mat.bondSlots ? 1 : -1;
+}
+
+/**
+ * Resolves an intrinsic semiconductor host's effective material code from its
+ * eight sparse-dopant neighbours: `Donor`, `Acceptor`, virtual code `9` when
+ * both are present in equal number, or the original host code when undoped.
+ */
+export function resolveSparseHostCode(
+  scene: Scene,
+  i: number,
+  j: number,
+  m: MaterialCode,
+): number {
+  const base = MATERIALS[m];
+  if (
+    !base ||
+    !isBonded(m) ||
+    base.bindingEnergy >= 3.5 ||
+    base.valenceElectrons !== base.bondSlots
+  ) {
+    return m;
+  }
+  let nSparse = 0;
+  let pSparse = 0;
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      if (di === 0 && dj === 0) continue;
+      const sd = isSparseDopantSite(scene, i + di, j + dj);
+      if (sd > 0) nSparse++;
+      else if (sd < 0) pSparse++;
+    }
+  }
+  if (nSparse > pSparse) return MaterialCode.Donor;
+  if (pSparse > nSparse) return MaterialCode.Acceptor;
+  if (nSparse > 0) return 9;
+  return m;
 }
 
 export function hasHostSiliconNeighbor8(
@@ -155,7 +217,21 @@ export function buildBondTopology(
         const m = siteMaterial(scene, i, j);
         if (!isBonded(m)) continue;
 
-        const mat = MATERIALS[m];
+        const hostCode = resolveSparseHostCode(scene, i, j, m);
+        const mat =
+          hostCode === 9
+            ? {
+                ...MATERIALS[m],
+                bondStiffness:
+                  0.5 *
+                  (MATERIALS[MaterialCode.Donor].bondStiffness +
+                    MATERIALS[MaterialCode.Acceptor].bondStiffness),
+                bindingEnergy:
+                  0.5 *
+                  (MATERIALS[MaterialCode.Donor].bindingEnergy +
+                    MATERIALS[MaterialCode.Acceptor].bindingEnergy),
+              }
+            : MATERIALS[hostCode as MaterialCode];
         const k = nucleusAtSite[j * width + i];
         const s = currentSpot++;
         siteToSpot[j * width + i] = s;
@@ -197,7 +273,7 @@ export function buildBondTopology(
           [-1, 0],
           [0, -1],
         ] as const;
-        let hasNbr = false;
+        let selfDir = -1;
         for (let dir = 0; dir < 4; dir++) {
           const ni = i + dirs[dir][0];
           const nj = j + dirs[dir][1];
@@ -207,13 +283,16 @@ export function buildBondTopology(
               const sNbr = siteToSpot[nj * width + ni];
               if (sNbr >= 0) {
                 spotsOfNucleus[k * 4 + dir] = sNbr;
-                hasNbr = true;
+                continue;
               }
             }
           }
+          if (selfDir < 0) {
+            selfDir = dir;
+          }
         }
-        if (!hasNbr) {
-          spotsOfNucleus[k * 4 + 0] = s;
+        if (selfDir >= 0) {
+          spotsOfNucleus[k * 4 + selfDir] = s;
         }
       }
     }
@@ -718,7 +797,7 @@ export function populate(
           T > 0 ? addProperVel2D(anc.vx, anc.vy, dux, duy, w.c) : [anc.vx, anc.vy];
 
         const dopant = isDopantIon(scene, i, j, m);
-        if (mat.bindingEnergy >= 3.0 && !dopant) {
+        if (mat.bindingEnergy >= 3.5 && !dopant) {
           const eIdx = electrons.add(anc.x, anc.y, bvx, bvy);
           electrons.bound[eIdx] = 1;
           electrons.slot[eIdx] = targetSlot;

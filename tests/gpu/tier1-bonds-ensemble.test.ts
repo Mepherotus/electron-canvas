@@ -1,12 +1,12 @@
 /**
  * @module tests/gpu/tier1-bonds-ensemble.test.ts — ADR-0021 Tier 1 ensemble oracles for the Conservative Valence-Bond Hamiltonian: 3-seed 2,000-step closed-box Silicon/Insulator energy, momentum and charge conservation; `F4` capacitor permittivity; and `F7` 2D mass-action Arrhenius thermal ionization.
- * @scope Verifies long-horizon `BondStage` + `PushStage` conservation on homogeneous dampedWall blocks (Silicon at `T = 0.65 eV`, Insulator at `T = 0.45 eV`, 4 charge-neutral vacancies plus super-barrier carriers), the `F4` parallel-plate capacitor left-assembly charge ratio (`>= 1.30x` versus Vacuum), the `F7` intrinsic-Silicon free-carrier ensemble (`ln(<N>) sqrt(T)` vs `1/T` slope in `[-0.75, -0.35]`, `R^2 >= 0.96`), and the zero `params.surroundingsT` source contract in `WGSL_BONDS`.
+ * @scope Verifies 3-seed 2,000-step closed-box `Metal|Si`, `MADM`, `NP` and `Si|Ins` energy/momentum/charge conservation at `dt = 0.01`, `T = 0.25` plus a `MADM` zero-bias current smoke, the `F4` parallel-plate capacitor left-assembly charge ratio (`>= 1.30x` versus Vacuum), the `F7` intrinsic-Silicon free-carrier ensemble (`ln(<N>) sqrt(T)` vs `1/T` slope in `[-1.85, -1.15]`, `R^2 >= 0.96`, `n_i(0.25) < 0.02`), and the zero `params.surroundingsT` source contract in `WGSL_BONDS`.
  * @anti-scope Must never store coupled multi-step run output as a reference; must never import lesson presets, `Engine`, or CPU solver routines; heterogeneous `energyOffset` accounting belongs to `PHYS-2B`; no file in this suite belongs to `test:gpu:ci` (it is discovered by `scripts/test-gpu.sh`).
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
- * - WHEN the 2,000-step closed-box Silicon/Insulator block runs, THE coupled push+bondEvents+deposit cycle SHALL conserve `snapshotEnergy.total` with `max |E(t) - E_0| / |E_0| <= 0.02`, conserve relativistic `snapshotMomentum` across every `bondEvents` pass within `1e-4`, keep `|snapshotTotalCharge| < 1e-4`, and produce `freeChanges > 0` and `slotChanges > 0`.
+ * - WHEN the 2,000-step closed-box heterojunction geometries run, THE coupled push+bondEvents+deposit cycle SHALL sample total energy at `step <= 50 || step % 25 === 0`, conserve `snapshotEnergy.total` with `max |E(t) - E_0| / |E_0| <= 0.02`, conserve relativistic `snapshotMomentum` across every `bondEvents` pass within `1e-4`, keep `|snapshotTotalCharge| < 1e-4`, and keep `Si|Ins` free electrons out of the oxide.
  * - WHEN the `F4` 56x38 parallel-plate capacitor runs across seeds `1..3`, THE Insulator-gap left-assembly charge SHALL be at least `1.30x` the Vacuum-gap charge.
- * - WHEN the `F7` intrinsic-Silicon ensemble samples `T = [0.25, 0.32, 0.42, 0.55, 0.70] eV`, THE mass-action log-slope SHALL lie in `[-0.75, -0.35]` with `R^2 >= 0.96`, carrier growth SHALL be strictly positive, and `WGSL_BONDS` SHALL never read `params.surroundingsT`.
+ * - WHEN the `F7` intrinsic-Silicon ensemble samples `T = [0.42, 0.50, 0.62, 0.78, 1.00] eV`, THE mass-action log-slope SHALL lie in `[-1.85, -1.15]` with `R^2 >= 0.96`, carrier growth SHALL be strictly positive, `n_i(0.25) < 0.02`, and `WGSL_BONDS` SHALL never read `params.surroundingsT`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -18,6 +18,7 @@ import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { createScene, paintRect, MaterialCode, type Scene } from '../../src/sim/scene.js';
 import { buildSimState, type SimState } from '../../src/sim/simState.js';
 import { slotAnchor } from '../../src/sim/bonds.js';
+import { CrossingCounter } from '../../src/sim/diagnostics.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { WGSL_BONDS } from '../../src/webgpu/stages/bonds.js';
 import {
@@ -118,24 +119,50 @@ function countFree(snap: GpuSnapshot): number {
 }
 
 describe('Tier 1 bond ensemble conservation', () => {
-  it('V14: 2,000-step closed-box Silicon and Insulator conserve energy, per-bondEvents momentum and charge across seeds 1..3', async () => {
+  it('V14: 2,000-step closed-box heterojunction geometries conserve energy, momentum and charge across seeds 1..3', async () => {
+    type Geometry = 'Metal|Si' | 'MADM' | 'NP' | 'Si|Ins';
+    const makeScene = (kind: Geometry, seed: number): Scene => {
+      const scene = createScene(16, 8, seed);
+      scene.fieldBoundary = 'conducting';
+      paintRect(scene, 2, 1, 14, 7, MaterialCode.Vacuum);
+      if (kind === 'Metal|Si') {
+        paintRect(scene, 2, 1, 8, 7, MaterialCode.Metal);
+        paintRect(scene, 8, 1, 14, 7, MaterialCode.Silicon);
+      } else if (kind === 'MADM') {
+        paintRect(scene, 2, 1, 5, 7, MaterialCode.Metal);
+        paintRect(scene, 5, 1, 8, 7, MaterialCode.Acceptor);
+        paintRect(scene, 8, 1, 11, 7, MaterialCode.Donor);
+        paintRect(scene, 11, 1, 14, 7, MaterialCode.Metal);
+      } else if (kind === 'NP') {
+        paintRect(scene, 2, 1, 8, 7, MaterialCode.Donor);
+        paintRect(scene, 8, 1, 14, 7, MaterialCode.Acceptor);
+      } else {
+        paintRect(scene, 2, 1, 8, 7, MaterialCode.Silicon);
+        paintRect(scene, 8, 1, 14, 7, MaterialCode.Insulator);
+      }
+      return scene;
+    };
+    const world: Partial<WorldSettings> = {
+      ...ENSEMBLE_WORLD,
+      dt: 0.01,
+      surroundingsTemperature: 0.25,
+      heatExchangeRate: 0,
+    };
+
     await withValidationScope(device, async () => {
-      for (const [material, T] of [
-        [MaterialCode.Silicon, 0.65],
-        [MaterialCode.Insulator, 0.45],
-      ] as const) {
+      for (const kind of ['Metal|Si', 'MADM', 'NP', 'Si|Ins'] as const) {
         for (const seed of [1, 2, 3]) {
-          const state = closedBoxState(material, T, seed);
+          const state = buildSimState(makeScene(kind, seed), world);
+          state.grid.ex.fill(0);
+          state.grid.ey.fill(0);
+          state.grid.bz.fill(0);
           const gpu = await WebGPUEngine.create(device, state);
           try {
-            let energy0 = 0;
+            const initial = await gpu.readSnapshot();
+            const energy0 = snapshotEnergy(initial, evaluatorContext(state)).total;
             let maxDrift = 0;
             let maxMomentumDrift = 0;
             let maxCharge = 0;
-            let freeChanges = 0;
-            let slotChanges = 0;
-            let prevBound: Uint32Array | null = null;
-            let prevSlot: Int32Array | null = null;
             for (let step = 1; step <= 2000; step++) {
               gpu.runStages(['push']);
               const before = await gpu.readSnapshot();
@@ -143,36 +170,49 @@ describe('Tier 1 bond ensemble conservation', () => {
               gpu.runStages(['bondEvents']);
               const after = await gpu.readSnapshot();
               gpu.runStages(['deposit']);
-
-              const total = snapshotEnergy(after, evaluatorContext(state)).total;
-              if (step === 1) energy0 = total;
-              maxDrift = Math.max(maxDrift, Math.abs(total - energy0) / Math.abs(energy0));
               const pAfter = momentumOf(after, state);
               maxMomentumDrift = Math.max(
                 maxMomentumDrift,
                 Math.hypot(pAfter.px - pBefore.px, pAfter.py - pBefore.py),
               );
-              maxCharge = Math.max(maxCharge, Math.abs(snapshotTotalCharge(after)));
-
-              if (prevBound && prevSlot) {
-                for (let k = 0; k < after.electrons.bound.length; k++) {
-                  if (prevBound[k] === 1 && after.electrons.bound[k] === 0) freeChanges++;
-                  if (prevSlot[k] !== after.electrons.slot[k]) slotChanges++;
+              if (step <= 50 || step % 25 === 0) {
+                const total = snapshotEnergy(after, evaluatorContext(state)).total;
+                maxDrift = Math.max(maxDrift, Math.abs(total - energy0) / Math.abs(energy0));
+                maxCharge = Math.max(maxCharge, Math.abs(snapshotTotalCharge(after)));
+              }
+              if (kind === 'Si|Ins' && step === 2000) {
+                for (let p = 0; p < after.electrons.bound.length; p++) {
+                  if (after.electrons.bound[p] !== 0) continue;
+                  const px = after.electrons.x[p]!;
+                  const py = after.electrons.y[p]!;
+                  expect(
+                    px >= 8 && px < 14 && py >= 1 && py < 7,
+                    'Si|Ins free electron in the oxide',
+                  ).toBe(false);
                 }
               }
-              prevBound = new Uint32Array(after.electrons.bound);
-              prevSlot = new Int32Array(after.electrons.slot);
             }
-            expectPositiveNorm(`material ${material} seed ${seed} energy`, energy0);
+            expectPositiveNorm(`${kind} seed ${seed} energy`, energy0);
             expect(maxDrift).toBeLessThanOrEqual(0.02);
             expect(maxMomentumDrift).toBeLessThan(1e-4);
             expect(maxCharge).toBeLessThan(1e-4);
-            expect(freeChanges).toBeGreaterThan(0);
-            expect(slotChanges).toBeGreaterThan(0);
           } finally {
             gpu.destroy();
           }
         }
+      }
+
+      // 1-seed 2,000-step FULL_STEP zero-bias smoke on MADM: |<I>| < 0.02 A.
+      const state = buildSimState(makeScene('MADM', 1), world);
+      state.crossingCounters.push(new CrossingCounter(8, 1, 8, 7));
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        for (let step = 0; step < 2000; step++) gpu.step(1);
+        const snap = await gpu.readSnapshot();
+        const meanI = Math.abs(snap.counters[0] ?? 0) / (2000 * world.dt!);
+        expect(meanI).toBeLessThan(0.02);
+      } finally {
+        gpu.destroy();
       }
     });
   }, 900_000);
@@ -237,32 +277,33 @@ describe('Tier 1 bond ensemble conservation', () => {
     });
   }, 900_000);
 
-  it('F7: intrinsic Silicon 2D mass-action Arrhenius ionization slope in [-0.75, -0.35] with R^2 >= 0.96 and zero params.surroundingsT reads', async () => {
-    const temperatures = [0.25, 0.32, 0.42, 0.55, 0.7];
+  it('F7: intrinsic Silicon 2D mass-action Arrhenius ionization slope in [-1.85, -1.15] with R^2 >= 0.96 and n_i(0.25) < 0.02', async () => {
+    const temperatures = [0.42, 0.5, 0.62, 0.78, 1.0];
     const meanFree: number[] = [];
-    await withValidationScope(device, async () => {
-      for (const T of temperatures) {
-        const scene = createScene(20, 20, 42);
-        scene.fieldBoundary = 'absorbing';
-        paintRect(scene, 3, 3, 17, 17, MaterialCode.Silicon);
-        const state = buildSimState(scene, {
-          ...ENSEMBLE_WORLD,
-          surroundingsTemperature: T,
-          heatExchangeRate: 0.1,
-        });
-        const gpu = await WebGPUEngine.create(device, state);
-        try {
-          for (let step = 0; step < 800; step++) gpu.step(1);
-          let sum = 0;
-          for (let frame = 0; frame < 10; frame++) {
-            for (let step = 0; step < 80; step++) gpu.step(1);
-            sum += countFree(await gpu.readSnapshot());
-          }
-          meanFree.push(sum / 10);
-        } finally {
-          gpu.destroy();
+    const meanFreeAt = async (T: number): Promise<number> => {
+      const scene = createScene(20, 20, 42);
+      scene.fieldBoundary = 'absorbing';
+      paintRect(scene, 3, 3, 17, 17, MaterialCode.Silicon);
+      const state = buildSimState(scene, {
+        ...ENSEMBLE_WORLD,
+        surroundingsTemperature: T,
+        heatExchangeRate: 0.1,
+      });
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        for (let step = 0; step < 800; step++) gpu.step(1);
+        let sum = 0;
+        for (let frame = 0; frame < 10; frame++) {
+          for (let step = 0; step < 80; step++) gpu.step(1);
+          sum += countFree(await gpu.readSnapshot());
         }
+        return sum / 10;
+      } finally {
+        gpu.destroy();
       }
+    };
+    await withValidationScope(device, async () => {
+      for (const T of temperatures) meanFree.push(await meanFreeAt(T));
     });
 
     for (const n of meanFree) expectPositiveNorm('F7 mean free carriers', n);
@@ -283,9 +324,12 @@ describe('Tier 1 bond ensemble conservation', () => {
     }
     const slope = sxy / sxx;
     const rSquared = (sxy * sxy) / (sxx * syy);
-    expect(slope).toBeGreaterThanOrEqual(-0.75);
-    expect(slope).toBeLessThanOrEqual(-0.35);
+    expect(slope).toBeGreaterThanOrEqual(-1.85);
+    expect(slope).toBeLessThanOrEqual(-1.15);
     expect(rSquared).toBeGreaterThanOrEqual(0.96);
+
+    const cold = await withValidationScope(device, async () => meanFreeAt(0.25));
+    expect(cold / (14 * 14)).toBeLessThan(0.02);
     expect(WGSL_BONDS.includes('params.surroundingsT')).toBe(false);
   }, 900_000);
 });

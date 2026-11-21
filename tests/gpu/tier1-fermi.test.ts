@@ -46,7 +46,7 @@ function walkableSite(code: number, switchOpen = false): boolean {
     Boolean(mat.hasNucleus) &&
     mat.bondSlots === 0 &&
     mat.valenceElectrons > 0;
-  const semi = mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.0;
+  const semi = mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.5;
   return conductor || semi;
 }
 

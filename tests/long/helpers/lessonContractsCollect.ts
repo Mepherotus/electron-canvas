@@ -8,7 +8,7 @@
  * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
  * - WHEN `runInductorTransientSeed` runs `f5-inductor` at `stepsPerFrame = 16`, THE collector SHALL step `75` closed frames then `60` open frames, reducing signed 15-frame window means (`steadyClosedI`, `steadyClosedVSwitch`, `openTailI`), `L05_CORE_BOX` flux magnitudes (`phiClosed`, `phiOpen`), and `minSignedVCoil` over the open frames.
  * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
- * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, quarter-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, and the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) plus `3` `stepIndex: 3` (`8 V AC, f = 0.25`) `iAcRms` jobs when `includeL04Matrix` is enabled.
+ * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, contiguous half-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, and the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) plus `3` `stepIndex: 3` (`8 V AC, f = 0.25`) `iAcRms` jobs when `includeL04Matrix` is enabled.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -74,6 +74,8 @@ export const WARM_STEPS = 400;
 export const L02_INDUCTIVE_WARM_STEPS = 800;
 export const DEFAULT_PRESET_WARM_STEPS: Readonly<Record<string, number>> = {
   'f2-field-before-flow': L02_INDUCTIVE_WARM_STEPS,
+  'f4-capacitor': L02_INDUCTIVE_WARM_STEPS,
+  'f8-pn-diode': 1_600,
 };
 export const WINDOW_STEPS = 600;
 export const ZERO_BIAS_WINDOW_STEPS = 34_649;
@@ -154,6 +156,7 @@ export interface StepContractSummary {
   sourceVoltage: number;
   channels: Record<string, ChannelContractSummary>;
   edges?: EdgeDensityContractSummary;
+  depletionWidthCells?: number | null;
 }
 
 export interface InductorTransientSummary {
@@ -1159,9 +1162,9 @@ function l04FreedSlotCount(
 
 /**
  * Runs one `f4-capacitor` DC condition: `3,200` warm steps plus `800` settled frames
- * (`12,800` steps) at `stepsPerFrame = 16`, measuring the quarter-window exact
- * cumulative-counter current `iInExact = (qLate - qEarly) / (601 * 16 * dt)`, the
- * bound-subtracted mid-gap `condCrossPerStep`, `sagPct`, and `freedSlots`.
+ * (`12,800` steps) at `stepsPerFrame = 16`, measuring the contiguous half-window
+ * exact cumulative-counter current `iInExact = (qLate - qEarly) / (400 * 16 * dt)`,
+ * the bound-subtracted mid-gap `condCrossPerStep`, `sagPct`, and `freedSlots`.
  */
 export async function runL04DcCondition(
   device: GPUDevice,
@@ -1198,11 +1201,11 @@ export async function runL04DcCondition(
     const snapEnd = await ctrl.gpuEngine!.readSnapshot();
     const cMidEnd = lastDiag.counters[midCounterIdx]!;
 
-    const qEarly = mean(qValues.slice(0, 200));
-    const qLate = mean(qValues.slice(601, 801));
-    const iInExact = (qLate - qEarly) / (601 * spf * dt);
-    const vEarly = mean(vValues.slice(1, 201));
-    const vLate = mean(vValues.slice(601, 801));
+    const qEarly = mean(qValues.slice(1, 401));
+    const qLate = mean(qValues.slice(401, 801));
+    const iInExact = (qLate - qEarly) / (400 * spf * dt);
+    const vEarly = mean(vValues.slice(1, 401));
+    const vLate = mean(vValues.slice(401, 801));
     const sagPct =
       ((Math.abs(vEarly) - Math.abs(vLate)) / Math.max(1e-6, Math.abs(vEarly))) * 100;
     const condCrossPerStep =
@@ -1476,12 +1479,19 @@ export function summarizeLessonContracts(
         }
       }
 
+      const widthSeedMeans = gpuWindowsBySeed.map(
+        (windows) => windows[sIdx]?.depletionWidthCells ?? Number.NaN,
+      );
+      const depletionWidthCells = widthSeedMeans.every((v) => Number.isFinite(v))
+        ? mean(widthSeedMeans)
+        : null;
       const stepSummary: StepContractSummary = {
         presetId: preset.id,
         stepIndex: planned.stepIndex,
         sourceVoltage: planned.sourceVoltage,
         channels,
         ...(edgesSummary ? { edges: edgesSummary } : {}),
+        depletionWidthCells,
       };
       summaryByPresetStep.set(`${preset.id}:${planned.stepIndex}`, stepSummary);
       allStepSummaries.push(stepSummary);

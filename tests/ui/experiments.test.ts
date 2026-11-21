@@ -477,7 +477,7 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(scene.height).toBe(40);
     expect(scene.source.voltage).toBe(6.0);
     expect(scene.source.on).toBe(true);
-    expect(preset.worldOverrides?.junctionBarriers).toBe(true);
+    expect(preset.worldOverrides?.junctionBarriers).toBeUndefined();
 
     let siliconCount = 0;
     let acceptorCount = 0;

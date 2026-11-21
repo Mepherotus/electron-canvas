@@ -557,8 +557,8 @@ fn main() {
 
     // siteAt(0, 0) returned Silicon (3)
     expect(outFloats[0]).toBe(3);
-    // siteOffset(0, 0) returned Silicon energyOffset (1.0)
-    expect(outFloats[1]).toBeCloseTo(1.0);
+    // siteOffset(0, 0) returned Silicon energyOffset (1.35)
+    expect(outFloats[1]).toBeCloseTo(1.35);
     // isBondedAt returned true (1.0)
     expect(outFloats[2]).toBe(1.0);
     // Ex sampled at (0.5, 0.5)

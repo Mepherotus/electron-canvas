@@ -130,6 +130,33 @@ describe('Bond topology, population, and dynamics', () => {
     }
   });
 
+  test('P8: dampedWall nuclei expose their own on-site dir == 4 spot in spotsOfNucleus', () => {
+    const s = createScene(12, 7, 5);
+    paintRect(s, 2, 1, 10, 2, MaterialCode.Metal);
+    paintRect(s, 2, 2, 10, 3, MaterialCode.Acceptor);
+    paintRect(s, 2, 3, 10, 4, MaterialCode.Metal);
+    const { nuclei, bonds } = populate(
+      s,
+      { ...DEFAULT_WORLD, dampedWall: true, surroundingsTemperature: 0.25 },
+      new Rng(1),
+    );
+    let checked = 0;
+    for (let k = 0; k < nuclei.count; k++) {
+      const site = nuclei.site[k];
+      const i = site % 12;
+      const j = Math.floor(site / 12);
+      if (s.materials[site] !== MaterialCode.Acceptor) continue;
+      let own = -1;
+      for (let dir = 0; dir < 4; dir++) {
+        const sp = bonds.spotsOfNucleus[k * 4 + dir];
+        if (sp >= 0 && bonds.spotDir[sp] === 4 && bonds.spotA[sp] === k) own = sp;
+      }
+      expect(own, `nucleus ${k} at (${i}, ${j})`).toBeGreaterThanOrEqual(0);
+      checked++;
+    }
+    expect(checked).toBe(8);
+  });
+
   test('dampedWall host orbitals inherit unscaled material bondStiffness (V4)', () => {
     const s = createScene(8, 8, 3);
     paintRect(s, 1, 1, 7, 7, MaterialCode.Silicon);

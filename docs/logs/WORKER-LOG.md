@@ -487,3 +487,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Tier 2 contracts calibrated on pre-PHYS-2A statistics (PHYS-1B1 / PHYS-0D) are being evaluated over windows too short for the new calibrated dynamics (slower dielectric relaxation and larger bound-orbital thermal excursions).
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PHYS-2A target list / `tests/long/lesson-contracts.test.ts` + `tests/long/l04-capacitor-12k.test.ts` → retarget both contracts to `6A-R` (storyboard statistics) or `PHYS-3` (final physics sign-off) with operator-approved re-baselines or longer/stabler averaging windows; never a silent threshold change.
 - **Status:** scheduled: PHYS-2B Stage 0 (`DEBT-05` — `'f4-capacitor': 800`, `measure-core.ts:665` `f > warmFrames && step % 40 === 0`, and contiguous `slice(1, 401)` vs `slice(401, 801)` in `runL04DcCondition` without loosening any threshold)
+
+### 2026-11-21 | PHYS-2B | major | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Implementing the Stage D closed-box `V14` ensemble (4 heterojunction geometries x 3 seeds, 2,000 steps).
+- **Friction:** The handoff gives the geometry and `dt = 0.01` but not that the setup must clear the pre-existing `SetupGrid` Coulomb field. With the `buildSimState` field left in place, running only `[push, bondEvents, deposit]` (no `advanceE`) measures `2.4%` (MADM) and `8.7%` (NP) fractional drift because the fixed field does work on the carriers; the pass target is `<= 2.0%`. Zeroing `grid.ex/ey/bz` before `WebGPUEngine.create` yields `0.47%` (MADM) and `0.61%` (NP) and matches the DEBT-13-quoted `0.2865%` Si|Ins scale (`0.31%` here).
+- **Impact:** One 45 s V14 iteration and two extra 2000-step probe runs to isolate field work from event conservation.
+- **Workaround:** Cleared `state.grid.ex`, `state.grid.ey`, and `state.grid.bz` in the V14 test before `WebGPUEngine.create`; kept the 2.0% threshold and the `step <= 50 || step % 25 === 0` sampling unchanged.
+- **Suspected cause:** `.agent/tmp/phase-PHYS-2B-handoff.md` §"Closed-box ensemble" lists `dt`, `fermiPressure`, `heatExchangeRate`, `T` and `dampedWall` but omits the required zero-field initial condition for a `push`-only loop.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §Closed-box ensemble → add "zero `grid.ex/ey/bz` before `WebGPUEngine.create` because the loop omits `advanceE`".
+- **Status:** open
+
+### 2026-11-21 | PHYS-2B | minor | tests
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Checking the sequential `f8-pn-diode` L08 storyboard contract on Dawn before the RTX gate.
+- **Friction:** With the mandated `'f8-pn-diode': 1_600` warm steps, Dawn seed 3 measures `V_diode(stepIndex: 1) = 0.5167 V`, above the `0.25 V` L08 equilibrium bound, while seeds 1/2 measure `0.0717 V` / `0.1702 V`. The 3-seed mean is `0.253 V`, also marginal. Shortening the warmup moves the mean under `0.25 V` but worsens the forward/reverse recovery tail the 1,600-step warmup exists to settle.
+- **Impact:** One extra per-seed `runSingleReplay` sweep (~90 s) and uncertainty over whether the L08 bound is backend-stable.
+- **Workaround:** Kept the handoff's 1,600-step warmup and the 0.25 V threshold; recorded the per-seed values in a ladder note and let the RTX gate decide the binding result.
+- **Suspected cause:** L08's `0 V` equilibrium is a metastable built-in dipole at `T = 0.25`; seed 3's sparse dopant arrangement relaxes on a longer timescale than the 1,600-step window.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §L08 → specify the equilibrium estimator (window start/seed exclusions) or an explicit longer settle for `stepIndex: 0/1`, rather than a single 1,600-step warm step.
+- **Status:** open

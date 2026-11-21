@@ -586,7 +586,7 @@ describe('Gate Voltage (VG) UI Slider & BrowserApp Controller (Task 3)', () => {
     expect(html).toContain('id="slider-gate-voltage"');
     expect(html).toContain('id="val-gate-voltage"');
     expect(html).toContain('id="label-gate-voltage"');
-    expect(html).toMatch(/id="slider-gate-voltage"[^>]*min="-4"[^>]*max="6"[^>]*step="0.1"/);
+    expect(html).toMatch(/id="slider-gate-voltage"[^>]*min="-4"[^>]*max="8"[^>]*step="0.1"/);
     expect(html).toMatch(/<label\s+for="slider-gate-voltage"\s+id="label-gate-voltage">Gate\s+V<sub>G<\/sub><\/label>/i);
   });
 
@@ -1381,7 +1381,7 @@ describe('Phase 3 Teacher-Mode Material Editor UI', () => {
       expect(elements['material-editor-title'].textContent).toContain('Silicon');
       expect(elements['mat-valence-electrons'].value).toBe('1');
       expect(elements['mat-bond-slots'].value).toBe('1');
-      expect(elements['mat-binding-energy'].value).toBe('0.80');
+      expect(elements['mat-binding-energy'].value).toBe('2.70');
 
       // 4. Live synchronization: adjusting Binding Energy updates descriptor and calls updateMaterialTable() without rebuilding
       await app.applyMaterialParameterPatch({ bindingEnergy: 1.45 }, mockDoc as any);
@@ -1401,7 +1401,7 @@ describe('Phase 3 Teacher-Mode Material Editor UI', () => {
       await app.resetActiveMaterial(mockDoc as any);
       expect(MATERIALS[MaterialCode.Silicon].valenceElectrons).toBe(1);
       expect(MATERIALS[MaterialCode.Silicon].bondSlots).toBe(1);
-      expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBeCloseTo(0.8);
+      expect(MATERIALS[MaterialCode.Silicon].bindingEnergy).toBeCloseTo(2.7);
       expect(rebuildCalls).toBe(2);
 
       // Switching back to Student Mode hides both button and drawer

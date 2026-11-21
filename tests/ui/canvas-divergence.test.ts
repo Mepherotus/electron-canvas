@@ -1023,8 +1023,8 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       delete v2State.spotlightRect;
 
       const restoredV2 = SimulationSession.fromSerializedState(v2State);
-      expect(restoredV2.world.surroundingsTemperature).toBe(0.05);
-      expect(restoredV2.state.world.surroundingsTemperature).toBe(0.05);
+      expect(restoredV2.world.surroundingsTemperature).toBe(0.25);
+      expect(restoredV2.state.world.surroundingsTemperature).toBe(0.25);
       expect(restoredV2.activeDockTab).toBe('band');
 
       // v: 1 state (e.g. f1-materials-first-principles.json) keeps session worldOverrides temperature (0.25), not step 0 (0.15)

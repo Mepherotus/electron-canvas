@@ -232,7 +232,7 @@
         }
       },
       "sourceVoltage": 4,
-      "temperature": 0.05,
+      "temperature": 0.25,
       "layers": {
         "freeElectrons": true,
         "vacancies": true,

@@ -1,6 +1,6 @@
 /**
  * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, adjoint Esirkepov electric gather, relativistic Boris velocity integration, and 4-momentum material boundary crossings.
- * @scope Owns `WGSL_PUSH` (`spotOrbitalParams`, `pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
+ * @scope Owns `WGSL_PUSH` (`effectiveHostCode`, `isSparseDopantIon`, `isEmbeddedDopantIon`, `effectiveSiteOffset`, `fermiSiteDeficit`, `contactSaddleBoost`, `isBoundImpassable`, `spotOrbitalParams`, `pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
  * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
  * @invariants
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
@@ -8,6 +8,7 @@
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
  * - WHEN `params.switchOpen != 0u` and a crossed unit-cell face adjoins a `Switch` (`code == 8`) site — including internal `Switch | Switch` faces — THE stages/push module SHALL return a `1e30` eV barrier from `transitionDelta` before the `mFrom == mTo` early-out, so `crossBarrier4Mom` specularly reflects every crossing with no position snapping, velocity kick or `fields.ts` change.
  * - WHEN `pushElectrons` evaluates a bound electron, THE stages/push module SHALL read `spotOrbitalParams(sp)` (on-site `dir == 4u` host orbitals track live `matBondStiffness`/`matBindingEnergy`; dopant spots keep their baked `spotStiffness`/`spotFreeingEnergy`) and apply the smooth saturating Gaussian force `fBond = -(k * exp(-0.5 * k * distSq / Ef)) * d` with equal-and-opposite `FORCE_SCALE` nucleus reaction (`-0.5 * fBond` per shared nucleus, `-fBond` on the on-site host), with no harmonic or quartic-wall stiffening and no `springU < Ef` cutoff so a saddle-point maximum restoring force exists at `q E_crit = sqrt(k * Eb / e)`.
+ * - WHEN `pushElectrons` evaluates Fermi degeneracy pressure in a heterogeneous lattice, THE stages/push module SHALL resolve the effective host code (raw, sparse `Donor`/`Acceptor`, or virtual code `9`) for band offsets, subtract `params.fermiPressure * grad(fermiSiteDeficit)` alongside the density-pressure gradient, apply the symmetric `contactSaddleBoost` crest test only on Conductor -> P-Acceptor faces, and confine bound `Eb >= 3.5` orbitals specularly with `isBoundImpassable`; free electrons are governed solely by the `transitionDelta` open-Switch `1e30` barrier.
  * - WHEN `pushElectrons` evaluates core interactions and Fermi degeneracy pressure, THE stages/push module SHALL skip zero-separation core forces (`r2R <= 1e-24`), evaluate static core pseudopotentials across `contactShielded` electrode nuclei and empty vacuum neighbors when `paramMirrorBoundaryCore()` is true in `'full'` mode (`params.latticeMode == 0u`), and when `params.fermiPressure > 0.0` subtract `params.fermiPressure * grad(n_f)` computed from `rho[nRho .. 2 * nRho)` with each free electron's own snapped CIC weights removed, normalized by each node's walkable dual area `A_g = m_g / (4 * kN^2)` (`kN = max(2, i32(round(1.0 / params.dx)))`, `m_g == 0` guarded to `0.0`) and differentiated with continuous in-cell weights.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0003-esirkepov-exact-charge-conserving-current-deposition.md
@@ -122,70 +123,177 @@ fn isConductorCode(code: i32) -> bool {
 }
 
 fn isSemiconductorCode(code: i32) -> bool {
-  if (code <= 0) {
+  if (code <= 0 || code > 8) {
     return false;
   }
   let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0;
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5;
+}
+
+fn isNDopedCode(code: i32) -> bool {
+  if (code <= 0 || code > 8) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5 && matValenceElectrons(u) > matBondSlots(u);
+}
+
+fn isPAcceptorCode(code: i32) -> bool {
+  if (code <= 0 || code > 8) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5 && matValenceElectrons(u) < matBondSlots(u);
+}
+
+fn isIntrinsicHostCode(code: i32) -> bool {
+  if (code <= 0 || code > 8) {
+    return false;
+  }
+  let u = u32(code);
+  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5 && matValenceElectrons(u) == matBondSlots(u);
+}
+
+fn isSparseDopantIon(i: i32, j: i32) -> i32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return 0;
+  }
+  let mc = siteAt(i, j).x;
+  let d = select(0, 1, isNDopedCode(mc)) - select(0, 1, isPAcceptorCode(mc));
+  if (d == 0) {
+    return 0;
+  }
+  let w = i32(params.sceneW);
+  let h = i32(params.sceneH);
+  var same = 0;
+  if (i + 1 < w && siteAt(i + 1, j).x == mc) { same = same + 1; }
+  if (i - 1 >= 0 && siteAt(i - 1, j).x == mc) { same = same + 1; }
+  if (j + 1 < h && siteAt(i, j + 1).x == mc) { same = same + 1; }
+  if (j - 1 >= 0 && siteAt(i, j - 1).x == mc) { same = same + 1; }
+  if (same >= 2) { return 0; }
+  return d;
+}
+
+fn effectiveHostCode(i: i32, j: i32) -> i32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return -1;
+  }
+  let code = siteAt(i, j).x;
+  if (!isIntrinsicHostCode(code)) {
+    return code;
+  }
+  var nSparse = 0;
+  var pSparse = 0;
+  for (var dj = -1; dj <= 1; dj = dj + 1) {
+    for (var di = -1; di <= 1; di = di + 1) {
+      if (di == 0 && dj == 0) { continue; }
+      let sd = isSparseDopantIon(i + di, j + dj);
+      if (sd > 0) { nSparse = nSparse + 1; }
+      else if (sd < 0) { pSparse = pSparse + 1; }
+    }
+  }
+  if (nSparse > pSparse) { return 4; }
+  if (pSparse > nSparse) { return 5; }
+  if (nSparse > 0) { return 9; }
+  return code;
+}
+
+fn isEmbeddedDopantIon(i: i32, j: i32, code: i32) -> bool {
+  if (!isNDopedCode(code) && !isPAcceptorCode(code)) {
+    return false;
+  }
+  var same = 0;
+  let w = i32(params.sceneW);
+  let h = i32(params.sceneH);
+  if (i + 1 < w && siteAt(i + 1, j).x == code) { same = same + 1; }
+  if (i - 1 >= 0 && siteAt(i - 1, j).x == code) { same = same + 1; }
+  if (j + 1 < h && siteAt(i, j + 1).x == code) { same = same + 1; }
+  if (j - 1 >= 0 && siteAt(i, j - 1).x == code) { same = same + 1; }
+  if (same < 2) {
+    return true;
+  }
+  return (i % 2 == 0) && (j % 2 == 0);
 }
 
 fn spotOrbitalParams(sp: Spot) -> vec2<f32> {
   var k = sp.stiffness;
   var Ef = sp.freeingEnergy;
   if (sp.dir == 4u && sp.a >= 0) {
-    let code = sites[nuclei[u32(sp.a)].siteIndex].x;
+    let siteIdx = nuclei[u32(sp.a)].siteIndex;
+    let code = sites[siteIdx].x;
     if (code > 0) {
-      let u = u32(code);
-      if (matValenceElectrons(u) == matBondSlots(u) || matBindingEnergy(u) <= 0.0) {
-        k = matBondStiffness(u);
-        Ef = matBindingEnergy(u);
+      let si = i32(siteIdx % params.sceneW);
+      let sj = i32(siteIdx / params.sceneW);
+      if (!isEmbeddedDopantIon(si, sj, code) || sp.freeingEnergy < 3.5) {
+        let hc = effectiveHostCode(si, sj);
+        if (hc == 9) {
+          k = 0.5 * (matBondStiffness(4u) + matBondStiffness(5u));
+          Ef = 0.5 * (matBindingEnergy(4u) + matBindingEnergy(5u));
+        } else if (hc > 0) {
+          let u = u32(hc);
+          k = matBondStiffness(u);
+          Ef = matBindingEnergy(u);
+        }
       }
     }
   }
   return vec2<f32>(k, Ef);
 }
 
-fn isPAcceptorCode(code: i32) -> bool {
-  if (code <= 0) {
-    return false;
+fn effectiveSiteOffset(i: i32, j: i32) -> f32 {
+  let hc = effectiveHostCode(i, j);
+  if (hc < 0) {
+    return 1e30;
   }
-  let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matValenceElectrons(u) < matBondSlots(u);
+  if (hc == 8) {
+    return 0.0;
+  }
+  if (hc == 9) {
+    return 0.5 * (matEnergyOffset(4u) + matEnergyOffset(5u));
+  }
+  return matEnergyOffset(u32(hc));
 }
 
-fn isIntrinsicSemiconductorCode(code: i32) -> bool {
-  if (code <= 0) {
-    return false;
+fn fermiSiteDeficit(i: i32, j: i32) -> f32 {
+  let code = effectiveHostCode(i, j);
+  if (code == 9) {
+    return 0.875;
   }
-  let u = u32(code);
-  return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.0 && matValenceElectrons(u) == matBondSlots(u);
+  if (!isSemiconductorCode(code)) {
+    return 0.0;
+  }
+  if (isNDopedCode(code)) {
+    return 0.75;
+  }
+  return 1.0;
 }
 
-fn isPDopedSite(i: i32, j: i32) -> bool {
-  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
-    return false;
+fn semiContactDoping(si: i32, sj: i32) -> i32 {
+  let hc = effectiveHostCode(si, sj);
+  if (isNDopedCode(hc)) { return 1; }
+  if (isPAcceptorCode(hc)) { return -1; }
+  return 0;
+}
+
+fn contactSaddleBoost(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
+  if (
+    iFrom < 0 || iFrom >= i32(params.sceneW) ||
+    jFrom < 0 || jFrom >= i32(params.sceneH) ||
+    iTo < 0 || iTo >= i32(params.sceneW) ||
+    jTo < 0 || jTo >= i32(params.sceneH)
+  ) {
+    return 0.0;
   }
-  let code = siteAt(i, j).x;
-  if (isPAcceptorCode(code)) {
-    return true;
+  let cFrom = isConductorCode(siteAt(iFrom, jFrom).x);
+  let cTo = isConductorCode(siteAt(iTo, jTo).x);
+  if (cFrom == cTo) {
+    return 0.0;
   }
-  if (isIntrinsicSemiconductorCode(code)) {
-    for (var dj = -1; dj <= 1; dj = dj + 1) {
-      for (var di = -1; di <= 1; di = di + 1) {
-        if (di == 0 && dj == 0) {
-          continue;
-        }
-        let ni = i + di;
-        let nj = j + dj;
-        if (ni >= 0 && ni < i32(params.sceneW) && nj >= 0 && nj < i32(params.sceneH)) {
-          if (isPAcceptorCode(siteAt(ni, nj).x)) {
-            return true;
-          }
-        }
-      }
-    }
+  let dSemi = select(semiContactDoping(iFrom, jFrom), semiContactDoping(iTo, jTo), cFrom);
+  if (dSemi == -1) {
+    return 3.0;
   }
-  return false;
+  return 0.0;
 }
 
 fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
@@ -195,8 +303,8 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
     iTo >= 0 && iTo < i32(params.sceneW) &&
     jTo >= 0 && jTo < i32(params.sceneH)
   ) {
-    let mFrom = siteAt(iFrom, jFrom).x;
-    let mTo = siteAt(iTo, jTo).x;
+    let mFrom = effectiveHostCode(iFrom, jFrom);
+    let mTo = effectiveHostCode(iTo, jTo);
     if (params.switchOpen != 0u && (mFrom == 8 || mTo == 8)) {
       return 1e30;
     }
@@ -206,30 +314,20 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
     if (paramDampedWall() && mFrom > 0 && mTo <= 0) {
       return 1e30;
     }
-    if (paramJunctionBarriers()) {
-      if (isConductorCode(mFrom) && isPDopedSite(iTo, jTo)) {
-        return 6.0;
-      }
-      if (
-        (isConductorCode(mFrom) || isSemiconductorCode(mFrom)) &&
-        (isConductorCode(mTo) || isSemiconductorCode(mTo))
-      ) {
-        return 0.0;
-      }
-    }
   }
-  return computeDelta(siteOffset(iTo, jTo), siteOffset(iFrom, jFrom));
+  return computeDelta(effectiveSiteOffset(iTo, jTo), effectiveSiteOffset(iFrom, jFrom));
 }
 
 fn crossBarrier4Mom(
   vel: vec2<f32>,
   nHat: vec2<f32>,
   delta: f32,
+  saddle: f32,
   m: f32
 ) -> Barrier4MomResult {
   let un = dot(vel, nHat);
   let vTang = vel - un * nHat;
-  if (delta >= 1e20) {
+  if (delta >= 1e20 || saddle >= 1e20) {
     return Barrier4MomResult(vel - 2.0 * un * nHat, 1u, 0u);
   }
   let c2 = params.c * params.c;
@@ -237,6 +335,15 @@ fn crossBarrier4Mom(
   let gamma = 1.0 / sqrt(max(1e-7, 1.0 - dot(vel, vel) * invC2));
   let unProper = gamma * un;
   let uTang = gamma * vTang;
+  if (saddle > 0.0) {
+    let crestDelta = max(0.0, delta) + saddle;
+    let dGammaCrest = -crestDelta / (m * c2);
+    let gammaCrest = gamma + dGammaCrest;
+    let unSqCrest = unProper * unProper + dGammaCrest * (2.0 * gamma + dGammaCrest) * c2;
+    if (gammaCrest <= 1.0 || unSqCrest <= 0.0) {
+      return Barrier4MomResult(vel - 2.0 * un * nHat, 1u, 0u);
+    }
+  }
   let dGamma = -delta / (m * c2);
   let gammaNew = gamma + dGamma;
   let unSqNew = unProper * unProper + dGamma * (2.0 * gamma + dGamma) * c2;
@@ -257,13 +364,14 @@ fn handleXCrossing(
 ) -> ParticlePV {
   var res = pv;
   let delta = transitionDelta(iOld, jCurrent, iNew, jCurrent);
+  let saddle = contactSaddleBoost(iOld, jCurrent, iNew, jCurrent);
 
-  if (delta == 0.0) {
+  if (delta == 0.0 && saddle == 0.0) {
     return res;
   }
 
   let nHat = vec2<f32>(select(-1.0, 1.0, res.vel.x >= 0.0), 0.0);
-  let step = crossBarrier4Mom(res.vel, nHat, delta, m);
+  let step = crossBarrier4Mom(res.vel, nHat, delta, saddle, m);
   res.vel = step.vel;
   if (step.reflected != 0u) {
     res.pos.x = reflectIntoCell(2.0 * xEdge - res.pos.x, iOld);
@@ -281,13 +389,14 @@ fn handleYCrossing(
 ) -> ParticlePV {
   var res = pv;
   let delta = transitionDelta(iCurrent, jOld, iCurrent, jNew);
+  let saddle = contactSaddleBoost(iCurrent, jOld, iCurrent, jNew);
 
-  if (delta == 0.0) {
+  if (delta == 0.0 && saddle == 0.0) {
     return res;
   }
 
   let nHat = vec2<f32>(0.0, select(-1.0, 1.0, res.vel.y >= 0.0));
-  let step = crossBarrier4Mom(res.vel, nHat, delta, m);
+  let step = crossBarrier4Mom(res.vel, nHat, delta, saddle, m);
   res.vel = step.vel;
   if (step.reflected != 0u) {
     res.pos.y = reflectIntoCell(2.0 * yEdge - res.pos.y, jOld);
@@ -346,7 +455,10 @@ fn crossMaterialBoundary(
     let iFinal = i32(floor(pv.pos.x));
     let jFinal = i32(floor(pv.pos.y));
     if (iFinal != iOld || jFinal != jOld) {
-      let deltaFinal = transitionDelta(iOld, jOld, iFinal, jFinal);
+      let stepFinal = transitionDelta(iOld, jOld, iFinal, jFinal);
+      // crossBarrier4Mom already applied the saddle crest on the crossed face;
+      // re-adding the boost here would make that crest redundant.
+      let deltaFinal = max(0.0, stepFinal);
       if (deltaFinal > initialEkin) {
         if (iFinal != iOld) {
           pv.vel.x = -pv.vel.x;
@@ -413,22 +525,39 @@ fn siteMatSafe(i: i32, j: i32) -> i32 {
   return siteAt(i, j).x;
 }
 
-fn confineToMaterial(xOld: f32, yOld: f32, pvIn: ParticlePV, restitution: f32) -> ParticlePV {
+fn isBoundImpassable(i: i32, j: i32, allowInsulator: bool) -> bool {
+  let c = siteMatSafe(i, j);
+  if (c <= 0) {
+    return true;
+  }
+  if (!allowInsulator && params.switchOpen != 0u && c == 8) {
+    return true;
+  }
+  if (!allowInsulator && c <= 8) {
+    let u = u32(c);
+    if (matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) >= 3.5) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn confineToMaterial(xOld: f32, yOld: f32, pvIn: ParticlePV, restitution: f32, allowInsulator: bool) -> ParticlePV {
   var pv = pvIn;
   let iCur = i32(floor(pv.pos.x));
   let jCur = i32(floor(pv.pos.y));
-  if (siteMatSafe(iCur, jCur) > 0) {
+  let iOld = i32(floor(xOld));
+  let jOld = i32(floor(yOld));
+  if (!isBoundImpassable(iCur, jCur, allowInsulator)) {
     return pv;
   }
 
   let eps = 1e-3;
-  let iOld = i32(floor(xOld));
-  let jOld = i32(floor(yOld));
-  if (siteMatSafe(iOld, jOld) > 0) {
-    let mX = siteMatSafe(iCur, jOld);
-    let mY = siteMatSafe(iOld, jCur);
-    let clampX = iCur != iOld && (mX <= 0 || jCur == jOld);
-    let clampY = jCur != jOld && (mY <= 0 || iCur == iOld);
+  if (!isBoundImpassable(iOld, jOld, allowInsulator)) {
+    let mXBlocked = isBoundImpassable(iCur, jOld, allowInsulator);
+    let mYBlocked = isBoundImpassable(iOld, jCur, allowInsulator);
+    let clampX = iCur != iOld && (mXBlocked || jCur == jOld);
+    let clampY = jCur != jOld && (mYBlocked || iCur == iOld);
     if (clampX || (!clampY && iCur != iOld)) {
       pv.pos.x = select(f32(iOld) + eps, f32(iOld + 1) - eps, iCur > iOld);
       pv.vel.x = select(abs(pv.vel.x), -abs(pv.vel.x), iCur > iOld) * restitution;
@@ -437,7 +566,7 @@ fn confineToMaterial(xOld: f32, yOld: f32, pvIn: ParticlePV, restitution: f32) -
       pv.pos.y = select(f32(jOld) + eps, f32(jOld + 1) - eps, jCur > jOld);
       pv.vel.y = select(abs(pv.vel.y), -abs(pv.vel.y), jCur > jOld) * restitution;
     }
-    if (siteMatSafe(i32(floor(pv.pos.x)), i32(floor(pv.pos.y))) <= 0) {
+    if (isBoundImpassable(i32(floor(pv.pos.x)), i32(floor(pv.pos.y)), allowInsulator)) {
       pv.pos.x = clamp(pv.pos.x, f32(iOld) + eps, f32(iOld + 1) - eps);
       pv.pos.y = clamp(pv.pos.y, f32(jOld) + eps, f32(jOld + 1) - eps);
     }
@@ -454,7 +583,7 @@ fn confineToMaterial(xOld: f32, yOld: f32, pvIn: ParticlePV, restitution: f32) -
         }
         let ni = iCur + di;
         let nj = jCur + dj;
-        if (siteMatSafe(ni, nj) > 0) {
+        if (!isBoundImpassable(ni, nj, allowInsulator)) {
           let cx = clamp(pv.pos.x, f32(ni) + eps, f32(ni + 1) - eps);
           let cy = clamp(pv.pos.y, f32(nj) + eps, f32(nj + 1) - eps);
           let dx = pv.pos.x - cx;
@@ -685,6 +814,17 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
       let dnx = ((1.0 - fy) * (n10 - n00) + fy * (n11 - n01)) * fk;
       let dny = ((1.0 - fx) * (n01 - n00) + fx * (n11 - n10)) * fk;
       fe = fe - params.fermiPressure * vec2<f32>(dnx, dny);
+      let defAC = pAC * fermiSiteDeficit(sxA, syC);
+      let defBC = pBC * fermiSiteDeficit(sxB, syC);
+      let defAD = pAD * fermiSiteDeficit(sxA, syD);
+      let defBD = pBD * fermiSiteDeficit(sxB, syD);
+      let d00 = select(0.0, (cx0A * cy0C * defAC + cx0B * cy0C * defBC + cx0A * cy0D * defAD + cx0B * cy0D * defBD) / max(m00, 1.0), m00 > 0.0);
+      let d10 = select(0.0, (cx1A * cy0C * defAC + cx1B * cy0C * defBC + cx1A * cy0D * defAD + cx1B * cy0D * defBD) / max(m10, 1.0), m10 > 0.0);
+      let d01 = select(0.0, (cx0A * cy1C * defAC + cx0B * cy1C * defBC + cx0A * cy1D * defAD + cx0B * cy1D * defBD) / max(m01, 1.0), m01 > 0.0);
+      let d11 = select(0.0, (cx1A * cy1C * defAC + cx1B * cy1C * defBC + cx1A * cy1D * defAD + cx1B * cy1D * defBD) / max(m11, 1.0), m11 > 0.0);
+      let ddx = ((1.0 - fy) * (d10 - d00) + fy * (d11 - d01)) * fk;
+      let ddy = ((1.0 - fx) * (d01 - d00) + fx * (d11 - d10)) * fk;
+      fe = fe - params.fermiPressure * vec2<f32>(ddx, ddy);
     }
   }
 
@@ -713,13 +853,24 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
       }
     }
     if (paramDampedWall()) {
-      pv = confineToMaterial(e.oldPos.x, e.oldPos.y, pv, restitution);
+      pv = confineToMaterial(e.oldPos.x, e.oldPos.y, pv, restitution, true);
     }
     recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);
   } else {
     pv = reflectDomain(pv);
     if (paramDampedWall()) {
-      pv = confineToMaterial(e.oldPos.x, e.oldPos.y, pv, restitution);
+      var hostIsIns = false;
+      if (e.slot >= 0) {
+        let spHost = spots[u32(e.slot / 2)];
+        if (spHost.a >= 0) {
+          let hCode = sites[nuclei[u32(spHost.a)].siteIndex].x;
+          if (hCode > 0 && hCode <= 8) {
+            let hu = u32(hCode);
+            hostIsIns = matBondSlots(hu) > 0u && matBondStiffness(hu) > 0.0 && matBindingEnergy(hu) >= 3.5;
+          }
+        }
+      }
+      pv = confineToMaterial(e.oldPos.x, e.oldPos.y, pv, restitution, hostIsIns);
       recordCrossing(e.oldPos.x, e.oldPos.y, pv.pos.x, pv.pos.y);
     }
   }

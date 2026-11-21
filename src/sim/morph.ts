@@ -529,7 +529,7 @@ export function morphSceneCells(
         T > 0 ? addProperVel2D(anc.vx, anc.vy, dux, duy, w.c) : [anc.vx, anc.vy];
 
       const dopant = isDopantIon(scene, i, j, m);
-      if (mat.bindingEnergy >= 3.0 && !dopant) {
+      if (mat.bindingEnergy >= 3.5 && !dopant) {
         const eIdx = oldElectrons.add(anc.x, anc.y, bvx, bvy);
         oldElectrons.bound[eIdx] = ElectronBoundState.Bound;
         oldElectrons.slot[eIdx] = targetSlot;

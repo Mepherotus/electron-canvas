@@ -456,6 +456,22 @@ interface StepBaseline {
 
 const baselineCache = new WeakMap<ExperimentPreset, Map<number | null, StepBaseline>>();
 
+function applyEnergyOffsetCoUpdate(
+  target: Material,
+  ov: { energyOffset?: number } | undefined,
+): void {
+  if (ov?.energyOffset !== undefined || target.bondSlots <= 0) return;
+  if (target.bindingEnergy >= 3.5) {
+    target.energyOffset = DEFAULT_FERMI_PRESSURE + 0.5 * target.bindingEnergy;
+  } else if (target.valenceElectrons > target.bondSlots) {
+    target.energyOffset = 0.05;
+  } else if (target.valenceElectrons < target.bondSlots) {
+    target.energyOffset = Math.max(0.05, target.bindingEnergy - 0.05);
+  } else {
+    target.energyOffset = 0.5 * target.bindingEnergy;
+  }
+}
+
 function getStepBaseline(preset: ExperimentPreset, stepIndex: number | null): StepBaseline {
   let stepMap = baselineCache.get(preset);
   if (!stepMap) {
@@ -516,6 +532,7 @@ function getStepBaseline(preset: ExperimentPreset, stepIndex: number | null): St
     const target: Material = { ...def, ...ov };
     if (ov?.bindingEnergy !== undefined) {
       target.freeingEnergy = Math.max(0, Number(ov.bindingEnergy));
+      applyEnergyOffsetCoUpdate(target, ov);
     }
     materialsTable[c] = target;
   }
@@ -1290,7 +1307,7 @@ export class SimulationSession {
         if (siteMaterial(this.scene, si, sj) === code) {
           if (
             bonds.spotDir[s] === 4 &&
-            bonds.spotFreeingEnergy[s] >= 5.5 &&
+            bonds.spotFreeingEnergy[s] >= 3.5 &&
             newMat.valenceElectrons !== newMat.bondSlots
           ) {
             continue;
@@ -1939,6 +1956,7 @@ export class SimulationSession {
       const target = { ...def, ...ov };
       if (ov?.bindingEnergy !== undefined) {
         target.freeingEnergy = Math.max(0, Number(ov.bindingEnergy));
+        applyEnergyOffsetCoUpdate(target, ov);
       }
       const current = MATERIALS[c];
       const patch: MaterialPatch = {};

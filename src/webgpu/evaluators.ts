@@ -4,6 +4,7 @@
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
+ * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext` with live materials, THE evaluators module SHALL add `siteStepOffsetTs(floor(x), floor(y))` for every free electron to `bondPotential`, subtract `hostOff = siteStepOffsetTs(host) + fermiPressure` from every active vacant slot, and evaluate the Fermi pair energy with the linear `+2 * Q_g * defNode_g` reference-deficit term.
  * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate the Option S slot-referenced positive-definite bond potential (occupied active slot `Ef * (1 - exp(-springU / Ef))`, active vacant slot `+Ef` for `sub < spotCapacity[sp]`, never unused second slots on `1`-slot spots), cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
  * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons plus continuous pad reservoir charge `sum(rhoPad) * dx^2` when `snap.rhoPad` and `snap.dx > 0` are present.
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
@@ -178,30 +179,49 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
         if (snap.slotOccupant[2 * sp + sub] < 0) bondPotential += Ef;
       }
     }
+    if (ctx.materials) {
+      const kFermi = Math.max(0, world.fermiPressure ?? 0);
+      for (let sp = 0; sp < bonds.spotCount; sp++) {
+        const kSpot = bonds.spotStiffness[sp];
+        const Ef = bonds.spotFreeingEnergy[sp];
+        if (kSpot <= 0 || Ef <= 0) continue;
+        const nA = bonds.spotA[sp];
+        if (nA < 0) continue;
+        const hi = Math.max(0, Math.min(width - 1, Math.floor(nuclei.siteX[nA]!)));
+        const hj = Math.max(0, Math.min(height - 1, Math.floor(nuclei.siteY[nA]!)));
+        const hostOff = siteStepOffsetTs(ctx.materials, width, height, hi, hj, !!ctx.switchOpen) + kFermi;
+        for (let sub = 0; sub < spotCapacity[sp]!; sub++) {
+          if (snap.slotOccupant[2 * sp + sub] < 0) bondPotential -= hostOff;
+        }
+      }
+    }
   }
 
   let corePotential = 0;
-  if (world.coreRepulsion > 0 && world.coreRadius > 0) {
-    const mirrorBoundaryCore = !!world.mirrorBoundaryCore && world.latticeScattering === 'full';
-    const invSigma2 = 1 / (world.coreRadius * world.coreRadius);
-    const U0 = world.coreRepulsion;
-    for (let i = 0; i < electrons.x.length; i++) {
-      if (electrons.bound[i] !== ElectronBoundState.Free) continue;
-      const ex = electrons.x[i];
-      const ey = electrons.y[i];
-      const siteI = Math.floor(ex);
-      const siteJ = Math.floor(ey);
-      const startI = Math.max(0, siteI - 1);
-      const endI = Math.min(width - 1, siteI + 1);
-      const startJ = Math.max(0, siteJ - 1);
-      const endJ = Math.min(height - 1, siteJ + 1);
-      for (let sj = startJ; sj <= endJ; sj++) {
-        const rowOffset = sj * width;
-        for (let si = startI; si <= endI; si++) {
-          const k = siteToNucleus[rowOffset + si];
-          if (k >= 0) {
-            corePotential += corePairEnergy(ex, ey, nuclei, k, world, U0, invSigma2, mirrorBoundaryCore);
-          }
+  const coreActive = world.coreRepulsion > 0 && world.coreRadius > 0;
+  const mirrorBoundaryCore = coreActive && !!world.mirrorBoundaryCore && world.latticeScattering === 'full';
+  const invSigma2 = coreActive ? 1 / (world.coreRadius * world.coreRadius) : 0;
+  const U0 = world.coreRepulsion;
+  for (let i = 0; i < electrons.x.length; i++) {
+    if (electrons.bound[i] !== ElectronBoundState.Free) continue;
+    const ex = electrons.x[i];
+    const ey = electrons.y[i];
+    if (ctx.materials) {
+      bondPotential += siteStepOffsetTs(ctx.materials, width, height, Math.floor(ex), Math.floor(ey), !!ctx.switchOpen);
+    }
+    if (!coreActive) continue;
+    const siteI = Math.floor(ex);
+    const siteJ = Math.floor(ey);
+    const startI = Math.max(0, siteI - 1);
+    const endI = Math.min(width - 1, siteI + 1);
+    const startJ = Math.max(0, siteJ - 1);
+    const endJ = Math.min(height - 1, siteJ + 1);
+    for (let sj = startJ; sj <= endJ; sj++) {
+      const rowOffset = sj * width;
+      for (let si = startI; si <= endI; si++) {
+        const k = siteToNucleus[rowOffset + si];
+        if (k >= 0) {
+          corePotential += corePairEnergy(ex, ey, nuclei, k, world, U0, invSigma2, mirrorBoundaryCore);
         }
       }
     }
@@ -580,18 +600,23 @@ export function subBoxEnergyAndBathPower(
         const springSub = 0.5 * kSub * (bx * bx + by * by);
         bondPotential += kSub > 0 && efSub > 0 ? efSub * (1 - Math.exp(-springSub / efSub)) : 0;
       }
-    } else if (bState === ElectronBoundState.Free && U0 > 0 && world.coreRadius > 0) {
-      const siteI = Math.floor(ex);
-      const siteJ = Math.floor(ey);
-      const startI = Math.max(0, siteI - 1);
-      const endI = Math.min(width - 1, siteI + 1);
-      const startJ = Math.max(0, siteJ - 1);
-      const endJ = Math.min(height - 1, siteJ + 1);
-      for (let sj = startJ; sj <= endJ; sj++) {
-        for (let si = startI; si <= endI; si++) {
-          const k = siteToNucleus[sj * width + si]!;
-          if (k >= 0) {
-            corePotential += corePairEnergy(ex, ey, nuclei, k, world, U0, invSigma2, mirrorBoundaryCore);
+    } else if (bState === ElectronBoundState.Free) {
+      if (ctx.materials) {
+        bondPotential += siteStepOffsetTs(ctx.materials, width, height, Math.floor(ex), Math.floor(ey), !!ctx.switchOpen);
+      }
+      if (U0 > 0 && world.coreRadius > 0) {
+        const siteI = Math.floor(ex);
+        const siteJ = Math.floor(ey);
+        const startI = Math.max(0, siteI - 1);
+        const endI = Math.min(width - 1, siteI + 1);
+        const startJ = Math.max(0, siteJ - 1);
+        const endJ = Math.min(height - 1, siteJ + 1);
+        for (let sj = startJ; sj <= endJ; sj++) {
+          for (let si = startI; si <= endI; si++) {
+            const k = siteToNucleus[sj * width + si]!;
+            if (k >= 0) {
+              corePotential += corePairEnergy(ex, ey, nuclei, k, world, U0, invSigma2, mirrorBoundaryCore);
+            }
           }
         }
       }
@@ -688,6 +713,114 @@ const roundHalfEven = (x: number): number => {
   return Math.abs(x - Math.trunc(x)) === 0.5 ? (r % 2 === 0 ? r : r - 1) : r;
 };
 
+function isConductorCodeTs(code: number, switchOpen: boolean): boolean {
+  if (code <= 0 || (code === MaterialCode.Switch && switchOpen)) return false;
+  const mat = MATERIALS[code as MaterialCode];
+  return Boolean(mat) && Boolean(mat.hasNucleus) && mat.bondSlots === 0 && mat.valenceElectrons > 0;
+}
+
+function isSemiconductorCodeTs(code: number): boolean {
+  if (code <= 0 || code > 8) return false;
+  const mat = MATERIALS[code as MaterialCode];
+  return Boolean(mat) && mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.5;
+}
+
+function isNDopedCodeTs(code: number): boolean {
+  if (!isSemiconductorCodeTs(code)) return false;
+  const mat = MATERIALS[code as MaterialCode]!;
+  return mat.valenceElectrons > mat.bondSlots;
+}
+
+function isPAcceptorCodeTs(code: number): boolean {
+  if (!isSemiconductorCodeTs(code)) return false;
+  const mat = MATERIALS[code as MaterialCode]!;
+  return mat.valenceElectrons < mat.bondSlots;
+}
+
+function isIntrinsicHostCodeTs(code: number): boolean {
+  if (!isSemiconductorCodeTs(code)) return false;
+  const mat = MATERIALS[code as MaterialCode]!;
+  return mat.valenceElectrons === mat.bondSlots;
+}
+
+function isSparseDopantSiteTs(
+  materials: Uint8Array,
+  width: number,
+  height: number,
+  i: number,
+  j: number,
+): number {
+  if (i < 0 || i >= width || j < 0 || j >= height) return 0;
+  const mc = materials[j * width + i]!;
+  if (!isSemiconductorCodeTs(mc)) return 0;
+  const mat = MATERIALS[mc as MaterialCode]!;
+  if (mat.valenceElectrons === mat.bondSlots) return 0;
+  let same = 0;
+  if (i + 1 < width && materials[j * width + i + 1] === mc) same++;
+  if (i - 1 >= 0 && materials[j * width + i - 1] === mc) same++;
+  if (j + 1 < height && materials[(j + 1) * width + i] === mc) same++;
+  if (j - 1 >= 0 && materials[(j - 1) * width + i] === mc) same++;
+  if (same >= 2) return 0;
+  return mat.valenceElectrons > mat.bondSlots ? 1 : -1;
+}
+
+function effectiveHostCodeTs(
+  materials: Uint8Array,
+  width: number,
+  height: number,
+  i: number,
+  j: number,
+): number {
+  if (i < 0 || i >= width || j < 0 || j >= height) return -1;
+  const code = materials[j * width + i]!;
+  if (!isIntrinsicHostCodeTs(code)) return code;
+  let nSparse = 0;
+  let pSparse = 0;
+  for (let dj = -1; dj <= 1; dj++) {
+    for (let di = -1; di <= 1; di++) {
+      if (di === 0 && dj === 0) continue;
+      const sd = isSparseDopantSiteTs(materials, width, height, i + di, j + dj);
+      if (sd > 0) nSparse++;
+      else if (sd < 0) pSparse++;
+    }
+  }
+  if (nSparse > pSparse) return MaterialCode.Donor;
+  if (pSparse > nSparse) return MaterialCode.Acceptor;
+  if (nSparse > 0) return 9;
+  return code;
+}
+
+function siteStepOffsetTs(
+  materials: Uint8Array,
+  width: number,
+  height: number,
+  i: number,
+  j: number,
+  switchOpen: boolean,
+): number {
+  const code = effectiveHostCodeTs(materials, width, height, i, j);
+  if (code <= 0) return 0;
+  if (code === MaterialCode.Switch) return switchOpen ? 6 : 0;
+  if (code === 9) {
+    return 0.5 * (MATERIALS[MaterialCode.Donor].energyOffset + MATERIALS[MaterialCode.Acceptor].energyOffset);
+  }
+  return MATERIALS[code as MaterialCode]?.energyOffset ?? 0;
+}
+
+function fermiSiteDeficitTs(
+  materials: Uint8Array,
+  width: number,
+  height: number,
+  i: number,
+  j: number,
+): number {
+  const code = effectiveHostCodeTs(materials, width, height, i, j);
+  if (code === 9) return 0.875;
+  if (!isSemiconductorCodeTs(code)) return 0;
+  if (isNDopedCodeTs(code)) return 0.75;
+  return 1.0;
+}
+
 function fermiSitePassTs(code: number, switchOpen: boolean): boolean {
   if (code <= 0) return false;
   const mat = MATERIALS[code as MaterialCode];
@@ -697,7 +830,7 @@ function fermiSitePassTs(code: number, switchOpen: boolean): boolean {
     Boolean(mat.hasNucleus) &&
     mat.bondSlots === 0 &&
     mat.valenceElectrons > 0;
-  const semi = mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.0;
+  const semi = mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.5;
   return conductor || semi;
 }
 
@@ -721,11 +854,14 @@ export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext, box?: YeeS
     I < 0 || J < 0 || I >= W || J >= H ? 0 : fermiSitePassTs(ctx.materials![J * W + I]!, !!ctx.switchOpen) ? 1 : 0;
   const invQ = 4 * kN * kN;
   const invA = new Float64Array(stride * (ny + 1));
+  const defNode = new Float64Array(stride * (ny + 1));
+  const mat = ctx.materials!;
   for (let j = 0; j <= ny; j++) {
     for (let i = 0; i <= nx; i++) {
       const L = i <= 0 ? -1 : Math.floor((i - 1) / kN), R = Math.floor(i / kN);
       const B = j <= 0 ? -1 : Math.floor((j - 1) / kN), T = Math.floor(j / kN);
-      const m = pass(L, B) + pass(R, B) + pass(L, T) + pass(R, T);
+      const pLB = pass(L, B), pRB = pass(R, B), pLT = pass(L, T), pRT = pass(R, T);
+      const m = pLB + pRB + pLT + pRT;
       let nodeWeight = 1.0;
       if (box) {
         if (i < box.i0 || i > box.i1 || j < box.j0 || j > box.j1) {
@@ -737,6 +873,15 @@ export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext, box?: YeeS
         }
       }
       invA[j * stride + i] = m > 0 ? (invQ / m) * nodeWeight : 0;
+      defNode[j * stride + i] =
+        m > 0
+          ? ((pLB * fermiSiteDeficitTs(mat, W, H, L, B) +
+              pRB * fermiSiteDeficitTs(mat, W, H, R, B) +
+              pLT * fermiSiteDeficitTs(mat, W, H, L, T) +
+              pRT * fermiSiteDeficitTs(mat, W, H, R, T)) /
+              m) *
+            nodeWeight
+          : 0;
     }
   }
   const Q = new Float64Array(stride * (ny + 1));
@@ -761,6 +906,6 @@ export function fermiEnergy(snap: GpuSnapshot, ctx: EvaluatorContext, box?: YeeS
     }
   }
   let sum = 0;
-  for (let g = 0; g < Q.length; g++) sum += Q[g]! * Q[g]! * invA[g]!;
+  for (let g = 0; g < Q.length; g++) sum += Q[g]! * Q[g]! * invA[g]! + 2 * Q[g]! * defNode[g]!;
   return 0.5 * K * (sum - self);
 }

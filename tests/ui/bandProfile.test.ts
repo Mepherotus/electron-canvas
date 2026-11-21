@@ -99,6 +99,41 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
     expect(data.depletionWidthCells).toBeGreaterThan(5);
   });
 
+  test('P6: signed depletion width is invariant when the voltmeter orientation is reversed', () => {
+    const scene = createScene(40, 20, 13);
+    paintRect(scene, 4, 2, 20, 18, MaterialCode.Acceptor);
+    paintRect(scene, 20, 2, 36, 18, MaterialCode.Donor);
+    const engine = buildSimState(scene);
+    engine.grid.ex.fill(-0.25);
+    engine.grid.ey.fill(0);
+
+    const forward: VoltmeterProbe = {
+      id: 'v1', type: 'voltmeter', label: 'V_fwd', ax: 5, ay: 10, bx: 35, by: 10,
+    };
+    const reverse: VoltmeterProbe = {
+      id: 'v1', type: 'voltmeter', label: 'V_rev', ax: 35, ay: 10, bx: 5, by: 10,
+    };
+    const fwd = sampleBandProfile(scene, engine, [forward]);
+    const rev = sampleBandProfile(scene, engine, [reverse]);
+    expect(fwd.depletionWidthCells).toBeGreaterThan(0);
+    expect(rev.depletionWidthCells).toBeCloseTo(fwd.depletionWidthCells, 9);
+  });
+
+  test('P7: E_F alignment follows the live world fermiPressure instead of a hardcoded constant', () => {
+    const scene = createScene(24, 8, 3);
+    paintRect(scene, 0, 0, 8, 8, MaterialCode.Metal);
+    paintRect(scene, 8, 0, 16, 8, MaterialCode.Donor);
+    paintRect(scene, 16, 0, 24, 8, MaterialCode.Insulator);
+    const engine = buildSimState(scene, { fermiPressure: 0.8 });
+    const data = sampleBandProfile(scene, engine, []);
+    const metal = data.samples.find((s) => s.matCode === MaterialCode.Metal);
+    const donor = data.samples.find((s) => s.matCode === MaterialCode.Donor);
+    expect(metal).toBeDefined();
+    expect(donor).toBeDefined();
+    expect(metal!.ef - metal!.ec).toBeCloseTo(0.8, 9);
+    expect(donor!.ef - donor!.ec).toBeCloseTo(0.2, 9);
+  });
+
   test('renderBandProfile draws E_C, E_V, E_F, -q*phi curves and W_dep badge onto canvas context', () => {
     const scene = createScene(40, 20, 11);
     paintRect(scene, 4, 2, 36, 18, MaterialCode.Silicon);

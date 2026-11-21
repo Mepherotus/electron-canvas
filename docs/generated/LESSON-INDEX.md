@@ -6,7 +6,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 
 | Preset | Title | Grid | Steps | Source voltages in steps | Temperatures in steps | Fermi pressure | `lessons/*.json` |
 | :--- | :--- | :--- | ---: | :--- | :--- | ---: | :--- |
-| `f1-materials-first-principles` | 0. Conductors, Insulators, Semiconductors & Semimetals | 70×40 | 4 | 0, 6, 4 | 0.15, 0.25, 0.05 | 0.6 | in sync |
+| `f1-materials-first-principles` | 0. Conductors, Insulators, Semiconductors & Semimetals | 70×40 | 4 | 0, 6, 4 | 0.15, 0.25 | 0.6 | in sync |
 | `f2-field-before-flow` | 1. Field Before Flow (First Lesson) | 70×40 | 4 | 0, 8, 14 | 0.25 | 0.6 | in sync |
 | `f1-wide-vs-narrow` | 2. Wide vs. Narrow Wire (Resistance & Heating) | 70×40 | 4 | 8 | — | 0.6 | in sync |
 | `f3-energy-through-field` | 3. Energy Travels Through the Field (Poynting Flow) | 70×40 | 0 | — | — | 0.6 | in sync |
@@ -15,7 +15,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | `f6-metal-temperature` | 6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f7-silicon-temperature` | 7. Intrinsic Silicon & Temperature (Thermistor) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | 32×20 | 0 | — | — | 0.6 | in sync |
-| `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | 70×40 | 4 | 0, 6, -6 | — | 0.6 | in sync |
+| `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | 70×40 | 4 | 0, 13, -6 | — | 0.6 | in sync |
 | `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | 32×20 | 0 | — | — | 0.6 | in sync |
 | `sandbox-editor` | 11. Open Sandbox Editor (Teacher / Authoring Mode) | 70×40 | 0 | — | — | 0.6 | in sync |
 
@@ -35,7 +35,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
 | 1 | 1. Inside a Conductor (Metal) | 0 | 0.15 | — | — | — | band | — | — | metal [22..47)×[24..29) | — |
 | 2 | 2. Inside an Insulator (Wide Bandgap) | 6 | 0.25 | — | — | — | band | Insulator bondSlots=1 bindingEnergy=4.5 | — | insulator [22..47)×[24..29) | — |
-| 3 | 3. Semiconductor vs. Semimetal (Closing the Gap) | 4 | 0.05 | — | — | — | band | Silicon bindingEnergy=0.04 | — | silicon [22..47)×[24..29) | — |
+| 3 | 3. Semiconductor vs. Semimetal (Closing the Gap) | 4 | 0.25 | — | — | — | band | Silicon bindingEnergy=0.04 | — | silicon [22..47)×[24..29) | — |
 | 4 | 4. Interactive Bandgap Explorer | 6 | 0.25 | — | — | — | band | Silicon bindingEnergy=1.1 | — | silicon [22..47)×[24..29) | yes |
 
 ## Lesson `f2-field-before-flow` — 1. Field Before Flow (First Lesson)
@@ -159,7 +159,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Subtitle: Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias
 - Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 518, Silicon 100, Donor 20, Acceptor 20, Contact 63, ContactMinus 63
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=4`, `heatExchangeRate=0.1`, `fermiPressure=0.6`, `junctionBarriers=true`
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `surroundingsTemperature=0.25`, `pumpRate=4`, `heatExchangeRate=0.1`, `fermiPressure=0.6`
 - Visible brushes: donor, acceptor, silicon, metal, eraser; probes editable: yes
 - Default probes: voltmeter `V_diode` (24, 26) → (46, 26); ammeter `I_diode` (35, 22) → (35, 31)
 - Prediction: What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?
@@ -170,7 +170,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
 | 1 | 1. Diffusion & Depletion Dipole (0 V) | 0 | — | — | — | 120 | scope | — | — | — | — |
 | 2 | 2. Built-In Potential Hill & Band Bending (qV_bi) | 0 | — | — | — | — | band | — | — | — | — |
-| 3 | 3. Forward Bias (+6 V): Collapsing the Depletion Zone | 6 | — | — | — | — | scope yt | — | — | — | — |
+| 3 | 3. Forward Bias (+13 V): Collapsing the Depletion Zone | 13 | — | — | — | — | scope yt | — | — | — | — |
 | 4 | 4. Reverse Bias (-6 V): Widening the Depletion Barrier | -6 | — | — | — | — | scope xy | — | — | — | yes |
 
 ## Lesson `f9-mosfet-transistor` — 10. Field-Effect Transistor (N-Channel MOSFET)

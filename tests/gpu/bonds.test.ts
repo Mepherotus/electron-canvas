@@ -242,6 +242,14 @@ describe('BondStage', () => {
 
       state.electrons.x[h] = ancV.x + 0.25 * (ancH.x - ancV.x);
       state.electrons.y[h] = ancV.y + 0.25 * (ancH.y - ancV.y);
+      // DEBT-04 Wigner gate: deterministic electron motion toward the vacancy.
+      state.nuclei.vx.fill(0);
+      state.nuclei.vy.fill(0);
+      const hopAxisX = ancV.x - ancH.x;
+      const hopAxisY = ancV.y - ancH.y;
+      const hopAxisLen = Math.hypot(hopAxisX, hopAxisY) || 1;
+      state.electrons.vx[h] = 0.5 * (hopAxisX / hopAxisLen);
+      state.electrons.vy[h] = 0.5 * (hopAxisY / hopAxisLen);
 
       const gpu = await WebGPUEngine.create(device, state);
       try {

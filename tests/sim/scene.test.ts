@@ -3,7 +3,10 @@ import {
   MaterialCode,
   MATERIALS,
   isBonded,
+  resetMaterialsToDefault,
+  updateMaterialSpec,
 } from '../../src/sim/materials.js';
+import { DEFAULT_FERMI_PRESSURE } from '../../src/sim/world.js';
 import {
   createScene,
   paintRect,
@@ -97,9 +100,9 @@ describe('materials and scene painting', () => {
     expect(effectiveOffset(s, MaterialCode.Vacuum)).toBe(6.0);
     expect(effectiveOffset(s, MaterialCode.Metal)).toBe(0);
     expect(effectiveOffset(s, MaterialCode.Insulator)).toBe(14.0);
-    expect(effectiveOffset(s, MaterialCode.Silicon)).toBe(1.0);
-    expect(effectiveOffset(s, MaterialCode.Donor)).toBe(1.0);
-    expect(effectiveOffset(s, MaterialCode.Acceptor)).toBe(1.0);
+    expect(effectiveOffset(s, MaterialCode.Silicon)).toBe(1.35);
+    expect(effectiveOffset(s, MaterialCode.Donor)).toBe(0.05);
+    expect(effectiveOffset(s, MaterialCode.Acceptor)).toBe(2.65);
     expect(effectiveOffset(s, MaterialCode.ContactPlus)).toBe(0);
     expect(effectiveOffset(s, MaterialCode.ContactMinus)).toBe(0);
 
@@ -167,10 +170,10 @@ describe('materials and scene painting', () => {
       valence: 4,
       valenceElectrons: 1,
       bondSlots: 1,
-      bondStiffness: 2.0,
-      freeingEnergy: 0.8,
-      bindingEnergy: 0.8,
-      energyOffset: 1.0,
+      bondStiffness: 2.2,
+      freeingEnergy: 2.7,
+      bindingEnergy: 2.7,
+      energyOffset: 1.35,
     });
     expect(MATERIALS[MaterialCode.Donor]).toEqual({
       code: MaterialCode.Donor,
@@ -179,10 +182,10 @@ describe('materials and scene painting', () => {
       valence: 5,
       valenceElectrons: 2,
       bondSlots: 1,
-      bondStiffness: 2.0,
-      freeingEnergy: 0.8,
-      bindingEnergy: 0.8,
-      energyOffset: 1.0,
+      bondStiffness: 2.2,
+      freeingEnergy: 2.7,
+      bindingEnergy: 2.7,
+      energyOffset: 0.05,
     });
     expect(MATERIALS[MaterialCode.Acceptor]).toEqual({
       code: MaterialCode.Acceptor,
@@ -191,10 +194,10 @@ describe('materials and scene painting', () => {
       valence: 3,
       valenceElectrons: 0,
       bondSlots: 1,
-      bondStiffness: 2.0,
-      freeingEnergy: 0.8,
-      bindingEnergy: 0.8,
-      energyOffset: 1.0,
+      bondStiffness: 2.2,
+      freeingEnergy: 2.7,
+      bindingEnergy: 2.7,
+      energyOffset: 2.65,
     });
     expect(MATERIALS[MaterialCode.ContactPlus]).toEqual({
       code: MaterialCode.ContactPlus,
@@ -232,5 +235,26 @@ describe('materials and scene painting', () => {
       bindingEnergy: 0,
       energyOffset: 0,
     });
+  });
+
+  test('updateMaterialSpec co-updates energyOffset by species without an explicit override', () => {
+    resetMaterialsToDefault();
+    try {
+      updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 2.0 });
+      expect(MATERIALS[MaterialCode.Silicon].energyOffset).toBe(1.0);
+      updateMaterialSpec(MaterialCode.Acceptor, { bindingEnergy: 2.0 });
+      expect(MATERIALS[MaterialCode.Acceptor].energyOffset).toBeCloseTo(1.95, 12);
+      updateMaterialSpec(MaterialCode.Donor, { bindingEnergy: 2.0 });
+      expect(MATERIALS[MaterialCode.Donor].energyOffset).toBe(0.05);
+      updateMaterialSpec(MaterialCode.Insulator, { bindingEnergy: 4.5 });
+      expect(MATERIALS[MaterialCode.Insulator].energyOffset).toBeCloseTo(
+        DEFAULT_FERMI_PRESSURE + 0.5 * 4.5,
+        12,
+      );
+      updateMaterialSpec(MaterialCode.Silicon, { bindingEnergy: 2.0, energyOffset: 3.5 });
+      expect(MATERIALS[MaterialCode.Silicon].energyOffset).toBe(3.5);
+    } finally {
+      resetMaterialsToDefault();
+    }
   });
 });

@@ -35,9 +35,9 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     expect(s2.activeDockTab).toBe('band');
     expect(s2.callouts[0].targetCell).toEqual({ x: 35, y: 26 });
 
-    expect(s3.label).toContain('3. Forward Bias (+6 V)');
+    expect(s3.label).toContain('3. Forward Bias (+13 V)');
     expect(s3.spotlightRect).toBeNull();
-    expect(s3.sourceVoltage).toBe(6.0);
+    expect(s3.sourceVoltage).toBe(13.0);
     expect(s3.activeDockTab).toBe('scope');
     expect(s3.scopeMode).toBe('yt');
 
@@ -204,10 +204,10 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     camera.panByScreenDelta(15, -10, session.scene.width, session.scene.height);
     expect(camera.isAnimating()).toBe(false);
 
-    // Keyboard shortcut ']' advances to Step 3 (index 2: Forward Bias +6 V)
+    // Keyboard shortcut ']' advances to Step 3 (index 2: Forward Bias +13 V)
     expect(app.handleStepShortcut({ code: 'BracketRight', key: ']' })).toBe(true);
     expect(session.activeStepIndex).toBe(2);
-    expect(session.scene.source.voltage).toBe(6.0);
+    expect(session.scene.source.voltage).toBe(13.0);
     expect(session.activeSpotlightRect).toBeNull();
     expect(session.activeDockTab).toBe('scope');
     expect(session.scopeMode).toBe('yt');

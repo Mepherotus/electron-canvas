@@ -5,7 +5,7 @@
  * @invariants
  * - THE measurement core SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before rebuilding `SimulationController`, so seeds are independent.
  * - THE measurement core SHALL average each channel over `window` steps after `warm` warmup steps (in whole `stepsPerFrame` frames), and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
- * - WHEN `--edges` is passed, THE measurement core SHALL read `GpuSnapshot` on the sample cadence to report `edges` (`padEdge`, `padInterior`, `padRatio`, `wireEdge`, `wireInterior`, `wireRatio`, averaged every 40 steps from step 400 to step 800 with `null` for a zero-interior ratio) and `pumpSeries` (per 20-step `step`, `transfers`, `minusFill`, `plusFill`).
+ * - WHEN `--edges` is passed, THE measurement core SHALL read `GpuSnapshot` on the sample cadence to report `edges` (`padEdge`, `padInterior`, `padRatio`, `wireEdge`, `wireInterior`, `wireRatio`, averaged every 40 steps once past `warmFrames` with `null` for a zero-interior ratio) and `pumpSeries` (per 20-step `step`, `transfers`, `minusFill`, `plusFill`), and SHALL record `depletionWidthCells` from `sampleBandProfile` on the final `f8-pn-diode` window frame.
  * - WHEN `--material` overrides are passed, THE measurement core SHALL apply them through `updateMaterialSpec` before building the simulation state and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
  * - THE measurement core SHALL report a `StabilityError` for a combination as that combination's `error` and continue with the remaining combinations.
  * - WHEN `stringifyWithNonFinite` and `parseWithNonFinite` serialize and revive values across CDP, THE measurement core SHALL preserve `NaN`, `Infinity`, `-Infinity`, and `-0` via `{ "$num": "NaN" | "Infinity" | "-Infinity" | "-0" }`.
@@ -24,6 +24,7 @@ import { paintRect } from '../src/sim/scene.js';
 import { buildSimState, type SimState } from '../src/sim/simState.js';
 import { StabilityError, resolveWorldSettings, type WorldSettings } from '../src/sim/world.js';
 import { getExperimentById } from '../src/ui/experiments.js';
+import { sampleBandProfile } from '../src/ui/bandProfile.js';
 import { evaluateProbe } from '../src/ui/probes.js';
 import { SimulationController, SimulationSession } from '../src/ui/sessionController.js';
 import type { WebGPUEngine } from '../src/webgpu/engine.js';
@@ -216,6 +217,7 @@ export interface StepWindow {
   channels: { label: string; raw: number; hud: number }[];
   edges?: EdgeStats;
   pumpSeries?: PumpSample[];
+  depletionWidthCells?: number;
 }
 
 /**
@@ -240,7 +242,7 @@ export function isSemiconductorMaterialCode(code: number): boolean {
   }
   const mat = MATERIALS[code as MaterialCode];
   if (!mat) return false;
-  return mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.0;
+  return mat.bondSlots > 0 && mat.bondStiffness > 0 && mat.bindingEnergy < 3.5;
 }
 
 const MATERIAL_BY_NAME: ReadonlyMap<string, MaterialCode> = new Map(
@@ -579,6 +581,7 @@ export async function replayLessonSteps(
     const probes = controller.session.probes;
     const rawSums = new Float64Array(probes.length);
     const hudSums = new Float64Array(probes.length);
+    let lastDiag: Awaited<ReturnType<SimulationController['stepFrameSettled']>> = null;
 
     const canReadSnapshot =
       Boolean(opts.edges) && typeof controller.gpuEngine?.readSnapshot === 'function';
@@ -652,6 +655,7 @@ export async function replayLessonSteps(
 
     for (let f = 1; f <= totalFrames; f++) {
       const diag = await controller.stepFrameSettled();
+      lastDiag = diag;
       if (f > warmFrames) {
         for (let i = 0; i < probes.length; i++) {
           const p = probes[i];
@@ -662,7 +666,7 @@ export async function replayLessonSteps(
       if (canReadSnapshot) {
         const step = f * spf;
         const needPump = wantPump && step % 20 === 0;
-        const needEdge = step >= 400 && step <= 800 && step % 40 === 0;
+        const needEdge = f > warmFrames && step % 40 === 0;
         if (needPump || needEdge) {
           const snap = await controller.gpuEngine!.readSnapshot();
           if (needPump) {
@@ -714,6 +718,15 @@ export async function replayLessonSteps(
     }
 
     const denom = Math.max(1, windowFrames);
+    let depletionWidthCells: number | undefined;
+    if (controller.session.preset.id === 'f8-pn-diode' && controller.session.probes.some((p) => p.label === 'V_diode')) {
+      depletionWidthCells = sampleBandProfile(
+        controller.session.scene,
+        controller.state,
+        controller.session.probes,
+        lastDiag,
+      ).depletionWidthCells;
+    }
     return {
       stepIndex,
       channels: probes.map((p, i) => ({
@@ -722,6 +735,7 @@ export async function replayLessonSteps(
         hud: hudSums[i] / denom,
       })),
       ...(edges ? { edges, pumpSeries } : {}),
+      ...(depletionWidthCells !== undefined ? { depletionWidthCells } : {}),
     };
   };
 

@@ -594,7 +594,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
           },
         },
         sourceVoltage: 4.0,
-        temperature: 0.05,
+        temperature: 0.25,
         layers: {
           freeElectrons: true,
           vacancies: true,
@@ -1542,7 +1542,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'In reverse bias, the positive terminal attracts free electrons away from the junction on the N-side while the negative terminal fills vacancies near the contact on the P-side. Uncovered donor and acceptor ions left behind at the junction widen the carrier-free depletion zone and reinforce the internal electrostatic barrier, blocking steady current so the P-N diode acts as a one-way electronic valve.',
     },
     buildScene: () => buildF8DiodeScene(1, 6.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4, junctionBarriers: true },
+    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4 },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: false,
@@ -1620,10 +1620,10 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       },
       {
         id: 'step-3',
-        label: '3. Forward Bias (+6 V): Collapsing the Depletion Zone',
+        label: '3. Forward Bias (+13 V): Collapsing the Depletion Zone',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
-        sourceVoltage: 6.0,
+        sourceVoltage: 13.0,
         layers: {
           freeElectrons: true,
           vacancies: true,
@@ -1635,9 +1635,9 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         callouts: [
           {
             id: 'c3-forward',
-            title: '3. Forward Bias (+6 V): Collapsing the Depletion Zone',
+            title: '3. Forward Bias (+13 V): Collapsing the Depletion Zone',
             bodyHtml:
-              'Applying <b>+6 V</b> (+ on P, − on N) opposes the built-in field, compresses the depletion barrier, and continuously drives electrons and holes into the junction where they recombine to sustain steady forward current <b>I<sub>diode</sub></b>.',
+              'Applying <b>+13 V</b> (+ on P, − on N) opposes the built-in field, compresses the depletion barrier, and continuously drives electrons and holes into the junction where they recombine to sustain steady forward current <b>I<sub>diode</sub></b>.',
             targetCell: { x: 35, y: 26 },
           },
         ],

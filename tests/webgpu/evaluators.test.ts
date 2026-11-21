@@ -436,6 +436,71 @@ describe('snapshotEnergy closed-form oracles', () => {
     expect(snapshotEnergy(pairSnap, pairCtx).fermi).toBe(0);
   });
 
+  it('P14: snapshotEnergy.fermi includes the +2 Q defNode Fermi reference-deficit term', () => {
+    const K = 0.6;
+    const run = (code: MaterialCode) => {
+      const { snap, ctx } = makeEmptyFixture({
+        world: { dx: 0.5, fermiPressure: K, electronMass: 1 },
+        width: 4,
+        height: 4,
+        eCount: 1,
+      });
+      ctx.materials = new Uint8Array(16).fill(code);
+      snap.electrons.bound[0] = ElectronBoundState.Free;
+      snap.electrons.x[0] = 2.25;
+      snap.electrons.y[0] = 2.25;
+      return snapshotEnergy(snap, ctx).fermi;
+    };
+    expectPositiveNorm('P14 Silicon fermi', run(MaterialCode.Silicon));
+    expect(run(MaterialCode.Silicon)).toBeCloseTo(K, 12);
+    expect(run(MaterialCode.Metal)).toBe(0);
+  });
+
+  it('P15: snapshotEnergy subtracts hostOff = E_C(host) + K from every active vacant slot', () => {
+    const K = 0.6;
+    const { snap, ctx } = makeEmptyFixture({
+      world: { dx: 0.5, fermiPressure: K, electronMass: 1 },
+      width: 4,
+      height: 4,
+      nCount: 1,
+      spotCount: 1,
+      spotCapacity: new Uint8Array([1]),
+    });
+    ctx.materials = new Uint8Array(16).fill(MaterialCode.Silicon);
+    ctx.bonds.spotA[0] = 0;
+    ctx.bonds.spotCapacity![0] = 1;
+    ctx.bonds.spotStiffness[0] = 2.2;
+    ctx.bonds.spotFreeingEnergy[0] = 2.7;
+    snap.nuclei.siteX[0] = 1.5;
+    snap.nuclei.siteY[0] = 1.5;
+    snap.slotOccupant[0] = -1;
+    const e = snapshotEnergy(snap, ctx);
+    expectPositiveNorm('P15 vacant-slot bondPotential', Math.abs(e.bondPotential));
+    expect(e.bondPotential).toBeCloseTo(2.7 - (1.35 + K), 12);
+  });
+
+  it('P15b: virtual host code 9 contributes the 0.875 Fermi deficit at a balanced sparse junction', () => {
+    const K = 0.6;
+    const { snap, ctx } = makeEmptyFixture({
+      world: { dx: 0.5, fermiPressure: K, electronMass: 1 },
+      width: 8,
+      height: 8,
+      eCount: 1,
+    });
+    const materials = new Uint8Array(64).fill(MaterialCode.Silicon);
+    materials[3 * 8 + 3] = MaterialCode.Donor;
+    materials[5 * 8 + 5] = MaterialCode.Donor;
+    materials[5 * 8 + 3] = MaterialCode.Acceptor;
+    materials[3 * 8 + 5] = MaterialCode.Acceptor;
+    ctx.materials = materials;
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.x[0] = 4.5;
+    snap.electrons.y[0] = 4.5;
+    const e = snapshotEnergy(snap, ctx);
+    expectPositiveNorm('P15b code-9 fermi', e.fermi);
+    expect(e.fermi).toBeCloseTo(0.5 * K * 2 * 0.875, 12);
+  });
+
   it('D13: evaluates walkable dual-area normalization next to a vertical Metal|Vacuum wall at x = I >= 1, at a convex corner, and across evaluatorContext switchOpen', () => {
     const K = 0.6;
     const width = 6;
