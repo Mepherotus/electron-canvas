@@ -3,12 +3,12 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/GPU-ONLY-1-mutants.json",
   "mutantsSha256": "428a7e8e581453c1acae19e698ab4ac2592dfae6578a41a0fad4f253ab7d575b",
-  "gitHead": "f776e10171084287f0a703811a006a5aaba7e657",
-  "updatedAt": "2026-11-19T13:06:03.025Z",
+  "gitHead": "22188f26b4525631f6bf357e7f2e8217328dd694",
+  "updatedAt": "2026-11-21T03:15:04.268Z",
   "srcTreeClean": true,
   "stages": {
     "hardened": {
-      "timestamp": "2026-11-19T13:06:03.025Z",
+      "timestamp": "2026-11-21T03:15:04.268Z",
       "typecheckRan": true,
       "counts": {
         "total": 14,
@@ -26,7 +26,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 14.0625 to be close to 6.25, received difference is 7.8125, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:146:32 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2545
+          "durationMs": 2384
         },
         {
           "id": "M2",
@@ -37,7 +37,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be close to 0.9, received difference is 0.9, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:181:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2681
+          "durationMs": 2501
         },
         {
           "id": "M3",
@@ -48,7 +48,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.400000190734886 to be close to 1.3346311996989573, received difference is 2.0653689910359287, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:226:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/run",
-          "durationMs": 2736
+          "durationMs": 2319
         },
         {
           "id": "M4",
@@ -59,7 +59,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2.2848443074015807 to be close to 1.3346311996989573, received difference is 0.9502131077026235, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:226:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/ru",
-          "durationMs": 2691
+          "durationMs": 2291
         },
         {
           "id": "M5",
@@ -70,7 +70,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.29571255209441105 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:313:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2452
+          "durationMs": 2176
         },
         {
           "id": "M6",
@@ -81,7 +81,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.704287447905589 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:340:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2637
+          "durationMs": 2211
         },
         {
           "id": "M7",
@@ -92,7 +92,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 40 to be close to 200, received difference is 160, but expected 5e-11 | at tests/webgpu/evaluators.test.ts:363:22 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2683
+          "durationMs": 2084
         },
         {
           "id": "M8",
@@ -103,7 +103,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 10 to be close to 2.5, received difference is 7.5, but expected 5e-11 | at tests/webgpu/evaluators.test.ts:375:22 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2485
+          "durationMs": 2177
         },
         {
           "id": "M9",
@@ -113,8 +113,8 @@
           "diffHash": "3c7e4c68cb65",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: totalCharge: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:524:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
-          "durationMs": 2597
+          "failingAssertion": "AssertionError: totalCharge: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:589:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2024
         },
         {
           "id": "M10",
@@ -124,8 +124,8 @@
           "diffHash": "3c232d15c633",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.75 to be close to 150, received difference is 149.25, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:584:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2387
+          "failingAssertion": "AssertionError: expected 0.75 to be close to 150, received difference is 149.25, but expected 5e-7 | at tests/webgpu/evaluators.test.ts:649:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2127
         },
         {
           "id": "M11",
@@ -135,8 +135,8 @@
           "diffHash": "ff840bd989b0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 9.237604307034012 to be close to 3.4641016151377553, received difference is 5.773502691896256, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:582:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/run",
-          "durationMs": 2466
+          "failingAssertion": "AssertionError: expected 9.237604307034012 to be close to 3.4641016151377553, received difference is 5.773502691896256, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:647:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/run",
+          "durationMs": 1961
         },
         {
           "id": "M12",
@@ -147,7 +147,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.15000000596046448 to be close to -0.35, received difference is 0.5000000059604645, but expected 0.000005 | at tests/gpu/evaluators.test.ts:60:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/evaluators.test.ts:43:5",
-          "durationMs": 4328
+          "durationMs": 6285
         },
         {
           "id": "M13",
@@ -157,8 +157,8 @@
           "diffHash": "e2ba801a3151",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 2.4000004827976227 to be less than 0.00001 | at tests/webgpu/evaluators.test.ts:609:17 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2424
+          "failingAssertion": "AssertionError: expected 2.4000004827976227 to be less than 0.00001 | at tests/webgpu/evaluators.test.ts:674:17 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2015
         },
         {
           "id": "M15",
@@ -168,8 +168,8 @@
           "diffHash": "9fc11ae95ba6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 262144 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:640:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1188
+          "failingAssertion": "AssertionError: expected 262144 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:705:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 993
         }
       ]
     }

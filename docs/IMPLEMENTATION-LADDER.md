@@ -78,8 +78,8 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **32** | **`PHYS-1B2`** | `DONE` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **33** | **`PHYS-1C`** | `DONE` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **34** | **`PHYS-2A`** | `DONE` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Carbon | `Normal` | `High` |
-| **35** | **`PHYS-2B`** | `IN_PROGRESS` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
-| **36** | **`PHYS-3`** | `BLOCKED` | World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Argon | `Normal` | `High` |
+| **35** | **`PHYS-2B`** | `DONE` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
+| **36** | **`PHYS-3`** | `READY` | World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Argon | `Normal` | `High` |
 | **37** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `Medium` |
 | **38** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
 | **39** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | Gemini Argon | `Normal` | `High` |
@@ -2602,7 +2602,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-2B`: Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`)
 
 * **Phase ID:** `PHYS-2B`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `PHYS-2A`
 * **Depended On By (Downstream):** `PHYS-3`
 * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2A`
@@ -2721,7 +2721,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-3`: World Regime Unification, Legacy Branch Retirement, Metal `R(T)` & Final Physics Sign-Off
 
 * **Phase ID:** `PHYS-3`
-* **Status:** BLOCKED (PHYS-2B)
+* **Status:** READY
 * **Depends On (Upstream):** `PHYS-2B`
 * **Depended On By (Downstream):** `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A`
 * **Functional Description:**
@@ -2751,6 +2751,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `PHYS-3-1` (Code-Fit PoC Gate):** Measure `F6` metal `displacementOnly` `R(T)` and `F8` vacancy drift on top of `PHYS-2B`, enumerate every caller/test of `DEFAULT_WORLD` vs `CANONICAL_LESSON_WORLD` and saved-snapshot fields (`share.ts` / `sessionController.ts`), and verify zero open `it.fails` before Goldfish dispatch.
   * **[Handoff Note]:** Goldfish G3-5 Major DEFER from PHYS-1B1: Keep thermostat.ts and CANONICAL_LESSON_WORLD untouched in PHYS-1B1 (relabeled F1-A as isothermal bath-coupled scaling and kept KNOWN-INCONSISTENCIES F1 open); PHYS-3 will decouple lab-frame free-electron OU drag from drift and verify canonical heatExchangeRate=0.1 lattice-dominated F1 scaling alongside metal R(T).
+  * **[Handoff Note]:** PHYS-2B DONE: F4-A homojunction (Silicon==Donor==Acceptor k=2.20/Eb=2.70, offsets 1.35/0.05/2.65, Eb<3.5), R1-A bilateral Ohmic + Fermi deficit force, G-2 +13V/-6V diode, G-3 closed-box and G-4 Source-referenced insulated gate; 18/18 + 105/105 mutants KILLED; contract kinds tier1ZeroBiasEquilibrium/tier1BilateralOhmic/l07ExtrinsicDoping/l08SteadyDc/l10Mosfet remain unimplemented (L10 >=3.0x measured 3.85x on Dawn).
 
 
 ---

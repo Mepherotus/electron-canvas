@@ -1,0 +1,431 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/PHYS-2B-mutants.json",
+  "mutantsSha256": "58e539aabacb1e6ae344a562755237cddf9dcf90cb51f78b4c7d815aa39f0b54",
+  "gitHead": "22188f26b4525631f6bf357e7f2e8217328dd694",
+  "updatedAt": "2026-11-21T03:00:45.206Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-11-21T01:56:29.166Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 18,
+        "KILLED": 18,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "P1",
+          "archetype": "concurrent-capture-3x3-neighborhood-guard",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "91dd60a8c6b6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ +0, 1 ] to have a length of 1 but got 2 | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1339:22) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWrapper (file://node_modules/chai",
+          "durationMs": 7554
+        },
+        {
+          "id": "P2",
+          "archetype": "coincident-core-energy-lattice-mode-select",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "9988770bdb45",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.449999418206497 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:551:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:529:5",
+          "durationMs": 7660
+        },
+        {
+          "id": "P3",
+          "archetype": "cross-interface-valence-tunnel-block",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "cf97e74991a4",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:473:42 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:458:5",
+          "durationMs": 7745
+        },
+        {
+          "id": "P4",
+          "archetype": "bound-orbital-dielectric-confinement",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "7f7d02c9a384",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 5 to be 4 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:597:51 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:583:5",
+          "durationMs": 35163
+        },
+        {
+          "id": "P5",
+          "archetype": "wigner-reactive-flux-hop-gate",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "2371a04ee391",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 20 to be 18 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:519:58 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:517:5",
+          "durationMs": 6897
+        },
+        {
+          "id": "P6",
+          "archetype": "band-profile-dynamic-pnsign",
+          "targetFile": "src/ui/bandProfile.ts",
+          "targetTest": "tests/ui/bandProfile.test.ts",
+          "diffHash": "c31ec48d8d53",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be close to 30.967741935483872, received difference is 30.967741935483872, but expected 5e-10 | at tests/ui/bandProfile.test.ts:119:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js",
+          "durationMs": 1899
+        },
+        {
+          "id": "P7",
+          "archetype": "band-profile-live-fermi-pressure",
+          "targetFile": "src/ui/bandProfile.ts",
+          "targetTest": "tests/ui/bandProfile.test.ts",
+          "diffHash": "066e449c6299",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.6 to be close to 0.8, received difference is 0.20000000000000007, but expected 5e-10 | at tests/ui/bandProfile.test.ts:133:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2050
+        },
+        {
+          "id": "P8",
+          "archetype": "onsite-own-spot-visibility",
+          "targetFile": "src/sim/bonds.ts",
+          "targetTest": "tests/sim/bonds.test.ts",
+          "diffHash": "57bd2c42e136",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: nucleus 8 at (2, 2): expected -1 to be greater than or equal to 0 | at tests/sim/bonds.test.ts:154:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2004
+        },
+        {
+          "id": "P9",
+          "archetype": "ohmic-cond-to-p-post-reflection-capture",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "2753162213e3",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:549:44 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:529:5",
+          "durationMs": 8328
+        },
+        {
+          "id": "P10",
+          "archetype": "fermi-site-deficit-force-counterterm",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "6e14504a39b0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.5976551530305168 to be less than 0.0001 | at tests/gpu/tier1-bonds.test.ts:710:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:685:5",
+          "durationMs": 26088
+        },
+        {
+          "id": "P11",
+          "archetype": "semiconductor-insulator-eb-cutoff-3p5",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "d436c66627e8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.7685981802642345 to be less than 0.000001 | at tests/gpu/tier1-bonds.test.ts:740:42 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
+          "durationMs": 9605
+        },
+        {
+          "id": "P12",
+          "archetype": "homojunction-energy-offset-co-update",
+          "targetFile": "src/sim/materials.ts",
+          "targetTest": "tests/sim/scene.test.ts",
+          "diffHash": "812c93a15d8f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.6 to be 1 // Object.is equality | at tests/sim/scene.test.ts:244:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1637
+        },
+        {
+          "id": "P13",
+          "archetype": "contact-saddle-boost-crest-reflection",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "526e3afdf53c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.5059983730316162 to be less than 0 | at tests/gpu/tier1-bonds.test.ts:577:30 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:576:5",
+          "durationMs": 7496
+        },
+        {
+          "id": "P14",
+          "archetype": "evaluator-fermi-deficit-energy-term",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "bf229fced089",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: P14 Silicon fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:454:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 1343
+        },
+        {
+          "id": "P15",
+          "archetype": "evaluator-vacant-slot-host-band-offset",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "708aa3737fd5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.7 to be close to 0.75, received difference is 1.9500000000000002, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:479:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1247
+        },
+        {
+          "id": "P16",
+          "archetype": "source-referenced-insulated-gate-emf",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/sessionController.test.ts",
+          "diffHash": "60b594466c37",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.5615655303001403 to be less than 0.25 | at tests/gpu/sessionController.test.ts:708:41 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/sessionController.test.ts:689:5",
+          "durationMs": 253079
+        },
+        {
+          "id": "P17",
+          "archetype": "damped-wall-capture-radius-3x3",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "7a76917b94b6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:778:44 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
+          "durationMs": 7623
+        },
+        {
+          "id": "P18",
+          "archetype": "heterogeneous-hop-host-band-offset",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "20154cb0873d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.600000263155173 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:822:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:789:5",
+          "durationMs": 8239
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-11-21T03:00:45.206Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 18,
+        "KILLED": 18,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "P1",
+          "archetype": "concurrent-capture-3x3-neighborhood-guard",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "91dd60a8c6b6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ +0, 1 ] to have a length of 1 but got 2 | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1339:22) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWrapper (file://node_modules/chai",
+          "durationMs": 7739
+        },
+        {
+          "id": "P2",
+          "archetype": "coincident-core-energy-lattice-mode-select",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "9988770bdb45",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.449999418206497 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:551:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:529:5",
+          "durationMs": 7659
+        },
+        {
+          "id": "P3",
+          "archetype": "cross-interface-valence-tunnel-block",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "cf97e74991a4",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:473:42 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:458:5",
+          "durationMs": 11505
+        },
+        {
+          "id": "P4",
+          "archetype": "bound-orbital-dielectric-confinement",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "7f7d02c9a384",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 5 to be 4 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:597:51 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:583:5",
+          "durationMs": 23954
+        },
+        {
+          "id": "P5",
+          "archetype": "wigner-reactive-flux-hop-gate",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "2371a04ee391",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 20 to be 18 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:519:58 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:517:5",
+          "durationMs": 8119
+        },
+        {
+          "id": "P6",
+          "archetype": "band-profile-dynamic-pnsign",
+          "targetFile": "src/ui/bandProfile.ts",
+          "targetTest": "tests/ui/bandProfile.test.ts",
+          "diffHash": "c31ec48d8d53",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be close to 30.967741935483872, received difference is 30.967741935483872, but expected 5e-10 | at tests/ui/bandProfile.test.ts:119:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js",
+          "durationMs": 2031
+        },
+        {
+          "id": "P7",
+          "archetype": "band-profile-live-fermi-pressure",
+          "targetFile": "src/ui/bandProfile.ts",
+          "targetTest": "tests/ui/bandProfile.test.ts",
+          "diffHash": "066e449c6299",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.6 to be close to 0.8, received difference is 0.20000000000000007, but expected 5e-10 | at tests/ui/bandProfile.test.ts:133:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2029
+        },
+        {
+          "id": "P8",
+          "archetype": "onsite-own-spot-visibility",
+          "targetFile": "src/sim/bonds.ts",
+          "targetTest": "tests/sim/bonds.test.ts",
+          "diffHash": "57bd2c42e136",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: nucleus 8 at (2, 2): expected -1 to be greater than or equal to 0 | at tests/sim/bonds.test.ts:154:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1981
+        },
+        {
+          "id": "P9",
+          "archetype": "ohmic-cond-to-p-post-reflection-capture",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "2753162213e3",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:549:44 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:529:5",
+          "durationMs": 7395
+        },
+        {
+          "id": "P10",
+          "archetype": "fermi-site-deficit-force-counterterm",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "6e14504a39b0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.5976551530305168 to be less than 0.0001 | at tests/gpu/tier1-bonds.test.ts:710:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:685:5",
+          "durationMs": 21509
+        },
+        {
+          "id": "P11",
+          "archetype": "semiconductor-insulator-eb-cutoff-3p5",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "d436c66627e8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.7685981802642345 to be less than 0.000001 | at tests/gpu/tier1-bonds.test.ts:740:42 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
+          "durationMs": 22562
+        },
+        {
+          "id": "P12",
+          "archetype": "homojunction-energy-offset-co-update",
+          "targetFile": "src/sim/materials.ts",
+          "targetTest": "tests/sim/scene.test.ts",
+          "diffHash": "812c93a15d8f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.6 to be 1 // Object.is equality | at tests/sim/scene.test.ts:244:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1593
+        },
+        {
+          "id": "P13",
+          "archetype": "contact-saddle-boost-crest-reflection",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "526e3afdf53c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.5059983730316162 to be less than 0 | at tests/gpu/tier1-bonds.test.ts:577:30 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:576:5",
+          "durationMs": 23327
+        },
+        {
+          "id": "P14",
+          "archetype": "evaluator-fermi-deficit-energy-term",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "bf229fced089",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: P14 Silicon fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:454:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 1262
+        },
+        {
+          "id": "P15",
+          "archetype": "evaluator-vacant-slot-host-band-offset",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "708aa3737fd5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.7 to be close to 0.75, received difference is 1.9500000000000002, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:479:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1152
+        },
+        {
+          "id": "P16",
+          "archetype": "source-referenced-insulated-gate-emf",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/sessionController.test.ts",
+          "diffHash": "60b594466c37",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.5615655303001403 to be less than 0.25 | at tests/gpu/sessionController.test.ts:708:41 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/sessionController.test.ts:689:5",
+          "durationMs": 251145
+        },
+        {
+          "id": "P17",
+          "archetype": "damped-wall-capture-radius-3x3",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "7a76917b94b6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:778:44 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
+          "durationMs": 8336
+        },
+        {
+          "id": "P18",
+          "archetype": "heterogeneous-hop-host-band-offset",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "20154cb0873d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.600000263155173 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:822:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:789:5",
+          "durationMs": 7660
+        }
+      ]
+    }
+  }
+}

@@ -507,3 +507,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** L08's `0 V` equilibrium is a metastable built-in dipole at `T = 0.25`; seed 3's sparse dopant arrangement relaxes on a longer timescale than the 1,600-step window.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §L08 → specify the equilibrium estimator (window start/seed exclusions) or an explicit longer settle for `stepIndex: 0/1`, rather than a single 1,600-step warm step.
 - **Status:** open
+
+### 2026-11-21 | PHYS-2B | major | physics
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Closing the RTX `test:long:rtx` gate after the `isBoundImpassable` confinement change.
+- **Friction:** Treating an opened `Switch` as impassable for **free** electrons (`isBoundImpassable` returns true for every particle) makes `confineToMaterial` expel carriers already inside the 2x8 switch at the moment it opens. The `L05` open-tail then measures `iOpenTail = 0.464 A` against the `0.15 * iClosed = 0.381 A` bound on RTX (Dawn: `0.608 / 0.471 / 0.387 A` against `0.341 / 0.358 / 0.395 A`), so the phase gate fails even though the switch-gap barrier itself is correct.
+- **Impact:** Three full `test:long:rtx` runs (~8 min each) plus one `runInductorTransientSeed` probe (~40 s) to isolate the regression.
+- **Workaround:** Added a `confineToMaterial` early-out that leaves an electron already inside an opened `Switch` (`iOld` and `iCur` both `code == 8`) in place, while still refusing entry from outside; `L05` then measures `0.142 / 0.001 / 0.288 A` and every other L05 bound holds.
+- **Suspected cause:** The handoff's `isBoundImpassable` contract does not distinguish bound-orbital dielectric confinement from free-carrier Lie–Trotter switch expulsion, and the pre-existing `L05` transient assumes carriers already inside the switch are not teleported to the nearest material.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §Specular dielectric orbital confinement → state the opened-Switch interior exception, or scope `isBoundImpassable`'s Switch branch to bound orbitals and let `transitionDelta`'s `1e30` barrier handle free carriers.
+- **Status:** open
+
+### 2026-11-21 | PHYS-2B | minor | tests
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Building a mutation oracle for `P13` (`contactSaddleBoost` crest reflection).
+- **Friction:** `crossMaterialBoundary` re-added `contactSaddleBoost` to `deltaFinal` and reflected whenever `deltaFinal > initialEkin`, so the `crossBarrier4Mom` crest test was redundant: a sub-crest crossing reflected in the final check even when the mutant removed the crest test, and `P13` SURVIVED. The same duplicate also meant the saddle boost was applied twice on a transmitted crossing.
+- **Impact:** One baseline SURVIVED mutant and one extra manual mutant probe.
+- **Workaround:** Removed the final `+ contactSaddleBoost` term (the crest test inside `crossBarrier4Mom` already handles reflection, and a crest-reflected particle stays in the old cell so the final check is skipped); `P13` then KILLED with `vx = 1.506` on the sub-saddle case.
+- **Suspected cause:** The architecture description says "extend `crossBarrier4Mom` with a crest test" but the Stage D reference also adds the boost to the post-crossing `deltaFinal`, making the mutation non-observable.
+- **Proposed fix:** `.agent/tmp/phase-PHYS-2B-handoff.md` §Time-reversal-symmetric saddleBoost → say the post-crossing `deltaFinal` uses `max(0, stepFinal)` only, never a second saddle add.
+- **Status:** open
