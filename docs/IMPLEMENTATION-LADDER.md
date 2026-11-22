@@ -79,18 +79,18 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **33** | **`PHYS-1C`** | `DONE` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **34** | **`PHYS-2A`** | `DONE` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Carbon | `Normal` | `High` |
 | **35** | **`PHYS-2B`** | `DONE` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
-| **36** | **`PHYS-3`** | `IN_PROGRESS` | World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Carbon | `Normal` | `High` |
-| **37** | **`6A-R`** | `BLOCKED` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `Medium` |
-| **38** | **`6.0`** | `BLOCKED` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
-| **39** | **`6B`** | `BLOCKED` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **36** | **`PHYS-3`** | `DONE` | World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Carbon | `Normal` | `High` |
+| **37** | **`6A-R`** | `READY` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini Argon | `Normal` | `Medium` |
+| **38** | **`6.0`** | `READY` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini Argon | `Normal` | `High` |
+| **39** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **40** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
 | **41** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **42** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
-| **43** | **`UX-0`** | `BLOCKED` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **43** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
 | **44** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
 | **45** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **46** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **47** | **`PERF-1`** | `BLOCKED` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | Gemini Argon | `Normal` | `High` |
+| **47** | **`PERF-1`** | `READY` | Test Suite Speed | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | Gemini Argon | `Normal` | `High` |
 | **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **49** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
 | **50** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
@@ -423,7 +423,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 ## Phase `6.0`: GPU RC-Filter Feasibility Check (`L12` / `L13`)
 
 * **Phase ID:** `6.0`
-* **Status:** BLOCKED (PHYS-3)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3`
 * **Depended On By (Downstream):** `6D`, `7A`
 * **Functional Description:**
@@ -456,6 +456,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 * **Missing Information / TODOs:**
   * **Checkpoint `6.0-1`:** Before `6D` starts, the elephant reviews `docs/CURRICULUM-GEOMETRIES.md` and the measured table, and confirms that at least one period of the slow drive ($T_{\text{slow}} = 200$ time units) fits the `6D` oscilloscope window (`20` / `50 t/div`).
   * **[Handoff Note]:** GPU-ONLY-7 & Spine rescope: shrunk to GPU RC-filter feasibility for L12/L13 after PHYS-3; 2026-11-21 calibration settled ordinary frequency acFreq in (0.005, 0.05) cycles/time-unit (T_slow=8,000 steps) and atomic <=17,600-step ContractJobs without Dawn-only 100-step fences.
+  * **[Handoff Note]:** PHYS-3 DONE interface: all lessons now share DEFAULT_WORLD c=5/displacementOnly/heatExchangeRate=0.1; GPU-only measurement and the 82-job RTX collector are the contract harness. RC-filter feasibility can build presets directly without per-phase world overrides.
 
 ---
 
@@ -735,7 +736,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 ## Phase `6B`: Curriculum Block B — Semiconductors, Extrinsic Doping & The PN Diode (`Lessons L06 – L08`)
 
 * **Phase ID:** `6B`
-* **Status:** BLOCKED (PHYS-3)
+* **Status:** READY
 * **Depends On (Upstream):** `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3`
 * **Depended On By (Downstream):** `6C`, `6D`, `REL-0`
 * **Functional Description:**
@@ -791,6 +792,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: measurement is WebGPU only; targets move from tests/ui/lessons.test.ts to Tier 2 contracts (tests/gpu/lessons-tier2.test.ts and the collector behind tests/long/lesson-contracts.test.ts); baselines from the retired solver are dropped; gate gains timeout 20m npm run test:long:rtx. New untrusted-regime rule until PHYS-3: a target that holds is binding; one that is missed with its direction intact becomes it.fails owned by PHYS-3 and makes the lesson a hold-back candidate under the 7A release rule; one whose direction fails stops the phase. Folded 7 notes into the spec. Left for code-fit: the W_dep estimator on a GpuSnapshot. Needs its own code-fit pass and Goldfish review before handoff.
   * **[Handoff Note]:** Spine rescope 2026-11-11: PHYS-1A..PHYS-3 now run upstream of 6B (status BLOCKED on PHYS-3; downstream PHYS-1 dropped), so when 6B runs the semiconductor regime is trusted, thermoScale is gone (Boltzmann wording allowed), and every L06–L08 Tier 2 contract is binding with no new it.fails.
   * **[Handoff Note]:** PHYS-2B G-1A/G-2 handoff (2026-11-20): L07 uses heavy-hole 1-center contract (V=0 |<rho_N>|,|<rho_P>|<0.02 on i=16..48, j=9..17 & 23..31; +2 V rN>=5.0, rP>=1.5, |I_N|>2.5*|I_P|, |<rho_N>|<0.04, |<rho_P>|<0.05) and L08 uses +13.0 V forward bias on f8-pn-diode stepIndex: 2 (neutral-start steady DC |I_rev|<0.02 A, |I_fwd/I_rev|>=20, I_fwd>0.35 A; sequential stepIndex: 2->3 |I(2)|>2*|I(3)|, W_dep(3)/W_dep(2)>=1.6).
+  * **[Handoff Note]:** PHYS-3 DONE interface: DEFAULT_WORLD is frozen unified (c=5, coreRepulsion=0.45, coreRadius=0.5, displacementOnly, T=0.25, heatExchangeRate=0.1, dampedWall/mirrorBoundaryCore true, wallRestitution 1.0); CANONICAL_LESSON_WORLD is the matching 6-key Readonly<Partial<WorldSettings>> and lessons/*.json were re-exported. Bond topology is solely dir=4 on-site; retired WorldSettings keys are stripped by KNOWN_LEGACY_WORLD_KEYS. Reuse tests/long/helpers/lessonContractsCollect.ts (82 default jobs) and its 3-seed l07/l08/l10 contracts.
 
 
 ---
@@ -831,6 +833,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
   * **Checkpoint `6C-1`:** When `L10` is loaded, the `mosfet` prefab in `#stamp-select` matches the lesson's verified geometry, so students can stamp further transistors in Sandbox Mode. The `npn-bjt` and `jfet` prefabs belong to `8.1`.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: prompt rewritten in full for L10 (MOSFET) only, post-release. Upstream no longer includes 6.0. Stage A is a GPU feasibility check on f9-mosfet-transistor with a decision gate; Stage B authors the storyboard; the contract is binding because the phase runs after PHYS-3. BJT and JFET prefabs and lessons are in 8.1. Folded 2 notes. Left for code-fit: how npm run measure sets V_GS, and the gate-voltage range (the old spec gave both [0, 5] and [0, 6]). Needs its own code-fit pass and Goldfish review before handoff.
   * **[Handoff Note]:** PHYS-2B G-4 handoff (2026-11-20): buildF9Scene's untouched 32x20 floating P-body drops ~75% of V_GS across the y=15..20 back vacuum gap (PHYS-2B proves binding insulated-gate integrity at y=7.125 and >=3.0x floating-body inversion at V_GS=+7.5 V vs 0 V, measured 3.85x on Dawn), so Phase 6C Stage A's 70x40 geometry should add a Source-body tie to clear >=5.0x.
+  * **[Handoff Note]:** PHYS-3 DONE interface: l10Mosfet 3-seed contract is live in the 82-job RTX collector (oxide host-site integrity, net y=7.125 crossing rate < 0.01 A, |mean I_DS(+7.5 V)| / max(1e-3, |mean I_DS(0 V)|) >= 3.0). The Source-body-tied 70x40 >= 5.0x geometry remains 6C scope.
 
 
 ---
@@ -2721,7 +2724,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PHYS-3`: World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off
 
 * **Phase ID:** `PHYS-3`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `PHYS-2B`
 * **Depended On By (Downstream):** `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A`
 * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2A`, `PHYS-2B`
@@ -2827,6 +2830,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **[Handoff Note]:** Resume step 0: run git stash list and git stash pop on 'WIP PHYS-3: Stage A complete' first to restore your completed Stage A src/ and tests/ edits, then apply the Unblock 2026-11-21 collector fixes above (do NOT revert Stage A work).
   * **[Handoff Note]:** Stage A unblock applied per binding 2026-11-21 note: tier1BilateralOhmic now explicit CANONICAL_BILATERAL_WORLD + 800 batched warm + 4,800 CrossingCounter window, estimatedCostSteps 6,000->16,800; l07 3rd intrinsic-Silicon control + 1,600 batched warm + 1,800 window at spf=16, estimatedCostSteps 4,400->10,200; l08 1,600 batched warm + 1,000 window spf=4; l10 full-width c-ox-7125 counter/host-site classification; added advanceDcSteps. Stage A verify green: typecheck, sim scene/ui lessons/scripts measure 43/43, Dawn collector 6/6 (46s), RTX test:long:rtx 82 jobs 38/38 in 782s. First RTX attempt exposed a signed l10 ensemble assertion (iDsOnMean -0.2603); corrected to the binding |mean| ratio before re-running, 38/38 green.
   * **[Handoff Note]:** Stage D 12-preset non-snapshot contract summary (thresholds only; zero empirical coupled-run ratios per ADR-0021 Decision 6): f1-materials-first-principles PASS (Tier-2 L01 semimetal contrast + 1.15x voltmeter bounds); f2-field-before-flow PASS (L02 forward conduction/Ohmic scaling/Poynting smoothness/zero-bias); f1-wide-vs-narrow PASS (L03 continuity/G_neck >= 1.60/current >= 1.20); f3-energy-through-field PASS (Poynting balance <= 0.32, sub-box bridge share < 0.05); f4-capacitor PASS (L04 DC blocking/AC displacement); f5-inductor PASS (L05 flyback bounds/flux ratio); f6-metal-temperature PASS (Classical F6 effusion >= 1.30 inside (1.0, 1.844], meanFree ratio [0.90,1.10]); f7-silicon-temperature PASS (F7 sweep); f7b-extrinsic-doping PASS (l07 rN/rP/majority + neutral-bar bounds); f8-pn-diode PASS (l08 steady-DC rectification >= 20x current / >= 10x conductance); f9-mosfet-transistor PASS (l10 oxide integrity + >= 3.0x inversion); sandbox-editor PASS (sandboxSmokeFinite). RTX test:long:rtx 38/38 in 765s; test:long:rtx:l04 3/3 in 506s.
+  * **[Handoff Note]:** Mutation gate green: PHYS-3 hardened 12/12 KILLED (0 SURVIVED, 0 INVALID) and 9-spec upstream regression 123/123 KILLED. U2 hardened to write the dormant slot velocity back to electrons[i] because the original false-guard mutation was a no-op under the U1 wrapper; U4 S6 now zeroes phi/phiPrev and calls refreshElectrodes(state, true). PHYS-1B2/PHYS-2A controls rerun with --timeout 600000 because the 3-seed F1 file (362s) and tier1-bonds-ensemble (347s) exceed the runner's 300s control guard.
 
 ---
 
@@ -2919,7 +2923,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `6A-R`: Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard
 
 * **Phase ID:** `6A-R`
-* **Status:** BLOCKED (PHYS-3)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`, `REL-0`
 * **Functional Description:**
@@ -2957,6 +2961,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **[Handoff Note]:** Spine rescope 2026-11-11: PHYS-1A..PHYS-3 now run upstream of 6A-R (PHYS-2B resolves the L01 Silicon spillover and stability-floor semimetal physics; PHYS-1B/1C/2A settle L02–L05 physics), so 6A-R re-measures and finalizes all Block A copy and binding Tier 2 contracts once after PHYS-3.
   * **[Handoff Note]:** Goldfish G3-2 Major DEFER from PHYS-2A: Documented single-orbital Lorentz dispersion eps_r(omega) = 1 + 1/(1.35 - omega^2) (f_T = 0.185, f_L = 0.244) on L04 stepIndex: 3 (f = 0.25 near-ENZ/fringe AC current); deferring f4-capacitor step-4 acFreq <= 0.05 << f_T = 0.185 recalibration to 6A-R so no AC capacitor step sits in [0.15, 0.27].
   * **[Handoff Note]:** PHYS-3 G3-3 follow-up: update f6-metal-temperature explanation prose (src/ui/experiments.ts:1392) from static Gaussian core potential hills to displacementOnly thermal nuclear-dipole / classical effusion scattering (run npm run export:lessons).
+  * **[Handoff Note]:** PHYS-3 DONE interface: canonical T=0.25 eV is the stability floor (c=5, dx=0.5, Debye ratio 1.0); below-floor storyboard steps still need 6A-R. The f6-metal-temperature explanation prose update for displacementOnly dipole/effusion scattering remains deferred to 6A-R; correctIndex was retained.
 
 
 ---
@@ -3118,7 +3123,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `UX-0`: UI/UX Spec Design Review & Phone Layout Contract
 
 * **Phase ID:** `UX-0`
-* **Status:** BLOCKED (TOOLS-4, PHYS-3)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`, `TOOLS-4`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
@@ -3153,6 +3158,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **Checkpoint `UX-0-2`:** When this phase becomes `READY`, the elephant runs the code-fit pass and a Goldfish review, as for any phase.
   * **[Handoff Note]:** Scheduled 2026-11-05 at the owner's request. The small cleanup of dead names is separate and sits on `UX-2`.
   * **[Handoff Note]:** Upstream TOOLS-4 DONE: long-running Intel Chrome (127.0.0.1:9222, profile C:\temp\ec-browser-intel, lockKey browser-intel) + on-demand serve.js --local-only (127.0.0.1:8124) available via npm run browser:up / browser:down / browser:status without blocking cdp-visual-check.mjs (browser-intel vs intel lock) or touching localhost:8124.
+  * **[Handoff Note]:** PHYS-3 DONE interface: World Settings now has six cards (c=5, heatExchangeRate=0.1, fermiPressure=0.6, dx=0.5, dt=0.025, coreRepulsion=0.45); #setting-coupling and the hidden relaxCoupling card are retired. Live status shows the c=5 thermal-speed advisory as status-warning.
 
 ---
 
@@ -3453,7 +3459,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `PERF-1`: Test Suite Speed
 
 * **Phase ID:** `PERF-1`
-* **Status:** BLOCKED (PHYS-3)
+* **Status:** READY
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `PHYS-3`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
@@ -3486,6 +3492,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `PERF-1-1`:** Run the code-fit pass when this phase becomes `READY` (after `7A`) and re-measure the timings then, because every phase before it changes the suites.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: reduced to the former Stage A and retitled Test Suite Speed; Stages B and C shipped in TOOLS-2. Dropped the tests/feasibility and tests/sim/inductor-spike items (files deleted in GPU-ONLY-6), the hardware comparison table and the out-of-scope bullet on running test:long in Chrome. Timings are stale and are re-measured first. Folded 2 notes. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** PHYS-3 DONE interface: tests/gpu/tier1-relations.test.ts now runs 3-seed F1 (control 362 s) and tests/gpu/tier1-bonds-ensemble.test.ts controls at 347 s, both above the mutation runner's 300 s default control guard; use --timeout 600000 for their mutation specs. npm test is 56 files / 1027 tests in ~68 s.
 
 ---
 
@@ -3665,6 +3672,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `REL-0-1`:** Owner decision on any lesson whose Tier-2 contract still has an `it.fails` (fix phase or hold back from v2.0).
+  * **[Handoff Note]:** PHYS-3 DONE interface: retired world keys (relaxCoupling, ribbonTransfer, dirichletRelaxation, junctionBarriers, contactUnsticking, pumpInteriorReplenish) are stripped from v:1/v:2 snapshots by KNOWN_LEGACY_WORLD_KEYS; DEFAULT_WORLD and CANONICAL_LESSON_WORLD are frozen. No host user-home paths or environment-specific literals were added.
 
 ---
 

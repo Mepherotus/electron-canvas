@@ -2,168 +2,13 @@
   "schemaVersion": 2,
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-1B1-mutants.json",
-  "mutantsSha256": "7907d35a3c2562a7d2d10b40be57df9582af228422f7f7bb5242ffb99326ca58",
-  "gitHead": "22188f26b4525631f6bf357e7f2e8217328dd694",
-  "updatedAt": "2026-11-21T03:29:50.850Z",
+  "mutantsSha256": "ab7e7b3d1aa3b817543f1b3cda8deb00d739df6f1c9ed284c85fefe1742df7b6",
+  "gitHead": "f4b43e4b712b05590adb66d6895e8c9dbf9c29ef",
+  "updatedAt": "2026-11-21T23:37:05.223Z",
   "srcTreeClean": true,
   "stages": {
-    "baseline": {
-      "timestamp": "2026-11-16T18:12:24.433Z",
-      "typecheckRan": true,
-      "counts": {
-        "total": 13,
-        "KILLED": 13,
-        "SURVIVED": 0,
-        "INVALID": 0
-      },
-      "results": [
-        {
-          "id": "B1",
-          "archetype": "deposit-folds-pad-rho",
-          "targetFile": "src/webgpu/stages/deposit.ts",
-          "targetTest": "tests/gpu/engine.test.ts",
-          "diffHash": "c877cf77dfe2",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 3.056845411658287 to be less than or equal to 0.021400196313858033 | at tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) |",
-          "durationMs": 15319
-        },
-        {
-          "id": "B2",
-          "archetype": "total-charge-includes-rho-pad",
-          "targetFile": "src/webgpu/evaluators.ts",
-          "targetTest": "tests/webgpu/evaluators.test.ts",
-          "diffHash": "83095c8af4e9",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at tests/webgpu/evaluators.test.ts:494:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://~",
-          "durationMs": 3355
-        },
-        {
-          "id": "B3",
-          "archetype": "exact-cic-dual-cell-pad-overlap",
-          "targetFile": "src/sim/psu.ts",
-          "targetTest": "tests/sim/psu.test.ts",
-          "diffHash": "530d1595a4e6",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.75 to be less than 1e-12 | at tests/sim/psu.test.ts:219:48 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/Electron%",
-          "durationMs": 21245
-        },
-        {
-          "id": "B4",
-          "archetype": "sponge-disjoint-bridge-support",
-          "targetFile": "src/sim/psu.ts",
-          "targetTest": "tests/sim/psu.test.ts",
-          "diffHash": "fbec0050306f",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: uniformStrip Ex Bz(i,j-1): expected 1 to be greater than or equal to 4 | at assertSpongeDisjoint (tests/sim/psu.test.ts:249:63) | at tests/sim/psu.test.ts:265:5 | at file:///home/m",
-          "durationMs": 5875
-        },
-        {
-          "id": "B5",
-          "archetype": "zero-r-int-bridge-elastance",
-          "targetFile": "src/sim/psu.ts",
-          "targetTest": "tests/gpu/tier1-fields.test.ts",
-          "diffHash": "c74d7058c2c6",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:357:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
-          "durationMs": 9671
-        },
-        {
-          "id": "B6",
-          "archetype": "setup-decouples-dirichlet-phi-from-e",
-          "targetFile": "src/sim/simState.ts",
-          "targetTest": "tests/sim/simState.test.ts",
-          "diffHash": "d015d68a566e",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 7.907992478181099 to be less than 1e-9 | at tests/sim/simState.test.ts:182:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://P",
-          "durationMs": 3309
-        },
-        {
-          "id": "B7",
-          "archetype": "conduction-pad-reservoir-headroom",
-          "targetFile": "src/sim/bonds.ts",
-          "targetTest": "tests/sim/psu.test.ts",
-          "diffHash": "4aaa0f08082e",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be 256 // Object.is equality | at tests/sim/psu.test.ts:349:44 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/E",
-          "durationMs": 19370
-        },
-        {
-          "id": "B8",
-          "archetype": "collocated-v-bridge-line-integral-sign",
-          "targetFile": "src/webgpu/stages/fields.ts",
-          "targetTest": "tests/gpu/tier1-fields.test.ts",
-          "diffHash": "6cac731ac542",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at tests/gpu",
-          "durationMs": 11755
-        },
-        {
-          "id": "B9",
-          "archetype": "ampere-bridge-current-sign",
-          "targetFile": "src/webgpu/stages/fields.ts",
-          "targetTest": "tests/gpu/tier1-fields.test.ts",
-          "diffHash": "16d648a47436",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at tests/gpu",
-          "durationMs": 12660
-        },
-        {
-          "id": "B10",
-          "archetype": "bridge-pad-charge-continuity",
-          "targetFile": "src/webgpu/stages/fields.ts",
-          "targetTest": "tests/gpu/engine.test.ts",
-          "diffHash": "9d2ad5891828",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.42797955870628357 to be less than or equal to 0.021400196313858033 | at tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
-          "durationMs": 16440
-        },
-        {
-          "id": "B11",
-          "archetype": "reservoir-cic-compensation-sign",
-          "targetFile": "src/webgpu/stages/pump.ts",
-          "targetTest": "tests/gpu/pump.test.ts",
-          "diffHash": "5ab156961ebc",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 16 to be 1 // Object.is equality | at tests/gpu/pump.test.ts:116:47 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at Projects/Elect",
-          "durationMs": 7043
-        },
-        {
-          "id": "B12",
-          "archetype": "reservoir-syncs-free-electron-density",
-          "targetFile": "src/webgpu/stages/pump.ts",
-          "targetTest": "tests/gpu/pump.test.ts",
-          "diffHash": "e65a77b4ca7a",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.006561279296875 to be less than 0.00001 | at tests/gpu/pump.test.ts:130:60 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at Proje",
-          "durationMs": 6923
-        },
-        {
-          "id": "B13",
-          "archetype": "post-ampere-reservoir-stage-order",
-          "targetFile": "src/webgpu/engine.ts",
-          "targetTest": "tests/gpu/pump.test.ts",
-          "diffHash": "e605dd83d05d",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected -1 to be 6 // Object.is equality | at tests/gpu/pump.test.ts:40:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects/Ele",
-          "durationMs": 4762
-        }
-      ]
-    },
     "hardened": {
-      "timestamp": "2026-11-21T03:29:50.850Z",
+      "timestamp": "2026-11-21T23:37:05.223Z",
       "typecheckRan": true,
       "counts": {
         "total": 13,
@@ -180,8 +25,8 @@
           "diffHash": "c877cf77dfe2",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 3.491402380168438 to be less than or equal to 0.021400196313858033 | at tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/engine.test.ts:39:5",
-          "durationMs": 19299
+          "failingAssertion": "AssertionError: expected 3.3666365146636963 to be less than or equal to 0.019357865512371064 | at tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/engine.test.ts:39:5",
+          "durationMs": 26198
         },
         {
           "id": "B2",
@@ -192,7 +37,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.35 to be less than or equal to 0.000001 | at tests/webgpu/evaluators.test.ts:613:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1988
+          "durationMs": 2701
         },
         {
           "id": "B3",
@@ -203,7 +48,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.75 to be less than 1e-12 | at tests/sim/psu.test.ts:219:48 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 13373
+          "durationMs": 17047
         },
         {
           "id": "B4",
@@ -214,7 +59,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: uniformStrip Ex Bz(i,j-1): expected 1 to be greater than or equal to 4 | at assertSpongeDisjoint (tests/sim/psu.test.ts:249:63) | at tests/sim/psu.test.ts:265:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
-          "durationMs": 3743
+          "durationMs": 4683
         },
         {
           "id": "B5",
@@ -225,18 +70,18 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.0000000189011025 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:369:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fields.test.ts:290:5",
-          "durationMs": 80943
+          "durationMs": 91020
         },
         {
           "id": "B6",
           "archetype": "setup-decouples-dirichlet-phi-from-e",
           "targetFile": "src/sim/simState.ts",
           "targetTest": "tests/sim/simState.test.ts",
-          "diffHash": "d015d68a566e",
+          "diffHash": "2b4bbe409c85",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 7.907992478181099 to be less than 1e-9 | at tests/sim/simState.test.ts:182:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1992
+          "failingAssertion": "AssertionError: expected 7.907900829478251 to be less than 1e-9 | at tests/sim/simState.test.ts:184:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2586
         },
         {
           "id": "B7",
@@ -247,7 +92,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be 256 // Object.is equality | at tests/sim/psu.test.ts:349:44 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 12468
+          "durationMs": 15968
         },
         {
           "id": "B8",
@@ -258,7 +103,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at tests/gpu/tier1-fields.test.ts:368:7 | at Module.withValidationScope (tests/gpu/helpers/guard",
-          "durationMs": 11521
+          "durationMs": 18782
         },
         {
           "id": "B9",
@@ -269,7 +114,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: dirichletBox +4V Ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at tests/gpu/tier1-fields.test.ts:368:7 | at Module.withValidationScope (tests/gpu/helpers/guard",
-          "durationMs": 17247
+          "durationMs": 18314
         },
         {
           "id": "B10",
@@ -279,8 +124,8 @@
           "diffHash": "9d2ad5891828",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.3459020107984543 to be less than or equal to 0.021400196313858033 | at tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/engine.test.ts:39:5",
-          "durationMs": 20009
+          "failingAssertion": "AssertionError: expected 0.40998029708862305 to be less than or equal to 0.019357865512371064 | at tests/gpu/engine.test.ts:62:40 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/engine.test.ts:39:5",
+          "durationMs": 27198
         },
         {
           "id": "B11",
@@ -291,7 +136,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 16 to be 1 // Object.is equality | at tests/gpu/pump.test.ts:116:47 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/pump.test.ts:58:5",
-          "durationMs": 9926
+          "durationMs": 13626
         },
         {
           "id": "B12",
@@ -302,7 +147,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.006561279296875 to be less than 0.00001 | at tests/gpu/pump.test.ts:130:60 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/pump.test.ts:58:5",
-          "durationMs": 8812
+          "durationMs": 9847
         },
         {
           "id": "B13",
@@ -313,7 +158,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected -1 to be 6 // Object.is equality | at tests/gpu/pump.test.ts:40:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 6639
+          "durationMs": 6752
         }
       ]
     }

@@ -1,0 +1,299 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/PHYS-3-mutants.json",
+  "mutantsSha256": "38334007487ca9a2619d20e9bd81b62bd0fdbf0b5d4e00ec5025f9a4f1b434c8",
+  "gitHead": "f4b43e4b712b05590adb66d6895e8c9dbf9c29ef",
+  "updatedAt": "2026-11-21T23:20:01.159Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-11-21T23:17:07.701Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 12,
+        "KILLED": 12,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "U1",
+          "archetype": "unconditional-free-electron-thermostat",
+          "targetFile": "src/webgpu/stages/thermostat.ts",
+          "targetTest": "tests/gpu/thermostat.test.ts",
+          "diffHash": "0d2bf8e2c1f8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.5 to be less than 1.5 | at tests/gpu/thermostat.test.ts:318:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/thermostat.test.ts:270:5",
+          "durationMs": 12293
+        },
+        {
+          "id": "U2",
+          "archetype": "inactive-reservoir-thermostat-immunity",
+          "targetFile": "src/webgpu/stages/thermostat.ts",
+          "targetTest": "tests/gpu/thermostat.test.ts",
+          "diffHash": "04f38b3a6323",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/gpu/thermostat.test.ts:325:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/thermostat.test.ts:270:5",
+          "durationMs": 12643
+        },
+        {
+          "id": "U3",
+          "archetype": "unconditional-gpu-mehrstellen-phi",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/evaluators.test.ts",
+          "diffHash": "dde67d337a63",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 5.222496632486582 to be less than 0.05 | at tests/gpu/evaluators.test.ts:115:28 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/evaluators.test.ts:87:7",
+          "durationMs": 9012
+        },
+        {
+          "id": "U4",
+          "archetype": "conduction-electrode-setup-phi-relax",
+          "targetFile": "src/sim/simState.ts",
+          "targetTest": "tests/sim/simState.test.ts",
+          "diffHash": "23c2132b00de",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: driven electrode max |phi|: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/sim/simState.test.ts:107:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2898
+        },
+        {
+          "id": "U5",
+          "archetype": "unified-resolve-world-defaults",
+          "targetFile": "src/sim/world.ts",
+          "targetTest": "tests/sim/world.test.ts",
+          "diffHash": "7cddf35537e5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/sim/world.test.ts:115:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2485
+        },
+        {
+          "id": "U6",
+          "archetype": "compute-max-free-density-donor-and-valence",
+          "targetFile": "src/sim/scene.ts",
+          "targetTest": "tests/sim/scene.test.ts",
+          "diffHash": "0c654c6b227f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/sim/scene.test.ts:267:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2525
+        },
+        {
+          "id": "U7",
+          "archetype": "direct-pad0-flag-packing",
+          "targetFile": "src/webgpu/layout.ts",
+          "targetTest": "tests/webgpu/layout.test.ts",
+          "diffHash": "7cb615193f9b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 6 // Object.is equality | at tests/webgpu/layout.test.ts:186:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2587
+        },
+        {
+          "id": "U8",
+          "archetype": "wgsl-param-damped-wall-bit",
+          "targetFile": "src/webgpu/wgsl/common.ts",
+          "targetTest": "tests/gpu/adversarial-limits.test.ts",
+          "diffHash": "5306e84d8dde",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.945000171661377 to be greater than 4 | at tests/gpu/adversarial-limits.test.ts:346:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/adversarial-limits.test.ts:236:5",
+          "durationMs": 12388
+        },
+        {
+          "id": "U9",
+          "archetype": "capture-stencil-lower-bound-3x3",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "649cfbdaa9d7",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:245:42 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:221:5",
+          "durationMs": 29722
+        },
+        {
+          "id": "U10",
+          "archetype": "strip-legacy-world-keys-on-deserialize",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "e0aaf0cbebee",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/share.test.ts:723:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1611
+        },
+        {
+          "id": "U11",
+          "archetype": "heal-legacy-core-repulsion-2-snapshot",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/app.test.ts",
+          "diffHash": "98b14fe108f1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2 to be close to 0.45, received difference is 1.55, but expected 0.000005 | at tests/ui/app.test.ts:1287:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5188
+        },
+        {
+          "id": "U12",
+          "archetype": "shader-cache-rejection-eviction",
+          "targetFile": "src/webgpu/compile.ts",
+          "targetTest": "tests/gpu/device.test.ts",
+          "diffHash": "7a26f0f5bc09",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ [ { label: 'cache-broken', …(1) } ] ] to have a length of 2 but got 1 | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1339:22) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWra",
+          "durationMs": 899
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-11-21T23:20:01.159Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 12,
+        "KILLED": 12,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "U1",
+          "archetype": "unconditional-free-electron-thermostat",
+          "targetFile": "src/webgpu/stages/thermostat.ts",
+          "targetTest": "tests/gpu/thermostat.test.ts",
+          "diffHash": "0d2bf8e2c1f8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.5 to be less than 1.5 | at tests/gpu/thermostat.test.ts:318:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/thermostat.test.ts:270:5",
+          "durationMs": 11816
+        },
+        {
+          "id": "U2",
+          "archetype": "inactive-reservoir-thermostat-immunity",
+          "targetFile": "src/webgpu/stages/thermostat.ts",
+          "targetTest": "tests/gpu/thermostat.test.ts",
+          "diffHash": "04f38b3a6323",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/gpu/thermostat.test.ts:325:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/thermostat.test.ts:270:5",
+          "durationMs": 11830
+        },
+        {
+          "id": "U3",
+          "archetype": "unconditional-gpu-mehrstellen-phi",
+          "targetFile": "src/webgpu/stages/fields.ts",
+          "targetTest": "tests/gpu/evaluators.test.ts",
+          "diffHash": "dde67d337a63",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 5.222496632486582 to be less than 0.05 | at tests/gpu/evaluators.test.ts:115:28 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/evaluators.test.ts:87:7",
+          "durationMs": 8723
+        },
+        {
+          "id": "U4",
+          "archetype": "conduction-electrode-setup-phi-relax",
+          "targetFile": "src/sim/simState.ts",
+          "targetTest": "tests/sim/simState.test.ts",
+          "diffHash": "23c2132b00de",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: driven electrode max |phi|: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/sim/simState.test.ts:107:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2473
+        },
+        {
+          "id": "U5",
+          "archetype": "unified-resolve-world-defaults",
+          "targetFile": "src/sim/world.ts",
+          "targetTest": "tests/sim/world.test.ts",
+          "diffHash": "7cddf35537e5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/sim/world.test.ts:115:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2045
+        },
+        {
+          "id": "U6",
+          "archetype": "compute-max-free-density-donor-and-valence",
+          "targetFile": "src/sim/scene.ts",
+          "targetTest": "tests/sim/scene.test.ts",
+          "diffHash": "0c654c6b227f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/sim/scene.test.ts:267:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1997
+        },
+        {
+          "id": "U7",
+          "archetype": "direct-pad0-flag-packing",
+          "targetFile": "src/webgpu/layout.ts",
+          "targetTest": "tests/webgpu/layout.test.ts",
+          "diffHash": "7cb615193f9b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 6 // Object.is equality | at tests/webgpu/layout.test.ts:186:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2213
+        },
+        {
+          "id": "U8",
+          "archetype": "wgsl-param-damped-wall-bit",
+          "targetFile": "src/webgpu/wgsl/common.ts",
+          "targetTest": "tests/gpu/adversarial-limits.test.ts",
+          "diffHash": "5306e84d8dde",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3.945000171661377 to be greater than 4 | at tests/gpu/adversarial-limits.test.ts:346:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/adversarial-limits.test.ts:236:5",
+          "durationMs": 12022
+        },
+        {
+          "id": "U9",
+          "archetype": "capture-stencil-lower-bound-3x3",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "649cfbdaa9d7",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:245:42 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:221:5",
+          "durationMs": 29267
+        },
+        {
+          "id": "U10",
+          "archetype": "strip-legacy-world-keys-on-deserialize",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "e0aaf0cbebee",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/share.test.ts:723:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1605
+        },
+        {
+          "id": "U11",
+          "archetype": "heal-legacy-core-repulsion-2-snapshot",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/app.test.ts",
+          "diffHash": "98b14fe108f1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2 to be close to 0.45, received difference is 1.55, but expected 0.000005 | at tests/ui/app.test.ts:1287:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5461
+        },
+        {
+          "id": "U12",
+          "archetype": "shader-cache-rejection-eviction",
+          "targetFile": "src/webgpu/compile.ts",
+          "targetTest": "tests/gpu/device.test.ts",
+          "diffHash": "7a26f0f5bc09",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ [ { label: 'cache-broken', …(1) } ] ] to have a length of 2 but got 1 | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1339:22) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWra",
+          "durationMs": 895
+        }
+      ]
+    }
+  }
+}

@@ -2,190 +2,13 @@
   "schemaVersion": 2,
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-0D-mutants.json",
-  "mutantsSha256": "14a26b6916f280592bc394298a813b3cf91d2e0bdf99c67b53fa55396ceb9976",
-  "gitHead": "22188f26b4525631f6bf357e7f2e8217328dd694",
-  "updatedAt": "2026-11-21T03:22:09.587Z",
+  "mutantsSha256": "966f4922888467bc6992287969087234b0f8d4a73145909134571968ed81775e",
+  "gitHead": "f4b43e4b712b05590adb66d6895e8c9dbf9c29ef",
+  "updatedAt": "2026-11-21T23:25:23.529Z",
   "srcTreeClean": true,
   "stages": {
-    "baseline": {
-      "timestamp": "2026-11-11T01:11:16.769Z",
-      "typecheckRan": true,
-      "counts": {
-        "total": 15,
-        "KILLED": 15,
-        "SURVIVED": 0,
-        "INVALID": 0
-      },
-      "results": [
-        {
-          "id": "D1",
-          "archetype": "fermi-self-weight",
-          "targetFile": "src/webgpu/stages/push.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "7630af0652aa",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.014070603646916672 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (tests/gpu/",
-          "durationMs": 18990
-        },
-        {
-          "id": "D2",
-          "archetype": "fermi-dual-area",
-          "targetFile": "src/webgpu/stages/push.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "0c047b9188e6",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: uniform walkable max |F| at dx=0.5: expected 1.2613640621394242 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:454:68 | at Module.withValidationScope (tests/gpu/helper",
-          "durationMs": 19812
-        },
-        {
-          "id": "D3",
-          "archetype": "fermi-empty-node-guard",
-          "targetFile": "src/webgpu/stages/push.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "1ef11f03313a",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: FD mismatch at metal-insulator-wall-m11=0 dx=0.5 (gpu=[-15.906773507595062,-17.991943657398224], fd=[11.113857421874718,-5.052480468749909]): expected 2.453966646518642 to be less than 0.0001 | at tests/gpu/tier1-fermi.tes",
-          "durationMs": 12905
-        },
-        {
-          "id": "D4",
-          "archetype": "fermi-nodes-per-site",
-          "targetFile": "src/webgpu/stages/push.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "4db702da2287",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.25: expected 0.010366884182373113 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (tests/gpu",
-          "durationMs": 12416
-        },
-        {
-          "id": "D5",
-          "archetype": "fermi-sign",
-          "targetFile": "src/webgpu/stages/push.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "55c04428a38a",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.04192627476033986 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:398:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
-          "durationMs": 10322
-        },
-        {
-          "id": "D6",
-          "archetype": "fermi-gradient-weights",
-          "targetFile": "src/webgpu/stages/push.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "498cd142014c",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.00569461356049051 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:531:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at ~",
-          "durationMs": 14814
-        },
-        {
-          "id": "D7",
-          "archetype": "free-deposit-selection",
-          "targetFile": "src/webgpu/stages/deposit.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "da725f3c653d",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.010366884182373113 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:254:118 | at Module.withValidationScope (tests/gpu",
-          "durationMs": 12981
-        },
-        {
-          "id": "D8",
-          "archetype": "free-convert-scale",
-          "targetFile": "src/webgpu/stages/deposit.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "757593cb2ef0",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.031100649322846303 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:254:118 | at Module.withValidationScope (tests/gpu",
-          "durationMs": 11502
-        },
-        {
-          "id": "D9",
-          "archetype": "free-init-refresh",
-          "targetFile": "src/webgpu/engine.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "518c25a538e6",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.010366884182373113 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (tests/gpu/",
-          "durationMs": 10393
-        },
-        {
-          "id": "D10",
-          "archetype": "free-morph-refresh",
-          "targetFile": "src/webgpu/engine.ts",
-          "targetTest": "tests/gpu/tier1-fermi.test.ts",
-          "diffHash": "12e81e8ddebf",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] to deeply equal Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] | at expectBitExact (tests/gpu/tier1-fermi.test.ts:308:50) | at tests",
-          "durationMs": 10512
-        },
-        {
-          "id": "D11",
-          "archetype": "fermi-energy-term",
-          "targetFile": "src/webgpu/evaluators.ts",
-          "targetTest": "tests/webgpu/evaluators.test.ts",
-          "diffHash": "76cd07f808b8",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pair snapshotEnergy.fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webg",
-          "durationMs": 5156
-        },
-        {
-          "id": "D12",
-          "archetype": "fermi-energy-self",
-          "targetFile": "src/webgpu/evaluators.ts",
-          "targetTest": "tests/webgpu/evaluators.test.ts",
-          "diffHash": "51b778661a41",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.3 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:324:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://",
-          "durationMs": 4023
-        },
-        {
-          "id": "D13",
-          "archetype": "fermi-energy-sites",
-          "targetFile": "src/webgpu/evaluators.ts",
-          "targetTest": "tests/webgpu/evaluators.test.ts",
-          "diffHash": "c202ca98b204",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 4.8 to be close to 7.2, received difference is 2.4000000000000004, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:399:25 | at file://node_modules/@vitest/runner",
-          "durationMs": 5273
-        },
-        {
-          "id": "D14",
-          "archetype": "dx-commensurability",
-          "targetFile": "src/sim/world.ts",
-          "targetTest": "tests/sim/world.test.ts",
-          "diffHash": "06f44af3b0b3",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 'Debye length condition violated: dx/l…' to match /grid commensurability violated/ | at tests/sim/world.test.ts:75:38 | at file://node_modules/@vitest/runner/dist/index.",
-          "durationMs": 3575
-        },
-        {
-          "id": "D15",
-          "archetype": "wall-restitution-default",
-          "targetFile": "src/sim/world.ts",
-          "targetTest": "tests/sim/world.test.ts",
-          "diffHash": "886cb6109ca6",
-          "status": "KILLED",
-          "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.35 to be 1 // Object.is equality | at tests/sim/world.test.ts:125:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://Projects",
-          "durationMs": 2329
-        }
-      ]
-    },
     "hardened": {
-      "timestamp": "2026-11-21T03:22:09.587Z",
+      "timestamp": "2026-11-21T23:25:23.529Z",
       "typecheckRan": true,
       "counts": {
         "total": 15,
@@ -202,8 +25,8 @@
           "diffHash": "7630af0652aa",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.014070548313579878 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 23810
+          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.014070548313579878 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:246:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
+          "durationMs": 45378
         },
         {
           "id": "D2",
@@ -213,8 +36,8 @@
           "diffHash": "0c047b9188e6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: uniform walkable max |F| at dx=0.5: expected 1.2613601717636074 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:457:68 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:343:5",
-          "durationMs": 24327
+          "failingAssertion": "AssertionError: uniform walkable max |F| at dx=0.5: expected 1.2613601717636074 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:456:68 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:342:5",
+          "durationMs": 47096
         },
         {
           "id": "D3",
@@ -224,8 +47,8 @@
           "diffHash": "1ef11f03313a",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: FD mismatch at metal-insulator-wall-m11=0 dx=0.5 (gpu=[-15.906771946202518,-17.99194261510546], fd=[11.113857421874718,-5.052480468749909]): expected 2.453966494294023 to be less than 0.0001 | at tests/gpu/tier1-fermi.test.ts:641:113 | at Module.withValidationScop",
-          "durationMs": 28444
+          "failingAssertion": "AssertionError: FD mismatch at metal-insulator-wall-m11=0 dx=0.5 (gpu=[-15.906771946202518,-17.99194261510546], fd=[11.113857421874718,-5.052480468749909]): expected 2.453966494294023 to be less than 0.0001 | at tests/gpu/tier1-fermi.test.ts:639:113 | at Module.withValidationScop",
+          "durationMs": 45933
         },
         {
           "id": "D4",
@@ -235,8 +58,8 @@
           "diffHash": "4db702da2287",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.25: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 27984
+          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.25: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:246:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
+          "durationMs": 48165
         },
         {
           "id": "D5",
@@ -246,8 +69,8 @@
           "diffHash": "55c04428a38a",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.0419262747787645 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:401:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:343:5",
-          "durationMs": 27101
+          "failingAssertion": "AssertionError: expected 0.0419262747787645 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:400:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:342:5",
+          "durationMs": 47728
         },
         {
           "id": "D6",
@@ -257,8 +80,8 @@
           "diffHash": "498cd142014c",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.005694612666989651 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:537:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:343:5",
-          "durationMs": 27230
+          "failingAssertion": "AssertionError: expected 0.005694612666989651 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:536:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:342:5",
+          "durationMs": 46677
         },
         {
           "id": "D7",
@@ -268,8 +91,8 @@
           "diffHash": "da725f3c653d",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:254:118 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 11533
+          "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:253:118 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
+          "durationMs": 25116
         },
         {
           "id": "D8",
@@ -279,8 +102,8 @@
           "diffHash": "757593cb2ef0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.03110004803186379 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:254:118 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 16932
+          "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.03110004803186379 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:253:118 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
+          "durationMs": 25687
         },
         {
           "id": "D9",
@@ -290,8 +113,8 @@
           "diffHash": "518c25a538e6",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:247:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 12384
+          "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:246:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
+          "durationMs": 25871
         },
         {
           "id": "D10",
@@ -301,8 +124,8 @@
           "diffHash": "12e81e8ddebf",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] to deeply equal Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] | at expectBitExact (tests/gpu/tier1-fermi.test.ts:308:50) | at tests/gpu/tier1-fermi.test.ts:334:11 | at Module.withValidationScope (tests/gpu/helpers/g",
-          "durationMs": 12901
+          "failingAssertion": "AssertionError: expected Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] to deeply equal Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] | at expectBitExact (tests/gpu/tier1-fermi.test.ts:307:50) | at tests/gpu/tier1-fermi.test.ts:333:11 | at Module.withValidationScope (tests/gpu/helpers/g",
+          "durationMs": 26377
         },
         {
           "id": "D11",
@@ -313,7 +136,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pair snapshotEnergy.fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:430:5 | at file://node_modules/@vitest/runner/dist/index.js:14",
-          "durationMs": 1649
+          "durationMs": 2826
         },
         {
           "id": "D12",
@@ -324,7 +147,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.3 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:394:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1634
+          "durationMs": 2781
         },
         {
           "id": "D13",
@@ -335,7 +158,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4.8 to be close to 7.2, received difference is 2.4000000000000004, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:534:25 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1647
+          "durationMs": 2662
         },
         {
           "id": "D14",
@@ -345,19 +168,19 @@
           "diffHash": "06f44af3b0b3",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 'Debye length condition violated: dx/l…' to match /grid commensurability violated/ | at tests/sim/world.test.ts:75:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1370
+          "failingAssertion": "AssertionError: expected 'Debye length condition violated: dx/l…' to match /grid commensurability violated/ | at tests/sim/world.test.ts:78:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2177
         },
         {
           "id": "D15",
           "archetype": "wall-restitution-default",
           "targetFile": "src/sim/world.ts",
           "targetTest": "tests/sim/world.test.ts",
-          "diffHash": "886cb6109ca6",
+          "diffHash": "1c3cf7d47f96",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.35 to be 1 // Object.is equality | at tests/sim/world.test.ts:125:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 642
+          "failingAssertion": "AssertionError: expected 0.35 to be 1 // Object.is equality | at tests/sim/world.test.ts:117:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1231
         }
       ]
     }

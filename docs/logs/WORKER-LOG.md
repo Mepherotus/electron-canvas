@@ -577,3 +577,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The stepless `f6-metal-temperature` current has a longer drift settling time than the handoff's smoke budget assumed.
 - **Proposed fix:** State `400 + 1,200` for the F6 smoke in future handoffs.
 - **Status:** adopted → `tests/gpu/lessons-tier2.test.ts`
+
+### 2026-11-21 | PHYS-3 | major | mutants
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** PHYS-3 mutation baseline/hardened plus the 9-spec upstream regression matrix.
+- **Friction:** Two pre-written PHYS-3 mutants were not observable against the final Stage B/C code. `U2` (`if (false && e.bound == 2u)`) is a no-op because the `U1` guard already excludes `bound == 2u`; writing `e.vel` on the local copy was also unobservable. `U4` targeted the `refreshElectrodes` conduction-electrode block, but the S6 test read the `buildSimState` output, where `solvePoissonInit` had already filled `phi`. Separately, the runner's unmutated control timeout is `max(--timeout, 300 s)`, and the 3-seed `F1` file (`362 s`) and `tier1-bonds-ensemble` (`347 s`) exceed it.
+- **Impact:** One baseline round-trip per surviving mutant and two 20-minute-class control reruns.
+- **Workaround:** Hardened `U2`'s `mutatedSnippet` to write the dormant velocity back to `electrons[i]` (same archetype/oracle, now observable), changed S6 to zero `phi`/`phiPrev` and call `refreshElectrodes(state, true)` directly, and reran PHYS-1B2/PHYS-2A with `--timeout 600000` so the controls fit. Final counts: PHYS-3 `12/12`, upstream `123/123`, `0 SURVIVED`, `0 INVALID`.
+- **Suspected cause:** The v2 PHYS-3 manifest was written before the unconditional-thermostat wrapper shape settled, and the two long control files grew past the runner's default 300 s guard.
+- **Proposed fix:** Future manifests should derive U2 from a non-redundant branch or state that the mutant writes storage; long-file mutation specs should be run with `--timeout 600000`.
+- **Status:** adopted → `docs/audits/PHYS-3-mutants.json`, `tests/sim/simState.test.ts`, mutation reports
