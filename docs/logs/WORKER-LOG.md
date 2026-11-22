@@ -536,7 +536,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked. Recorded the per-seed values in the phase note and left the Stage A work uncommitted in the working tree.
 - **Suspected cause:** `.agent/tmp/phase-PHYS-3-handoff.md` §Agent Prompt 1 "Stage A Mandatory Verify & Early RTX Gate (before flipping `DEFAULT_WORLD`)" runs the new post-flip contracts pre-flip.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-3-handoff.md` §Agent Prompt Stage A → either run the early RTX gate with `includeTier1ZeroBiasEquilibrium: false, includeTier1BilateralOhmic: false, includeL07ExtrinsicDoping: false, includeL08SteadyDc: false, includeL10Mosfet: false, includeMetalTempSweep: false`, or move the new assertions to the Stage B/D gate after the regime flip; supply per-seed PoC values for the six thresholds.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `PHYS-3` (`Unblock 2026-11-21`) & `77d08b0`
 
 ### 2026-11-21 | PHYS-3 | major | spec
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -546,7 +546,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded both interpretations in the phase note; no threshold was weakened.
 - **Suspected cause:** `.agent/tmp/phase-PHYS-3-handoff.md` §DEBT-14 `l07ExtrinsicDoping` and `l10Mosfet` bullets.
 - **Proposed fix:** `.agent/tmp/phase-PHYS-3-handoff.md` §DEBT-14 → name the exact `I_int` line (or add it to the preset), define `semiInOxOrGate` by slot host material, and state per-seed vs 3-seed-mean aggregation for `l07`/`tier1BilateralOhmic`.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` Phase `PHYS-3` (`Unblock 2026-11-21`) & `77d08b0`
 
 ### 2026-11-21 | PHYS-3 | minor | tooling
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -556,7 +556,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Confirmed the state through `get brief for phase PHYS-3` and recorded the discrepancy in the phase note.
 - **Suspected cause:** `scripts/ladder.ts` `status` renders the static `## Phase DAG` table status column while `status-set` updates the phase section used by `brief`/summary counts.
 - **Proposed fix:** `scripts/ladder.ts` `status` → render each row's status from the phase section (or update the DAG table in `status-set`).
-- **Status:** open
+- **Status:** scheduled → `TOOLS-6` (sync Master Execution Matrix `Status` column in `scripts/ladder.ts status-set`)
 
 ### 2026-11-21 | PHYS-3 | major | spec
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
