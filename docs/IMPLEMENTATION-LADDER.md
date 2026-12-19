@@ -81,7 +81,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **35** | **`PHYS-2B`** | `DONE` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
 | **36** | **`PHYS-3`** | `DONE` | World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Carbon | `Normal` | `High` |
 | **37** | **`6A-R`** | `READY` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini 4 Neon | `Normal` | `Medium` |
-| **38** | **`6.0`** | `IN_PROGRESS` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini 4 Neon | `Normal` | `High` |
+| **38** | **`6.0`** | `DONE` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini 4 Neon | `Normal` | `High` |
 | **39** | **`6B`** | `READY` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **40** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
 | **41** | **`6D`** | `BLOCKED` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | Gemini 4 Neon | `Normal` | `High` |
@@ -423,7 +423,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 ## Phase `6.0`: GPU RC-Filter Feasibility Check (`L12` / `L13`)
 
 * **Phase ID:** `6.0`
-* **Status:** IN_PROGRESS
+* **Status:** DONE
 * **Depends On (Upstream):** `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3`
 * **Depended On By (Downstream):** `6D`, `7A`
 * **Mutation Regression:** `GPU-ONLY-1`, `PHYS-1A`, `PHYS-2A`, `PHYS-3`

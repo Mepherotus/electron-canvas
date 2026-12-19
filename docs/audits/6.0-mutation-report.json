@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/6.0-mutants.json",
+  "mutantsSha256": "6bf63c7aab2f835b07c8b3f48fbbb4aa426ed7a9b30c164bc723c61c882caaeb",
+  "gitHead": "ec742b0c58f9b49a67a455cd6542d8e33938866c",
+  "updatedAt": "2026-12-19T21:51:40.829Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-19T21:51:04.307Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "R1",
+          "archetype": "pack-has-ac-electrode-bit",
+          "targetFile": "src/webgpu/layout.ts",
+          "targetTest": "tests/webgpu/layout.test.ts",
+          "diffHash": "d23f21f2c5e2",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 6 to be 134217734 // Object.is equality | at tests/webgpu/layout.test.ts:309:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1626
+        },
+        {
+          "id": "R2",
+          "archetype": "unpack-has-ac-electrode-bit",
+          "targetFile": "src/webgpu/layout.ts",
+          "targetTest": "tests/webgpu/layout.test.ts",
+          "diffHash": "94805c2a6088",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected undefined to be true // Object.is equality | at tests/webgpu/layout.test.ts:313:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1607
+        },
+        {
+          "id": "R3",
+          "archetype": "wgsl-param-has-ac-electrode-bit",
+          "targetFile": "src/webgpu/wgsl/common.ts",
+          "targetTest": "tests/gpu/tier1-probes.test.ts",
+          "diffHash": "12d8de4fb249",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.4200000762939453 to be less than 0.000001 | at tests/gpu/tier1-probes.test.ts:122:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-probes.test.ts:97:5",
+          "durationMs": 6360
+        },
+        {
+          "id": "R4",
+          "archetype": "gpu-state-sync-has-ac-electrode",
+          "targetFile": "src/webgpu/state.ts",
+          "targetTest": "tests/gpu/tier1-probes.test.ts",
+          "diffHash": "49f659cd682e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 6 to be less than or equal to 0.00095367431640625 | at tests/gpu/tier1-probes.test.ts:361:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-probes.test.ts:310:5",
+          "durationMs": 5926
+        },
+        {
+          "id": "R5",
+          "archetype": "gpu-ac-voltmeter-line-integral-branch",
+          "targetFile": "src/webgpu/stages/thermostat.ts",
+          "targetTest": "tests/gpu/tier1-probes.test.ts",
+          "diffHash": "4ee23bfa3430",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 6 to be less than or equal to 0.00095367431640625 | at tests/gpu/tier1-probes.test.ts:361:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-probes.test.ts:310:5",
+          "durationMs": 4750
+        },
+        {
+          "id": "R6",
+          "archetype": "cpu-ac-voltmeter-line-integral-branch",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "698bc59fa786",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be close to -5, received difference is 6, but expected 0.00005 | at tests/ui/probes.test.ts:179:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1835
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-19T21:51:40.829Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "R1",
+          "archetype": "pack-has-ac-electrode-bit",
+          "targetFile": "src/webgpu/layout.ts",
+          "targetTest": "tests/webgpu/layout.test.ts",
+          "diffHash": "d23f21f2c5e2",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 6 to be 134217734 // Object.is equality | at tests/webgpu/layout.test.ts:309:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1579
+        },
+        {
+          "id": "R2",
+          "archetype": "unpack-has-ac-electrode-bit",
+          "targetFile": "src/webgpu/layout.ts",
+          "targetTest": "tests/webgpu/layout.test.ts",
+          "diffHash": "94805c2a6088",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected undefined to be true // Object.is equality | at tests/webgpu/layout.test.ts:313:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1633
+        },
+        {
+          "id": "R3",
+          "archetype": "wgsl-param-has-ac-electrode-bit",
+          "targetFile": "src/webgpu/wgsl/common.ts",
+          "targetTest": "tests/gpu/tier1-probes.test.ts",
+          "diffHash": "12d8de4fb249",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.4200000762939453 to be less than 0.000001 | at tests/gpu/tier1-probes.test.ts:122:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-probes.test.ts:97:5",
+          "durationMs": 6098
+        },
+        {
+          "id": "R4",
+          "archetype": "gpu-state-sync-has-ac-electrode",
+          "targetFile": "src/webgpu/state.ts",
+          "targetTest": "tests/gpu/tier1-probes.test.ts",
+          "diffHash": "49f659cd682e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 6 to be less than or equal to 0.00095367431640625 | at tests/gpu/tier1-probes.test.ts:361:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-probes.test.ts:310:5",
+          "durationMs": 6618
+        },
+        {
+          "id": "R5",
+          "archetype": "gpu-ac-voltmeter-line-integral-branch",
+          "targetFile": "src/webgpu/stages/thermostat.ts",
+          "targetTest": "tests/gpu/tier1-probes.test.ts",
+          "diffHash": "4ee23bfa3430",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 6 to be less than or equal to 0.00095367431640625 | at tests/gpu/tier1-probes.test.ts:361:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-probes.test.ts:310:5",
+          "durationMs": 4280
+        },
+        {
+          "id": "R6",
+          "archetype": "cpu-ac-voltmeter-line-integral-branch",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "698bc59fa786",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be close to -5, received difference is 6, but expected 0.00005 | at tests/ui/probes.test.ts:179:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1872
+        }
+      ]
+    }
+  }
+}

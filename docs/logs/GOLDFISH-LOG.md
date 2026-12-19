@@ -322,3 +322,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The Goldfish read guard (`scripts/goldfish-guard.mjs`) probably matches the `elephant-pack` stem before the allowed `scripts/` root. The firewall excludes files that TOOLS-6 itself edits. Grep omits long matching lines.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Read on `scripts/elephant-pack.ts` while still blocking generated elephant packs. `docs/IMPLEMENTATION-LADDER.md § Phase TOOLS-6` → quote the current text of the `elephant-contract.md` edit targets, the relevant matrix `Status` values and the §3 debt rows in the slice.
 - **Status:** adopted → `scripts/goldfish-guard.mjs` (allow `scripts/elephant-pack.ts`), `tests/scripts/repo-tools.test.ts`; `0/55` matrix `Status` parity verified in `TOOLS-6`
+
+### 2026-12-19 | 6.0 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase 6.0.
+- **Friction:** G1 reported that the contract asks for the slice's Stage headings verbatim, but slice 6.0 has none. G2 reported that the slice cites `docs/llms.txt`, which is outside the permitted search roots. G4 reported that Grep elided long lines (`package.json:9`, module headers). G3 and G5 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/3/4, G2 0/2/2, G3 0/2/0, G4 0/3/4, G5 0/3/0 (Blocker/Major/Nit).
+- **Impact:** No restarts. G1 used only the G1 definition and the four prompt step titles. G2 left the `docs/llms.txt` citation unverified. G4 needed an extra Read to quote elided lines.
+- **Workaround:** As under Impact; G4 used Read after Grep.
+- **Suspected cause:** The stage contract assumes every slice has Stage headings. The stage search roots omit `docs/llms.txt`. Grep omits long matching lines (also reported under TOOLS-6).
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md` → say what G1 does when the slice has no Stage headings, and to Read any line Grep elides. `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `docs/llms.txt`.
+- **Status:** open

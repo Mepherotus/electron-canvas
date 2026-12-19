@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-3-mutants.json",
   "mutantsSha256": "38334007487ca9a2619d20e9bd81b62bd0fdbf0b5d4e00ec5025f9a4f1b434c8",
-  "gitHead": "f4b43e4b712b05590adb66d6895e8c9dbf9c29ef",
-  "updatedAt": "2026-11-21T23:20:01.159Z",
+  "gitHead": "ec742b0c58f9b49a67a455cd6542d8e33938866c",
+  "updatedAt": "2026-12-19T22:17:04.426Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -152,7 +152,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-11-21T23:20:01.159Z",
+      "timestamp": "2026-12-19T22:17:04.426Z",
       "typecheckRan": true,
       "counts": {
         "total": 12,
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.5 to be less than 1.5 | at tests/gpu/thermostat.test.ts:318:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/thermostat.test.ts:270:5",
-          "durationMs": 11816
+          "durationMs": 12536
         },
         {
           "id": "U2",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/gpu/thermostat.test.ts:325:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/thermostat.test.ts:270:5",
-          "durationMs": 11830
+          "durationMs": 12549
         },
         {
           "id": "U3",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 5.222496632486582 to be less than 0.05 | at tests/gpu/evaluators.test.ts:115:28 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/evaluators.test.ts:87:7",
-          "durationMs": 8723
+          "durationMs": 8556
         },
         {
           "id": "U4",
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: driven electrode max |phi|: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/sim/simState.test.ts:107:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
-          "durationMs": 2473
+          "durationMs": 2252
         },
         {
           "id": "U5",
@@ -214,7 +214,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/sim/world.test.ts:115:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2045
+          "durationMs": 1874
         },
         {
           "id": "U6",
@@ -225,7 +225,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/sim/scene.test.ts:267:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1997
+          "durationMs": 1936
         },
         {
           "id": "U7",
@@ -235,8 +235,8 @@
           "diffHash": "7cb615193f9b",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be 6 // Object.is equality | at tests/webgpu/layout.test.ts:186:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2213
+          "failingAssertion": "AssertionError: expected +0 to be 6 // Object.is equality | at tests/webgpu/layout.test.ts:188:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2128
         },
         {
           "id": "U8",
@@ -247,7 +247,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.945000171661377 to be greater than 4 | at tests/gpu/adversarial-limits.test.ts:346:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/adversarial-limits.test.ts:236:5",
-          "durationMs": 12022
+          "durationMs": 34083
         },
         {
           "id": "U9",
@@ -258,7 +258,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:245:42 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:221:5",
-          "durationMs": 29267
+          "durationMs": 38867
         },
         {
           "id": "U10",
@@ -269,7 +269,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/share.test.ts:723:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1605
+          "durationMs": 1730
         },
         {
           "id": "U11",
@@ -279,8 +279,8 @@
           "diffHash": "98b14fe108f1",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 2 to be close to 0.45, received difference is 1.55, but expected 0.000005 | at tests/ui/app.test.ts:1287:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5461
+          "failingAssertion": "AssertionError: expected 2 to be close to 0.45, received difference is 1.55, but expected 0.000005 | at tests/ui/app.test.ts:1390:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5043
         },
         {
           "id": "U12",
@@ -291,7 +291,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ [ { label: 'cache-broken', …(1) } ] ] to have a length of 2 but got 1 | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1339:22) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWra",
-          "durationMs": 895
+          "durationMs": 1006
         }
       ]
     }

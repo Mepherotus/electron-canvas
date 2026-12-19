@@ -597,3 +597,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** None — handoff hook points matched the live tree.
 - **Proposed fix:** `tests/scripts/mutation-runner.test.ts` → none required.
 - **Status:** adopted → no action needed
+
+### 2026-12-19 | 6.0 | blocker | environment
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running the locked 82-job RTX gate `timeout 20m npm run test:long:rtx` after all static, unit, and Dawn GPU gates passed.
+- **Friction:** `tests/long/lesson-contracts.test.ts` failed at suite setup with `Error: CDP Runtime.evaluate failed: Cannot find default execution context` (`scripts/cdp-visual-check.mjs:238:26`); vitest exit `1` with `38 skipped (38)` in 2.14 s before any job or assertion ran. No measurement values were produced.
+- **Impact:** Mandatory gate stop before the RTX 82-job and 18-job RC measurements; phase `6.0` set `BLOCKED`, changes left uncommitted.
+- **Workaround:** none — blocked. Recorded failure evidence in the `6.0` ladder note and stopped without committing.
+- **Suspected cause:** `scripts/gpu-session.mjs` (`runChromeLessonContracts` worker tab setup via `cdp-visual-check.mjs`) evaluated `Runtime.evaluate` before the target page had a default execution context, or the RTX Chrome target was stale/not ready.
+- **Proposed fix:** `scripts/gpu-session.mjs` / `scripts/cdp-visual-check.mjs` → wait for `Page.loadEventFired` / `document.readyState === 'complete'` and a valid default execution context before the first `Runtime.evaluate`, and recreate/handshake the target when the context is missing.
+- **Status:** adopted → `scripts/measure.ts` H1 readiness retry (`ec742b0`); Phase `6.0` DONE
+
+### 2026-12-19 | 6.0 | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Resuming Phase `6.0` from `W2_IMPL_IN_PROGRESS` after the `Unblock 2026-12-19` H1 authorization, running both RTX gates, the 60-mutant hardening gate, and closeout.
+- **Friction:** `npm run test:long:rtx` (82 jobs, 8 RTX workers) took `746.0 s` (~12.4 min), longer than the `AGENTS.md` §1 "about 2.0 min with `EC_RTX_WORKERS=8`" estimate, so the bash tool moved it behind the 10-minute foreground boundary; `npm run test:long:rtx:rc` took `390.7 s` (18 jobs). The earlier blocker's suspected cause was inaccurate: the failure was `scripts/measure.ts:246-257` lacking a retry around the readiness-poll `Runtime.evaluate`, not `scripts/gpu-session.mjs`/`scripts/cdp-visual-check.mjs` target readiness.
+- **Impact:** One extra background wait; no retries or failed assertions. H1 fix: `tests/scripts/measure.test.ts` 22/22, `npm test` 1077/1077, `test:long:rtx` 82/82 jobs (38/38 tests, L04 Step 4 `V_cap` green), `test:long:rtx:rc` 18/18 jobs (7/7 tests), mutation hardened 60/60 KILLED (6.0 6/6 + GPU-ONLY-1/PHYS-1A/PHYS-2A 14/14 each + PHYS-3 12/12; 0 SURVIVED/0 INVALID), `graph:semantic` finalized.
+- **Workaround:** None needed; waited for each gate to finish and captured exit codes/logs in `/tmp/ec-*.log`.
+- **Suspected cause:** RTX duration estimate predates the expanded 82-job collector/8-worker GPU contention; blocker root cause was misattributed before the H1 trace.
+- **Proposed fix:** `AGENTS.md` §1 → update `test:long:rtx` expected wall time for the 82-job suite at `EC_RTX_WORKERS=8`; `scripts/measure.ts` → retain `TRANSIENT_EXECUTION_CONTEXT_RE` readiness retry (committed in `ec742b0`).
+- **Status:** open
