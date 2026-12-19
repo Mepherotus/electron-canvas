@@ -1,9 +1,10 @@
 /**
  * @module tests/scripts/repo-tools.test.ts — Regression tests for the `repo-tools` MCP logic and the Goldfish guard.
- * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic` and `goldfishDecision`, in disposable repositories with a stub `language_server` and a fake ladder.
+ * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic`, the `debt-ledger` gate and `goldfishDecision` (including bounded brace globs and `index.html`), in disposable repositories with a stub `language_server` and a fake ladder.
  * @anti-scope Must never reach a real Hub or start a real conversation: `home` always points at a temp directory holding the stub.
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
+ * - THE tests SHALL fail if `complete_worker` omits or passes the `debt-ledger` gate with open rows or parse failures, or if brace globs escape the searchable roots or reject safe single-level branches.
  * - THE tests SHALL fail if `complete_goldfish` passes with a missing audit, a violation, a breach, an unparsed finding, disagreeing counts or a mutant snippet the report does not quote.
  * - THE tests SHALL fail if `unverifiedCitations` misses a missing file, a line below 1 or past the end, or a misplaced quote, or flags a correct citation.
  * - THE tests SHALL fail if a multi-line snippet quoted in JSON-escaped form counts as missing, if a DEFER note misses its named phase, if a purge deletes a phase with a live lock, a running Worker or an open gate, or if `audit:export` does not follow a gate or a resolution.
@@ -237,7 +238,7 @@ describe('repo tools', () => {
     home = null;
   });
 
-  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null; isDshWebRunning?: () => boolean | { running: boolean; pid?: number | null }; fetchImpl?: typeof fetch; env?: Record<string, string | undefined> } = {}): Env => {
+  const setup = (opts: { hub?: boolean; port?: number; mutationGate?: string; debtGate?: string; exporter?: boolean; isGoldfishSessionAlive?: (id: string) => boolean; readGoldfishPane?: (tmuxSession: string) => string | null; isDshWebRunning?: () => boolean | { running: boolean; pid?: number | null }; fetchImpl?: typeof fetch; env?: Record<string, string | undefined> } = {}): Env => {
     const r = makeTmpRepo({ scripts: ['scripts/goldfish-guard.mjs', ...(opts.exporter ? ['scripts/export-audit-artifacts.mjs'] : [])], files: { 'src/a.ts': 'export const a = 1;\n', 'docs/logs/GOLDFISH-LOG.md': '# Log\n', 'docs/logs/WORKER-LOG.md': '# Log\n' } });
     repo = r;
     const h = mkdtempSync(join(tmpdir(), 'ec-repo-tools-home-'));
@@ -255,7 +256,15 @@ describe('repo tools', () => {
       calls.push(args);
       if (args[0] === 'export-slice') r.write(`.agent/tmp/phase-${args[1]}-slice.md`, 'touches scripts only');
       if (args[0] === 'handoff') r.write(`.agent/tmp/phase-${args[1]}-handoff.md`, 'edits src/webgpu/x.ts');
-      return { ok: true, status: 0, output: args[0] === 'mutation-gate' ? (opts.mutationGate ?? '{"required":false,"failures":[]}') : 'ok' };
+      return {
+        ok: true,
+        status: 0,
+        output: args[0] === 'mutation-gate'
+          ? (opts.mutationGate ?? '{"required":false,"failures":[]}')
+          : args[0] === 'debt-gate'
+            ? (opts.debtGate ?? '{"open":[],"failures":[]}')
+            : 'ok',
+      };
     };
     const spawned: string[] = [];
     return {
@@ -749,11 +758,27 @@ describe('repo tools', () => {
     const e = setup({ mutationGate: '{"required":true,"failures":["no report"]}' });
     const failed = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
     expect(failed.passed).toBe(false);
-    expect(Object.fromEntries(failed.gates.map((g: { name: string; ok: boolean }) => [g.name, g.ok]))).toEqual({ 'mutation-report': false, 'src-clean': true, 'worker-log': false, 'graph-finalized': false });
+    expect(Object.fromEntries(failed.gates.map((g: { name: string; ok: boolean }) => [g.name, g.ok]))).toEqual({ 'mutation-report': false, 'debt-ledger': true, 'src-clean': true, 'worker-log': false, 'graph-finalized': false });
     const ok = setup();
     ok.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
     ok.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
     await expect(ok.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: true });
+  });
+
+  it('complete_worker fails the debt-ledger gate on open rows or parse failures', async () => {
+    const openOnly = setup({ debtGate: '{"open":[{"id":"DEBT-99"}],"failures":[]}' });
+    const openRes = await openOnly.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+    expect(openRes.passed).toBe(false);
+    const openGate = openRes.gates.find((g: { name: string }) => g.name === 'debt-ledger');
+    expect(openGate).toMatchObject({ ok: false });
+    expect(openGate.detail).toContain('DEBT-99');
+
+    const failuresOnly = setup({ debtGate: '{"open":[],"failures":["malformed §3"]}' });
+    const failRes = await failuresOnly.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
+    expect(failRes.passed).toBe(false);
+    const failGate = failRes.gates.find((g: { name: string }) => g.name === 'debt-ledger');
+    expect(failGate).toMatchObject({ ok: false });
+    expect(failGate.detail).toContain('malformed §3');
   });
 
   describe('complete_worker cleanup', () => {
@@ -2074,6 +2099,31 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Grep', { pattern: 'x', path: '.', glob: 'docs/**' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x', path: '.', glob: '{src,docs}/**' })).toBe('deny');
     expect(verdict('Grep', { pattern: 'x', path: 'docs/audits', glob: '../IMPLEMENTATION-LADDER.md' })).toBe('deny');
+  });
+
+  it('expands bounded single-level brace globs only when every branch stays in the searchable roots', () => {
+    for (const pattern of ['{src,tests}/**/*.ts', 'src/**/*.{ts,tsx}', '{src,tests,scripts}/**/*.{ts,mjs}', 'index.html']) {
+      expect(verdict('Glob', { pattern }), pattern).toBe('allow');
+      expect(verdict('Grep', { pattern: 'x', glob: pattern }), `Grep ${pattern}`).toBe('allow');
+    }
+    for (const args of [
+      { pattern: '{src,docs}/**' },
+      { pattern: 'src/**,docs/**' },
+      { pattern: 'src/** docs/logs/**' },
+      { pattern: '../**' },
+      { pattern: '../**', path: 'src' },
+      { pattern: '{{src,tests}}/**' },
+      { pattern: '!docs/**' },
+      { pattern: 'docs/audits/*-mutation-report.json' },
+      { pattern: '.agent/tmp/**' },
+    ]) {
+      expect(verdict('Glob', args), JSON.stringify(args)).toBe('deny');
+    }
+    expect(verdict('Grep', { pattern: 'x', path: '.', glob: '{src,docs}/**' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: 'src', glob: '../**' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: 'src', glob: '*.{ts,docs}' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'x', glob: '!docs/**' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', glob: 'docs/audits/*-mutation-report.json' })).toBe('deny');
   });
 
   it('confines Antigravity write tools as it does Claude ones', () => {

@@ -15,6 +15,7 @@
  * - THE runner SHALL classify a mutant INVALID when the pre-check rejects it, the run times out, a WebGPU validation or compilation error appears that the control run did not show, or the failure is not an assertion; KILLED only when a test assertion fails; SURVIVED when every test passes.
  * - THE runner SHALL write `srcTreeClean` from a post-flight `git status --porcelain -- src/` and bind the report to the spec with `mutantsSha256`.
  * - THE runner SHALL record in each stage's `typecheckRan` whether the TypeScript pre-check ran, so `scripts/ladder.ts` never treats a `--skip-typecheck` report as proof that the tree compiles.
+ * - WHEN a control run starts, THE runner SHALL use `resolveControlTimeoutMs(rawJson, opts)` (`--control-timeout` / per-spec `controlTimeoutMs` / `600_000` default, floored by `--timeout`) while mutant timeouts stay `resolveMutantTimeoutMs(opts, durationMs, pool)` with the `30_000` `--timeout` floor, and invalid timeout options SHALL log `[FATAL]` and exit `1`.
  * - THE runner SHALL infer the phase from the spec's file name and pass it to `validateSpec`, so a phase's quarantine allowlist applies here as it does in the pre-check.
  * - THE runner SHALL scrub `REPO_ROOT`, `file://` repository URLs, and `/home/<user>` host prefixes from `failingAssertion` and `excerpt` strings before truncating them into the report.
  * @see ./mutation-precheck.mjs
@@ -23,7 +24,7 @@
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
  *
  * Usage:
- *   node scripts/mutation-runner.mjs docs/audits/<PHASE_ID>-mutants.json --stage baseline|hardened [--timeout 30000] [--skip-typecheck] [--node-pool 4] [--dawn-pool 2]
+ *   node scripts/mutation-runner.mjs docs/audits/<PHASE_ID>-mutants.json --stage baseline|hardened [--timeout 30000] [--control-timeout 600000] [--skip-typecheck] [--node-pool 4] [--dawn-pool 2]
  *   node scripts/mutation-runner.mjs --recover
  *
  * Spec: an array (or `{ "mutants": [...] }`) of
@@ -53,6 +54,7 @@ const VITE_ENTRY = path.join(REPO_ROOT, 'node_modules', 'vite', 'dist', 'node', 
 const PRECHECK = path.join(REPO_ROOT, 'scripts', 'mutation-precheck.mjs');
 const DEFAULT_NODE_POOL = 4;
 const DEFAULT_DAWN_POOL = 2;
+const DEFAULT_CONTROL_TIMEOUT_MS = 600_000;
 let hasFlock = null;
 let runTmpDir = null;
 
@@ -441,40 +443,98 @@ function classify(res, control) {
 // ---------------------------------------------------------------------------
 
 function usage(code) {
-  console.error('Usage: node scripts/mutation-runner.mjs <docs/audits/PHASE_ID-mutants.json> --stage baseline|hardened [--timeout 30000] [--skip-typecheck] [--node-pool 4] [--dawn-pool 2]');
+  console.error('Usage: node scripts/mutation-runner.mjs <docs/audits/PHASE_ID-mutants.json> --stage baseline|hardened [--timeout 30000] [--control-timeout 600000] [--skip-typecheck] [--node-pool 4] [--dawn-pool 2]');
   console.error('       node scripts/mutation-runner.mjs --recover');
   process.exit(code);
+}
+
+const isPositiveFinite = (value) =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/** Resolves the unmutated control-run timeout without changing the mutant timeout floor. */
+function resolveControlTimeoutMs(rawJson, opts) {
+  const rawSpecTimeout = rawJson && typeof rawJson === 'object' && !Array.isArray(rawJson)
+    ? rawJson.controlTimeoutMs
+    : undefined;
+  if (rawSpecTimeout !== undefined && !isPositiveFinite(rawSpecTimeout)) {
+    throw new Error(`Invalid controlTimeoutMs ${JSON.stringify(rawSpecTimeout)}: must be a positive finite number.`);
+  }
+  const optTimeout = opts?.controlTimeoutMs;
+  if (optTimeout !== undefined && !isPositiveFinite(optTimeout)) {
+    throw new Error(`Invalid --control-timeout ${JSON.stringify(optTimeout)}: must be a positive finite number.`);
+  }
+  if (!isPositiveFinite(opts?.timeoutMs)) {
+    throw new Error(`Invalid --timeout ${JSON.stringify(opts?.timeoutMs)}: must be a positive finite number.`);
+  }
+  return Math.max(opts.timeoutMs, optTimeout ?? rawSpecTimeout ?? DEFAULT_CONTROL_TIMEOUT_MS);
+}
+
+/** Mutant timeout: max(--timeout floor, 3x control duration), doubled when sharing a pool. */
+function resolveMutantTimeoutMs(opts, durationMs, pool) {
+  return Math.max(opts.timeoutMs, 3 * durationMs) * (pool > 1 ? 2 : 1);
 }
 
 function parseArgs(argv) {
   const args = argv.slice(2);
   if (args.includes('--recover')) return { recoverOnly: true };
   if (args.includes('--help') || args.includes('-h')) usage(0);
+  const numeric = (name, value) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      throw new Error(`Invalid ${name} "${value}": must be a positive finite number.`);
+    }
+    return parsed;
+  };
   let mutantsPath = null;
   let stage = null;
   let timeoutMs = 30_000;
+  let controlTimeoutMs;
   let skipTypecheck = false;
   let nodePool = DEFAULT_NODE_POOL;
   let dawnPool = DEFAULT_DAWN_POOL;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--stage' && args[i + 1]) stage = args[++i].toLowerCase();
-    else if (arg.startsWith('--stage=')) stage = arg.split('=')[1].toLowerCase();
-    else if (arg === '--timeout' && args[i + 1]) timeoutMs = Number(args[++i]);
-    else if (arg.startsWith('--timeout=')) timeoutMs = Number(arg.split('=')[1]);
+    if (arg === '--stage' && args[i + 1] !== undefined) stage = args[++i].toLowerCase();
+    else if (arg.startsWith('--stage=')) stage = arg.slice('--stage='.length).toLowerCase();
+    else if (arg === '--timeout' && args[i + 1] !== undefined) timeoutMs = numeric('--timeout', args[++i]);
+    else if (arg.startsWith('--timeout=')) timeoutMs = numeric('--timeout', arg.slice('--timeout='.length));
+    else if (arg === '--control-timeout' && args[i + 1] !== undefined) controlTimeoutMs = numeric('--control-timeout', args[++i]);
+    else if (arg.startsWith('--control-timeout=')) controlTimeoutMs = numeric('--control-timeout', arg.slice('--control-timeout='.length));
     else if (arg === '--skip-typecheck') skipTypecheck = true;
-    else if (arg === '--node-pool' && args[i + 1]) nodePool = Number(args[++i]);
-    else if (arg === '--dawn-pool' && args[i + 1]) dawnPool = Number(args[++i]);
+    else if (arg === '--node-pool' && args[i + 1] !== undefined) nodePool = numeric('--node-pool', args[++i]);
+    else if (arg.startsWith('--node-pool=')) nodePool = numeric('--node-pool', arg.slice('--node-pool='.length));
+    else if (arg === '--dawn-pool' && args[i + 1] !== undefined) dawnPool = numeric('--dawn-pool', args[++i]);
+    else if (arg.startsWith('--dawn-pool=')) dawnPool = numeric('--dawn-pool', arg.slice('--dawn-pool='.length));
     else if (!arg.startsWith('--') && !mutantsPath) mutantsPath = arg;
-    else usage(1);
+    else throw new Error(`Unknown or incomplete argument "${arg}".`);
   }
-  if (!mutantsPath || !['baseline', 'hardened'].includes(stage) || !(timeoutMs > 0) || !(nodePool >= 1) || !(dawnPool >= 1)) usage(1);
-  return { recoverOnly: false, mutantsPath, stage, timeoutMs, skipTypecheck, nodePool, dawnPool };
+  if (!mutantsPath || !['baseline', 'hardened'].includes(stage)) {
+    throw new Error('Expected <docs/audits/PHASE_ID-mutants.json> and --stage baseline|hardened.');
+  }
+  if (!(nodePool >= 1) || !(dawnPool >= 1)) {
+    throw new Error('--node-pool and --dawn-pool must be at least 1.');
+  }
+  return {
+    recoverOnly: false,
+    mutantsPath,
+    stage,
+    timeoutMs,
+    ...(controlTimeoutMs !== undefined ? { controlTimeoutMs } : {}),
+    skipTypecheck,
+    nodePool,
+    dawnPool,
+  };
 }
 
 async function main() {
   registerSignalHandlers();
-  const opts = parseArgs(process.argv);
+  let opts;
+  try {
+    opts = parseArgs(process.argv);
+  } catch (err) {
+    console.error(`[FATAL] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
 
   const healed = recover();
   if (healed.live) {
@@ -509,6 +569,13 @@ async function main() {
   const specErrors = validateSpec(mutants, { phaseId: phaseIdFromSpec(opts.mutantsPath) });
   if (specErrors.length > 0) {
     console.error(`[FATAL] Invalid mutants specification:\n  - ${specErrors.join('\n  - ')}`);
+    process.exit(1);
+  }
+  let controlTimeoutMs;
+  try {
+    controlTimeoutMs = resolveControlTimeoutMs(rawJson, opts);
+  } catch (err) {
+    console.error(`[FATAL] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
   const mutantsSha256 = sha256(specBytes);
@@ -566,14 +633,14 @@ async function main() {
 
   const runControls = async (config, pool) => {
     for (const { targetTest } of collected.filter((c) => c.config === config)) {
-      const control = await runVitest(targetTest, config, Math.max(opts.timeoutMs, 300_000));
+      const control = await runVitest(targetTest, config, controlTimeoutMs);
       if (control.code !== 0 || control.json?.success === false) {
         const why = control.failureMessages[0] ?? control.fileMessages[0] ?? control.stderr.slice(-800);
         console.error(`[FATAL] Control run of ${targetTest} (${config}) fails on the unmutated tree; every mutant would look KILLED.\n${oneLine(why, 800)}`);
         finishAndExit(1);
       }
       // A pool shares the CPU, so its runs get twice the serial 3x headroom.
-      const timeoutMs = Math.max(opts.timeoutMs, 3 * control.durationMs) * (pool > 1 ? 2 : 1);
+      const timeoutMs = resolveMutantTimeoutMs(opts, control.durationMs, pool);
       testInfo.set(targetTest, { config, control, timeoutMs });
       console.log(`[CONTROL] ${targetTest} passes under ${config} in ${control.durationMs} ms; mutant timeout ${timeoutMs} ms.`);
     }
@@ -695,7 +762,17 @@ function finishAndExit(code) {
   process.exit(code);
 }
 
-export { buildMutatedFileContent, classify, validateSpec, isUnder, WEBGPU_ERROR_PATTERNS };
+export {
+  DEFAULT_CONTROL_TIMEOUT_MS,
+  buildMutatedFileContent,
+  classify,
+  parseArgs,
+  resolveControlTimeoutMs,
+  resolveMutantTimeoutMs,
+  validateSpec,
+  isUnder,
+  WEBGPU_ERROR_PATTERNS,
+};
 
 const isMain = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) main();

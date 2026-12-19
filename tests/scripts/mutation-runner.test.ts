@@ -1,9 +1,10 @@
 /**
  * @module tests/scripts/mutation-runner.test.ts — Regression tests for the 3-state mutation runner (`scripts/mutation-runner.mjs`).
- * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder` and `classify`; runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, the Vite overlay (no `src/` writes, runtime relative imports, `overlay_not_loaded`), pool determinism, signal teardown, and `--recover` for stale, live, unreadable and manifest-less locks.
+ * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder`, `classify`, `resolveControlTimeoutMs`, `resolveMutantTimeoutMs` and `parseArgs`; runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, the Vite overlay (no `src/` writes, runtime relative imports, `overlay_not_loaded`), pool determinism, signal teardown, and `--recover` for stale, live, unreadable and manifest-less locks.
  * @anti-scope Must never run the runner against this repository's `src/`; every end-to-end case uses a temp repo from `tests/scripts/helpers/tmpRepo.ts`.
  * @invariants
  * - THE tests SHALL fail if a test assertion failure is not classified KILLED, a passing suite not SURVIVED, or a tsc error / snippet mismatch / new WebGPU error not INVALID.
+ * - THE tests SHALL fail if the control timeout default, `--control-timeout`, per-spec `controlTimeoutMs`, `--timeout` floor, mutant timeout floor, or invalid-value `[FATAL]` exit changes.
  * - THE tests SHALL fail if a run leaves `.mutation-lock.json`, `.mutation-backup/` or a modified `src/` behind.
  * - THE tests SHALL fail if `--recover` touches files while the lock names a live process.
  * - THE tests SHALL fail if a hardened report does not record whether the TypeScript pre-check ran.
@@ -17,7 +18,17 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildMutatedFileContent, classify, isUnder, validateSpec, type VitestRunResult } from '../../scripts/mutation-runner.mjs';
+import {
+  DEFAULT_CONTROL_TIMEOUT_MS,
+  buildMutatedFileContent,
+  classify,
+  isUnder,
+  parseArgs,
+  resolveControlTimeoutMs,
+  resolveMutantTimeoutMs,
+  validateSpec,
+  type VitestRunResult,
+} from '../../scripts/mutation-runner.mjs';
 import { childEnv, makeTmpRepo, waitFor, type TmpRepo } from './helpers/tmpRepo.js';
 
 const RUNNER = 'scripts/mutation-runner.mjs';
@@ -142,6 +153,45 @@ function classifySignals(stderr: string): string[] {
   return [/GPUValidationError/i, /uncaptured ?error/i].filter((rx) => rx.test(stderr)).map((rx) => rx.source);
 }
 
+describe('control and mutant timeout separation', () => {
+  const opts = { timeoutMs: 30_000 };
+
+  it('defaults control timeout to 600000, honors --control-timeout and per-spec controlTimeoutMs, floored by --timeout', () => {
+    expect(DEFAULT_CONTROL_TIMEOUT_MS).toBe(600_000);
+    expect(resolveControlTimeoutMs({ mutants: [] }, opts)).toBe(600_000);
+    expect(resolveControlTimeoutMs([], opts)).toBe(600_000);
+    expect(resolveControlTimeoutMs({ controlTimeoutMs: 900_000 }, opts)).toBe(900_000);
+    expect(resolveControlTimeoutMs({}, { timeoutMs: 30_000, controlTimeoutMs: 720_000 })).toBe(720_000);
+    expect(resolveControlTimeoutMs({ controlTimeoutMs: 900_000 }, { timeoutMs: 1_000_000 })).toBe(1_000_000);
+    expect(resolveControlTimeoutMs({ controlTimeoutMs: 1_200_000 }, { timeoutMs: 30_000, controlTimeoutMs: 450_000 })).toBe(450_000);
+  });
+
+  it('throws on invalid controlTimeoutMs and --control-timeout values', () => {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '600']) {
+      expect(() => resolveControlTimeoutMs({ controlTimeoutMs: bad }, opts)).toThrow(/Invalid controlTimeoutMs/);
+      expect(() => resolveControlTimeoutMs({}, { timeoutMs: 30_000, controlTimeoutMs: bad as never })).toThrow(/Invalid --control-timeout/);
+    }
+  });
+
+  it('keeps the mutant timeout floor at 30000 even when the control timeout is raised', () => {
+    const resolved = { ...opts, controlTimeoutMs: 900_000 };
+    expect(resolveControlTimeoutMs({}, resolved)).toBe(900_000);
+    expect(resolveMutantTimeoutMs(resolved, 100, 1)).toBe(30_000);
+    expect(resolveMutantTimeoutMs(resolved, 20_000, 1)).toBe(60_000);
+    expect(resolveMutantTimeoutMs(resolved, 20_000, 4)).toBe(120_000);
+  });
+
+  it('parseArgs parses --control-timeout and rejects invalid values with a thrown Error', () => {
+    const argv = ['node', 'scripts/mutation-runner.mjs', 'docs/audits/X-mutants.json', '--stage', 'hardened', '--control-timeout', '900000'];
+    expect(parseArgs(argv)).toMatchObject({ recoverOnly: false, mutantsPath: 'docs/audits/X-mutants.json', stage: 'hardened', timeoutMs: 30_000, controlTimeoutMs: 900_000 });
+    expect(parseArgs([...argv.slice(0, 5), '--control-timeout=450000'])).toMatchObject({ controlTimeoutMs: 450_000 });
+    expect(parseArgs([...argv.slice(0, 5), '--timeout', '120000'])).toMatchObject({ timeoutMs: 120_000 });
+    for (const bad of ['0', '-5', 'abc', 'Infinity']) {
+      expect(() => parseArgs(['node', 'scripts/mutation-runner.mjs', 'docs/audits/X-mutants.json', '--stage', 'baseline', '--control-timeout', bad])).toThrow(/Invalid --control-timeout/);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // End to end, in a disposable repository
 // ---------------------------------------------------------------------------
@@ -241,6 +291,20 @@ describe('mutation runner end to end', () => {
     expect(dirty.status).toBe(1);
     expect(dirty.stderr).toMatch(/Dirty working tree in src\//);
     expect(existsSync(join(r.root, 'docs/audits/D-mutation-report.json'))).toBe(false);
+  }, 60_000);
+
+  it('main logs [FATAL] and exits 1 on an invalid control timeout option or spec field', () => {
+    const r = setup();
+    r.write('docs/audits/Bad-mutants.json', JSON.stringify({ controlTimeoutMs: 0, mutants: [MUTANTS[0]] }));
+    r.commit('spec');
+    const res = runRunner(r, 'docs/audits/Bad-mutants.json', '--stage', 'baseline');
+    expect(res.status).toBe(1);
+    expect(res.stderr).toMatch(/\[FATAL\] Invalid controlTimeoutMs/);
+    expect(leftovers(r)).toBe(false);
+    const badCli = runRunner(r, 'docs/audits/Bad-mutants.json', '--stage', 'baseline', '--control-timeout', '0');
+    expect(badCli.status).toBe(1);
+    expect(badCli.stderr).toMatch(/\[FATAL\] Invalid --control-timeout/);
+    expect(leftovers(r)).toBe(false);
   }, 60_000);
 
   describe('overlay', () => {

@@ -94,7 +94,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **49** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
 | **50** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
-| **51** | **`TOOLS-6`** | `READY` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **51** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **52** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
 | **53** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
 | **54** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
@@ -3604,7 +3604,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 ## Phase `TOOLS-6`: Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup
 
 * **Phase ID:** `TOOLS-6`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `REL-0`, `7A`
 * **Functional Description:**
@@ -3685,6 +3685,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **Goldfish Focus:** Skip G3 and G4 (pure tooling phase; zero src/ or physics changes). Focus G1, G2, and G5 on escaped-pipe §3 parsing, debt-gate & checkMatrixDrift edge cases, FRIC-03 sidecar .meta.json PID-reuse/exemption safety, mutation-runner controlTimeoutMs non-inflation, and goldfish-guard.mjs brace-expansion + traversal boundaries.
   * **[Handoff Note]:** Code-fit pass 2026-12-19: verified all 17 §3 debt rows (2 OPEN: FRIC-03->TOOLS-6, DEBT-12->PERF-1, 5 escaped-pipe rows), ladder.ts/core.mjs/gpu-session.mjs/mutation-runner.mjs/goldfish-guard.mjs hook points, and tests/scripts/ fixture impacts at HEAD d87408a.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G1-9, G1-10, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G2-8, G2-9, G2-10, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6, G5-7, G5-8
+  * **[Handoff Note]:** Live Intel FRIC-03 smoke: baseline `npm run gpu:session -- --adapter intel -- true` exited 0 in 5839 ms; spawned intel session (meta pid 83214, lockPid 83224, port 9333 serving) and kill -9 parent; rerun exited 0 in 12153 ms after logging `[gpu-session] Reaped orphaned session (dead pid 83214) on C:\temp\ec-session-intel.`, with 0 surviving ec-session-intel chrome.exe processes and stale meta removed.
 
 ---
 
@@ -3721,6 +3722,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `REL-0-1`:** Owner decision on any lesson whose Tier-2 contract still has an `it.fails` (fix phase or hold back from v2.0).
   * **[Handoff Note]:** PHYS-3 DONE interface: retired world keys (relaxCoupling, ribbonTransfer, dirichletRelaxation, junctionBarriers, contactUnsticking, pumpInteriorReplenish) are stripped from v:1/v:2 snapshots by KNOWN_LEGACY_WORLD_KEYS; DEFAULT_WORLD and CANONICAL_LESSON_WORLD are frozen. No host user-home paths or environment-specific literals were added.
+  * **[Handoff Note]:** TOOLS-6 landed the mechanical tech-debt ledger gate: docs/KNOWN-INCONSISTENCIES.md §3 validation, ladder debt list|add|close, debt-gate <ID>, done/status-set DONE/complete_worker debt-ledger refusal while OPEN rows are owned by the phase, and open-debt injection into slices, handoffs and elephant packs; keep §3 rows CLOSED before marking REL-0 DONE.
 
 ---
 
@@ -3756,6 +3758,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
 * **Missing Information / TODOs:**
   * **Checkpoint `7A-1`:** Confirm the canonical public Git repository URL for `package.json` and `CITATION.cff` before tagging `v2.0.0`. The origin remote is `git@github.com:Mepherotus/electron-canvas.git`, so the URL is presumably `https://github.com/Mepherotus/electron-canvas`; the owner confirms it.
   * **[Handoff Note]:** GPU-ONLY-7 rescope 2026-11-10: removed the text that named src/sim/engine.ts and a 15-lesson curriculum, and the license, SPDX and Section 13 steps that REL-0 owns. The phase is now public docs, release notes and the v2.0.0 tag, with a stop for owner approval before tagging; gate gains timeout 20m npm run test:long:rtx. Folded 8 notes. Needs its own code-fit pass and Goldfish review before handoff.
+  * **[Handoff Note]:** TOOLS-6 landed the mechanical tech-debt ledger gate (docs/KNOWN-INCONSISTENCIES.md §3 validation, ladder debt list|add|close/debt-gate, done + complete_worker debt-ledger refusal for OPEN rows, open-debt injection into slices/handoffs/elephant packs) and FRIC-03 Chrome session sidecar/PID/orphan self-healing in scripts/gpu-session.mjs (metaFileFor/getProcessStartTime/isProcessAlive exported); keep §3 rows CLOSED before marking 7A DONE.
 
 ---
 

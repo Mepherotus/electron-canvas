@@ -8,6 +8,7 @@
  * - THE generator SHALL include full production code (`index.html` + `src/**` in inward layer order `src/sim` -> `src/webgpu` -> `src/ui`) and `docs/UI-UX-SPEC.md` by default unless opt-in reduction flags (`--diff-only`, `--smart`, `--no-spec`, `--only`, `--exclude`) are passed.
  * - THE generator SHALL always execute read-only git commands with `--no-optional-locks` (and `GIT_OPTIONAL_LOCKS=0`) so `.git/index.lock` never fails in sandboxed WSL2 environments.
  * - THE generator SHALL write both `artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`, print file/line/token telemetry to stdout, and optionally copy to Windows clipboard when `--clip` is passed.
+ * - WHEN a phase brief is rendered, THE generator SHALL pass that phase's OPEN §3 debt rows into `formatBriefEnvelope` and skip explicitly `BLOCKED` phases when choosing `nextReady`.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -16,14 +17,18 @@ import { extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LADDER_PATH,
+  type DebtRow,
   type PhaseNode,
   extractReferencedPhaseIds,
   formatBriefEnvelope,
   formatDagStatusTable,
   formatImplementableNodesReport,
+  isPhaseBlocked,
   isPhaseDone,
   isPhaseInProgress,
   isPhaseUnblocked,
+  loadDebtRows,
+  openDebtForPhase,
   parseLadder,
   roleContractRelPath,
   tryCopyToClipboard,
@@ -446,6 +451,7 @@ function buildDagAndBriefSection(
   md: string,
   phases: readonly PhaseNode[],
   requestedPhaseId: string | undefined,
+  debtRows: readonly DebtRow[],
 ): { sectionText: string; resolvedSlug: string } {
   const validation = validateLadder(md, phases);
   const validationBadge = validation.valid
@@ -467,24 +473,24 @@ function buildDagAndBriefSection(
     }
     resolvedSlug = target.id.replace(/[^0-9A-Za-z._-]/g, '_');
     briefBlocks.push(
-      `### Selected Phase 1-Hop Context Brief (\`${target.id}\`)\n\n${formatBriefEnvelope(target, phases)}`,
+      `### Selected Phase 1-Hop Context Brief (\`${target.id}\`)\n\n${formatBriefEnvelope(target, phases, openDebtForPhase(debtRows, target.id))}`,
     );
   } else {
     const donePhases = phases.filter((p) => isPhaseDone(p));
     const latestDone = donePhases[donePhases.length - 1];
     const nextReady =
       phases.find((p) => isPhaseInProgress(p)) ??
-      phases.find((p) => isPhaseUnblocked(p, phases)) ??
+      phases.find((p) => isPhaseUnblocked(p, phases) && !isPhaseBlocked(p)) ??
       phases.find((p) => !isPhaseDone(p));
 
     if (latestDone) {
       briefBlocks.push(
-        `### Most Recently Completed Phase (\`${latestDone.id}\`)\n\n${formatBriefEnvelope(latestDone, phases)}`,
+        `### Most Recently Completed Phase (\`${latestDone.id}\`)\n\n${formatBriefEnvelope(latestDone, phases, openDebtForPhase(debtRows, latestDone.id))}`,
       );
     }
     if (nextReady && (!latestDone || nextReady.id !== latestDone.id)) {
       briefBlocks.push(
-        `### Next Unblocked / Active Phase (\`${nextReady.id}\`)\n\n${formatBriefEnvelope(nextReady, phases)}`,
+        `### Next Unblocked / Active Phase (\`${nextReady.id}\`)\n\n${formatBriefEnvelope(nextReady, phases, openDebtForPhase(debtRows, nextReady.id))}`,
       );
     }
   }
@@ -556,12 +562,14 @@ export function generateElephantPack(
   const ladderMd = readFileSync(LADDER_PATH, 'utf8');
   const phases = parseLadder(ladderMd);
   const targetPhase = resolveTargetPhase(phases, options.phaseId);
+  const debtRows = loadDebtRows();
 
   const section1 = buildBootstrapPromptSection();
   const { sectionText: section2, resolvedSlug } = buildDagAndBriefSection(
     ladderMd,
     phases,
     options.phaseId,
+    debtRows,
   );
   const section3 = buildGitActivitySection(sinceRef);
 

@@ -1,6 +1,6 @@
 /**
  * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, Claude Code and `dsh`, the model router and the dispatch ledger.
- * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`.
+ * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`; `complete_worker` also reads `debt-gate` (`debtGate`) so `OPEN` §3 rows block closeout.
  * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
@@ -27,6 +27,7 @@
  * - WHEN `complete_worker` passes and the ladder marks the phase `DONE`, THE repo tools SHALL delete that phase's `.agent/tmp/` files, so finished phases cannot reach a later review.
  * - WHEN `dispatch_goldfish` starts a review, or `complete_worker` deletes a finished phase's files, THE repo tools SHALL also delete every other phase's `phase-<ID>-*` files, except a phase with a live Goldfish lock, a phase `IN_PROGRESS`, or an unfinished phase holding a gate file.
  * - WHEN `complete_goldfish` or `resolve_goldfish` finishes and `scripts/export-audit-artifacts.mjs` exists, THE repo tools SHALL run it for that phase, and `resolve_goldfish` SHALL regenerate the slice first, so the reviewer's files carry the resolved spec; an export failure SHALL be reported and SHALL NOT change the gate.
+ * - WHEN `complete_worker` runs, THE repo tools SHALL record a `debt-ledger` gate whose `ok` is true only when `debt-gate <ID>` returns parsed `{ open, failures }` with both arrays empty, so `OPEN` §3 rows owned by `<ID>` block closeout.
  * - WHEN `complete_worker` passes and `package.json` defines `scripts['build:single']`, THE repo tools SHALL invoke `node scripts/build-singlefile.mjs --phase <ID>` best-effort and return `shareBundle` path and size metadata without altering the gate verdict.
  * @see ../../../../scripts/ladder.ts
  * @see ../../../../scripts/goldfish-guard.mjs
@@ -123,7 +124,7 @@ const BURST_LIMIT = /\b429\b|too many requests|rate.?limit|overloaded/i;
 const GOLDFISH_TOOLS = 'Read,Grep,Glob,Write,Edit,Agent';
 const GOLDFISH_STAGE_TOOLS = ['Read', 'Grep', 'Glob', 'Write'];
 const STAGE_TITLES = { G1: 'Comprehension', G2: 'Code fit', G3: 'Physics & invariants', G4: 'Readiness', G5: 'Decomposition' };
-const SEARCH_ROOTS = 'src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts';
+const SEARCH_ROOTS = 'src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, index.html, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts';
 const CLAUDE_QUOTA_TTL_MS = 15 * 60_000;
 const CLAUDE_PROBE_URL = 'https://api.anthropic.com/v1/messages';
 const CLAUDE_PROBE_MODEL = 'claude-haiku-4-5-20251001';
@@ -2009,6 +2010,15 @@ export function createRepoTools(options) {
     }
   };
 
+  const debtGate = (id) => {
+    const run = runLadder(['debt-gate', id]);
+    try {
+      return { run, result: JSON.parse(run.output.split('\n').reverse().find((l) => l.trim().startsWith('{')) ?? 'null') };
+    } catch {
+      return { run, result: null };
+    }
+  };
+
   /** Claude may not run the semantic refresh (`AGENTS.md` §8), and a `dsh` run may leave it unfinalized, so an Antigravity conversation finishes it, once. */
   const startGraphFinalizer = async (id, mode) => {
     const registry = readRegistry();
@@ -2074,6 +2084,15 @@ export function createRepoTools(options) {
     const add = (name, ok, detail = '') => gates.push({ name, ok, detail });
     const { run: gateRun, result: mutation } = mutationGate(id);
     add('mutation-report', mutation !== null && mutation.failures.length === 0, mutation ? mutation.failures.join('\n') : gateRun.output.slice(-500));
+    const { run: debtRun, result: debt } = debtGate(id);
+    const debtOk = debt !== null && Array.isArray(debt.open) && debt.open.length === 0 && Array.isArray(debt.failures) && debt.failures.length === 0;
+    const debtDetail = debt === null
+      ? debtRun.output.slice(-500)
+      : [
+          ...(Array.isArray(debt.failures) ? debt.failures : []),
+          ...(Array.isArray(debt.open) ? debt.open.map((row) => `OPEN ${row?.id ?? '?'}`) : []),
+        ].join('\n');
+    add('debt-ledger', debtOk, debtDetail);
     const dirty = srcStatus();
     add('src-clean', dirty === '', dirty);
     const log = path.join(root, 'docs', 'logs', 'WORKER-LOG.md');

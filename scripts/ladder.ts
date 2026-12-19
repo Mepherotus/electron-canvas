@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `canonicalizeMetadataModel`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `formatOpenDebtSection`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
@@ -28,6 +28,11 @@
  * - WHEN a phase is marked DONE and `tsconfig.json` exists, THE ladder CLI SHALL refuse unless `tsc --noEmit` passes, and SHALL skip that compile only when `typecheckCoveredByReport` shows the phase's own hardened report ran the TypeScript pre-check and no `.ts` input changed since its `gitHead`.
  * - WHEN a phase is marked DONE, THE ladder CLI SHALL refuse if `checkForbiddenImports` finds an import or re-export that `CONFIG.forbiddenImportRules` forbids, in any tracked or untracked file a rule covers.
  * - WHEN a phase marked DONE lists a `Mutation Regression` field, THE ladder CLI SHALL apply the same report checks to each named phase's spec and SHALL refuse if `src/` or `tests/`, outside `CONFIG.stalenessExcludeGlobs`, differ from the report's `gitHead`, so an upstream report cannot pass from before the phase's changes.
+ * - WHEN `docs/KNOWN-INCONSISTENCIES.md` exists without the exact `## 3. Structured Tech-Debt, Discrete-PIC & Harness Ledger` heading or its 7-column header, THE ladder CLI SHALL fail closed in `validate`, `debt-gate` and the `debt add|list|close` subcommands.
+ * - WHEN `docs/KNOWN-INCONSISTENCIES.md` exists and holds malformed or duplicate rows, invalid status tokens, unknown owners or `OPEN` rows on a `DONE` owning phase, THE ladder CLI SHALL fail validation; `debt-gate <ID>` SHALL report one failure per `OPEN` row owned by `<ID>` plus any parse failure, and `done` / `status-set ... DONE` / `mark ... as DONE` SHALL refuse while an `OPEN` row is owned by `<ID>` without editing the ladder.
+ * - WHEN a phase body is rendered, THE ladder CLI SHALL emit `- **Mutation Regression:** ...` once before `## Functional Description` (stripped from notes), emit `## Open Tech-Debt & Harness Items (Owned by <ID>)` after Open Checkpoints / Notes and before the Agent Prompt, and mix open debt rows into `handoffFingerprint` only when non-empty.
+ * - WHEN a phase is explicitly `BLOCKED`, THE ladder CLI SHALL preserve that status in status tables, implementable-node reports and `next` selection even when its upstream dependencies are `DONE`.
+ * - WHEN `applyDoneStatus` promotes dependents, THE ladder CLI SHALL promote only a non-DONE, non-IN_PROGRESS, non-READY phase that references the completed target and whose status references are all `DONE`.
  * @see ./mutation-runner.mjs
  */
 
@@ -65,6 +70,341 @@ export const CONFIG = {
 } as const;
 
 export const LADDER_PATH = resolve(process.cwd(), 'docs/IMPLEMENTATION-LADDER.md');
+export const KNOWN_INCONSISTENCIES_PATH = resolve(process.cwd(), 'docs/KNOWN-INCONSISTENCIES.md');
+
+const KNOWN_INCONSISTENCIES_REL = 'docs/KNOWN-INCONSISTENCIES.md';
+const DEBT_SECTION_HEADING = /^## 3\. Structured Tech-Debt, Discrete-PIC & Harness Ledger\s*$/m;
+const DEBT_SECTION_END = /^(?:---\s*$|## )/m;
+const DEBT_HEADER = ['Debt ID', 'Category', 'Summary', 'Owning Phase', 'Release', 'Status', 'Verification'] as const;
+const DEBT_STATUSES = new Set<string>(['OPEN', 'CLOSED']);
+const DEBT_ID_PATTERN = /^[A-Z]+-\d+$/;
+
+export interface DebtRow {
+  id: string;
+  category: string;
+  summary: string;
+  owner: string;
+  release: string;
+  status: string;
+  verification: string;
+}
+
+export interface DebtRowInput {
+  id: string;
+  category: string;
+  summary: string;
+  owner: string;
+  release?: string;
+  verification: string;
+}
+
+export interface ParsedDebtLedger {
+  rows: DebtRow[];
+  failures: string[];
+}
+
+export type DebtMutationResult =
+  | { ok: true; markdown: string; row: DebtRow }
+  | { ok: false; error: string };
+
+function stripBackticks(value: string): string {
+  const trimmed = value.trim();
+  return /^`[^`]*`$/.test(trimmed) ? trimmed.slice(1, -1).trim() : trimmed;
+}
+
+function normalizeDebtText(value: string): string {
+  return value.replace(/\s*\r?\n\s*/g, ' ').trim();
+}
+
+/** Normalizes embedded newlines and escapes bare `|` while leaving existing `\|` escapes untouched. */
+function escapeDebtPipes(value: string): string {
+  return normalizeDebtText(value).replace(/(?<!\\)\|/g, '\\|');
+}
+
+/** Splits a markdown table row on unescaped pipes, trimming outer whitespace and the bounding pipes. */
+function parseTableCells(line: string): string[] {
+  const rawParts: string[] = [];
+  let current = '';
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (ch === '|') {
+      let backslashes = 0;
+      for (let j = i - 1; j >= 0 && line[j] === '\\'; j -= 1) backslashes += 1;
+      if (backslashes % 2 === 0) {
+        rawParts.push(current);
+        current = '';
+        continue;
+      }
+    }
+    current += ch;
+  }
+  rawParts.push(current);
+  if (rawParts.length > 0 && rawParts[0]!.trim() === '') rawParts.shift();
+  if (rawParts.length > 0 && rawParts[rawParts.length - 1]!.trim() === '') rawParts.pop();
+  return rawParts.map((part) => part.trim());
+}
+
+function findDebtSection(markdown: string): { start: number; end: number; section: string } | null {
+  const match = markdown.match(DEBT_SECTION_HEADING);
+  if (!match || match.index === undefined) return null;
+  const start = match.index;
+  const afterHeading = start + match[0].length;
+  const rest = markdown.slice(afterHeading);
+  const endMatch = rest.match(DEBT_SECTION_END);
+  const end = endMatch && endMatch.index !== undefined ? afterHeading + endMatch.index : markdown.length;
+  return { start, end, section: markdown.slice(start, end) };
+}
+
+const isDebtSeparatorRow = (cells: readonly string[]): boolean =>
+  cells.length === DEBT_HEADER.length && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+
+/** Parses the escaped-pipe-safe §3 ledger. Fails closed on a missing heading/header or malformed/duplicate/invalid-status rows. */
+export function parseDebtLedger(markdown: string): ParsedDebtLedger {
+  const failures: string[] = [];
+  const rows: DebtRow[] = [];
+  const found = findDebtSection(markdown);
+  if (!found) {
+    return {
+      rows,
+      failures: ['docs/KNOWN-INCONSISTENCIES.md: missing "## 3. Structured Tech-Debt, Discrete-PIC & Harness Ledger" section.'],
+    };
+  }
+  const lines = found.section.split(/\r?\n/);
+  let headerIndex = -1;
+  for (let i = 1; i < lines.length; i += 1) {
+    if (lines[i]!.trim().startsWith('|')) {
+      headerIndex = i;
+      break;
+    }
+  }
+  if (headerIndex === -1) {
+    return {
+      rows,
+      failures: ['docs/KNOWN-INCONSISTENCIES.md §3: missing 7-column ledger header.'],
+    };
+  }
+  const headerCells = parseTableCells(lines[headerIndex]!);
+  if (
+    headerCells.length !== DEBT_HEADER.length ||
+    headerCells.some((cell, idx) => cell !== DEBT_HEADER[idx])
+  ) {
+    return {
+      rows,
+      failures: [
+        `docs/KNOWN-INCONSISTENCIES.md §3: expected 7-column header "| Debt ID | Category | Summary | Owning Phase | Release | Status | Verification |", got "${lines[headerIndex]!.trim()}".`,
+      ],
+    };
+  }
+  let rowIndex = headerIndex + 1;
+  if (rowIndex >= lines.length || !isDebtSeparatorRow(parseTableCells(lines[rowIndex]!))) {
+    failures.push('docs/KNOWN-INCONSISTENCIES.md §3: malformed or missing ledger separator row.');
+  } else {
+    rowIndex += 1;
+  }
+  const seenIds = new Set<string>();
+  for (; rowIndex < lines.length; rowIndex += 1) {
+    const rawLine = lines[rowIndex]!;
+    if (!rawLine.trim().startsWith('|')) break;
+    const cells = parseTableCells(rawLine);
+    if (cells.length !== DEBT_HEADER.length) {
+      failures.push(`docs/KNOWN-INCONSISTENCIES.md §3: malformed row (expected 7 columns, got ${cells.length}): ${rawLine.trim()}`);
+      continue;
+    }
+    const id = stripBackticks(cells[0] ?? '').toUpperCase();
+    const category = cells[1] ?? '';
+    const summary = cells[2] ?? '';
+    const owner = stripBackticks(cells[3] ?? '');
+    const release = stripBackticks(cells[4] ?? '');
+    const status = stripBackticks(cells[5] ?? '').toUpperCase();
+    const verification = cells[6] ?? '';
+    if (!id || !DEBT_ID_PATTERN.test(id)) {
+      failures.push(`docs/KNOWN-INCONSISTENCIES.md §3: malformed debt ID "${cells[0] ?? ''}".`);
+      continue;
+    }
+    if (!category || !summary || !owner || !release || !verification) {
+      failures.push(`docs/KNOWN-INCONSISTENCIES.md §3: debt ${id} has an empty required cell.`);
+      continue;
+    }
+    if (!DEBT_STATUSES.has(status)) {
+      failures.push(`docs/KNOWN-INCONSISTENCIES.md §3: debt ${id} has invalid Status "${status}" (allowed: OPEN | CLOSED).`);
+      continue;
+    }
+    if (seenIds.has(id)) {
+      failures.push(`docs/KNOWN-INCONSISTENCIES.md §3: duplicate debt ID \`${id}\`.`);
+      continue;
+    }
+    seenIds.add(id);
+    rows.push({ id, category, summary, owner, release, status, verification });
+  }
+  return { rows, failures };
+}
+
+/** Validates §3 rows against the ladder: structural failures plus unknown owners and OPEN rows on DONE phases. */
+export function validateDebtLedger(
+  markdown: string,
+  phases: readonly PhaseNode[],
+): string[] {
+  const parsed = parseDebtLedger(markdown);
+  const errors = [...parsed.failures];
+  const byId = new Map(phases.map((phase) => [phase.id.toUpperCase(), phase]));
+  for (const row of parsed.rows) {
+    const owner = byId.get(row.owner.toUpperCase());
+    if (!owner) {
+      errors.push(`Debt ${row.id}: unknown Owning Phase \`${row.owner}\`.`);
+    } else if (row.status === 'OPEN' && isPhaseDone(owner)) {
+      errors.push(`Debt ${row.id}: Status OPEN while Owning Phase \`${owner.id}\` is DONE.`);
+    }
+  }
+  return errors;
+}
+
+export function openDebtForPhase(rows: readonly DebtRow[], phaseId: string): DebtRow[] {
+  const cleaned = stripBackticks(phaseId).toUpperCase();
+  return rows.filter(
+    (row) => row.status === 'OPEN' && row.owner.toUpperCase() === cleaned,
+  );
+}
+
+/** Reads §3 debt rows from `docs/KNOWN-INCONSISTENCIES.md`, treating a missing file as an empty ledger. */
+export function loadDebtRows(root: string = process.cwd()): DebtRow[] {
+  const file = resolve(root, KNOWN_INCONSISTENCIES_REL);
+  if (!existsSync(file)) return [];
+  return parseDebtLedger(readFileSync(file, 'utf8')).rows;
+}
+
+/** Open-debt closeout gate: absent ledger is empty; otherwise parse failures plus one failure per OPEN row owned by `phaseId`. */
+export function checkOpenDebtGate(
+  phaseId: string,
+  root: string = process.cwd(),
+): { open: DebtRow[]; failures: string[] } {
+  const file = resolve(root, KNOWN_INCONSISTENCIES_REL);
+  if (!existsSync(file)) return { open: [], failures: [] };
+  const parsed = parseDebtLedger(readFileSync(file, 'utf8'));
+  const cleanedId = stripBackticks(phaseId);
+  const open = openDebtForPhase(parsed.rows, cleanedId);
+  const failures = [
+    ...parsed.failures,
+    ...open.map((row) => `Debt ${row.id} is OPEN and owned by ${cleanedId}: ${row.summary}`),
+  ];
+  return { open, failures };
+}
+
+export function formatOpenDebtSection(phaseId: string, openDebtRows: readonly DebtRow[]): string {
+  if (openDebtRows.length === 0) return '';
+  const lines = [
+    `## Open Tech-Debt & Harness Items (Owned by ${phaseId})`,
+    '',
+    ...openDebtRows.map(
+      (row) =>
+        `* **\`${row.id}\` (${row.category}, \`${row.release}\`):** ${row.summary} *(Verification: ${row.verification})*`,
+    ),
+  ];
+  return lines.join('\n');
+}
+
+export function addDebtRow(
+  markdown: string,
+  input: DebtRowInput,
+  phases: readonly PhaseNode[],
+): DebtMutationResult {
+  const id = stripBackticks(input.id ?? '').toUpperCase();
+  if (!DEBT_ID_PATTERN.test(id)) {
+    return { ok: false, error: `Invalid debt ID "${input.id ?? ''}": expected uppercase <PREFIX>-<number>.` };
+  }
+  const category = normalizeDebtText(input.category ?? '');
+  const summary = normalizeDebtText(input.summary ?? '');
+  const ownerRaw = stripBackticks(input.owner ?? '');
+  const verification = normalizeDebtText(input.verification ?? '');
+  const release = stripBackticks(input.release ?? '') || 'v2.0';
+  const missing = [
+    !category ? '--category' : '',
+    !summary ? '--summary' : '',
+    !ownerRaw ? '--owner' : '',
+    !verification ? '--verification' : '',
+  ].filter(Boolean);
+  if (missing.length > 0) {
+    return { ok: false, error: `Missing required debt field(s): ${missing.join(', ')}.` };
+  }
+  const parsed = parseDebtLedger(markdown);
+  if (parsed.failures.length > 0) {
+    return { ok: false, error: parsed.failures.join('\n') };
+  }
+  if (parsed.rows.some((row) => row.id.toUpperCase() === id)) {
+    return { ok: false, error: `Debt ID \`${id}\` already exists in docs/KNOWN-INCONSISTENCIES.md §3.` };
+  }
+  const ownerPhase = phases.find((phase) => phase.id.toUpperCase() === ownerRaw.toUpperCase());
+  if (!ownerPhase) {
+    return { ok: false, error: `Unknown Owning Phase "${ownerRaw}".` };
+  }
+  if (isPhaseDone(ownerPhase)) {
+    return { ok: false, error: `Owning Phase \`${ownerPhase.id}\` is DONE; debt must be owned by a non-DONE phase.` };
+  }
+  const found = findDebtSection(markdown);
+  if (!found) return { ok: false, error: 'docs/KNOWN-INCONSISTENCIES.md: §3 section is missing.' };
+  const safeCategory = escapeDebtPipes(category);
+  const safeSummary = escapeDebtPipes(summary);
+  const safeVerification = escapeDebtPipes(verification);
+  const safeRelease = escapeDebtPipes(release);
+  const row: DebtRow = {
+    id,
+    category: safeCategory,
+    summary: safeSummary,
+    owner: ownerPhase.id,
+    release: safeRelease,
+    status: 'OPEN',
+    verification: safeVerification,
+  };
+  const rowLine = `| \`${row.id}\` | ${row.category} | ${row.summary} | \`${row.owner}\` | \`${row.release}\` | \`OPEN\` | ${row.verification} |`;
+  const sectionLines = found.section.split(/\r?\n/);
+  let lastTableLine = -1;
+  for (let i = 0; i < sectionLines.length; i += 1) {
+    if (sectionLines[i]!.trim().startsWith('|')) lastTableLine = i;
+  }
+  if (lastTableLine === -1) {
+    return { ok: false, error: 'docs/KNOWN-INCONSISTENCIES.md: §3 section has no ledger table.' };
+  }
+  sectionLines.splice(lastTableLine + 1, 0, rowLine);
+  const nextMarkdown = `${markdown.slice(0, found.start)}${sectionLines.join('\n')}${markdown.slice(found.end)}`;
+  return { ok: true, markdown: nextMarkdown, row };
+}
+
+export function closeDebtRow(
+  markdown: string,
+  rawId: string,
+  verification?: string,
+): DebtMutationResult {
+  const id = stripBackticks(rawId ?? '').toUpperCase();
+  if (!DEBT_ID_PATTERN.test(id)) {
+    return { ok: false, error: `Invalid debt ID "${rawId ?? ''}": expected uppercase <PREFIX>-<number>.` };
+  }
+  const parsed = parseDebtLedger(markdown);
+  if (parsed.failures.length > 0) {
+    return { ok: false, error: parsed.failures.join('\n') };
+  }
+  const existing = parsed.rows.find((row) => row.id.toUpperCase() === id);
+  if (!existing) return { ok: false, error: `Unknown debt ID \`${id}\`.` };
+  if (existing.status === 'CLOSED') return { ok: false, error: `Debt \`${id}\` is already CLOSED.` };
+  const found = findDebtSection(markdown);
+  if (!found) return { ok: false, error: 'docs/KNOWN-INCONSISTENCIES.md: §3 section is missing.' };
+  const sectionLines = found.section.split(/\r?\n/);
+  const rowIndex = sectionLines.findIndex((line) => {
+    if (!line.trim().startsWith('|')) return false;
+    const cells = parseTableCells(line);
+    return cells.length === DEBT_HEADER.length && stripBackticks(cells[0] ?? '').toUpperCase() === id;
+  });
+  if (rowIndex === -1) return { ok: false, error: `Unknown debt ID \`${id}\`.` };
+  const cells = parseTableCells(sectionLines[rowIndex]!);
+  cells[5] = '`CLOSED`';
+  if (verification !== undefined) cells[6] = escapeDebtPipes(verification);
+  sectionLines[rowIndex] = `| ${cells.join(' | ')} |`;
+  const row: DebtRow = {
+    ...existing,
+    status: 'CLOSED',
+    verification: verification !== undefined ? (cells[6] ?? '') : existing.verification,
+  };
+  const nextMarkdown = `${markdown.slice(0, found.start)}${sectionLines.join('\n')}${markdown.slice(found.end)}`;
+  return { ok: true, markdown: nextMarkdown, row };
+}
 
 const HISTORICAL_BASELINE_IDS = new Set<string>([
   '1',
@@ -189,6 +529,7 @@ const MATRIX_SECTION_REGEX =
   /(^## Master Execution Matrix\r?\n[\s\S]*?\r?\n\|?\s*:?---+:?\s*\|[^\r\n]*\r?\n)((?:\|[^\r\n]*\r?\n)+)/m;
 const MATRIX_ROW_ID_REGEX = /^\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*/;
 const MATRIX_COLUMN_COUNT = 9;
+const MATRIX_STATUS_COLUMN = 2;
 const MATRIX_UPSTREAM_COLUMN = 4;
 const MATRIX_DOWNSTREAM_COLUMN = 5;
 
@@ -332,6 +673,10 @@ export function isPhaseInProgress(phase: PhaseNode): boolean {
   return phase.status.toUpperCase().startsWith('IN_PROGRESS');
 }
 
+export function isPhaseBlocked(phase: PhaseNode): boolean {
+  return phase.status.toUpperCase().startsWith('BLOCKED');
+}
+
 /**
  * Returns the list of upstream Phase IDs for `phase` that are not yet marked `DONE`.
  */
@@ -412,8 +757,18 @@ export function checkMatrixDrift(md: string, phases: readonly PhaseNode[]): stri
   }
 
   for (const p of phases) {
+    const presentCells = rowsById.get(p.id.toUpperCase());
+    if (presentCells) {
+      const matrixStatus = stripBackticks(presentCells[MATRIX_STATUS_COLUMN] ?? '');
+      const blockStatus = p.status.split(/\s+/)[0] ?? p.status;
+      if (matrixStatus !== blockStatus) {
+        errors.push(
+          `Phase ${p.id}: matrix "Status" differs from its block (matrix: ${matrixStatus}; block: ${blockStatus}).`,
+        );
+      }
+    }
     if (isPhaseDone(p)) continue;
-    const cells = rowsById.get(p.id.toUpperCase());
+    const cells = presentCells;
     if (!cells) {
       errors.push(`Phase ${p.id}: missing Master Execution Matrix row.`);
       continue;
@@ -442,6 +797,7 @@ export function checkMatrixDrift(md: string, phases: readonly PhaseNode[]): stri
 export function validateLadder(
   md: string,
   phases: readonly PhaseNode[],
+  debtMarkdown: string | null = null,
 ): ValidationResult {
   const errors: string[] = [];
   if (phases.length === 0) {
@@ -569,6 +925,7 @@ export function validateLadder(
   }
 
   errors.push(...checkMatrixDrift(md, phases));
+  if (debtMarkdown !== null) errors.push(...validateDebtLedger(debtMarkdown, phases));
 
   return { valid: errors.length === 0, errors };
 }
@@ -673,15 +1030,32 @@ export function formatCodeFitInstruction(phaseId: string): string {
 }
 
 /** Hash of what a worker relies on. The `Status` line is excluded because `start` and promotions change it. */
-export function handoffFingerprint(contract: string, target: PhaseNode): string {
+export function handoffFingerprint(
+  contract: string,
+  target: PhaseNode,
+  openDebtRows: readonly DebtRow[] = [],
+): string {
   const block = target.rawBlock.replace(/^\* \*\*Status:\*\*.*$/m, '');
-  return createHash('sha256').update(`${contract}\0${block}`).digest('hex').slice(0, 16);
+  const debtKey =
+    openDebtRows.length > 0
+      ? `\0${openDebtRows
+          .map((row) =>
+            [row.id, row.category, row.summary, row.owner, row.release, row.status, row.verification].join('\x1f'),
+          )
+          .join('\x1e')}`
+      : '';
+  return createHash('sha256').update(`${contract}\0${block}${debtKey}`).digest('hex').slice(0, 16);
 }
 
 /** The file a worker reads instead of the ladder. Generated, so it is never edited by hand. */
-export function formatHandoff(contract: string, target: PhaseNode, phases: readonly PhaseNode[]): string {
+export function formatHandoff(
+  contract: string,
+  target: PhaseNode,
+  phases: readonly PhaseNode[],
+  openDebtRows: readonly DebtRow[] = [],
+): string {
   return [
-    `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(contract, target)} -->`,
+    `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(contract, target, openDebtRows)} -->`,
     `# Worker Handoff: Phase ${target.id}`,
     '',
     'Generated by `npm run ladder handoff`; do not edit it. Read all of it: it replaces `docs/IMPLEMENTATION-LADDER.md` for this phase. Change the ladder only through `npm run ladder`.',
@@ -692,7 +1066,7 @@ export function formatHandoff(contract: string, target: PhaseNode, phases: reado
     '',
     '---',
     '',
-    formatBriefEnvelope(target, phases),
+    formatBriefEnvelope(target, phases, openDebtRows),
     '',
   ].join('\n');
 }
@@ -703,15 +1077,19 @@ export function checkHandoff(target: PhaseNode, root: string = process.cwd()): s
   const abs = resolve(root, rel);
   if (!existsSync(abs)) return `${rel} is missing; run npm run ladder handoff ${target.id}`;
   const stamp = readFileSync(abs, 'utf8').match(/^<!-- ladder-handoff phase=\S+ fingerprint=([0-9a-f]+) -->/);
-  if (stamp?.[1] !== handoffFingerprint(loadWorkerContract(root), target)) {
+  const openDebtRows = openDebtForPhase(loadDebtRows(root), target.id);
+  if (stamp?.[1] !== handoffFingerprint(loadWorkerContract(root), target, openDebtRows)) {
     return `${rel} is stale: the Worker Contract or Phase ${target.id} changed since it was generated; run npm run ladder handoff ${target.id}`;
   }
   return null;
 }
 
-/** The phase's notes without the `Goldfish Focus` line, which only the Goldfish prompt carries. */
+/** The phase's notes without the `Goldfish Focus` and `Mutation Regression` lines, which move elsewhere. */
 function notesForReaders(target: PhaseNode): string {
-  return target.todos.replace(GOLDFISH_FOCUS_LINE, '').trim();
+  return target.todos
+    .replace(GOLDFISH_FOCUS_LINE, '')
+    .replace(/^\s*\* \*\*Mutation Regression:\*\*.*(?:\r?\n|$)/gm, '')
+    .trim();
 }
 
 /** Returns a warning when a phase's notes have outgrown the Note Compaction Rule, or null. */
@@ -723,10 +1101,19 @@ export function noteGrowthWarning(target: PhaseNode): string | null {
   return `Phase ${target.id} notes are ${bytes} B in ${count} handoff notes (warn above ${NOTE_BYTES_WARN} B or ${NOTE_COUNT_WARN} notes): fold resolved notes into the spec (Note Compaction Rule, ${roleContractRelPath('elephant')}).`;
 }
 
-function formatPhaseBody(target: PhaseNode, phases: readonly PhaseNode[]): string {
+function formatPhaseBody(
+  target: PhaseNode,
+  phases: readonly PhaseNode[],
+  openDebtRows: readonly DebtRow[] = [],
+): string {
   const upstreamIds = extractReferencedPhaseIds(target.dependsOn, phases);
   const downstreamIds = extractReferencedPhaseIds(target.dependedOnBy, phases);
   const notes = notesForReaders(target);
+  const mutationLine =
+    target.mutationRegression.length > 0
+      ? `- **Mutation Regression:** ${target.mutationRegression.map((id) => `\`${id}\``).join(', ')}`
+      : '';
+  const debtSection = formatOpenDebtSection(target.id, openDebtRows);
 
   return [
     `# Phase ${target.id}: ${target.title}`,
@@ -734,6 +1121,7 @@ function formatPhaseBody(target: PhaseNode, phases: readonly PhaseNode[]): strin
     `- **Metadata:** ${target.modelMeta}`,
     `- **Upstream (${target.dependsOn}):**\n${formatOneHopSummary(upstreamIds, target.dependsOn, phases)}`,
     `- **Downstream — Keep Compatible With (${target.dependedOnBy}):**\n${formatOneHopSummary(downstreamIds, target.dependedOnBy, phases)}`,
+    mutationLine,
     target.functionalDesc
       ? `\n## Functional Description\n\n${target.functionalDesc}`
       : '',
@@ -741,6 +1129,7 @@ function formatPhaseBody(target: PhaseNode, phases: readonly PhaseNode[]): strin
       ? `\n## Architectural / Design Description\n\n${target.architecturalDesc}`
       : '',
     notes ? `\n## Open Checkpoints / Notes\n\n${notes}` : '',
+    debtSection ? `\n${debtSection}` : '',
     `\n## Agent Prompt\n\n${target.prompt}`,
   ]
     .filter(Boolean)
@@ -750,17 +1139,19 @@ function formatPhaseBody(target: PhaseNode, phases: readonly PhaseNode[]): strin
 export function formatBriefEnvelope(
   target: PhaseNode,
   phases: readonly PhaseNode[],
+  openDebtRows: readonly DebtRow[] = [],
 ): string {
-  return `${formatPhaseBody(target, phases)}\n\n${formatWorkerCloseout(target.id)}`;
+  return `${formatPhaseBody(target, phases, openDebtRows)}\n\n${formatWorkerCloseout(target.id)}`;
 }
 
 /** What a Goldfish reviews and a drift audit reads: the phase alone, with pointers instead of role rules. */
 export function formatSliceEnvelope(
   target: PhaseNode,
   phases: readonly PhaseNode[],
+  openDebtRows: readonly DebtRow[] = [],
 ): string {
   return [
-    formatPhaseBody(target, phases),
+    formatPhaseBody(target, phases, openDebtRows),
     '',
     `> Goldfish rules: \`${goldfishPromptRelPath(target.id)}\`, generated with this slice.`,
     `> Workers follow \`${roleContractRelPath('worker')}\`, inlined in their handoff; its absence here is not a finding.`,
@@ -851,12 +1242,15 @@ export function formatDagStatusTable(phases: readonly PhaseNode[]): string {
   const rows = phases.map((p) => {
     const done = isPhaseDone(p);
     const inProg = isPhaseInProgress(p);
+    const explicitlyBlocked = isPhaseBlocked(p);
     const unblocked = isPhaseUnblocked(p, phases);
     let effectiveStatus = p.status;
     if (done) {
       doneCount++;
     } else if (inProg) {
       inProgressCount++;
+    } else if (explicitlyBlocked) {
+      blockedCount++;
     } else if (unblocked) {
       effectiveStatus = 'READY';
       readyCount++;
@@ -908,7 +1302,10 @@ export function formatDagStatusTable(phases: readonly PhaseNode[]): string {
     const downIds = extractReferencedPhaseIds(p.dependedOnBy, phases);
     const downLabel = downIds.length > 0 ? downIds.join(', ') : p.dependedOnBy;
     const tag =
-      !isPhaseDone(p) && !isPhaseInProgress(p) && isPhaseUnblocked(p, phases)
+      !isPhaseDone(p) &&
+      !isPhaseInProgress(p) &&
+      !isPhaseBlocked(p) &&
+      isPhaseUnblocked(p, phases)
         ? 'READY'
         : p.status.split(/\s+/)[0] ?? p.status;
     lines.push(`  ${p.id.padEnd(idWidth)} [${tag.padEnd(11)}] -> ${downLabel}`);
@@ -928,10 +1325,15 @@ export function formatImplementableNodesReport(
   phases: readonly PhaseNode[],
 ): string {
   const implementable = phases.filter(
-    (p) => !isPhaseDone(p) && getUnresolvedUpstreamIds(p, phases).length === 0,
+    (p) =>
+      !isPhaseDone(p) &&
+      !isPhaseBlocked(p) &&
+      getUnresolvedUpstreamIds(p, phases).length === 0,
   );
   const blocked = phases.filter(
-    (p) => !isPhaseDone(p) && getUnresolvedUpstreamIds(p, phases).length > 0,
+    (p) =>
+      !isPhaseDone(p) &&
+      (isPhaseBlocked(p) || getUnresolvedUpstreamIds(p, phases).length > 0),
   );
 
   const lines: string[] = [];
@@ -953,9 +1355,11 @@ export function formatImplementableNodesReport(
     lines.push('\n⏳ BLOCKED NODES (Waiting on Unresolved Upstream Phases):\n');
     for (const p of blocked) {
       const unresolved = getUnresolvedUpstreamIds(p, phases);
-      lines.push(
-        `  ○ Phase \`${p.id}\` — waiting on: ${unresolved.map((id) => `\`${id}\``).join(', ')} (${p.title})`,
-      );
+      const waiting =
+        unresolved.length > 0
+          ? unresolved.map((id) => `\`${id}\``).join(', ')
+          : p.status;
+      lines.push(`  ○ Phase \`${p.id}\` — waiting on: ${waiting} (${p.title})`);
     }
   }
   return lines.join('\n');
@@ -1162,6 +1566,12 @@ export function checkForbiddenImports(
 }
 
 function applyDoneStatus(md: string, target: PhaseNode): void {
+  const debtGate = checkOpenDebtGate(target.id, process.cwd());
+  if (debtGate.failures.length > 0) {
+    console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: open tech-debt gate failed.`);
+    for (const f of debtGate.failures) console.error(`  - ${f}`);
+    process.exit(1);
+  }
   const gate = checkMutationGate(target.id, process.cwd(), gitSrcStatus, target.mutationRegression);
   if (gate.failures.length > 0) {
     console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: mutation hardening gate failed.`);
@@ -1182,17 +1592,29 @@ function applyDoneStatus(md: string, target: PhaseNode): void {
   }
   let nextMd = setPhaseStatusInMarkdown(md, target, 'DONE');
   const refreshedPhases = parseLadder(nextMd);
+  const refreshedById = new Map(refreshedPhases.map((p) => [p.id.toUpperCase(), p]));
   const promoted: string[] = [];
   for (const p of refreshedPhases) {
     if (
-      !isPhaseDone(p) &&
-      !isPhaseInProgress(p) &&
-      !p.status.toUpperCase().startsWith('READY') &&
-      isPhaseUnblocked(p, refreshedPhases)
+      isPhaseDone(p) ||
+      isPhaseInProgress(p) ||
+      p.status.toUpperCase().startsWith('READY') ||
+      !isPhaseUnblocked(p, refreshedPhases)
     ) {
-      nextMd = setPhaseStatusInMarkdown(nextMd, p, 'READY');
-      promoted.push(p.id);
+      continue;
     }
+    const referencesTarget =
+      extractReferencedPhaseIds(p.dependsOn, refreshedPhases).includes(target.id) ||
+      extractReferencedPhaseIds(p.status, refreshedPhases).includes(target.id);
+    if (!referencesTarget) continue;
+    const statusIds = extractReferencedPhaseIds(p.status, refreshedPhases);
+    const allStatusIdsDone = statusIds.every((id) => {
+      const node = refreshedById.get(id.toUpperCase());
+      return node ? isPhaseDone(node) : false;
+    });
+    if (!allStatusIdsDone) continue;
+    nextMd = setPhaseStatusInMarkdown(nextMd, p, 'READY');
+    promoted.push(p.id);
   }
 
   writeFileSync(LADDER_PATH, nextMd, 'utf8');
@@ -1273,7 +1695,8 @@ function writeHandoff(target: PhaseNode, phases: readonly PhaseNode[]): string {
   const rel = handoffRelPath(target.id);
   const abs = resolve(process.cwd(), rel);
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, formatHandoff(contract, target, phases), 'utf8');
+  const openDebtRows = openDebtForPhase(loadDebtRows(), target.id);
+  writeFileSync(abs, formatHandoff(contract, target, phases, openDebtRows), 'utf8');
   return rel;
 }
 
@@ -1296,7 +1719,12 @@ function exportPhaseSlice(target: PhaseNode, phases: readonly PhaseNode[]): void
   const sliceRel = sliceRelPath(target.id);
   const promptRel = goldfishPromptRelPath(target.id);
   mkdirSync(dirname(resolve(process.cwd(), sliceRel)), { recursive: true });
-  writeFileSync(resolve(process.cwd(), sliceRel), `${formatSliceEnvelope(target, phases)}\n`, 'utf8');
+  const openDebtRows = openDebtForPhase(loadDebtRows(), target.id);
+  writeFileSync(
+    resolve(process.cwd(), sliceRel),
+    `${formatSliceEnvelope(target, phases, openDebtRows)}\n`,
+    'utf8',
+  );
   writeFileSync(resolve(process.cwd(), promptRel), formatGoldfishPrompt(contract, target), 'utf8');
   console.log(`✓ Exported 1-hop phase slice for Phase ${target.id} to ${sliceRel}`);
   console.log(`✓ Wrote the Goldfish prompt for Phase ${target.id} to ${promptRel}`);
@@ -1687,10 +2115,14 @@ Files (.agent/tmp/)
 
 State changes (docs/IMPLEMENTATION-LADDER.md)
   start <ID>            IN_PROGRESS; refuses a missing or stale handoff
-  done <ID>             DONE; runs the mutation gate and promotes unblocked phases
+  done <ID>             DONE; runs the mutation and open-debt gates and promotes unblocked phases
   status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE> | mark <ID> as <STATUS>
   note <ID> "<text>" | add note to <ID> "<text>"   Append a [Handoff Note]
   mutation-gate <ID>    Print the mutation gate as JSON; exit 1 on any failure
+  debt-gate <ID>        Print the open tech-debt gate as JSON; exit 1 while OPEN rows remain
+  debt list [--phase <ID>] [--status OPEN|CLOSED] [--json]
+  debt add <ID> --category "<cat>" --summary "<sum>" --owner <PHASE> [--release <rel>] --verification "<verif>"
+  debt close <ID> [--verification "<verif>"]
   scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"]
                                          Or: add phase <ID> ...
 
@@ -1737,6 +2169,176 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     process.exit(gate.failures.length === 0 ? 0 : 1);
   }
 
+  // Machine-readable open tech-debt gate, for `complete_worker` in repo-tools
+  if (args[0] === 'debt-gate' && args[1]) {
+    const gate = checkOpenDebtGate(args[1], process.cwd());
+    console.log(JSON.stringify(gate));
+    process.exit(gate.open.length === 0 && gate.failures.length === 0 ? 0 : 1);
+  }
+
+  // Tech-debt ledger CRUD: `debt list|add|close ...`
+  if (args[0] === 'debt') {
+    const sub = (args[1] ?? '').toLowerCase();
+    const flagValue = (flags: readonly string[], index: number): { value: string; next: number } | null => {
+      const token = flags[index]!;
+      const eq = token.indexOf('=');
+      if (eq !== -1) return { value: token.slice(eq + 1), next: index };
+      if (index + 1 < flags.length) return { value: flags[index + 1]!, next: index + 1 };
+      return null;
+    };
+    if (sub === 'list') {
+      let phaseFilter: string | undefined;
+      let statusFilter: string | undefined;
+      let json = false;
+      const flags = args.slice(2);
+      for (let i = 0; i < flags.length; i += 1) {
+        const token = flags[i]!;
+        if (token === '--json') {
+          json = true;
+        } else if (token === '--phase' || token.startsWith('--phase=')) {
+          const parsed = flagValue(flags, i);
+          if (!parsed) {
+            console.error('Missing value for --phase.');
+            process.exit(1);
+          }
+          phaseFilter = stripBackticks(parsed.value).toUpperCase();
+          i = parsed.next;
+        } else if (token === '--status' || token.startsWith('--status=')) {
+          const parsed = flagValue(flags, i);
+          if (!parsed) {
+            console.error('Missing value for --status.');
+            process.exit(1);
+          }
+          statusFilter = stripBackticks(parsed.value).toUpperCase();
+          if (!DEBT_STATUSES.has(statusFilter)) {
+            console.error(`Invalid --status "${parsed.value}". Allowed: OPEN | CLOSED.`);
+            process.exit(1);
+          }
+          i = parsed.next;
+        } else {
+          console.error(`Unknown debt list option "${token}".`);
+          process.exit(1);
+        }
+      }
+      const ledgerExists = existsSync(KNOWN_INCONSISTENCIES_PATH);
+      let rows: DebtRow[] = [];
+      if (ledgerExists) {
+        const parsed = parseDebtLedger(readFileSync(KNOWN_INCONSISTENCIES_PATH, 'utf8'));
+        if (parsed.failures.length > 0) {
+          console.error('\n✗ Tech-debt ledger validation failed:');
+          for (const failure of parsed.failures) console.error(`  - ${failure}`);
+          process.exit(1);
+        }
+        rows = parsed.rows;
+      }
+      const filtered = rows.filter(
+        (row) =>
+          (!phaseFilter || row.owner.toUpperCase() === phaseFilter) &&
+          (!statusFilter || row.status === statusFilter),
+      );
+      if (json) {
+        console.log(JSON.stringify(filtered));
+      } else if (filtered.length === 0) {
+        console.log('No matching debt rows.');
+      } else {
+        for (const row of filtered) {
+          console.log(
+            `${row.id} | ${row.status} | ${row.owner} | ${row.release} | ${row.category} — ${row.summary}`,
+          );
+        }
+      }
+      return;
+    }
+    if (sub === 'add') {
+      const id = args[2] ?? '';
+      const flags = args.slice(3);
+      let category = '';
+      let summary = '';
+      let owner = '';
+      let release: string | undefined;
+      let verification = '';
+      for (let i = 0; i < flags.length; i += 1) {
+        const token = flags[i]!;
+        if (!token.startsWith('--')) {
+          console.error(`Unexpected argument "${token}".`);
+          process.exit(1);
+        }
+        const parsed = flagValue(flags, i);
+        if (!parsed) {
+          console.error(`Missing value for ${token.split('=')[0]}.`);
+          process.exit(1);
+        }
+        const name = token.includes('=') ? token.slice(0, token.indexOf('=')) : token;
+        if (name === '--category') category = parsed.value;
+        else if (name === '--summary') summary = parsed.value;
+        else if (name === '--owner') owner = parsed.value;
+        else if (name === '--release') release = parsed.value;
+        else if (name === '--verification') verification = parsed.value;
+        else {
+          console.error(`Unknown debt add option "${name}".`);
+          process.exit(1);
+        }
+        i = parsed.next;
+      }
+      if (!existsSync(KNOWN_INCONSISTENCIES_PATH)) {
+        console.error('✗ docs/KNOWN-INCONSISTENCIES.md is missing.');
+        process.exit(1);
+      }
+      const markdown = readFileSync(KNOWN_INCONSISTENCIES_PATH, 'utf8');
+      const result = addDebtRow(
+        markdown,
+        { id, category, summary, owner, release, verification },
+        phases,
+      );
+      if (!result.ok) {
+        console.error(`✗ ${result.error}`);
+        process.exit(1);
+      }
+      writeFileSync(KNOWN_INCONSISTENCIES_PATH, result.markdown, 'utf8');
+      console.log(`✓ Added debt ${result.row.id} (${result.row.status}) owned by ${result.row.owner}.`);
+      return;
+    }
+    if (sub === 'close') {
+      const id = args[2] ?? '';
+      const flags = args.slice(3);
+      let verification: string | undefined;
+      for (let i = 0; i < flags.length; i += 1) {
+        const token = flags[i]!;
+        if (!token.startsWith('--')) {
+          console.error(`Unexpected argument "${token}".`);
+          process.exit(1);
+        }
+        const parsed = flagValue(flags, i);
+        if (!parsed) {
+          console.error(`Missing value for ${token.split('=')[0]}.`);
+          process.exit(1);
+        }
+        const name = token.includes('=') ? token.slice(0, token.indexOf('=')) : token;
+        if (name === '--verification') verification = parsed.value;
+        else {
+          console.error(`Unknown debt close option "${name}".`);
+          process.exit(1);
+        }
+        i = parsed.next;
+      }
+      if (!existsSync(KNOWN_INCONSISTENCIES_PATH)) {
+        console.error(`✗ Unknown debt ID \`${stripBackticks(id).toUpperCase()}\`.`);
+        process.exit(1);
+      }
+      const markdown = readFileSync(KNOWN_INCONSISTENCIES_PATH, 'utf8');
+      const result = closeDebtRow(markdown, id, verification);
+      if (!result.ok) {
+        console.error(`✗ ${result.error}`);
+        process.exit(1);
+      }
+      writeFileSync(KNOWN_INCONSISTENCIES_PATH, result.markdown, 'utf8');
+      console.log(`✓ Closed debt ${result.row.id}.`);
+      return;
+    }
+    console.error(`Unknown debt subcommand "${args[1] ?? ''}". Use debt list|add|close.`);
+    process.exit(1);
+  }
+
   // 3. Validate DAG
   if (lower === 'validate' || lower === 'validate dag') {
     const healError = healMutationLock();
@@ -1744,7 +2346,10 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
       console.error(`\n✗ ${healError}`);
       process.exit(1);
     }
-    const result = validateLadder(md, phases);
+    const debtMarkdown = existsSync(KNOWN_INCONSISTENCIES_PATH)
+      ? readFileSync(KNOWN_INCONSISTENCIES_PATH, 'utf8')
+      : null;
+    const result = validateLadder(md, phases, debtMarkdown);
     if (!result.valid) {
       console.error('\n✗ Ladder validation failed:');
       for (const err of result.errors) {
@@ -1762,7 +2367,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   if (lower === 'next' || lower === 'get next') {
     const nextPhase =
       phases.find((p) => isPhaseInProgress(p)) ??
-      phases.find((p) => isPhaseUnblocked(p, phases)) ??
+      phases.find((p) => !isPhaseBlocked(p) && isPhaseUnblocked(p, phases)) ??
+      phases.find((p) => !isPhaseBlocked(p) && !isPhaseDone(p)) ??
       phases.find((p) => !isPhaseDone(p));
     if (!nextPhase) {
       console.log(
@@ -1773,7 +2379,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     console.log(
       `\n▶ NEXT UNBLOCKED PHASE: ${nextPhase.id} — ${nextPhase.title}\n`,
     );
-    console.log(formatBriefEnvelope(nextPhase, phases));
+    const openDebtRows = openDebtForPhase(loadDebtRows(), nextPhase.id);
+    console.log(formatBriefEnvelope(nextPhase, phases, openDebtRows));
     return;
   }
 
@@ -1851,7 +2458,8 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   );
   if (briefPhraseMatch?.[1]) {
     const target = findPhaseOrExit(briefPhraseMatch[1], phases);
-    const envelope = formatBriefEnvelope(target, phases);
+    const openDebtRows = openDebtForPhase(loadDebtRows(), target.id);
+    const envelope = formatBriefEnvelope(target, phases, openDebtRows);
     console.log(envelope);
     return;
   }
@@ -1864,10 +2472,11 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     const mode = (copyPhraseMatch[1] ?? 'brief').toLowerCase();
     const target = findPhaseOrExit(copyPhraseMatch[2], phases);
     if (mode === 'prompt') warnIfHandoffUnusable(target);
+    const openDebtRows = openDebtForPhase(loadDebtRows(), target.id);
     const envelope =
       mode === 'prompt'
         ? formatPromptEnvelope(target)
-        : formatBriefEnvelope(target, phases);
+        : formatBriefEnvelope(target, phases, openDebtRows);
     console.log(envelope);
     tryCopyToClipboard(
       envelope,

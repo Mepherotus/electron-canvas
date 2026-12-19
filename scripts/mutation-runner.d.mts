@@ -20,6 +20,26 @@ export interface Classification {
   failingAssertion?: string;
 }
 
+export interface ParsedRunnerArgs {
+  recoverOnly: boolean;
+  mutantsPath?: string;
+  stage?: string;
+  timeoutMs?: number;
+  controlTimeoutMs?: number;
+  skipTypecheck?: boolean;
+  nodePool?: number;
+  dawnPool?: number;
+}
+
+export interface ControlTimeoutOptions {
+  timeoutMs: number;
+  controlTimeoutMs?: number;
+}
+
 export function classify(res: VitestRunResult, control: Pick<VitestRunResult, 'gpuSignals'>): Classification;
+export const DEFAULT_CONTROL_TIMEOUT_MS: number;
+export function resolveControlTimeoutMs(rawJson: unknown, opts: ControlTimeoutOptions): number;
+export function resolveMutantTimeoutMs(opts: Pick<ControlTimeoutOptions, 'timeoutMs'>, durationMs: number, pool: number): number;
+export function parseArgs(argv: readonly string[]): ParsedRunnerArgs;
 export const WEBGPU_ERROR_PATTERNS: readonly RegExp[];
 export { buildMutatedFileContent, isUnder, validateSpec, type MutationPatch } from './mutation-precheck.mjs';

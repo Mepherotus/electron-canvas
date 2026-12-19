@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * @module scripts/gpu-session.mjs — Runs a command or async callback against an on-demand GPU: llvmpipe in place, or a headless Windows Chrome bound to the Intel iGPU or the RTX 3070, serialized per profile and torn down on exit.
- * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `runPowerShell`, `countChromeProcesses`, `stopChromeProcesses`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
+ * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `metaFileFor`, `getProcessStartTime`, `isProcessAlive`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `runPowerShell`, `countChromeProcesses`, `stopChromeProcesses`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
  * @anti-scope Must never attach to or stop an existing Chrome on port 9222 or the manual `C:\temp\agy-webgpu-profile` profile, never use `--gpu-preference` (it has no effect), never call `process.exit` inside `withChromeSession`, and never stop a process that does not carry the session's `--user-data-dir`.
  * @invariants
  * - IF the requested port is already serving, or is 9222 without `allowOperatorPort`, THEN THE session SHALL throw `PortBusyError` (or exit 2 from `gpu:session`, which always refuses 9222) without spawning anything.
@@ -10,11 +10,15 @@
  * - WHEN the adapter is `nvidia`, THE session SHALL pass `--force_high_performance_gpu` alongside `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, and `--disable-backgrounding-occluded-windows`.
  * - IF the adapter Chrome reports is not the requested vendor, THEN `withChromeSession` SHALL tear down and throw `WrongAdapterError` (CLI exit 3) without running the callback or command.
  * - WHEN the callback or command finishes, throws, or a signal runs the shared LIFO cleanup stack, THE session SHALL send CDP `Browser.close` and confirm by command line that no process with its profile remains.
+ * - BEFORE spawning or touching a profile, `acquireChromeLock` SHALL reap a stale `flock` holder only when the sidecar `/tmp/electron-canvas-chrome-<lockKey>.meta.json` names a dead PID (zombie-aware `/proc` liveness plus field-22 start-time guard) and the live `lockPid`'s `/proc/<pid>/cmdline` contains both `flock` and the lock file; `release()` SHALL close stdin and escalate to `SIGTERM` then `SIGKILL` on `-child.pid` after `2_000 ms` / `500 ms`.
+ * - AFTER acquiring the lock, `withChromeSession` SHALL gate every sidecar read/write/remove on `Boolean(lock.metaFile)`, never reap port 9222, `C:\temp\ec-browser-intel` or `C:\temp\agy-webgpu-profile`, reap a dead-owner own-profile orphan via profile-filtered `countProcesses`/`stopProcesses` with zero CDP `Browser.close`, optionally reap a dead-owner sibling default-adapter orphan on shared port 9333 when its sidecar profile and port match, preserve a stale `.meta.json` unless recount is 0 and the port is free, and remove its own `.meta.json` only when the stored PID matches.
+ * - `runSession` SHALL install signal handlers before the `llvmpipe` branch and `withChromeSession` before `acquireLock`; `runCommand` SHALL spawn its child in a detached process group and kill `-child.pid` on signal teardown or release escalation.
  * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  * @see ./headless_chrome_debug.sh
  */
 
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -23,11 +27,14 @@ const CHROME_EXE = '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe';
 const POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 const DEFAULT_PORT = 9333;
 const OPERATOR_PORT = 9222;
+const OPERATOR_PROFILES = new Set(['C:\\temp\\ec-browser-intel', 'C:\\temp\\agy-webgpu-profile']);
 const READY_TIMEOUT_MS = 30_000;
 const CLOSE_TIMEOUT_MS = 6_000;
 const VENDOR_TIMEOUT_MS = 10_000;
 const POWERSHELL_TIMEOUT_MS = 8_000;
 const POLL_MS = 100;
+const LOCK_RELEASE_GRACE_MS = 2_000;
+const LOCK_KILL_GRACE_MS = 500;
 const EXIT_REFUSED = 2;
 const EXIT_WRONG_ADAPTER = 3;
 const EXIT_NOT_READY = 4;
@@ -83,6 +90,98 @@ export class ChromeLockTimeoutError extends Error {
 
 export const profileFor = (adapter) => `C:\\temp\\ec-session-${adapter}`;
 export const lockFileFor = (adapter) => `/tmp/electron-canvas-chrome-${adapter}.lock`;
+export const metaFileFor = (adapter) => `/tmp/electron-canvas-chrome-${adapter}.meta.json`;
+
+function readProcStat(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    return fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Field 22 of `/proc/<pid>/stat` (start time in clock ticks), or null when unavailable. */
+export function getProcessStartTime(pid) {
+  const stat = readProcStat(pid);
+  if (!stat) return null;
+  const closeParen = stat.lastIndexOf(')');
+  if (closeParen === -1) return null;
+  const tokens = stat.slice(closeParen + 1).trim().split(/\s+/);
+  const token = tokens[19];
+  if (!token) return null;
+  const value = Number(token);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** `/proc` zombie-aware liveness with optional PID-reuse start-time guard. */
+export function isProcessAlive(pid, expectedStartTime = null, readStartTime = getProcessStartTime) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (err) {
+    if (err.code !== 'EPERM') return false;
+  }
+  const stat = readProcStat(pid);
+  if (!stat) return expectedStartTime == null;
+  const closeParen = stat.lastIndexOf(')');
+  if (closeParen === -1) return false;
+  const tokens = stat.slice(closeParen + 1).trim().split(/\s+/);
+  const state = tokens[0];
+  if (!state || state === 'Z' || state === 'X') return false;
+  if (expectedStartTime != null) {
+    const actual = readStartTime(pid);
+    if (actual === null || actual !== expectedStartTime) return false;
+  }
+  return true;
+}
+
+function readMetaFile(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeMetaFile(file, meta) {
+  const tmp = `${file}.tmp.${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+function removeMetaFile(file, expectedPid) {
+  const meta = readMetaFile(file);
+  if (!meta || meta.pid !== expectedPid) return false;
+  try {
+    fs.rmSync(file, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getLockCmdline(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return '';
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ');
+  } catch {
+    return '';
+  }
+}
+
+function killProcessGroup(pid, signal) {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Process already gone.
+    }
+  }
+}
 
 export function signalExitCode(signal) {
   if (signal === 'SIGINT') return 130;
@@ -137,21 +236,61 @@ function ensureProcessSignalHandlers() {
   }
 }
 
+function installSignalHandlers(onSignal) {
+  if (onSignal) {
+    onSignal((signal) => handleSignal(signal));
+    return;
+  }
+  ensureProcessSignalHandlers();
+}
+
 /**
  * Holds `/tmp/electron-canvas-chrome-<adapter>.lock` via a `flock` child until `release()`.
- * Re-entrant when `ELECTRON_CANVAS_CHROME_LOCK_HELD === '1'`.
+ * Re-entrant when `ELECTRON_CANVAS_CHROME_LOCK_HELD === '1'`. Reads the sidecar
+ * `/tmp/electron-canvas-chrome-<adapter>.meta.json` first and reaps a stale `flock` holder
+ * only when its dead owner's record matches a live `flock` process on the same lock file.
  */
-export function acquireChromeLock(adapter, timeoutS = Number(process.env.GPU_LOCK_TIMEOUT ?? 600)) {
+export async function acquireChromeLock(
+  adapter,
+  timeoutS = Number(process.env.GPU_LOCK_TIMEOUT ?? 600),
+  deps = {},
+) {
   if (process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD === '1') {
-    return Promise.resolve({ ok: true, release: async () => {} });
+    return { ok: true, release: async () => {} };
   }
   hasFlock ??= spawnSync('sh', ['-c', 'command -v flock'], { encoding: 'utf8' }).status === 0;
   if (!hasFlock) {
-    return Promise.resolve({ ok: true, release: async () => {} });
+    return { ok: true, release: async () => {} };
   }
   const lockFile = lockFileFor(adapter);
+  const metaFile = metaFileFor(adapter);
+  const readMeta = deps.readMeta ?? readMetaFile;
+  const readStartTime = deps.getProcessStartTime ?? getProcessStartTime;
+  const readLockCmdline = deps.getLockCmdline ?? getLockCmdline;
+  const alive = (pid, expectedStartTime) =>
+    deps.isProcessAlive
+      ? deps.isProcessAlive(pid, expectedStartTime)
+      : isProcessAlive(pid, expectedStartTime, readStartTime);
+  const spawnLock = deps.spawn ?? spawn;
+  const meta = readMeta(metaFile);
+  if (meta && Number.isInteger(meta.pid) && !alive(meta.pid, meta.pidStartTime ?? null)) {
+    const lockPid = meta.lockPid;
+    if (
+      Number.isInteger(lockPid) &&
+      lockPid !== process.pid &&
+      alive(lockPid, null)
+    ) {
+      const cmdline = readLockCmdline(lockPid);
+      if (cmdline.includes('flock') && cmdline.includes(lockFile)) {
+        killProcessGroup(lockPid, 'SIGTERM');
+        const deadline = Date.now() + LOCK_KILL_GRACE_MS;
+        while (Date.now() < deadline && alive(lockPid, null)) await sleep(50);
+        if (alive(lockPid, null)) killProcessGroup(lockPid, 'SIGKILL');
+      }
+    }
+  }
   return new Promise((resolve) => {
-    const child = spawn(
+    const child = spawnLock(
       'flock',
       ['--timeout', String(timeoutS), '--conflict-exit-code', '75', lockFile, 'sh', '-c', 'echo locked; cat >/dev/null'],
       {
@@ -161,32 +300,65 @@ export function acquireChromeLock(adapter, timeoutS = Number(process.env.GPU_LOC
     );
     let settled = false;
     const closed = new Promise((done) => child.on('close', (code) => done(code)));
+    const unregisterCleanup = registerCleanup(async () => {
+      if (!child.pid) return;
+      const alreadyClosed = await Promise.race([closed.then(() => true), Promise.resolve(false)]);
+      if (alreadyClosed) return;
+      killProcessGroup(child.pid, 'SIGTERM');
+      const gone = await Promise.race([
+        closed.then(() => true),
+        sleep(LOCK_KILL_GRACE_MS).then(() => false),
+      ]);
+      if (!gone) {
+        killProcessGroup(child.pid, 'SIGKILL');
+        await Promise.race([closed, sleep(LOCK_KILL_GRACE_MS)]);
+      }
+    });
+    let releasePromise = null;
+    const release = () => {
+      releasePromise ??= (async () => {
+        try {
+          child.stdin.end();
+        } catch {
+          // ignore
+        }
+        const closedOnInput = await Promise.race([
+          closed.then(() => true),
+          sleep(LOCK_RELEASE_GRACE_MS).then(() => false),
+        ]);
+        if (!closedOnInput) {
+          killProcessGroup(child.pid, 'SIGTERM');
+          const gone = await Promise.race([
+            closed.then(() => true),
+            sleep(LOCK_KILL_GRACE_MS).then(() => false),
+          ]);
+          if (!gone) {
+            killProcessGroup(child.pid, 'SIGKILL');
+            await Promise.race([closed, sleep(LOCK_KILL_GRACE_MS)]);
+          }
+        }
+        unregisterCleanup();
+      })();
+      return releasePromise;
+    };
     child.on('error', () => {
       if (!settled) {
         settled = true;
+        unregisterCleanup();
         resolve({ ok: false, release: async () => {} });
       }
     });
     closed.then(() => {
       if (!settled) {
         settled = true;
+        unregisterCleanup();
         resolve({ ok: false, release: async () => {} });
       }
     });
     child.stdout.once('data', () => {
       if (settled) return;
       settled = true;
-      resolve({
-        ok: true,
-        release: async () => {
-          try {
-            child.stdin.end();
-          } catch {
-            // ignore
-          }
-          await closed;
-        },
-      });
+      resolve({ ok: true, pid: child.pid, metaFile, release });
     });
   });
 }
@@ -319,6 +491,11 @@ export function stopChromeProcesses(profile) {
 
 const realDeps = {
   acquireLock: acquireChromeLock,
+  readMeta: readMetaFile,
+  writeMeta: writeMetaFile,
+  removeMeta: removeMetaFile,
+  getProcessStartTime,
+  getLockCmdline,
   fetchVersion,
   queryVendor,
   spawnChrome: (args) => spawn(CHROME_EXE, args, { stdio: 'ignore', detached: true }).unref(),
@@ -327,9 +504,37 @@ const realDeps = {
   stopProcesses: stopChromeProcesses,
   runCommand: (command, env) =>
     new Promise((resolve) => {
-      const child = spawn(command[0], command.slice(1), { stdio: 'inherit', env: { ...process.env, ...env } });
-      child.on('error', () => resolve(127));
-      child.on('close', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+      const child = spawn(command[0], command.slice(1), {
+        stdio: 'inherit',
+        env: { ...process.env, ...env },
+        detached: true,
+      });
+      const closed = new Promise((done) => {
+        child.once('close', (code, signal) => done({ code, signal }));
+      });
+      let unregister = null;
+      const cleanup = async () => {
+        if (!child.pid) return;
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        killProcessGroup(child.pid, 'SIGTERM');
+        const gone = await Promise.race([
+          closed.then(() => true),
+          sleep(LOCK_KILL_GRACE_MS).then(() => false),
+        ]);
+        if (!gone) {
+          killProcessGroup(child.pid, 'SIGKILL');
+          await Promise.race([closed, sleep(LOCK_KILL_GRACE_MS)]);
+        }
+      };
+      unregister = registerCleanup(cleanup);
+      child.on('error', () => {
+        unregister?.();
+        resolve(127);
+      });
+      closed.then(({ code, signal }) => {
+        unregister?.();
+        resolve(code ?? (signal ? 1 : 0));
+      });
     }),
 };
 
@@ -337,7 +542,7 @@ const realDeps = {
  * Starts a headless Chrome session for `adapter` (`'intel' | 'nvidia'`), runs `fn(cdpBase)`,
  * and always tears down in `finally`. Never calls `process.exit`.
  */
-export async function withChromeSession(
+async function withChromeSessionInternal(
   {
     adapter,
     port = DEFAULT_PORT,
@@ -349,6 +554,7 @@ export async function withChromeSession(
   fn,
   deps = realDeps,
   onSignal,
+  signalsInstalled = false,
 ) {
   if (!CHROME_ADAPTERS.includes(adapter)) {
     throw new Error(`withChromeSession requires adapter "intel" or "nvidia", got "${adapter}".`);
@@ -360,9 +566,10 @@ export async function withChromeSession(
     throw new PortBusyError(port, "Port 9222 belongs to the operator's Chrome.");
   }
 
+  if (!signalsInstalled) installSignalHandlers(onSignal);
+
   const effectiveProfile = profile ?? profileFor(adapter);
   const effectiveLockKey = lockKey ?? (profile ? `browser-${adapter}` : adapter);
-
   const resolvedDeps = { ...realDeps, ...deps };
   const prevLockHeld = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
   const lock = await resolvedDeps.acquireLock(effectiveLockKey, lockTimeoutS);
@@ -370,6 +577,7 @@ export async function withChromeSession(
     throw new ChromeLockTimeoutError(effectiveLockKey, lockTimeoutS);
   }
   process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = '1';
+  const lockMetaFile = lock.metaFile ?? null;
 
   let lockReleased = null;
   const releaseLockOnce = () => {
@@ -379,12 +587,72 @@ export async function withChromeSession(
       } else {
         process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = prevLockHeld;
       }
+      if (lockMetaFile) {
+        try {
+          resolvedDeps.removeMeta(lockMetaFile, process.pid);
+        } catch {
+          // Best effort on release.
+        }
+      }
       await lock.release();
     })();
     return lockReleased;
   };
 
+  const ownerAlive = (meta) => {
+    if (!meta || !Number.isInteger(meta.pid) || meta.pid <= 0) return false;
+    const readStartTime = resolvedDeps.getProcessStartTime ?? getProcessStartTime;
+    return isProcessAlive(meta.pid, meta.pidStartTime ?? null, readStartTime);
+  };
+
   try {
+    const excludedProfile = OPERATOR_PROFILES.has(effectiveProfile);
+    if (lockMetaFile && port !== OPERATOR_PORT && !excludedProfile) {
+      const meta = resolvedDeps.readMeta(lockMetaFile);
+      if (meta && meta.pid !== process.pid && !ownerAlive(meta) && meta.profile === effectiveProfile) {
+        const initialCount = await resolvedDeps.countProcesses(effectiveProfile);
+        let cleaned = false;
+        if (initialCount > 0) {
+          await resolvedDeps.stopProcesses(effectiveProfile);
+          cleaned = true;
+        }
+        const remaining = await resolvedDeps.countProcesses(effectiveProfile);
+        const stillServing = await resolvedDeps.fetchVersion(port);
+        if (remaining === 0 && stillServing === null) {
+          resolvedDeps.removeMeta(lockMetaFile, meta.pid);
+          cleaned = true;
+        }
+        if (cleaned) {
+          console.error(`[gpu-session] Reaped orphaned session (dead pid ${meta.pid}) on ${effectiveProfile}.`);
+        }
+      }
+    }
+    if (lockMetaFile && port !== OPERATOR_PORT && !profile && (await resolvedDeps.fetchVersion(port))) {
+      const sibling = adapter === 'nvidia' ? 'intel' : 'nvidia';
+      const siblingLock = await resolvedDeps.acquireLock(sibling, 0);
+      if (siblingLock?.ok) {
+        try {
+          const siblingMetaFile = siblingLock.metaFile ?? metaFileFor(sibling);
+          const siblingMeta = resolvedDeps.readMeta(siblingMetaFile);
+          if (
+            siblingMeta &&
+            siblingMeta.pid !== process.pid &&
+            !ownerAlive(siblingMeta) &&
+            siblingMeta.profile === profileFor(sibling) &&
+            siblingMeta.port === port
+          ) {
+            await resolvedDeps.stopProcesses(profileFor(sibling));
+            const recount = await resolvedDeps.countProcesses(profileFor(sibling));
+            const stillServing = await resolvedDeps.fetchVersion(port);
+            if (recount === 0 && stillServing === null) {
+              resolvedDeps.removeMeta(siblingMetaFile, siblingMeta.pid);
+            }
+          }
+        } finally {
+          await siblingLock.release();
+        }
+      }
+    }
     if (await resolvedDeps.fetchVersion(port)) {
       throw new PortBusyError(port);
     }
@@ -409,13 +677,20 @@ export async function withChromeSession(
     };
 
     const unregisterCleanup = registerCleanup(teardown);
-    if (onSignal) {
-      onSignal((signal) => handleSignal(signal));
-    } else {
-      ensureProcessSignalHandlers();
-    }
-
     try {
+      if (lockMetaFile) {
+        const readStartTime = resolvedDeps.getProcessStartTime ?? getProcessStartTime;
+        resolvedDeps.writeMeta(lockMetaFile, {
+          pid: process.pid,
+          pidStartTime: readStartTime(process.pid),
+          lockPid: Number.isInteger(lock.pid) ? lock.pid : null,
+          adapter,
+          port,
+          profile: effectiveProfile,
+          lockKey: effectiveLockKey,
+          startedAt: new Date().toISOString(),
+        });
+      }
       resolvedDeps.spawnChrome(chromeArguments(adapter, port, effectiveProfile));
       const deadline = Date.now() + READY_TIMEOUT_MS;
       while (!version && Date.now() < deadline) {
@@ -439,15 +714,21 @@ export async function withChromeSession(
   }
 }
 
+export function withChromeSession(options, fn, deps = realDeps, onSignal) {
+  return withChromeSessionInternal(options, fn, deps, onSignal, false);
+}
+
 /** Starts the session, runs the command, always tears down, and returns the exit code. */
 export async function runSession({ adapter, port, command }, deps = realDeps, onSignal) {
+  installSignalHandlers(onSignal);
   if (adapter === 'llvmpipe') return deps.runCommand(command, { EC_GPU_ADAPTER: 'llvmpipe' });
   try {
-    return await withChromeSession(
+    return await withChromeSessionInternal(
       { adapter, port },
       (cdpBase) => deps.runCommand(command, { EC_GPU_ADAPTER: adapter, EC_GPU_SESSION_CDP: cdpBase }),
       deps,
       onSignal,
+      true,
     );
   } catch (err) {
     if (

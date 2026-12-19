@@ -10,7 +10,7 @@ Read only:
 
 Never open `docs/IMPLEMENTATION-LADDER.md`, `references/worker-contract.md`, an elephant pack, another phase's spec, conversation transcripts (`~/.gemini/antigravity/brain/`) or an existing `.agent/tmp/phase-*-goldfish*.md` other than your own stage file. The one exception under `brain/` is your own session's spilled tool output, `.system_generated/steps/<n>/output.txt`. If the slice is not self-contained, that is a finding, not a reason to read more. The Worker Contract sits outside the slice, so its absence is not a finding. Do not start the Graphify daemon.
 
-On Claude Code the dispatch names your tools: `Read` for `read_file`, `Grep` for `grep_search`, no `codegraph_explore`, no shell. Give every `Grep` and `Glob` a `path` inside `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `package.json`, `tsconfig*.json` or `vitest*.config.ts` (`Read` also works directly on cited `docs/audits/*-mutants.json` files).
+On Claude Code the dispatch names your tools: `Read` for `read_file`, `Grep` for `grep_search`, no `codegraph_explore`, no shell. Give every `Grep` and `Glob` a `path` inside `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `.github/workflows/`, `artifacts/long/`, `.agents/tools/`, `.agents/hooks.json`, `.claude/settings.json`, `AGENTS.md`, `index.html`, `package.json`, `tsconfig*.json` or `vitest*.config.ts` (`Read` also works directly on cited `docs/audits/*-mutants.json` files). Bounded single-level brace globs are allowed only when every expanded branch stays inside those roots (for example `{src,tests}/**/*.ts` or `src/**/*.{ts,tsx}`); absolute paths, `..` segments, whitespace, top-level commas, `!`, and nested or empty braces are denied.
 
 **Claude Code host.** The session the dispatch opens is the coordinator. In one message it starts one `goldfish-g<k>` subagent per stage the dispatch names, with `Agent`. It passes no `model` and no parameter other than `description`, `prompt`, `subagent_type`, `name` and `run_in_background`. It never runs a stage itself, never reads the slice or code, and never opens a stage file. It relies only on each stage's returned path, counts line and friction line. It waits for every stage to return, even when the stages run in the background, and then appends the friction entry. Each stage subagent reads its own inputs and writes only its own stage file. The guard enforces both roles by `agent_type`.
 
@@ -34,8 +34,8 @@ Open each stage file with the slice's Stage headings and prompt step numbers cop
 ### G<stage>-<n> <🔴 Blocker | 🟡 Major | 🟢 Nit> — <short title>
 - **Slice location:** <section, bullet>
 - **Evidence:** `<file>:<line>` — <what the code actually says>
-- **Why it matters:** <consequence for the worker>
-- **Suggestion:** <concrete fix to the spec>
+- **Why it matters:** <1 line, <= 160 chars, telegraphic — consequence for the worker>
+- **Suggestion:** <1 line, <= 160 chars, telegraphic — concrete fix to the spec>
 ```
 
 Keep `- **Slice location:**` and `- **Evidence:**` exact and uncompressed: `<file>:<line>` plus a verbatim quote from `read_file` or `grep_search`, so the citation and snippet gates can check them. `- **Why it matters:**` and `- **Suggestion:**` MUST be written in telegraphic ('caveman') style: 1 single line each, at most 160 characters, omitting articles, pleasantries, and filler prose (e.g., `Why it matters: ctrl.state has no totalCharge(); tsc fails.` / `Suggestion: call snapshotTotalCharge(snap) in sessionController.test.ts.`). Never write multi-sentence paragraphs in stage files.

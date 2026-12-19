@@ -21,11 +21,37 @@ export interface SessionVersion {
 
 export interface LockHandle {
   ok: boolean;
+  pid?: number;
+  metaFile?: string | null;
   release(): Promise<void>;
+}
+
+export interface LockMeta {
+  pid: number;
+  pidStartTime: number | null;
+  lockPid: number | null;
+  adapter: string;
+  port: number;
+  profile: string;
+  lockKey: string;
+  startedAt: string;
+}
+
+export interface AcquireChromeLockDeps {
+  readMeta?(metaFile: string): Partial<LockMeta> | null;
+  getProcessStartTime?(pid: number): number | null;
+  getLockCmdline?(pid: number): string;
+  isProcessAlive?(pid: number, expectedStartTime?: number | null): boolean;
+  spawn?(...args: unknown[]): unknown;
 }
 
 export interface SessionDeps {
   acquireLock?(adapter: string, timeoutS: number): Promise<LockHandle>;
+  readMeta?(metaFile: string): Partial<LockMeta> | null;
+  writeMeta?(metaFile: string, meta: LockMeta): void;
+  removeMeta?(metaFile: string, expectedPid: number): void;
+  getProcessStartTime?(pid: number): number | null;
+  getLockCmdline?(pid: number): string;
   fetchVersion(port: number): Promise<SessionVersion | null>;
   queryVendor(port: number): Promise<string | null>;
   spawnChrome(args: string[]): void;
@@ -63,11 +89,14 @@ export class ChromeLockTimeoutError extends Error {
 
 export function profileFor(adapter: string): string;
 export function lockFileFor(adapter: string): string;
+export function metaFileFor(adapter: string): string;
+export function getProcessStartTime(pid: number): number | null;
+export function isProcessAlive(pid: number, expectedStartTime?: number | null, readStartTime?: (pid: number) => number | null): boolean;
 export function signalExitCode(signal: string): number;
 export function registerCleanup(fn: () => Promise<unknown> | unknown): () => void;
 export function runCleanupStack(): Promise<void>;
 export function handleSignal(signal: string, exitFn?: (code: number) => void): Promise<number>;
-export function acquireChromeLock(adapter: string, timeoutS?: number): Promise<LockHandle>;
+export function acquireChromeLock(adapter: string, timeoutS?: number, deps?: AcquireChromeLockDeps): Promise<LockHandle>;
 export function parseSessionArgs(argv: readonly string[]): SessionOptions;
 export function chromeArguments(adapter: string, port: number, profile?: string): string[];
 export function runPowerShell(script: string, timeoutMs?: number, spawnFn?: (...args: unknown[]) => unknown): Promise<string>;

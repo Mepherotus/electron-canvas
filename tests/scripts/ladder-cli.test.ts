@@ -1,9 +1,10 @@
 /**
- * @module tests/scripts/ladder-cli.test.ts — Regression tests for TODO parsing, note ordering, literal text handling and status validation in `scripts/ladder.ts`.
- * @scope Unit-tests `parseLadder`, `formatBriefEnvelope` and `validateLadder` on a fixture ladder and on the real ladder (read-only); runs the real CLI in disposable repositories to check `note`, `status-set` and `scaffold` output.
+ * @module tests/scripts/ladder-cli.test.ts — Regression tests for TODO parsing, note ordering, literal text handling, status validation and the tech-debt ledger in `scripts/ladder.ts`.
+ * @scope Unit-tests `parseLadder`, `formatBriefEnvelope`, `validateLadder`, debt parsing/validation/formatting, BLOCKED preservation, promotion and both fingerprints on a fixture ladder and on the real ladder (read-only); runs the real CLI in disposable repositories to check `note`, `status-set`, `scaffold`, `debt list|add|close`, `debt-gate` and envelope injection.
  * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a fixture in a temp repo.
  * @invariants
  * - THE tests SHALL fail if any `[Handoff Note]` of the real ladder is missing from its phase's brief.
+ * - THE tests SHALL fail if debt add/list/close/debt-gate or validate accepts malformed §3 tables, duplicate or invalid rows, unknown/DONE owners or OPEN rows on DONE phases, if an OPEN row still allows DONE, or if explicit BLOCKED phases are promoted/reported READY.
  * - THE tests SHALL fail if `note` places a note anywhere but the end of the TODO section.
  * - THE tests SHALL fail if a replacement pattern in free text changes any other ladder text.
  * - THE tests SHALL fail if `validate` accepts a status outside `READY`, `IN_PROGRESS`, `BLOCKED` and `DONE`.
@@ -23,8 +24,11 @@ import {
   canonicalizeMetadataModel,
   checkHandoff,
   formatBriefEnvelope,
+  formatDagStatusTable,
   formatGoldfishPrompt,
   formatHandoff,
+  formatImplementableNodesReport,
+  formatOpenDebtSection,
   formatPromptEnvelope,
   formatSliceEnvelope,
   formatWorkerCloseout,
@@ -34,10 +38,14 @@ import {
   loadGoldfishContract,
   loadWorkerContract,
   noteGrowthWarning,
+  openDebtForPhase,
+  parseDebtLedger,
   parseLadder,
   roleContractRelPath,
   sliceRelPath,
+  validateDebtLedger,
   validateLadder,
+  type DebtRow,
 } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -72,6 +80,8 @@ const CONTRACT_FILES = {
   [roleContractRelPath('goldfish')]: `# Goldfish Contract\n\n${GOLDFISH_RULE}\n`,
 };
 
+const firstStatusToken = (status: string): string => status.split(/\s+/)[0] ?? status;
+
 const fixture = (statusP2 = 'READY', extraTodo: string[] = []): string =>
   [
     '# Ladder',
@@ -81,7 +91,7 @@ const fixture = (statusP2 = 'READY', extraTodo: string[] = []): string =>
     '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
     '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
     '| **1** | **`P1`** | `READY` | Title of P1 | — | — | M | `Normal` | `Low` |',
-    '| **2** | **`P2`** | `READY` | Title of P2 | — | — | M | `Normal` | `Low` |',
+    `| **2** | **\`P2\`** | \`${firstStatusToken(statusP2)}\` | Title of P2 | — | — | M | \`Normal\` | \`Low\` |`,
     '',
     phaseBlock('P1', 'READY', [FIRST, OLD_NOTE]),
     '',
@@ -109,7 +119,7 @@ const dagFixture = (dagPhases: readonly DagPhase[], extraRows: string[] = []): s
     '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
     ...dagPhases.map(
       (p, i) =>
-        `| **${i + 1}** | **\`${p.id}\`** | \`READY\` | Title | ${p.rowUp ?? p.up ?? '—'} | ${p.rowDown ?? p.down ?? '—'} | M | \`Normal\` | \`Low\` |`,
+        `| **${i + 1}** | **\`${p.id}\`** | \`${firstStatusToken(p.status ?? 'READY')}\` | Title | ${p.rowUp ?? p.up ?? '—'} | ${p.rowDown ?? p.down ?? '—'} | M | \`Normal\` | \`Low\` |`,
     ),
     ...extraRows,
     '',
@@ -351,6 +361,23 @@ describe('validateLadder matrix drift', () => {
     expect(errors(md)).toEqual([]);
   });
 
+  it('flags Matrix Status column drift on both active and DONE rows', () => {
+    const active = dagFixture([{ id: 'P1', status: 'READY' }]).replace(
+      '| **1** | **`P1`** | `READY` |',
+      '| **1** | **`P1`** | `BLOCKED` |',
+    );
+    expect(errors(active).join('\n')).toMatch(
+      /Phase P1: matrix "Status" differs from its block \(matrix: BLOCKED; block: READY\)/,
+    );
+    const done = dagFixture([{ id: 'P1', status: 'DONE' }]).replace(
+      '| **1** | **`P1`** | `DONE` |',
+      '| **1** | **`P1`** | `READY` |',
+    );
+    expect(errors(done).join('\n')).toMatch(
+      /Phase P1: matrix "Status" differs from its block \(matrix: READY; block: DONE\)/,
+    );
+  });
+
   it('names a phase the row omits from either column', () => {
     expect(errors(dagFixture([{ ...P1, rowDown: '—' }, { id: 'P2', up: '`P1`' }]))).toEqual([
       'Phase P1: matrix "Downstream Deps" differs from its block (missing: P2; extra: none).',
@@ -423,14 +450,157 @@ describe('validateLadder matrix drift', () => {
   });
 });
 
+const DEBT_HEADER_LINES = [
+  '| Debt ID | Category | Summary | Owning Phase | Release | Status | Verification |',
+  '|---|---|---|---|---|---|---|',
+];
+
+const debtLedger = (rows: string[]): string =>
+  [
+    '# Known Inconsistencies',
+    '',
+    '## 1. Resolved',
+    '',
+    '---',
+    '',
+    '## 3. Structured Tech-Debt, Discrete-PIC & Harness Ledger',
+    '',
+    'Canonical ledger.',
+    '',
+    ...DEBT_HEADER_LINES,
+    ...rows,
+    '',
+    '---',
+    '',
+    '## 4. Portability',
+    '',
+  ].join('\n');
+
+const debtRowLine = (id: string, owner: string, status = 'OPEN', extra: { summary?: string; verification?: string } = {}): string =>
+  `| \`${id}\` | Harness | ${extra.summary ?? `Row ${id}`} | \`${owner}\` | \`v2.0\` | \`${status}\` | ${extra.verification ?? `Verify ${id}`} |`;
+
+const sampleDebtRow = (over: Partial<DebtRow> = {}): DebtRow => ({
+  id: 'DEBT-99',
+  category: 'Harness',
+  summary: 'stale row',
+  owner: 'P2',
+  release: 'v2.0',
+  status: 'OPEN',
+  verification: 'test closes it',
+  ...over,
+});
+
+describe('debt ledger parsing and helpers', () => {
+  const phases = parseLadder(
+    dagFixture([
+      { id: 'P1', status: 'DONE' },
+      { id: 'P2', status: 'READY' },
+      { id: 'P3', status: 'READY' },
+    ]),
+  );
+
+  it('parses escaped-pipe rows without shifting columns and keeps the escaped cell text', () => {
+    const md = debtLedger([
+      '| `DEBT-05` | Measurement | `Conductor \\| P` path | `P2` | `v2.0` | `CLOSED` | `\\|dc7125 - dIns7125\\|` |',
+      '| `DEBT-08` | Operator | plain summary | `P2` | `v2.0` | `CLOSED` | done |',
+    ]);
+    const parsed = parseDebtLedger(md);
+    expect(parsed.failures).toEqual([]);
+    expect(parsed.rows).toHaveLength(2);
+    expect(parsed.rows[0]).toMatchObject({
+      id: 'DEBT-05',
+      summary: '`Conductor \\| P` path',
+      status: 'CLOSED',
+      verification: '`\\|dc7125 - dIns7125\\|`',
+    });
+    expect(parsed.rows[1]!.id).toBe('DEBT-08');
+  });
+
+  it('fails closed on missing heading/header, malformed rows, duplicates and invalid status', () => {
+    expect(parseDebtLedger('# Known\n').failures.join('\n')).toMatch(/missing "## 3\. Structured Tech-Debt/);
+    expect(parseDebtLedger(debtLedger([]).replace(DEBT_HEADER_LINES[0]!, '| Debt ID | Category | | Owning Phase | Release | Status | Verification |')).failures.join('\n')).toMatch(/expected 7-column header/);
+    expect(parseDebtLedger(debtLedger(['| `DEBT-01` | Cat | too short |'])).failures.join('\n')).toMatch(/malformed row \(expected 7 columns, got 3\)/);
+    expect(parseDebtLedger(debtLedger([debtRowLine('DEBT-01', 'P2'), debtRowLine('DEBT-01', 'P2')])).failures.join('\n')).toMatch(/duplicate debt ID `DEBT-01`/);
+    expect(parseDebtLedger(debtLedger([debtRowLine('DEBT-01', 'P2', 'MAYBE')])).failures.join('\n')).toMatch(/invalid Status "MAYBE"/);
+  });
+
+  it('validates unknown owners and OPEN rows on DONE phases', () => {
+    expect(validateDebtLedger(debtLedger([debtRowLine('DEBT-01', 'P9')]), phases).join('\n')).toMatch(/unknown Owning Phase `P9`/);
+    expect(validateDebtLedger(debtLedger([debtRowLine('DEBT-01', 'P1', 'OPEN')]), phases).join('\n')).toMatch(/Status OPEN while Owning Phase `P1` is DONE/);
+    expect(validateDebtLedger(debtLedger([debtRowLine('DEBT-01', 'P1', 'CLOSED')]), phases)).toEqual([]);
+  });
+
+  it('filters open rows, formats the owned section, and gates closeout', () => {
+    const rows = [
+      sampleDebtRow({ id: 'DEBT-01', owner: 'P2', status: 'OPEN' }),
+      sampleDebtRow({ id: 'DEBT-02', owner: 'P2', status: 'CLOSED' }),
+      sampleDebtRow({ id: 'DEBT-03', owner: 'P3', status: 'OPEN' }),
+    ];
+    expect(openDebtForPhase(rows, 'p2').map((r) => r.id)).toEqual(['DEBT-01']);
+    const section = formatOpenDebtSection('P2', openDebtForPhase(rows, 'P2'));
+    expect(section).toBe(
+      '## Open Tech-Debt & Harness Items (Owned by P2)\n\n* **`DEBT-01` (Harness, `v2.0`):** stale row *(Verification: test closes it)*',
+    );
+    expect(formatOpenDebtSection('P2', [])).toBe('');
+  });
+
+  it('emits Mutation Regression once before Functional Description and injects open debt below notes', () => {
+    const md = fixture('READY', ['**Mutation Regression:** `P1`']);
+    const parsed = parseLadder(md);
+    const p2 = parsed[1]!;
+    const debt = sampleDebtRow({ owner: 'P2' });
+    const brief = formatBriefEnvelope(p2, parsed, [debt]);
+    expect(brief.match(/- \*\*Mutation Regression:\*\* `P1`/g)).toHaveLength(1);
+    expect(brief.indexOf('- **Mutation Regression:** `P1`')).toBeLessThan(brief.indexOf('## Functional Description'));
+    expect(brief.indexOf('## Open Checkpoints / Notes')).toBeLessThan(brief.indexOf('## Open Tech-Debt & Harness Items (Owned by P2)'));
+    expect(brief.indexOf('## Open Tech-Debt & Harness Items (Owned by P2)')).toBeLessThan(brief.indexOf('## Agent Prompt'));
+    expect(brief).toContain('* **`DEBT-99` (Harness, `v2.0`):** stale row *(Verification: test closes it)*');
+    expect(formatSliceEnvelope(p2, parsed, [debt])).toContain('## Open Tech-Debt & Harness Items (Owned by P2)');
+    expect(formatHandoff(CONTRACT, p2, parsed, [debt])).toContain('## Open Tech-Debt & Harness Items (Owned by P2)');
+  });
+
+  it('mixes open debt rows into handoffFingerprint only when non-empty', () => {
+    const parsed = parseLadder(fixture());
+    const target = parsed[1]!;
+    const base = handoffFingerprint(CONTRACT, target);
+    expect(handoffFingerprint(CONTRACT, target, [])).toBe(base);
+    const debt = sampleDebtRow({ owner: 'P2' });
+    expect(handoffFingerprint(CONTRACT, target, [debt])).not.toBe(base);
+    expect(handoffFingerprint(CONTRACT, target, [{ ...debt, verification: 'changed' }])).not.toBe(
+      handoffFingerprint(CONTRACT, target, [debt]),
+    );
+  });
+
+  it('preserves explicit BLOCKED status in tables, implementable reports and next selection', () => {
+    const md = dagFixture([
+      { id: 'P1', status: 'DONE' },
+      { id: 'P2', status: 'BLOCKED (P1)', up: '`P1`' },
+      { id: 'P3', status: 'READY' },
+    ]);
+    const parsed = parseLadder(md);
+    const table = formatDagStatusTable(parsed);
+    expect(table.split('\n').find((line) => line.startsWith('P2 '))).toContain('BLOCKED (P1)');
+    expect(table).toMatch(/DONE: 1 .*READY: 1 .*BLOCKED: 1/);
+    const report = formatImplementableNodesReport(parsed);
+    expect(report).toContain('Phase `P3` [READY]');
+    expect(report).not.toContain('● Phase `P2`');
+    expect(report).toContain('Phase `P2` — waiting on: BLOCKED (P1)');
+  });
+});
+
 describe('ladder CLI writes', () => {
   let repo: TmpRepo | null = null;
   afterEach(() => {
     repo?.cleanup();
     repo = null;
   });
-  const setup = (): TmpRepo => {
-    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture(), ...CONTRACT_FILES } });
+  const setup = (opts: { debt?: string } = {}): TmpRepo => {
+    const files: Record<string, string> = {
+      'docs/IMPLEMENTATION-LADDER.md': fixture(),
+      ...CONTRACT_FILES,
+    };
+    if (opts.debt !== undefined) files['docs/KNOWN-INCONSISTENCIES.md'] = opts.debt;
+    repo = makeTmpRepo({ files });
     return repo;
   };
   const ladder = (r: TmpRepo, ...args: string[]) =>
@@ -593,4 +763,216 @@ describe('ladder CLI writes', () => {
     expect(out).toContain('* **Model:** `DeepSeek 4.1 Flash` | **Mode:** `Normal` | **Effort:** `Max` |');
     expect(validateLadder(out, parseLadder(out)).errors).toEqual([]);
   }, 30_000);
+
+  it('next skips an explicitly BLOCKED phase in favor of a genuinely READY one', () => {
+    const md = dagFixture([
+      { id: 'P1', status: 'DONE' },
+      { id: 'P2', status: 'BLOCKED (P1)', up: '`P1`' },
+      { id: 'P3', status: 'READY' },
+    ]);
+    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': md, ...CONTRACT_FILES } });
+    const res = ladder(repo, 'next', '--no-clip');
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('NEXT UNBLOCKED PHASE: P3');
+  }, 30_000);
+
+  it('done promotes a dependent but leaves unrelated and multi-blocker BLOCKED phases alone', () => {
+    const md = dagFixture([
+      { id: 'P1', status: 'READY' },
+      { id: 'P2', status: 'BLOCKED (P1)', up: '`P1`' },
+      { id: 'P3', status: 'BLOCKED' },
+      { id: 'P4', status: 'BLOCKED (P1, P5)', up: '`P1`' },
+      { id: 'P5', status: 'READY' },
+    ]);
+    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': md, ...CONTRACT_FILES } });
+    const res = ladder(repo, 'done', 'P1');
+    expect(res.status, res.stderr).toBe(0);
+    const statuses = Object.fromEntries(parseLadder(text(repo)).map((p) => [p.id, p.status]));
+    expect(statuses).toEqual({
+      P1: 'DONE',
+      P2: 'READY',
+      P3: 'BLOCKED',
+      P4: 'BLOCKED (P1, P5)',
+      P5: 'READY',
+    });
+    expect(validateLadder(text(repo), parseLadder(text(repo))).errors).toEqual([]);
+  }, 30_000);
+
+  it('debt add normalizes ID/owner, escapes pipes and newlines, defaults release, and list filters with JSON', () => {
+    const r = setup({ debt: debtLedger([]) });
+    expect(ladder(r, 'debt', 'add', 'debt-99', '--category', 'Harness', '--summary', 'a | b\nline2', '--owner', 'p2', '--verification', 'checked | ok').status).toBe(0);
+    const known = readFileSync(join(r.root, 'docs/KNOWN-INCONSISTENCIES.md'), 'utf8');
+    expect(known).toContain('| `DEBT-99` | Harness | a \\| b line2 | `P2` | `v2.0` | `OPEN` | checked \\| ok |');
+    const list = ladder(r, 'debt', 'list', '--phase', 'p2', '--status', 'OPEN');
+    expect(list.status, list.stderr).toBe(0);
+    expect(list.stdout).toContain('DEBT-99 | OPEN | P2 | v2.0 | Harness — a \\| b line2');
+    const json = ladder(r, 'debt', 'list', '--phase', 'P2', '--json');
+    expect(json.status).toBe(0);
+    const rows = JSON.parse(json.stdout) as DebtRow[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'DEBT-99', owner: 'P2', release: 'v2.0', status: 'OPEN' });
+    expect(ladder(r, 'debt', 'list', '--status', 'CLOSED').stdout).toContain('No matching debt rows.');
+  }, 60_000);
+
+  it('debt add fails cleanly for absent ledger, invalid ID, duplicate, missing fields, unknown and DONE owners', () => {
+    const missing = setup();
+    const absent = ladder(missing, 'debt', 'add', 'DEBT-01', '--category', 'Harness', '--summary', 's', '--owner', 'P1', '--verification', 'v');
+    expect(absent.status).toBe(1);
+    expect(absent.stderr).toMatch(/docs\/KNOWN-INCONSISTENCIES\.md is missing/);
+
+    const r = setup({ debt: debtLedger([debtRowLine('DEBT-01', 'P1')]) });
+    expect(ladder(r, 'debt', 'add', 'BAD', '--category', 'c', '--summary', 's', '--owner', 'P1', '--verification', 'v').status).toBe(1);
+    expect(ladder(r, 'debt', 'add', 'debt-01', '--category', 'c', '--summary', 's', '--owner', 'P1', '--verification', 'v').stderr).toMatch(/already exists/);
+    expect(ladder(r, 'debt', 'add', 'DEBT-02', '--category', 'c', '--summary', 's', '--owner', 'P1').stderr).toMatch(/Missing required debt field/);
+    expect(ladder(r, 'debt', 'add', 'DEBT-02', '--category', 'c', '--summary', 's', '--owner', 'P9', '--verification', 'v').stderr).toMatch(/Unknown Owning Phase/);
+
+    const doneRepo = makeTmpRepo({
+      files: {
+        'docs/IMPLEMENTATION-LADDER.md': fixture('DONE'),
+        'docs/KNOWN-INCONSISTENCIES.md': debtLedger([]),
+        ...CONTRACT_FILES,
+      },
+    });
+    repo = doneRepo;
+    const doneOwner = ladder(doneRepo, 'debt', 'add', 'DEBT-02', '--category', 'c', '--summary', 's', '--owner', 'P2', '--verification', 'v');
+    expect(doneOwner.status).toBe(1);
+    expect(doneOwner.stderr).toMatch(/is DONE; debt must be owned by a non-DONE phase/);
+  }, 60_000);
+
+  it('debt close replaces only with --verification, preserves escaped cells, and refuses unknown/already CLOSED IDs', () => {
+    const r = setup({
+      debt: debtLedger([
+        debtRowLine('DEBT-05', 'P2', 'OPEN', {
+          summary: 'Summary with \\| pipe',
+          verification: 'Keep `V1` \\| `V2` verbatim',
+        }),
+        debtRowLine('DEBT-06', 'P2', 'OPEN'),
+      ]),
+    });
+    expect(ladder(r, 'debt', 'close', 'DEBT-99').status).toBe(1);
+    expect(ladder(r, 'debt', 'close', 'DEBT-99').stderr).toMatch(/Unknown debt ID/);
+    expect(ladder(r, 'debt', 'close', 'debt-05').status).toBe(0);
+    let known = readFileSync(join(r.root, 'docs/KNOWN-INCONSISTENCIES.md'), 'utf8');
+    expect(known).toContain('| `DEBT-05` | Harness | Summary with \\| pipe | `P2` | `v2.0` | `CLOSED` | Keep `V1` \\| `V2` verbatim |');
+    expect(ladder(r, 'debt', 'close', 'DEBT-05').stderr).toMatch(/already CLOSED/);
+    expect(ladder(r, 'debt', 'close', 'DEBT-06', '--verification', 'new | verification').status).toBe(0);
+    known = readFileSync(join(r.root, 'docs/KNOWN-INCONSISTENCIES.md'), 'utf8');
+    expect(known).toContain('| `DEBT-06` | Harness | Row DEBT-06 | `P2` | `v2.0` | `CLOSED` | new \\| verification |');
+  }, 60_000);
+
+  it('validate, debt-gate and debt subcommands fail closed on a missing §3 heading or 7-column header', () => {
+    const missingHeading = setup({ debt: '# Known\n\n## 1. Resolved\n' });
+    for (const args of [
+      ['validate'],
+      ['debt', 'list'],
+      ['debt', 'add', 'DEBT-01', '--category', 'c', '--summary', 's', '--owner', 'P1', '--verification', 'v'],
+      ['debt', 'close', 'DEBT-01'],
+    ]) {
+      const res = ladder(missingHeading, ...args);
+      expect(res.status, args.join(' ')).toBe(1);
+      expect(res.stderr, args.join(' ')).toMatch(/missing "## 3\. Structured Tech-Debt/);
+    }
+    const gate = ladder(missingHeading, 'debt-gate', 'P1');
+    expect(gate.status).toBe(1);
+    expect((JSON.parse(gate.stdout) as { failures: string[] }).failures[0]).toMatch(/missing "## 3\. Structured Tech-Debt/);
+
+    const badHeader = setup({ debt: debtLedger([]).replace(DEBT_HEADER_LINES[0]!, '| Debt ID | Category | Summary | Owning Phase | Release | Status | Owner |') });
+    const val = ladder(badHeader, 'validate');
+    expect(val.status).toBe(1);
+    expect(val.stderr).toMatch(/expected 7-column header/);
+    expect(ladder(badHeader, 'debt', 'list').status).toBe(1);
+    expect(ladder(badHeader, 'debt', 'close', 'DEBT-01').status).toBe(1);
+    expect(ladder(badHeader, 'debt-gate', 'P1').status).toBe(1);
+  }, 60_000);
+
+  it('validate enforces §3 rows and skips debt checks when the file is absent', () => {
+    expect(ladder(setup(), 'validate').status).toBe(0);
+    const openOnDone = makeTmpRepo({
+      files: {
+        'docs/IMPLEMENTATION-LADDER.md': fixture('DONE'),
+        'docs/KNOWN-INCONSISTENCIES.md': debtLedger([debtRowLine('DEBT-01', 'P2', 'OPEN')]),
+        ...CONTRACT_FILES,
+      },
+    });
+    repo = openOnDone;
+    const refused = ladder(openOnDone, 'validate');
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/Status OPEN while Owning Phase `P2` is DONE/);
+
+    const unknownOwner = setup({ debt: debtLedger([debtRowLine('DEBT-01', 'P9', 'OPEN')]) });
+    const unknown = ladder(unknownOwner, 'validate');
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toMatch(/unknown Owning Phase `P9`/);
+
+    const duplicate = setup({ debt: debtLedger([debtRowLine('DEBT-01', 'P1'), debtRowLine('DEBT-01', 'P1')]) });
+    expect(ladder(duplicate, 'validate').stderr).toMatch(/duplicate debt ID/);
+    const invalidStatus = setup({ debt: debtLedger([debtRowLine('DEBT-01', 'P1', 'MAYBE')]) });
+    expect(ladder(invalidStatus, 'validate').stderr).toMatch(/invalid Status "MAYBE"/);
+    const malformed = setup({ debt: debtLedger(['| `DEBT-01` | broken |']) });
+    expect(ladder(malformed, 'validate').stderr).toMatch(/malformed row/);
+  }, 60_000);
+
+  it('debt-gate reports one failure per OPEN row owned by the phase and exits cleanly when empty or absent', () => {
+    const r = setup({
+      debt: debtLedger([
+        debtRowLine('DEBT-01', 'P1', 'OPEN'),
+        debtRowLine('DEBT-02', 'P2', 'OPEN'),
+        debtRowLine('DEBT-03', 'P1', 'OPEN'),
+        debtRowLine('DEBT-04', 'P1', 'CLOSED'),
+      ]),
+    });
+    const gated = ladder(r, 'debt-gate', 'P1');
+    expect(gated.status).toBe(1);
+    const payload = JSON.parse(gated.stdout) as { open: DebtRow[]; failures: string[] };
+    expect(payload.open.map((row) => row.id)).toEqual(['DEBT-01', 'DEBT-03']);
+    expect(payload.failures).toHaveLength(2);
+    expect(payload.failures.join('\n')).toContain('DEBT-01');
+    expect(payload.failures.join('\n')).toContain('DEBT-03');
+    const clean = ladder(r, 'debt-gate', 'P9');
+    expect(clean.status).toBe(0);
+    expect(JSON.parse(clean.stdout)).toEqual({ open: [], failures: [] });
+    const absent = ladder(setup(), 'debt-gate', 'P1');
+    expect(absent.status).toBe(0);
+    expect(JSON.parse(absent.stdout)).toEqual({ open: [], failures: [] });
+  }, 60_000);
+
+  it('done, status-set DONE and mark as DONE refuse while OPEN debt is owned by the phase', () => {
+    const r = setup({ debt: debtLedger([debtRowLine('DEBT-01', 'P2', 'OPEN')]) });
+    const before = text(r);
+    for (const args of [['done', 'P2'], ['status-set', 'P2', 'DONE'], ['mark', 'P2', 'as', 'DONE']]) {
+      const res = ladder(r, ...args);
+      expect(res.status, args.join(' ')).toBe(1);
+      expect(res.stderr, args.join(' ')).toMatch(/open tech-debt gate failed/);
+      expect(res.stderr, args.join(' ')).toContain('DEBT-01');
+    }
+    expect(text(r)).toBe(before);
+    expect(ladder(r, 'debt', 'close', 'DEBT-01').status).toBe(0);
+    const done = ladder(r, 'done', 'P2');
+    expect(done.status, done.stderr).toBe(0);
+    expect(parseLadder(text(r)).find((p) => p.id === 'P2')!.status).toBe('DONE');
+  }, 120_000);
+
+  it('export-slice, handoff, brief and next inject OPEN debt owned by the phase', () => {
+    const r = setup({ debt: debtLedger([debtRowLine('DEBT-01', 'P1', 'OPEN'), debtRowLine('DEBT-02', 'P2', 'OPEN')]) });
+    const slice = ladder(r, 'export-slice', 'P1', '--no-clip');
+    expect(slice.status, slice.stderr).toBe(0);
+    const sliceText = readFileSync(join(r.root, sliceRelPath('P1')), 'utf8');
+    expect(sliceText).toContain('## Open Tech-Debt & Harness Items (Owned by P1)');
+    expect(sliceText).toContain('* **`DEBT-01` (Harness, `v2.0`):** Row DEBT-01 *(Verification: Verify DEBT-01)*');
+    expect(sliceText).not.toContain('Owned by P2');
+
+    expect(ladder(r, 'note', 'P1', 'Code-fit pass 2026-12-19: checked.').status).toBe(0);
+    const handoff = ladder(r, 'handoff', 'P1', '--no-clip');
+    expect(handoff.status, handoff.stderr).toBe(0);
+    expect(readFileSync(join(r.root, handoffRelPath('P1')), 'utf8')).toContain('## Open Tech-Debt & Harness Items (Owned by P1)');
+
+    const brief = ladder(r, 'brief', 'P2', '--no-clip');
+    expect(brief.status, brief.stderr).toBe(0);
+    expect(brief.stdout).toContain('## Open Tech-Debt & Harness Items (Owned by P2)');
+    expect(brief.stdout).not.toContain('Owned by P1');
+
+    const next = ladder(r, 'next', '--no-clip');
+    expect(next.status, next.stderr).toBe(0);
+    expect(next.stdout).toContain('## Open Tech-Debt & Harness Items (Owned by P1)');
+  }, 60_000);
 });

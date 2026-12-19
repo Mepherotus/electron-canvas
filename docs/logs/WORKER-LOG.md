@@ -587,3 +587,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The v2 PHYS-3 manifest was written before the unconditional-thermostat wrapper shape settled, and the two long control files grew past the runner's default 300 s guard.
 - **Proposed fix:** Future manifests should derive U2 from a non-redundant branch or state that the mutant writes storage; long-file mutation specs should be run with `--timeout 600000`.
 - **Status:** adopted → `docs/audits/PHYS-3-mutants.json`, `tests/sim/simState.test.ts`, mutation reports
+
+### 2026-12-19 | TOOLS-6 | none | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Implementing the mechanical tech-debt ledger gate, ladder CLI/status fixes, FRIC-03 Chrome session self-healing, and queued PHYS-3 harness/guard/doc fixes.
+- **Friction:** No blocking friction; the only iteration slip was a local test argv slice bug in the new mutation-runner timeout test (`--stage` value omitted), fixed before the gate.
+- **Impact:** None; focused tests and the full gate passed on the next run.
+- **Workaround:** Corrected the test argv slice; no product code change.
+- **Suspected cause:** None — handoff hook points matched the live tree.
+- **Proposed fix:** `tests/scripts/mutation-runner.test.ts` → none required.
+- **Status:** open
