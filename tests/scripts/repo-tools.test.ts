@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/repo-tools.test.ts — Regression tests for the `repo-tools` MCP logic and the Goldfish guard.
- * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic`, the `debt-ledger` gate and `goldfishDecision` (including bounded brace globs and `index.html`), in disposable repositories with a stub `language_server` and a fake ladder.
+ * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic`, the `debt-ledger` gate and `goldfishDecision` (including bounded brace globs, `docs/llms.txt`, and `index.html`), in disposable repositories with a stub `language_server` and a fake ladder.
  * @anti-scope Must never reach a real Hub or start a real conversation: `home` always points at a temp directory holding the stub.
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
@@ -1981,6 +1981,7 @@ describe('goldfishDecision', () => {
     expect(search('/repo/.agents/tools/repo-tools/src/core.mjs')).toBe('allow');
     expect(search('/repo/AGENTS.md')).toBe('allow');
     expect(search('/repo/index.html')).toBe('allow');
+    expect(search('/repo/docs/llms.txt')).toBe('allow');
     expect(search('/repo/.claude/settings.json')).toBe('allow');
     expect(search('/repo/.agents/hooks.json')).toBe('allow');
     expect(search('/repo/docs/IMPLEMENTATION-LADDER.md')).toBe('deny');

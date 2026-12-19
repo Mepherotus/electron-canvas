@@ -616,4 +616,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None needed; waited for each gate to finish and captured exit codes/logs in `/tmp/ec-*.log`.
 - **Suspected cause:** RTX duration estimate predates the expanded 82-job collector/8-worker GPU contention; blocker root cause was misattributed before the H1 trace.
 - **Proposed fix:** `AGENTS.md` §1 → update `test:long:rtx` expected wall time for the 82-job suite at `EC_RTX_WORKERS=8`; `scripts/measure.ts` → retain `TRANSIENT_EXECUTION_CONTEXT_RE` readiness retry (committed in `ec742b0`).
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` §1 (updated 82-job `test:long:rtx` and named subset wall-time estimates); `scripts/measure.ts` H1 readiness retry retained (`ec742b0`)

@@ -41,7 +41,7 @@ Run `npm run ladder export-slice <ID>`, or `ladder_action: dispatch_goldfish` fr
 3. Record them with `resolve_goldfish`: one ladder note listing the FIX ids and every REJECT reason, one note per DEFER, and the per-finding table in `.agent/tmp/phase-<ID>-goldfish-resolution.json`. FIX detail belongs in the spec, not in a note. By hand, write one `npm run ladder note <ID> "Goldfish resolved: FIX G1-1, G2-3; REJECT G4-1: <why>"`.
 4. Allow one re-review at most, only when a 🔴 Blocker changed the spec materially. Later findings become accepted trade-offs.
 5. Never soften a physics target; schedule a fix phase.
-6. Rewrite any prompt step a resolution supersedes. Run `validate`, get owner approval, then run `npm run ladder handoff <ID>`.
+6. Rewrite any prompt step a resolution supersedes. Run `validate`, get owner approval, commit Elephant's spec/Goldfish edits (and any pre-authored `docs/audits/<ID>-mutants.json`) so `dispatch_worker` records a clean post-Goldfish `baseHead` for `complete_worker`'s `ladder-firewall` check, then run `npm run ladder handoff <ID>` / `dispatch_worker`.
 
 ## 4. Drift Audit
 While a Worker runs, it shares your working tree: leave `src/` and `tests/` alone, because `ladder done` sees uncommitted edits there. Hold a change as a patch, and apply it during this audit. `tests/scripts/` is exempt from report staleness (`CONFIG.stalenessExcludeGlobs` in `scripts/ladder.ts`), but its tests still run in the Worker's `npm test`, so leave it alone too.

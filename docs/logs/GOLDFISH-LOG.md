@@ -331,4 +331,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** As under Impact; G4 used Read after Grep.
 - **Suspected cause:** The stage contract assumes every slice has Stage headings. The stage search roots omit `docs/llms.txt`. Grep omits long matching lines (also reported under TOOLS-6).
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md` → say what G1 does when the slice has no Stage headings, and to Read any line Grep elides. `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `docs/llms.txt`.
-- **Status:** open
+- **Status:** adopted → `scripts/goldfish-guard.mjs`, `.agents/tools/repo-tools/src/core.mjs`, `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md`, `tests/scripts/repo-tools.test.ts`
