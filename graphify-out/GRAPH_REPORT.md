@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 2934 nodes · 8228 edges · 158 communities (124 shown, 34 thin omitted)
+- 2934 nodes · 8227 edges · 158 communities (124 shown, 34 thin omitted)
 - Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 879 edges (avg confidence: 0.91)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `b725ebf2`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `4bc502d7`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -708,7 +708,7 @@ Nodes (5): Bindings of `WGSL_FIELDS`, Entry points of `WGSL_FIELDS`, Functions o
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Module Contracts Index (generated)` connect `Module Contracts Index (generated)` to `Canvas Renderer & Layers`, `GPU Diagnostics Staging`, `measure.ts`, `app.ts`, `Camera Viewport Navigation`, `Benchmark and Measurement Runners`, `UI Painter & Brushes`, `Known Inconsistencies & Post-Reset Backlog`, `audit-headers.ts`, `probes.ts`, `FieldStage`, `measure-core.ts`, `Module `src/sim/diagnostics.ts``, `storyboard.test.ts`, `PadReservoirStage`, `Graph Docs & WGSL Index`, `WebGPU Physical Evaluators`, `Graph Daemon Configuration`, `SceneHistoryStack`, `Particle & Bond Topology`, `Band Profile Analysis`, `simState.ts`, `GpuState`, `Workspace State Serialization`, `DOM Event & Element Helpers`, `sessionController.ts`, `WebGPU Shader Compilation Constants`, `Bond Topology & Morphing`, `experiments.ts`, `Module `src/ui/sessionController.ts``, `Ladder Debt Formatting`, `Lesson Classification for Tier 2 Contracts`, `9-Stage WebGPU FULL_STEP Compute Pipeline`, `psu.ts`, `Architecture Decisions and Roadmap`?**
-  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+  _High betweenness centrality (0.137) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `SimulationSession` (e.g. with `Module `src/ui/app.ts`` and `Module `src/ui/materialEditor.ts``) actually correct?**
   _`SimulationSession` has 5 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `ADR-0021`, `ADR-0021`, `ADR-0021` to the rest of the system?**
@@ -716,7 +716,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Implementation Ladder Tooling` be split into smaller, more focused modules?**
   _Cohesion score 0.0792156862745098 - nodes in this community are weakly interconnected._
 - **Why does `vitest` connect `ADR-0021 GPU Engine Architecture` to `Browser Session Management`, `mutation-runner.test.ts`, `GPU Diagnostics Staging`, `measure.ts`, `Lesson Physics Verification`, `Render Layers & Contracts`, `Chrome Process Locking`, `Agent Repo Tools Registry`, `app.ts`, `Camera Viewport Navigation`, `Canvas Renderer & Layers`, `Benchmark and Measurement Runners`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `tier1-bonds.test.ts`, `Scene Builders & Crossing Counter`, `audit-headers.ts`, `Mutation Runner`, `UI Painter & Brushes`, `probes.ts`, `tier1-fermi.test.ts`, `storyboard.test.ts`, `Graph Docs & WGSL Index`, `Server Process Info`, `Open Physics, Test & Lesson Issues (Nov 2026)`, `Canvas Overlay & Brush`, `WebGPU Physical Evaluators`, `Graph Daemon Configuration`, `Singlefile HTML Build`, `Band Profile Analysis`, `simState.ts`, `GpuState`, `Workspace State Serialization`, `measure.test.ts`, `sessionController.test.ts`, `DOM Event & Element Helpers`, `WebGPU Shader Compilation Constants`, `UI Modals and Authoring`, `Bond Topology & Morphing`, `experiments.ts`, `Lesson Classification for Tier 2 Contracts`, `Elephant Pack Generator`, `MaterialCode`, `app.test.ts`?**
-  _High betweenness centrality (0.115) - this node is a cross-community bridge._
+  _High betweenness centrality (0.116) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `MaterialCode` (e.g. with `Module `src/sim/materials.ts`` and `Module `src/ui/sessionController.ts``) actually correct?**
   _`MaterialCode` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Browser Session Management` be split into smaller, more focused modules?**

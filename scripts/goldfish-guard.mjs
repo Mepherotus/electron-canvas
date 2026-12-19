@@ -38,7 +38,7 @@ const FORBIDDEN_STEMS = [
   [/WORKER-LOG/i, 'the Worker log'],
   [/elephant-contract/i, 'the Elephant Contract'],
   [/worker-contract/i, 'the Worker Contract'],
-  [/elephant-pack/i, 'an elephant pack'],
+  [/(?<!scripts[\\/])elephant-pack|scripts[\\/]elephant-pack(?!\.ts(?:["'\s]|$))/i, 'an elephant pack'],
   [/\.gemini\/antigravity(?:-cli)?\/brain/i, 'a conversation transcript'],
   [/\.claude\/projects/i, 'a Claude transcript or memory'],
 ];

@@ -321,4 +321,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G2 used Grep output in place of the denied Read. G5 read the debt rows directly. G1: none, the checks were left undone.
 - **Suspected cause:** The Goldfish read guard (`scripts/goldfish-guard.mjs`) probably matches the `elephant-pack` stem before the allowed `scripts/` root. The firewall excludes files that TOOLS-6 itself edits. Grep omits long matching lines.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Read on `scripts/elephant-pack.ts` while still blocking generated elephant packs. `docs/IMPLEMENTATION-LADDER.md § Phase TOOLS-6` → quote the current text of the `elephant-contract.md` edit targets, the relevant matrix `Status` values and the §3 debt rows in the slice.
-- **Status:** open
+- **Status:** adopted → `scripts/goldfish-guard.mjs` (allow `scripts/elephant-pack.ts`), `tests/scripts/repo-tools.test.ts`; `0/55` matrix `Status` parity verified in `TOOLS-6`

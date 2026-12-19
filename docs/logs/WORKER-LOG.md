@@ -596,4 +596,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Corrected the test argv slice; no product code change.
 - **Suspected cause:** None — handoff hook points matched the live tree.
 - **Proposed fix:** `tests/scripts/mutation-runner.test.ts` → none required.
-- **Status:** open
+- **Status:** adopted → no action needed

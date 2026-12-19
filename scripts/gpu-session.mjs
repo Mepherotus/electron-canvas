@@ -576,7 +576,6 @@ async function withChromeSessionInternal(
   if (!lock.ok) {
     throw new ChromeLockTimeoutError(effectiveLockKey, lockTimeoutS);
   }
-  process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = '1';
   const lockMetaFile = lock.metaFile ?? null;
 
   let lockReleased = null;
@@ -632,9 +631,10 @@ async function withChromeSessionInternal(
       const siblingLock = await resolvedDeps.acquireLock(sibling, 0);
       if (siblingLock?.ok) {
         try {
-          const siblingMetaFile = siblingLock.metaFile ?? metaFileFor(sibling);
-          const siblingMeta = resolvedDeps.readMeta(siblingMetaFile);
+          const siblingMetaFile = siblingLock.metaFile ?? null;
+          const siblingMeta = siblingMetaFile ? resolvedDeps.readMeta(siblingMetaFile) : null;
           if (
+            siblingMetaFile &&
             siblingMeta &&
             siblingMeta.pid !== process.pid &&
             !ownerAlive(siblingMeta) &&
@@ -656,6 +656,8 @@ async function withChromeSessionInternal(
     if (await resolvedDeps.fetchVersion(port)) {
       throw new PortBusyError(port);
     }
+
+    process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = '1';
 
     let tornDown = null;
     let version = null;

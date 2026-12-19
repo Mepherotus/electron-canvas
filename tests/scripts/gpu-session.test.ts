@@ -508,6 +508,8 @@ describe('FRIC-03 Chrome lock and orphan self-healing', () => {
   }, 30_000);
 
   it('reaps a sibling default-adapter dead orphan on shared port 9333 without CDP close during reap', async () => {
+    const prevHeld = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+    delete process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
     const own = makeSidecar();
     const sibling = makeSidecar();
     writeFileSync(
@@ -516,6 +518,8 @@ describe('FRIC-03 Chrome lock and orphan self-healing', () => {
     );
     const log: string[] = [];
     const state = { serving: true };
+    let siblingLockHeldEnv: string | undefined = 'unset-sentinel';
+    let fnLockHeldEnv: string | undefined;
     const deps: SessionDeps = {
       acquireLock: async (key) => {
         log.push(`lock ${key}`);
@@ -523,6 +527,7 @@ describe('FRIC-03 Chrome lock and orphan self-healing', () => {
           return { ok: true, pid: 424242, metaFile: own.metaFile, release: async () => { log.push('release-own'); } };
         }
         if (key === 'intel') {
+          siblingLockHeldEnv = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
           return { ok: true, pid: 424243, metaFile: sibling.metaFile, release: async () => { log.push('release-sibling'); } };
         }
         return { ok: false, release: async () => {} };
@@ -553,17 +558,43 @@ describe('FRIC-03 Chrome lock and orphan self-healing', () => {
     try {
       const res = await withChromeSession(
         { adapter: 'nvidia', port: 9333, lockKey: 'test-fric-c' },
-        async () => 'ok',
+        async () => {
+          fnLockHeldEnv = process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+          return 'ok';
+        },
         deps,
         noSignals,
       );
       expect(res).toBe('ok');
+      expect(siblingLockHeldEnv).toBeUndefined();
+      expect(fnLockHeldEnv).toBe('1');
+      expect(process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD).toBeUndefined();
       expect(log).toContain(`stop ${profileFor('intel')}`);
       expect(log).toContain('release-sibling');
       expect(log.indexOf('close')).toBeGreaterThan(log.indexOf('spawn'));
       expect(existsSync(sibling.metaFile)).toBe(false);
       expect(existsSync(own.metaFile)).toBe(false);
+
+      const readMetaCalls: string[] = [];
+      const noMetaDeps: SessionDeps = {
+        ...deps,
+        acquireLock: async (key) =>
+          key === 'test-fric-c2'
+            ? { ok: true, pid: 424242, metaFile: own.metaFile, release: async () => {} }
+            : { ok: true, release: async () => {} },
+        readMeta: (file) => {
+          readMetaCalls.push(file);
+          return null;
+        },
+        fetchVersion: async () => VERSION,
+      };
+      await expect(
+        withChromeSession({ adapter: 'nvidia', port: 9333, lockKey: 'test-fric-c2' }, async () => 'nope', noMetaDeps, noSignals),
+      ).rejects.toThrow(PortBusyError);
+      expect(readMetaCalls).toEqual([own.metaFile]);
     } finally {
+      if (prevHeld === undefined) delete process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD;
+      else process.env.ELECTRON_CANVAS_CHROME_LOCK_HELD = prevHeld;
       own.cleanup();
       sibling.cleanup();
     }

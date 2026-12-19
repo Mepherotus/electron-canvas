@@ -3686,6 +3686,7 @@ Decision Gate action: reverted all 5 wallRestitution sites to 0.35; added wire e
   * **[Handoff Note]:** Code-fit pass 2026-12-19: verified all 17 §3 debt rows (2 OPEN: FRIC-03->TOOLS-6, DEBT-12->PERF-1, 5 escaped-pipe rows), ladder.ts/core.mjs/gpu-session.mjs/mutation-runner.mjs/goldfish-guard.mjs hook points, and tests/scripts/ fixture impacts at HEAD d87408a.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G1-9, G1-10, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G2-8, G2-9, G2-10, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6, G5-7, G5-8
   * **[Handoff Note]:** Live Intel FRIC-03 smoke: baseline `npm run gpu:session -- --adapter intel -- true` exited 0 in 5839 ms; spawned intel session (meta pid 83214, lockPid 83224, port 9333 serving) and kill -9 parent; rerun exited 0 in 12153 ms after logging `[gpu-session] Reaped orphaned session (dead pid 83214) on C:\temp\ec-session-intel.`, with 0 surviving ec-session-intel chrome.exe processes and stale meta removed.
+  * **[Handoff Note]:** Drift audit of TOOLS-6: PASS (b725ebf..4bc502d; 0 src/ or docs/audits/ churn; remediated gpu-session.mjs sibling try-lock env ordering + metaFile gating and goldfish-guard.mjs scripts/elephant-pack.ts exemption; full gate 56 files / 1066 tests green, 0 Chrome survivors, 0 open friction entries).
 
 ---
 

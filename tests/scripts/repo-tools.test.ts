@@ -1908,13 +1908,13 @@ describe('goldfishDecision', () => {
   const shell = (CommandLine: string) => goldfishDecision({ name: 'run_command', args: { CommandLine } }, lock, '/repo').decision;
 
   it('denies every path the contract forbids', () => {
-    for (const p of ['docs/IMPLEMENTATION-LADDER.md', 'docs/logs/ELEPHANT-LOG.md', 'docs/logs/WORKER-LOG.md', 'x/references/elephant-contract.md', 'x/references/worker-contract.md', 'artifacts/elephant-pack-latest.md', '/home/u/.gemini/antigravity/brain/1/t.jsonl', '.agent/tmp/phase-PX-1-handoff.md', '.agent/tmp/phase-OTHER-slice.md', '.agent/tmp/phase-OTHER-goldfish.md']) {
+    for (const p of ['docs/IMPLEMENTATION-LADDER.md', 'docs/logs/ELEPHANT-LOG.md', 'docs/logs/WORKER-LOG.md', 'x/references/elephant-contract.md', 'x/references/worker-contract.md', 'artifacts/elephant-pack-latest.md', 'scripts/elephant-pack-latest.md', '/home/u/.gemini/antigravity/brain/1/t.jsonl', '.agent/tmp/phase-PX-1-handoff.md', '.agent/tmp/phase-OTHER-slice.md', '.agent/tmp/phase-OTHER-goldfish.md']) {
       expect(read(p), p).toBe('deny');
     }
   });
 
   it('allows the phase own files and ordinary code', () => {
-    for (const p of ['.agent/tmp/phase-PX-1-slice.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', '.agent/tmp/phase-PX-1-goldfish.md', '.agent/tmp/phase-PX-1-goldfish-2.md', 'AGENTS.md', 'src/webgpu/engine.ts', 'docs/adr/0021-x.md', 'x/references/goldfish-contract.md']) {
+    for (const p of ['.agent/tmp/phase-PX-1-slice.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', '.agent/tmp/phase-PX-1-goldfish.md', '.agent/tmp/phase-PX-1-goldfish-2.md', 'AGENTS.md', 'src/webgpu/engine.ts', 'scripts/elephant-pack.ts', 'docs/adr/0021-x.md', 'x/references/goldfish-contract.md']) {
       expect(read(p), p).toBe('allow');
     }
   });
