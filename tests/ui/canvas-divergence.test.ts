@@ -38,6 +38,9 @@ import {
   syncCanvasDiffBadge,
   resolveStartupSession,
 } from '../../src/ui/app.js';
+import type { ElectronPump } from '../../src/sim/pump.js';
+import { hasActiveAcElectrode } from '../../src/webgpu/layout.js';
+import { createFakeGpuEngine } from './helpers/fakeGpuEngine.js';
 
 function createMemoryStorage(): StorageLike & { store: Map<string, string> } {
   const store = new Map<string, string>();
@@ -1292,5 +1295,35 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
         expect(storage.getItem(STORAGE_KEY)).not.toBeNull();
       }
     });
+  });
+});
+
+describe('Phase 6.0 Option A1: AC electrode live sync through f4-capacitor storyboard transitions', () => {
+  it('applyLessonStep through DC -> AC -> DC updates GPU pump contacts and active-AC params on a fake GPU engine', () => {
+    const session = new SimulationSession('f4-capacitor');
+    const fake = createFakeGpuEngine();
+    fake.engine.state.params.usePinnedPhi = 1;
+    fake.updatePumpContacts.mockImplementation((pump: ElectronPump) => {
+      fake.engine.state.params.hasAcElectrode = hasActiveAcElectrode(pump.electrodes);
+    });
+    const ctrl = new SimulationController({ session });
+    ctrl.gpuEngine = fake.engine;
+    const refresh = (
+      ctrl as unknown as { refreshGpuElectrodes: () => void }
+    ).refreshGpuElectrodes.bind(ctrl);
+
+    session.applyLessonStep(0, { gpuEngine: fake.engine });
+    refresh();
+    expect(fake.updatePumpContacts).toHaveBeenCalled();
+    expect(fake.engine.state.params.hasAcElectrode).toBe(false);
+
+    session.applyLessonStep(3, { gpuEngine: fake.engine });
+    refresh();
+    expect(fake.engine.state.params.hasAcElectrode).toBe(true);
+    expect(session.state.pump.electrodes.some((e) => e.config.mode === 'ac')).toBe(true);
+
+    session.applyLessonStep(1, { gpuEngine: fake.engine });
+    refresh();
+    expect(fake.engine.state.params.hasAcElectrode).toBe(false);
   });
 });

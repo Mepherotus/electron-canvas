@@ -12,7 +12,7 @@
  * - Must never reside in `src/sim/` (preserves `src/sim/` layer purity).
  * @invariants
  * - WHEN the simulation frame advances while `session.running === true` and `gpuEngine` is active, THE sessionController module SHALL advance `gpuEngine.step(session.stepsPerFrame)`, poll diagnostics, and advance `advanceClock(state, session.stepsPerFrame)` for clock and AC phase synchronization; WHEN `gpuEngine` is inactive, `stepFrame`, `stepFrameSettled`, and `singleStep` SHALL return without stepping or advancing `simTime`.
- * - WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode target potentials to the GPU (`refreshElectrodes(state, false)` then `gpuEngine.uploadPhi(phi, true)` writing `electrodeState[0..16)`, after `setSource` and before `updatePumpContacts`) and SHALL NEVER overwrite the GPU's live interior `phi` with the host grid potential (whose `rho` is frozen).
+ * - WHILE `gpuEngine` is active, THE sessionController module SHALL only push electrode target potentials to the GPU (`refreshElectrodes(state, false)` then `gpuEngine.uploadPhi(phi, true)` writing `electrodeState[0..16)`, after `setSource` and before `updatePumpContacts`), SHALL call `updatePumpContacts` from `applyLessonStep` electrode overrides and `refreshGpuElectrodes` whenever `hasActiveAcElectrode` differs from `params.hasAcElectrode` as well as pin/terminal changes, and SHALL NEVER overwrite the GPU's live interior `phi` with the host grid potential (whose `rho` is frozen).
  * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL await any active `pendingLessonPreparation`, dispose any active `gpuEngine`, rebuild `SimState` via `buildEngine()` and instantiate `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
  * - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
  * - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
@@ -70,7 +70,7 @@ import {
 import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.js';
 import { relaxDirichletPhi } from '../sim/poisson.js';
 import { WebGPUEngine } from '../webgpu/engine.js';
-import { type DecodedDiagnostics } from '../webgpu/layout.js';
+import { hasActiveAcElectrode, type DecodedDiagnostics } from '../webgpu/layout.js';
 import {
   paintStroke,
   paintCell,
@@ -2091,6 +2091,9 @@ export class SimulationSession {
         }
       }
       refreshElectrodes(this.state, false);
+      if (!structuralMaterialChange) {
+        options?.gpuEngine?.updatePumpContacts?.(this.state.pump);
+      }
     }
 
     // 6. Probes & Layers & Dock / Scope mode & Spotlight
@@ -2837,7 +2840,9 @@ export class SimulationController {
     const contactsChanged =
       !wasPinned ||
       this.state.pump.activeLowId !== prevLowId ||
-      this.state.pump.activeHighId !== prevHighId;
+      this.state.pump.activeHighId !== prevHighId ||
+      hasActiveAcElectrode(this.state.pump.electrodes) !==
+        Boolean(this.gpuEngine?.state.params.hasAcElectrode);
     this.pushGpuElectrodeState(contactsChanged);
   }
 

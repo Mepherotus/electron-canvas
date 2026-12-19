@@ -4,6 +4,7 @@
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
+ * - WHEN `refreshGpuElectrodes` or the animation frame loop pushes GPU electrode state, THE ui/app module SHALL call `updatePumpContacts` when `hasActiveAcElectrode(session.state.pump.electrodes)` differs from `gpuEngine.state.params.hasAcElectrode` as well as when the pin flag or active terminals change.
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
  * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
@@ -45,7 +46,7 @@ import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.
 import { WebGPUEngine } from '../webgpu/engine.js';
 import { requestSimDevice, WebGpuUnavailableError } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
-import { packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
+import { hasActiveAcElectrode, packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
 import { ViewportCamera, wheelZoomFactor, computeSafeRect, type ScreenRect } from './camera.js';
 import {
   paintStroke,
@@ -455,7 +456,9 @@ export class BrowserApp {
     if (
       !wasPinned ||
       this.session.state.pump.activeLowId !== prevLowId ||
-      this.session.state.pump.activeHighId !== prevHighId
+      this.session.state.pump.activeHighId !== prevHighId ||
+      hasActiveAcElectrode(this.session.state.pump.electrodes) !==
+        Boolean(this.gpuEngine.state.params.hasAcElectrode)
     ) {
       this.gpuEngine.updatePumpContacts(this.session.state.pump);
     }
@@ -1515,7 +1518,9 @@ export async function initApp(): Promise<void> {
     pushGpuElectrodeState(
       !wasPinned ||
         session.state.pump.activeLowId !== prevLowId ||
-        session.state.pump.activeHighId !== prevHighId,
+        session.state.pump.activeHighId !== prevHighId ||
+        hasActiveAcElectrode(session.state.pump.electrodes) !==
+          Boolean(gpuEngine?.state.params.hasAcElectrode),
     );
   }
 
@@ -3005,7 +3010,9 @@ export async function initApp(): Promise<void> {
       if (
         !wasPinned ||
         session.state.pump.activeLowId !== prevLowId ||
-        session.state.pump.activeHighId !== prevHighId
+        session.state.pump.activeHighId !== prevHighId ||
+        hasActiveAcElectrode(session.state.pump.electrodes) !==
+          Boolean(gpuEngine.state.params.hasAcElectrode)
       ) {
         gpuEngine.updatePumpContacts(session.state.pump);
       }

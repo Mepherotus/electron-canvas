@@ -19,7 +19,7 @@ import {
   resolveProbeColors,
 } from '../../src/ui/probes.js';
 import { buildSimState } from '../../src/sim/simState.js';
-import { createScene } from '../../src/sim/scene.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import * as diagnostics from '../../src/sim/diagnostics.js';
 
 describe('TimeSeriesRing', () => {
@@ -120,6 +120,63 @@ describe('evaluateProbe', () => {
 
     const val = evaluateProbe(voltmeter, engine);
     expect(val).toBeCloseTo(-5.0, 9);
+  });
+
+  test('DC vs active AC vs zero-amplitude AC closed-switch voltmeter gauge: dPhi on DC and zero-amp AC, -int E.dl on active AC', () => {
+    const makeState = () => {
+      const scene = createScene(30, 18, 1234);
+      paintRect(scene, 2, 4, 6, 14, MaterialCode.ContactMinus);
+      paintRect(scene, 24, 4, 28, 14, MaterialCode.ContactPlus);
+      scene.source = { voltage: 4, on: true };
+      scene.switchOpen = false;
+      const state = buildSimState(scene);
+      const { nx, ny, dx } = state.grid;
+      const stride = nx + 1;
+      for (let j = 0; j <= ny; j++) {
+        for (let i = 0; i <= nx; i++) {
+          state.grid.phi[j * stride + i] = 0.1 * i * dx;
+        }
+      }
+      state.grid.ex.fill(0.5);
+      return state;
+    };
+
+    const probe: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'Voltmeter 1',
+      ax: 10,
+      ay: 10,
+      bx: 20,
+      by: 10,
+    };
+
+    const configure = (
+      state: ReturnType<typeof makeState>,
+      mode: 'dc' | 'ac',
+      acAmplitude: number,
+    ) => {
+      for (const el of state.pump.electrodes) {
+        el.config.mode = mode;
+        el.config.acAmplitude = acAmplitude;
+      }
+      for (const cfg of state.scene.electrodes ?? []) {
+        cfg.mode = mode;
+        cfg.acAmplitude = acAmplitude;
+      }
+    };
+
+    const dcState = makeState();
+    configure(dcState, 'dc', 0);
+    expect(evaluateProbe(probe, dcState)).toBeCloseTo(1.0, 4);
+
+    const zeroAcState = makeState();
+    configure(zeroAcState, 'ac', 0);
+    expect(evaluateProbe(probe, zeroAcState)).toBeCloseTo(1.0, 4);
+
+    const acState = makeState();
+    configure(acState, 'ac', 4.0);
+    expect(evaluateProbe(probe, acState)).toBeCloseTo(-5.0, 4);
   });
 
   test('evaluates ammeter with axis-aligned horizontal and vertical lines', () => {

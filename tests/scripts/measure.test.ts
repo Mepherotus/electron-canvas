@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, RTX worker pool, non-finite JSON encoding, and browser bundle safety.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
@@ -591,6 +591,261 @@ describe('runInChromeTab CDP runner', () => {
     ]);
   });
 
+  it('retries transient missing/destroyed execution-context readiness errors until ready', async () => {
+    const events: string[] = [];
+    let readyCalls = 0;
+
+    const fakeTransport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        events.push(`http:${method}:${url}`);
+        if (method === 'PUT') {
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: 'tab-retry',
+              webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/page/tab-retry',
+            },
+          };
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket(wsUrl) {
+        events.push(`ws:connect:${wsUrl}`);
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.evaluate') {
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('document.readyState === "complete"')) {
+                readyCalls++;
+                events.push(`cdp:ready:${readyCalls}`);
+                if (readyCalls === 1) {
+                  throw new Error(
+                    'CDP Runtime.evaluate failed: Cannot find default execution context',
+                  );
+                }
+                if (readyCalls === 2) {
+                  throw new Error(
+                    'CDP Runtime.evaluate failed: Execution context was destroyed.',
+                  );
+                }
+                return { result: { value: true } };
+              }
+              if (expr.includes('__ecBrowserRun =')) {
+                events.push('cdp:inject');
+                return { result: { value: undefined } };
+              }
+              if (expr.includes('globalThis.__ecBrowserRun ?')) {
+                events.push('cdp:poll');
+                return { result: { value: { status: 'done' } } };
+              }
+              if (expr === 'globalThis.__ecBrowserRun.json') {
+                events.push('cdp:fetch-json');
+                return {
+                  result: {
+                    value: stringifyWithNonFinite({ ok: true, missing: Number.NaN }),
+                  },
+                };
+              }
+            }
+            return {};
+          },
+          async close() {
+            events.push('ws:close');
+          },
+        };
+      },
+      async sleep(ms) {
+        events.push(`sleep:${ms}`);
+      },
+      now: (() => {
+        let t = 0;
+        return () => (t += 10);
+      })(),
+    };
+
+    const out = await runInChromeTab<{ ok: boolean; missing: number }>(
+      'http://127.0.0.1:9333',
+      '(() => { globalThis.__ecBrowserRun = { status: "running" }; })()',
+      {
+        transport: fakeTransport,
+        readyPollMs: 25,
+        readyTimeoutMs: 1_000,
+        onConsole: () => {},
+      },
+    );
+
+    expect(out.ok).toBe(true);
+    expect(Number.isNaN(out.missing)).toBe(true);
+    expect(readyCalls).toBe(3);
+    expect(events).toEqual([
+      'http:PUT:http://127.0.0.1:9333/json/new?http%3A%2F%2F127.0.0.1%3A9333%2Fjson%2Fversion',
+      'ws:connect:ws://127.0.0.1:9333/devtools/page/tab-retry',
+      'cdp:ready:1',
+      'sleep:25',
+      'cdp:ready:2',
+      'sleep:25',
+      'cdp:ready:3',
+      'cdp:inject',
+      'cdp:poll',
+      'cdp:fetch-json',
+      'ws:close',
+      'http:GET:http://127.0.0.1:9333/json/close/tab-retry',
+    ]);
+  });
+
+  it('times out cleanly and closes the tab when transient execution-context errors persist past readyTimeoutMs', async () => {
+    const events: string[] = [];
+    let readyCalls = 0;
+
+    const fakeTransport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        events.push(`http:${method}:${url}`);
+        if (method === 'PUT') {
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: 'tab-timeout',
+              webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/page/tab-timeout',
+            },
+          };
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket(wsUrl) {
+        events.push(`ws:connect:${wsUrl}`);
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.evaluate') {
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('document.readyState === "complete"')) {
+                readyCalls++;
+                events.push(`cdp:ready:${readyCalls}`);
+                const message =
+                  readyCalls % 2 === 1
+                    ? 'CDP Runtime.evaluate failed: Cannot find default execution context'
+                    : 'CDP Runtime.evaluate failed: Execution context was destroyed.';
+                throw new Error(message);
+              }
+            }
+            return {};
+          },
+          async close() {
+            events.push('ws:close');
+          },
+        };
+      },
+      async sleep(ms) {
+        events.push(`sleep:${ms}`);
+      },
+      now: (() => {
+        let t = 0;
+        return () => (t += 10);
+      })(),
+    };
+
+    await expect(
+      runInChromeTab(
+        'http://127.0.0.1:9333',
+        '(() => { globalThis.__ecBrowserRun = { status: "running" }; })()',
+        {
+          transport: fakeTransport,
+          readyPollMs: 15,
+          readyTimeoutMs: 35,
+          onConsole: () => {},
+        },
+      ),
+    ).rejects.toThrow('Timed out after 35 ms waiting for document.readyState');
+
+    expect(readyCalls).toBe(3);
+    expect(events).toEqual([
+      'http:PUT:http://127.0.0.1:9333/json/new?http%3A%2F%2F127.0.0.1%3A9333%2Fjson%2Fversion',
+      'ws:connect:ws://127.0.0.1:9333/devtools/page/tab-timeout',
+      'cdp:ready:1',
+      'sleep:15',
+      'cdp:ready:2',
+      'sleep:15',
+      'cdp:ready:3',
+      'sleep:15',
+      'ws:close',
+      'http:GET:http://127.0.0.1:9333/json/close/tab-timeout',
+    ]);
+  });
+
+  it('rethrows non-transient readiness errors immediately and still closes the tab', async () => {
+    const events: string[] = [];
+    let readyCalls = 0;
+
+    const fakeTransport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        events.push(`http:${method}:${url}`);
+        if (method === 'PUT') {
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: 'tab-fatal',
+              webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/page/tab-fatal',
+            },
+          };
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket(wsUrl) {
+        events.push(`ws:connect:${wsUrl}`);
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.evaluate') {
+              const expr = String(params?.expression ?? '');
+              if (expr.includes('document.readyState === "complete"')) {
+                readyCalls++;
+                events.push(`cdp:ready:${readyCalls}`);
+                throw new Error('CDP Runtime.evaluate failed: Target closed');
+              }
+            }
+            return {};
+          },
+          async close() {
+            events.push('ws:close');
+          },
+        };
+      },
+      async sleep(ms) {
+        events.push(`sleep:${ms}`);
+      },
+      now: (() => {
+        let t = 0;
+        return () => (t += 10);
+      })(),
+    };
+
+    await expect(
+      runInChromeTab(
+        'http://127.0.0.1:9333',
+        '(() => { globalThis.__ecBrowserRun = { status: "running" }; })()',
+        {
+          transport: fakeTransport,
+          readyPollMs: 15,
+          readyTimeoutMs: 1_000,
+          onConsole: () => {},
+        },
+      ),
+    ).rejects.toThrow('Target closed');
+
+    expect(readyCalls).toBe(1);
+    expect(events).toEqual([
+      'http:PUT:http://127.0.0.1:9333/json/new?http%3A%2F%2F127.0.0.1%3A9333%2Fjson%2Fversion',
+      'ws:connect:ws://127.0.0.1:9333/devtools/page/tab-fatal',
+      'cdp:ready:1',
+      'ws:close',
+      'http:GET:http://127.0.0.1:9333/json/close/tab-fatal',
+    ]);
+  });
+
   it('aborts runInChromeTab immediately before opening a tab if AbortSignal is pre-aborted', async () => {
     const controller = new AbortController();
     controller.abort(new Error('pre-aborted run'));
@@ -879,6 +1134,35 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         iHot: 1.4,
         meanFreeCold: 10,
         meanFreeHot: 10,
+      };
+    case 'rcAc':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'rcAc',
+        scene: job.scene,
+        frequency: job.frequency,
+        gain: job.frequency <= 0.01 ? 0.8 : 0.15,
+        ampIn: 4.0,
+        ampOut: 3.2,
+        vppFundIn: 8.0,
+        vppFundOut: 6.4,
+        vppRawIn: 8.2,
+        vppRawOut: 6.6,
+        gaugeRelDiff: job.scene === 'f10-rc-lowpass' && job.frequency <= 0.01 ? 0.02 : null,
+      };
+    case 'rcDc':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'rcDc',
+        scene: job.scene,
+        tau63: job.seed * 0.5 + 1,
+        fc: 0.01,
+        vCapFinal: 8.0,
+        vOutDc: job.scene === 'f11-rc-highpass' ? 0.05 : 7.9,
+        iInExact: 0.0001 * job.seed,
+        condCrossPerStep: 0,
+        sagPct: 0.5,
+        freedSlots: 0,
       };
   }
 }

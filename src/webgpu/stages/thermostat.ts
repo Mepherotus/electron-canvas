@@ -5,7 +5,7 @@
  * @invariants
  * - IF `params.heatExchangeRate <= 0.0` or `params.dt <= 0.0`, THEN THE stages/thermostat module SHALL exit `thermostatNuclei` and `thermostatElectrons` without modifying velocities.
  * - WHEN `thermostatElectrons` executes, THE stages/thermostat module SHALL integrate Dunkel–Hänggi relativistic momentum-space Ornstein-Uhlenbeck damping (`gammaEff = params.heatExchangeRate / gamma0`) and `gamma0`-weighted unscaled Fluctuation-Dissipation kicks (`u1 = u0 * damping + sigmaU * norm`, `u1 / sqrt(1 + |u1|^2 / c^2)`) on active electrons (`bound == 1u || bound == 0u`), applying the same Maxwell–Jüttner Langevin update (`STREAM_THERMO_FREE`) to free electrons independently of `paramDampedWall()`.
- * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, evaluating `PROBE_TYPE_VOLTMETER` via `samplePhi(b) - samplePhi(a)` when `params.switchOpen == 0u` and (`abs(dPhi) > 1e-12` or `paramHasElectrodes()`) and via parallel `-\int E \cdot dl` reduction otherwise, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
+ * - WHEN `encodeFinishStep` is dispatched, THE stages/thermostat module SHALL increment `stepState.step` by `1u` and execute `reduceDiagnostics` across 17 workgroups, evaluating `PROBE_TYPE_VOLTMETER` via `samplePhi(b) - samplePhi(a)` when `params.switchOpen == 0u && !paramHasAcElectrode()` and (`abs(dPhi) > 1e-12` or `paramHasElectrodes()`) and via parallel `-\int E \cdot dl` reduction otherwise, reducing `PROBE_TYPE_AMMETER` via a 5-slice Gaussian-weighted (`[0.1, 0.2, 0.4, 0.2, 0.1]`, offsets `[-2, -1, 0, +1, +2]`) Eulerian `jx`/`jy` band integral over `fieldJ`, and in workgroup `16u` sampling 32 spatial `(phi, eTangential)` points along the primary voltmeter segment (or horizontal midline) into `probeResults[16..31]` (`7/8` total storage buffers).
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
  * @see ../../../docs/adr/0010-inelastic-wall-restitution-and-optical-phonon-drag.md
  * @see ../../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
@@ -292,7 +292,7 @@ fn reduceDiagnostics(
     let by = probe.bounds.w;
 
     let samples = select(200u, probe.samples, probe.samples > 0u);
-    if (params.switchOpen == 0u) {
+    if (params.switchOpen == 0u && !paramHasAcElectrode()) {
       let dPhi = samplePhi(vec2<f32>(bx, by)) - samplePhi(vec2<f32>(ax, ay));
       if (abs(dPhi) > 1e-12 || paramHasElectrodes()) {
         if (tid == 0u) {

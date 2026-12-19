@@ -1,6 +1,6 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runRcAcJob`, `runRcDcJob`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
@@ -11,6 +11,7 @@
  * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, contiguous half-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, and the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) plus `3` `stepIndex: 3` (`8 V AC, f = 0.25`) `iAcRms` jobs when `includeL04Matrix` is enabled.
  * - WHEN `advanceDcSteps` runs an unsampled DC warmup, THE collector SHALL step the active engine in chunks, advance `advanceClock` and `simTime` bookkeeping, and await `onSubmittedWorkDone` after every chunk.
  * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds.
+ * - WHEN `includeRcFeasibility` is enabled, THE collector SHALL append exactly `12` `rcAc` jobs (2 scenes x 2 frequencies x 3 seeds, `estimatedCostSteps` `17,600` at `f <= 0.01` and `4,800` otherwise) and `6` `rcDc` jobs (2 scenes x 3 seeds, `estimatedCostSteps` `16,000`) last, run them through the locked `rcFilterScenes` builders under `DEFAULT_WORLD`, compute single-tone DFT fundamental amplitudes/gains plus `Vpp_raw`, `40`-instant LP `f = 0.005` `snap.phi` gauge relative difference, DC `tau63`/`fc`/`V_out(DC)`/`sagPct`/`iInExact`/`condCrossPerStep`/`freedSlots`, and expose the aggregate as `rcFeasibility` (`null` when disabled).
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -47,6 +48,17 @@ import {
 } from '../../../src/webgpu/evaluators.js';
 import { WebGPUEngine } from '../../../src/webgpu/engine.js';
 import { SimulationController, SimulationSession } from '../../../src/ui/sessionController.js';
+import {
+  buildRcHighPassScene,
+  buildRcLowPassScene,
+  RC_AC_FREQUENCIES,
+  RC_AC_PEAK_VOLTAGE,
+  RC_DC_VOLTAGE,
+  RC_SCENE_IDS,
+  type RcDriveSpec,
+  type RcSceneBuild,
+  type RcSceneId,
+} from './rcFilterScenes.js';
 
 export function mean(values: readonly number[]): number {
   if (values.length === 0) return 0;
@@ -146,6 +158,22 @@ export const L04_MID_AMMETER = {
   x1: 35,
   y1: 25,
 } as const;
+
+/** Phase 6.0 RC feasibility windows and job costs. */
+export const RC_AC_WARM_STEPS = 1_600;
+export const RC_AC_LOW_FREQ_WINDOW_STEPS = 16_000;
+export const RC_AC_HIGH_FREQ_WINDOW_STEPS = 3_200;
+export const RC_AC_LOW_FREQ_STEPS_PER_FRAME = 16;
+export const RC_AC_HIGH_FREQ_STEPS_PER_FRAME = 4;
+export const RC_AC_LOW_FREQ_COST_STEPS = 17_600;
+export const RC_AC_HIGH_FREQ_COST_STEPS = 4_800;
+export const RC_DC_STEPS_PER_FRAME = 16;
+export const RC_DC_WARM_FRAMES = 200;
+export const RC_DC_BLOCK_FRAMES = 800;
+export const RC_DC_BLOCK_STEPS = RC_DC_BLOCK_FRAMES * RC_DC_STEPS_PER_FRAME;
+export const RC_DC_COST_STEPS = RC_DC_BLOCK_STEPS + RC_DC_WARM_FRAMES * RC_DC_STEPS_PER_FRAME;
+export const RC_TAU63_TARGET = 0.6321205588;
+export const RC_GAUGE_SAMPLE_EVERY_FRAMES = 25;
 
 /** L04 DC matrix conditions: 6 bias/temperature points x 3 seeds at `16,000` steps. */
 export const L04_DC_MATRIX_CONDITIONS = [
@@ -370,6 +398,37 @@ export interface L04DcConditionResult {
   freedSlots: number;
 }
 
+export interface RcAcSummary {
+  scene: RcSceneId;
+  frequency: number;
+  gainSeedMeans: number[];
+  ampInSeedMeans: number[];
+  ampOutSeedMeans: number[];
+  vppFundInSeedMeans: number[];
+  vppFundOutSeedMeans: number[];
+  vppRawInSeedMeans: number[];
+  vppRawOutSeedMeans: number[];
+  gaugeRelDiffSeedMeans: number[];
+}
+
+export interface RcDcSummary {
+  scene: RcSceneId;
+  tau63SeedMeans: number[];
+  fcSeedMeans: number[];
+  vCapFinalSeedMeans: number[];
+  vOutDcSeedMeans: number[];
+  iInExactSeedMeans: number[];
+  iInExactMean: number;
+  condCrossPerStepSeedMeans: number[];
+  sagPctSeedMeans: number[];
+  freedSlotsSeedMeans: number[];
+}
+
+export interface RcFeasibilitySummary {
+  ac: RcAcSummary[];
+  dc: RcDcSummary[];
+}
+
 export interface LessonContractsArtifact {
   generatedAt: string;
   adapter: string;
@@ -392,6 +451,7 @@ export interface LessonContractsArtifact {
   l08SteadyDc: L08SteadyDcSummary | null;
   l10Mosfet: L10MosfetSummary | null;
   metalTempSweep: MetalTempSweepSummary | null;
+  rcFeasibility?: RcFeasibilitySummary | null;
 }
 
 export interface PlannedStep {
@@ -422,8 +482,30 @@ export interface CollectLessonContractsOptions {
   includeL08SteadyDc?: boolean;
   includeL10Mosfet?: boolean;
   includeMetalTempSweep?: boolean;
+  includeRcFeasibility?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
+
+/** Exact opt-in RC feasibility options: all non-RC switches disabled, `18` atomic RC jobs. */
+export const RC_FEASIBILITY_OPTIONS: CollectLessonContractsOptions = {
+  presetIds: [],
+  includeSandboxSmoke: false,
+  includeSiliconSweep: false,
+  includeInductorTransient: false,
+  includeEdgeDensity: false,
+  includePsuWaveContract: false,
+  includeZeroBiasContract: false,
+  includeL03NeckScaling: false,
+  includeL04DcStep1: false,
+  includeL04Matrix: false,
+  includeTier1ZeroBiasEquilibrium: false,
+  includeTier1BilateralOhmic: false,
+  includeL07ExtrinsicDoping: false,
+  includeL08SteadyDc: false,
+  includeL10Mosfet: false,
+  includeMetalTempSweep: false,
+  includeRcFeasibility: true,
+};
 
 export type ContractJob =
   | {
@@ -545,6 +627,23 @@ export type ContractJob =
       kind: 'metalTempSweep';
       seed: number;
       seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'rcAc';
+      scene: RcSceneId;
+      frequency: number;
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'rcDc';
+      scene: RcSceneId;
+      seed: number;
+      seedIndex: number;
     };
 
 export type ContractJobResult =
@@ -656,6 +755,33 @@ export type ContractJobResult =
       iHot: number;
       meanFreeCold: number;
       meanFreeHot: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'rcAc';
+      scene: RcSceneId;
+      frequency: number;
+      gain: number;
+      ampIn: number;
+      ampOut: number;
+      vppFundIn: number;
+      vppFundOut: number;
+      vppRawIn: number;
+      vppRawOut: number;
+      gaugeRelDiff: number | null;
+    }
+  | {
+      jobIndex: number;
+      kind: 'rcDc';
+      scene: RcSceneId;
+      tau63: number;
+      fc: number;
+      vCapFinal: number;
+      vOutDc: number;
+      iInExact: number;
+      condCrossPerStep: number;
+      sagPct: number;
+      freedSlots: number;
     };
 
 export interface SummarizeLessonContractsMeta {
@@ -1019,6 +1145,7 @@ interface ResolvedCollectorConfig {
   includeL08SteadyDc: boolean;
   includeL10Mosfet: boolean;
   includeMetalTempSweep: boolean;
+  includeRcFeasibility: boolean;
 }
 
 function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
@@ -1049,6 +1176,7 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     includeL08SteadyDc: opts.includeL08SteadyDc ?? true,
     includeL10Mosfet: opts.includeL10Mosfet ?? true,
     includeMetalTempSweep: opts.includeMetalTempSweep ?? true,
+    includeRcFeasibility: opts.includeRcFeasibility ?? false,
   };
 }
 
@@ -1294,6 +1422,38 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
         seed: cfg.seeds[seedIndex]!,
         seedIndex,
       });
+    }
+  }
+
+  if (cfg.includeRcFeasibility) {
+    for (const scene of RC_SCENE_IDS) {
+      for (const frequency of RC_AC_FREQUENCIES) {
+        const estimatedCostSteps =
+          frequency <= 0.01 ? RC_AC_LOW_FREQ_COST_STEPS : RC_AC_HIGH_FREQ_COST_STEPS;
+        for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+          jobs.push({
+            jobIndex: jobs.length,
+            estimatedCostSteps,
+            kind: 'rcAc',
+            scene,
+            frequency,
+            seed: cfg.seeds[seedIndex]!,
+            seedIndex,
+          });
+        }
+      }
+    }
+    for (const scene of RC_SCENE_IDS) {
+      for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+        jobs.push({
+          jobIndex: jobs.length,
+          estimatedCostSteps: RC_DC_COST_STEPS,
+          kind: 'rcDc',
+          scene,
+          seed: cfg.seeds[seedIndex]!,
+          seedIndex,
+        });
+      }
     }
   }
 
@@ -2086,6 +2246,318 @@ async function runMetalTempSweepSeed(
   };
 }
 
+function buildRcScene(scene: RcSceneId, seed: number, drive: RcDriveSpec): RcSceneBuild {
+  return scene === 'f10-rc-lowpass'
+    ? buildRcLowPassScene(seed, drive)
+    : buildRcHighPassScene(seed, drive);
+}
+
+function createRcSession(build: RcSceneBuild): SimulationSession {
+  const session = new SimulationSession('sandbox-editor');
+  session.scene = build.scene;
+  session.probes = build.probes.map((probe) => ({ ...probe }));
+  session.world = resolveWorldSettings(DEFAULT_WORLD);
+  session.worldOverrides = undefined;
+  session.lastGateVoltage = undefined;
+  session.stepsPerFrame = 4;
+  session.running = false;
+  return session;
+}
+
+function dftAmplitude(
+  times: readonly number[],
+  values: readonly number[],
+  frequency: number,
+): number {
+  const n = values.length;
+  if (n === 0) return Number.NaN;
+  let meanValue = 0;
+  for (let k = 0; k < n; k++) meanValue += values[k]!;
+  meanValue /= n;
+  let re = 0;
+  let im = 0;
+  for (let k = 0; k < n; k++) {
+    const centered = values[k]! - meanValue;
+    const phase = 2 * Math.PI * frequency * times[k]!;
+    re += centered * Math.cos(phase);
+    im -= centered * Math.sin(phase);
+  }
+  return (2 / n) * Math.hypot(re, im);
+}
+
+function sampleRange(values: readonly number[]): number {
+  if (values.length === 0) return Number.NaN;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return max - min;
+}
+
+function rcTau63(vStep: readonly number[], target: number, frameTime: number): number {
+  const n = vStep.length;
+  if (n === 0) return Number.NaN;
+  if (vStep[0]! >= target) return frameTime;
+  for (let j = 1; j < n; j++) {
+    const prev = vStep[j - 1]!;
+    const cur = vStep[j]!;
+    if (cur >= target) {
+      const dv = cur - prev;
+      if (dv <= 0) return (j + 1) * frameTime;
+      return j * frameTime + ((target - prev) / dv) * frameTime;
+    }
+  }
+  return Number.NaN;
+}
+
+function rcLpBoundAboveCount(snap: GpuSnap): number {
+  let count = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
+    const x = snap.electrons.x[i]!;
+    const y = snap.electrons.y[i]!;
+    if (x >= 53 && x <= 65 && y >= 32) count++;
+  }
+  return count;
+}
+
+function rcHpBoundRightCount(snap: GpuSnap): number {
+  let count = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
+    const x = snap.electrons.x[i]!;
+    const y = snap.electrons.y[i]!;
+    if (x >= 48 && y >= 27 && y <= 37) count++;
+  }
+  return count;
+}
+
+export async function runRcAcJob(
+  device: GPUDevice,
+  sceneId: RcSceneId,
+  frequency: number,
+  seed: number,
+): Promise<{
+  gain: number;
+  ampIn: number;
+  ampOut: number;
+  vppFundIn: number;
+  vppFundOut: number;
+  vppRawIn: number;
+  vppRawOut: number;
+  gaugeRelDiff: number | null;
+}> {
+  const drive: RcDriveSpec = {
+    mode: 'ac',
+    peakVoltage: RC_AC_PEAK_VOLTAGE,
+    frequency,
+  };
+  const build = buildRcScene(sceneId, seed, drive);
+  const session = createRcSession(build);
+  const lowFreq = frequency <= 0.01;
+  const spf = lowFreq ? RC_AC_LOW_FREQ_STEPS_PER_FRAME : RC_AC_HIGH_FREQ_STEPS_PER_FRAME;
+  const windowSteps = lowFreq ? RC_AC_LOW_FREQ_WINDOW_STEPS : RC_AC_HIGH_FREQ_WINDOW_STEPS;
+  session.stepsPerFrame = spf;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.syncGpuProbes();
+    ctrl.session.running = true;
+    const probes = ctrl.session.probes;
+    const vInIdx = probes.findIndex((p) => p.label === 'V_in');
+    const vOutIdx = probes.findIndex((p) => p.label === 'V_out');
+    if (vInIdx < 0 || vOutIdx < 0) {
+      throw new Error(`RC AC job missing V_in/V_out probes on ${sceneId}`);
+    }
+    const capProbe = probes[vOutIdx]!;
+    if (capProbe.type !== 'voltmeter') {
+      throw new Error('RC AC job V_out probe is not a voltmeter');
+    }
+    const warmFrames = Math.round(RC_AC_WARM_STEPS / spf);
+    const windowFrames = Math.round(windowSteps / spf);
+    const times: number[] = [];
+    const vInValues: number[] = [];
+    const vOutValues: number[] = [];
+    const gaugeTimes: number[] = [];
+    const gaugePhi: number[] = [];
+    const gaugeEdl: number[] = [];
+
+    for (let f = 1; f <= warmFrames + windowFrames; f++) {
+      const diag = await ctrl.stepFrameSettled();
+      if (!diag) throw new Error(`RC AC job ${sceneId} f=${frequency} returned null diagnostics`);
+      if (f <= warmFrames) continue;
+      const m = f - warmFrames;
+      const t = ctrl.simTime;
+      const vIn = diag.probeResults[vInIdx] ?? 0;
+      const vOut = diag.probeResults[vOutIdx] ?? 0;
+      times.push(t);
+      vInValues.push(vIn);
+      vOutValues.push(vOut);
+      if (
+        sceneId === 'f10-rc-lowpass' &&
+        lowFreq &&
+        m % RC_GAUGE_SAMPLE_EVERY_FRAMES === 0
+      ) {
+        const snap = await ctrl.gpuEngine!.readSnapshot();
+        if (!snap.phi) throw new Error('RC LP gauge snapshot missing phi');
+        ctrl.state.grid.phi.set(snap.phi);
+        const dPhi =
+          ctrl.state.grid.samplePhi(capProbe.bx, capProbe.by) -
+          ctrl.state.grid.samplePhi(capProbe.ax, capProbe.ay);
+        gaugeTimes.push(t);
+        gaugePhi.push(dPhi);
+        gaugeEdl.push(vOut);
+      }
+    }
+
+    const ampIn = dftAmplitude(times, vInValues, frequency);
+    const ampOut = dftAmplitude(times, vOutValues, frequency);
+    const gain = ampOut / ampIn;
+    let gaugeRelDiff: number | null = null;
+    if (gaugePhi.length > 0) {
+      const ampPhi = dftAmplitude(gaugeTimes, gaugePhi, frequency);
+      const ampEdl40 = dftAmplitude(gaugeTimes, gaugeEdl, frequency);
+      gaugeRelDiff = Math.abs(ampPhi - ampEdl40) / Math.max(1e-9, ampEdl40);
+    }
+    return {
+      gain,
+      ampIn,
+      ampOut,
+      vppFundIn: 2 * ampIn,
+      vppFundOut: 2 * ampOut,
+      vppRawIn: sampleRange(vInValues),
+      vppRawOut: sampleRange(vOutValues),
+      gaugeRelDiff,
+    };
+  } finally {
+    if (ctrl.gpuEngine) {
+      ctrl.gpuEngine.destroy();
+      ctrl.gpuEngine = null;
+    }
+    resetMaterialsToDefault();
+  }
+}
+
+export async function runRcDcJob(
+  device: GPUDevice,
+  sceneId: RcSceneId,
+  seed: number,
+): Promise<{
+  tau63: number;
+  fc: number;
+  vCapFinal: number;
+  vOutDc: number;
+  iInExact: number;
+  condCrossPerStep: number;
+  sagPct: number;
+  freedSlots: number;
+}> {
+  const drive: RcDriveSpec = { mode: 'dc', voltage: RC_DC_VOLTAGE };
+  const build = buildRcScene(sceneId, seed, drive);
+  const session = createRcSession(build);
+  session.stepsPerFrame = RC_DC_STEPS_PER_FRAME;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.syncGpuProbes();
+    ctrl.session.running = true;
+    const probes = ctrl.session.probes;
+    const vOutIdx = probes.findIndex((p) => p.label === 'V_out');
+    const capLabel = sceneId === 'f10-rc-lowpass' ? 'V_out' : 'V_cap';
+    const capProbeIdx = probes.findIndex((p) => p.label === capLabel);
+    const ammeters = probes.filter((p) => p.type === 'ammeter');
+    const inCounterIdx = ammeters.findIndex((p) => p.label === 'I_in');
+    const midCounterIdx = ammeters.findIndex((p) => p.label === 'I_mid');
+    if (
+      vOutIdx < 0 ||
+      capProbeIdx < 0 ||
+      inCounterIdx < 0 ||
+      midCounterIdx < 0
+    ) {
+      throw new Error(`RC DC job missing probes on ${sceneId}`);
+    }
+
+    const vStep: number[] = [];
+    let lastWarmDiag: Awaited<ReturnType<SimulationController['stepFrameSettled']>> = null;
+    for (let f = 1; f <= RC_DC_WARM_FRAMES; f++) {
+      lastWarmDiag = await ctrl.stepFrameSettled();
+      if (!lastWarmDiag) {
+        throw new Error(`RC DC job ${sceneId} warm frame ${f} returned null diagnostics`);
+      }
+      vStep.push(lastWarmDiag.probeResults[capProbeIdx] ?? 0);
+    }
+    if (!lastWarmDiag) {
+      throw new Error(`RC DC job ${sceneId} produced no warm diagnostics`);
+    }
+    const snapWarm = await ctrl.gpuEngine!.readSnapshot();
+    const cMidWarm = lastWarmDiag.counters[midCounterIdx] ?? 0;
+
+    const q: number[] = [];
+    const vCap: number[] = [];
+    const vOut: number[] = [];
+    let lastDiag: Awaited<ReturnType<SimulationController['stepFrameSettled']>> = lastWarmDiag;
+    for (let m = 1; m <= RC_DC_BLOCK_FRAMES; m++) {
+      lastDiag = await ctrl.stepFrameSettled();
+      if (!lastDiag) {
+        throw new Error(`RC DC job ${sceneId} block frame ${m} returned null diagnostics`);
+      }
+      q.push(-(lastDiag.counters[inCounterIdx] ?? 0));
+      vCap.push(lastDiag.probeResults[capProbeIdx] ?? 0);
+      vOut.push(lastDiag.probeResults[vOutIdx] ?? 0);
+    }
+    if (!lastDiag) {
+      throw new Error(`RC DC job ${sceneId} produced no block diagnostics`);
+    }
+    const snapEnd = await ctrl.gpuEngine!.readSnapshot();
+    const cMidEnd = lastDiag.counters[midCounterIdx] ?? 0;
+
+    const vCapEarly = mean(vCap.slice(0, 400));
+    const vCapLate = mean(vCap.slice(400, 800));
+    const invCapEarly = Math.abs(vCapEarly);
+    const sagPct =
+      ((invCapEarly - Math.abs(vCapLate)) / Math.max(1e-6, invCapEarly)) * 100;
+    const spf = Math.max(1, ctrl.session.stepsPerFrame);
+    const dt = ctrl.session.world.dt;
+    const frameTime = spf * dt;
+    const t63 = rcTau63(vStep, RC_TAU63_TARGET * vCapLate, frameTime);
+    const fc = 1 / (2 * Math.PI * t63);
+    const qEarly = mean(q.slice(0, 400));
+    const qLate = mean(q.slice(400, 800));
+    const iInExact = (qLate - qEarly) / (400 * spf * dt);
+    const vOutDc = mean(vOut);
+    const condCrossPerStep =
+      sceneId === 'f10-rc-lowpass'
+        ? Math.abs(
+            cMidEnd -
+              cMidWarm -
+              (rcLpBoundAboveCount(snapEnd) - rcLpBoundAboveCount(snapWarm)),
+          ) / RC_DC_BLOCK_STEPS
+        : Math.abs(
+            cMidEnd -
+              cMidWarm +
+              (rcHpBoundRightCount(snapEnd) - rcHpBoundRightCount(snapWarm)),
+          ) / RC_DC_BLOCK_STEPS;
+    return {
+      tau63: t63,
+      fc,
+      vCapFinal: vCapLate,
+      vOutDc,
+      iInExact,
+      condCrossPerStep,
+      sagPct,
+      freedSlots: l04FreedSlotCount(ctrl, snapEnd),
+    };
+  } finally {
+    if (ctrl.gpuEngine) {
+      ctrl.gpuEngine.destroy();
+      ctrl.gpuEngine = null;
+    }
+    resetMaterialsToDefault();
+  }
+}
+
 export async function runContractJob(
   device: GPUDevice,
   job: ContractJob,
@@ -2202,6 +2674,25 @@ export async function runContractJob(
     case 'metalTempSweep': {
       const res = await runMetalTempSweepSeed(job.seed, device);
       return { jobIndex: job.jobIndex, kind: 'metalTempSweep', ...res };
+    }
+    case 'rcAc': {
+      const res = await runRcAcJob(device, job.scene, job.frequency, job.seed);
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'rcAc',
+        scene: job.scene,
+        frequency: job.frequency,
+        ...res,
+      };
+    }
+    case 'rcDc': {
+      const res = await runRcDcJob(device, job.scene, job.seed);
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'rcDc',
+        scene: job.scene,
+        ...res,
+      };
     }
   }
 }
@@ -2761,6 +3252,95 @@ export function summarizeLessonContracts(
     };
   }
 
+  let rcFeasibility: RcFeasibilitySummary | null = null;
+  if (cfg.includeRcFeasibility) {
+    const ac: RcAcSummary[] = [];
+    for (const scene of RC_SCENE_IDS) {
+      for (const frequency of RC_AC_FREQUENCIES) {
+        const gainSeedMeans: number[] = [];
+        const ampInSeedMeans: number[] = [];
+        const ampOutSeedMeans: number[] = [];
+        const vppFundInSeedMeans: number[] = [];
+        const vppFundOutSeedMeans: number[] = [];
+        const vppRawInSeedMeans: number[] = [];
+        const vppRawOutSeedMeans: number[] = [];
+        const gaugeRelDiffSeedMeans: number[] = [];
+        for (let k = 0; k < cfg.seeds.length; k++) {
+          const seed = cfg.seeds[k]!;
+          const res = nextResult(
+            'rcAc',
+            (j) =>
+              j.scene === scene &&
+              j.frequency === frequency &&
+              j.seed === seed &&
+              j.seedIndex === k,
+          );
+          gainSeedMeans.push(res.gain);
+          ampInSeedMeans.push(res.ampIn);
+          ampOutSeedMeans.push(res.ampOut);
+          vppFundInSeedMeans.push(res.vppFundIn);
+          vppFundOutSeedMeans.push(res.vppFundOut);
+          vppRawInSeedMeans.push(res.vppRawIn);
+          vppRawOutSeedMeans.push(res.vppRawOut);
+          if (scene === 'f10-rc-lowpass' && frequency <= 0.01) {
+            gaugeRelDiffSeedMeans.push(res.gaugeRelDiff ?? Number.NaN);
+          }
+        }
+        ac.push({
+          scene,
+          frequency,
+          gainSeedMeans,
+          ampInSeedMeans,
+          ampOutSeedMeans,
+          vppFundInSeedMeans,
+          vppFundOutSeedMeans,
+          vppRawInSeedMeans,
+          vppRawOutSeedMeans,
+          gaugeRelDiffSeedMeans,
+        });
+      }
+    }
+    const dc: RcDcSummary[] = [];
+    for (const scene of RC_SCENE_IDS) {
+      const tau63SeedMeans: number[] = [];
+      const fcSeedMeans: number[] = [];
+      const vCapFinalSeedMeans: number[] = [];
+      const vOutDcSeedMeans: number[] = [];
+      const iInExactSeedMeans: number[] = [];
+      const condCrossPerStepSeedMeans: number[] = [];
+      const sagPctSeedMeans: number[] = [];
+      const freedSlotsSeedMeans: number[] = [];
+      for (let k = 0; k < cfg.seeds.length; k++) {
+        const seed = cfg.seeds[k]!;
+        const res = nextResult(
+          'rcDc',
+          (j) => j.scene === scene && j.seed === seed && j.seedIndex === k,
+        );
+        tau63SeedMeans.push(res.tau63);
+        fcSeedMeans.push(res.fc);
+        vCapFinalSeedMeans.push(res.vCapFinal);
+        vOutDcSeedMeans.push(res.vOutDc);
+        iInExactSeedMeans.push(res.iInExact);
+        condCrossPerStepSeedMeans.push(res.condCrossPerStep);
+        sagPctSeedMeans.push(res.sagPct);
+        freedSlotsSeedMeans.push(res.freedSlots);
+      }
+      dc.push({
+        scene,
+        tau63SeedMeans,
+        fcSeedMeans,
+        vCapFinalSeedMeans,
+        vOutDcSeedMeans,
+        iInExactSeedMeans,
+        iInExactMean: mean(iInExactSeedMeans),
+        condCrossPerStepSeedMeans,
+        sagPctSeedMeans,
+        freedSlotsSeedMeans,
+      });
+    }
+    rcFeasibility = { ac, dc };
+  }
+
   if (cursor !== meta.jobs.length) {
     throw new Error(
       `meta.jobs disagrees with meta.opts: consumed ${cursor} of ${meta.jobs.length} jobs`,
@@ -2789,6 +3369,7 @@ export function summarizeLessonContracts(
     l08SteadyDc,
     l10Mosfet,
     metalTempSweep,
+    rcFeasibility,
   };
 }
 

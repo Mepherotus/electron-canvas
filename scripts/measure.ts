@@ -6,7 +6,7 @@
  * @invariants
  * - WHEN `--backend dawn` (default) is invoked from `main()` without `ELECTRON_CANVAS_GPU_LOCK_HELD`, THE measure CLI SHALL serialize execution under `/tmp/electron-canvas-gpu.lock` via `flock` and pin the Dawn `GPU` instance for the lifetime of `GPUDevice`.
  * - WHEN `--backend chrome` is passed, THE measure CLI SHALL skip `/tmp/electron-canvas-gpu.lock` and execute `runAppMeasurement` inside a headless RTX Chrome session via `withChromeSession({ adapter: 'nvidia' })`.
- * - WHEN running in a Chrome tab (`runInChromeTab`), THE runner SHALL honor `opts.signal` (`AbortSignal`) before opening a tab, during readiness/status polling (via abortable sleep), and before bundle evaluation, poll `document.readyState === 'complete' && isSecureContext && !!navigator.gpu` before injecting an in-memory esbuild IIFE bundle, poll `globalThis.__ecBrowserRun` while streaming `Runtime.consoleAPICalled`, revive non-finite numbers via `parseWithNonFinite`, and close the WebSocket and tab via `/json/close/<id>` in `finally`.
+ * - WHEN running in a Chrome tab (`runInChromeTab`), THE runner SHALL honor `opts.signal` (`AbortSignal`) before opening a tab, during readiness/status polling (via abortable sleep), and before bundle evaluation, poll `document.readyState === 'complete' && isSecureContext && !!navigator.gpu` (retrying transient missing/destroyed execution-context errors until `readyTimeoutMs`) before injecting an in-memory esbuild IIFE bundle, poll `globalThis.__ecBrowserRun` while streaming `Runtime.consoleAPICalled`, revive non-finite numbers via `parseWithNonFinite`, and close the WebSocket and tab via `/json/close/<id>` in `finally`.
  * - WHEN running lesson contracts on Chrome (`runChromeLessonContracts`), THE runner SHALL validate `workers` (`1..MAX_RTX_WORKERS`, default `DEFAULT_RTX_WORKERS`), use the single-tab path when `workers <= 1 || jobs.length <= 1`, and otherwise open `Math.min(workers, jobs.length)` persistent tabs (`__ecWorker` protocol), verify non-empty matching `adapterInfo.vendor` across workers, dynamically dispatch `orderJobsLongestFirst(jobs)`, merge via `summarizeLessonContracts`, log `[rtx-pool]` and per-job elapsed times, and dispose/close every opened tab in `finally` on completion, error, timeout, or abort.
  * @see ./measure-core.ts
  * @see ./gpu-session.mjs
@@ -55,6 +55,13 @@ const DEFAULT_READY_TIMEOUT_MS = 10_000;
 const DEFAULT_STATUS_POLL_MS = 1_000;
 const DEFAULT_RUN_TIMEOUT_MS = 3_600_000;
 const DEFAULT_TEARDOWN_TIMEOUT_MS = 2_000;
+const TRANSIENT_EXECUTION_CONTEXT_RE =
+  /Cannot find default execution context|Execution context was destroyed/i;
+
+function isTransientExecutionContextError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return TRANSIENT_EXECUTION_CONTEXT_RE.test(message);
+}
 
 export const DEFAULT_RTX_WORKERS = 8;
 export const MAX_RTX_WORKERS = 16;
@@ -245,13 +252,19 @@ async function connectAndPrepareTab(
   let pageReady = false;
   while (ctx.now() - readyStart < ctx.readyTimeoutMs) {
     throwIfAborted(ctx.signal);
-    const evalRes = (await session.send('Runtime.evaluate', {
-      expression: 'Boolean(document.readyState === "complete" && window.isSecureContext && navigator.gpu)',
-      returnByValue: true,
-    })) as { result?: { value?: unknown } };
-    if (evalRes?.result?.value === true) {
-      pageReady = true;
-      break;
+    try {
+      const evalRes = (await session.send('Runtime.evaluate', {
+        expression: 'Boolean(document.readyState === "complete" && window.isSecureContext && navigator.gpu)',
+        returnByValue: true,
+      })) as { result?: { value?: unknown } };
+      if (evalRes?.result?.value === true) {
+        pageReady = true;
+        break;
+      }
+    } catch (err) {
+      if (!isTransientExecutionContextError(err)) {
+        throw err;
+      }
     }
     await abortableSleep(ctx.sleep, ctx.readyPollMs, ctx.signal);
   }

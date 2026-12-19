@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "6.0",
+  "description": "Semantic mutation specification for Phase 6.0 Option A1 (AC voltmeter -int E.dl gauge): SIM_FLAG_HAS_AC_ELECTRODE (bit 27 of SimParams._pad0) pack/unpack in src/webgpu/layout.ts, WGSL paramHasAcElectrode() decode in src/webgpu/wgsl/common.ts, live GpuState.updatePumpContacts sync in src/webgpu/state.ts, GPU reduceDiagnostics AC voltmeter branch in src/webgpu/stages/thermostat.ts, and CPU fallback evaluateProbe AC voltmeter branch in src/ui/probes.ts.",
+  "mutants": [
+    {
+      "id": "R1",
+      "targetFile": "src/webgpu/layout.ts",
+      "targetTest": "tests/webgpu/layout.test.ts",
+      "archetype": "pack-has-ac-electrode-bit",
+      "originalSnippet": "  if (v.hasAcElectrode) flags |= SIM_FLAG_HAS_AC_ELECTRODE;",
+      "mutatedSnippet": "  if (false && v.hasAcElectrode) flags |= SIM_FLAG_HAS_AC_ELECTRODE;",
+      "failureMode": "packSimFlags omits SIM_FLAG_HAS_AC_ELECTRODE (bit 27), so hasAcElectrode: true never reaches SimParams._pad0 on the GPU and AC voltmeters stay on Mehrstellen dPhi.",
+      "analyticalOracle": "tests/webgpu/layout.test.ts round-trip test for hasAcElectrode (bit 27): packSimParams({ ...sampleParams, hasAcElectrode: true }) sets u32[34] === (SIM_FLAG_HAS_AC_ELECTRODE | 6) with reserved bits 3, 7, 25, 26 === 0, unpackSimParams returns hasAcElectrode === true, and hasAcElectrode: false packs 6 and unpacks undefined."
+    },
+    {
+      "id": "R2",
+      "targetFile": "src/webgpu/layout.ts",
+      "targetTest": "tests/webgpu/layout.test.ts",
+      "archetype": "unpack-has-ac-electrode-bit",
+      "originalSnippet": "  if ((flags & SIM_FLAG_HAS_AC_ELECTRODE) !== 0) {\n    result.hasAcElectrode = true;\n  }",
+      "mutatedSnippet": "  if (false && (flags & SIM_FLAG_HAS_AC_ELECTRODE) !== 0) {\n    result.hasAcElectrode = true;\n  }",
+      "failureMode": "unpackSimParams drops bit 27 (SIM_FLAG_HAS_AC_ELECTRODE), breaking lossless SimParams round-trip.",
+      "analyticalOracle": "tests/webgpu/layout.test.ts round-trip test asserting unpackSimParams(packSimParams({ ...sampleParams, hasAcElectrode: true })).hasAcElectrode === true."
+    },
+    {
+      "id": "R3",
+      "targetFile": "src/webgpu/wgsl/common.ts",
+      "targetTest": "tests/gpu/tier1-probes.test.ts",
+      "archetype": "wgsl-param-has-ac-electrode-bit",
+      "originalSnippet": "fn paramHasAcElectrode() -> bool {\n  return (params._pad0 & (1u << 27u)) != 0u;\n}",
+      "mutatedSnippet": "fn paramHasAcElectrode() -> bool {\n  return (params._pad0 & (1u << 24u)) != 0u;\n}",
+      "failureMode": "WGSL paramHasAcElectrode() decodes bit 24 (SIM_FLAG_HAS_ELECTRODES) instead of bit 27 (SIM_FLAG_HAS_AC_ELECTRODE), forcing closed-switch DC scenes onto -int E.dl and breaking L01-L10 voltmeter calibration.",
+      "analyticalOracle": "tests/gpu/tier1-probes.test.ts closed-switch DC companion vs AC oracle: DC-mode contacts with phi = 0.1 * x and Ex = 0.5 read dPhi = +1.0 (not -5.0), while active AC contacts (mode = 'ac', acAmplitude = 4.0) read -int E.dl = -5.0."
+    },
+    {
+      "id": "R4",
+      "targetFile": "src/webgpu/state.ts",
+      "targetTest": "tests/gpu/tier1-probes.test.ts",
+      "archetype": "gpu-state-sync-has-ac-electrode",
+      "originalSnippet": "    this.params.hasAcElectrode = hasActiveAcElectrode(pump.electrodes);",
+      "mutatedSnippet": "    this.params.hasAcElectrode = false;",
+      "failureMode": "GpuState.updatePumpContacts clears params.hasAcElectrode instead of syncing it from pump.electrodes, leaving live DC -> AC transitions (applyLessonStep / UI popover edits) stuck on dPhi.",
+      "analyticalOracle": "tests/gpu/tier1-probes.test.ts live DC -> AC transition test: starts DC with phi = 0.1 * x, Ex = 0.5 (reads dPhi = +1.0), switches electrode to mode = 'ac', acAmplitude = 4.0, refreshes pump and calls gpu.updatePumpContacts(state.pump), and asserts GPU voltmeter switches to -int E.dl = -5.0 within open-branch tolerance."
+    },
+    {
+      "id": "R5",
+      "targetFile": "src/webgpu/stages/thermostat.ts",
+      "targetTest": "tests/gpu/tier1-probes.test.ts",
+      "archetype": "gpu-ac-voltmeter-line-integral-branch",
+      "originalSnippet": "    if (params.switchOpen == 0u && !paramHasAcElectrode()) {",
+      "mutatedSnippet": "    if (params.switchOpen == 0u) {",
+      "failureMode": "reduceDiagnostics omits !paramHasAcElectrode() on closed-switch voltmeters, reading Mehrstellen dPhi (55-63% skin-depth collapse at f = 0.05) instead of -int E.dl on AC scenes.",
+      "analyticalOracle": "tests/gpu/tier1-probes.test.ts closed-switch AC voltmeter oracle: 2-electrode closed-switch scene with mode = 'ac', acAmplitude = 4.0, Ex = 0.5, phi = 0.1 * x, leads (10, 10) -> (20, 10) reads -int E.dl = -5.0 within 8 * 200 * EPS_F32 * 5 (with companion |dPhi - (-int E.dl)| = 6.0 > 1), while DC and zero-amplitude AC (acAmplitude = 0) companions read dPhi = +1.0."
+    },
+    {
+      "id": "R6",
+      "targetFile": "src/ui/probes.ts",
+      "targetTest": "tests/ui/probes.test.ts",
+      "archetype": "cpu-ac-voltmeter-line-integral-branch",
+      "originalSnippet": "      if (!engine.scene.switchOpen && !hasActiveAcElectrode(engine.pump.electrodes)) {",
+      "mutatedSnippet": "      if (!engine.scene.switchOpen) {",
+      "failureMode": "CPU fallback evaluateProbe omits !hasActiveAcElectrode(engine.pump.electrodes), returning dPhi instead of voltageBetween (-int E.dl) on closed-switch AC scenes and breaking CPU/GPU voltmeter parity.",
+      "analyticalOracle": "tests/ui/probes.test.ts AC voltmeter branch test: 2-electrode closed-switch SimState with Ex = 0.5, phi = 0.1 * x, leads (10, 10) -> (20, 10) returns -5.0 (-int E.dl) when mode = 'ac', acAmplitude = 4.0 and returns +1.0 (dPhi) when mode = 'dc' or (mode = 'ac', acAmplitude = 0)."
+    }
+  ]
+}

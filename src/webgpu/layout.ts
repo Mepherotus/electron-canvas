@@ -1,12 +1,12 @@
 /**
  * @module src/webgpu/layout.ts — Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 WebGPU buffer layouts.
- * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`, `MAX_PROBES = 16`, `PROBE_DEF_STRIDE = 32`, `PROBE_DEFS_SIZE = 512`, `PROBE_RESULTS_SIZE = 512`, `DIAGNOSTIC_STAGING_SIZE = 544`), `fieldLayout`, and binary packing/unpacking functions.
+ * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`, `MAX_PROBES = 16`, `PROBE_DEF_STRIDE = 32`, `PROBE_DEFS_SIZE = 512`, `PROBE_RESULTS_SIZE = 512`, `DIAGNOSTIC_STAGING_SIZE = 544`), `SIM_FLAG_HAS_AC_ELECTRODE`, `hasActiveAcElectrode`, `fieldLayout`, and binary packing/unpacking functions.
  * @anti-scope Must never allocate WebGPU device objects (`GPUBuffer`, `GPUDevice`); must never import UI or DOM modules; must never define struct strides that are not exact multiples of 16 bytes.
  * @invariants
  * - THE layout module SHALL align every struct stride (`ELECTRON_STRIDE`, `NUCLEUS_STRIDE`, `SPOT_STRIDE`, `SIM_PARAMS_SIZE`, `COUNTER_LINES_SIZE`, `MATERIAL_TABLE_SIZE`, `STEP_STATE_SIZE`, `PROBE_DEF_STRIDE`) to an exact multiple of 16 bytes matching `WGSL_STRUCTS`.
  * - WHEN `packElectrons`, `packNuclei`, `packSimParams`, `packStepState`, or `packProbeDefs` is followed by its corresponding `unpack*` function, THE layout module SHALL round-trip all `f32`, `i32`, and `u32` fields losslessly in little-endian byte order.
  * - WHEN `unpackDiagnostics` is called with a 544-byte staging buffer (or legacy 288-byte buffer), THE layout module SHALL unpack the 16 scalar probe readings (`probeResults`), the raw `vec4<f32>` array (`rawResults`), the 8 `i32` counter accumulators (`counters`), and the 32-point spatial `(phi, eTangential)` band profile (`bandProfile`, length 64).
- * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bit 1 `dampedWall`, bit 2 `mirrorBoundaryCore`, bit 6 + bits 8-23 `wallRestitution`, bit 24 `hasElectrodes`, bits 3-5, 7, 25, 26 reserved `0`), so the frozen default regime packs `6`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
+ * - THE layout module SHALL pack `SimParams._pad0` as the flag word defined by `packSimFlags` (bit 0 `usePinnedPhi`, bit 1 `dampedWall`, bit 2 `mirrorBoundaryCore`, bit 6 + bits 8-23 `wallRestitution`, bit 24 `hasElectrodes`, bit 27 `hasAcElectrode`, bits 3-5, 7, 25, 26 reserved `0`), so the frozen default regime packs `6`, and WHEN `packProbeDefs` packs a voltmeter without an explicit `samples` count, SHALL default `samples` to `voltmeterSampleCount(segmentLength)`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0007-fixed-point-atomic-accumulation-in-wgsl.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -97,6 +97,16 @@ export interface SimParamsValues {
   wallRestitution?: number;
   /** Whether the scene has any electrodes (flag bit 24). */
   hasElectrodes?: boolean;
+  /** Whether any electrode has active AC drive (`mode === 'ac'` and `|acAmplitude| > 0`, flag bit 27). */
+  hasAcElectrode?: boolean;
+}
+
+export function hasActiveAcElectrode(
+  electrodes: ReadonlyArray<{ config: { mode: string; acAmplitude: number } }>,
+): boolean {
+  return electrodes.some(
+    (e) => e.config.mode === 'ac' && Math.abs(e.config.acAmplitude) > 0,
+  );
 }
 
 /**
@@ -111,6 +121,7 @@ export interface SimParamsValues {
  * - bit 7: reserved `0`.
  * - bit 24: `hasElectrodes` (scene has at least one electrode).
  * - bits 25, 26: reserved `0`.
+ * - bit 27: `hasAcElectrode` (any electrode has `mode === 'ac'` and `|acAmplitude| > 0`).
  * Mirrored by the `param*()` WGSL helpers in `WGSL_GROUP0`.
  */
 export const SIM_FLAG_PINNED_PHI = 1 << 0;
@@ -119,6 +130,7 @@ export const SIM_FLAG_MIRROR_BOUNDARY_CORE = 1 << 2;
 export const SIM_FLAG_WALL_RESTITUTION = 1 << 6;
 export const SIM_FLAG_WALL_RESTITUTION_SHIFT = 8;
 export const SIM_FLAG_HAS_ELECTRODES = 1 << 24;
+export const SIM_FLAG_HAS_AC_ELECTRODE = 1 << 27;
 
 export function packSimFlags(v: SimParamsValues): number {
   let flags = v.usePinnedPhi ? SIM_FLAG_PINNED_PHI : 0;
@@ -129,6 +141,7 @@ export function packSimFlags(v: SimParamsValues): number {
     flags |= SIM_FLAG_WALL_RESTITUTION | (q << SIM_FLAG_WALL_RESTITUTION_SHIFT);
   }
   if (v.hasElectrodes) flags |= SIM_FLAG_HAS_ELECTRODES;
+  if (v.hasAcElectrode) flags |= SIM_FLAG_HAS_AC_ELECTRODE;
   return flags >>> 0;
 }
 
@@ -228,6 +241,9 @@ export function unpackSimParams(b: ArrayBuffer): SimParamsValues {
   }
   if ((flags & SIM_FLAG_HAS_ELECTRODES) !== 0) {
     result.hasElectrodes = true;
+  }
+  if ((flags & SIM_FLAG_HAS_AC_ELECTRODE) !== 0) {
+    result.hasAcElectrode = true;
   }
   return result;
 }

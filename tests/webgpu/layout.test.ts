@@ -6,6 +6,8 @@ import {
   SIM_PARAMS_SIZE,
   SIM_PARAMS_USE_PINNED_PHI_OFFSET,
   SIM_FLAG_HAS_ELECTRODES,
+  SIM_FLAG_HAS_AC_ELECTRODE,
+  hasActiveAcElectrode,
   COUNTER_LINES_SIZE,
   MATERIAL_TABLE_SIZE,
   STEP_STATE_SIZE,
@@ -296,6 +298,34 @@ describe('SimParams packing', () => {
     const bufWithout = packSimParams(withoutElectrodes);
     expect(new Uint32Array(bufWithout)[34]).toBe(6);
     expect(unpackSimParams(bufWithout).hasElectrodes).toBeUndefined();
+  });
+
+  it('round-trips hasAcElectrode (bit 27) through packSimParams -> unpackSimParams and keeps reserved bits zero', () => {
+    const reservedMask = (1 << 3) | (1 << 7) | (1 << 25) | (1 << 26);
+    const withAc = { ...sampleParams, hasAcElectrode: true };
+    const buf = packSimParams(withAc);
+    const u32 = new Uint32Array(buf);
+    expect(SIM_FLAG_HAS_AC_ELECTRODE).toBe(1 << 27);
+    expect(u32[34]).toBe(SIM_FLAG_HAS_AC_ELECTRODE | 6);
+    expect(u32[34]! & reservedMask).toBe(0);
+
+    const unpacked = unpackSimParams(buf);
+    expect(unpacked.hasAcElectrode).toBe(true);
+
+    const withoutAc = { ...sampleParams, hasAcElectrode: false };
+    const bufWithout = packSimParams(withoutAc);
+    expect(new Uint32Array(bufWithout)[34]).toBe(6);
+    expect(unpackSimParams(bufWithout).hasAcElectrode).toBeUndefined();
+  });
+
+  it('detects active AC electrodes only when mode is ac and |acAmplitude| > 0', () => {
+    const dc = { config: { mode: 'dc', acAmplitude: 4 } };
+    const acZero = { config: { mode: 'ac', acAmplitude: 0 } };
+    const acActive = { config: { mode: 'ac', acAmplitude: 4 } };
+    expect(hasActiveAcElectrode([])).toBe(false);
+    expect(hasActiveAcElectrode([dc, acZero])).toBe(false);
+    expect(hasActiveAcElectrode([dc, acActive])).toBe(true);
+    expect(hasActiveAcElectrode([{ config: { mode: 'ac', acAmplitude: -0.5 } }])).toBe(true);
   });
 
   it('reserves retired flag bits 3, 7, 25, and 26 as zero regardless of regime or fermiPressure', () => {

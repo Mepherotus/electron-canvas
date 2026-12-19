@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/tier1-probes.test.ts — ADR-0021 Tier 1 Rank 2 analytical GPU verification for `reduceDiagnostics` voltmeter probes (`C1`–`C3`, `G1`, `G2`, `B1a`, `B1b`, `B2`).
- * @scope Verifies closed-switch equipotential contact reads (`C1`), off-node bilinear potential differences on affine (`C2`/`G1`) and separable quadratic (`C3`/`G2`) fields, no-electrode line-integral fallback (`B1a`), source-off contact potential branching (`B1b`), and open-switch sawtooth quadrature (`B2`).
+ * @scope Verifies closed-switch equipotential contact reads (`C1`), off-node bilinear potential differences on affine (`C2`/`G1`) and separable quadratic (`C3`/`G2`) fields, no-electrode line-integral fallback (`B1a`), source-off contact potential branching (`B1b`), open-switch sawtooth quadrature (`B2`), and Option A1 closed-switch DC vs active-AC vs zero-amplitude-AC voltmeter gauge branching including live `updatePumpContacts` DC -> AC sync.
  * @anti-scope Must never import `Engine`, lesson presets (`src/ui/experiments.ts`), or CPU probe evaluators.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -300,6 +300,78 @@ describe('Tier 1 Rank 2: Voltmeter Probe Oracles (C1-C3, G1, G2, B1a, B1b, B2)',
         expectPositiveNorm('B1b ramp companion gpuV1', gpuV1);
         expect(Math.abs(gpuV1 - 0.2)).toBeLessThanOrEqual(closedTol1);
         expect(Math.abs(gpuV0)).toBeLessThan(1e-6);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('Option A1 (R3/R4/R5): closed-switch active-AC voltmeter reads -int E.dl = -5.0 while DC and zero-amplitude AC companions read dPhi = +1.0, including live DC -> AC sync', async () => {
+    await withValidationScope(device, async () => {
+      const state = createVer5fState();
+      const { nx, ny, dx } = state.grid;
+      const stride = nx + 1;
+      for (let j = 0; j <= ny; j++) {
+        for (let i = 0; i <= nx; i++) {
+          state.grid.phi[j * stride + i] = 0.1 * i * dx;
+        }
+      }
+      state.grid.ex.fill(0.5);
+
+      const configure = (mode: 'dc' | 'ac', acAmplitude: number): void => {
+        for (const cfg of state.scene.electrodes ?? []) {
+          cfg.mode = mode;
+          cfg.acAmplitude = acAmplitude;
+        }
+        for (const el of state.pump.electrodes) {
+          el.config.mode = mode;
+          el.config.acAmplitude = acAmplitude;
+        }
+      };
+
+      const probe: GpuProbeDef = {
+        type: 'voltmeter',
+        ax: 10,
+        ay: 10,
+        bx: 20,
+        by: 10,
+      };
+
+      configure('dc', 0);
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        gpu.uploadPhi(state.grid.phi);
+
+        const diagDc = await evalGpuProbes(gpu, [probe]);
+        const vDc = diagDc.probeResults[0]!;
+        expectPositiveNorm('DC closed-switch dPhi companion', vDc);
+        expect(Math.abs(vDc - 1.0)).toBeLessThan(1e-4);
+
+        const acStep = async (acAmplitude: number): Promise<number> => {
+          configure('ac', acAmplitude);
+          state.pump.syncFromScene(state.scene);
+          gpu.updatePumpContacts(state.pump);
+          const diag = await evalGpuProbes(gpu, [probe]);
+          return diag.probeResults[0]!;
+        };
+
+        const vAc = await acStep(4.0);
+        const openTol = 8 * 200 * EPS_F32 * 5;
+        expectPositiveNorm('active AC line integral', vAc);
+        expect(Math.abs(vAc - -5.0)).toBeLessThanOrEqual(openTol);
+        expect(Math.abs(vDc - vAc)).toBeGreaterThan(1);
+
+        const vZeroAc = await acStep(0);
+        expectPositiveNorm('zero-amplitude AC closed-switch dPhi companion', vZeroAc);
+        expect(Math.abs(vZeroAc - 1.0)).toBeLessThan(1e-4);
+
+        configure('dc', 0);
+        state.pump.syncFromScene(state.scene);
+        gpu.updatePumpContacts(state.pump);
+        const diagDcAgain = await evalGpuProbes(gpu, [probe]);
+        const vDcAgain = diagDcAgain.probeResults[0]!;
+        expectPositiveNorm('DC after AC dPhi companion', vDcAgain);
+        expect(Math.abs(vDcAgain - 1.0)).toBeLessThan(1e-4);
       } finally {
         gpu.destroy();
       }

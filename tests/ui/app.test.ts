@@ -19,7 +19,9 @@ import {
   applyElectrodeConfigPatch,
 } from '../../src/ui/app.js';
 import type { WebGPUEngine } from '../../src/webgpu/engine.js';
-import { createFakeGpuEngine } from './helpers/fakeGpuEngine.js';
+import type { ElectronPump } from '../../src/sim/pump.js';
+import { hasActiveAcElectrode } from '../../src/webgpu/layout.js';
+import { createFakeGpuEngine, type FakeGpuEngine } from './helpers/fakeGpuEngine.js';
 
 import { getExperimentById } from '../../src/ui/experiments.js';
 import { TimeSeriesRing } from '../../src/ui/probes.js';
@@ -830,6 +832,107 @@ describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0
     expect(setSourceIdx).toBeGreaterThan(0);
     expect(uploadPhiIdx).toBeGreaterThan(setSourceIdx);
     expect(stepIdx).toBeGreaterThan(uploadPhiIdx);
+  });
+});
+
+describe('Phase 6.0 Option A1: AC electrode live sync across lesson steps and refresh sites', () => {
+  const syncFakeParams = (fake: FakeGpuEngine) => {
+    fake.updatePumpContacts.mockImplementation((pump: ElectronPump) => {
+      fake.engine.state.params.hasAcElectrode = hasActiveAcElectrode(pump.electrodes);
+    });
+  };
+
+  const setSceneElectrodeMode = (
+    session: SimulationSession,
+    mode: 'dc' | 'ac',
+    acAmplitude: number,
+  ) => {
+    for (const cfg of session.scene.electrodes ?? []) {
+      cfg.mode = mode;
+      cfg.acAmplitude = acAmplitude;
+    }
+  };
+
+  it('applyLessonStep DC -> AC -> DC electrode overrides call updatePumpContacts', () => {
+    const session = new SimulationSession('f4-capacitor');
+    const fake = createFakeGpuEngine();
+    syncFakeParams(fake);
+
+    session.applyLessonStep(0, { gpuEngine: fake.engine });
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(1);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(false);
+
+    session.applyLessonStep(3, { gpuEngine: fake.engine });
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(2);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(true);
+
+    session.applyLessonStep(1, { gpuEngine: fake.engine });
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(3);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(false);
+  });
+
+  it('SimulationController.refreshGpuElectrodes DC -> AC -> DC calls updatePumpContacts', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const fake = createFakeGpuEngine();
+    fake.engine.state.params.usePinnedPhi = 1;
+    syncFakeParams(fake);
+    const ctrl = new SimulationController(session);
+    ctrl.gpuEngine = fake.engine;
+    const refresh = (
+      ctrl as unknown as { refreshGpuElectrodes: () => void }
+    ).refreshGpuElectrodes.bind(ctrl);
+
+    refresh();
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(0);
+
+    setSceneElectrodeMode(session, 'ac', 4);
+    refresh();
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(1);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(true);
+
+    setSceneElectrodeMode(session, 'dc', 0);
+    refresh();
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(2);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(false);
+  });
+
+  it('BrowserApp.refreshGpuElectrodes DC -> AC -> DC calls updatePumpContacts', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const fake = createFakeGpuEngine();
+    fake.engine.state.params.usePinnedPhi = 1;
+    syncFakeParams(fake);
+    const app = new BrowserApp(session, fake.engine);
+
+    app.refreshGpuElectrodes();
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(0);
+
+    setSceneElectrodeMode(session, 'ac', 4);
+    app.refreshGpuElectrodes();
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(1);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(true);
+
+    setSceneElectrodeMode(session, 'dc', 0);
+    app.refreshGpuElectrodes();
+    expect(fake.updatePumpContacts).toHaveBeenCalledTimes(2);
+    expect(fake.engine.state.params.hasAcElectrode).toBe(false);
+  });
+
+  it('initApp refreshGpuElectrodes and rAF frame() guards include the active-AC electrode sync term', () => {
+    const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
+    const initAppIdx = appTs.indexOf('export async function initApp(): Promise<void>');
+    expect(initAppIdx).toBeGreaterThan(0);
+    const initBody = appTs.slice(initAppIdx);
+    const refreshMatch = initBody.match(/function refreshGpuElectrodes\(\)\s*\{([\s\S]*?)\n  \}/);
+    expect(refreshMatch).not.toBeNull();
+    expect(refreshMatch![1]).toContain('hasActiveAcElectrode(session.state.pump.electrodes)');
+    expect(refreshMatch![1]).toContain('Boolean(gpuEngine?.state.params.hasAcElectrode)');
+
+    const frameMatch = appTs.match(/function frame\(\)\s*\{([\s\S]*?)\n  \}/);
+    expect(frameMatch).not.toBeNull();
+    const frameBody = frameMatch![1];
+    expect(frameBody).toContain('hasActiveAcElectrode(session.state.pump.electrodes)');
+    expect(frameBody).toContain('Boolean(gpuEngine.state.params.hasAcElectrode)');
+    expect(frameBody).toContain('gpuEngine.updatePumpContacts(session.state.pump)');
   });
 });
 

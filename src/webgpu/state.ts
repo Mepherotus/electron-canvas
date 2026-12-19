@@ -8,7 +8,7 @@
  * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
  * - WHEN `uploadElectrodePhi` is called, THE state module SHALL write only the 16 per-electrode target potentials into `buffers.electrodeState[0 .. 16)` (`64` bytes) via `electrodeSampleNode` without touching `buffers.phi` or `buffers.electrodeState[16 .. 32)`; `uploadPhi` (cold start / tests) writes `buffers.phi` (reusing `phiStaging`) and delegates to `uploadElectrodePhi`.
- * - WHEN `updatePumpContacts` runs, THE state module SHALL synchronize `params.minusCentroid`, `plusCentroid`, `minusSiteCount`, `plusSiteCount`, and `hasElectrodes` from `pump` via `writeParams()`.
+ * - WHEN `updatePumpContacts` runs, THE state module SHALL synchronize `params.minusCentroid`, `plusCentroid`, `minusSiteCount`, `plusSiteCount`, `hasElectrodes`, and `hasAcElectrode` from `pump` via `writeParams()`.
  * - THE state module SHALL allocate `buffers.rho` as `[rho_total | Q_f | rho_pad]` (`3 * nRho` floats) and `buffers.accum` as `[J | rho | free]` (`nEx + nEy + 2 * nRho` `i32`s), plus `electrodeDrive`, `electrodeState` (`128` bytes), `padMeta`, and `padNodes`; host uploads (`create`, `syncMorphedState`) write `rho[0 .. nRho)` and `rho[2 * nRho .. 3 * nRho)` (`readSnapshot` reads `rho` and `rhoPad`), and every `uploadParticles` call with `fermiPressure > 0` requires `WebGPUEngine.refreshFreeDensity()` before stepping.
  * - WHEN `syncMorphedState(engine)` is called and any morphed particle, bond, site, contact, or electrode drive/pad array exceeds its existing `GPUBuffer` capacity, THE state module SHALL return `true` (`needsRebuild`) immediately without mutating counts/params or reallocating/destroying any `GPUBuffer`.
  * - WHEN `applySnapshot(s, target)` restores a `GpuSnapshot` into a `SimState`, THE state module SHALL validate particle, bond slot, field, and crossing-counter counts (`s.counters.length >= target.crossingCounters.length`) and copy particle, slot, field, counter, pump, and clock state into `target`.
@@ -29,6 +29,7 @@ import {
   fieldLayout,
   packSimParams,
   unpackSimParams,
+  hasActiveAcElectrode,
   packCounterLines,
   packMaterialTable,
   packElectrons,
@@ -196,6 +197,7 @@ export class GpuState {
       mirrorBoundaryCore: !!engine.world.mirrorBoundaryCore,
       wallRestitution: engine.world.wallRestitution ?? 1.0,
       hasElectrodes: engine.pump.electrodes.length > 0,
+      hasAcElectrode: hasActiveAcElectrode(engine.pump.electrodes),
     };
 
     const uniformUsage =
@@ -767,6 +769,7 @@ export class GpuState {
     this.params.minusSiteCount = pump.minusSiteCount;
     this.params.plusSiteCount = pump.plusSiteCount;
     this.params.hasElectrodes = pump.electrodes.length > 0;
+    this.params.hasAcElectrode = hasActiveAcElectrode(pump.electrodes);
     this.writeParams();
   }
 
