@@ -312,3 +312,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `GOLDFISH_STAGE_TOOLS` (`.agents/tools/repo-tools/src/core.mjs:124`) gives stages no shell. `scripts/goldfish-guard.mjs` still rejects a repo-root `path` + `glob` (TOOLS-6 not yet landed). The PHYS-3 slice omits the regression mutant spec paths and keeps its PoC in `/tmp`.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md § Phase PHYS-3` → list the 9 Mutation Regression spec paths, record the Checkpoint PHYS-3-1 run artifacts and suite wall times, and move the PoC into `artifacts/`. `scripts/goldfish-guard.mjs` → accept a repo-root `path` with a `glob` (TOOLS-6). `references/goldfish-contract.md` → state the 160-character line cap in the stage template.
 - **Status:** adopted → `8ffbf79` (`Phase PHYS-3` inline 9 regression specs) & scheduled → `TOOLS-6` (`goldfish-guard` repo-root `path`+`glob`, `formatPhaseBody` `Mutation Regression` emission, `goldfish-contract.md` 160-char line cap)
+
+### 2026-12-19 | TOOLS-6 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-opus-5-5
+- **Task:** Coordinated three fresh subagent stages (G1, G2, G5) for the Goldfish review of phase TOOLS-6.
+- **Friction:** G1 reported that `elephant-contract.md` and the ladder are out of scope, so it could not check the §1/§3/§4 edit targets or live matrix `Status` parity. G2 reported that the guard denied Read on `scripts/elephant-pack.ts` (stem `elephant-pack`) although `scripts/` is an allowed root. G5 reported that Grep hid long table rows and header lines as "[Omitted long matching line]". All three stages returned a stage file path on the first launch with no restarts. Counts returned: G1 1/8/1, G2 1/5/4, G5 0/6/2 (Blocker/Major/Nit).
+- **Impact:** No restarts. G1's edit targets and `Status` parity are unverified. G2 checked the `formatBriefEnvelope` caller in `scripts/elephant-pack.ts` only from search lines. G5 needed an extra Read for the §3 debt rows.
+- **Workaround:** G2 used Grep output in place of the denied Read. G5 read the debt rows directly. G1: none, the checks were left undone.
+- **Suspected cause:** The Goldfish read guard (`scripts/goldfish-guard.mjs`) probably matches the `elephant-pack` stem before the allowed `scripts/` root. The firewall excludes files that TOOLS-6 itself edits. Grep omits long matching lines.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Read on `scripts/elephant-pack.ts` while still blocking generated elephant packs. `docs/IMPLEMENTATION-LADDER.md § Phase TOOLS-6` → quote the current text of the `elephant-contract.md` edit targets, the relevant matrix `Status` values and the §3 debt rows in the slice.
+- **Status:** open
