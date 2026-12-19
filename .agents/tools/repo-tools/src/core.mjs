@@ -8,7 +8,7 @@
  * - WHEN either quota window of the selected model's pool is `low` or `exhausted` and no `confirmQuotaDecision` or `approvedModel` was given, THE repo tools SHALL return `QUOTA_APPROVAL_REQUIRED` before writing a lock, starting a host or deducting quota.
  * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
- * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Neon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Hydrogen` quota in `antigravity_ultra.hydrogenWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
+ * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Neon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Helium` quota in `antigravity_ultra.heliumWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
  * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'low'` on Opus, `'medium'` otherwise), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (hard-capped at `'high'` for `/opus/i` models so Opus never runs at `'xhigh'` or `'max'`, and capped to `supportedEfforts` otherwise), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN a Claude Goldfish starts with Remote Control, `dispatch_goldfish` SHALL poll its pane for up to `CONFIG.remoteUrlTimeoutMs` and return the `https://claude.ai/code/` link as `remoteUrl` and `operatorLink`, also storing it in the lock and `activeDispatches.goldfish`; a missed link SHALL be `null` and SHALL NOT fail the dispatch.
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
@@ -55,10 +55,10 @@ export const MODEL_ALLOWLIST = [
   'gemini-4-argon-high',
   'gemini-4-argon-medium',
   'gemini-4-argon-low',
-  'gemini-4-hydrogen-xhigh',
-  'gemini-4-hydrogen-high',
-  'gemini-4-hydrogen-medium',
-  'gemini-4-hydrogen-low',
+  'gemini-helium-xhigh',
+  'gemini-helium-high',
+  'gemini-helium-medium',
+  'gemini-helium-low',
   'gemini-pro-orchestrator',
   'gemini-pro-orchestrator-neon',
   'gemini-pro-orchestrator-argon',
@@ -81,11 +81,11 @@ const FRONTIER_AGY_MODELS = new Set([
   'gemini-pro-orchestrator-neon',
   'gemini-pro-orchestrator-argon',
 ]);
-const HYDROGEN_AGY_MODELS = new Set([
-  'gemini-4-hydrogen-xhigh',
-  'gemini-4-hydrogen-high',
-  'gemini-4-hydrogen-medium',
-  'gemini-4-hydrogen-low',
+const HELIUM_AGY_MODELS = new Set([
+  'gemini-helium-xhigh',
+  'gemini-helium-high',
+  'gemini-helium-medium',
+  'gemini-helium-low',
 ]);
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const PHYSICS_GOLDFISH_EFFORTS = { G1: 'high', G2: 'xhigh', G3: 'max', G4: 'max', G5: 'high' };
@@ -163,7 +163,7 @@ export const CONFIG = {
   remoteUrlPollMs: 400,
   remoteUrlTimeoutMs: 8000,
   goldfishLockTtlMs: 90 * 60_000,
-  graphFinalizerModel: 'gemini-4-hydrogen-low',
+  graphFinalizerModel: 'gemini-helium-low',
   windows: { window5h: { burnKey: 'window5hPct', durationMs: 5 * 3_600_000 }, weekly: { burnKey: 'weeklyPct', durationMs: 7 * 86_400_000 } },
   capabilityKeys: ['physicsMath', 'adversarialAudit', 'codebaseBreadth', 'toolEndurance', 'speed'],
   /** `claude-sonnet-5-5` / `claude-opus-5-5` Goldfish burns are calibrated from PHYS-1A (125k out / 8.1M cacheRead, 5 stages) and TOOLS-5 (55k out / 4.85M cacheRead, 3 stages) with High/Max subagent thinking effort; other rows are estimates. */
@@ -262,29 +262,29 @@ export const CONFIG = {
       capabilities: { physicsMath: 0.93, adversarialAudit: 0.0, codebaseBreadth: 0.98, toolEndurance: 0.98, speed: 0.89 },
       semanticTags: ['webgpu', 'multi-file-refactor', 'code-fit', 'mutation-harness', 'ui-state', 'session-controller', 'typescript-types', 'stage-tests'],
     },
-    'gemini-4-hydrogen-xhigh': {
-      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 2,
+    'gemini-helium-xhigh': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'helium', tierRank: 2,
       roleSuitability: { elephant: 0.84, goldfish: 0.88, worker: 0.94 },
       estBurn: { elephant: { window5hPct: 1.4, weeklyPct: 0.35 }, goldfish: { window5hPct: 0.65, weeklyPct: 0.16 }, worker: { window5hPct: 1.8, weeklyPct: 0.45 } },
       capabilities: { physicsMath: 0.86, adversarialAudit: 0.86, codebaseBreadth: 0.9, toolEndurance: 0.92, speed: 0.84 },
       semanticTags: ['adversarial-g1-g5', 'code-fit', 'typescript-types', 'ui-state', 'session-controller', 'tooling-scripts', 'vitest-port', 'stage-tests', 'ears-headers'],
     },
-    'gemini-4-hydrogen-high': {
-      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 2,
+    'gemini-helium-high': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'helium', tierRank: 2,
       roleSuitability: { elephant: 0.8, goldfish: 0.85, worker: 0.96 },
       estBurn: { elephant: { window5hPct: 1.1, weeklyPct: 0.28 }, goldfish: { window5hPct: 0.5, weeklyPct: 0.12 }, worker: { window5hPct: 1.4, weeklyPct: 0.35 } },
       capabilities: { physicsMath: 0.8, adversarialAudit: 0.83, codebaseBreadth: 0.89, toolEndurance: 0.92, speed: 0.95 },
       semanticTags: ['tooling-scripts', 'ci-chore', 'docs-sweep', 'ears-headers', 'vitest-port', 'typescript-types', 'ui-state', 'session-controller', 'stage-tests'],
     },
-    'gemini-4-hydrogen-medium': {
-      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 1,
+    'gemini-helium-medium': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'helium', tierRank: 1,
       roleSuitability: { elephant: 0.68, goldfish: 0.8, worker: 0.88 },
       estBurn: { elephant: { window5hPct: 0.75, weeklyPct: 0.18 }, goldfish: { window5hPct: 0.45, weeklyPct: 0.1 }, worker: { window5hPct: 0.95, weeklyPct: 0.24 } },
       capabilities: { physicsMath: 0.72, adversarialAudit: 0.75, codebaseBreadth: 0.84, toolEndurance: 0.92, speed: 0.98 },
       semanticTags: ['tooling-scripts', 'ci-chore', 'docs-sweep', 'ears-headers', 'vitest-port', 'graph-semantic'],
     },
-    'gemini-4-hydrogen-low': {
-      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'hydrogen', tierRank: 1,
+    'gemini-helium-low': {
+      host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', quotaSubpool: 'helium', tierRank: 1,
       roleSuitability: { elephant: 0.55, goldfish: 0.74, worker: 0.8 },
       estBurn: { elephant: { window5hPct: 0.5, weeklyPct: 0.12 }, goldfish: { window5hPct: 0.42, weeklyPct: 0.08 }, worker: { window5hPct: 0.65, weeklyPct: 0.16 } },
       capabilities: { physicsMath: 0.62, adversarialAudit: 0.68, codebaseBreadth: 0.8, toolEndurance: 0.92, speed: 0.98 },
@@ -390,13 +390,13 @@ function liveWindow(window, now) {
   return now > resetMs ? { ...window, remainingPct: 100, state: 'normal', resetsAt: null } : window;
 }
 
-/** One pool's state for one dispatch: a window is `exhausted` if the dispatch cannot fit, `low` if it would end at or below the threshold. Hydrogen models check `pool.hydrogenWindow5h` for `window5h` when synced live. */
+/** One pool's state for one dispatch: a window is `exhausted` if the dispatch cannot fit, `low` if it would end at or below the threshold. Helium models check `pool.heliumWindow5h` for `window5h` when synced live. */
 export function evaluatePoolQuota(pool, model, role, now = Date.now()) {
   const states = {};
   const remaining = [];
   for (const [name, { burnKey }] of Object.entries(CONFIG.windows)) {
-    const rawWindow = name === 'window5h' && model.quotaSubpool === 'hydrogen' && typeof pool.hydrogenWindow5h?.remainingPct === 'number'
-      ? { lowThresholdPct: pool.window5h.lowThresholdPct, state: 'normal', ...pool.hydrogenWindow5h }
+    const rawWindow = name === 'window5h' && model.quotaSubpool === 'helium' && typeof pool.heliumWindow5h?.remainingPct === 'number'
+      ? { lowThresholdPct: pool.window5h.lowThresholdPct, state: 'normal', ...pool.heliumWindow5h }
       : pool[name];
     const window = liveWindow(rawWindow, now);
     const burn = model.estBurn[role][burnKey];
@@ -952,7 +952,7 @@ export function createRepoTools(options) {
     for (const [name, pool] of Object.entries(base.quotaPools)) {
       const storedPool = stored.quotaPools?.[name];
       for (const window of Object.keys(CONFIG.windows)) pool[window] = { ...pool[window], ...storedPool?.[window] };
-      if (storedPool?.hydrogenWindow5h) pool.hydrogenWindow5h = { ...storedPool.hydrogenWindow5h };
+      if (storedPool?.heliumWindow5h) pool.heliumWindow5h = { ...storedPool.heliumWindow5h };
       if (storedPool?.lastSyncedAt !== undefined) pool.lastSyncedAt = storedPool.lastSyncedAt;
     }
     return { ...base, ...stored, quotaPools: base.quotaPools, roleHostPreferences: { ...base.roleHostPreferences, ...stored.roleHostPreferences } };
@@ -1165,7 +1165,7 @@ export function createRepoTools(options) {
     }
   };
 
-  /** The Hub's reading replaces the ledger's estimate for the one window it reports: frontier models drive `window5h`, while `Hydrogen` drives `hydrogenWindow5h` so high Hydrogen quota never masks low Carbon/Argon quota. When `claude_pro` is stale, runs one cold-start Haiku header probe. An operator's `low` or `exhausted` holds until that window resets. */
+  /** The Hub's reading replaces the ledger's estimate for the one window it reports: frontier models drive `window5h`, while `Helium` drives `heliumWindow5h` so high Helium quota never masks low Carbon/Argon quota. When `claude_pro` is stale, runs one cold-start Haiku header probe. An operator's `low` or `exhausted` holds until that window resets. */
   const syncLiveQuota = async (registry, now = Date.now()) => {
     let updated = false;
     const readings = (await fetchQuota()).quota?.filter((q) => typeof q.remainingFraction === 'number') ?? [];
@@ -1177,10 +1177,10 @@ export function createRepoTools(options) {
       const reading = primaryReadings.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
       const current = liveWindow(registry.quotaPools.antigravity_ultra.window5h, now);
       registry.quotaPools.antigravity_ultra.window5h = { ...current, remainingPct: reading.remainingFraction * 100, resetsAt: reading.resetTime ?? current.resetsAt, lastSyncedAt: new Date(now).toISOString() };
-      const hydrogen = allowlisted.filter((q) => HYDROGEN_AGY_MODELS.has(q.model));
-      if (hydrogen.length > 0) {
-        const hReading = hydrogen.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
-        registry.quotaPools.antigravity_ultra.hydrogenWindow5h = {
+      const helium = allowlisted.filter((q) => HELIUM_AGY_MODELS.has(q.model));
+      if (helium.length > 0) {
+        const hReading = helium.reduce((lowest, q) => (q.remainingFraction < lowest.remainingFraction ? q : lowest));
+        registry.quotaPools.antigravity_ultra.heliumWindow5h = {
           remainingPct: hReading.remainingFraction * 100,
           state: 'normal',
           lowThresholdPct: current.lowThresholdPct,
@@ -1215,7 +1215,7 @@ export function createRepoTools(options) {
     }
     if (query === 'model_capabilities') {
       const registry = await syncLiveQuota(readRegistry());
-      return { models: modelsWithOverrides(registry.capabilityOverrides), registry, quotaNote: 'antigravity_ultra.{window5h,hydrogenWindow5h} are read live from the Hub, and claude_pro.{window5h,weekly} are synced from Claude statusLine + unified ratelimit headers; antigravity_ultra.weekly stays operator input plus estimates.' };
+      return { models: modelsWithOverrides(registry.capabilityOverrides), registry, quotaNote: 'antigravity_ultra.{window5h,heliumWindow5h} are read live from the Hub, and claude_pro.{window5h,weekly} are synced from Claude statusLine + unified ratelimit headers; antigravity_ultra.weekly stays operator input plus estimates.' };
     }
     if (query === 'match_model') return matchModelForDispatch({ role, phaseId: requirePhase(phaseId), preferredHost, taskHints });
     if (query === 'elephant_checkpoint') return detectElephantCheckpoint(phaseId);

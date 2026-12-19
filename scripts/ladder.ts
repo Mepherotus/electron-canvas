@@ -6,7 +6,7 @@
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
- * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `gemini-4-neon-*` / `Gemini 4 Neon`, `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`, `deepseek-flash` / `DeepSeek 4.1 Flash`, and legacy `Gemini Argon`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
+ * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `gemini-4-neon-*` / `Gemini 4 Neon`, `gemini-helium-*` / `Gemini Helium`, `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`, `deepseek-flash` / `DeepSeek 4.1 Flash`, and legacy `Gemini Argon`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
  * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
@@ -111,11 +111,11 @@ export const PROMPT_METADATA_MODELS: Readonly<Record<string, string>> = {
   'gemini-4-argon-high': 'Gemini Argon',
   'gemini-4-argon-medium': 'Gemini Argon',
   'gemini-4-argon-low': 'Gemini Argon',
-  'gemini 4 hydrogen': 'Gemini 4 Hydrogen',
-  'gemini-4-hydrogen-xhigh': 'Gemini 4 Hydrogen',
-  'gemini-4-hydrogen-high': 'Gemini 4 Hydrogen',
-  'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen',
-  'gemini-4-hydrogen-low': 'Gemini 4 Hydrogen',
+  'gemini helium': 'Gemini Helium',
+  'gemini-helium-xhigh': 'Gemini Helium',
+  'gemini-helium-high': 'Gemini Helium',
+  'gemini-helium-medium': 'Gemini Helium',
+  'gemini-helium-low': 'Gemini Helium',
   'orchestrator (carbon)': 'Orchestrator (Carbon)',
   'gemini-pro-orchestrator': 'Orchestrator (Carbon)',
   'orchestrator (neon)': 'Orchestrator (Neon)',

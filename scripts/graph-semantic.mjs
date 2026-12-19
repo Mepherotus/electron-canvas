@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * @module scripts/graph-semantic.mjs — `npm run graph:semantic` gate: semantic (LLM) Graphify refresh for Antigravity, with a deterministic zero-token fallback so a keyless OAuth shell never fails the gate.
- * @scope Owns the `--step prepare|merge|finalize` pipeline around `scripts/graph_update_steps.py`, the headless `agy` spawn on `gemini-4-hydrogen-low` (`EC_GRAPH_MODEL` override, automatic fallback to `gemini-3.8-flash-medium`), the guard order (Claude Code firewall, mutation-lock pause), backend selection (Gemini API key, then `GRAPHIFY_OLLAMA_MODEL`, then `agy`, then the AST + WGSL fallback) and the step sequence `graph:docs` → `graphify extract` → `pruneGeneratedSemantic` → `graphify update .` → `graphify label --missing-only`.
+ * @scope Owns the `--step prepare|merge|finalize` pipeline around `scripts/graph_update_steps.py`, the headless `agy` spawn on `gemini-helium-low` (`EC_GRAPH_MODEL` override, automatic fallback to `gemini-3.8-flash-medium` or `gemini-helium-medium` when Flash is absent), the guard order (Claude Code firewall, mutation-lock pause), backend selection (Gemini API key, then `GRAPHIFY_OLLAMA_MODEL`, then `agy`, then the AST + WGSL fallback) and the step sequence `graph:docs` → `graphify extract` → `pruneGeneratedSemantic` → `graphify update .` → `graphify label --missing-only`.
  * @anti-scope Must never run inside Claude Code, never run while `.mutation-lock.json` exists, never pass `--force` (the shrink guard stays armed), and never pass `--no-viz` to `graphify update` (it rejects the option with exit 2; `extract` ignores it).
  * @invariants
  * - WHEN `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set, THE gate SHALL print the BLOCKED message and exit 1 before running anything.
  * - WHEN `.mutation-lock.json` exists, THE gate SHALL print the PAUSED message and exit 0 without touching `graphify-out/`.
  * - WHEN `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set, THE gate SHALL extract with `--backend gemini`; otherwise WHEN `GRAPHIFY_OLLAMA_MODEL` is set, with `--backend ollama --model <it>`; and SHALL exit with the first non-zero step status.
- * - WHEN no key or Ollama model is set and `agy` is signed in and offers a primary model (`EC_GRAPH_MODEL`, `gemini-4-hydrogen-low`, `gemini-4-hydrogen-medium`, or `gemini-3.8-flash-medium`), THE gate SHALL drive every deterministic step itself and spawn `agy -p` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists; IF the primary model fails during Extract/merge or Label/finalize and `gemini-3.8-flash-medium` is available, THE gate SHALL restore the stage snapshot and retry that stage once on `gemini-3.8-flash-medium`.
+ * - WHEN no key or Ollama model is set and `agy` is signed in and offers a primary model (`EC_GRAPH_MODEL`, `gemini-helium-low`, `gemini-helium-medium`, or `gemini-3.8-flash-medium`), THE gate SHALL drive every deterministic step itself and spawn `agy -p` only for files needing extraction or communities needing a name, finishing without `agy` when neither exists; IF the primary model fails during Extract/merge or Label/finalize, THE gate SHALL restore the stage snapshot and retry that stage once on `gemini-3.8-flash-medium` when offered, or on `gemini-helium-medium` when primary is `gemini-helium-low` and `gemini-3.8-flash-medium` is absent.
  * - WHEN the gate spawns `agy`, THE gate SHALL grant `write_file` on the exact expected output files through a session-only `--settings` value, and SHALL never pass `--dangerously-skip-permissions`.
  * - WHEN `agy` exits 0 without writing its expected files, THE gate SHALL exit 1 instead of continuing.
  * - WHEN every step of a semantic refresh succeeds, on either the key or the `agy` route, THE gate SHALL write `finalized` to the status file and print a final `finalized` line, and SHALL do neither otherwise.
@@ -38,8 +38,8 @@ const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
 // AGY_BIN and GRAPHIFY_PYTHON do the same for `agy` and Graphify's interpreter.
 const AGY = process.env.AGY_BIN || 'agy';
-const PRIMARY_AGY_MODEL = 'gemini-4-hydrogen-low';
-const SECONDARY_HYDROGEN_MODEL = 'gemini-4-hydrogen-medium';
+const PRIMARY_AGY_MODEL = 'gemini-helium-low';
+const SECONDARY_HELIUM_MODEL = 'gemini-helium-medium';
 const FALLBACK_AGY_MODEL = 'gemini-3.8-flash-medium';
 const AGY_MODELS_TIMEOUT_MS = 45_000;
 const AGY_PROMPT = (section) => `Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands.`;
@@ -153,7 +153,7 @@ function runStep(name) {
   return 0;
 }
 
-/** Returns ordered candidate models when `agy` is signed in (`EC_GRAPH_MODEL` or `gemini-4-hydrogen-low`, plus fallback `gemini-3.8-flash-medium`), or why it does not. `--help` alone passes while signed out. */
+/** Returns ordered candidate models when `agy` is signed in (`EC_GRAPH_MODEL` or `gemini-helium-low`, plus fallback `gemini-3.8-flash-medium` when offered or `gemini-helium-medium` when Flash is absent), or why it does not. `--help` alone passes while signed out. */
 function selectAgyModels() {
   const res = spawnSync(AGY, ['models'], { env: ENV, encoding: 'utf8', timeout: AGY_MODELS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
   const output = `${res.stdout ?? ''}${res.stderr ?? ''}`;
@@ -180,9 +180,15 @@ function selectAgyModels() {
     return logUnavailable(`agy does not offer ${override}`);
   }
 
-  const primary = [PRIMARY_AGY_MODEL, SECONDARY_HYDROGEN_MODEL, FALLBACK_AGY_MODEL].find(hasModel) ?? null;
+  const primary = [PRIMARY_AGY_MODEL, SECONDARY_HELIUM_MODEL, FALLBACK_AGY_MODEL].find(hasModel) ?? null;
   if (!primary) return logUnavailable(`agy does not offer ${PRIMARY_AGY_MODEL}`);
-  const models = primary !== FALLBACK_AGY_MODEL && hasModel(FALLBACK_AGY_MODEL) ? [primary, FALLBACK_AGY_MODEL] : [primary];
+  const fallback =
+    primary !== FALLBACK_AGY_MODEL && hasModel(FALLBACK_AGY_MODEL)
+      ? FALLBACK_AGY_MODEL
+      : primary === PRIMARY_AGY_MODEL && hasModel(SECONDARY_HELIUM_MODEL)
+        ? SECONDARY_HELIUM_MODEL
+        : null;
+  const models = fallback ? [primary, fallback] : [primary];
   if (primary !== PRIMARY_AGY_MODEL) {
     console.error(`${TAG} primary model ${PRIMARY_AGY_MODEL} unavailable; starting with ${primary}.`);
     log(`primary model ${PRIMARY_AGY_MODEL} unavailable; starting with ${primary}`);

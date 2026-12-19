@@ -295,10 +295,10 @@ describe('repo tools', () => {
   it('dispatches a Goldfish to the Hub with the right model, lock and ledger, and never returns the token', async () => {
     const e = setup();
     const res = await dispatch(e);
-    expect(res).toMatchObject({ mode: 'desktop', model: 'gemini-4-hydrogen-xhigh', conversationId: 'abc-123', lockActive: true });
+    expect(res).toMatchObject({ mode: 'desktop', model: 'gemini-helium-xhigh', conversationId: 'abc-123', lockActive: true });
     expect(JSON.stringify(res)).not.toContain(TOKEN);
     const [call] = stubCalls(e);
-    expect(call).toMatch(/^http:\/\/127\.0\.0\.1:1\|agentapi new-conversation --model=gemini-4-hydrogen-xhigh --title=Goldfish PX-1 -- Review phase PX-1/);
+    expect(call).toMatch(/^http:\/\/127\.0\.0\.1:1\|agentapi new-conversation --model=gemini-helium-xhigh --title=Goldfish PX-1 -- Review phase PX-1/);
     expect(JSON.parse(readFileSync(e.tmp('goldfish-lock.json'), 'utf8'))).toMatchObject({ phaseId: ID });
     const ledger = JSON.parse(readFileSync(e.tmp('agy-usage-ledger.json'), 'utf8'));
     expect(ledger.kind).toBe('dispatches');
@@ -1152,7 +1152,7 @@ describe('repo tools', () => {
       await withHub([{ label: 'Gemini 9 Other (High)', quotaInfo: { remainingFraction: 0.01 } }, flashHigh(0.9)], async (port) => {
         const e = setup({ port });
         await expect(dispatch(e)).resolves.toMatchObject({ dispatched: true });
-        expect(registry(e).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(90 - CONFIG.modelCapabilities['gemini-4-hydrogen-xhigh'].estBurn.goldfish.window5hPct);
+        expect(registry(e).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(90 - CONFIG.modelCapabilities['gemini-helium-xhigh'].estBurn.goldfish.window5hPct);
       });
     });
 
@@ -1242,7 +1242,7 @@ describe('repo tools', () => {
       e.r.write(`.agent/tmp/phase-${ID}-slice.md`, 'x');
       e.r.write('.agent/tmp/model-registry.json', JSON.stringify({ activeDispatches: { worker: { host: 'claude', phaseId: ID } } }));
       const first = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
-      expect(first).toMatchObject({ passed: false, cleaned: [], pendingGraphFinalizer: { model: 'gemini-4-hydrogen-low' } });
+      expect(first).toMatchObject({ passed: false, cleaned: [], pendingGraphFinalizer: { model: 'gemini-helium-low' } });
       await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
       expect(stubCalls(e).filter((c) => c.includes('graph:semantic'))).toHaveLength(1);
       expect(existsSync(e.tmp(`phase-${ID}-slice.md`))).toBe(true);
@@ -1388,7 +1388,7 @@ describe('repo tools', () => {
         passed: false,
         ladderFirewallClean: true,
         ladderFirewallViolations: [],
-        pendingGraphFinalizer: { model: 'gemini-4-hydrogen-low' },
+        pendingGraphFinalizer: { model: 'gemini-helium-low' },
       });
 
       // Tampering with Functional Description or Prompt Metadata fails closed with ladderFirewallViolations:
@@ -1589,15 +1589,15 @@ describe('repo tools', () => {
     await expect(e.tools.ladderAction({ action: 'restore_locks' })).resolves.toEqual({ restored: [] });
   });
 
-  it('graph_semantic runs on the pinned Hydrogen model through the Hub and returns the command without one', async () => {
+  it('graph_semantic runs on the pinned Helium model through the Hub and returns the command without one', async () => {
     const e = setup();
-    await expect(e.tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'desktop', model: 'gemini-4-hydrogen-low', finalized: false, command: 'npm run graph:semantic' });
-    expect(stubCalls(e)[0]).toMatch(/--model=gemini-4-hydrogen-low/);
+    await expect(e.tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'desktop', model: 'gemini-helium-low', finalized: false, command: 'npm run graph:semantic' });
+    expect(stubCalls(e)[0]).toMatch(/--model=gemini-helium-low/);
     await expect(setup({ hub: false }).tools.ladderAction({ action: 'graph_semantic' })).resolves.toMatchObject({ mode: 'prompt_only', command: 'npm run graph:semantic' });
   });
 
-  describe('Carbon, Neon, Hydrogen, Orchestrator routing & Claude Goldfish effort', () => {
-    it('exposes the 20-model Antigravity allowlist and isolates frontier window5h (including Neon) from hydrogenWindow5h in live Hub sync', async () => {
+  describe('Carbon, Neon, Helium, Orchestrator routing & Claude Goldfish effort', () => {
+    it('exposes the 20-model Antigravity allowlist and isolates frontier window5h (including Neon) from heliumWindow5h in live Hub sync', async () => {
       expect(MODEL_ALLOWLIST).toEqual([
         'gemini-4-carbon-high',
         'gemini-4-carbon-medium',
@@ -1609,10 +1609,10 @@ describe('repo tools', () => {
         'gemini-4-argon-high',
         'gemini-4-argon-medium',
         'gemini-4-argon-low',
-        'gemini-4-hydrogen-xhigh',
-        'gemini-4-hydrogen-high',
-        'gemini-4-hydrogen-medium',
-        'gemini-4-hydrogen-low',
+        'gemini-helium-xhigh',
+        'gemini-helium-high',
+        'gemini-helium-medium',
+        'gemini-helium-low',
         'gemini-pro-orchestrator',
         'gemini-pro-orchestrator-neon',
         'gemini-pro-orchestrator-argon',
@@ -1629,7 +1629,7 @@ describe('repo tools', () => {
               { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', quotaInfo: { remainingFraction: 0.22 } },
               { label: 'Gemini 4 Neon (XHigh)', quotaInfo: { remainingFraction: 0.22 } },
               { label: 'Gemini 4 Argon (High)', modelId: 'gemini-4-argon-high', quotaInfo: { remainingFraction: 0.25 } },
-              { label: 'Gemini 4 Hydrogen (XHigh)', quotaInfo: { remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' } },
+              { label: 'Gemini Helium (XHigh)', quotaInfo: { remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' } },
               { label: 'Orchestrator (Carbon)', quotaInfo: { remainingFraction: 0.85 } },
               { label: 'Orchestrator (Neon)', quotaInfo: { remainingFraction: 0.82 } },
               { label: 'Orchestrator (Argon)', quotaInfo: { remainingFraction: 0.8 } },
@@ -1643,7 +1643,7 @@ describe('repo tools', () => {
         { model: 'gemini-4-neon-high', remainingFraction: 0.22, resetTime: null },
         { model: 'gemini-4-neon-xhigh', remainingFraction: 0.22, resetTime: null },
         { model: 'gemini-4-argon-high', remainingFraction: 0.25, resetTime: null },
-        { model: 'gemini-4-hydrogen-xhigh', remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' },
+        { model: 'gemini-helium-xhigh', remainingFraction: 0.9, resetTime: '2026-11-15T01:00:00Z' },
         { model: 'gemini-pro-orchestrator', remainingFraction: 0.85, resetTime: null },
         { model: 'gemini-pro-orchestrator-neon', remainingFraction: 0.82, resetTime: null },
         { model: 'gemini-pro-orchestrator-argon', remainingFraction: 0.8, resetTime: null },
@@ -1658,7 +1658,7 @@ describe('repo tools', () => {
               clientModelConfigs: [
                 { label: 'Gemini 4 Neon (High)', quotaInfo: { remainingFraction: 0.1, resetTime: '2026-11-15T00:00:00Z' } },
                 { label: 'Gemini 4 Argon (High)', quotaInfo: { remainingFraction: 0.25 } },
-                { label: 'Gemini 4 Hydrogen (XHigh)', quotaInfo: { remainingFraction: 0.95, resetTime: '2026-11-15T01:00:00Z' } },
+                { label: 'Gemini Helium (XHigh)', quotaInfo: { remainingFraction: 0.95, resetTime: '2026-11-15T01:00:00Z' } },
                 { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.98 } },
               ],
             },
@@ -1668,15 +1668,19 @@ describe('repo tools', () => {
       await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
       try {
         const e = setup({ port: (server.address() as AddressInfo).port });
+        const seeded = defaultRegistry();
+        seeded.quotaPools.antigravity_ultra.hydrogenWindow5h = { remainingPct: 42, state: 'normal', lowThresholdPct: 15, resetsAt: null };
+        e.r.write('.agent/tmp/model-registry.json', JSON.stringify(seeded));
         const cap = await e.tools.ladderQuery({ query: 'model_capabilities' });
         expect(cap.registry.quotaPools.antigravity_ultra.window5h).toMatchObject({ remainingPct: 10, resetsAt: '2026-11-15T00:00:00Z' });
-        expect(cap.registry.quotaPools.antigravity_ultra.hydrogenWindow5h).toMatchObject({ remainingPct: 95, resetsAt: '2026-11-15T01:00:00Z' });
+        expect(cap.registry.quotaPools.antigravity_ultra.heliumWindow5h).toMatchObject({ remainingPct: 95, resetsAt: '2026-11-15T01:00:00Z' });
+        expect(cap.registry.quotaPools.antigravity_ultra.hydrogenWindow5h).toBeUndefined();
       } finally {
         server.close();
       }
     });
 
-    it('ranks Carbon High for PHYS-* Elephants and Neon High/XHigh for TOOLS-4 and post-PHYS-3 phases (6A-R..7A), while keeping Hydrogen High for light Workers', async () => {
+    it('ranks Carbon High for PHYS-* Elephants and Neon High/XHigh for TOOLS-4 and post-PHYS-3 phases (6A-R..7A), while keeping Helium High for light Workers', async () => {
       for (const role of ['elephant', 'goldfish', 'worker'] as const) {
         const demand = demandFromText({ phaseId: 'PHYS-1B', role, text: 'PHYS-1B: Poisson-Nernst-Planck field solver and WGSL compute' });
         const match = rankModels({ role, demand, preferredHost: 'antigravity' });
@@ -1705,7 +1709,7 @@ describe('repo tools', () => {
 
       const lightDemand = demandFromText({ phaseId: 'TOOLS-5', role: 'worker', text: 'TOOLS-5: scripts/ tooling harness, vitest tests and docs sweep (skip G3 and G4)' });
       const lightMatch = rankModels({ role: 'worker', demand: lightDemand, preferredHost: 'antigravity' });
-      expect(lightMatch.primaryMatch.id).toBe('gemini-4-hydrogen-high');
+      expect(lightMatch.primaryMatch.id).toBe('gemini-helium-high');
 
       const dshEnv = setup();
       await finishGoldfish(dshEnv);
@@ -1746,20 +1750,20 @@ describe('repo tools', () => {
       expect(JSON.parse(readFileSync(wEnv.tmp('model-registry.json'), 'utf8')).quotaPools.antigravity_ultra.window5h.remainingPct).toBe(beforePool);
     });
 
-    it('isolates frontier window5h from hydrogenWindow5h during downgrade gating', () => {
+    it('isolates frontier window5h from heliumWindow5h during downgrade gating', () => {
       const reg = defaultRegistry();
       const demand = demandFromText({ phaseId: 'PHYS-1B', role: 'goldfish', text: 'PHYS-1B: semiconductor boundary Poisson relaxation WGSL compute' });
       const match = rankModels({ role: 'goldfish', demand, preferredHost: 'antigravity' });
       reg.quotaPools.antigravity_ultra.window5h = { remainingPct: 0.4, state: 'normal', lowThresholdPct: 15, resetsAt: null };
-      reg.quotaPools.antigravity_ultra.hydrogenWindow5h = { remainingPct: 95, state: 'normal', lowThresholdPct: 15, resetsAt: null };
-      const withHydrogen = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-1B', match, pools: reg.quotaPools });
-      expect(withHydrogen.allowed).toBe(false);
-      expect(withHydrogen.payload.options.downgrade).toMatchObject({ viable: true, state: 'normal', model: 'gemini-4-hydrogen-xhigh' });
+      reg.quotaPools.antigravity_ultra.heliumWindow5h = { remainingPct: 95, state: 'normal', lowThresholdPct: 15, resetsAt: null };
+      const withHelium = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-1B', match, pools: reg.quotaPools });
+      expect(withHelium.allowed).toBe(false);
+      expect(withHelium.payload.options.downgrade).toMatchObject({ viable: true, state: 'normal', model: 'gemini-helium-xhigh' });
 
-      reg.quotaPools.antigravity_ultra.hydrogenWindow5h.remainingPct = 0.2;
-      const hydrogenLow = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-1B', match, pools: reg.quotaPools });
-      expect(hydrogenLow.allowed).toBe(false);
-      expect(hydrogenLow.payload.options.downgrade).toMatchObject({ viable: true, state: 'low', model: 'gemini-3.8-flash-medium' });
+      reg.quotaPools.antigravity_ultra.heliumWindow5h.remainingPct = 0.2;
+      const heliumLow = evaluateQuotaApprovalGate({ role: 'goldfish', phaseId: 'PHYS-1B', match, pools: reg.quotaPools });
+      expect(heliumLow.allowed).toBe(false);
+      expect(heliumLow.payload.options.downgrade).toMatchObject({ viable: true, state: 'low', model: 'gemini-3.8-flash-medium' });
     });
 
     it('passes --effort and asymmetric per-stage efforts for Claude Goldfish, hard-caps Opus <= high, and supports goldfishEffort overrides', async () => {
@@ -2402,6 +2406,18 @@ describe('zero-429 claude_pro live quota sync', () => {
       lowThresholdPct: 20,
       resetsAt: '2026-11-20T00:00:00.000Z',
     };
+    existing.quotaPools.antigravity_ultra.heliumWindow5h = {
+      remainingPct: 77,
+      state: 'normal',
+      lowThresholdPct: 15,
+      resetsAt: '2026-11-20T01:00:00.000Z',
+    };
+    existing.quotaPools.antigravity_ultra.hydrogenWindow5h = {
+      remainingPct: 12,
+      state: 'low',
+      lowThresholdPct: 15,
+      resetsAt: '2026-11-20T01:00:00.000Z',
+    };
     mkdirSync(join(root, '.agent/tmp'), { recursive: true });
     writeFileSync(regFile, JSON.stringify(existing));
 
@@ -2421,6 +2437,8 @@ describe('zero-429 claude_pro live quota sync', () => {
     expect(saved.quotaPools.claude_pro.window5h).toMatchObject({ remainingPct: 87.5, state: 'normal', resetsAt: new Date(1800000000 * 1000).toISOString() });
     expect(saved.quotaPools.claude_pro.weekly).toMatchObject({ remainingPct: 65, state: 'low', resetsAt: new Date(1800500000 * 1000).toISOString() });
     expect(saved.quotaPools.claude_pro.lastSyncedAt).toBe('2026-11-16T12:00:00.000Z');
+    expect(saved.quotaPools.antigravity_ultra.heliumWindow5h).toMatchObject({ remainingPct: 77, state: 'normal', resetsAt: '2026-11-20T01:00:00.000Z' });
+    expect(saved.quotaPools.antigravity_ultra.hydrogenWindow5h).toBeUndefined();
 
     // Real subprocess invocation via CLI with empty stdout on malformed stdin.
     const cliRoot = makeTempDir();

@@ -9,7 +9,7 @@
  * - THE tests SHALL fail if `graph:semantic` runs anything inside Claude Code, or touches the graph while a mutation lock exists.
  * - THE tests SHALL fail if the keyless path exits non-zero on success or calls `graphify extract` / `graphify label`.
  * - THE tests SHALL fail if a re-extracted document or a file deleted from disk blocks `merge`, or if a lost node of an unchanged file gets past the guard.
- * - THE tests SHALL fail if `agy` is spawned with no LLM work, on an unapproved model (default `gemini-4-hydrogen-low`, `EC_GRAPH_MODEL` override, or fallback `gemini-3.8-flash-medium`), with more than its exact output files writable, or if a run that wrote nothing exits 0.
+ * - THE tests SHALL fail if `agy` is spawned with no LLM work, on an unapproved model (default `gemini-helium-low`, `EC_GRAPH_MODEL` override, or fallback `gemini-3.8-flash-medium` / `gemini-helium-medium` when Flash is absent), with more than its exact output files writable, or if a run that wrote nothing exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
  * @see ../../scripts/graph-semantic.mjs
@@ -53,7 +53,7 @@ if [ "$1" = "models" ]; then
   if [ -n "$STUB_AGY_MODELS" ]; then
     printf '%b\\n' "$STUB_AGY_MODELS"
   else
-    echo 'gemini-4-hydrogen-low	Gemini 4 Hydrogen (Low)'
+    echo 'gemini-helium-low	Gemini Helium (Low)'
     echo 'gemini-3.8-flash-medium	Gemini 3.8 Flash (Medium)'
   fi
   exit 0
@@ -72,7 +72,7 @@ fi
 exit \${STUB_AGY_EXIT:-0}
 `;
 
-const agyCall = (root: string, section: string, files: string[], model = 'gemini-4-hydrogen-low'): string =>
+const agyCall = (root: string, section: string, files: string[], model = 'gemini-helium-low'): string =>
   `agy -p Read .agent/skills/graphify-update/SKILL.md and do only its ${section} section. Do not run any commands. --model ${model} --settings ${JSON.stringify({
     permissions: { allow: files.flatMap((f) => [`write_file(${f})`, `write_file(${join(root, f)})`]) },
   })}`;
@@ -304,15 +304,15 @@ describe('keyless semantic pipeline', () => {
     expect(calls(missing.log)).toContain(agyCall(missing.r.root, 'Extract', [CHUNK], 'gemini-3.8-flash-medium'));
   });
 
-  it('falls back from gemini-4-hydrogen-low to gemini-3.8-flash-medium on Extract failure or empty Label output', () => {
+  it('falls back from gemini-helium-low to gemini-3.8-flash-medium on Extract failure or empty Label output', () => {
     const ex = setup();
-    const exRes = stepRun(ex.r, ex.env({ AGY_BIN: agy(ex.r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', STUB_AGY_FAIL_MODEL: 'gemini-4-hydrogen-low' }));
+    const exRes = stepRun(ex.r, ex.env({ AGY_BIN: agy(ex.r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', STUB_AGY_FAIL_MODEL: 'gemini-helium-low' }));
     expect(exRes.status, exRes.stdout + exRes.stderr).toBe(0);
     expect(status(ex.r).state).toBe('finalized');
     expect(calls(ex.log)).toEqual([
       'update .',
       'py prepare',
-      agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-4-hydrogen-low'),
+      agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-helium-low'),
       agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-3.8-flash-medium'),
       'py merge',
       'py finalize',
@@ -320,26 +320,57 @@ describe('keyless semantic pipeline', () => {
     ]);
 
     const lb = setup();
-    const lbRes = stepRun(lb.r, lb.env({ AGY_BIN: agy(lb.r), STUB_UNLABELED: '3', STUB_AGY_WRITE: '1', STUB_AGY_EMPTY_MODEL: 'gemini-4-hydrogen-low' }));
+    const lbRes = stepRun(lb.r, lb.env({ AGY_BIN: agy(lb.r), STUB_UNLABELED: '3', STUB_AGY_WRITE: '1', STUB_AGY_EMPTY_MODEL: 'gemini-helium-low' }));
     expect(lbRes.status, lbRes.stdout + lbRes.stderr).toBe(0);
     expect(status(lb.r).state).toBe('finalized');
     expect(calls(lb.log)).toEqual([
       'update .',
       'py prepare',
       'py merge',
-      agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-4-hydrogen-low'),
+      agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-helium-low'),
       agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-3.8-flash-medium'),
       'py finalize',
       'cluster-only .',
     ]);
   });
 
-  it('picks secondary Hydrogen medium when gemini-4-hydrogen-low is absent from agy models', () => {
+  it('falls back from gemini-helium-low to gemini-helium-medium when gemini-3.8-flash-medium is absent from agy models', () => {
+    const ex = setup();
+    const models = 'gemini-helium-low\\tGemini Helium (Low)\\ngemini-helium-medium\\tGemini Helium (Medium)';
+    const exRes = stepRun(ex.r, ex.env({ AGY_BIN: agy(ex.r), STUB_AGY_MODELS: models, STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', STUB_AGY_FAIL_MODEL: 'gemini-helium-low' }));
+    expect(exRes.status, exRes.stdout + exRes.stderr).toBe(0);
+    expect(status(ex.r).state).toBe('finalized');
+    expect(calls(ex.log)).toEqual([
+      'update .',
+      'py prepare',
+      agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-helium-low'),
+      agyCall(ex.r.root, 'Extract', [CHUNK], 'gemini-helium-medium'),
+      'py merge',
+      'py finalize',
+      'cluster-only .',
+    ]);
+
+    const lb = setup();
+    const lbRes = stepRun(lb.r, lb.env({ AGY_BIN: agy(lb.r), STUB_AGY_MODELS: models, STUB_UNLABELED: '3', STUB_AGY_WRITE: '1', STUB_AGY_EMPTY_MODEL: 'gemini-helium-low' }));
+    expect(lbRes.status, lbRes.stdout + lbRes.stderr).toBe(0);
+    expect(status(lb.r).state).toBe('finalized');
+    expect(calls(lb.log)).toEqual([
+      'update .',
+      'py prepare',
+      'py merge',
+      agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-helium-low'),
+      agyCall(lb.r.root, 'Label', [LABELS_NEW], 'gemini-helium-medium'),
+      'py finalize',
+      'cluster-only .',
+    ]);
+  });
+
+  it('picks secondary Helium medium when gemini-helium-low is absent from agy models', () => {
     const { r, log, env } = setup();
-    const models = 'gemini-4-hydrogen-medium\\tGemini 4 Hydrogen (Medium)\\ngemini-3.8-flash-medium\\tGemini 3.8 Flash (Medium)';
+    const models = 'gemini-helium-medium\\tGemini Helium (Medium)\\ngemini-3.8-flash-medium\\tGemini 3.8 Flash (Medium)';
     const res = stepRun(r, env({ AGY_BIN: agy(r), STUB_UNCACHED: '1', STUB_AGY_WRITE: '1', STUB_AGY_MODELS: models }));
     expect(res.status, res.stdout + res.stderr).toBe(0);
-    expect(calls(log)).toContain(agyCall(r.root, 'Extract', [CHUNK], 'gemini-4-hydrogen-medium'));
+    expect(calls(log)).toContain(agyCall(r.root, 'Extract', [CHUNK], 'gemini-helium-medium'));
   });
 
   it.each([

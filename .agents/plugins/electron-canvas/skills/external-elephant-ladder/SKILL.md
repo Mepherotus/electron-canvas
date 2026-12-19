@@ -11,7 +11,7 @@ Read only your role's contract. Do not load the others.
 | :--- | :--- | :--- |
 | **Elephant** | Claude Code (`claude-opus-5-5`) or Antigravity (`gemini-4-carbon-high`) in the repo | `references/elephant-contract.md` |
 | **Goldfish** | Fresh Antigravity (`gemini-4-carbon-high`, etc.) or Claude (`tmux` coordinator + asymmetric High/Max stage subagents) | `references/goldfish-contract.md` (inlined in `.agent/tmp/phase-<ID>-goldfish-prompt.md`) |
-| **Worker** | Separate fresh Antigravity (`Carbon`, `Argon`, `Hydrogen`, or `prompt_only` `Orchestrator`) or Claude session | `references/worker-contract.md` (inlined in `.agent/tmp/phase-<ID>-handoff.md`) |
+| **Worker** | Separate fresh Antigravity (`Carbon`, `Argon`, `Helium`, or `prompt_only` `Orchestrator`) or Claude session | `references/worker-contract.md` (inlined in `.agent/tmp/phase-<ID>-handoff.md`) |
 
 The loop: spec → code-fit pass → Goldfish review → resolve findings → handoff → Worker → drift audit.
 

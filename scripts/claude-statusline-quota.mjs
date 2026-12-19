@@ -77,7 +77,7 @@ function readRegistrySafe(registryPath) {
     for (const win of Object.keys(CONFIG.windows)) {
       pool[win] = { ...pool[win], ...storedPool?.[win] };
     }
-    if (storedPool?.hydrogenWindow5h) pool.hydrogenWindow5h = { ...storedPool.hydrogenWindow5h };
+    if (storedPool?.heliumWindow5h) pool.heliumWindow5h = { ...storedPool.heliumWindow5h };
     if (storedPool?.lastSyncedAt !== undefined) pool.lastSyncedAt = storedPool.lastSyncedAt;
   }
   return {
