@@ -1,5 +1,5 @@
 /**
- * @module tests/gpu/lessons-tier2.test.ts — Single-seed GPU Tier 2 lesson behavioural contracts, conduction electron delocalization, and Block A (`L01`–`L05`) storyboard verification.
+ * @module tests/gpu/lessons-tier2.test.ts — Single-seed GPU Tier 2 lesson behavioural contracts, conduction electron delocalization, and Block A (`L01`–`L05`) plus Block B (`L06`–`L08`) storyboard verification.
  * @scope
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
  * - `L01` (`f1-materials-first-principles`): Steps 0..3 fast `15`-frame (`60`-step) smoke within `1.15x` voltmeter bounds (`<= 6.90 V` on Step 1, `<= 4.60 V` on Step 2, `<= 6.90 V` on Step 3) and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
@@ -9,6 +9,9 @@
  * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge at `160/160/100` frames, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`V_peak = 8 V`, `f = 0.05` anti-phase AC; `spf = 8`, `50` warm + `100` window frames = `0.5 + 1` exact cycles) displacement current (`vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `|vCapMean| <= 9.20 V`, `iACRms > 0.15 A`, `iAcFundAmp > 0.30 A`).
  * - `L05` (`f5-inductor`) Tier 2 transient contract via `runInductorTransientSeed(1, device)`: closed conduction (`steadyClosedI > 0.50 A`), closed switch span (`steadyClosedVSwitch < 1.20 V`), 2D Ampere-turn non-cancellation (`L05_CORE_BOX` flux ratio `phiClosed / steadyClosedI` in `[7.296, 10.944]` with `phiClosed > 10.0`), post-open tail current (`openTailI < 0.15 * steadyClosedI`), flux collapse (`phiOpen < 0.50 * phiClosed`), and inductive flyback over-voltage (`maxOpenVSwitch > 8.0 V`) with coil polarity reversal (`minSignedVCoil < -0.50 V`), plus `subBoxBridgeShare < 0.02`.
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
+ * - `L06` (`f7-silicon-temperature`) Tier 2 contract via `replayLessonSteps` (`lastStep: 3`, `400 + 600`): `|I(2)| / max(|I(0)|, 1e-3) >= 5.0`, `|I(3)| > 1.0 A`, `T(2) > T(0) + 0.25 eV`, and `|V_silicon| <= 6.90 V` on `stepIndex 0..3`.
+ * - `L07` (`f7b-extrinsic-doping`) Tier 2 contract via a manual async step loop (`warm = 800`, `window = 600`, `stepsPerFrame = 4`): pre/post-morph `gaussError` change `< 1e-3` across `applyLessonStep(1)` and `applyLessonStep(2)`, per-step `endGauss < 0.10` paired with positive bar-node `rho`/`E` norms, `|I_n(1)| > 0.80 A`, `|I_n(1)| > 4 * |I_p(1)|`, `|I_n(2)| > 0.80 A`, `|I_p(2)| > 0.06 A`, `|V_bar| <= 6.90 V`, and `stepIndex 3` `30`-snapshot full-bar `meanRhoSites` means `|<rho_N>| < 0.04`, `|<rho_P>| < 0.08`.
+ * - `L08` (`f8-pn-diode`) Tier 2 contract via `replayLessonSteps` (`lastStep: 3`, `1,600 + 600`): `|V_diode(0)| < 0.30 V`, `|V_diode(2)| <= 14.95 V`, `|V_diode(3)| <= 6.90 V`, `I_diode(2) > 0.15 A`, `W_dep(3) / W_dep(0) >= 1.6`, and `W_dep(3) / W_dep(2) >= 1.6`.
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -17,6 +20,7 @@
  * - EVERY `it.fails(...)` test SHALL read a scalar cached by a preceding passing `it(...)` test that already verified its positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`).
  * - WHEN `L04` (`f4-capacitor`) evaluates Steps 0..2 THE test SHALL keep the `0 -> 1 -> 2` transient sequence on its own controller and assert steady Step 1 `V_cap > 0.7 * 4.0` and Step 2 `V_cap < -1.5` on a separate `replayLessonSteps` controller (`lastStep: 2`, `warm: 400`, `window: 600`).
  * - WHEN `L04` (`f4-capacitor`) Step 3 runs THE test SHALL step `spf = 8` with `50` warm frames (`0.5` cycle) plus `100` window frames (`1` exact cycle at `f = 0.05`), evaluate `V_cap` and `I_in` via `evaluateProbe`, and assert fundamental DFT amplitudes `vCapFundAmp > 1.0 V` and `iAcFundAmp > 0.30 A`, `vCapMaxAbs <= 9.20 V`, `|vCapMean| <= 9.20 V`, and `iACRms > 0.15 A`.
+ * - THE Block B Tier 2 tests SHALL run `L06`/`L07`/`L08` single-seed contracts inside `withValidationScope(device, ...)`, with `L07`'s manual async step loop asserting pre/post-morph `gaussError` drift `< 1e-3`, per-step `endGauss < 0.10`, positive bar-node `rho`/`E` norms, and 30-snapshot step 3 `meanRhoSites` bounds.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
@@ -40,8 +44,10 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { expectPositiveNorm, withValidationScope } from './helpers/guard.js';
 import {
   L05_CORE_BOX,
+  meanRhoSites,
   runInductorTransientSeed,
 } from '../long/helpers/lessonContractsCollect.js';
+import { gaussError } from '../../src/sim/poisson.js';
 
 let device: GPUDevice;
 let l03NeckConductanceRatio: number | undefined;
@@ -887,6 +893,204 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
             ctrl.gpuEngine?.destroy();
             resetMaterialsToDefault();
           }
+        }
+      });
+    },
+    600_000,
+  );
+
+  it(
+    'L06 (f7-silicon-temperature) Tier 2 contract: NTC thermal ratio >= 5x, semimetal collapse |I(3)| > 1.0 A, thermometer rise, and 1.15x V_silicon bounds',
+    async () => {
+      await withValidationScope(device, async () => {
+        const session = new SimulationSession('f7-silicon-temperature');
+        session.scene.seed = 1;
+        const ctrl = new SimulationController({ session });
+        try {
+          await ctrl.rebuildEngines(device);
+          ctrl.session.running = true;
+          const steps = await replayLessonSteps(ctrl, {
+            lastStep: 3,
+            warm: 400,
+            window: 600,
+          });
+          expect(steps).toHaveLength(4);
+          const channel = (stepIndex: number, label: string): number => {
+            const ch = steps[stepIndex]!.channels.find((c) => c.label === label);
+            expect(ch, `${label} step ${stepIndex}`).toBeDefined();
+            return ch!.raw;
+          };
+          const i0 = Math.abs(channel(0, 'I_silicon'));
+          const i2 = Math.abs(channel(2, 'I_silicon'));
+          const i3 = Math.abs(channel(3, 'I_silicon'));
+          expect(i2 / Math.max(i0, 1e-3)).toBeGreaterThanOrEqual(5.0);
+          expect(i3).toBeGreaterThan(1.0);
+          const t0 = channel(0, 'T_silicon');
+          const t2 = channel(2, 'T_silicon');
+          expect(t2).toBeGreaterThan(t0 + 0.25);
+          for (let stepIndex = 0; stepIndex < 4; stepIndex++) {
+            expect(Math.abs(channel(stepIndex, 'V_silicon'))).toBeLessThanOrEqual(6.90);
+          }
+        } finally {
+          ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
+        }
+      });
+    },
+    300_000,
+  );
+
+  it(
+    'L07 (f7b-extrinsic-doping) Tier 2 contract: morph Gauss reconciliation, majority-carrier currents, bar neutrality, and full-bar meanRhoSites',
+    async () => {
+      await withValidationScope(device, async () => {
+        const session = new SimulationSession('f7b-extrinsic-doping');
+        session.scene.seed = 1;
+        session.stepsPerFrame = 4;
+        const ctrl = new SimulationController({ session });
+        try {
+          await ctrl.rebuildEngines(device);
+          ctrl.session.running = true;
+          const probeMeans: Array<{ iN: number; iP: number; v: number }> = [];
+          let rhoNSum = 0;
+          let rhoPSum = 0;
+          let rhoSamples = 0;
+          for (let s = 0; s < 4; s++) {
+            if (s === 1 || s === 2) {
+              await ctrl.gpuEngine!.syncTo(ctrl.state);
+              const preMorphGauss = gaussError(ctrl.state.grid);
+              await ctrl.applyLessonStep(s);
+              await ctrl.gpuEngine!.syncTo(ctrl.state);
+              const postMorphGauss = gaussError(ctrl.state.grid);
+              expect(Math.abs(postMorphGauss - preMorphGauss)).toBeLessThan(1e-3);
+            } else {
+              await ctrl.applyLessonStep(s);
+            }
+            const probes = ctrl.session.probes;
+            const idxN = probes.findIndex((p) => p.label === 'I_n');
+            const idxP = probes.findIndex((p) => p.label === 'I_p');
+            const idxV = probes.findIndex((p) => p.label === 'V_bar');
+            expect(idxN).toBeGreaterThanOrEqual(0);
+            expect(idxP).toBeGreaterThanOrEqual(0);
+            expect(idxV).toBeGreaterThanOrEqual(0);
+            for (let f = 0; f < 200; f++) {
+              await ctrl.stepFrameSettled();
+            }
+            let sumN = 0;
+            let sumP = 0;
+            let sumV = 0;
+            for (let f = 0; f < 150; f++) {
+              const diag = await ctrl.stepFrameSettled();
+              sumN += evaluateProbe(probes[idxN]!, ctrl.state, diag, idxN);
+              sumP += evaluateProbe(probes[idxP]!, ctrl.state, diag, idxP);
+              sumV += evaluateProbe(probes[idxV]!, ctrl.state, diag, idxV);
+              if (s === 3 && f % 5 === 0) {
+                const snap = await ctrl.gpuEngine!.readSnapshot();
+                const grid = ctrl.state.grid;
+                const sub = Math.round(1 / ctrl.state.world.dx);
+                const nRho: number[] = [];
+                const pRho: number[] = [];
+                const eNormValues: number[] = [];
+                for (let j = sub * 27; j <= sub * 34; j++) {
+                  for (let i = sub * 29; i <= sub * 42; i++) {
+                    nRho.push(snap.rho[grid.indexRho(i, j)]!);
+                    if (i < grid.nx) eNormValues.push(snap.ex[grid.indexEx(i, j)]!);
+                    if (j < grid.ny) eNormValues.push(snap.ey[grid.indexEy(i, j)]!);
+                  }
+                }
+                for (let j = sub * 16; j <= sub * 23; j++) {
+                  for (let i = sub * 29; i <= sub * 42; i++) {
+                    pRho.push(snap.rho[grid.indexRho(i, j)]!);
+                    if (i < grid.nx) eNormValues.push(snap.ex[grid.indexEx(i, j)]!);
+                    if (j < grid.ny) eNormValues.push(snap.ey[grid.indexEy(i, j)]!);
+                  }
+                }
+                expectPositiveNorm('L07 step3 N-bar rho', nRho);
+                expectPositiveNorm('L07 step3 P-bar rho', pRho);
+                expectPositiveNorm('L07 step3 bar E', eNormValues);
+                rhoNSum += meanRhoSites(snap.rho, grid.nx, 29, 42, 27, 34, ctrl.state.world.dx);
+                rhoPSum += meanRhoSites(snap.rho, grid.nx, 29, 42, 16, 23, ctrl.state.world.dx);
+                rhoSamples++;
+              }
+            }
+            probeMeans.push({ iN: sumN / 150, iP: sumP / 150, v: sumV / 150 });
+            await ctrl.gpuEngine!.syncTo(ctrl.state);
+            const endGauss = gaussError(ctrl.state.grid);
+            expect(endGauss).toBeLessThan(0.10);
+            const grid = ctrl.state.grid;
+            const sub = Math.round(1 / ctrl.state.world.dx);
+            const barRho: number[] = [];
+            const barE: number[] = [];
+            for (const [sy0, sy1] of [
+              [27, 34],
+              [16, 23],
+            ] as const) {
+              for (let j = sub * sy0; j <= sub * sy1; j++) {
+                for (let i = sub * 29; i <= sub * 42; i++) {
+                  barRho.push(grid.rho[grid.indexRho(i, j)]!);
+                  if (i < grid.nx) barE.push(grid.ex[grid.indexEx(i, j)]!);
+                  if (j < grid.ny) barE.push(grid.ey[grid.indexEy(i, j)]!);
+                }
+              }
+            }
+            expectPositiveNorm(`L07 step ${s} bar rho`, barRho);
+            expectPositiveNorm(`L07 step ${s} bar E`, barE);
+          }
+          expect(rhoSamples).toBe(30);
+          expect(Math.abs(probeMeans[1]!.iN)).toBeGreaterThan(0.80);
+          expect(Math.abs(probeMeans[1]!.iN)).toBeGreaterThan(4 * Math.abs(probeMeans[1]!.iP));
+          expect(Math.abs(probeMeans[2]!.iN)).toBeGreaterThan(0.80);
+          expect(Math.abs(probeMeans[2]!.iP)).toBeGreaterThan(0.06);
+          for (let s = 0; s < 3; s++) {
+            expect(Math.abs(probeMeans[s]!.v)).toBeLessThanOrEqual(6.90);
+          }
+          expect(Math.abs(rhoNSum / rhoSamples)).toBeLessThan(0.04);
+          expect(Math.abs(rhoPSum / rhoSamples)).toBeLessThan(0.08);
+        } finally {
+          ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
+        }
+      });
+    },
+    300_000,
+  );
+
+  it(
+    'L08 (f8-pn-diode) Tier 2 contract: sequential voltmeter bounds, forward current > 0.15 A, and depletion widening >= 1.6x from 0 V and +13 V to -6 V',
+    async () => {
+      await withValidationScope(device, async () => {
+        const session = new SimulationSession('f8-pn-diode');
+        session.scene.seed = 1;
+        const ctrl = new SimulationController({ session });
+        try {
+          await ctrl.rebuildEngines(device);
+          ctrl.session.running = true;
+          const steps = await replayLessonSteps(ctrl, {
+            lastStep: 3,
+            warm: 1_600,
+            window: 600,
+          });
+          expect(steps).toHaveLength(4);
+          const channel = (stepIndex: number, label: string): number => {
+            const ch = steps[stepIndex]!.channels.find((c) => c.label === label);
+            expect(ch, `${label} step ${stepIndex}`).toBeDefined();
+            return ch!.raw;
+          };
+          expect(Math.abs(channel(0, 'V_diode'))).toBeLessThan(0.30);
+          expect(Math.abs(channel(2, 'V_diode'))).toBeLessThanOrEqual(14.95);
+          expect(Math.abs(channel(3, 'V_diode'))).toBeLessThanOrEqual(6.90);
+          expect(channel(2, 'I_diode')).toBeGreaterThan(0.15);
+          const w0 = steps[0]!.depletionWidthCells;
+          const w2 = steps[2]!.depletionWidthCells;
+          const w3 = steps[3]!.depletionWidthCells;
+          expect(w0).toBeDefined();
+          expect(w2).toBeDefined();
+          expect(w3).toBeDefined();
+          expect(w3! / w0!).toBeGreaterThanOrEqual(1.6);
+          expect(w3! / w2!).toBeGreaterThanOrEqual(1.6);
+        } finally {
+          ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
         }
       });
     },

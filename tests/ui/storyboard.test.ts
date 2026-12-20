@@ -1,3 +1,13 @@
+/**
+ * @module tests/ui/storyboard.test.ts — Storyboard player, callout placement, keyframe recorder, and `voltageMapMode` serialization contracts.
+ * @scope Covers callout placement, `resizeSceneNonDestructive` step shifting, `f8-pn-diode` step transitions, teacher keyframe record/update, and Phase 6B `voltageMapMode` B1/B2 oracles.
+ * @anti-scope Must never launch a browser or Dawn GPU.
+ * @invariants
+ * - THE storyboard tests SHALL verify `f8-pn-diode` `applyLessonStep` sets `voltageMapMode = 'rho'` on steps `0` and `3` and resets to `'potential'` on steps `1` and `2` that omit it, and that `toSerializedState`/`fromSerializedState` round-trips or `fallbackStep`-restores `'rho'`.
+ * - THE storyboard tests SHALL verify `recordStepFromView` and `updateActiveStepFromView` capture `voltageMapMode` and `loadPreset`/`reset` reset it to `'potential'`.
+ * @see ../../src/ui/sessionController.ts
+ * @see ../../src/ui/experiments.ts
+ */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -5,7 +15,7 @@ import { createScene, paintRect, MaterialCode, siteMaterial } from '../../src/si
 import { ViewportCamera, computeSafeRect } from '../../src/ui/camera.js';
 import { getExperimentById, type LessonStep } from '../../src/ui/experiments.js';
 import { exportLessonPresetToJson } from '../../src/ui/lessonExport.js';
-import { validateSerializedExperimentState } from '../../src/ui/share.js';
+import { validateSerializedExperimentState, type SerializedExperimentState } from '../../src/ui/share.js';
 import {
   SimulationSession,
   BrowserApp,
@@ -226,6 +236,55 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     app.applyLessonStep(0);
     expect(siteMaterial(session.scene, 10, 10)).toBe(MaterialCode.Donor);
     expect(siteMaterial(session.scene, 11, 10)).toBe(MaterialCode.Silicon);
+  });
+
+  it('applies, resets, and round-trips voltageMapMode across storyboard steps and snapshots (B1/B2)', () => {
+    const session = new SimulationSession('f8-pn-diode');
+    session.applyLessonStep(0, { skipWarmup: true });
+    expect(session.voltageMapMode).toBe('rho');
+    session.applyLessonStep(1, { skipWarmup: true });
+    expect(session.voltageMapMode).toBe('potential');
+    session.applyLessonStep(3, { skipWarmup: true });
+    expect(session.voltageMapMode).toBe('rho');
+    session.applyLessonStep(2, { skipWarmup: true });
+    expect(session.voltageMapMode).toBe('potential');
+
+    session.applyLessonStep(0, { skipWarmup: true });
+    const serialized = session.toSerializedState();
+    expect(serialized.voltageMapMode).toBe('rho');
+    const restored = SimulationSession.fromSerializedState(serialized);
+    expect(restored.voltageMapMode).toBe('rho');
+
+    const { voltageMapMode: _topLevelOmitted, ...withoutTopLevel } = serialized;
+    const restoredFallback = SimulationSession.fromSerializedState(
+      withoutTopLevel as SerializedExperimentState,
+    );
+    expect(restoredFallback.voltageMapMode).toBe('rho');
+
+    const { steps: _stepsOmitted, ...withoutSteps } = withoutTopLevel;
+    const restoredPresetFallback = SimulationSession.fromSerializedState(
+      withoutSteps as SerializedExperimentState,
+    );
+    expect(restoredPresetFallback.voltageMapMode).toBe('rho');
+
+    session.loadPreset('f8-pn-diode');
+    expect(session.voltageMapMode).toBe('potential');
+    session.applyLessonStep(3, { skipWarmup: true });
+    expect(session.voltageMapMode).toBe('rho');
+    session.reset();
+    expect(session.voltageMapMode).toBe('potential');
+  });
+
+  it('captures voltageMapMode in teacher-recorded keyframes and view updates', () => {
+    const session = new SimulationSession('sandbox-editor');
+    const viewRect = { x0: 10, y0: 8, x1: 40, y1: 28 };
+    session.voltageMapMode = 'rho';
+    const recorded = session.recordStepFromView(viewRect);
+    expect(recorded.voltageMapMode).toBe('rho');
+    session.voltageMapMode = 'potential';
+    const updated = session.updateActiveStepFromView(viewRect);
+    expect(updated.voltageMapMode).toBe('potential');
+    expect(session.steps[session.activeStepIndex].voltageMapMode).toBe('potential');
   });
 
   it('supports Teacher Keyframe Recorder operations (record, update, spotlight, add callout, reorder, delete) and defines Phase 5E DOM contracts in index.html', () => {

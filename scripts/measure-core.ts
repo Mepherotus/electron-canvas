@@ -5,7 +5,7 @@
  * @invariants
  * - THE measurement core SHALL run every (voltage, temperature) combination for every requested seed by setting `scene.seed` before rebuilding `SimulationController`, so seeds are independent.
  * - THE measurement core SHALL average each channel over `window` steps after `warm` warmup steps (in whole `stepsPerFrame` frames), and, WHEN `--open-switch` is passed, SHALL then call `setSwitchOpen(true)` and record per-seed peak `|x|`, the step of that peak, the post-open mean, and `--trace` samples over `post` steps.
- * - WHEN `--edges` is passed, THE measurement core SHALL read `GpuSnapshot` on the sample cadence to report `edges` (`padEdge`, `padInterior`, `padRatio`, `wireEdge`, `wireInterior`, `wireRatio`, averaged every 40 steps once past `warmFrames` with `null` for a zero-interior ratio) and `pumpSeries` (per 20-step `step`, `transfers`, `minusFill`, `plusFill`), and SHALL record `depletionWidthCells` from `sampleBandProfile` on the final `f8-pn-diode` window frame.
+ * - WHEN `--edges` is passed, THE measurement core SHALL read `GpuSnapshot` on the sample cadence to report `edges` (`padEdge`, `padInterior`, `padRatio`, `wireEdge`, `wireInterior`, `wireRatio`, averaged every 40 steps once past `warmFrames` with `null` for a zero-interior ratio) and `pumpSeries` (per 20-step `step`, `transfers`, `minusFill`, `plusFill`), and SHALL average `depletionWidthCells` from `sampleBandProfile` across every `f8-pn-diode` window frame (`f > warmFrames`) when a `V_diode` probe is present.
  * - WHEN `--material` overrides are passed, THE measurement core SHALL apply them through `updateMaterialSpec` before building the simulation state and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
  * - THE measurement core SHALL report a `StabilityError` for a combination as that combination's `error` and continue with the remaining combinations.
  * - WHEN `stringifyWithNonFinite` and `parseWithNonFinite` serialize and revive values across CDP, THE measurement core SHALL preserve `NaN`, `Infinity`, `-Infinity`, and `-0` via `{ "$num": "NaN" | "Infinity" | "-Infinity" | "-0" }`.
@@ -576,6 +576,10 @@ export async function replayLessonSteps(
     const probes = controller.session.probes;
     const rawSums = new Float64Array(probes.length);
     const hudSums = new Float64Array(probes.length);
+    const trackDepletionWidth =
+      controller.session.preset.id === 'f8-pn-diode' &&
+      probes.some((p) => p.label === 'V_diode');
+    let depletionWidthSum = 0;
     let lastDiag: Awaited<ReturnType<SimulationController['stepFrameSettled']>> = null;
 
     const canReadSnapshot =
@@ -657,6 +661,14 @@ export async function replayLessonSteps(
           rawSums[i] += evaluateProbe(p, controller.state, diag, i);
           hudSums[i] += controller.probeManager.latestValues.get(p.id) ?? 0;
         }
+        if (trackDepletionWidth) {
+          depletionWidthSum += sampleBandProfile(
+            controller.session.scene,
+            controller.state,
+            controller.session.probes,
+            diag,
+          ).depletionWidthCells;
+        }
       }
       if (canReadSnapshot) {
         const step = f * spf;
@@ -713,15 +725,9 @@ export async function replayLessonSteps(
     }
 
     const denom = Math.max(1, windowFrames);
-    let depletionWidthCells: number | undefined;
-    if (controller.session.preset.id === 'f8-pn-diode' && controller.session.probes.some((p) => p.label === 'V_diode')) {
-      depletionWidthCells = sampleBandProfile(
-        controller.session.scene,
-        controller.state,
-        controller.session.probes,
-        lastDiag,
-      ).depletionWidthCells;
-    }
+    const depletionWidthCells = trackDepletionWidth
+      ? depletionWidthSum / denom
+      : undefined;
     return {
       stepIndex,
       channels: probes.map((p, i) => ({

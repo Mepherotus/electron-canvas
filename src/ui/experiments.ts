@@ -6,6 +6,7 @@
  * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
  * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `CANONICAL_LESSON_WORLD` with a 1-turn `45°`-chamfered hollow-core C-loop whose contacts sit outside the `258`-site Vacuum core.
  * - THE ui/experiments module SHALL set `L01` `stepIndex: 0` `temperature` to `0.25` eV, `L01` `stepIndex: 0..3` `cellPatches` to inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }` matching the half-open `[22, 47) x [24, 29)` body, `L02` `stepIndex: 3` `sourceVoltage` to `-14.0`, `L03` `stepIndex: 3` label/title to `"4. Ohm's Law & Wire Cross-Section"`, `L04` `stepIndex: 3` to zero-DC anti-phase AC (`dcOffset: 0`, `acAmp: 4.0`, `acFreq: 0.05`, `acPhaseDeg: 0 / 180`), and describe `f6-metal-temperature` as `displacementOnly` thermal nuclear-dipole / classical effusion scattering with `correctIndex: 0`.
+ * - THE ui/experiments module SHALL author the locked `70x40` Block B (`L06`–`L08`) storyboards: `L06` `16x8` Silicon rail `[27, 43) x [22, 30)` at canonical `E_b = 2.70 eV` on `stepIndex 0..2` with `T = 0.25/0.45/0.65/0.25 eV` and `stepIndex 3` `bindingEnergy = 0.02 eV`; `L07` dual `13x7` pure-Silicon bars `[29, 42) x [27, 34)` and `[29, 42) x [16, 23)` with inclusive stride-2 `cellPatches` (`18` Donors top vs `24` Acceptors bottom, disclosed in guidance/callouts without "equally doped") and explicit per-step `probes`/`layers`; `L08` bottom-loop `+13 V`/`-6 V` geometry preserved with `voltageMapMode: 'rho'` on `L07` `stepIndex 3` and `L08` `stepIndex 0`/`3` omitted elsewhere so `applyLessonStep` resets to `'potential'`.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -22,7 +23,7 @@ import {
   DEFAULT_FERMI_PRESSURE,
   type WorldSettings,
 } from '../sim/world.js';
-import { DEFAULT_LAYERS, type LayerVisibility } from './layers.js';
+import { DEFAULT_LAYERS, type LayerVisibility, type VoltageMapMode } from './layers.js';
 import type { BrushTool } from './painter.js';
 import type { Probe } from './probes.js';
 
@@ -100,6 +101,7 @@ export interface LessonStep {
   layers?: Partial<LayerVisibility>;
   activeDockTab?: 'scope' | 'band';
   scopeMode?: 'yt' | 'xy';
+  voltageMapMode?: VoltageMapMode;
   ghostTraceId?: string | null;
   cellPatches?: CellPatch[];
   warmupSteps?: number;
@@ -292,26 +294,20 @@ export function buildF5SpiralScene(seed = 1, voltage = 8.0): Scene {
 }
 
 /**
- * Builds F7-style intrinsic Silicon thermal carrier generation circuit.
+ * Builds the locked L06 (`f7-silicon-temperature`) 70x40 left-to-right rail:
+ * ContactMinus [6, 14) x [22, 30), Metal [14, 27), Silicon [27, 43) x [22, 30) (16x8),
+ * Metal [43, 56), and ContactPlus [56, 64) x [22, 30), with zero non-Vacuum sites at y < 14.
  */
-function buildF7Scene(seed = 1, voltage = 3.0): Scene {
+function buildF7Scene(seed = 1, voltage = 6.0): Scene {
   const width = 70;
   const height = 40;
   const scene = createScene(width, height, seed);
 
-  // Top intrinsic Silicon bar: x in [15, 55), y in [22, 30)
-  paintRect(scene, 15, 22, 55, 30, MaterialCode.Silicon);
-
-  // Left and right Metal vertical leads:
-  paintRect(scene, 6, 6, 15, 30, MaterialCode.Metal);
-  paintRect(scene, 55, 6, 64, 30, MaterialCode.Metal);
-
-  // Bottom return path with PSU electrodes:
-  paintRect(scene, 6, 6, 25, 14, MaterialCode.Metal);
-  paintRect(scene, 25, 6, 34, 14, MaterialCode.ContactMinus);
-  paintRect(scene, 34, 6, 36, 14, MaterialCode.Insulator);
-  paintRect(scene, 36, 6, 45, 14, MaterialCode.ContactPlus);
-  paintRect(scene, 45, 6, 64, 14, MaterialCode.Metal);
+  paintRect(scene, 6, 22, 14, 30, MaterialCode.ContactMinus);
+  paintRect(scene, 14, 22, 27, 30, MaterialCode.Metal);
+  paintRect(scene, 27, 22, 43, 30, MaterialCode.Silicon);
+  paintRect(scene, 43, 22, 56, 30, MaterialCode.Metal);
+  paintRect(scene, 56, 22, 64, 30, MaterialCode.ContactPlus);
 
   scene.source = { voltage, on: true };
   return scene;
@@ -390,33 +386,26 @@ function buildF8DiodeScene(seed: number = 1, voltage: number = 6.0): Scene {
 }
 
 /**
- * Builds F7b-style extrinsic semiconductor doping comparison scene (32 x 20):
- * Left ContactMinus [3..5) x [4..16), right ContactPlus [27..29) x [4..16).
- * Top branch (y: 5..8): Metal leads [5..8) and [24..27) with Donor bar [8..24) in between.
- * Bottom branch (y: 12..15): Metal leads [5..8) and [24..27) with Acceptor bar [8..24) in between.
+ * Builds the locked L07 (`f7b-extrinsic-doping`) 70x40 dual-bar scene:
+ * ContactMinus [6, 14) x [16, 34) and ContactPlus [56, 64) x [16, 34);
+ * top branch y in [27, 34) and bottom branch y in [16, 23) each carry
+ * Metal [14, 29), a pure intrinsic Silicon bar [29, 42), and Metal [42, 56).
  */
-function buildF7bScene(seed: number = 1, voltage: number = 2.0): Scene {
-  const scene = createScene(32, 20, seed);
+function buildF7bScene(seed: number = 1, voltage: number = 6.0): Scene {
+  const scene = createScene(70, 40, seed);
 
-  // Left ContactMinus (x: 3..4, y: 4..15 -> [3, 5) x [4, 16))
-  paintRect(scene, 3, 4, 5, 16, MaterialCode.ContactMinus);
+  paintRect(scene, 6, 16, 14, 34, MaterialCode.ContactMinus);
+  paintRect(scene, 56, 16, 64, 34, MaterialCode.ContactPlus);
 
-  // Right ContactPlus (x: 27..28, y: 4..15 -> [27, 29) x [4, 16))
-  paintRect(scene, 27, 4, 29, 16, MaterialCode.ContactPlus);
+  // Top branch (y in [27, 34)): 13x7 intrinsic Silicon bar [29, 42)
+  paintRect(scene, 14, 27, 29, 34, MaterialCode.Metal);
+  paintRect(scene, 29, 27, 42, 34, MaterialCode.Silicon);
+  paintRect(scene, 42, 27, 56, 34, MaterialCode.Metal);
 
-  // Top branch (y: 5..7 -> [5, 8)):
-  // Left and right Metal leads: x in [5, 8) and [24, 27)
-  paintRect(scene, 5, 5, 8, 8, MaterialCode.Metal);
-  paintRect(scene, 24, 5, 27, 8, MaterialCode.Metal);
-  // N-type Donor bar: x in [8, 24)
-  paintRect(scene, 8, 5, 24, 8, MaterialCode.Donor);
-
-  // Bottom branch (y: 12..14 -> [12, 15)):
-  // Left and right Metal leads: x in [5, 8) and [24, 27)
-  paintRect(scene, 5, 12, 8, 15, MaterialCode.Metal);
-  paintRect(scene, 24, 12, 27, 15, MaterialCode.Metal);
-  // P-type Acceptor bar: x in [8, 24)
-  paintRect(scene, 8, 12, 24, 15, MaterialCode.Acceptor);
+  // Bottom branch (y in [16, 23)): 13x7 intrinsic Silicon bar [29, 42)
+  paintRect(scene, 14, 16, 29, 23, MaterialCode.Metal);
+  paintRect(scene, 29, 16, 42, 23, MaterialCode.Silicon);
+  paintRect(scene, 42, 16, 56, 23, MaterialCode.Metal);
 
   scene.source = { voltage, on: true };
   return scene;
@@ -1439,8 +1428,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       explanation:
         'In an intrinsic semiconductor, charge carriers must be thermally excited across the bond ionization threshold. Raising the temperature exponentially increases the rate at which covalent bonds break into free electron–hole pairs, multiplying mobile carrier density and turning the semiconductor into a much better conductor (negative temperature coefficient thermistor).',
     },
-    buildScene: () => buildF7Scene(1, 3.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 6 },
+    buildScene: () => buildF7Scene(1, 6.0),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: true,
@@ -1464,8 +1453,118 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 't1', type: 'thermometer', label: 'T_silicon', x: 35, y: 26, radius: 3 },
-      { id: 'a1', type: 'ammeter', label: 'I_silicon', x0: 18, y0: 6, x1: 18, y1: 14 },
+      { id: 'v1', type: 'voltmeter', label: 'V_silicon', ax: 25, ay: 26, bx: 45, by: 26 },
+      { id: 'a1', type: 'ammeter', label: 'I_silicon', x0: 18, y0: 22, x1: 18, y1: 30 },
+      { id: 't1', type: 'thermometer', label: 'T_silicon', x: 35, y: 26, rx: 6, ry: 3 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Cold Silicon: Few Free Carriers (T = 0.25 eV)',
+        cameraRect: { x0: 20, y0: 19, x1: 50, y1: 33 },
+        spotlightRect: { x0: 27, y0: 22, x1: 43, y1: 30 },
+        protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }],
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          nucleiVibration: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-cold-si',
+            title: '1. Cold Silicon: Few Free Carriers (T = 0.25 eV)',
+            bodyHtml:
+              'At <b>T = 0.25 eV</b> (the Debye stability floor on the simulation’s compressed energy scale, <code>E<sub>b</sub> / k<sub>B</sub>T = 10.8</code> at <code>E<sub>b</sub> = 2.70 eV</code>), almost all valence electrons remain locked in covalent bond springs, leaving virtually no free carriers and a tiny <b>I<sub>silicon</sub></b>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)',
+        cameraRect: { x0: 18, y0: 18, x1: 52, y1: 34 },
+        spotlightRect: { x0: 27, y0: 22, x1: 43, y1: 30 },
+        protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }],
+        sourceVoltage: 6.0,
+        temperature: 0.45,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          nucleiVibration: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c2-warm-si',
+            title: '2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)',
+            bodyHtml:
+              'Warmer lattice vibrations increase the Arrhenius/Boltzmann thermal bond-breaking rate across the <b>2.70 eV</b> gap, generating mobile free electron–hole pairs in equal numbers (<code>n = p</code>) and lifting <b>I<sub>silicon</sub></b>.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)',
+        cameraRect: { x0: 4, y0: 14, x1: 66, y1: 38 },
+        spotlightRect: null,
+        sourceVoltage: 6.0,
+        temperature: 0.65,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          nucleiVibration: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-hot-si',
+            title: '3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)',
+            bodyHtml:
+              'At <b>T = 0.65 eV</b> the compressed thermal ratio drops to <code>E<sub>b</sub> / k<sub>B</sub>T = 4.15</code>, so exponential NTC conduction raises <code>|I<sub>silicon</sub>|</code> to <b>&gt;= 5x</b> the <code>T = 0.25 eV</code> baseline on the scope trace.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Semiconductor vs. Semimetal Threshold',
+        cameraRect: { x0: 18, y0: 18, x1: 52, y1: 34 },
+        spotlightRect: { x0: 27, y0: 22, x1: 43, y1: 30 },
+        protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }],
+        materialOverrides: {
+          [MaterialCode.Silicon]: { bindingEnergy: 0.02 },
+        },
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          nucleiVibration: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-semimetal',
+            title: '4. Semiconductor vs. Semimetal Threshold',
+            bodyHtml:
+              'Collapsing <code>E<sub>b</sub></code> to <b>0.02 eV</b> at <code>T = 0.25 eV</code> floods the Silicon bar with free carriers like a <b>semimetal</b>, contrasting a bandgap semiconductor against gapless metals.',
+            targetCell: { x: 35, y: 26 },
+          },
+        ],
+      },
     ],
   },
 
@@ -1474,7 +1573,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '8. N-Type vs. P-Type Doping (Majority Carriers)',
     subtitle: 'Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)',
     guidance:
-      'Compare the two parallel semiconductor bars connected across the same voltage source: the top N-type bar is doped with 5-valence Donor atoms that release abundant free conduction electrons, while the bottom P-type bar is doped with 3-valence Acceptor atoms that create unfilled covalent bond slots (holes). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!',
+      'Both parallel silicon bars begin as pure intrinsic Silicon on Step 1. On Step 2 the top bar is surgically doped to N-type with 18 5-valence Donor atoms (stride-2 on 3 even rows) that release abundant free conduction electrons, while the bottom bar remains intrinsic. On Step 3 the bottom bar is doped to P-type with 24 3-valence Acceptor atoms (stride-2 on 4 even rows) that create unfilled covalent bond slots (holes) alongside the 18-Donor top bar—the two bars intentionally carry different dopant site counts (18 Donors vs 24 Acceptors). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!',
     prediction: {
       prompt:
         'In the bottom P-type semiconductor bar, positive "holes" carry electric current. How does current flow through the crystal without positive nuclei moving?',
@@ -1487,8 +1586,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       explanation:
         'A hole is not a separate positive particle—it is an empty covalent bond slot in the crystal lattice. Under an electric field, a neighboring bound valence electron hops into the vacant slot, filling it and leaving a new vacancy behind at its previous bond site. As electrons step leftward from bond to bond, the vacancy propagates rightward just like a positive charge carrier.',
     },
-    buildScene: () => buildF7bScene(1, 2.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4 },
+    buildScene: () => buildF7bScene(1, 6.0),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: true,
@@ -1519,8 +1618,168 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'a1', type: 'ammeter', label: 'I_n', x0: 16, y0: 4, x1: 16, y1: 8 },
-      { id: 'a2', type: 'ammeter', label: 'I_p', x0: 16, y0: 11, x1: 16, y1: 15 },
+      { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 27, ay: 30.5, bx: 44, by: 30.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_n', x0: 20, y0: 27, x1: 20, y1: 34 },
+      { id: 'a2', type: 'ammeter', label: 'I_p', x0: 20, y0: 16, x1: 20, y1: 23 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Intrinsic Silicon Baseline (+6 V)',
+        cameraRect: { x0: 20, y0: 14, x1: 50, y1: 36 },
+        spotlightRect: { x0: 29, y0: 16, x1: 42, y1: 34 },
+        protectRects: [
+          { x0: 29, y0: 27, x1: 42, y1: 34 },
+          { x0: 29, y0: 16, x1: 42, y1: 23 },
+        ],
+        cellPatches: [
+          { x0: 29, y0: 27, x1: 41, y1: 33, material: 'silicon' },
+          { x0: 29, y0: 16, x1: 41, y1: 22, material: 'silicon' },
+        ],
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        probes: [
+          { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 27, ay: 30.5, bx: 44, by: 30.5 },
+          { id: 'a1', type: 'ammeter', label: 'I_n', x0: 20, y0: 27, x1: 20, y1: 34 },
+          { id: 'a2', type: 'ammeter', label: 'I_p', x0: 20, y0: 16, x1: 20, y1: 23 },
+        ],
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          electricField: true,
+          voltageMap: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-intrinsic',
+            title: '1. Intrinsic Silicon Baseline (+6 V)',
+            bodyHtml:
+              'With both bars undoped Silicon at <b>T = 0.25 eV</b> and <b>+6 V</b>, only a few thermally excited electron–hole pairs exist, so both <b>I<sub>n</sub></b> and <b>I<sub>p</sub></b> stay near zero.',
+            targetCell: { x: 35, y: 25 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. N-Type Doping: Donor Ions (+) & Majority Electrons',
+        cameraRect: { x0: 21, y0: 23, x1: 49, y1: 37 },
+        spotlightRect: { x0: 29, y0: 27, x1: 42, y1: 34 },
+        protectRects: [
+          { x0: 29, y0: 27, x1: 42, y1: 34 },
+          { x0: 29, y0: 16, x1: 42, y1: 23 },
+        ],
+        cellPatches: [
+          { x0: 29, y0: 27, x1: 41, y1: 33, material: 'donor', stride: 2 },
+          { x0: 29, y0: 16, x1: 41, y1: 22, material: 'silicon' },
+        ],
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        probes: [
+          { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 27, ay: 30.5, bx: 44, by: 30.5 },
+          { id: 'a1', type: 'ammeter', label: 'I_n', x0: 20, y0: 27, x1: 20, y1: 34 },
+          { id: 'a2', type: 'ammeter', label: 'I_p', x0: 20, y0: 16, x1: 20, y1: 23 },
+        ],
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          electricField: true,
+          voltageMap: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c2-ntype',
+            title: '2. N-Type Doping: Donor Ions (+) & Majority Electrons',
+            bodyHtml:
+              'Substituting <b>18</b> 5-valence <b>Donor</b> atoms into the top bar releases mobile free electrons and drives a large <b>I<sub>n</sub></b> surge, while the undoped bottom Silicon bar remains insulating.',
+            targetCell: { x: 35, y: 30 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. P-Type Doping: Acceptor Ions (-) & Majority Holes',
+        cameraRect: { x0: 21, y0: 13, x1: 49, y1: 27 },
+        spotlightRect: { x0: 29, y0: 16, x1: 42, y1: 23 },
+        protectRects: [
+          { x0: 29, y0: 27, x1: 42, y1: 34 },
+          { x0: 29, y0: 16, x1: 42, y1: 23 },
+        ],
+        cellPatches: [
+          { x0: 29, y0: 27, x1: 41, y1: 33, material: 'donor', stride: 2 },
+          { x0: 29, y0: 16, x1: 41, y1: 22, material: 'acceptor', stride: 2 },
+        ],
+        sourceVoltage: 6.0,
+        temperature: 0.25,
+        probes: [
+          { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 27, ay: 19.5, bx: 44, by: 19.5 },
+          { id: 'a1', type: 'ammeter', label: 'I_n', x0: 20, y0: 27, x1: 20, y1: 34 },
+          { id: 'a2', type: 'ammeter', label: 'I_p', x0: 20, y0: 16, x1: 20, y1: 23 },
+        ],
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          electricField: true,
+          voltageMap: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-ptype',
+            title: '3. P-Type Doping: Acceptor Ions (-) & Majority Holes',
+            bodyHtml:
+              'Substituting <b>24</b> 3-valence <b>Acceptor</b> atoms into the bottom bar creates mobile covalent-bond vacancies (holes) carrying <b>I<sub>p</sub></b> alongside the <b>18</b>-Donor N-bar (<b>I<sub>n</sub></b>).',
+            targetCell: { x: 35, y: 19 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Macroscopic Charge Neutrality (rho = 0)',
+        cameraRect: { x0: 12, y0: 14, x1: 58, y1: 36 },
+        spotlightRect: null,
+        protectRects: [
+          { x0: 29, y0: 27, x1: 42, y1: 34 },
+          { x0: 29, y0: 16, x1: 42, y1: 23 },
+        ],
+        cellPatches: [
+          { x0: 29, y0: 27, x1: 41, y1: 33, material: 'donor', stride: 2 },
+          { x0: 29, y0: 16, x1: 41, y1: 22, material: 'acceptor', stride: 2 },
+        ],
+        sourceVoltage: 0.0,
+        temperature: 0.25,
+        probes: [
+          { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 27, ay: 30.5, bx: 44, by: 30.5 },
+          { id: 'a1', type: 'ammeter', label: 'I_n', x0: 20, y0: 27, x1: 20, y1: 34 },
+          { id: 'a2', type: 'ammeter', label: 'I_p', x0: 20, y0: 16, x1: 20, y1: 23 },
+        ],
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: false,
+          vacancies: true,
+          electricField: true,
+          voltageMap: true,
+        },
+        voltageMapMode: 'rho',
+        activeDockTab: 'band',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-neutrality',
+            title: '4. Macroscopic Charge Neutrality (rho = 0)',
+            bodyHtml:
+              'At <b>0 V</b> in <b>Charge rho</b> mode, each doped bar (<b>18</b> Donors top, <b>24</b> Acceptors bottom) stays macroscopically neutral in bulk (<code>rho ≈ 0</code>), with only a thin contact dipole visible at the <code>Metal | P</code> ends of the short <b>13</b>-cell bar.',
+            targetCell: { x: 35, y: 25 },
+          },
+        ],
+      },
     ],
   },
 
@@ -1592,6 +1851,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
           electricField: true,
           voltageMap: true,
         },
+        voltageMapMode: 'rho',
         activeDockTab: 'scope',
         callouts: [
           {
@@ -1654,6 +1914,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
           electricField: true,
           voltageMap: true,
         },
+        voltageMapMode: 'rho',
         activeDockTab: 'scope',
         scopeMode: 'xy',
         showPrediction: true,

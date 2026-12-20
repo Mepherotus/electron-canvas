@@ -1,11 +1,11 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runRcAcJob`, `runRcDcJob`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runRcAcJob`, `runRcDcJob`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
- * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs`, sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
- * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
- * - THE collector SHALL plan and emit non-`null` `siliconTempSweep`, `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise.
+ * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs` (82 default jobs, with `siliconTempSweep` derived from `f7-silicon-temperature` preset step 0/2 windows instead of standalone jobs), sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
+ * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` and `f7b-extrinsic-doping` to `800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
+ * - THE collector SHALL plan and emit non-`null` `siliconTempSweep` (derived from `f7-silicon-temperature:0`/`:2` `I_silicon` windows), `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise; `meanRhoSites` SHALL integrate a full-bar `rho` node region with a cell-aligned trapezoidal weight sum (`wSum = 364` on `13x7` at `dx = 0.5`).
  * - WHEN `runInductorTransientSeed` runs `f5-inductor` at `stepsPerFrame = 16`, THE collector SHALL step `75` closed frames then `60` open frames, reducing signed 15-frame window means (`steadyClosedI`, `steadyClosedVSwitch`, `openTailI`), `L05_CORE_BOX` flux magnitudes (`phiClosed`, `phiOpen`), and `minSignedVCoil` over the open frames.
  * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
  * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, contiguous half-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, run the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) when `includeL04Matrix` is enabled, and emit the `3` `stepIndex: 3` anti-phase AC jobs (`V_peak = 8 V`, `f = 0.05`, `200` warm + `400` window frames at `stepsPerFrame = 4` = `2,400` steps = `1 + 2` exact cycles) once whenever `includeL04Matrix` is enabled or `includeL04AcStep3` is enabled for `f4-capacitor` (defaulting to `opts.presetIds === undefined`), consuming `l04DcMatrix` results before `l04AcStep3` in `summarizeLessonContracts` and populating both `artifact.l04AcStep3` and `artifact.l04Matrix.acStep3`.
@@ -25,6 +25,7 @@ import {
   type StepWindow,
 } from '../../../scripts/measure-core.js';
 import { resetMaterialsToDefault } from '../../../src/sim/materials.js';
+import { applyPatchMaterials } from '../../../src/sim/morph.js';
 import { MaterialCode, createScene, paintRect, type Scene } from '../../../src/sim/scene.js';
 import { ElectronBoundState } from '../../../src/sim/particles.js';
 import {
@@ -99,6 +100,7 @@ export const L02_INDUCTIVE_WARM_STEPS = 800;
 export const DEFAULT_PRESET_WARM_STEPS: Readonly<Record<string, number>> = {
   'f2-field-before-flow': L02_INDUCTIVE_WARM_STEPS,
   'f4-capacitor': L02_INDUCTIVE_WARM_STEPS,
+  'f7b-extrinsic-doping': 800,
   'f8-pn-diode': 1_600,
 };
 export const WINDOW_STEPS = 600;
@@ -108,7 +110,7 @@ export const PSU_WAVE_WINDOW_STEPS = 5_000;
 export const STEPS_PER_FRAME = 4;
 export const PSU_WAVE_SNAPSHOT_STEP_WEIGHT = 25;
 export const EDGE_SNAPSHOT_STEP_WEIGHT = 25;
-export const BOUNDED_VOLTMETER_LABELS = new Set(['V_bar', 'V_wire', 'V_cap', 'V_diode']);
+export const BOUNDED_VOLTMETER_LABELS = new Set(['V_bar', 'V_wire', 'V_cap', 'V_diode', 'V_silicon']);
 export const EDGE_DENSITY_PRESET_IDS = new Set([
   'f2-field-before-flow',
   'f1-wide-vs-narrow',
@@ -280,6 +282,14 @@ export interface L07ExtrinsicDopingSummary {
   rPSeedMeans: number[];
   rhoNHotSeedMeans: number[];
   rhoPHotSeedMeans: number[];
+  rhoNormNColdSeedMeans: number[];
+  rhoNormPColdSeedMeans: number[];
+  rhoNormNHotSeedMeans: number[];
+  rhoNormPHotSeedMeans: number[];
+  eNormNColdSeedMeans: number[];
+  eNormPColdSeedMeans: number[];
+  eNormNHotSeedMeans: number[];
+  eNormPHotSeedMeans: number[];
 }
 
 export interface L08SteadyDcSummary {
@@ -538,15 +548,6 @@ export type ContractJob =
   | {
       jobIndex: number;
       estimatedCostSteps: number;
-      kind: 'siliconSweep';
-      seed: number;
-      seedIndex: number;
-      warmSteps: number;
-      windowSteps: number;
-    }
-  | {
-      jobIndex: number;
-      estimatedCostSteps: number;
       kind: 'inductorTransient';
       seed: number;
       seedIndex: number;
@@ -670,11 +671,6 @@ export type ContractJobResult =
     }
   | {
       jobIndex: number;
-      kind: 'siliconSweep';
-      iT065Abs: number;
-    }
-  | {
-      jobIndex: number;
       kind: 'inductorTransient';
       steadyClosedI: number;
       steadyClosedVSwitch: number;
@@ -746,6 +742,14 @@ export type ContractJobResult =
       iInt: number;
       rhoNHot: number;
       rhoPHot: number;
+      rhoNormNCold: number;
+      rhoNormPCold: number;
+      rhoNormNHot: number;
+      rhoNormPHot: number;
+      eNormNCold: number;
+      eNormPCold: number;
+      eNormNHot: number;
+      eNormPHot: number;
     }
   | {
       jobIndex: number;
@@ -1250,21 +1254,6 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
       estimatedCostSteps: roundFrames(100) + roundFrames(100),
       kind: 'sandboxSmoke',
     });
-  }
-
-  if (cfg.includeSiliconSweep && hasPreset('f7-silicon-temperature')) {
-    const estimatedCostSteps = roundFrames(cfg.warmSteps) + roundFrames(cfg.windowSteps);
-    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
-      jobs.push({
-        jobIndex: jobs.length,
-        estimatedCostSteps,
-        kind: 'siliconSweep',
-        seed: cfg.seeds[seedIndex]!,
-        seedIndex,
-        warmSteps: cfg.warmSteps,
-        windowSteps: cfg.windowSteps,
-      });
-    }
   }
 
   if (cfg.includeInductorTransient && hasPreset('f5-inductor')) {
@@ -1875,24 +1864,33 @@ function leftHalfActiveCharge(snap: GpuSnap): number {
   return charge;
 }
 
-function meanRhoRegion(
+export function meanRhoSites(
   rho: ArrayLike<number>,
   nx: number,
-  i0: number,
-  i1: number,
-  j0: number,
-  j1: number,
+  sx0: number,
+  sx1: number,
+  sy0: number,
+  sy1: number,
+  dx = 0.5,
 ): number {
   const stride = nx + 1;
+  const sub = Math.round(1 / dx);
+  const i0 = sub * sx0;
+  const i1 = sub * sx1;
+  const j0 = sub * sy0;
+  const j1 = sub * sy1;
   let sum = 0;
-  let count = 0;
+  let wSum = 0;
   for (let j = j0; j <= j1; j++) {
+    const wy = j === j0 || j === j1 ? 0.5 : 1.0;
     for (let i = i0; i <= i1; i++) {
-      sum += rho[i + j * stride]!;
-      count++;
+      const wx = i === i0 || i === i1 ? 0.5 : 1.0;
+      const w = wx * wy;
+      sum += rho[i + j * stride]! * w;
+      wSum += w;
     }
   }
-  return count > 0 ? sum / count : 0;
+  return wSum > 0 ? sum / wSum : 0;
 }
 
 /** Host nucleus rest-site material of a bound electron's slot (`-1` when unhosted). */
@@ -2056,7 +2054,17 @@ async function runL07ExtrinsicDopingSeed(
   iInt: number;
   rhoNHot: number;
   rhoPHot: number;
+  rhoNormNCold: number;
+  rhoNormPCold: number;
+  rhoNormNHot: number;
+  rhoNormPHot: number;
+  eNormNCold: number;
+  eNormPCold: number;
+  eNormNHot: number;
+  eNormPHot: number;
 }> {
+  const preset = getExperimentById('f7b-extrinsic-doping');
+  const dopedPatches = preset.steps?.[2]?.cellPatches ?? [];
   const run = async (
     voltage: number,
     intrinsicSiliconControl: boolean,
@@ -2065,12 +2073,15 @@ async function runL07ExtrinsicDopingSeed(
     iP: number;
     rhoN: number;
     rhoP: number;
+    rhoNormN: number;
+    rhoNormP: number;
+    eNormN: number;
+    eNormP: number;
   }> => {
     const session = new SimulationSession('f7b-extrinsic-doping');
     session.scene.seed = seed;
-    if (intrinsicSiliconControl) {
-      paintRect(session.scene, 8, 5, 24, 8, MaterialCode.Silicon);
-      paintRect(session.scene, 8, 12, 24, 15, MaterialCode.Silicon);
+    if (!intrinsicSiliconControl) {
+      applyPatchMaterials(session.scene, dopedPatches);
     }
     session.stepsPerFrame = 16;
     const ctrl = new SimulationController({ session });
@@ -2085,10 +2096,53 @@ async function runL07ExtrinsicDopingSeed(
       const idxP = probes.findIndex((p) => p.label === 'I_p');
       const spf = Math.max(1, ctrl.session.stepsPerFrame);
       const windowFrames = Math.ceil(1_800 / spf);
+      const dx = ctrl.state.world.dx;
+      const sub = Math.round(1 / dx);
+      const grid = ctrl.state.grid;
+      const barRange = (sy0: number, sy1: number) => ({
+        i0: sub * 29,
+        i1: sub * 42,
+        j0: sub * sy0,
+        j1: sub * sy1,
+      });
+      const nBar = barRange(27, 34);
+      const pBar = barRange(16, 23);
+      const maxAbsOverNodes = (
+        values: ArrayLike<number>,
+        indexOf: (i: number, j: number) => number,
+        range: { i0: number; i1: number; j0: number; j1: number },
+        limitI?: number,
+        limitJ?: number,
+      ): number => {
+        let maxAbs = 0;
+        for (let j = range.j0; j <= range.j1; j++) {
+          if (limitJ !== undefined && j > limitJ) continue;
+          for (let i = range.i0; i <= range.i1; i++) {
+            if (limitI !== undefined && i > limitI) continue;
+            const v = Math.abs(values[indexOf(i, j)]!);
+            if (v > maxAbs) maxAbs = v;
+          }
+        }
+        return maxAbs;
+      };
+      const barNorm = (
+        snap: GpuSnap,
+        range: { i0: number; i1: number; j0: number; j1: number },
+      ) => ({
+        rhoNorm: maxAbsOverNodes(snap.rho, (i, j) => grid.indexRho(i, j), range),
+        eNorm: Math.max(
+          maxAbsOverNodes(snap.ex, (i, j) => grid.indexEx(i, j), range, grid.nx - 1),
+          maxAbsOverNodes(snap.ey, (i, j) => grid.indexEy(i, j), range, undefined, grid.ny - 1),
+        ),
+      });
       let sumN = 0;
       let sumP = 0;
       let rhoN = 0;
       let rhoP = 0;
+      let rhoNormN = 0;
+      let rhoNormP = 0;
+      let eNormN = 0;
+      let eNormP = 0;
       let rhoSamples = 0;
       for (let f = 0; f < windowFrames; f++) {
         const diag = await ctrl.stepFrameSettled();
@@ -2096,17 +2150,28 @@ async function runL07ExtrinsicDopingSeed(
         sumP += evaluateProbe(probes[idxP]!, ctrl.state, diag, idxP);
         if (f % 5 === 0) {
           const snap = await ctrl.gpuEngine!.readSnapshot();
-          rhoN += meanRhoRegion(snap.rho, ctrl.state.grid.nx, 16, 48, 9, 17);
-          rhoP += meanRhoRegion(snap.rho, ctrl.state.grid.nx, 16, 48, 23, 31);
+          rhoN += meanRhoSites(snap.rho, grid.nx, 29, 42, 27, 34, dx);
+          rhoP += meanRhoSites(snap.rho, grid.nx, 29, 42, 16, 23, dx);
+          const nNorm = barNorm(snap, nBar);
+          const pNorm = barNorm(snap, pBar);
+          rhoNormN += nNorm.rhoNorm;
+          rhoNormP += pNorm.rhoNorm;
+          eNormN += nNorm.eNorm;
+          eNormP += pNorm.eNorm;
           rhoSamples++;
         }
       }
       const denom = Math.max(1, windowFrames);
+      const normDenom = Math.max(1, rhoSamples);
       return {
         iN: sumN / denom,
         iP: sumP / denom,
-        rhoN: rhoN / Math.max(1, rhoSamples),
-        rhoP: rhoP / Math.max(1, rhoSamples),
+        rhoN: rhoN / normDenom,
+        rhoP: rhoP / normDenom,
+        rhoNormN: rhoNormN / normDenom,
+        rhoNormP: rhoNormP / normDenom,
+        eNormN: eNormN / normDenom,
+        eNormP: eNormP / normDenom,
       };
     } finally {
       ctrl.gpuEngine?.destroy();
@@ -2115,8 +2180,8 @@ async function runL07ExtrinsicDopingSeed(
   };
 
   const cold = await run(0, false);
-  const hot = await run(2.0, false);
-  const intrinsic = await run(2.0, true);
+  const hot = await run(6.0, false);
+  const intrinsic = await run(6.0, true);
   return {
     iNCold: cold.iN,
     rhoNCold: cold.rhoN,
@@ -2126,6 +2191,14 @@ async function runL07ExtrinsicDopingSeed(
     iInt: 0.5 * (intrinsic.iN + intrinsic.iP),
     rhoNHot: hot.rhoN,
     rhoPHot: hot.rhoP,
+    rhoNormNCold: cold.rhoNormN,
+    rhoNormPCold: cold.rhoNormP,
+    rhoNormNHot: hot.rhoNormN,
+    rhoNormPHot: hot.rhoNormP,
+    eNormNCold: cold.eNormN,
+    eNormPCold: cold.eNormP,
+    eNormNHot: hot.eNormN,
+    eNormPHot: hot.eNormP,
   };
 }
 
@@ -2649,23 +2722,6 @@ export async function runContractJob(
       const sandboxSmokeFinite = await runSandboxSmoke(device);
       return { jobIndex: job.jobIndex, kind: 'sandboxSmoke', sandboxSmokeFinite };
     }
-    case 'siliconSweep': {
-      const f7Preset = getExperimentById('f7-silicon-temperature');
-      const wins = await runSingleReplay(
-        f7Preset,
-        job.seed,
-        device,
-        0.65,
-        job.warmSteps,
-        job.windowSteps,
-      );
-      const ch = wins[0]?.channels.find((c) => c.label === 'I_silicon');
-      return {
-        jobIndex: job.jobIndex,
-        kind: 'siliconSweep',
-        iT065Abs: ch ? Math.abs(ch.raw) : Number.NaN,
-      };
-    }
     case 'inductorTransient': {
       const res = await runInductorTransientSeed(job.seed, device);
       return {
@@ -2933,23 +2989,12 @@ export function summarizeLessonContracts(
 
   let siliconTempSweep: SiliconTempSweepSummary | null = null;
   if (cfg.includeSiliconSweep && hasPreset('f7-silicon-temperature')) {
-    const f7T025Summary = summaryByPresetStep.get('f7-silicon-temperature:-1')!;
-    const iT025SeedMeans = f7T025Summary.channels['I_silicon']!.gpuRawSeedMeans.map((v) =>
-      Math.abs(v),
-    );
-    const iT065SeedMeans: number[] = [];
-    for (let k = 0; k < cfg.seeds.length; k++) {
-      const seed = cfg.seeds[k]!;
-      const res = nextResult(
-        'siliconSweep',
-        (j) =>
-          j.seed === seed &&
-          j.seedIndex === k &&
-          j.warmSteps === cfg.warmSteps &&
-          j.windowSteps === cfg.windowSteps,
-      );
-      iT065SeedMeans.push(res.iT065Abs);
-    }
+    const iT025SeedMeans = summaryByPresetStep
+      .get('f7-silicon-temperature:0')!
+      .channels['I_silicon']!.gpuRawSeedMeans.map(Math.abs);
+    const iT065SeedMeans = summaryByPresetStep
+      .get('f7-silicon-temperature:2')!
+      .channels['I_silicon']!.gpuRawSeedMeans.map(Math.abs);
     siliconTempSweep = {
       iT025SeedMeans,
       iT065SeedMeans,
@@ -3239,6 +3284,14 @@ export function summarizeLessonContracts(
     const rPSeedMeans: number[] = [];
     const rhoNHotSeedMeans: number[] = [];
     const rhoPHotSeedMeans: number[] = [];
+    const rhoNormNColdSeedMeans: number[] = [];
+    const rhoNormPColdSeedMeans: number[] = [];
+    const rhoNormNHotSeedMeans: number[] = [];
+    const rhoNormPHotSeedMeans: number[] = [];
+    const eNormNColdSeedMeans: number[] = [];
+    const eNormPColdSeedMeans: number[] = [];
+    const eNormNHotSeedMeans: number[] = [];
+    const eNormPHotSeedMeans: number[] = [];
     for (let k = 0; k < cfg.seeds.length; k++) {
       const seed = cfg.seeds[k]!;
       const res = nextResult('l07ExtrinsicDoping', (j) => j.seed === seed && j.seedIndex === k);
@@ -3255,6 +3308,14 @@ export function summarizeLessonContracts(
       rPSeedMeans.push(iP / Math.max(1e-4, iInt));
       rhoNHotSeedMeans.push(res.rhoNHot);
       rhoPHotSeedMeans.push(res.rhoPHot);
+      rhoNormNColdSeedMeans.push(res.rhoNormNCold);
+      rhoNormPColdSeedMeans.push(res.rhoNormPCold);
+      rhoNormNHotSeedMeans.push(res.rhoNormNHot);
+      rhoNormPHotSeedMeans.push(res.rhoNormPHot);
+      eNormNColdSeedMeans.push(res.eNormNCold);
+      eNormPColdSeedMeans.push(res.eNormPCold);
+      eNormNHotSeedMeans.push(res.eNormNHot);
+      eNormPHotSeedMeans.push(res.eNormPHot);
     }
     l07ExtrinsicDoping = {
       iNColdSeedMeans,
@@ -3267,6 +3328,14 @@ export function summarizeLessonContracts(
       rPSeedMeans,
       rhoNHotSeedMeans,
       rhoPHotSeedMeans,
+      rhoNormNColdSeedMeans,
+      rhoNormPColdSeedMeans,
+      rhoNormNHotSeedMeans,
+      rhoNormPHotSeedMeans,
+      eNormNColdSeedMeans,
+      eNormPColdSeedMeans,
+      eNormNHotSeedMeans,
+      eNormPHotSeedMeans,
     };
   }
 

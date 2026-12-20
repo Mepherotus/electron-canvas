@@ -1,3 +1,11 @@
+/**
+ * @module tests/ui/share.test.ts — Share hash/storage codec, scene serialization, and serialized-state schema validation tests.
+ * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum validation.
+ * @anti-scope Must never mutate simulation state or perform GPU stepping.
+ * @invariants
+ * - THE share tests SHALL accept `undefined`, `'potential'`, and `'rho'` on top-level `voltageMapMode` and per-step `step.voltageMapMode`, and return `null` for unknown strings or non-string values.
+ * @see ../../src/ui/share.ts
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -697,6 +705,45 @@ describe('Experiment Share & Storage Codec', () => {
         const parsed = JSON.parse(raw);
         expect(validateSerializedExperimentState(parsed), `lesson file ${file}`).not.toBeNull();
       }
+    });
+
+    it('validates voltageMapMode enum on top-level state and per-step descriptors (B3)', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const base = {
+        v: 2 as const,
+        presetId: 'f7b-extrinsic-doping',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+
+      for (const mode of [undefined, 'potential', 'rho'] as const) {
+        expect(validateSerializedExperimentState({ ...base, voltageMapMode: mode })).not.toBeNull();
+        expect(
+          validateSerializedExperimentState({
+            ...base,
+            steps: [{ id: 'step-1', label: 'Step 1', callouts: [], voltageMapMode: mode }],
+          }),
+        ).not.toBeNull();
+      }
+
+      expect(
+        validateSerializedExperimentState({ ...base, voltageMapMode: 'invalid-mode' }),
+      ).toBeNull();
+      expect(validateSerializedExperimentState({ ...base, voltageMapMode: 1 })).toBeNull();
+      expect(validateSerializedExperimentState({ ...base, voltageMapMode: null })).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...base,
+          steps: [{ id: 'step-1', label: 'Step 1', callouts: [], voltageMapMode: 'invalid-mode' }],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...base,
+          steps: [{ id: 'step-1', label: 'Step 1', callouts: [], voltageMapMode: true }],
+        }),
+      ).toBeNull();
     });
 
     it('strips every KNOWN_LEGACY_WORLD_KEYS entry from v: 1 and v: 2 hash round-trips', () => {

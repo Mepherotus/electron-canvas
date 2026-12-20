@@ -4,37 +4,46 @@
   "title": "8. N-Type vs. P-Type Doping (Majority Carriers)",
   "subtitle": "Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)",
   "scene": {
-    "w": 32,
-    "h": 20,
+    "w": 70,
+    "h": 40,
     "seed": 1,
-    "vSrc": 2,
+    "vSrc": 6,
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "gwACBxYAAgYGAAIHAwEQBAMBAgYGAAIHAwEQBAMBAgYGAAIHAwEQBAMBAgYGAAIHFgACBgYAAgcWAAIGBgACBxYAAgYGAAIHFgACBgYAAgcDARAFAwECBgYAAgcDARAFAwECBgYAAgcDARAFAwECBgYAAgcWAAIGgwA"
+    "m": "_wD_AP8A_wBqAAgHDwENAw4BCAYMAAgHDwENAw4BCAYMAAgHDwENAw4BCAYMAAgHDwENAw4BCAYMAAgHDwENAw4BCAYMAAgHDwENAw4BCAYMAAgHDwENAw4BCAYMAAgHKgAIBgwACAcqAAgGDAAIByoACAYMAAgHKgAIBgwACAcPAQ0DDgEIBgwACAcPAQ0DDgEIBgwACAcPAQ0DDgEIBgwACAcPAQ0DDgEIBgwACAcPAQ0DDgEIBgwACAcPAQ0DDgEIBgwACAcPAQ0DDgEIBv8AqwA"
   },
   "layers": 23,
   "probes": [
     {
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_bar",
+      "ax": 27,
+      "ay": 30.5,
+      "bx": 44,
+      "by": 30.5
+    },
+    {
       "id": "a1",
       "type": "ammeter",
       "label": "I_n",
-      "x0": 16,
-      "y0": 4,
-      "x1": 16,
-      "y1": 8
+      "x0": 20,
+      "y0": 27,
+      "x1": 20,
+      "y1": 34
     },
     {
       "id": "a2",
       "type": "ammeter",
       "label": "I_p",
-      "x0": 16,
-      "y0": 11,
-      "x1": 16,
-      "y1": 15
+      "x0": 20,
+      "y0": 16,
+      "x1": 20,
+      "y1": 23
     }
   ],
-  "guidance": "Compare the two parallel semiconductor bars connected across the same voltage source: the top N-type bar is doped with 5-valence Donor atoms that release abundant free conduction electrons, while the bottom P-type bar is doped with 3-valence Acceptor atoms that create unfilled covalent bond slots (holes). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!",
+  "guidance": "Both parallel silicon bars begin as pure intrinsic Silicon on Step 1. On Step 2 the top bar is surgically doped to N-type with 18 5-valence Donor atoms (stride-2 on 3 even rows) that release abundant free conduction electrons, while the bottom bar remains intrinsic. On Step 3 the bottom bar is doped to P-type with 24 3-valence Acceptor atoms (stride-2 on 4 even rows) that create unfilled covalent bond slots (holes) alongside the 18-Donor top bar—the two bars intentionally carry different dopant site counts (18 Donors vs 24 Acceptors). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!",
   "prediction": {
     "prompt": "In the bottom P-type semiconductor bar, positive \"holes\" carry electric current. How does current flow through the crystal without positive nuclei moving?",
     "options": [
@@ -75,7 +84,397 @@
     "latticeScattering": "displacementOnly",
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
-    "heatExchangeRate": 0.1,
-    "pumpRate": 4
-  }
+    "heatExchangeRate": 0.1
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Intrinsic Silicon Baseline (+6 V)",
+      "cameraRect": {
+        "x0": 20,
+        "y0": 14,
+        "x1": 50,
+        "y1": 36
+      },
+      "spotlightRect": {
+        "x0": 29,
+        "y0": 16,
+        "x1": 42,
+        "y1": 34
+      },
+      "protectRects": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 42,
+          "y1": 34
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 42,
+          "y1": 23
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 41,
+          "y1": 33,
+          "material": "silicon"
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 41,
+          "y1": 22,
+          "material": "silicon"
+        }
+      ],
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "probes": [
+        {
+          "id": "v1",
+          "type": "voltmeter",
+          "label": "V_bar",
+          "ax": 27,
+          "ay": 30.5,
+          "bx": 44,
+          "by": 30.5
+        },
+        {
+          "id": "a1",
+          "type": "ammeter",
+          "label": "I_n",
+          "x0": 20,
+          "y0": 27,
+          "x1": 20,
+          "y1": 34
+        },
+        {
+          "id": "a2",
+          "type": "ammeter",
+          "label": "I_p",
+          "x0": 20,
+          "y0": 16,
+          "x1": 20,
+          "y1": 23
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "electricField": true,
+        "voltageMap": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-intrinsic",
+          "title": "1. Intrinsic Silicon Baseline (+6 V)",
+          "bodyHtml": "With both bars undoped Silicon at <b>T = 0.25 eV</b> and <b>+6 V</b>, only a few thermally excited electron–hole pairs exist, so both <b>I<sub>n</sub></b> and <b>I<sub>p</sub></b> stay near zero.",
+          "targetCell": {
+            "x": 35,
+            "y": 25
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. N-Type Doping: Donor Ions (+) & Majority Electrons",
+      "cameraRect": {
+        "x0": 21,
+        "y0": 23,
+        "x1": 49,
+        "y1": 37
+      },
+      "spotlightRect": {
+        "x0": 29,
+        "y0": 27,
+        "x1": 42,
+        "y1": 34
+      },
+      "protectRects": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 42,
+          "y1": 34
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 42,
+          "y1": 23
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 41,
+          "y1": 33,
+          "material": "donor",
+          "stride": 2
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 41,
+          "y1": 22,
+          "material": "silicon"
+        }
+      ],
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "probes": [
+        {
+          "id": "v1",
+          "type": "voltmeter",
+          "label": "V_bar",
+          "ax": 27,
+          "ay": 30.5,
+          "bx": 44,
+          "by": 30.5
+        },
+        {
+          "id": "a1",
+          "type": "ammeter",
+          "label": "I_n",
+          "x0": 20,
+          "y0": 27,
+          "x1": 20,
+          "y1": 34
+        },
+        {
+          "id": "a2",
+          "type": "ammeter",
+          "label": "I_p",
+          "x0": 20,
+          "y0": 16,
+          "x1": 20,
+          "y1": 23
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "electricField": true,
+        "voltageMap": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c2-ntype",
+          "title": "2. N-Type Doping: Donor Ions (+) & Majority Electrons",
+          "bodyHtml": "Substituting <b>18</b> 5-valence <b>Donor</b> atoms into the top bar releases mobile free electrons and drives a large <b>I<sub>n</sub></b> surge, while the undoped bottom Silicon bar remains insulating.",
+          "targetCell": {
+            "x": 35,
+            "y": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. P-Type Doping: Acceptor Ions (-) & Majority Holes",
+      "cameraRect": {
+        "x0": 21,
+        "y0": 13,
+        "x1": 49,
+        "y1": 27
+      },
+      "spotlightRect": {
+        "x0": 29,
+        "y0": 16,
+        "x1": 42,
+        "y1": 23
+      },
+      "protectRects": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 42,
+          "y1": 34
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 42,
+          "y1": 23
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 41,
+          "y1": 33,
+          "material": "donor",
+          "stride": 2
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 41,
+          "y1": 22,
+          "material": "acceptor",
+          "stride": 2
+        }
+      ],
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "probes": [
+        {
+          "id": "v1",
+          "type": "voltmeter",
+          "label": "V_bar",
+          "ax": 27,
+          "ay": 19.5,
+          "bx": 44,
+          "by": 19.5
+        },
+        {
+          "id": "a1",
+          "type": "ammeter",
+          "label": "I_n",
+          "x0": 20,
+          "y0": 27,
+          "x1": 20,
+          "y1": 34
+        },
+        {
+          "id": "a2",
+          "type": "ammeter",
+          "label": "I_p",
+          "x0": 20,
+          "y0": 16,
+          "x1": 20,
+          "y1": 23
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "electricField": true,
+        "voltageMap": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-ptype",
+          "title": "3. P-Type Doping: Acceptor Ions (-) & Majority Holes",
+          "bodyHtml": "Substituting <b>24</b> 3-valence <b>Acceptor</b> atoms into the bottom bar creates mobile covalent-bond vacancies (holes) carrying <b>I<sub>p</sub></b> alongside the <b>18</b>-Donor N-bar (<b>I<sub>n</sub></b>).",
+          "targetCell": {
+            "x": 35,
+            "y": 19
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Macroscopic Charge Neutrality (rho = 0)",
+      "cameraRect": {
+        "x0": 12,
+        "y0": 14,
+        "x1": 58,
+        "y1": 36
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 42,
+          "y1": 34
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 42,
+          "y1": 23
+        }
+      ],
+      "cellPatches": [
+        {
+          "x0": 29,
+          "y0": 27,
+          "x1": 41,
+          "y1": 33,
+          "material": "donor",
+          "stride": 2
+        },
+        {
+          "x0": 29,
+          "y0": 16,
+          "x1": 41,
+          "y1": 22,
+          "material": "acceptor",
+          "stride": 2
+        }
+      ],
+      "sourceVoltage": 0,
+      "temperature": 0.25,
+      "probes": [
+        {
+          "id": "v1",
+          "type": "voltmeter",
+          "label": "V_bar",
+          "ax": 27,
+          "ay": 30.5,
+          "bx": 44,
+          "by": 30.5
+        },
+        {
+          "id": "a1",
+          "type": "ammeter",
+          "label": "I_n",
+          "x0": 20,
+          "y0": 27,
+          "x1": 20,
+          "y1": 34
+        },
+        {
+          "id": "a2",
+          "type": "ammeter",
+          "label": "I_p",
+          "x0": 20,
+          "y0": 16,
+          "x1": 20,
+          "y1": 23
+        }
+      ],
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": false,
+        "vacancies": true,
+        "electricField": true,
+        "voltageMap": true
+      },
+      "voltageMapMode": "rho",
+      "activeDockTab": "band",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-neutrality",
+          "title": "4. Macroscopic Charge Neutrality (rho = 0)",
+          "bodyHtml": "At <b>0 V</b> in <b>Charge rho</b> mode, each doped bar (<b>18</b> Donors top, <b>24</b> Acceptors bottom) stays macroscopically neutral in bulk (<code>rho ≈ 0</code>), with only a thin contact dipole visible at the <code>Metal | P</code> ends of the short <b>13</b>-cell bar.",
+          "targetCell": {
+            "x": 35,
+            "y": 25
+          }
+        }
+      ]
+    }
+  ]
 }

@@ -7,30 +7,40 @@
     "w": 70,
     "h": 40,
     "seed": 1,
-    "vSrc": 3,
+    "vSrc": 6,
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "_wCrABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMABMBCQcCAgkGEwEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgACQEMAAkBKAAJAQwACQEoAAkBDAAJASgDCQEMAAkBKAMJAQwACQEoAwkBDAAJASgDCQEMAAkBKAMJAQwACQEoAwkBDAAJASgDCQEMAAkBKAMJAf8A_wDEAA"
+    "m": "_wD_AP8A_wD_AP8AEAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgGDAAIBw0BEAMNAQgG_wD_AMQA"
   },
   "layers": 15,
   "probes": [
     {
-      "id": "t1",
-      "type": "thermometer",
-      "label": "T_silicon",
-      "x": 35,
-      "y": 26,
-      "radius": 3
+      "id": "v1",
+      "type": "voltmeter",
+      "label": "V_silicon",
+      "ax": 25,
+      "ay": 26,
+      "bx": 45,
+      "by": 26
     },
     {
       "id": "a1",
       "type": "ammeter",
       "label": "I_silicon",
       "x0": 18,
-      "y0": 6,
+      "y0": 22,
       "x1": 18,
-      "y1": 14
+      "y1": 30
+    },
+    {
+      "id": "t1",
+      "type": "thermometer",
+      "label": "T_silicon",
+      "x": 35,
+      "y": 26,
+      "rx": 6,
+      "ry": 3
     }
   ],
   "guidance": "At low temperature, pure intrinsic Silicon has all four valence electrons per atom locked inside covalent bond springs, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations stretch and snap covalent bonds, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).",
@@ -69,7 +79,181 @@
     "latticeScattering": "displacementOnly",
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
-    "heatExchangeRate": 0.1,
-    "pumpRate": 6
-  }
+    "heatExchangeRate": 0.1
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Cold Silicon: Few Free Carriers (T = 0.25 eV)",
+      "cameraRect": {
+        "x0": 20,
+        "y0": 19,
+        "x1": 50,
+        "y1": 33
+      },
+      "spotlightRect": {
+        "x0": 27,
+        "y0": 22,
+        "x1": 43,
+        "y1": 30
+      },
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 22,
+          "x1": 43,
+          "y1": 30
+        }
+      ],
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "nucleiVibration": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-cold-si",
+          "title": "1. Cold Silicon: Few Free Carriers (T = 0.25 eV)",
+          "bodyHtml": "At <b>T = 0.25 eV</b> (the Debye stability floor on the simulation’s compressed energy scale, <code>E<sub>b</sub> / k<sub>B</sub>T = 10.8</code> at <code>E<sub>b</sub> = 2.70 eV</code>), almost all valence electrons remain locked in covalent bond springs, leaving virtually no free carriers and a tiny <b>I<sub>silicon</sub></b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)",
+      "cameraRect": {
+        "x0": 18,
+        "y0": 18,
+        "x1": 52,
+        "y1": 34
+      },
+      "spotlightRect": {
+        "x0": 27,
+        "y0": 22,
+        "x1": 43,
+        "y1": 30
+      },
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 22,
+          "x1": 43,
+          "y1": 30
+        }
+      ],
+      "sourceVoltage": 6,
+      "temperature": 0.45,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "nucleiVibration": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c2-warm-si",
+          "title": "2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)",
+          "bodyHtml": "Warmer lattice vibrations increase the Arrhenius/Boltzmann thermal bond-breaking rate across the <b>2.70 eV</b> gap, generating mobile free electron–hole pairs in equal numbers (<code>n = p</code>) and lifting <b>I<sub>silicon</sub></b>.",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)",
+      "cameraRect": {
+        "x0": 4,
+        "y0": 14,
+        "x1": 66,
+        "y1": 38
+      },
+      "spotlightRect": null,
+      "sourceVoltage": 6,
+      "temperature": 0.65,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "nucleiVibration": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-hot-si",
+          "title": "3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)",
+          "bodyHtml": "At <b>T = 0.65 eV</b> the compressed thermal ratio drops to <code>E<sub>b</sub> / k<sub>B</sub>T = 4.15</code>, so exponential NTC conduction raises <code>|I<sub>silicon</sub>|</code> to <b>&gt;= 5x</b> the <code>T = 0.25 eV</code> baseline on the scope trace.",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Semiconductor vs. Semimetal Threshold",
+      "cameraRect": {
+        "x0": 18,
+        "y0": 18,
+        "x1": 52,
+        "y1": 34
+      },
+      "spotlightRect": {
+        "x0": 27,
+        "y0": 22,
+        "x1": 43,
+        "y1": 30
+      },
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 22,
+          "x1": 43,
+          "y1": 30
+        }
+      ],
+      "materialOverrides": {
+        "3": {
+          "bindingEnergy": 0.02
+        }
+      },
+      "sourceVoltage": 6,
+      "temperature": 0.25,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "nucleiVibration": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-semimetal",
+          "title": "4. Semiconductor vs. Semimetal Threshold",
+          "bodyHtml": "Collapsing <code>E<sub>b</sub></code> to <b>0.02 eV</b> at <code>T = 0.25 eV</code> floods the Silicon bar with free carriers like a <b>semimetal</b>, contrasting a bandgap semiconductor against gapless metals.",
+          "targetCell": {
+            "x": 35,
+            "y": 26
+          }
+        }
+      ]
+    }
+  ]
 }

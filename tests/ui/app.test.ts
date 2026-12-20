@@ -1,10 +1,11 @@
 /**
  * @module tests/ui/app.test.ts — UI string, session controller, `BrowserApp`, and runtime stability-floor UI seam tests.
- * @scope Covers `UI_STRINGS` tooltips/liberties, `SimulationSession`/`SimulationController` headless behavior, `BrowserApp` lifecycle hooks, and Phase 6A-R exported seams (`syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `showToastMessage`, toast flushing).
+ * @scope Covers `UI_STRINGS` tooltips/liberties, `SimulationSession`/`SimulationController` headless behavior, `BrowserApp` lifecycle hooks, Phase 6A-R exported seams (`syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `showToastMessage`, toast flushing), and Phase 6B `#select-voltage-mode` sync/reset.
  * @anti-scope Must never launch a browser or Dawn GPU; DOM behavior is exercised through fake documents and fake GPU engines.
  * @invariants
  * - THE app UI seam tests SHALL verify `syncTemperatureSliderBounds` sets `"0.25"` on Metal presets and `"0.05"` on a Vacuum-only `sandbox-editor` scene, `applyTemperatureSliderInput` clamps sub-floor input and calls `onNotice`, and `showToastMessage` toggles `#toast.visible` for `1800 ms`.
  * - THE app UI seam tests SHALL verify `BrowserApp.undo` and `BrowserApp.applyLessonStep` flush `temperatureClampNotice` into `#toast` and clear it without throwing.
+ * - THE app UI seam tests SHALL verify `BrowserApp.applyLessonStep` and `BrowserApp.updateUI` sync `#select-voltage-mode` to `session.voltageMapMode` across `'rho'` steps and omission-reset `'potential'` steps.
  * @see ../../src/ui/app.ts
  * @see ../../src/ui/sessionController.ts
  */
@@ -2215,6 +2216,43 @@ describe('Phase 6A-R C1: Runtime temperature floor guard UI seams', () => {
     expect(toast.visible).toBe(false);
     expect(toast.classList.remove).toHaveBeenCalledWith('visible');
     expect(syncTemperatureSliderBounds(new SimulationSession('f2-field-before-flow'))).toBe(0.25);
+  });
+
+  it('BrowserApp.applyLessonStep syncs #select-voltage-mode in updateUI and resets on omitted-voltageMapMode steps', async () => {
+    const session = new SimulationSession('f8-pn-diode');
+    const app = new BrowserApp(session);
+    const select = { value: '' };
+    const doc = {
+      getElementById(id: string) {
+        if (id === 'select-voltage-mode') return select;
+        if (id === 'slider-temp') return { min: '', max: '', value: '' };
+        if (id === 'val-temp') return { textContent: '' };
+        if (id === 'toast') {
+          return {
+            textContent: '',
+            visible: false,
+            classList: { add: () => {}, remove: () => {} },
+          };
+        }
+        return null;
+      },
+    };
+    await app.applyLessonStep(0, doc as never);
+    expect(session.voltageMapMode).toBe('rho');
+    expect(select.value).toBe('rho');
+
+    await app.applyLessonStep(1, doc as never);
+    expect(session.voltageMapMode).toBe('potential');
+    expect(select.value).toBe('potential');
+
+    await app.applyLessonStep(3, doc as never);
+    expect(session.voltageMapMode).toBe('rho');
+    expect(select.value).toBe('rho');
+
+    session.reset();
+    app.updateUI(doc as never);
+    expect(session.voltageMapMode).toBe('potential');
+    expect(select.value).toBe('potential');
   });
 
   it('BrowserApp.undo and applyLessonStep flush temperatureClampNotice into #toast without throwing', async () => {

@@ -1,6 +1,17 @@
+/**
+ * @module tests/ui/experiments.test.ts — Stage-1 classroom preset metadata, progressive-disclosure UI profiles, stability, probe geometry, and Block B (`L06`–`L08`) storyboard contracts.
+ * @scope Covers the 12 `STAGE1_EXPERIMENTS` presets, scene builders, default probes, and Phase 6B structural oracles for B4 (`L06` step 3 `bindingEnergy = 0.02 eV`) and B5 (`L07` inclusive stride-2 `cellPatches`, 18 Donors >= 1 cell clear of Metal, `x = 28/42` Metal).
+ * @anti-scope Must never launch a browser or Dawn GPU; dynamic GPU contracts live in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`.
+ * @invariants
+ * - THE experiments tests SHALL verify `L06` steps `0..2` omit Silicon `bindingEnergy` overrides (`2.70 eV`) and step `3` sets `0.02 eV` at `T = 0.25 eV`.
+ * - THE experiments tests SHALL verify `L07` steps `1..3` use inclusive `x1 = 41` stride-2 patches producing `18` Donor sites at even `(x, y)` clear of Metal `x = 28/42`, and that `L08` sets `voltageMapMode: 'rho'` only on steps `0` and `3`.
+ * @see ../../src/ui/experiments.ts
+ */
 import { describe, it, expect } from 'vitest';
 import { checkStability, DEFAULT_WORLD, resolveWorldSettings } from '../../src/sim/world.js';
 import { MaterialCode } from '../../src/sim/scene.js';
+import { DEFAULT_MATERIALS } from '../../src/sim/materials.js';
+import { applyPatchMaterials } from '../../src/sim/morph.js';
 import {
   buildSimState,
   getGateVoltage,
@@ -133,7 +144,7 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(f7b.uiProfile.visibleLayers).toContain('vacancies');
     expect(f7b.uiProfile.visibleLayers).toContain('bondingElectrons');
     expect(f7b.uiProfile.allowProbes).toBe(true);
-    expect(f7b.defaultProbes).toHaveLength(2);
+    expect(f7b.defaultProbes).toHaveLength(3);
 
     // 9. PN Junction Diode: donor, acceptor, silicon, metal, eraser brushes visible, vacancies & voltageMap visible
     const f8 = getExperimentById('f8-pn-diode');
@@ -412,39 +423,251 @@ describe('Stage-1 Classroom Experiments', () => {
     }
   });
 
-  it('builds f7b-extrinsic-doping scene with parallel N-type Donor and P-type Acceptor bars', () => {
-    const preset = getExperimentById('f7b-extrinsic-doping');
+  it('builds the locked 70x40 L06 (f7-silicon-temperature) rail, probes, and B4 semimetal storyboard override', () => {
+    const preset = getExperimentById('f7-silicon-temperature');
     const scene = preset.buildScene();
-    expect(scene.width).toBe(32);
-    expect(scene.height).toBe(20);
-    expect(scene.source.voltage).toBe(2.0);
+    expect(scene.width).toBe(70);
+    expect(scene.height).toBe(40);
+    expect(scene.source.voltage).toBe(6.0);
     expect(scene.source.on).toBe(true);
 
-    let donorCount = 0;
-    let acceptorCount = 0;
-    let metalCount = 0;
-    let contactPlusCount = 0;
-    let contactMinusCount = 0;
-    for (const mat of scene.materials) {
-      if (mat === MaterialCode.Donor) donorCount++;
-      if (mat === MaterialCode.Acceptor) acceptorCount++;
-      if (mat === MaterialCode.Metal) metalCount++;
-      if (mat === MaterialCode.ContactPlus) contactPlusCount++;
-      if (mat === MaterialCode.ContactMinus) contactMinusCount++;
+    const at = (x: number, y: number) => scene.materials[y * scene.width + x];
+    let bottomSites = 0;
+    for (let y = 0; y < scene.height; y++) {
+      for (let x = 0; x < scene.width; x++) {
+        if (y < 14 && at(x, y) !== MaterialCode.Vacuum) bottomSites++;
+      }
     }
-    // Top branch has 16x3 Donor sites = 48
-    expect(donorCount).toBe(48);
-    // Bottom branch has 16x3 Acceptor sites = 48
-    expect(acceptorCount).toBe(48);
-    // Metal leads on both branches (3x3 on left, 3x3 on right per branch = 36)
-    expect(metalCount).toBe(36);
-    expect(contactPlusCount).toBeGreaterThan(0);
-    expect(contactMinusCount).toBeGreaterThan(0);
+    expect(bottomSites).toBe(0);
 
-    // Default probes: 2 ammeters
-    expect(preset.defaultProbes).toHaveLength(2);
-    expect(preset.defaultProbes[0].type).toBe('ammeter');
-    expect(preset.defaultProbes[1].type).toBe('ammeter');
+    for (let y = 22; y < 30; y++) {
+      for (let x = 6; x < 14; x++) expect(at(x, y)).toBe(MaterialCode.ContactMinus);
+      for (let x = 14; x < 27; x++) expect(at(x, y)).toBe(MaterialCode.Metal);
+      for (let x = 27; x < 43; x++) expect(at(x, y)).toBe(MaterialCode.Silicon);
+      for (let x = 43; x < 56; x++) expect(at(x, y)).toBe(MaterialCode.Metal);
+      for (let x = 56; x < 64; x++) expect(at(x, y)).toBe(MaterialCode.ContactPlus);
+    }
+
+    expect(preset.defaultProbes).toHaveLength(3);
+    expect(preset.defaultProbes.find((p) => p.label === 'V_silicon')).toEqual({
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V_silicon',
+      ax: 25,
+      ay: 26,
+      bx: 45,
+      by: 26,
+    });
+    expect(preset.defaultProbes.find((p) => p.label === 'I_silicon')).toEqual({
+      id: 'a1',
+      type: 'ammeter',
+      label: 'I_silicon',
+      x0: 18,
+      y0: 22,
+      x1: 18,
+      y1: 30,
+    });
+    expect(preset.defaultProbes.find((p) => p.label === 'T_silicon')).toEqual({
+      id: 't1',
+      type: 'thermometer',
+      label: 'T_silicon',
+      x: 35,
+      y: 26,
+      rx: 6,
+      ry: 3,
+    });
+    for (let y = 22; y < 30; y++) {
+      expect(at(18, y)).toBe(MaterialCode.Metal);
+    }
+
+    expect(preset.steps).toHaveLength(4);
+    const expectedLabels = [
+      '1. Cold Silicon: Few Free Carriers (T = 0.25 eV)',
+      '2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)',
+      '3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)',
+      '4. Semiconductor vs. Semimetal Threshold',
+    ];
+    const expectedTemps = [0.25, 0.45, 0.65, 0.25];
+    const expectedCallouts = ['c1-cold-si', 'c2-warm-si', 'c3-hot-si', 'c4-semimetal'];
+    for (let idx = 0; idx < 4; idx++) {
+      const step = preset.steps![idx]!;
+      expect(step.id).toBe(`step-${idx + 1}`);
+      expect(step.label).toBe(expectedLabels[idx]);
+      expect(step.temperature).toBe(expectedTemps[idx]);
+      expect(step.sourceVoltage).toBe(6.0);
+      expect(step.cameraRect).toBeDefined();
+      expect(step.layers).toEqual({
+        freeElectrons: true,
+        bondingElectrons: true,
+        vacancies: true,
+        nucleiVibration: true,
+      });
+      expect(step.activeDockTab).toBe('scope');
+      expect(step.scopeMode).toBe('yt');
+      expect(step.callouts[0]!.id).toBe(expectedCallouts[idx]);
+      expect(step.callouts[0]!.targetCell).toEqual({ x: 35, y: 26 });
+    }
+    expect(preset.steps![3]!.showPrediction).toBe(true);
+    expect(preset.steps![0]!.protectRects).toEqual([{ x0: 27, y0: 22, x1: 43, y1: 30 }]);
+
+    // B4 analytical oracle: canonical 2.70 eV gap on steps 0..2, collapsed 0.02 eV on step 3.
+    expect(DEFAULT_MATERIALS[MaterialCode.Silicon].bindingEnergy).toBe(2.70);
+    for (let idx = 0; idx < 3; idx++) {
+      const override = preset.steps![idx]!.materialOverrides?.[MaterialCode.Silicon];
+      expect(override?.bindingEnergy).toBeUndefined();
+    }
+    expect(preset.steps![3]!.temperature).toBe(0.25);
+    expect(preset.steps![3]!.materialOverrides?.[MaterialCode.Silicon]?.bindingEnergy).toBe(0.02);
+    expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/0\.02 eV/);
+    expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/semimetal/i);
+  });
+
+  it('builds the locked 70x40 L07 (f7b-extrinsic-doping) dual bars, probes, and B5 inclusive stride-2 dopant clearance', () => {
+    const preset = getExperimentById('f7b-extrinsic-doping');
+    const scene = preset.buildScene();
+    expect(scene.width).toBe(70);
+    expect(scene.height).toBe(40);
+    expect(scene.source.voltage).toBe(6.0);
+    expect(scene.source.on).toBe(true);
+
+    const at = (s: typeof scene, x: number, y: number) => s.materials[y * s.width + x];
+    let bottomSites = 0;
+    for (let y = 0; y < scene.height; y++) {
+      for (let x = 0; x < scene.width; x++) {
+        if (y < 14 && at(scene, x, y) !== MaterialCode.Vacuum) bottomSites++;
+      }
+    }
+    expect(bottomSites).toBe(0);
+
+    for (let y = 16; y < 34; y++) {
+      for (let x = 6; x < 14; x++) expect(at(scene, x, y)).toBe(MaterialCode.ContactMinus);
+      for (let x = 56; x < 64; x++) expect(at(scene, x, y)).toBe(MaterialCode.ContactPlus);
+    }
+    for (let y = 27; y < 34; y++) {
+      for (let x = 14; x < 29; x++) expect(at(scene, x, y)).toBe(MaterialCode.Metal);
+      for (let x = 29; x < 42; x++) expect(at(scene, x, y)).toBe(MaterialCode.Silicon);
+      for (let x = 42; x < 56; x++) expect(at(scene, x, y)).toBe(MaterialCode.Metal);
+    }
+    for (let y = 16; y < 23; y++) {
+      for (let x = 14; x < 29; x++) expect(at(scene, x, y)).toBe(MaterialCode.Metal);
+      for (let x = 29; x < 42; x++) expect(at(scene, x, y)).toBe(MaterialCode.Silicon);
+      for (let x = 42; x < 56; x++) expect(at(scene, x, y)).toBe(MaterialCode.Metal);
+    }
+    let initialDopants = 0;
+    for (const mat of scene.materials) {
+      if (mat === MaterialCode.Donor || mat === MaterialCode.Acceptor) initialDopants++;
+    }
+    expect(initialDopants).toBe(0);
+
+    expect(preset.defaultProbes).toEqual([
+      { id: 'v1', type: 'voltmeter', label: 'V_bar', ax: 27, ay: 30.5, bx: 44, by: 30.5 },
+      { id: 'a1', type: 'ammeter', label: 'I_n', x0: 20, y0: 27, x1: 20, y1: 34 },
+      { id: 'a2', type: 'ammeter', label: 'I_p', x0: 20, y0: 16, x1: 20, y1: 23 },
+    ]);
+    for (const probe of preset.defaultProbes) {
+      if (probe.type !== 'ammeter') continue;
+      for (let y = probe.y0; y < probe.y1; y++) {
+        expect(at(scene, probe.x0, y)).toBe(MaterialCode.Metal);
+      }
+      expect(probe.x0 - 14).toBeGreaterThanOrEqual(6);
+    }
+    expect(preset.guidance).toMatch(/18/);
+    expect(preset.guidance).toMatch(/24/);
+    expect(preset.guidance).not.toMatch(/equally doped/i);
+
+    expect(preset.steps).toHaveLength(4);
+    const expectedCallouts = ['c1-intrinsic', 'c2-ntype', 'c3-ptype', 'c4-neutrality'];
+    for (let idx = 0; idx < 4; idx++) {
+      const step = preset.steps![idx]!;
+      expect(step.id).toBe(`step-${idx + 1}`);
+      expect(step.temperature).toBe(0.25);
+      expect(step.layers).toEqual({
+        freeElectrons: true,
+        bondingElectrons: idx !== 3,
+        vacancies: true,
+        electricField: true,
+        voltageMap: idx === 3,
+      });
+      expect(step.probes).toHaveLength(3);
+      expect(step.callouts[0]!.id).toBe(expectedCallouts[idx]);
+      const vBar = step.probes!.find((p) => p.label === 'V_bar');
+      expect(vBar).toBeDefined();
+      if (vBar!.type === 'voltmeter') {
+        expect(vBar!.ay).toBe(idx === 2 ? 19.5 : 30.5);
+        expect(vBar!.by).toBe(idx === 2 ? 19.5 : 30.5);
+      }
+      expect(step.callouts[0]!.bodyHtml).not.toMatch(/equally doped/i);
+    }
+    expect(preset.steps![0]!.sourceVoltage).toBe(6.0);
+    expect(preset.steps![1]!.sourceVoltage).toBe(6.0);
+    expect(preset.steps![2]!.sourceVoltage).toBe(6.0);
+    expect(preset.steps![3]!.sourceVoltage).toBe(0.0);
+    expect(preset.steps![0]!.activeDockTab).toBe('scope');
+    expect(preset.steps![1]!.activeDockTab).toBe('scope');
+    expect(preset.steps![2]!.activeDockTab).toBe('scope');
+    expect(preset.steps![3]!.activeDockTab).toBe('band');
+    expect(preset.steps![3]!.voltageMapMode).toBe('rho');
+    expect(preset.steps![3]!.showPrediction).toBe(true);
+    for (let idx = 0; idx < 3; idx++) {
+      expect(preset.steps![idx]!.voltageMapMode).toBeUndefined();
+    }
+    expect(preset.steps![1]!.callouts[0]!.bodyHtml).toMatch(/18/);
+    expect(preset.steps![2]!.callouts[0]!.bodyHtml).toMatch(/24/);
+    expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/18/);
+    expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/24/);
+
+    // B5 analytical oracle: exact inclusive stride-2 cellPatches, 18 even Donors, x=28/42 stay Metal.
+    const step1 = preset.steps![1]!;
+    expect(step1.cellPatches).toEqual([
+      { x0: 29, y0: 27, x1: 41, y1: 33, material: 'donor', stride: 2 },
+      { x0: 29, y0: 16, x1: 41, y1: 22, material: 'silicon' },
+    ]);
+    const patched = preset.buildScene();
+    applyPatchMaterials(patched, step1.cellPatches!);
+    let donorCount = 0;
+    for (let y = 0; y < patched.height; y++) {
+      for (let x = 0; x < patched.width; x++) {
+        const mat = at(patched, x, y);
+        if ((x === 28 || x === 42) && y >= 27 && y < 34) {
+          expect(mat).toBe(MaterialCode.Metal);
+        }
+        if ((x === 28 || x === 42) && y >= 16 && y < 23) {
+          expect(mat).toBe(MaterialCode.Metal);
+        }
+        if (mat === MaterialCode.Donor) {
+          donorCount++;
+          expect(x % 2).toBe(0);
+          expect(y % 2).toBe(0);
+          expect(x).toBeGreaterThanOrEqual(30);
+          expect(x).toBeLessThanOrEqual(40);
+          expect(y).toBeGreaterThanOrEqual(28);
+          expect(y).toBeLessThanOrEqual(32);
+        }
+      }
+    }
+    expect(donorCount).toBe(18);
+    expect(at(patched, 29, 30)).toBe(MaterialCode.Silicon);
+    expect(at(patched, 41, 30)).toBe(MaterialCode.Silicon);
+    for (let y = 16; y <= 22; y++) {
+      for (let x = 29; x <= 41; x++) {
+        expect(at(patched, x, y)).toBe(MaterialCode.Silicon);
+      }
+    }
+  });
+
+  it('preserves L08 (f8-pn-diode) 70x40 geometry and sets voltageMapMode rho only on steps 0 and 3', () => {
+    const preset = getExperimentById('f8-pn-diode');
+    expect(preset.steps).toHaveLength(4);
+    expect(preset.steps![0]!.voltageMapMode).toBe('rho');
+    expect(preset.steps![1]!.voltageMapMode).toBeUndefined();
+    expect(preset.steps![2]!.voltageMapMode).toBeUndefined();
+    expect(preset.steps![3]!.voltageMapMode).toBe('rho');
+    expect(preset.steps![0]!.sourceVoltage).toBe(0.0);
+    expect(preset.steps![1]!.activeDockTab).toBe('band');
+    expect(preset.steps![2]!.sourceVoltage).toBe(13.0);
+    expect(preset.steps![3]!.sourceVoltage).toBe(-6.0);
+    expect(preset.steps![3]!.scopeMode).toBe('xy');
+    expect(preset.steps![3]!.showPrediction).toBe(true);
   });
 
   it('builds f9-mosfet-transistor scene and discovers 3 electrodes with insulated Gate', () => {

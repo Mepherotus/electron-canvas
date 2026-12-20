@@ -64,7 +64,7 @@
       "subtitle": "Thermal energy breaks valence bonds to generate electron-hole carrier pairs",
       "file": "f7-silicon-temperature.json",
       "hasPrediction": true,
-      "probesCount": 2
+      "probesCount": 3
     },
     {
       "id": "f7b-extrinsic-doping",
@@ -72,7 +72,7 @@
       "subtitle": "Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)",
       "file": "f7b-extrinsic-doping.json",
       "hasPrediction": true,
-      "probesCount": 2
+      "probesCount": 3
     },
     {
       "id": "f8-pn-diode",

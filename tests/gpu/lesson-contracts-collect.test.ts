@@ -1,10 +1,10 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 85-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 82-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
- * - THE collector test SHALL verify the default plan is exactly `85` jobs with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, and narrow `presetIds` subsets stay unchanged.
+ * - THE collector test SHALL verify the default plan is exactly `82` jobs with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
  * - THE Dawn GPU test SHALL verify that `collectLessonContracts` and out-of-order (`LPT` and reversed) `runContractJob` + `summarizeLessonContracts` produce field-by-field `Object.is`-identical artifacts (apart from `generatedAt`) with finite channel means, expected `edges` / `siliconTempSweep` population, and `null` disabled sweeps.
  * @see ../long/helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -15,6 +15,7 @@ import { getAdapterInfo, getAdapterString } from '../../scripts/measure-core.js'
 import {
   RC_FEASIBILITY_OPTIONS,
   collectLessonContracts,
+  meanRhoSites,
   orderJobsLongestFirst,
   planContractJobs,
   runContractJob,
@@ -59,14 +60,13 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 85 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 82 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(85);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 85 }, (_, i) => i));
+    expect(jobs).toHaveLength(82);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 82 }, (_, i) => i));
 
     expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(33);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
-    const silicon = jobs.filter((j) => j.kind === 'siliconSweep');
     const inductor = jobs.filter((j) => j.kind === 'inductorTransient');
     const psuWave = jobs.filter((j) => j.kind === 'psuWave');
     const zeroBias = jobs.filter((j) => j.kind === 'zeroBias');
@@ -84,7 +84,6 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     const rcDc = jobs.filter((j) => j.kind === 'rcDc');
 
     expect(sandbox).toHaveLength(1);
-    expect(silicon).toHaveLength(3);
     expect(inductor).toHaveLength(3);
     expect(psuWave).toHaveLength(3);
     expect(zeroBias).toHaveLength(3);
@@ -96,7 +95,6 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     expect(l04AcStep3.map((j) => (j.kind === 'l04AcStep3' ? j.seed : -1))).toEqual([1, 2, 3]);
 
     expect(sandbox[0]!.estimatedCostSteps).toBe(200);
-    expect(silicon[0]!.estimatedCostSteps).toBe(1_000);
     expect(inductor[0]!.estimatedCostSteps).toBe(2_160);
     expect(psuWave[0]!.estimatedCostSteps).toBe(13_925);
     expect(zeroBias[0]!.estimatedCostSteps).toBe(35_052);
@@ -335,20 +333,15 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
       includeMetalTempSweep: false,
     };
     const jobs = planContractJobs(opts);
-    expect(jobs).toHaveLength(4);
+    expect(jobs).toHaveLength(2);
+    const makeWindows = (raw: number) =>
+      [0, 1, 2, 3].map((stepIndex) => ({
+        stepIndex,
+        channels: [{ label: 'I_silicon', raw, hud: raw }],
+      }));
     const validResults: ContractJobResult[] = [
-      {
-        jobIndex: 0,
-        kind: 'preset',
-        windows: [{ stepIndex: -1, channels: [{ label: 'I_silicon', raw: -1, hud: -1 }] }],
-      },
-      {
-        jobIndex: 1,
-        kind: 'preset',
-        windows: [{ stepIndex: -1, channels: [{ label: 'I_silicon', raw: -2, hud: -2 }] }],
-      },
-      { jobIndex: 2, kind: 'siliconSweep', iT065Abs: 3 },
-      { jobIndex: 3, kind: 'siliconSweep', iT065Abs: 4 },
+      { jobIndex: 0, kind: 'preset', windows: makeWindows(-1) },
+      { jobIndex: 1, kind: 'preset', windows: makeWindows(-2) },
     ];
     const meta = {
       jobs,
@@ -358,9 +351,9 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
       generatedAt: '2026-11-14T00:00:00.000Z',
     };
 
-    expect(() => summarizeLessonContracts(validResults.slice(0, 3), meta)).toThrow(/Incomplete/);
+    expect(() => summarizeLessonContracts(validResults.slice(0, 1), meta)).toThrow(/Incomplete/);
     expect(() =>
-      summarizeLessonContracts([validResults[0]!, validResults[0]!, validResults[2]!, validResults[3]!], meta),
+      summarizeLessonContracts([validResults[0]!, validResults[0]!], meta),
     ).toThrow(/Duplicate/);
     expect(() =>
       summarizeLessonContracts(
@@ -370,15 +363,35 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     ).toThrow(/Unexpected/);
     expect(() =>
       summarizeLessonContracts(
-        [
-          validResults[0]!,
-          validResults[1]!,
-          { jobIndex: 2, kind: 'sandboxSmoke', sandboxSmokeFinite: true },
-          validResults[3]!,
-        ],
+        [validResults[0]!, { jobIndex: 1, kind: 'sandboxSmoke', sandboxSmokeFinite: true }],
         meta,
       ),
     ).toThrow(/Mismatched/);
+  });
+
+  it('evaluates any bilinear rho(x,y) field at the bar-rectangle centre via cell-aligned trapezoidal meanRhoSites', () => {
+    const nx = 140;
+    const ny = 80;
+    const stride = nx + 1;
+    const dx = 0.5;
+    const a = -0.4;
+    const b = 0.03;
+    const c = -0.02;
+    const d = 0.0015;
+    const rho = new Float64Array(stride * (ny + 1));
+    for (let j = 0; j <= ny; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const x = i * dx;
+        const y = j * dx;
+        rho[i + j * stride] = a + b * x + c * y + d * x * y;
+      }
+    }
+    const fieldAt = (x: number, y: number) => a + b * x + c * y + d * x * y;
+    const nMean = meanRhoSites(rho, nx, 29, 42, 27, 34, dx);
+    const pMean = meanRhoSites(rho, nx, 29, 42, 16, 23, dx);
+    expect(Math.abs(nMean - fieldAt(35.5, 30.5))).toBeLessThanOrEqual(1e-12);
+    expect(Math.abs(pMean - fieldAt(35.5, 19.5))).toBeLessThanOrEqual(1e-12);
+    expect(meanRhoSites(new Float64Array(stride * (ny + 1)).fill(7.25), nx, 29, 42, 27, 34, dx)).toBeCloseTo(7.25, 12);
   });
 });
 
@@ -458,7 +471,7 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     expect(directArtifact.adapter.length).toBeGreaterThan(0);
     expect(directArtifact.adapterInfo).toBeDefined();
     expect(typeof directArtifact.adapterInfo.vendor).toBe('string');
-    expect(directArtifact.steps.length).toBe(5);
+    expect(directArtifact.steps.length).toBe(8);
 
     for (const step of directArtifact.steps) {
       if (step.presetId === 'f2-field-before-flow') {

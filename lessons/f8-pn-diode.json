@@ -102,6 +102,7 @@
         "electricField": true,
         "voltageMap": true
       },
+      "voltageMapMode": "rho",
       "activeDockTab": "scope",
       "callouts": [
         {
@@ -185,6 +186,7 @@
         "electricField": true,
         "voltageMap": true
       },
+      "voltageMapMode": "rho",
       "activeDockTab": "scope",
       "scopeMode": "xy",
       "showPrediction": true,

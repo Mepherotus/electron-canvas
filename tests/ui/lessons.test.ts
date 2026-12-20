@@ -12,6 +12,7 @@
  * - THE Phase 6A curriculum presets (`L01`–`L05`) SHALL each define 4 storyboard steps on a `70x40` grid, enforce left-to-right electrode topology on `L01`–`L04`, and reset `MATERIALS` and `spotFreeingEnergy` across preset loads and storyboard steps.
  * - THE storyboard stability lint SHALL replay every preset's steps sequentially via `applyLessonStep(k, { skipWarmup: true })`, assert `temperatureClampNotice === null`, and verify each step's raw authored temperature passes `checkStability` at `computeMaxFreeDensity(session.scene)`.
  * - THE Block A structural contracts SHALL assert `L01` `cellPatches` match inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }`, `L02` `stepIndex: 3` sets `sourceVoltage === -14.0`, and `L04` `stepIndex: 3` drives anti-phase `acPhaseDeg: 0/180` zero-DC differential AC (`V_peak = 8 V`, `f = 0.05`).
+ * - THE Block B structural contracts SHALL verify `L06`–`L08` 4-step `70x40` storyboards, `L06`/`L07` left-to-right zero `y < 14` rails, `L07` 18-Donor vs 24-Acceptor dopant/ammeter clearance, and the Block B `voltageMapMode`/material-override pins.
  * @see ../gpu/lessons-tier2.test.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
@@ -30,6 +31,7 @@ import {
   resetMaterialsToDefault,
 } from '../../src/sim/materials.js';
 import { buildSimState, getGateVoltage } from '../../src/sim/simState.js';
+import { applyPatchMaterials } from '../../src/sim/morph.js';
 import { checkStability } from '../../src/sim/world.js';
 import type { WebGPUEngine } from '../../src/webgpu/engine.js';
 
@@ -251,6 +253,172 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
     expect(cumulativePatchCells).toBeGreaterThan(0);
     expect(checkedProbes).toBeGreaterThan(0);
     expect(violations).toEqual([]);
+  });
+
+  describe('Phase 6B: Curriculum Block B Storyboards & Geometry Pins (L06–L08)', () => {
+    const blockBIds = [
+      'f7-silicon-temperature',
+      'f7b-extrinsic-doping',
+      'f8-pn-diode',
+    ] as const;
+
+    it('defines 4-step 70x40 storyboards with Step 4 prediction challenges for L06–L08', () => {
+      for (const id of blockBIds) {
+        const preset = getExperimentById(id);
+        const scene = preset.buildScene();
+        expect(scene.width, id).toBe(70);
+        expect(scene.height, id).toBe(40);
+        expect(preset.steps, id).toBeDefined();
+        expect(preset.steps, id).toHaveLength(4);
+        for (let idx = 0; idx < 4; idx++) {
+          const step = preset.steps![idx]!;
+          expect(step.id).toBe(`step-${idx + 1}`);
+          expect(step.label.length).toBeGreaterThan(5);
+          expect(step.cameraRect).toBeDefined();
+          expect(step.callouts.length).toBeGreaterThanOrEqual(1);
+          expect(step.callouts[0]!.targetCell).toBeDefined();
+        }
+        expect(preset.steps![3]!.showPrediction).toBe(true);
+      }
+    });
+
+    it('enforces left-to-right zero y < 14 rail topology for L06 and L07 and preserves L08 bottom-loop geometry', () => {
+      for (const id of ['f7-silicon-temperature', 'f7b-extrinsic-doping'] as const) {
+        const scene = getExperimentById(id).buildScene();
+        let minusSumX = 0;
+        let minusCount = 0;
+        let plusSumX = 0;
+        let plusCount = 0;
+        let bottomSites = 0;
+        for (let y = 0; y < scene.height; y++) {
+          for (let x = 0; x < scene.width; x++) {
+            const mat = scene.materials[y * scene.width + x];
+            if (mat === MaterialCode.ContactMinus) {
+              minusSumX += x;
+              minusCount++;
+            } else if (mat === MaterialCode.ContactPlus) {
+              plusSumX += x;
+              plusCount++;
+            }
+            if (y < 14 && mat !== MaterialCode.Vacuum) bottomSites++;
+          }
+        }
+        expect(minusCount).toBeGreaterThan(0);
+        expect(plusCount).toBeGreaterThan(0);
+        expect(minusSumX / minusCount).toBeLessThan(plusSumX / plusCount);
+        expect(bottomSites).toBe(0);
+      }
+
+      const f8 = getExperimentById('f8-pn-diode').buildScene();
+      expect(f8.width).toBe(70);
+      expect(f8.height).toBe(40);
+      expect(f8.source.voltage).toBe(6.0);
+      expect(f8.materials[6 * f8.width + 18]).toBe(MaterialCode.ContactPlus);
+      expect(f8.materials[6 * f8.width + 43]).toBe(MaterialCode.ContactMinus);
+    });
+
+    it('L07 discloses 18 Donors vs 24 Acceptors and satisfies dopant and ammeter clearance on all steps', () => {
+      const preset = getExperimentById('f7b-extrinsic-doping');
+      const scene = preset.buildScene();
+      const width = scene.width;
+      const text = JSON.stringify(preset);
+      expect(text).not.toMatch(/equally doped/i);
+      expect(preset.guidance).toMatch(/18/);
+      expect(preset.guidance).toMatch(/24/);
+
+      const expectedProbeLabels = ['V_bar', 'I_n', 'I_p'];
+      for (let idx = 0; idx < 4; idx++) {
+        const step = preset.steps![idx]!;
+        expect(step.probes).toBeDefined();
+        expect(step.probes!.map((p) => p.label).sort()).toEqual([...expectedProbeLabels].sort());
+        expect(step.layers).toBeDefined();
+        expect(step.voltageMapMode).toBe(idx === 3 ? 'rho' : undefined);
+        expect(step.cellPatches).toBeDefined();
+        for (const patch of step.cellPatches!) {
+          expect(patch.x1).toBe(41);
+          expect(patch.x1).toBeLessThan(42);
+          if (patch.stride !== undefined) expect(patch.stride).toBe(2);
+        }
+        for (const probe of step.probes!) {
+          if (probe.type !== 'ammeter') continue;
+          expect(probe.x0).toBe(20);
+          for (let y = probe.y0; y < probe.y1; y++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              expect(scene.materials[y * width + probe.x0 + dx]).toBe(MaterialCode.Metal);
+            }
+          }
+          expect(probe.x0 - 14).toBeGreaterThanOrEqual(6);
+        }
+      }
+
+      const step2 = preset.steps![2]!;
+      const patched = preset.buildScene();
+      applyPatchMaterials(patched, step2.cellPatches!);
+      let donorCount = 0;
+      let acceptorCount = 0;
+      for (let y = 0; y < patched.height; y++) {
+        for (let x = 0; x < patched.width; x++) {
+          const mat = patched.materials[y * patched.width + x];
+          if (mat === MaterialCode.Donor) {
+            donorCount++;
+            expect(x % 2).toBe(0);
+            expect(y % 2).toBe(0);
+            expect(x).toBeGreaterThanOrEqual(30);
+            expect(x).toBeLessThanOrEqual(40);
+            expect(y).toBeGreaterThanOrEqual(28);
+            expect(y).toBeLessThanOrEqual(32);
+          } else if (mat === MaterialCode.Acceptor) {
+            acceptorCount++;
+            expect(x % 2).toBe(0);
+            expect(y % 2).toBe(0);
+            expect(x).toBeGreaterThanOrEqual(30);
+            expect(x).toBeLessThanOrEqual(40);
+            expect(y).toBeGreaterThanOrEqual(16);
+            expect(y).toBeLessThanOrEqual(22);
+          }
+        }
+      }
+      expect(donorCount).toBe(18);
+      expect(acceptorCount).toBe(24);
+      for (let y = 16; y < 34; y++) {
+        if (y >= 27 || y < 23) {
+          expect(patched.materials[y * patched.width + 28]).toBe(MaterialCode.Metal);
+          expect(patched.materials[y * patched.width + 42]).toBe(MaterialCode.Metal);
+        }
+      }
+    });
+
+    it('L06–L08 carry the Block B voltageMapMode and material-override storyboard pins', () => {
+      const l06 = getExperimentById('f7-silicon-temperature');
+      expect(l06.steps![0]!.temperature).toBe(0.25);
+      expect(l06.steps![1]!.temperature).toBe(0.45);
+      expect(l06.steps![2]!.temperature).toBe(0.65);
+      expect(l06.steps![3]!.temperature).toBe(0.25);
+      for (let idx = 0; idx < 3; idx++) {
+        expect(l06.steps![idx]!.materialOverrides).toBeUndefined();
+      }
+      expect(l06.steps![3]!.materialOverrides?.[MaterialCode.Silicon]?.bindingEnergy).toBe(0.02);
+      for (let idx = 0; idx < 4; idx++) {
+        expect(l06.steps![idx]!.activeDockTab).toBe('scope');
+        expect(l06.steps![idx]!.scopeMode).toBe('yt');
+      }
+
+      const l07 = getExperimentById('f7b-extrinsic-doping');
+      expect(l07.steps![3]!.activeDockTab).toBe('band');
+      expect(l07.steps![3]!.layers).toMatchObject({ voltageMap: true, bondingElectrons: false });
+      const vBar2 = l07.steps![2]!.probes!.find((p) => p.label === 'V_bar');
+      expect(vBar2).toBeDefined();
+      if (vBar2!.type === 'voltmeter') {
+        expect(vBar2!.ay).toBe(19.5);
+        expect(vBar2!.by).toBe(19.5);
+      }
+
+      const l08 = getExperimentById('f8-pn-diode');
+      expect(l08.steps![0]!.voltageMapMode).toBe('rho');
+      expect(l08.steps![1]!.voltageMapMode).toBeUndefined();
+      expect(l08.steps![2]!.voltageMapMode).toBeUndefined();
+      expect(l08.steps![3]!.voltageMapMode).toBe('rho');
+    });
   });
 
   describe('Phase 6A: Curriculum Block A Storyboards & Quantitative Benchmarks (L01–L05)', () => {

@@ -1,9 +1,10 @@
 /**
  * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, RTX worker pool, non-finite JSON encoding, and browser bundle safety.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation, storyboard replay, and multi-frame `depletionWidthCells` averaging via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
+ * - THE measure CLI tests SHALL verify `replayLessonSteps` averages `depletionWidthCells` over every `f8-pn-diode` window frame from distinct per-frame `bandProfile` arrays.
  * - THE browser-bundle safety test SHALL fail if `scripts/measure-core.ts` or `tests/long/helpers/lessonContractsCollect.ts` imports `node:*`, `fs`, `path`, `webgpu`, or `vitest`.
  * - THE RTX Chrome pool tests SHALL verify persistent tab reuse, LPT job dispatch, vendor validation, and bounded abort/teardown via fake `VisualCheckTransport` without launching Chrome.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -34,6 +35,7 @@ import {
 import {
   orderJobsLongestFirst,
   planContractJobs,
+  planPresetSteps,
   type ContractJob,
   type ContractJobResult,
 } from '../long/helpers/lessonContractsCollect.js';
@@ -306,6 +308,43 @@ describe('runAppMeasurement', () => {
     expect(windows).toHaveLength(2);
     expect(windows[0].stepIndex).toBe(0);
     expect(windows[1].stepIndex).toBe(1);
+  });
+
+  it('averages depletionWidthCells across every f8-pn-diode window frame from distinct per-frame bandProfile arrays', async () => {
+    const sampleCounts = [7, 2, 4, 6];
+    let flushCalls = 0;
+    const fake = createFakeGpuEngine({
+      flushDiagnosticsImpl: async () => {
+        const count = sampleCounts[Math.min(flushCalls, sampleCounts.length - 1)]!;
+        flushCalls++;
+        const bandProfile = new Float32Array(64);
+        for (let k = 6; k < 6 + count; k++) {
+          bandProfile[2 * k + 1] = -0.2;
+        }
+        return {
+          probeResults: new Float32Array(16),
+          rawResults: new Float32Array(128),
+          counters: new Int32Array(8),
+          bandProfile,
+        };
+      },
+    });
+    const session = new SimulationSession('f8-pn-diode');
+    const controller = new SimulationController({
+      session,
+      createGpuEngine: () => fake.engine,
+    });
+    await controller.rebuildEngines();
+    const windows = await replayLessonSteps(controller, {
+      lastStep: 0,
+      warm: 4,
+      window: 12,
+    });
+    const stepCells = 22 / 31;
+    const expected = ((2 + 4 + 6) / 3) * stepCells;
+    expect(flushCalls).toBe(4);
+    expect(windows).toHaveLength(1);
+    expect(windows[0]!.depletionWidthCells).toBeCloseTo(expected, 10);
   });
 
   it('computes edges (with null for zero interior count) and pumpSeries when --edges is passed, and mirrors Switch conductor rules', async () => {
@@ -980,34 +1019,36 @@ describe('parseRtxWorkers', () => {
 
 function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
   switch (job.kind) {
-    case 'preset':
+    case 'preset': {
+      const planned = planPresetSteps(getExperimentById(job.presetId));
       return {
         jobIndex: job.jobIndex,
         kind: 'preset',
-        windows: [
-          {
-            stepIndex: 0,
-            channels: [
-              {
-                label: 'I_silicon',
-                raw: job.seed === 2 ? -0 : 0.001 * job.seed,
-                hud: job.seed === 3 ? Number.NaN : 0.001 * job.seed,
-              },
-            ],
-          },
-        ],
+        windows: planned.map((plannedStep) => ({
+          stepIndex: plannedStep.stepIndex,
+          channels: plannedStep.probeLabels.map((label) => ({
+            label,
+            raw:
+              label === 'I_silicon'
+                ? job.seed === 2
+                  ? -0
+                  : 0.001 * job.seed
+                : 0.002 * job.seed,
+            hud:
+              label === 'I_silicon'
+                ? job.seed === 3
+                  ? Number.NaN
+                  : 0.001 * job.seed
+                : 0.002 * job.seed,
+          })),
+        })),
       };
+    }
     case 'sandboxSmoke':
       return {
         jobIndex: job.jobIndex,
         kind: 'sandboxSmoke',
         sandboxSmokeFinite: true,
-      };
-    case 'siliconSweep':
-      return {
-        jobIndex: job.jobIndex,
-        kind: 'siliconSweep',
-        iT065Abs: 0.02 * job.seed,
       };
     case 'inductorTransient':
       return {
@@ -1111,6 +1152,14 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         iInt: 0.01,
         rhoNHot: 0,
         rhoPHot: 0,
+        rhoNormNCold: 1,
+        rhoNormPCold: 1,
+        rhoNormNHot: 1,
+        rhoNormPHot: 1,
+        eNormNCold: 1,
+        eNormPCold: 1,
+        eNormNHot: 1,
+        eNormPHot: 1,
       };
     case 'l08SteadyDc':
       return {
@@ -1197,7 +1246,7 @@ describe('runChromeLessonContracts persistent worker pool', () => {
       },
     };
     const lptJobs = orderJobsLongestFirst(planContractJobs(collectOpts));
-    expect(lptJobs.length).toBeGreaterThan(4);
+    expect(lptJobs.length).toBe(4);
 
     let tabCounter = 0;
     const openedTabs: string[] = [];

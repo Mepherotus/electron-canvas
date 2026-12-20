@@ -86,3 +86,72 @@ Both builders accept `RcDriveSpec = { mode: 'dc'; voltage: number } | { mode: 'a
 ## Checkpoint `6.0-1`
 
 Before `6D` starts, the elephant reviews this registry and the `6.0` measured ladder note, and confirms at least one period of the slow drive (`T_slow = 200` time units) fits the `6D` oscilloscope window (`20` / `50 t/div`).
+
+---
+
+# Curriculum Block B Geometries (`L06`–`L08`)
+
+Locked `70x40` geometry, probe, world, patch, and `voltageMapMode` registry for Phase `6B`, mirrored from `buildF7Scene`, `buildF7bScene`, `buildF8DiodeScene`, and `STAGE1_EXPERIMENTS` in `src/ui/experiments.ts`. Per `ADR-0021` Decision 6 this document records **zero measured coupled-run outputs**; measured `6B` tables live only in the `6B` ladder note. All Block B presets use `worldOverrides: { ...CANONICAL_LESSON_WORLD }` (`L08` keeps `pumpRate: 4`) and half-open rects `[x0, x1) x [y0, y1)` below.
+
+## `f7-silicon-temperature` (`L06`, `70x40`)
+
+Left-to-right rail with zero non-Vacuum sites at `y < 14`; canonical intrinsic Silicon has `bindingEnergy = 2.70 eV`, `bondStiffness = 2.20`, `energyOffset = 1.35`, and steps `0..2` carry zero `materialOverrides`.
+
+| Region | Material | x0 | y0 | x1 | y1 |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| ContactMinus | `ContactMinus` | 6 | 22 | 14 | 30 |
+| leadL | `Metal` | 14 | 22 | 27 | 30 |
+| bar | `Silicon` | 27 | 22 | 43 | 30 |
+| leadR | `Metal` | 43 | 22 | 56 | 30 |
+| ContactPlus | `ContactPlus` | 56 | 22 | 64 | 30 |
+
+Default/step probes: `V_silicon` voltmeter `(25, 26) -> (45, 26)`, `I_silicon` ammeter `(18, 22) -> (18, 30)` (pure `Metal`, `4` cells clear of `ContactMinus`, `9` cells clear of `Silicon`), `T_silicon` thermometer `(35, 26, rx: 6, ry: 3)`.
+
+Steps (`0`-based `stepIndex`; uniform `+6 V`; `activeDockTab: 'scope'`, `scopeMode: 'yt'`, layers `freeElectrons/bondingElectrons/vacancies/nucleiVibration`):
+
+| stepIndex | id | Temperature | Material override | Callout |
+| ---: | :--- | ---: | :--- | :--- |
+| 0 | `step-1` | `0.25 eV` | none (`E_b = 2.70 eV`) | `c1-cold-si` |
+| 1 | `step-2` | `0.45 eV` | none (`E_b = 2.70 eV`) | `c2-warm-si` |
+| 2 | `step-3` | `0.65 eV` | none (`E_b = 2.70 eV`) | `c3-hot-si` |
+| 3 | `step-4` | `0.25 eV` | `materialOverrides[MaterialCode.Silicon] = { bindingEnergy: 0.02 }` | `c4-semimetal` |
+
+`stepIndex 1` adds `protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }]`; `stepIndex 2` has `spotlightRect: null`; `stepIndex 3` has `showPrediction: true`.
+
+## `f7b-extrinsic-doping` (`L07`, `70x40`)
+
+Dual parallel bars with zero non-Vacuum sites at `y < 14`; both bars begin as pure intrinsic `Silicon` so `stepIndex 0` loads pristine with zero initial morph.
+
+| Region | Material | x0 | y0 | x1 | y1 |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| ContactMinus | `ContactMinus` | 6 | 16 | 14 | 34 |
+| ContactPlus | `ContactPlus` | 56 | 16 | 64 | 34 |
+| topLeadL | `Metal` | 14 | 27 | 29 | 34 |
+| topBar | `Silicon` | 29 | 27 | 42 | 34 |
+| topLeadR | `Metal` | 42 | 27 | 56 | 34 |
+| botLeadL | `Metal` | 14 | 16 | 29 | 23 |
+| botBar | `Silicon` | 29 | 16 | 42 | 23 |
+| botLeadR | `Metal` | 42 | 16 | 56 | 23 |
+
+Default/step probes: `V_bar` voltmeter `(27, 30.5) -> (44, 30.5)` (moved to `(27, 19.5) -> (44, 19.5)` on `stepIndex 2` and restored on `stepIndex 0, 1, 3`), `I_n` ammeter `(20, 27) -> (20, 34)`, `I_p` ammeter `(20, 16) -> (20, 23)` (both pure `Metal`, `9` cells clear of the `[29..41]` patches and `6` cells clear of `ContactMinus`).
+
+Inclusive `cellPatches` (`morphSceneCells` treats `x0..x1, y0..y1` inclusively; `stride = 2` dopants sit on `(i % 2 === 0 && j % 2 === 0)`):
+
+| stepIndex | Top bar patch | Bottom bar patch | Result |
+| ---: | :--- | :--- | :--- |
+| 0 | `[29..41] x [27..33]` `'silicon'` | `[29..41] x [16..22]` `'silicon'` | pristine intrinsic bars |
+| 1 | `[29..41] x [27..33]` `'donor'`, `stride: 2` | `[29..41] x [16..22]` `'silicon'` | `18` Donors at `{30,32,34,36,38,40} x {28,30,32}` |
+| 2 | `[29..41] x [27..33]` `'donor'`, `stride: 2` | `[29..41] x [16..22]` `'acceptor'`, `stride: 2` | `18` Donors top + `24` Acceptors at `{30,32,34,36,38,40} x {16,18,20,22}` |
+| 3 | same as `stepIndex 2` | same as `stepIndex 2` | same doped bars at `0 V` |
+
+The two bars intentionally carry different dopant site counts: **`18` Donors vs `24` Acceptors** (top bar has `3` even rows, bottom bar has `4` even rows); `guidance` and callouts disclose those counts and do not claim equal doping. Inclusive `x1 = 41` (matching half-open `[29, 42)`) keeps every dopant column `>= 1` cell clear of the `Metal` faces at `x = 28` and `x = 42` (`x = 29` and `x = 41` remain pure `Silicon`).
+
+Steps: `stepIndex 0..2` use `+6.0 V` (`activeDockTab: 'scope'`, `scopeMode: 'yt'`, `voltageMapMode` omitted); `stepIndex 3` uses `0.0 V`, `activeDockTab: 'band'`, `voltageMapMode: 'rho'`, `layers: { freeElectrons: true, bondingElectrons: false, vacancies: true, electricField: true, voltageMap: true }`, and `showPrediction: true`. All four steps carry explicit `probes` and `layers`.
+
+## `f8-pn-diode` (`L08`, `70x40`, preserved)
+
+Keeps the verified bottom-loop geometry and `+13.0 V` forward / `-6.0 V` reverse 4-step storyboard verbatim: `ContactPlus [18, 27) x [6, 13)`, `ContactMinus [43, 52) x [6, 13)`, legs `Metal [8, 18) x [6, 13)`, `[8, 15) x [13, 30)`, `[15, 25) x [23, 30)`, `[52, 62) x [6, 13)`, `[55, 62) x [13, 30)`, `[45, 55) x [23, 30)`, and `20x7` host Silicon bar `[25, 45) x [23, 30)` with sparse `Acceptor` P-side (`[25, 35)`) and `Donor` N-side (`[35, 45)`) columns; `worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 4 }` with zero `junctionBarriers`. Default probes `V_diode` `(24, 26) -> (46, 26)` and `I_diode` `(35, 22) -> (35, 31)` are unchanged.
+
+`voltageMapMode: 'rho'` is added on `stepIndex 0` (`0 V`, `layers.voltageMap: true`) and `stepIndex 3` (`-6 V`, `layers.voltageMap: true`), and omitted on `stepIndex 1` (`0 V`, `activeDockTab: 'band'`) and `stepIndex 2` (`+13 V` forward bias) so stepping away from `'rho'` resets `session.voltageMapMode` to `'potential'`.
+
+Checkpoint `6B-1`: `stepIndex 0` (`0 V`) and `stepIndex 3` (`-6 V`) window-averaged `depletionWidthCells` (`scripts/measure-core.ts`) must satisfy `W_dep(3) / W_dep(0) >= 1.6` alongside `W_dep(3) / W_dep(2) >= 1.6`, with `Charge rho` rendering on `stepIndex 0` and `stepIndex 3`.

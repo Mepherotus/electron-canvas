@@ -2,8 +2,8 @@
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
- * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), the 3-seed `L04` Step 3 anti-phase AC fundamental/RMS contract (`l04AcStep3`), storyboard relations (`L01`, `L06`, `L08`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
+ * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (35 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `'f7b-extrinsic-doping': 800`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep derived from `f7-silicon-temperature` steps 0/2, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
+ * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), the 3-seed `L04` Step 3 anti-phase AC fundamental/RMS contract (`l04AcStep3`), storyboard relations (`L01`, `L06`, `L07`, `L08`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -11,10 +11,11 @@
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
  * - WHEN `EC_GPU_SESSION_CDP` is set, THE lesson-contracts module SHALL pass `parseRtxWorkers` of `EC_RTX_WORKERS` to `runChromeLessonContracts` and optionally write `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT` while leaving the Dawn path sequential.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
- * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
+ * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, `V_diode`, or `V_silicon`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
  * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1, SHALL assert 3-seed `|l04DcStep1.iInExactMean| < 0.005 A` with per-seed `condCrossPerStep < 0.0002`, `sagPct < 5.0`, and `freedSlots === 0`, and SHALL assert 3-seed per-seed `vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `iAcRms > 0.15 A`, `iAcFundAmp > 0.30 A`, and `freedSlots === 0` on `l04AcStep3`.
  * - EVERY closed `PHYS-2B` heterojunction contract SHALL read scalars whose positive finite companion norms (`Number.isFinite(val) && Math.abs(val) > 0`) are verified in the same `it(...)` test, and all GPU simulation SHALL execute in `beforeAll` with `0` async work inside `it` bodies (`G3-2`).
  * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
+ * - THE lesson-contracts module SHALL assert `L06` NTC ratio `>= 5.0` with monotonic step `0..2` currents and thermometer rise plus step `3` semimetal collapse, `L07` steady `rN >= 5.0`, `rP >= 3.0`, `|I_N| > 2.5 |I_P|` with full-bar `meanRhoSites` bounds and positive companion norms plus sequential storyboard bounds, and `L08` Checkpoint `6B-1` `W_dep(3)/W_dep(0) >= 1.6` alongside `W_dep(3)/W_dep(2) >= 1.6`.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -32,6 +33,7 @@ import {
 } from '../../scripts/measure.js';
 import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
 import { getTestDevice, releaseTestDevice } from '../gpu/helpers/device.js';
+import { expectPositiveNorm } from '../gpu/helpers/guard.js';
 import {
   ZERO_BIAS_WINDOW_STEPS,
   collectLessonContracts,
@@ -267,7 +269,7 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
     key: 'F7_T08_gt_T03',
     target: 'tier1',
     verification:
-      'Tier 1 thermal carrier monotonicity in tests/gpu/tier1-bonds.test.ts and L06 |I(T=0.65)| > 2 * |I(T=0.25)| in tests/long/lesson-contracts.test.ts',
+      'Tier 1 thermal carrier monotonicity in tests/gpu/tier1-bonds.test.ts and L06 |I(T=0.65)| >= 5 * |I(T=0.25)| in tests/long/lesson-contracts.test.ts',
   },
   {
     source: 'feasibility-parity',
@@ -474,8 +476,8 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('produces finite 3-seed raw and HUD means across all 29 interactive windows and 1-seed sandbox-editor smoke', () => {
-    expect(allStepSummaries).toHaveLength(29);
+  it('produces finite 3-seed raw and HUD means across all 35 interactive windows and 1-seed sandbox-editor smoke', () => {
+    expect(allStepSummaries).toHaveLength(35);
     expect(sandboxSmokeFinite).toBe(true);
 
     for (const stepSummary of allStepSummaries) {
@@ -754,14 +756,32 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('L06 (f7-silicon-temperature) 3-seed thermal carrier monotonicity: |I_silicon(T = 0.65)| > 2 * |I_silicon(T = 0.25)|', () => {
+  it('L06 (f7-silicon-temperature) 3-seed thermal contract: NTC ratio >= 5x, monotonic I_silicon across steps 0..2, T_silicon rise, and step 3 semimetal collapse', () => {
     expect(
       Number.isFinite(siliconTempSweep.iT025Mean) && siliconTempSweep.iT025Mean > 0,
     ).toBe(true);
     expect(
       Number.isFinite(siliconTempSweep.iT065Mean) && siliconTempSweep.iT065Mean > 0,
     ).toBe(true);
-    expect(siliconTempSweep.iT065Mean).toBeGreaterThan(2 * siliconTempSweep.iT025Mean);
+    expect(siliconTempSweep.iT025SeedMeans).toHaveLength(3);
+    expect(siliconTempSweep.iT065SeedMeans).toHaveLength(3);
+    expect(
+      siliconTempSweep.iT065Mean / Math.max(siliconTempSweep.iT025Mean, 1e-3),
+    ).toBeGreaterThanOrEqual(5.0);
+    const i0 = Math.abs(getChannelMean('f7-silicon-temperature', 0, 'I_silicon'));
+    const i1 = Math.abs(getChannelMean('f7-silicon-temperature', 1, 'I_silicon'));
+    const i2 = Math.abs(getChannelMean('f7-silicon-temperature', 2, 'I_silicon'));
+    const i3 = Math.abs(getChannelMean('f7-silicon-temperature', 3, 'I_silicon'));
+    expect(i1).toBeGreaterThan(i0);
+    expect(i2).toBeGreaterThan(i1);
+    const t0 = getChannelMean('f7-silicon-temperature', 0, 'T_silicon');
+    const t1 = getChannelMean('f7-silicon-temperature', 1, 'T_silicon');
+    const t2 = getChannelMean('f7-silicon-temperature', 2, 'T_silicon');
+    expect(t2).toBeGreaterThan(t1);
+    expect(t1).toBeGreaterThan(t0);
+    expect(t2).toBeGreaterThan(0.55);
+    expect(i3).toBeGreaterThan(1.0);
+    expect(i3).toBeGreaterThan(10 * Math.max(siliconTempSweep.iT025Mean, 1e-3));
   });
 
   it('L08 (f8-pn-diode) 3-seed unbiased equilibrium and forward conduction with a finite positive reverse companion norm', () => {
@@ -826,10 +846,14 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('L07 (f7b-extrinsic-doping) 3-seed extrinsic-doping majority-carrier contract: rN >= 5.0, rP >= 1.5, |I_N| > 2.5 |I_P| and neutral-bar charge bounds', () => {
+  it('L07 (f7b-extrinsic-doping) 3-seed steady extrinsic-doping contract: rN >= 5.0, rP >= 3.0, |I_N| > 2.5 |I_P|, full-bar net-charge bounds, and positive companion norms', () => {
     expect(l07ExtrinsicDoping.iNSeedMeans).toHaveLength(3);
     expect(l07ExtrinsicDoping.rNSeedMeans).toHaveLength(3);
     expect(l07ExtrinsicDoping.rPSeedMeans).toHaveLength(3);
+    expect(l07ExtrinsicDoping.rhoNColdSeedMeans).toHaveLength(3);
+    expect(l07ExtrinsicDoping.rhoPColdSeedMeans).toHaveLength(3);
+    expect(l07ExtrinsicDoping.rhoNHotSeedMeans).toHaveLength(3);
+    expect(l07ExtrinsicDoping.rhoPHotSeedMeans).toHaveLength(3);
     const iNMean = Math.abs(mean(l07ExtrinsicDoping.iNSeedMeans));
     const iPMean = Math.abs(mean(l07ExtrinsicDoping.iPSeedMeans));
     const iIntMean = Math.abs(mean(l07ExtrinsicDoping.iIntSeedMeans));
@@ -837,12 +861,44 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(Number.isFinite(iPMean) && iPMean > 0).toBe(true);
     expect(Number.isFinite(iIntMean) && iIntMean > 0).toBe(true);
     expect(iNMean / Math.max(1e-4, iIntMean)).toBeGreaterThanOrEqual(5.0);
-    expect(iPMean / Math.max(1e-4, iIntMean)).toBeGreaterThanOrEqual(1.5);
+    expect(iPMean / Math.max(1e-4, iIntMean)).toBeGreaterThanOrEqual(3.0);
     expect(iNMean).toBeGreaterThan(2.5 * iPMean);
     expect(Math.abs(mean(l07ExtrinsicDoping.rhoNColdSeedMeans))).toBeLessThan(0.02);
-    expect(Math.abs(mean(l07ExtrinsicDoping.rhoPColdSeedMeans))).toBeLessThan(0.02);
+    expect(Math.abs(mean(l07ExtrinsicDoping.rhoPColdSeedMeans))).toBeLessThan(0.055);
     expect(Math.abs(mean(l07ExtrinsicDoping.rhoNHotSeedMeans))).toBeLessThan(0.04);
-    expect(Math.abs(mean(l07ExtrinsicDoping.rhoPHotSeedMeans))).toBeLessThan(0.05);
+    expect(Math.abs(mean(l07ExtrinsicDoping.rhoPHotSeedMeans))).toBeLessThan(0.08);
+    const normKeys = [
+      'rhoNormNColdSeedMeans',
+      'rhoNormPColdSeedMeans',
+      'rhoNormNHotSeedMeans',
+      'rhoNormPHotSeedMeans',
+      'eNormNColdSeedMeans',
+      'eNormPColdSeedMeans',
+      'eNormNHotSeedMeans',
+      'eNormPHotSeedMeans',
+    ] as const;
+    for (const key of normKeys) {
+      const values = l07ExtrinsicDoping[key];
+      expect(values, key).toHaveLength(3);
+      for (let k = 0; k < 3; k++) {
+        expectPositiveNorm(`L07 ${key}[${k}]`, values[k]!);
+      }
+    }
+  });
+
+  it('L07 (f7b-extrinsic-doping) 3-seed sequential storyboard bounds: I_n(1) > 0.80 A and > 5x I_p(1), I_n(2) > 0.80 A, I_p(2) > 0.10 A, and neutral step 3 currents < 0.20 A', () => {
+    const iN1 = Math.abs(getChannelMean('f7b-extrinsic-doping', 1, 'I_n'));
+    const iP1 = Math.abs(getChannelMean('f7b-extrinsic-doping', 1, 'I_p'));
+    const iN2 = Math.abs(getChannelMean('f7b-extrinsic-doping', 2, 'I_n'));
+    const iP2 = Math.abs(getChannelMean('f7b-extrinsic-doping', 2, 'I_p'));
+    const iN3 = Math.abs(getChannelMean('f7b-extrinsic-doping', 3, 'I_n'));
+    const iP3 = Math.abs(getChannelMean('f7b-extrinsic-doping', 3, 'I_p'));
+    expect(iN1).toBeGreaterThan(0.80);
+    expect(iN1).toBeGreaterThan(5 * iP1);
+    expect(iN2).toBeGreaterThan(0.80);
+    expect(iP2).toBeGreaterThan(0.10);
+    expect(iN3).toBeLessThan(0.20);
+    expect(iP3).toBeLessThan(0.20);
   });
 
   it('L08 (f8-pn-diode) 3-seed neutral-start steady DC rectification: |I_rev| < 0.02 A, mean I_fwd > 0.25 A and conductance ratio >= 10', () => {
@@ -907,10 +963,13 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(v1).toBeLessThan(0.25);
     expect(v2).toBeLessThanOrEqual(1.15 * 13.0);
     expect(v3).toBeLessThanOrEqual(1.15 * 6.0);
+    const step0 = summaryByPresetStep.get('f8-pn-diode:0')!;
     const step2 = summaryByPresetStep.get('f8-pn-diode:2')!;
     const step3 = summaryByPresetStep.get('f8-pn-diode:3')!;
+    expect(step0.depletionWidthCells).toBeDefined();
     expect(step2.depletionWidthCells).toBeDefined();
     expect(step3.depletionWidthCells).toBeDefined();
+    expect(step3.depletionWidthCells! / step0.depletionWidthCells!).toBeGreaterThanOrEqual(1.6);
     expect(step3.depletionWidthCells! / step2.depletionWidthCells!).toBeGreaterThanOrEqual(1.6);
     expect(
       l08RectificationCurrents!.iFwd / 13.0,

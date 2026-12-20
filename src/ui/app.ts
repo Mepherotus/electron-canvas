@@ -18,7 +18,7 @@
  * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence and no `startupNotice`, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty or `startupNotice` is set, THE ui/app module SHALL preserve the restored session without clearing storage and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
  * - WHEN `resolveLoadedSession(raw, current)` parses an uploaded JSON file, THE ui/app module SHALL validate the payload with `validateSerializedExperimentState` and `getExperimentById` before constructing `SimulationSession` so `MATERIALS` and `current` remain untouched on failure, and SHALL copy `current.snapshotDetached` onto the returned session.
  * - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
- * - WHEN `BrowserApp.updateUI` or `initApp`'s `updateUI` runs, THE ui/app module SHALL call `syncTemperatureSliderBounds(session, doc)` to set `#slider-temp` `min` (`>= 0.05` and `getMinStableTemperature()`), `max` (`>= 1.5`), `value`, and `#val-temp.textContent`, invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge`, and `applyTemperatureSliderInput` SHALL clamp slider input to `session.getMinStableTemperature()`, sync slider/value, and call `onNotice` when clamped.
+ * - WHEN `BrowserApp.updateUI` or `initApp`'s `updateUI` runs, THE ui/app module SHALL call `syncTemperatureSliderBounds(session, doc)` to set `#slider-temp` `min` (`>= 0.05` and `getMinStableTemperature()`), `max` (`>= 1.5`), `value`, and `#val-temp.textContent`, sync `#select-voltage-mode.value` to `session.voltageMapMode`, invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge`, and `applyTemperatureSliderInput` SHALL clamp slider input to `session.getMinStableTemperature()`, sync slider/value, and call `onNotice` when clamped; WHEN the `#select-voltage-mode` `'change'` listener runs, IT SHALL call `persistSession(session)` after updating `session.voltageMapMode`.
  * - WHEN `session.temperatureClampNotice` is pending after a lesson step, Undo/Redo, material reset, or engine rebuild, THE ui/app module SHALL flush it via `showToastMessage` into `#toast` (clearing the field to `null`), and `BrowserApp.undo`, `redo`, `applyLessonStep`, and `resetMaterialParameters` SHALL accept an optional `doc` defaulting to `document`; `rebuildEngines` SHALL clamp `session.syncTemperatureToStabilityFloor('rebuild')` before destroying or rebuilding the GPU engine.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -738,6 +738,10 @@ export class BrowserApp {
     if (brushSizeSelect) {
       brushSizeSelect.style.display =
         this.session.paintMode === 'box' || this.session.paintMode === 'stamp' ? 'none' : '';
+    }
+    const selectVoltageMode = targetDoc.getElementById('select-voltage-mode') as HTMLSelectElement | null;
+    if (selectVoltageMode) {
+      selectVoltageMode.value = this.session.voltageMapMode;
     }
     this.syncMaterialEditorUI(targetDoc as Document);
     this.syncSwitchControlState(targetDoc as Document);
@@ -2740,6 +2744,7 @@ export async function initApp(): Promise<void> {
   if (selectVoltageMode) {
     selectVoltageMode.addEventListener('change', () => {
       session.voltageMapMode = selectVoltageMode.value === 'rho' ? 'rho' : 'potential';
+      persistSession(session);
       if (!session.layers.voltageMap && session.isLayerVisible('voltageMap')) {
         session.layers.voltageMap = true;
         updateUI();

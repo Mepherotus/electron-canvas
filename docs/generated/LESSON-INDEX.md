@@ -13,8 +13,8 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | `f4-capacitor` | 4. Capacitor & Dielectric Polarization | 70×40 | 4 | 4, -4, 8 | — | 0.6 | in sync |
 | `f5-inductor` | 5. Hollow-Core Coil Inductor & Magnetic Kick | 70×40 | 4 | 8 | — | 0.6 | in sync |
 | `f6-metal-temperature` | 6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals) | 70×40 | 0 | — | — | 0.6 | in sync |
-| `f7-silicon-temperature` | 7. Intrinsic Silicon & Temperature (Thermistor) | 70×40 | 0 | — | — | 0.6 | in sync |
-| `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | 32×20 | 0 | — | — | 0.6 | in sync |
+| `f7-silicon-temperature` | 7. Intrinsic Silicon & Temperature (Thermistor) | 70×40 | 4 | 6 | 0.25, 0.45, 0.65 | 0.6 | in sync |
+| `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | 70×40 | 4 | 6, 0 | 0.25 | 0.6 | in sync |
 | `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | 70×40 | 4 | 0, 13, -6 | — | 0.6 | in sync |
 | `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | 32×20 | 0 | — | — | 0.6 | in sync |
 | `sandbox-editor` | 11. Open Sandbox Editor (Teacher / Authoring Mode) | 70×40 | 0 | — | — | 0.6 | in sync |
@@ -137,22 +137,40 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 ## Lesson `f7-silicon-temperature` — 7. Intrinsic Silicon & Temperature (Thermistor)
 
 - Subtitle: Thermal energy breaks valence bonds to generate electron-hole carrier pairs
-- Scene: 70×40, preset source 3 V (on), field boundary `absorbing`, switch closed
-- Materials: Metal 592, Insulator 16, Silicon 320, Contact 72, ContactMinus 72
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=6`
+- Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
+- Materials: Metal 208, Silicon 128, Contact 64, ContactMinus 64
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: silicon, metal, eraser; probes editable: yes
-- Default probes: thermometer `T_silicon` at (35, 26); ammeter `I_silicon` (18, 6) → (18, 14)
+- Default probes: voltmeter `V_silicon` (25, 26) → (45, 26); ammeter `I_silicon` (18, 22) → (18, 30); thermometer `T_silicon` at (35, 26)
 - Prediction: When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?
+
+### Storyboard of `f7-silicon-temperature`
+
+| # | Label | V | T | Gate | Switch | Warmup | Dock | Material overrides | Electrode overrides | Cell patches | Prediction |
+| ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1. Cold Silicon: Few Free Carriers (T = 0.25 eV) | 6 | 0.25 | — | — | — | scope yt | — | — | — | — |
+| 2 | 2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV) | 6 | 0.45 | — | — | — | scope yt | — | — | — | — |
+| 3 | 3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV) | 6 | 0.65 | — | — | — | scope yt | — | — | — | — |
+| 4 | 4. Semiconductor vs. Semimetal Threshold | 6 | 0.25 | — | — | — | scope yt | Silicon bindingEnergy=0.02 | — | — | yes |
 
 ## Lesson `f7b-extrinsic-doping` — 8. N-Type vs. P-Type Doping (Majority Carriers)
 
 - Subtitle: Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)
-- Scene: 32×20, preset source 2 V (on), field boundary `absorbing`, switch closed
-- Materials: Metal 36, Donor 48, Acceptor 48, Contact 24, ContactMinus 24
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=4`
+- Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
+- Materials: Metal 406, Silicon 182, Contact 144, ContactMinus 144
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: silicon, donor, acceptor, metal, eraser, psu; probes editable: yes
-- Default probes: ammeter `I_n` (16, 4) → (16, 8); ammeter `I_p` (16, 11) → (16, 15)
+- Default probes: voltmeter `V_bar` (27, 30.5) → (44, 30.5); ammeter `I_n` (20, 27) → (20, 34); ammeter `I_p` (20, 16) → (20, 23)
 - Prediction: In the bottom P-type semiconductor bar, positive "holes" carry electric current. How does current flow through the crystal without positive nuclei moving?
+
+### Storyboard of `f7b-extrinsic-doping`
+
+| # | Label | V | T | Gate | Switch | Warmup | Dock | Material overrides | Electrode overrides | Cell patches | Prediction |
+| ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1. Intrinsic Silicon Baseline (+6 V) | 6 | 0.25 | — | — | — | scope yt | — | — | silicon [29..41)×[27..33); silicon [29..41)×[16..22) | — |
+| 2 | 2. N-Type Doping: Donor Ions (+) & Majority Electrons | 6 | 0.25 | — | — | — | scope yt | — | — | donor [29..41)×[27..33); silicon [29..41)×[16..22) | — |
+| 3 | 3. P-Type Doping: Acceptor Ions (-) & Majority Holes | 6 | 0.25 | — | — | — | scope yt | — | — | donor [29..41)×[27..33); acceptor [29..41)×[16..22) | — |
+| 4 | 4. Macroscopic Charge Neutrality (rho = 0) | 0 | 0.25 | — | — | — | band | — | — | donor [29..41)×[27..33); acceptor [29..41)×[16..22) | yes |
 
 ## Lesson `f8-pn-diode` — 9. PN Junction & Diode (Depletion & Rectification)
 
