@@ -744,13 +744,24 @@ describe('repo tools', () => {
       await expect(worker(e)).resolves.toMatchObject({ dispatched: true });
     });
 
-    it('refuses a dirty src/', async () => {
+    it('refuses a dirty src/ on a fresh dispatch, but allows resuming an IN_PROGRESS or BLOCKED W2_IMPL_IN_PROGRESS phase', async () => {
       const e = setup();
       await finishGoldfish(e);
       await resolve(e, 'FIX');
       e.r.write('src/a.ts', 'export const a = 2;\n');
       const res = await worker(e);
       expect(res.blockers.join(' ')).toMatch(/src\/ is not clean/);
+
+      for (const status of ['BLOCKED', 'IN_PROGRESS'] as const) {
+        const resume = setup();
+        await finishGoldfish(resume);
+        await resolve(resume, 'FIX');
+        resume.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: A\n\n* **Status:** ${status}\n\n---\n`);
+        resume.r.write('src/a.ts', 'export const a = 2;\n');
+        const resumed = await worker(resume);
+        expect(resumed).toMatchObject({ dispatched: true, checkpoint: 'W2_IMPL_IN_PROGRESS' });
+        expect(resumed.prompt).toMatch(/Resume from W2_IMPL_IN_PROGRESS/);
+      }
     });
   });
 

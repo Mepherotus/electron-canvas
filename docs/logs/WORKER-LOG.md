@@ -626,7 +626,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Cleared the sandbox scene with `session.clearScene()` before asserting `slider.min === "0.05"`.
 - **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` Functional Description C1 / app seam bullets describe `sandbox-editor` as Vacuum-only.
 - **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` app seam bullet → say "Vacuum-only scene (for example `sandbox-editor` after `clearScene()`)".
-- **Status:** open
+- **Status:** adopted → `tests/ui/app.test.ts` (`fb0196c`); handoff archived at `6A-R` closeout
 
 ### 2026-12-20 | 6A-R | minor | spec
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -636,7 +636,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added `BrowserApp.resetMaterialParameters(code?, doc?)` and delegated `resetActiveMaterial(doc?)` to it.
 - **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` C1 caller list uses a method name that was not present in the tree.
 - **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` C1 app bullet → name `resetActiveMaterial` or state that `resetMaterialParameters` must be added.
-- **Status:** open
+- **Status:** adopted → `src/ui/app.ts` (`fb0196c`, `BrowserApp.resetMaterialParameters` + `resetActiveMaterial` delegate)
 
 ### 2026-12-20 | 6A-R | blocker | environment
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -646,7 +646,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked; left all changes uncommitted in the working tree and recorded the measured results in the `6A-R` ladder note.
 - **Suspected cause:** Chrome CDP on `127.0.0.1:9333` was not accepting connections when the second `gpu-session.mjs --adapter nvidia` session started back-to-back; possible teardown/startup race after the preceding 85-job RTX run.
 - **Proposed fix:** `scripts/gpu-session.mjs` → poll/retry CDP `/json/version` readiness after launching Chrome (and/or before failing the child env handoff) instead of exposing an endpoint that times out after 10 s.
-- **Status:** open
+- **Status:** adopted → `scripts/measure.ts` (`connectAndPrepareTab` 3-attempt transient loopback connect-timeout retry on `PUT /json/new`, verified in `tests/scripts/measure.test.ts`; `gpu-session.mjs` already polls `/json/version` and `queryVendor` before spawning Vitest)
 
 ### 2026-12-20 | 6A-R | none | environment
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -656,7 +656,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran the two RTX gates sequentially with scratch logs in `/tmp/ec-*.log`.
 - **Suspected cause:** Transient Chrome CDP teardown/startup race between back-to-back RTX sessions, as diagnosed in the Unblock note.
 - **Proposed fix:** `scripts/gpu-session.mjs` → poll/retry CDP `/json/version` readiness across consecutive launches instead of exposing an endpoint that can time out after 10 s.
-- **Status:** open
+- **Status:** duplicate of 2026-12-20 `6A-R` `blocker | environment` entry above (`adopted → scripts/measure.ts` transient `PUT /json/new` retry)
 
 ### 2026-12-20 | 6A-R | minor | tooling
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -666,7 +666,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Changed only A3 `mutatedSnippet` to `const minStableT = 0;\n    if (session.world.surroundingsTemperature < minStableT) {` while preserving `originalSnippet`; `mutation:verify` then reported OK and baseline/hardened killed A3 via the analytical oracle.
 - **Suspected cause:** `scripts/mutation-precheck.mjs --reference` treats a missing target or zero-match snippet as `SKIPPED`, so the mutant's TypeScript validity was never exercised before the implementation existed.
 - **Proposed fix:** `scripts/mutation-precheck.mjs` → in `--reference` mode, still typecheck mutated overlays when `originalSnippet` is absent so spec authors catch TS-invalid mutants before implementation.
-- **Status:** open
+- **Status:** rejected: an absent `originalSnippet` has no splice site to typecheck in `--reference` mode; adopted prevention in `references/elephant-contract.md` §1 (avoid `if (false && ...)` in TypeScript `mutatedSnippet`s to prevent `TS18048`) and `docs/audits/6A-R-mutants.json` `A3` (`fb0196c`)
 
 ### 2026-12-20 | 6A-R | minor | spec
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -676,4 +676,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Loaded L01 step 0 via the generated `#e=` share hash (`snapshotDetached`), called `history.replaceState(null, '', '/')`, wrote the edited f8 snapshot to `electron-canvas:experiment-state:v2`, called `Page.reload`, and inspected the visible toast at `826 ms` after reload (before the `1800 ms` timer).
 - **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` CDP visual gate bullet assumes `localStorage` writes survive `Page.reload` despite the app's `pagehide` persistence handler.
 - **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` CDP visual gate bullet → specify opening the app detached (share hash) and calling `history.replaceState` to `/` before injecting `localStorage` and reloading, or injecting from a static same-origin page.
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §1 (document detached `#e=` / static same-origin `localStorage` injection rule for CDP visual gates)

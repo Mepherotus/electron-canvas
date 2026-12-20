@@ -1726,4 +1726,86 @@ describe('runChromeLessonContracts persistent worker pool', () => {
     expect(wsClosedTabs.sort()).toEqual([...openedTabs].sort());
     expect(closedTabs.sort()).toEqual([...openedTabs].sort());
   });
+
+  it('retries transient loopback ConnectTimeoutError on PUT /json/new and fails fast on non-transient HTTP errors', async () => {
+    let putAttempts = 0;
+    const closedTabs: string[] = [];
+    const transientTransport: VisualCheckTransport = {
+      async httpRequest(method, url) {
+        if (method === 'PUT' && url.includes('/json/new?')) {
+          putAttempts++;
+          if (putAttempts <= 2) {
+            const cause = Object.assign(new Error('Connect Timeout Error (127.0.0.1:9333)'), {
+              code: 'UND_ERR_CONNECT_TIMEOUT',
+            });
+            const err = new TypeError('fetch failed') as TypeError & { cause?: unknown };
+            err.cause = cause;
+            throw err;
+          }
+          return {
+            status: 200,
+            text: '',
+            json: {
+              id: 'retry-tab-1',
+              webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/page/retry-tab-1',
+            },
+          };
+        }
+        const closePrefix = '/json/close/';
+        const closeIdx = url.indexOf(closePrefix);
+        if (method === 'GET' && closeIdx !== -1) {
+          closedTabs.push(url.slice(closeIdx + closePrefix.length));
+        }
+        return { status: 200, text: 'OK' };
+      },
+      async connectWebSocket() {
+        return {
+          onEvent() {},
+          async send(method, params) {
+            if (method === 'Runtime.enable') return {};
+            const expr = String(params?.expression ?? '');
+            if (expr.includes('document.readyState === "complete"')) return { result: { value: true } };
+            if (expr.includes('globalThis.__ecBrowserRun ?')) {
+              return { result: { value: { status: 'done' } } };
+            }
+            if (expr === 'globalThis.__ecBrowserRun.json') {
+              return { result: { value: JSON.stringify({ ok: true }) } };
+            }
+            return { result: { value: undefined } };
+          },
+          async close() {},
+        };
+      },
+      async sleep() {},
+    };
+
+    const result = await runInChromeTab<{ ok: boolean }>(
+      'http://127.0.0.1:9333',
+      'void 0;',
+      { transport: transientTransport, readyPollMs: 1, statusPollMs: 1, onConsole: () => {} },
+    );
+    expect(result).toEqual({ ok: true });
+    expect(putAttempts).toBe(3);
+    expect(closedTabs).toEqual(['retry-tab-1']);
+
+    let nonTransientAttempts = 0;
+    const fatalTransport: VisualCheckTransport = {
+      async httpRequest() {
+        nonTransientAttempts++;
+        throw new Error('CDP HTTP PUT http://127.0.0.1:9333/json/new failed (500): internal error');
+      },
+      async connectWebSocket() {
+        throw new Error('should not connect');
+      },
+      async sleep() {},
+    };
+    await expect(
+      runInChromeTab('http://127.0.0.1:9333', 'void 0;', {
+        transport: fatalTransport,
+        readyPollMs: 1,
+        onConsole: () => {},
+      }),
+    ).rejects.toThrow(/failed \(500\)/);
+    expect(nonTransientAttempts).toBe(1);
+  });
 });

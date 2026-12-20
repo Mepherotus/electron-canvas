@@ -18,7 +18,7 @@
  * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `mode`, `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, automatically downgrade `desktop` to `prompt_only` (`autoDowngradedToPromptOnly: true`) without spawning or deducting burn when `detectRunningDshWeb` / `isDshWebRunning` finds a live `dsh web` process, and otherwise launch the detached `ec-worker-<ID>` `tmux` session with `NODE_OPTIONS="--max-old-space-size=8192"` and `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin` running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
  * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `git diff <baseHead>` on `docs/IMPLEMENTATION-LADDER.md` and fail closed with `ladderFirewallViolations` if any changed line is not a CLI-owned `Status` transition, Master Execution Matrix status update, or appended `[Handoff Note]` / `Missing Information / TODOs` entry.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
- * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty.
+ * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty (except when resuming an `IN_PROGRESS` or `BLOCKED` phase at `W2_IMPL_IN_PROGRESS`).
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
  * - WHEN `complete_goldfish` finds an Evidence citation whose file is missing, whose line is past the file's end, or whose quoted code (splitting on `...` or `…`, optionally stripping wrapping straight or curly quotes) is not at that line (including empty `""` quotes), THE repo tools SHALL list it in `unverifiedCitations`, and the Worker SHALL need operator approval, as for a missing mutant snippet.
  * - WHEN stage files `phase-<ID>-goldfish-G<n>.md` exist, THE repo tools SHALL join them byte for byte into the report, so no model rewrites a stage's evidence.
@@ -1789,7 +1789,11 @@ export function createRepoTools(options) {
     if (open.length > 0) reasons.push(`Unresolved Blocker or Major findings: ${open.join(', ')}.`);
     if (resolution?.requiresOperatorApproval && !approved) reasons.push(resolution.reason === 'homo-model-elephant-goldfish' ? 'The Elephant and Goldfish share a model family; this needs operator approval.' : 'A REJECT or DEFER needs operator approval.');
     const dirty = srcStatus();
-    if (dirty) reasons.push(`src/ is not clean:\n${dirty}`);
+    if (dirty) {
+      const { status, checkpoint } = detectWorkerCheckpoint(id);
+      const resumingDirtyWork = checkpoint === 'W2_IMPL_IN_PROGRESS' && (status === 'IN_PROGRESS' || status === 'BLOCKED');
+      if (!resumingDirtyWork) reasons.push(`src/ is not clean:\n${dirty}`);
+    }
     return reasons;
   };
 

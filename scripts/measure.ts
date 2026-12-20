@@ -6,7 +6,7 @@
  * @invariants
  * - WHEN `--backend dawn` (default) is invoked from `main()` without `ELECTRON_CANVAS_GPU_LOCK_HELD`, THE measure CLI SHALL serialize execution under `/tmp/electron-canvas-gpu.lock` via `flock` and pin the Dawn `GPU` instance for the lifetime of `GPUDevice`.
  * - WHEN `--backend chrome` is passed, THE measure CLI SHALL skip `/tmp/electron-canvas-gpu.lock` and execute `runAppMeasurement` inside a headless RTX Chrome session via `withChromeSession({ adapter: 'nvidia' })`.
- * - WHEN running in a Chrome tab (`runInChromeTab`), THE runner SHALL honor `opts.signal` (`AbortSignal`) before opening a tab, during readiness/status polling (via abortable sleep), and before bundle evaluation, poll `document.readyState === 'complete' && isSecureContext && !!navigator.gpu` (retrying transient missing/destroyed execution-context errors until `readyTimeoutMs`) before injecting an in-memory esbuild IIFE bundle, poll `globalThis.__ecBrowserRun` while streaming `Runtime.consoleAPICalled`, revive non-finite numbers via `parseWithNonFinite`, and close the WebSocket and tab via `/json/close/<id>` in `finally`.
+ * - WHEN running in a Chrome tab (`runInChromeTab`), THE runner SHALL honor `opts.signal` (`AbortSignal`) before opening a tab, during readiness/status polling (via abortable sleep), and before bundle evaluation, retry transient loopback connect errors on `PUT /json/new` up to `DEFAULT_TAB_OPEN_MAX_ATTEMPTS` (`3`), poll `document.readyState === 'complete' && isSecureContext && !!navigator.gpu` (retrying transient missing/destroyed execution-context errors until `readyTimeoutMs`) before injecting an in-memory esbuild IIFE bundle, poll `globalThis.__ecBrowserRun` while streaming `Runtime.consoleAPICalled`, revive non-finite numbers via `parseWithNonFinite`, and close the WebSocket and tab via `/json/close/<id>` in `finally`.
  * - WHEN running lesson contracts on Chrome (`runChromeLessonContracts`), THE runner SHALL validate `workers` (`1..MAX_RTX_WORKERS`, default `DEFAULT_RTX_WORKERS`), use the single-tab path when `workers <= 1 || jobs.length <= 1`, and otherwise open `Math.min(workers, jobs.length)` persistent tabs (`__ecWorker` protocol), verify non-empty matching `adapterInfo.vendor` across workers, dynamically dispatch `orderJobsLongestFirst(jobs)`, merge via `summarizeLessonContracts`, log `[rtx-pool]` and per-job elapsed times, and dispose/close every opened tab in `finally` on completion, error, timeout, or abort.
  * @see ./measure-core.ts
  * @see ./gpu-session.mjs
@@ -55,12 +55,32 @@ const DEFAULT_READY_TIMEOUT_MS = 10_000;
 const DEFAULT_STATUS_POLL_MS = 1_000;
 const DEFAULT_RUN_TIMEOUT_MS = 3_600_000;
 const DEFAULT_TEARDOWN_TIMEOUT_MS = 2_000;
+const DEFAULT_TAB_OPEN_MAX_ATTEMPTS = 3;
 const TRANSIENT_EXECUTION_CONTEXT_RE =
   /Cannot find default execution context|Execution context was destroyed/i;
+const TRANSIENT_CDP_CONNECT_RE =
+  /fetch failed|ConnectTimeoutError|UND_ERR_CONNECT_TIMEOUT|ECONNREFUSED|ECONNRESET|ETIMEDOUT/i;
 
 function isTransientExecutionContextError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return TRANSIENT_EXECUTION_CONTEXT_RE.test(message);
+}
+
+function isTransientCdpConnectError(err: unknown): boolean {
+  const parts: string[] = [];
+  let cur: unknown = err;
+  for (let depth = 0; depth < 4 && cur !== undefined && cur !== null; depth++) {
+    if (cur instanceof Error) {
+      parts.push(cur.name, cur.message);
+      const code = (cur as { code?: unknown }).code;
+      if (typeof code === 'string') parts.push(code);
+      cur = (cur as { cause?: unknown }).cause;
+    } else {
+      parts.push(String(cur));
+      break;
+    }
+  }
+  return TRANSIENT_CDP_CONNECT_RE.test(parts.join(' '));
 }
 
 export const DEFAULT_RTX_WORKERS = 8;
@@ -216,11 +236,23 @@ async function connectAndPrepareTab(
 }> {
   throwIfAborted(ctx.signal);
 
-  const newTabRes = await ctx.transport.httpRequest(
-    'PUT',
-    `${cdpOrigin}/json/new?${encodeURIComponent(pageUrl)}`,
-  );
-  const tabInfo = (newTabRes.json ?? JSON.parse(newTabRes.text)) as {
+  let newTabRes: Awaited<ReturnType<VisualCheckTransport['httpRequest']>> | undefined;
+  for (let attempt = 1; attempt <= DEFAULT_TAB_OPEN_MAX_ATTEMPTS; attempt++) {
+    throwIfAborted(ctx.signal);
+    try {
+      newTabRes = await ctx.transport.httpRequest(
+        'PUT',
+        `${cdpOrigin}/json/new?${encodeURIComponent(pageUrl)}`,
+      );
+      break;
+    } catch (err) {
+      if (attempt >= DEFAULT_TAB_OPEN_MAX_ATTEMPTS || !isTransientCdpConnectError(err)) {
+        throw err;
+      }
+      await abortableSleep(ctx.sleep, ctx.readyPollMs, ctx.signal);
+    }
+  }
+  const tabInfo = (newTabRes!.json ?? JSON.parse(newTabRes!.text)) as {
     id?: string;
     webSocketDebuggerUrl?: string;
   };
