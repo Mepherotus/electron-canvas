@@ -53,7 +53,7 @@
     {
       "id": "f6-metal-temperature",
       "title": "6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)",
-      "subtitle": "Thermal energy accelerates classical conduction electrons across lattice potential barriers",
+      "subtitle": "Classical thermal speed and nuclear-dipole scattering in the displacementOnly regime",
       "file": "f6-metal-temperature.json",
       "hasPrediction": true,
       "probesCount": 2

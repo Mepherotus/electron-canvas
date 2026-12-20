@@ -1,3 +1,13 @@
+/**
+ * @module tests/ui/app.test.ts — UI string, session controller, `BrowserApp`, and runtime stability-floor UI seam tests.
+ * @scope Covers `UI_STRINGS` tooltips/liberties, `SimulationSession`/`SimulationController` headless behavior, `BrowserApp` lifecycle hooks, and Phase 6A-R exported seams (`syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `showToastMessage`, toast flushing).
+ * @anti-scope Must never launch a browser or Dawn GPU; DOM behavior is exercised through fake documents and fake GPU engines.
+ * @invariants
+ * - THE app UI seam tests SHALL verify `syncTemperatureSliderBounds` sets `"0.25"` on Metal presets and `"0.05"` on a Vacuum-only `sandbox-editor` scene, `applyTemperatureSliderInput` clamps sub-floor input and calls `onNotice`, and `showToastMessage` toggles `#toast.visible` for `1800 ms`.
+ * - THE app UI seam tests SHALL verify `BrowserApp.undo` and `BrowserApp.applyLessonStep` flush `temperatureClampNotice` into `#toast` and clear it without throwing.
+ * @see ../../src/ui/app.ts
+ * @see ../../src/ui/sessionController.ts
+ */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -17,6 +27,9 @@ import {
   getInitialScopeAveragingWindow,
   computeEffectivePSUVoltage,
   applyElectrodeConfigPatch,
+  showToastMessage,
+  syncTemperatureSliderBounds,
+  applyTemperatureSliderInput,
 } from '../../src/ui/app.js';
 import type { WebGPUEngine } from '../../src/webgpu/engine.js';
 import type { ElectronPump } from '../../src/sim/pump.js';
@@ -2105,6 +2118,125 @@ describe('Phase 5A: 4-Column Shell, #teacher-drawer, Live Scalar Material Update
   });
 });
 
+describe('Phase 6A-R C1: Runtime temperature floor guard UI seams', () => {
+  function makeToastDoc() {
+    const toast = {
+      textContent: '',
+      visible: false,
+      classList: {
+        add: vi.fn((cls: string) => {
+          if (cls === 'visible') toast.visible = true;
+        }),
+        remove: vi.fn((cls: string) => {
+          if (cls === 'visible') toast.visible = false;
+        }),
+      },
+    };
+    const elements = new Map<string, any>([
+      ['toast', toast],
+      ['slider-temp', { min: '', max: '', value: '' }],
+      ['val-temp', { textContent: '' }],
+    ]);
+    const doc = {
+      getElementById(id: string) {
+        return elements.get(id) ?? null;
+      },
+    };
+    return { doc, toast, elements };
+  }
 
+  it('syncTemperatureSliderBounds via BrowserApp.updateUI sets 0.25 on Metal presets and 0.05 on a Vacuum-only sandbox-editor scene', () => {
+    const metal = new SimulationSession('f2-field-before-flow');
+    const metalApp = new BrowserApp(metal);
+    const metalDoc = makeToastDoc();
+    metalApp.updateUI(metalDoc.doc);
+    const slider = metalDoc.elements.get('slider-temp')!;
+    expect(slider.min).toBe('0.25');
+    expect(slider.max).toBe('1.5');
+    expect(slider.value).toBe('0.25');
+    expect(metalDoc.elements.get('val-temp')!.textContent).toBe('0.25');
 
+    const vacuum = new SimulationSession('sandbox-editor');
+    vacuum.clearScene();
+    const vacuumApp = new BrowserApp(vacuum);
+    const vacuumDoc = makeToastDoc();
+    vacuumApp.updateUI(vacuumDoc.doc);
+    const vacuumSlider = vacuumDoc.elements.get('slider-temp')!;
+    expect(vacuumSlider.min).toBe('0.05');
+    expect(vacuumSlider.max).toBe('1.5');
+    expect(vacuumSlider.value).toBe('0.25');
+  });
 
+  it('applyTemperatureSliderInput clamps sub-floor input, syncs DOM, and invokes onNotice', () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    const slider = { value: '0.05' };
+    const val = { textContent: null as string | null };
+    const notices: string[] = [];
+    const res = applyTemperatureSliderInput(session, 0.05, {
+      tempSlider: slider,
+      tempVal: val,
+      onNotice: (m) => notices.push(m),
+    });
+    expect(res.clamped).toBe(true);
+    expect(res.temperature).toBe(0.25);
+    expect(res.notice).toMatch(/0\.25/);
+    expect(session.world.surroundingsTemperature).toBe(0.25);
+    expect(slider.value).toBe('0.25');
+    expect(val.textContent).toBe('0.25');
+    expect(notices).toEqual([res.notice]);
+
+    const res2 = applyTemperatureSliderInput(session, 0.5, {
+      tempSlider: slider,
+      tempVal: val,
+      onNotice: (m) => notices.push(m),
+    });
+    expect(res2.clamped).toBe(false);
+    expect(res2.temperature).toBe(0.5);
+    expect(res2.notice).toBeNull();
+    expect(slider.value).toBe('0.5');
+    expect(val.textContent).toBe('0.50');
+    expect(notices).toHaveLength(1);
+  });
+
+  it('showToastMessage writes #toast textContent, toggles .visible, and hides after 1800 ms', () => {
+    const { doc, toast } = makeToastDoc();
+    let scheduled: { fn: () => void; ms: number } | null = null;
+    expect(
+      showToastMessage('Floor raised', doc, (fn, ms) => {
+        scheduled = { fn, ms };
+      }),
+    ).toBe(true);
+    expect(toast.textContent).toBe('Floor raised');
+    expect(toast.visible).toBe(true);
+    expect(toast.classList.add).toHaveBeenCalledWith('visible');
+    expect(scheduled).not.toBeNull();
+    expect(scheduled!.ms).toBe(1800);
+    scheduled!.fn();
+    expect(toast.visible).toBe(false);
+    expect(toast.classList.remove).toHaveBeenCalledWith('visible');
+    expect(syncTemperatureSliderBounds(new SimulationSession('f2-field-before-flow'))).toBe(0.25);
+  });
+
+  it('BrowserApp.undo and applyLessonStep flush temperatureClampNotice into #toast without throwing', async () => {
+    const session = new SimulationSession('f2-field-before-flow');
+    session.setTeacherUnlock(true);
+    session.selectedBrush = 'metal';
+    session.onPaintStroke(1, 1, 1, 1);
+    session.clearScene();
+    session.world.surroundingsTemperature = 0.05;
+    const app = new BrowserApp(session, undefined, async () => {});
+    const undoDoc = makeToastDoc();
+    expect(await app.undo(undoDoc.doc)).toBe(true);
+    expect(session.world.surroundingsTemperature).toBe(0.25);
+    expect(undoDoc.toast.textContent).toMatch(/0\.25/);
+    expect(undoDoc.toast.visible).toBe(true);
+
+    session.steps[0]!.temperature = 0.05;
+    const stepDoc = makeToastDoc();
+    const step = await app.applyLessonStep(0, stepDoc.doc);
+    expect(step).not.toBeNull();
+    expect(session.temperatureClampNotice).toBeNull();
+    expect(stepDoc.toast.textContent).toMatch(/0\.25/);
+    expect(stepDoc.toast.visible).toBe(true);
+  });
+});

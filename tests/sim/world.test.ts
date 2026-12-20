@@ -1,7 +1,17 @@
+/**
+ * @module tests/sim/world.test.ts — Unit tests for `WorldSettings` defaults, stability-gate violations, `resolveWorldSettings`, and `computeMinStableTemperature`.
+ * @scope Verifies exact `DEFAULT_WORLD` values, named Courant/plasma/Debye/CFL violations, Debye floor formula values across `dx`/`epsilon0`/density triples, and the 1-ULP upward guard.
+ * @anti-scope Must never run GPU stepping or depend on lesson presets.
+ * @invariants
+ * - THE world test SHALL assert `computeMinStableTemperature(DEFAULT_WORLD, 1) === 0.25`, exact values at `dx = 0.25` and `epsilon0 = 2, n = 4`, and `0` for non-positive density `dx` or `epsilon0`.
+ * - THE world test SHALL assert `checkStability` passes with `debyeRatio <= 1.0` at the guarded floor for `(dx = 0.5, dt = 0.01, epsilon0 = 0.7, n = 3)`.
+ * @see ../../src/sim/world.ts
+ */
 import { describe, test, expect } from 'vitest';
 import {
   DEFAULT_WORLD,
   DEFAULT_FERMI_PRESSURE,
+  computeMinStableTemperature,
   resolveWorldSettings,
   checkStability,
   StabilityError,
@@ -98,6 +108,32 @@ describe('world settings and stability gate', () => {
     );
     expect(rFermi.ok).toBe(false);
     expect(rFermi.violations.join(' ')).toMatch(/particle CFL/);
+  });
+
+  test('computeMinStableTemperature returns the exact Debye floor dx^2 * n / epsilon0', () => {
+    expect(computeMinStableTemperature(DEFAULT_WORLD, 1)).toBe(0.25);
+    expect(computeMinStableTemperature({ dx: 0.25, epsilon0: 1 }, 1)).toBe(0.0625);
+    expect(computeMinStableTemperature({ dx: 0.5, epsilon0: 2 }, 4)).toBe(0.5);
+    expect(computeMinStableTemperature(DEFAULT_WORLD, 0)).toBe(0);
+    expect(computeMinStableTemperature(DEFAULT_WORLD, -1)).toBe(0);
+    expect(computeMinStableTemperature({ dx: 0, epsilon0: 1 }, 2)).toBe(0);
+    expect(computeMinStableTemperature({ dx: 0.5, epsilon0: 0 }, 2)).toBe(0);
+  });
+
+  test('computeMinStableTemperature applies a 1-ULP upward guard for non-power-of-two triples', () => {
+    const tMin = computeMinStableTemperature({ dx: 0.5, epsilon0: 0.7 }, 3);
+    const report = checkStability(
+      {
+        ...DEFAULT_WORLD,
+        dx: 0.5,
+        dt: 0.01,
+        epsilon0: 0.7,
+        surroundingsTemperature: tMin,
+      },
+      3,
+    );
+    expect(report.ok).toBe(true);
+    expect(report.debyeRatio).toBeLessThanOrEqual(1.0);
   });
 
   test('StabilityError holds the report and formats message', () => {

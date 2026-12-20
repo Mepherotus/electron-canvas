@@ -7,6 +7,7 @@
  * - Live `setSource`, `flipPolarity`, `setSwitchOpen`, and `setGateVoltage` mid-run (including `f9-mosfet-transistor` gate charging `|qPadGate| > 1e-3`).
  * - Target-only electrode upload (`buffers.electrodeState[0..16)`): the per-frame UI path never clobbers the GPU's live interior `phi`.
  * - Live-state lesson `cellPatches` (`HOTFIX-3`, `PHYS-0D` `G2-4`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)`, blocking concurrent stepping while `pendingLessonPreparation` is active, and flagging `sceneDirtyForRebuild = true` without GPU validation errors when a patch exceeds existing buffer capacity.
+ * - Live-morph GPU Gauss continuity (`Phase 6A-R A6`): after `f1-materials-first-principles` Step 1 `syncMorphedState`, interior `div(E) - rho/eps0` stays continuous (`|gaussAfter - gaussBefore| < 1e-3`) and `Bz` stays bit-exact before any `step()`.
  * - 2-seed (`[1, 2]`) `f8-pn-diode` companion and vacuum-confinement checks (`meanFwdJ > 0.35`, finite positive companion norms, `freeInVacuum === 0`) alongside the synchronous `PHYS-2B`-owned `8x / 2x / 4x` rectification assertions (`G3-2`).
  * @anti-scope
  * - Must never issue parallel `mapAsync` readbacks (ADR-0012); all snapshots are awaited sequentially.
@@ -14,6 +15,7 @@
  * @invariants
  * - WHEN stepping any interactive preset across 90 frames THE suite SHALL verify bounded `fieldEB` (`max |E| < 50`), host-cell nucleus confinement (`|d| < 0.55` and Rayleigh tail bound), zero free electrons in vacuum, and non-stalling pad reservoir transfers.
  * - WHEN `applyLessonStep` applies `cellPatches` exceeding existing GPU particle capacity THE suite SHALL verify `sceneDirtyForRebuild === true`, zero GPU validation errors, and bit-exact free-electron density after `rebuildEngines`.
+ * - WHEN `applyLessonStep` morphs `f1-materials-first-principles` Step 1 via `syncMorphedState` THE suite SHALL verify GPU interior Gauss error `|div(E) - rho/eps0|` stays continuous (`|gaussAfter - gaussBefore| < 1e-3`) and `Bz` is bit-exact before any subsequent `step()`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -147,6 +149,29 @@ async function snapshot(ctrl: SimulationController): Promise<GpuSnapshot> {
   const gpu = ctrl.gpuEngine;
   if (!gpu) throw new Error('gpuEngine not active');
   return gpu.readSnapshot();
+}
+
+function snapshotGaussError(
+  snap: GpuSnapshot,
+  widthSites: number,
+  heightSites: number,
+  eps0: number,
+): number {
+  const dx = snap.dx ?? 0.5;
+  const nx = Math.round(widthSites / dx);
+  const ny = Math.round(heightSites / dx);
+  const stride = nx + 1;
+  let maxErr = 0;
+  for (let j = 1; j < ny; j++) {
+    const row = j * stride;
+    for (let i = 1; i < nx; i++) {
+      const divEx = (snap.ex[j * nx + i]! - snap.ex[j * nx + i - 1]!) / dx;
+      const divEy = (snap.ey[j * stride + i]! - snap.ey[(j - 1) * stride + i]!) / dx;
+      const err = Math.abs(divEx + divEy - snap.rho[row + i]! / eps0);
+      if (err > maxErr) maxErr = err;
+    }
+  }
+  return maxErr;
 }
 
 function expectPhysical(id: string, m: FrameMetrics): void {
@@ -803,6 +828,37 @@ describe('SimulationController live interactions on the GPU', () => {
       ctrl.gpuEngine?.destroy();
     }
   });
+
+  it('Phase 6A-R A6: GPU live-morph Gauss continuity after syncMorphedState keeps interior div(E) - rho/eps0 continuous and Bz bit-exact', async () => {
+    const ctrl = await makeController('f1-materials-first-principles');
+    try {
+      await runFrames(ctrl, 30);
+      const before = await snapshot(ctrl);
+      const eps0 = ctrl.session.world.epsilon0;
+      const widthSites = ctrl.session.scene.width;
+      const heightSites = ctrl.session.scene.height;
+      const gaussBefore = snapshotGaussError(before, widthSites, heightSites, eps0);
+      expect(Number.isFinite(gaussBefore)).toBe(true);
+      expect(gaussBefore).toBeLessThan(1.0);
+
+      const stepDef = await ctrl.applyLessonStep(1, null, null, true);
+      expect(stepDef).not.toBeNull();
+      await device.queue.onSubmittedWorkDone();
+
+      const after = await snapshot(ctrl);
+      const gaussAfter = snapshotGaussError(after, widthSites, heightSites, eps0);
+      expect(Math.abs(gaussAfter - gaussBefore)).toBeLessThan(1e-3);
+
+      let maxDeltaBz = 0;
+      for (let k = 0; k < before.bz.length; k++) {
+        const delta = Math.abs(after.bz[k]! - before.bz[k]!);
+        if (delta > maxDeltaBz) maxDeltaBz = delta;
+      }
+      expect(maxDeltaBz).toBe(0);
+    } finally {
+      ctrl.gpuEngine?.destroy();
+    }
+  }, 120_000);
 
   it('guards stepFrame, stepFrameSettled, singleStep and concurrent applyLessonStep during pendingLessonPreparation, and recovers cleanly on rejected syncTo', async () => {
     const ctrl = new SimulationController({ presetId: 'f1-materials-first-principles' });

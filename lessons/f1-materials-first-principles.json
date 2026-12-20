@@ -34,16 +34,16 @@
       "y1": 30
     }
   ],
-  "guidance": "Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist even at cryogenic temperature, while a Semiconductor (E_b = 1.10 eV) requires thermal excitation.",
+  "guidance": "Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist at the simulated temperature T = 0.25 eV. Because the simulation compresses energies onto a coarse scale, the thermal ratio E_b / k_B T is tiny here (0.04 / 0.25 ≈ 0.16) at the same T = 0.25 eV where a Semiconductor (E_b = 1.10 eV) remains nearly frozen out (E_b / k_B T ≈ 4.4).",
   "prediction": {
-    "prompt": "What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and a cold semiconductor?",
+    "prompt": "What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and an ordinary-gap semiconductor at the same temperature?",
     "options": [
-      "Its covalent bond energy gap vanishes so mobile free electrons and mobile bond vacancies (holes) coexist even near absolute zero",
+      "Its covalent bond energy gap is much smaller than k_B T, so thermal excitation creates mobile free electrons and mobile bond vacancies (holes) at the same simulated temperature where an ordinary semiconductor stays mostly frozen out",
       "Its atomic nuclei become mobile and carry the electric current",
       "It blocks all electric current until the voltage exceeds 100 V"
     ],
     "correctIndex": 0,
-    "explanation": "When a crystal has covalent bond slots (bondSlots > 0) but a nearly zero binding energy (E_b ≈ 0.04 eV), the conduction band (E_C) and valence band (E_V) touch. Even tiny thermal or zero-point fluctuations excite electrons out of bond slots, creating coexisting populations of mobile conduction electrons and mobile holes at cryogenic temperatures where a normal semiconductor (E_b = 1.10 eV) is frozen out."
+    "explanation": "When a crystal has covalent bond slots (bondSlots > 0) with a tiny binding energy (E_b = 0.04 eV), the conduction band (E_C) and valence band (E_V) nearly touch. In the simulation’s compressed energy scale, E_b / k_B T = 0.04 / 0.25 ≈ 0.16 is far below 1 at the standard T = 0.25 eV, so thermal lattice fluctuations readily excite electrons out of bond slots and create coexisting mobile electrons and holes, whereas an ordinary semiconductor with E_b = 1.10 eV has E_b / k_B T ≈ 4.4 and stays mostly frozen out at the same temperature."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -104,13 +104,13 @@
         {
           "x0": 22,
           "y0": 24,
-          "x1": 47,
-          "y1": 29,
+          "x1": 46,
+          "y1": 28,
           "material": "metal"
         }
       ],
       "sourceVoltage": 0,
-      "temperature": 0.15,
+      "temperature": 0.25,
       "layers": {
         "freeElectrons": true,
         "bondingElectrons": true,
@@ -159,8 +159,8 @@
         {
           "x0": 22,
           "y0": 24,
-          "x1": 47,
-          "y1": 29,
+          "x1": 46,
+          "y1": 28,
           "material": "insulator"
         }
       ],
@@ -218,8 +218,8 @@
         {
           "x0": 22,
           "y0": 24,
-          "x1": 47,
-          "y1": 29,
+          "x1": 46,
+          "y1": 28,
           "material": "silicon"
         }
       ],
@@ -241,7 +241,7 @@
         {
           "id": "c3-semimetal",
           "title": "3. Semiconductor vs. Semimetal (Closing the Gap)",
-          "bodyHtml": "Collapsing the Silicon bandgap to <code>E<sub>b</sub> = 0.04 eV</code> creates a <b>semimetal</b>: conduction and valence bands nearly touch so mobile <b>Free e⁻</b> and <b>Holes</b> coexist even at cryogenic <code>T = 0.05 eV</code>.",
+          "bodyHtml": "Collapsing the Silicon bandgap to <code>E<sub>b</sub> = 0.04 eV</code> creates a <b>semimetal</b>: conduction and valence bands nearly touch, so the compressed thermal ratio <code>E<sub>b</sub> / k<sub>B</sub>T ≈ 0.16</code> at <code>T = 0.25 eV</code> lets mobile <b>Free e⁻</b> and <b>Holes</b> coexist.",
           "targetCell": {
             "x": 35,
             "y": 26
@@ -263,8 +263,8 @@
         {
           "x0": 22,
           "y0": 24,
-          "x1": 47,
-          "y1": 29,
+          "x1": 46,
+          "y1": 28,
           "material": "silicon"
         }
       ],

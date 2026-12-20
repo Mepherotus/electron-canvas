@@ -232,7 +232,7 @@
     },
     {
       "id": "step-4",
-      "label": "4. Ohm's Law & Metallic Temperature Coefficient",
+      "label": "4. Ohm's Law & Wire Cross-Section",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -253,7 +253,7 @@
       "callouts": [
         {
           "id": "c4-ohm",
-          "title": "4. Ohm's Law & Metallic Temperature Coefficient",
+          "title": "4. Ohm's Law & Wire Cross-Section",
           "bodyHtml": "Switch to <b>X-Y (I-V)</b> scope mode or paint with the <b>Metal</b> brush to widen the constriction and watch how doubling the cross-section doubles conductance.",
           "targetCell": {
             "x": 42,

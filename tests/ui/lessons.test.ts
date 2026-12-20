@@ -10,6 +10,8 @@
  * - THE lessons directory SHALL contain an `index.json` manifest with version 1 and count equal to STAGE1_EXPERIMENTS.length (12).
  * - FOR EACH preset in STAGE1_EXPERIMENTS, THE lessons module SHALL verify that a corresponding `<id>.json` file exists in `lessons/`, validates under `validateSerializedExperimentState`, deserializes into `SimulationSession` with a finite initial `SimState` matching `buildSimState`, and round-trips losslessly.
  * - THE Phase 6A curriculum presets (`L01`–`L05`) SHALL each define 4 storyboard steps on a `70x40` grid, enforce left-to-right electrode topology on `L01`–`L04`, and reset `MATERIALS` and `spotFreeingEnergy` across preset loads and storyboard steps.
+ * - THE storyboard stability lint SHALL replay every preset's steps sequentially via `applyLessonStep(k, { skipWarmup: true })`, assert `temperatureClampNotice === null`, and verify each step's raw authored temperature passes `checkStability` at `computeMaxFreeDensity(session.scene)`.
+ * - THE Block A structural contracts SHALL assert `L01` `cellPatches` match inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }`, `L02` `stepIndex: 3` sets `sourceVoltage === -14.0`, and `L04` `stepIndex: 3` drives anti-phase `acPhaseDeg: 0/180` zero-DC differential AC (`V_peak = 8 V`, `f = 0.05`).
  * @see ../gpu/lessons-tier2.test.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
@@ -21,13 +23,14 @@ import { STAGE1_EXPERIMENTS, getExperimentById } from '../../src/ui/experiments.
 import { validateSerializedExperimentState, type SerializedExperimentState } from '../../src/ui/share.js';
 import type { LessonManifest } from '../../src/ui/lessonExport.js';
 import { SimulationSession } from '../../src/ui/app.js';
-import { MaterialCode } from '../../src/sim/scene.js';
+import { MaterialCode, computeMaxFreeDensity } from '../../src/sim/scene.js';
 import {
   DEFAULT_MATERIALS,
   MATERIALS,
   resetMaterialsToDefault,
 } from '../../src/sim/materials.js';
 import { buildSimState, getGateVoltage } from '../../src/sim/simState.js';
+import { checkStability } from '../../src/sim/world.js';
 import type { WebGPUEngine } from '../../src/webgpu/engine.js';
 
 describe('Curated Lessons JSON Corpus (lessons/)', () => {
@@ -341,6 +344,124 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
       } finally {
         resetMaterialsToDefault();
       }
+    });
+
+    it('replays every preset storyboard step with no temperature clamp and raw authored temperatures passing checkStability', () => {
+      try {
+        let replayedSteps = 0;
+        let belowFloorSteps = 0;
+        for (const preset of STAGE1_EXPERIMENTS) {
+          const session = new SimulationSession(preset.id);
+          for (let k = 0; k < session.steps.length; k++) {
+            const step = session.steps[k]!;
+            session.applyLessonStep(k, { skipWarmup: true });
+            replayedSteps++;
+            expect(
+              session.temperatureClampNotice,
+              `${preset.id} step ${k} clamped: ${session.temperatureClampNotice}`,
+            ).toBeNull();
+            const authoredT =
+              step.temperature ?? session.world.surroundingsTemperature;
+            const report = checkStability(
+              { ...session.world, surroundingsTemperature: authoredT },
+              computeMaxFreeDensity(session.scene),
+            );
+            expect(
+              report.ok,
+              `${preset.id} step ${k} T=${authoredT}: ${report.violations.join('; ')}`,
+            ).toBe(true);
+            if (step.temperature !== undefined && step.temperature < 0.25) {
+              belowFloorSteps++;
+            }
+          }
+        }
+        resetMaterialsToDefault();
+        expect(replayedSteps).toBeGreaterThan(20);
+        expect(belowFloorSteps).toBe(0);
+      } finally {
+        resetMaterialsToDefault();
+      }
+    });
+
+    it('L01 cellPatches match the inclusive [22..46] x [24..28] body while continuous spotlight/protect rects stay [22..47] x [24..29]', () => {
+      const preset = getExperimentById('f1-materials-first-principles');
+      expect(preset.steps).toHaveLength(4);
+      for (let k = 0; k < preset.steps!.length; k++) {
+        const step = preset.steps![k]!;
+        expect(step.cellPatches).toEqual([
+          {
+            x0: 22,
+            y0: 24,
+            x1: 46,
+            y1: 28,
+            material: k === 0 ? 'metal' : k === 1 ? 'insulator' : 'silicon',
+          },
+        ]);
+        expect(step.spotlightRect).toEqual(
+          k < 3 ? { x0: 22, y0: 24, x1: 47, y1: 29 } : null,
+        );
+        expect(step.protectRects).toEqual(
+          k < 3 ? [{ x0: 22, y0: 24, x1: 47, y1: 29 }] : undefined,
+        );
+      }
+      expect(preset.steps![0]!.temperature).toBe(0.25);
+      const l01Text = JSON.stringify(preset);
+      expect(l01Text).not.toMatch(/cryogenic|near absolute zero|cold semiconductor|T = 0\.05/);
+    });
+
+    it('L02 stepIndex 3 reverses polarity to -14.0 V while stepIndex 1 keeps the straight rail unchanged', () => {
+      const preset = getExperimentById('f2-field-before-flow');
+      expect(preset.steps![1]!.sourceVoltage).toBe(8.0);
+      expect(preset.steps![1]!.callouts[0]!.bodyHtml).not.toMatch(/around bends/i);
+      expect(preset.steps![3]!.sourceVoltage).toBe(-14.0);
+      expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/-14 V|−14 V/);
+      expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/revers/i);
+      expect(preset.steps![3]!.callouts[0]!.bodyHtml).toMatch(/Ghost Trace/);
+    });
+
+    it('L04 stepIndex 3 drives zero-DC anti-phase differential AC (V_peak = 8 V, f = 0.05) with no common-mode cancellation', () => {
+      const preset = getExperimentById('f4-capacitor');
+      const step = preset.steps![3]!;
+      expect(step.sourceVoltage).toBe(8.0);
+      const overrides = step.electrodeOverrides ?? [];
+      const plus = overrides.find((o) => o.role === 'plus');
+      const minus = overrides.find((o) => o.role === 'minus');
+      expect(plus).toBeDefined();
+      expect(minus).toBeDefined();
+      for (const ov of [plus!, minus!]) {
+        expect(ov.mode).toBe('ac');
+        expect(ov.dcOffset).toBe(0);
+        expect(ov.acAmp).toBe(4.0);
+        expect(ov.acFreq).toBeLessThanOrEqual(0.05);
+        expect(ov.acFreq).toBeGreaterThan(0);
+      }
+      const phasePlusDeg = plus!.acPhaseDeg ?? 0;
+      const phaseMinusDeg = minus!.acPhaseDeg ?? 0;
+      expect(Math.abs(phasePlusDeg - phaseMinusDeg) % 360).toBe(180);
+      const f = plus!.acFreq!;
+      const T = 1 / f;
+      const vPlus = (t: number) =>
+        (plus!.dcOffset ?? 0) +
+        plus!.acAmp! * Math.sin(2 * Math.PI * f * t + (phasePlusDeg * Math.PI) / 180);
+      const vMinus = (t: number) =>
+        (minus!.dcOffset ?? 0) +
+        minus!.acAmp! * Math.sin(2 * Math.PI * f * t + (phaseMinusDeg * Math.PI) / 180);
+      const peakDiff = Math.abs(vPlus(T / 4) - vMinus(T / 4));
+      expect(peakDiff).toBeCloseTo(8.0, 10);
+      expect(step.callouts[0]!.bodyHtml).toMatch(/8 V/);
+      expect(step.callouts[0]!.bodyHtml).toMatch(/f = 0\.05/);
+    });
+
+    it('renames L03 stepIndex 3 to Ohm\'s Law & Wire Cross-Section and keeps f6 prose on displacementOnly nuclear-dipole scattering', () => {
+      const l03 = getExperimentById('f1-wide-vs-narrow');
+      expect(l03.steps![3]!.label).toBe("4. Ohm's Law & Wire Cross-Section");
+      expect(l03.steps![3]!.callouts[0]!.title).toBe("4. Ohm's Law & Wire Cross-Section");
+      const f6 = getExperimentById('f6-metal-temperature');
+      expect(f6.prediction?.correctIndex).toBe(0);
+      const f6Text = JSON.stringify(f6);
+      expect(f6Text).toMatch(/displacementOnly/);
+      expect(f6Text).toMatch(/dipole/i);
+      expect(f6Text).not.toMatch(/Gaussian core potential/i);
     });
 
     it('applies absolute step material semantics and uploads GPU material table on every storyboard step', () => {

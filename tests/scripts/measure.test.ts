@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, RTX worker pool, non-finite JSON encoding, and browser bundle safety.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation and storyboard replay via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
@@ -1077,6 +1077,10 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         jobIndex: job.jobIndex,
         kind: 'l04AcStep3',
         iAcRms: 0.5 + 0.01 * job.seed,
+        iAcFundAmp: 0.6 + 0.01 * job.seed,
+        vCapFundAmp: 2.0 + 0.02 * job.seed,
+        vCapMaxAbs: 3.0 + 0.01 * job.seed,
+        freedSlots: 0,
       };
     case 'tier1ZeroBiasEquilibrium':
       return {

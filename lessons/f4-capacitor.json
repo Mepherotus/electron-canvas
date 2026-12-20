@@ -258,14 +258,18 @@
         {
           "role": "plus",
           "mode": "ac",
-          "acAmp": 8,
-          "acFreq": 0.25
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.05,
+          "acPhaseDeg": 0
         },
         {
           "role": "minus",
           "mode": "ac",
-          "acAmp": 8,
-          "acFreq": 0.25
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.05,
+          "acPhaseDeg": 180
         }
       ],
       "layers": {
@@ -282,7 +286,7 @@
         {
           "id": "c4-ac-displacement",
           "title": "4. AC Displacement Current Across an Insulator",
-          "bodyHtml": "Switching the supply to an <b>AC Sine Wave</b> (<code>8 V, f = 0.25</code>) continuously sloshes charge onto and off the plates so alternating current flows via Maxwell displacement current (<b>ε₀ ∂E/∂t</b>) without electrons crossing the insulator.",
+          "bodyHtml": "Driving the two plates with anti-phase <b>AC Sine Waves</b> (<code>V_peak = 8 V, f = 0.05</code>, <code>180°</code> out of phase) makes the differential voltage oscillate symmetrically about zero, continuously sloshing charge onto and off the plates so alternating current flows via Maxwell displacement current (<b>ε₀ ∂E/∂t</b>) without electrons crossing the insulator.",
           "targetCell": {
             "x": 35,
             "y": 20

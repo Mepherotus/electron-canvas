@@ -1,7 +1,7 @@
 /**
  * @module src/ui/sessionController.ts — Headless simulation session coordinator, state machine, step-aware divergence detector, GPU engine lifecycle, and undo/redo history manager.
  * @scope
- * - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, electrode management, undo/redo history stack, and URL hash / JSON serialization.
+ * - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, runtime Debye stability-floor temperature guard (`getMinStableTemperature`, `temperatureClampNotice`, `syncTemperatureToStabilityFloor`), electrode management, undo/redo history stack, and URL hash / JSON serialization.
  * - `SimulationController`: GPU simulation execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping (`stepFrame`, `stepFrameSettled`).
  * - `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, `buildGpuWarmupHooks`, `GpuWarmupHookContext`, and `resizeSceneNonDestructive`.
  * @anti-scope
@@ -23,8 +23,9 @@
  * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
- * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL sanitize any `world.dx` outside `[0.1, 0.125, 0.2, 0.25, 0.5]` before `buildEngine()` (recording a one-line `startupNotice`), preserve saved per-electrode configurations across `buildEngine()`, and call `refreshElectrodes(session.state)`.
- * - WHEN `SimulationSession.buildEngine()` constructs `SimState`, THE sessionController module SHALL pass `Math.max(this.world.surroundingsTemperature, lessonT)` to `buildSimState`, call `setSurroundingsTemperature(this.state, requested)` when `requested < lessonT`, and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured, so rebuilding at a step or slider temperature below the preset's initial Debye floor succeeds while preserving `session.world.surroundingsTemperature` and `state.world.surroundingsTemperature`.
+ * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL sanitize any `world.dx` outside `[0.1, 0.125, 0.2, 0.25, 0.5]` before `buildEngine()` (recording a one-line `startupNotice`), clamp `world.surroundingsTemperature` (and `worldOverrides.surroundingsTemperature` when lower) up to `getMinStableTemperature()` appending a floor notice to `startupNotice` before `buildEngine()`, preserve saved per-electrode configurations across `buildEngine()`, and call `refreshElectrodes(session.state)`.
+ * - WHEN `SimulationSession.buildEngine()` constructs `SimState`, THE sessionController module SHALL call `buildSimState(this.scene, this.world)` directly with no sub-floor temperature bypass (so forcing `world.surroundingsTemperature` below the Debye floor throws `StabilityError`), and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured.
+ * - WHEN `SimulationSession.getMinStableTemperature()` or `syncTemperatureToStabilityFloor(reason?)` runs, THE sessionController module SHALL compute the Debye floor with `computeMinStableTemperature(this.world, computeMaxFreeDensity(this.scene))`, raise `world.surroundingsTemperature` to that floor when lower (leaving `worldOverrides.surroundingsTemperature` untouched for runtime edits), and set `temperatureClampNotice`; the session SHALL invoke the clamp on `fromSerializedState`, `applyLessonStep` (explicit `step.temperature` clamp and omitted-temperature live-morph steps), every material/history mutation (`paintCell`, `onPaintStroke`, `onPaintBox`, `onPaintWire`, `onPaintLoop`, `onPaintStamp`, `undo`, `redo`, `cancelStroke`, `updateMaterialParameters`, `resetMaterialParameters`, `resizeGrid`), and before `buildEngine()` in `SimulationController.doRebuildEngines` and `initApp`'s `rebuildEngines`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `state.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
  * - THE sessionController module SHALL maintain zero direct DOM dependencies, allowing full headless instantiation in tests and background workers.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -50,6 +51,7 @@ import {
   DEFAULT_WORLD,
   DEFAULT_FERMI_PRESSURE,
   checkStability,
+  computeMinStableTemperature,
   resolveWorldSettings,
   type WorldSettings,
 } from '../sim/world.js';
@@ -840,6 +842,7 @@ export class SimulationSession {
   loadedPresetHash?: string | null = undefined;
   snapshotDetached: boolean = false;
   startupNotice: string | null = null;
+  temperatureClampNotice: string | null = null;
   activeSpotlightRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
   visitedSteps: Set<number> = new Set([0]);
   stepPage: number = 0;
@@ -1081,6 +1084,7 @@ export class SimulationSession {
       this.sceneVersion++;
       discoverElectrodes(this.scene);
     }
+    this.syncTemperatureToStabilityFloor('stroke cancel');
     return restoredChange;
   }
 
@@ -1104,6 +1108,7 @@ export class SimulationSession {
       this.sceneVersion++;
       discoverElectrodes(this.scene);
     }
+    this.syncTemperatureToStabilityFloor('undo');
     return ok;
   }
 
@@ -1119,6 +1124,7 @@ export class SimulationSession {
       this.sceneVersion++;
       discoverElectrodes(this.scene);
     }
+    this.syncTemperatureToStabilityFloor('redo');
     return ok;
   }
 
@@ -1283,6 +1289,7 @@ export class SimulationSession {
 
     if (structuralChange) {
       this.sceneVersion++;
+      this.syncTemperatureToStabilityFloor('material parameter update');
       this.buildEngine();
     } else if (
       patch.bindingEnergy !== undefined ||
@@ -1397,6 +1404,7 @@ export class SimulationSession {
   resetMaterialParameters(code?: MaterialCode): void {
     resetMaterialsToDefault(code);
     this.sceneVersion++;
+    this.syncTemperatureToStabilityFloor('material parameter reset');
     this.buildEngine();
   }
 
@@ -1462,6 +1470,21 @@ export class SimulationSession {
   showTemperatureSlider(): boolean {
     if (this.unlockAllControls) return true;
     return this.getEffectiveUIProfile().showTemperatureSlider;
+  }
+
+  getMinStableTemperature(): number {
+    return computeMinStableTemperature(this.world, computeMaxFreeDensity(this.scene));
+  }
+
+  syncTemperatureToStabilityFloor(reason = 'scene edit'): boolean {
+    const minStableT = this.getMinStableTemperature();
+    if (this.world.surroundingsTemperature < minStableT) {
+      const rawT = this.world.surroundingsTemperature;
+      this.world.surroundingsTemperature = minStableT;
+      this.temperatureClampNotice = `Raised temperature (${rawT.toFixed(2)} eV) to stability floor ${minStableT.toFixed(2)} eV after ${reason}.`;
+      return true;
+    }
+    return false;
   }
 
   showSwitchToggle(): boolean {
@@ -1632,6 +1655,7 @@ export class SimulationSession {
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
     }
+    this.syncTemperatureToStabilityFloor('cell paint');
     return changed;
   }
 
@@ -1665,6 +1689,7 @@ export class SimulationSession {
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
     }
+    this.syncTemperatureToStabilityFloor('stroke paint');
     return changed;
   }
 
@@ -1689,6 +1714,7 @@ export class SimulationSession {
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
     }
+    this.syncTemperatureToStabilityFloor('box paint');
     return changed;
   }
 
@@ -1724,6 +1750,7 @@ export class SimulationSession {
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
     }
+    this.syncTemperatureToStabilityFloor('wire paint');
     return changed;
   }
 
@@ -1748,6 +1775,7 @@ export class SimulationSession {
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
     }
+    this.syncTemperatureToStabilityFloor('loop paint');
     return changed;
   }
 
@@ -1766,6 +1794,7 @@ export class SimulationSession {
       this.sceneDirtyForRebuild = true;
       this.sceneVersion++;
     }
+    this.syncTemperatureToStabilityFloor('stamp paint');
     return changed;
   }
 
@@ -1812,6 +1841,7 @@ export class SimulationSession {
     this.running = false;
     this.sceneDirtyForRebuild = true;
     this.sceneVersion++;
+    this.syncTemperatureToStabilityFloor('grid resize');
     this.buildEngine();
     return { changed: true, di: res.di, dj: res.dj };
   }
@@ -1887,6 +1917,7 @@ export class SimulationSession {
   ): LessonStep | null {
     const list = this.getEffectiveSteps();
     if (list.length === 0) return null;
+    this.temperatureClampNotice = null;
     const idx = Math.max(0, Math.min(list.length - 1, Math.floor(stepIndex)));
     const step = list[idx];
     this.activeStepIndex = idx;
@@ -2047,10 +2078,20 @@ export class SimulationSession {
       this.setGateVoltage(step.gateVoltage);
     }
     if (typeof step.temperature === 'number') {
-      this.world.surroundingsTemperature = step.temperature;
-      setSurroundingsTemperature(this.state, step.temperature);
+      const minStableT = this.getMinStableTemperature();
+      const effectiveT = Math.max(step.temperature, minStableT);
+      this.world.surroundingsTemperature = effectiveT;
+      setSurroundingsTemperature(this.state, effectiveT);
       if (!structuralMaterialChange) {
-        options?.gpuEngine?.setSurroundingsTemperature(step.temperature);
+        options?.gpuEngine?.setSurroundingsTemperature(effectiveT);
+      }
+      if (effectiveT > step.temperature) {
+        this.temperatureClampNotice = `Raised step temperature (${step.temperature.toFixed(2)} eV) to stability floor ${minStableT.toFixed(2)} eV.`;
+      }
+    } else if (this.syncTemperatureToStabilityFloor('lesson step')) {
+      setSurroundingsTemperature(this.state, this.world.surroundingsTemperature);
+      if (!structuralMaterialChange) {
+        options?.gpuEngine?.setSurroundingsTemperature(this.world.surroundingsTemperature);
       }
     }
     if (typeof step.switchClosed === 'boolean') {
@@ -2303,18 +2344,7 @@ export class SimulationSession {
   }
 
   buildEngine(): SimState {
-    const requested = this.world.surroundingsTemperature;
-    const lessonT =
-      this.preset.worldOverrides?.surroundingsTemperature ??
-      DEFAULT_WORLD.surroundingsTemperature;
-    const buildT = Math.max(requested, lessonT);
-    this.state = buildSimState(this.scene, {
-      ...this.world,
-      surroundingsTemperature: buildT,
-    });
-    if (buildT !== requested) {
-      setSurroundingsTemperature(this.state, requested);
-    }
+    this.state = buildSimState(this.scene, this.world);
     const gateVoltage =
       this.lastGateVoltage !== undefined ? this.lastGateVoltage : this.preset.defaultGateVoltage;
     if (gateVoltage !== undefined) {
@@ -2580,22 +2610,22 @@ export class SimulationSession {
     const rawDx = session.world.dx;
     if (!ALLOWED_DX.some((v) => Math.abs(rawDx - v) <= 1e-12)) {
       const requestedT = session.world.surroundingsTemperature;
-      const lessonT =
-        session.preset.worldOverrides?.surroundingsTemperature ??
-        DEFAULT_WORLD.surroundingsTemperature;
-      const buildT = Math.max(requestedT, lessonT);
       let nextDx = DEFAULT_WORLD.dx;
       if (Number.isFinite(rawDx) && rawDx > 0) {
         const clampedK = Math.min(10, Math.max(2, Math.round(1 / rawDx)));
         const d = 1 / clampedK;
+        const maxDensity = computeMaxFreeDensity(session.scene);
         for (const cand of ALLOWED_DX) {
           if (cand + 1e-12 < d) continue;
+          const candT = Math.max(
+            requestedT,
+            computeMinStableTemperature({ dx: cand, epsilon0: session.world.epsilon0 }, maxDensity),
+          );
           const candWorld = resolveWorldSettings({
             ...session.world,
             dx: cand,
-            surroundingsTemperature: buildT,
+            surroundingsTemperature: candT,
           });
-          const maxDensity = computeMaxFreeDensity(session.scene);
           if (checkStability(candWorld, maxDensity).ok) {
             nextDx = cand;
             break;
@@ -2608,6 +2638,22 @@ export class SimulationSession {
       }
       const rawLabel = Number.isFinite(rawDx) ? String(rawDx) : 'invalid';
       session.startupNotice = `Adjusted saved grid spacing dx (${rawLabel}) to ${nextDx} for grid commensurability.`;
+    }
+
+    const minStableT = session.getMinStableTemperature();
+    if (session.world.surroundingsTemperature < minStableT) {
+      const rawT = session.world.surroundingsTemperature;
+      session.world.surroundingsTemperature = minStableT;
+      if (
+        session.worldOverrides?.surroundingsTemperature !== undefined &&
+        session.worldOverrides.surroundingsTemperature < minStableT
+      ) {
+        session.worldOverrides.surroundingsTemperature = minStableT;
+      }
+      const tNotice = `Raised saved temperature (${rawT.toFixed(2)} eV) to stability floor ${minStableT.toFixed(2)} eV.`;
+      session.startupNotice = session.startupNotice
+        ? `${session.startupNotice} ${tNotice}`
+        : tNotice;
     }
 
     const savedElectrodes = session.scene.electrodes?.map((e) => ({ ...e })) ?? [];
@@ -2771,6 +2817,7 @@ export class SimulationController {
     if (this.session.pendingLessonPreparation) {
       await this.session.pendingLessonPreparation.catch(() => {});
     }
+    this.session.syncTemperatureToStabilityFloor('rebuild');
     if (this.gpuEngine) {
       this.gpuEngine.destroy();
       this.gpuEngine = null;

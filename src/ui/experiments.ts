@@ -5,6 +5,7 @@
  * @invariants
  * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
  * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `CANONICAL_LESSON_WORLD` with a 1-turn `45°`-chamfered hollow-core C-loop whose contacts sit outside the `258`-site Vacuum core.
+ * - THE ui/experiments module SHALL set `L01` `stepIndex: 0` `temperature` to `0.25` eV, `L01` `stepIndex: 0..3` `cellPatches` to inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }` matching the half-open `[22, 47) x [24, 29)` body, `L02` `stepIndex: 3` `sourceVoltage` to `-14.0`, `L03` `stepIndex: 3` label/title to `"4. Ohm's Law & Wire Cross-Section"`, `L04` `stepIndex: 3` to zero-DC anti-phase AC (`dcOffset: 0`, `acAmp: 4.0`, `acFreq: 0.05`, `acPhaseDeg: 0 / 180`), and describe `f6-metal-temperature` as `displacementOnly` thermal nuclear-dipole / classical effusion scattering with `correctIndex: 0`.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -471,18 +472,18 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '0. Conductors, Insulators, Semiconductors & Semimetals',
     subtitle: 'How covalent bond slots and binding energy alone govern electrical conduction',
     guidance:
-      'Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist even at cryogenic temperature, while a Semiconductor (E_b = 1.10 eV) requires thermal excitation.',
+      'Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist at the simulated temperature T = 0.25 eV. Because the simulation compresses energies onto a coarse scale, the thermal ratio E_b / k_B T is tiny here (0.04 / 0.25 ≈ 0.16) at the same T = 0.25 eV where a Semiconductor (E_b = 1.10 eV) remains nearly frozen out (E_b / k_B T ≈ 4.4).',
     prediction: {
       prompt:
-        'What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and a cold semiconductor?',
+        'What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and an ordinary-gap semiconductor at the same temperature?',
       options: [
-        'Its covalent bond energy gap vanishes so mobile free electrons and mobile bond vacancies (holes) coexist even near absolute zero',
+        'Its covalent bond energy gap is much smaller than k_B T, so thermal excitation creates mobile free electrons and mobile bond vacancies (holes) at the same simulated temperature where an ordinary semiconductor stays mostly frozen out',
         'Its atomic nuclei become mobile and carry the electric current',
         'It blocks all electric current until the voltage exceeds 100 V',
       ],
       correctIndex: 0,
       explanation:
-        'When a crystal has covalent bond slots (bondSlots > 0) but a nearly zero binding energy (E_b ≈ 0.04 eV), the conduction band (E_C) and valence band (E_V) touch. Even tiny thermal or zero-point fluctuations excite electrons out of bond slots, creating coexisting populations of mobile conduction electrons and mobile holes at cryogenic temperatures where a normal semiconductor (E_b = 1.10 eV) is frozen out.',
+        'When a crystal has covalent bond slots (bondSlots > 0) with a tiny binding energy (E_b = 0.04 eV), the conduction band (E_C) and valence band (E_V) nearly touch. In the simulation’s compressed energy scale, E_b / k_B T = 0.04 / 0.25 ≈ 0.16 is far below 1 at the standard T = 0.25 eV, so thermal lattice fluctuations readily excite electrons out of bond slots and create coexisting mobile electrons and holes, whereas an ordinary semiconductor with E_b = 1.10 eV has E_b / k_B T ≈ 4.4 and stays mostly frozen out at the same temperature.',
     },
     buildScene: () => buildL01MaterialsScene(1, 6.0),
     worldOverrides: { ...CANONICAL_LESSON_WORLD },
@@ -527,9 +528,9 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
         spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
         protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
-        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'metal' }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 46, y1: 28, material: 'metal' }],
         sourceVoltage: 0.0,
-        temperature: 0.15,
+        temperature: 0.25,
         layers: {
           freeElectrons: true,
           bondingElectrons: true,
@@ -555,7 +556,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
         spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
         protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
-        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'insulator' }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 46, y1: 28, material: 'insulator' }],
         materialOverrides: {
           [MaterialCode.Insulator]: {
             bondSlots: 1,
@@ -587,7 +588,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
         spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
         protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
-        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'silicon' }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 46, y1: 28, material: 'silicon' }],
         materialOverrides: {
           [MaterialCode.Silicon]: {
             bindingEnergy: 0.04,
@@ -607,7 +608,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c3-semimetal',
             title: '3. Semiconductor vs. Semimetal (Closing the Gap)',
             bodyHtml:
-              'Collapsing the Silicon bandgap to <code>E<sub>b</sub> = 0.04 eV</code> creates a <b>semimetal</b>: conduction and valence bands nearly touch so mobile <b>Free e⁻</b> and <b>Holes</b> coexist even at cryogenic <code>T = 0.05 eV</code>.',
+              'Collapsing the Silicon bandgap to <code>E<sub>b</sub> = 0.04 eV</code> creates a <b>semimetal</b>: conduction and valence bands nearly touch, so the compressed thermal ratio <code>E<sub>b</sub> / k<sub>B</sub>T ≈ 0.16</code> at <code>T = 0.25 eV</code> lets mobile <b>Free e⁻</b> and <b>Holes</b> coexist.',
             targetCell: { x: 35, y: 26 },
           },
         ],
@@ -617,7 +618,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         label: '4. Interactive Bandgap Explorer',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
-        cellPatches: [{ x0: 22, y0: 24, x1: 47, y1: 29, material: 'silicon' }],
+        cellPatches: [{ x0: 22, y0: 24, x1: 46, y1: 28, material: 'silicon' }],
         materialOverrides: {
           [MaterialCode.Silicon]: {
             bindingEnergy: 1.1,
@@ -784,7 +785,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         label: '4. Scaling Voltage & Reversing Polarity',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
-        sourceVoltage: 14.0,
+        sourceVoltage: -14.0,
         temperature: 0.25,
         layers: {
           freeElectrons: true,
@@ -801,7 +802,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c4-scale',
             title: '4. Scaling Voltage & Reversing Polarity',
             bodyHtml:
-              'Stepping source voltage to <b>+14 V</b> strengthens the longitudinal field and boosts drift current relative to the <b>Ghost Trace</b>.',
+              'Reversing the source polarity to <b>−14 V</b> flips the longitudinal field and reverses the drift current relative to the <b>Ghost Trace</b>, while the larger voltage magnitude boosts the reversed current well beyond the <b>+8 V</b> Step 3 magnitude.',
             targetCell: { x: 35, y: 23 },
           },
         ],
@@ -953,7 +954,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       },
       {
         id: 'step-4',
-        label: "4. Ohm's Law & Metallic Temperature Coefficient",
+        label: "4. Ohm's Law & Wire Cross-Section",
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
         sourceVoltage: 8.0,
@@ -969,7 +970,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         callouts: [
           {
             id: 'c4-ohm',
-            title: "4. Ohm's Law & Metallic Temperature Coefficient",
+            title: "4. Ohm's Law & Wire Cross-Section",
             bodyHtml:
               'Switch to <b>X-Y (I-V)</b> scope mode or paint with the <b>Metal</b> brush to widen the constriction and watch how doubling the cross-section doubles conductance.',
             targetCell: { x: 42, y: 26 },
@@ -1178,8 +1179,8 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
         sourceVoltage: 8.0,
         electrodeOverrides: [
-          { role: 'plus', mode: 'ac', acAmp: 8.0, acFreq: 0.25 },
-          { role: 'minus', mode: 'ac', acAmp: 8.0, acFreq: 0.25 },
+          { role: 'plus', mode: 'ac', dcOffset: 0, acAmp: 4.0, acFreq: 0.05, acPhaseDeg: 0 },
+          { role: 'minus', mode: 'ac', dcOffset: 0, acAmp: 4.0, acFreq: 0.05, acPhaseDeg: 180 },
         ],
         layers: {
           freeElectrons: true,
@@ -1196,7 +1197,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c4-ac-displacement',
             title: '4. AC Displacement Current Across an Insulator',
             bodyHtml:
-              'Switching the supply to an <b>AC Sine Wave</b> (<code>8 V, f = 0.25</code>) continuously sloshes charge onto and off the plates so alternating current flows via Maxwell displacement current (<b>ε₀ ∂E/∂t</b>) without electrons crossing the insulator.',
+              'Driving the two plates with anti-phase <b>AC Sine Waves</b> (<code>V_peak = 8 V, f = 0.05</code>, <code>180°</code> out of phase) makes the differential voltage oscillate symmetrically about zero, continuously sloshing charge onto and off the plates so alternating current flows via Maxwell displacement current (<b>ε₀ ∂E/∂t</b>) without electrons crossing the insulator.',
             targetCell: { x: 35, y: 20 },
           },
         ],
@@ -1377,19 +1378,19 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
   {
     id: 'f6-metal-temperature',
     title: '6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)',
-    subtitle: 'Thermal energy accelerates classical conduction electrons across lattice potential barriers',
+    subtitle: 'Classical thermal speed and nuclear-dipole scattering in the displacementOnly regime',
     guidance:
-      'Raise the surroundings temperature slider and observe both the vibrating atomic nuclei and the conduction electrons. In this classical particle-in-cell crystal, higher thermal speed (v_th ∝ √T) helps electrons skim smoothly over the periodic Gaussian core potential hills with smaller deflection angles, increasing current on I_metal—an illuminating contrast with quantum metals where electrons are already pinned at the Fermi speed.',
+      'Raise the surroundings temperature slider and observe both the vibrating atomic nuclei and the conduction electrons. In this classical displacementOnly crystal, thermal lattice vibrations (⟨u²⟩ ∝ T) create oscillating nuclear-dipole scattering centers while higher classical thermal speed (v_th ∝ √T) shortens each electron’s deflection interaction time, so classical effusion and ballistic throughput rise and current on I_metal increases—an illuminating contrast with quantum metals where electrons are already pinned at the Fermi speed.',
     prediction: {
       prompt: 'When temperature increases in this classical particle simulation, what happens to the electric current flow?',
       options: [
-        'Current increases because thermal kinetic energy accelerates classical electrons across lattice potential barriers',
+        'Current increases because higher classical thermal speed (v_th ∝ √T) shortens deflection interaction time and raises ballistic effusion throughput past the vibrating nuclear dipoles',
         'Current decreases because vibrating lattice nuclei scatter conduction electrons more frequently',
         'Current stays constant because electron density does not change',
       ],
       correctIndex: 0,
       explanation:
-        'In a classical plasma/lattice simulation, electrons move at thermal speeds v_th ∝ √T. Heating the wire gives classical electrons higher kinetic energy relative to the fixed Gaussian core potential hills, reducing large-angle Rutherford/core deflections and increasing drift current. In real quantum metals, Pauli exclusion already locks conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance.',
+        'In this classical displacementOnly simulation, electrons interact with oscillating thermal nuclear dipoles rather than a fixed periodic core potential: lattice vibrations (⟨u²⟩ ∝ T) provide the scattering and higher temperature raises the classical electron thermal speed v_th ∝ √T. Faster classical electrons spend less time inside each nuclear dipole’s interaction range, so classical effusion/ballistic throughput increases and drift current rises. In real quantum metals, Pauli exclusion already pins conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance.',
     },
     buildScene: () => buildF1LoopScene(3, 1, 3.0),
     worldOverrides: { ...CANONICAL_LESSON_WORLD },

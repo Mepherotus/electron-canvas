@@ -1,6 +1,6 @@
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -18,7 +18,8 @@
  * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence and no `startupNotice`, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty or `startupNotice` is set, THE ui/app module SHALL preserve the restored session without clearing storage and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
  * - WHEN `resolveLoadedSession(raw, current)` parses an uploaded JSON file, THE ui/app module SHALL validate the payload with `validateSerializedExperimentState` and `getExperimentById` before constructing `SimulationSession` so `MATERIALS` and `current` remain untouched on failure, and SHALL copy `current.snapshotDetached` onto the returned session.
  * - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
- * - WHEN `BrowserApp.updateUI` runs, THE ui/app module SHALL invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge` to keep the material editor sliders and top-bar modified-canvas badge synchronized.
+ * - WHEN `BrowserApp.updateUI` or `initApp`'s `updateUI` runs, THE ui/app module SHALL call `syncTemperatureSliderBounds(session, doc)` to set `#slider-temp` `min` (`>= 0.05` and `getMinStableTemperature()`), `max` (`>= 1.5`), `value`, and `#val-temp.textContent`, invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge`, and `applyTemperatureSliderInput` SHALL clamp slider input to `session.getMinStableTemperature()`, sync slider/value, and call `onNotice` when clamped.
+ * - WHEN `session.temperatureClampNotice` is pending after a lesson step, Undo/Redo, material reset, or engine rebuild, THE ui/app module SHALL flush it via `showToastMessage` into `#toast` (clearing the field to `null`), and `BrowserApp.undo`, `redo`, `applyLessonStep`, and `resetMaterialParameters` SHALL accept an optional `doc` defaulting to `document`; `rebuildEngines` SHALL clamp `session.syncTemperatureToStabilityFloor('rebuild')` before destroying or rebuilding the GPU engine.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -404,6 +405,100 @@ export function resolveLoadedSession(
   }
 }
 
+type ToastDocument = Document | { getElementById(id: string): unknown } | null;
+
+/**
+ * Writes a transient status message into `#toast`, adds `.visible`, and schedules its hide after `1800 ms`.
+ */
+export function showToastMessage(
+  msg: string,
+  doc?: ToastDocument,
+  scheduleHide: (fn: () => void, ms: number) => void = (fn, ms) => {
+    setTimeout(fn, ms);
+  },
+): boolean {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return false;
+  const toastEl = targetDoc.getElementById('toast') as {
+    textContent: string | null;
+    classList: { add(token: string): void; remove(token: string): void };
+  } | null;
+  if (!toastEl) return false;
+  toastEl.textContent = msg;
+  toastEl.classList.add('visible');
+  scheduleHide(() => {
+    toastEl.classList.remove('visible');
+  }, 1800);
+  return true;
+}
+
+/**
+ * Synchronizes `#slider-temp` bounds (`min >= 0.05` and the scene's Debye stability floor),
+ * current `value`, and `#val-temp` readout from the session state.
+ */
+export function syncTemperatureSliderBounds(
+  session: SimulationSession,
+  doc?: ToastDocument,
+): number {
+  const minTemp = session.getMinStableTemperature();
+  const sliderMin = Math.max(0.05, minTemp);
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (targetDoc) {
+    const tempSlider = targetDoc.getElementById('slider-temp') as {
+      min: string;
+      max: string;
+      value: string;
+    } | null;
+    const tempVal = targetDoc.getElementById('val-temp') as {
+      textContent: string | null;
+    } | null;
+    const twoDecimalMultiple =
+      Math.abs(sliderMin * 100 - Math.round(sliderMin * 100)) <= 1e-9;
+    const minText = twoDecimalMultiple ? sliderMin.toFixed(2) : String(sliderMin);
+    if (tempSlider) {
+      tempSlider.min = minText;
+      tempSlider.max = String(Math.max(1.5, sliderMin));
+      tempSlider.value = String(session.world.surroundingsTemperature);
+    }
+    if (tempVal) {
+      tempVal.textContent = `${session.world.surroundingsTemperature.toFixed(2)}`;
+    }
+  }
+  return sliderMin;
+}
+
+/**
+ * Applies a `#slider-temp` input value clamped to the scene's Debye stability floor,
+ * syncing the slider readout and reporting a notice when the requested value was below the floor.
+ */
+export function applyTemperatureSliderInput(
+  session: SimulationSession,
+  requestedVal: number,
+  opts?: {
+    tempSlider?: { value: string } | null;
+    tempVal?: { textContent: string | null } | null;
+    onNotice?: (msg: string) => void;
+  },
+): { temperature: number; clamped: boolean; notice: string | null } {
+  const minStableT = session.getMinStableTemperature();
+  const effectiveT = Math.max(requestedVal, minStableT);
+  const clamped = effectiveT > requestedVal;
+  const notice = clamped
+    ? `Raised temperature (${requestedVal.toFixed(2)} eV) to stability floor ${minStableT.toFixed(2)} eV after temperature slider.`
+    : null;
+  session.world.surroundingsTemperature = effectiveT;
+  if (opts?.tempSlider) {
+    opts.tempSlider.value = String(effectiveT);
+  }
+  if (opts?.tempVal) {
+    opts.tempVal.textContent = effectiveT.toFixed(2);
+  }
+  if (notice) {
+    opts?.onNotice?.(notice);
+  }
+  return { temperature: effectiveT, clamped, notice };
+}
+
 /**
  * Application controller managing browser DOM bindings, UI profile progressive disclosure,
  * and dual CPU/GPU simulation engine synchronization.
@@ -523,7 +618,15 @@ export class BrowserApp {
     );
   }
 
-  async applyLessonStep(stepIndex: number): Promise<LessonStep | null> {
+  flushTemperatureClampNotice(doc?: ToastDocument): void {
+    const notice = this.session.temperatureClampNotice;
+    if (!notice) return;
+    this.session.temperatureClampNotice = null;
+    const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    showToastMessage(notice, targetDoc);
+  }
+
+  async applyLessonStep(stepIndex: number, doc?: ToastDocument): Promise<LessonStep | null> {
     if (this.applyLessonStepFn) {
       return await this.applyLessonStepFn(stepIndex);
     }
@@ -548,6 +651,7 @@ export class BrowserApp {
       camera: this.camera,
       safeRect: this.getSafeRect(),
     });
+    this.flushTemperatureClampNotice(doc);
     if (step) {
       if (this.session.sceneDirtyForRebuild) {
         this.session.pause();
@@ -555,7 +659,7 @@ export class BrowserApp {
       }
       persistSession(this.session);
     }
-    this.updateUI();
+    this.updateUI(doc);
     this.storyboard?.syncAll();
     return step;
   }
@@ -593,22 +697,24 @@ export class BrowserApp {
     return true;
   }
 
-  async undo(): Promise<boolean> {
+  async undo(doc?: ToastDocument): Promise<boolean> {
     const ok = this.session.undo();
     if (ok) {
+      this.flushTemperatureClampNotice(doc);
       await this.rebuildEngines(false);
       persistSession(this.session);
-      this.updateUI();
+      this.updateUI(doc);
     }
     return ok;
   }
 
-  async redo(): Promise<boolean> {
+  async redo(doc?: ToastDocument): Promise<boolean> {
     const ok = this.session.redo();
     if (ok) {
+      this.flushTemperatureClampNotice(doc);
       await this.rebuildEngines(false);
       persistSession(this.session);
-      this.updateUI();
+      this.updateUI(doc);
     }
     return ok;
   }
@@ -619,6 +725,7 @@ export class BrowserApp {
     }
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
     if (!targetDoc) return;
+    syncTemperatureSliderBounds(this.session, targetDoc);
     const btnUndo = targetDoc.getElementById('btn-undo') as HTMLButtonElement | null;
     const btnRedo = targetDoc.getElementById('btn-redo') as HTMLButtonElement | null;
     if (btnUndo) {
@@ -740,16 +847,25 @@ export class BrowserApp {
     syncCanvasDiffBadge(this.session, doc);
   }
 
-  async resetActiveMaterial(
+  async resetMaterialParameters(
+    code?: MaterialCode,
     doc?: Document | { getElementById(id: string): unknown } | null,
   ): Promise<void> {
-    const code = this.session.getEditableMaterialCode();
     this.session.resetMaterialParameters(code);
+    this.flushTemperatureClampNotice(doc);
     await this.rebuildEngines(false);
     this.gpuEngine?.updateMaterialTable();
     persistSession(this.session);
     this.syncMaterialEditorUI(doc);
     syncCanvasDiffBadge(this.session, doc);
+    this.updateUI(doc);
+  }
+
+  async resetActiveMaterial(
+    doc?: Document | { getElementById(id: string): unknown } | null,
+  ): Promise<void> {
+    const code = this.session.getEditableMaterialCode();
+    await this.resetMaterialParameters(code, doc);
   }
 
   applyUIProfile(
@@ -1463,6 +1579,7 @@ export async function initApp(): Promise<void> {
     if (session.pendingLessonPreparation) {
       await session.pendingLessonPreparation.catch(() => {});
     }
+    session.syncTemperatureToStabilityFloor('rebuild');
     if (gpuEngine) {
       gpuEngine.destroy();
     }
@@ -1482,6 +1599,11 @@ export async function initApp(): Promise<void> {
     browserApp!.gpuEngine = gpuEngine;
     browserApp!.session = session;
     session.sceneDirtyForRebuild = false;
+    if (session.temperatureClampNotice) {
+      const notice = session.temperatureClampNotice;
+      session.temperatureClampNotice = null;
+      showToastMessage(notice, document, (fn, ms) => window.setTimeout(fn, ms));
+    }
     refreshProbeValues();
     updateUI();
   }
@@ -1534,13 +1656,7 @@ export async function initApp(): Promise<void> {
   browserApp = new BrowserApp(session, gpuEngine, rebuildEngines, syncWorldParams, undefined, camera);
 
   function showToast(msg: string) {
-    const toastEl = document.getElementById('toast');
-    if (!toastEl) return;
-    toastEl.textContent = msg;
-    toastEl.classList.add('visible');
-    window.setTimeout(() => {
-      toastEl.classList.remove('visible');
-    }, 1800);
+    showToastMessage(msg, document, (fn, ms) => window.setTimeout(fn, ms));
   }
 
   if (session.startupNotice) {
@@ -1626,6 +1742,11 @@ export async function initApp(): Promise<void> {
       camera,
       safeRect: safe,
     });
+    if (session.temperatureClampNotice) {
+      const notice = session.temperatureClampNotice;
+      session.temperatureClampNotice = null;
+      showToastMessage(notice, document, (fn, ms) => window.setTimeout(fn, ms));
+    }
     if (step) {
       if (session.sceneDirtyForRebuild) {
         session.pause();
@@ -1817,10 +1938,7 @@ export async function initApp(): Promise<void> {
     browserApp!.applyUIProfile();
 
     if (tempGroup) tempGroup.style.display = session.showTemperatureSlider() ? 'block' : 'none';
-    if (tempSlider) {
-      tempSlider.value = session.world.surroundingsTemperature.toString();
-      if (tempVal) tempVal.textContent = `${session.world.surroundingsTemperature.toFixed(2)}`;
-    }
+    syncTemperatureSliderBounds(session, document);
 
     if (switchGroup) switchGroup.style.display = session.showSwitchToggle() ? 'block' : 'none';
     if (switchToggle) {
@@ -2575,9 +2693,11 @@ export async function initApp(): Promise<void> {
 
   if (tempSlider) {
     tempSlider.addEventListener('input', () => {
-      const val = parseFloat(tempSlider.value);
-      session.world.surroundingsTemperature = val;
-      if (tempVal) tempVal.textContent = `${val.toFixed(2)}`;
+      applyTemperatureSliderInput(session, parseFloat(tempSlider.value), {
+        tempSlider,
+        tempVal,
+        onNotice: showToast,
+      });
       syncGpuParams();
     });
   }

@@ -1,3 +1,13 @@
+/**
+ * @module tests/ui/canvas-divergence.test.ts — Canvas divergence, snapshot versioning, startup restore, and runtime temperature-floor regression tests.
+ * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, and `HOTFIX-2` bypass retirement.
+ * @anti-scope Must never launch a browser or Dawn GPU.
+ * @invariants
+ * - THE canvas-divergence suite SHALL verify sub-floor snapshot restore wraps `fromSerializedState` in `not.toThrow()`, clamps to `0.25 eV`, records `startupNotice`, and preserves storage via `resolveStartupSession`.
+ * - THE canvas-divergence suite SHALL verify sub-floor custom `applyLessonStep` and live-morphed steps omitting `temperature` clamp to `0.25 eV`, record `temperatureClampNotice`, and notify `gpuEngine.setSurroundingsTemperature`, while forced sub-floor `buildEngine()` throws `StabilityError`.
+ * @see ../../src/ui/sessionController.ts
+ * @see ../../src/ui/app.ts
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -1050,12 +1060,13 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       const customState: any = {
         ...f8.toSerializedState(),
         worldOverrides: { ...(f8.worldOverrides ?? {}), surroundingsTemperature: 0.45 },
-        surroundingsTemperature: 0.12,
+        surroundingsTemperature: 0.35,
         spotlightRect: null,
       };
       const restoredCustom = SimulationSession.fromSerializedState(customState);
-      expect(restoredCustom.world.surroundingsTemperature).toBe(0.12);
-      expect(restoredCustom.state.world.surroundingsTemperature).toBe(0.12);
+      expect(restoredCustom.world.surroundingsTemperature).toBe(0.35);
+      expect(restoredCustom.state.world.surroundingsTemperature).toBe(0.35);
+      expect(restoredCustom.worldOverrides?.surroundingsTemperature).toBe(0.45);
       expect(restoredCustom.activeSpotlightRect).toBeNull();
     });
 
@@ -1193,6 +1204,104 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       const unstableSession = new SimulationSession('f2-field-before-flow');
       unstableSession.world.dt = 5.0;
       expect(() => unstableSession.buildEngine()).toThrow(StabilityError);
+
+      // Sub-floor temperature is no longer bypassed in buildEngine(): it throws StabilityError
+      const subFloorBuildSession = new SimulationSession('f2-field-before-flow');
+      subFloorBuildSession.world.surroundingsTemperature = 0.05;
+      expect(() => subFloorBuildSession.buildEngine()).toThrow(StabilityError);
+    });
+
+    it('Phase 6A-R A3: sub-floor snapshot restore clamps to 0.25 eV before buildEngine, records startupNotice, and resolveStartupSession preserves storage', () => {
+      const base = new SimulationSession('f8-pn-diode').toSerializedState();
+      const subFloorState: any = {
+        ...base,
+        surroundingsTemperature: 0.12,
+        worldOverrides: { ...(base.worldOverrides ?? {}), surroundingsTemperature: 0.12 },
+      };
+      let restored: SimulationSession | undefined;
+      expect(
+        () => {
+          restored = SimulationSession.fromSerializedState(subFloorState);
+        },
+        'sub-floor snapshot restore must clamp, not throw StabilityError',
+      ).not.toThrow();
+      expect(restored).toBeDefined();
+      expect(restored!.world.surroundingsTemperature).toBe(0.25);
+      expect(restored!.state.world.surroundingsTemperature).toBe(0.25);
+      expect(restored!.worldOverrides?.surroundingsTemperature).toBe(0.25);
+      expect(restored!.startupNotice).toMatch(/0\.25/);
+
+      const storage = createMemoryStorage();
+      storage.setItem(STORAGE_KEY, JSON.stringify(subFloorState));
+      const rawBefore = storage.getItem(STORAGE_KEY);
+      const startup = resolveStartupSession('', storage);
+      expect(startup.session.world.surroundingsTemperature).toBe(0.25);
+      expect(startup.session.state.world.surroundingsTemperature).toBe(0.25);
+      expect(startup.session.startupNotice).toMatch(/0\.25/);
+      expect(startup.shouldApplyStartupStep).toBe(false);
+      expect(storage.getItem(STORAGE_KEY)).toBe(rawBefore);
+    });
+
+    it('Phase 6A-R A4: custom sub-floor applyLessonStep clamps to 0.25 eV and records temperatureClampNotice before buildEngine', () => {
+      const session = new SimulationSession('f2-field-before-flow');
+      session.steps[0]!.temperature = 0.05;
+      session.applyLessonStep(0, { skipWarmup: true });
+      expect(session.world.surroundingsTemperature).toBe(0.25);
+      expect(session.state.world.surroundingsTemperature).toBe(0.25);
+      expect(session.temperatureClampNotice).toMatch(/0\.25/);
+      expect(() => session.buildEngine()).not.toThrow();
+    });
+
+    it('Phase 6A-R C1: live-morphed custom step omitting temperature clamps on a sub-floor Vacuum canvas and notifies the GPU engine', () => {
+      const session = new SimulationSession('sandbox-editor');
+      session.world.surroundingsTemperature = 0.05;
+      session.steps = [
+        {
+          id: 'custom-metal',
+          label: 'Custom Metal Patch',
+          cellPatches: [
+            {
+              x0: 2,
+              y0: 2,
+              x1: 3,
+              y1: 3,
+              material: 'metal',
+            },
+          ],
+          callouts: [{ id: 'c', title: 'Custom', bodyHtml: 'Custom step.' }],
+        },
+      ];
+      const fake = createFakeGpuEngine();
+      const step = session.applyLessonStep(0, {
+        gpuEngine: fake.engine,
+        skipWarmup: true,
+      });
+      expect(step).not.toBeNull();
+      expect(session.world.surroundingsTemperature).toBe(0.25);
+      expect(session.state.world.surroundingsTemperature).toBe(0.25);
+      expect(session.temperatureClampNotice).toMatch(/0\.25/);
+      expect(fake.setSurroundingsTemperature).toHaveBeenCalledWith(0.25);
+    });
+
+    it('Phase 6A-R C1: Clear Canvas -> T = 0.05 -> Undo restores Metal and clamps cleanly before buildEngine', () => {
+      const session = new SimulationSession('f2-field-before-flow');
+      session.clearScene();
+      session.world.surroundingsTemperature = 0.05;
+      expect(session.world.surroundingsTemperature).toBe(0.05);
+      expect(session.undo()).toBe(true);
+      expect(session.world.surroundingsTemperature).toBe(0.25);
+      expect(session.temperatureClampNotice).toMatch(/0\.25/);
+      expect(() => session.buildEngine()).not.toThrow();
+      expect(session.state.world.surroundingsTemperature).toBe(0.25);
+    });
+
+    it('Phase 6A-R C1: resetMaterialParameters clamps a sub-floor T = 0.05 cleanly without throwing', () => {
+      const session = new SimulationSession('f2-field-before-flow');
+      session.world.surroundingsTemperature = 0.05;
+      expect(() => session.resetMaterialParameters()).not.toThrow();
+      expect(session.world.surroundingsTemperature).toBe(0.25);
+      expect(session.state.world.surroundingsTemperature).toBe(0.25);
+      expect(session.temperatureClampNotice).toMatch(/0\.25/);
     });
 
     it('Phase PHYS-0D Stage D: validator coerces non-finite worldOverrides.dx to NaN and fromSerializedState + resolveStartupSession sanitize stale dx without clearing storage', () => {

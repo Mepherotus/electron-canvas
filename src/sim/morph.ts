@@ -1,13 +1,13 @@
 /**
  * @module src/sim/morph.ts — Surgical charge-neutral cell morphing (`morphSceneCells`) and patch painting (`applyPatchMaterials`) for live multi-step storyboards.
  * @scope Owns `MorphPatch`, `MorphSceneResult`, `applyPatchMaterials(scene, patches)`, and `morphSceneCells(state, patches)`.
- * @anti-scope Must never import DOM, UI, or WebGPU APIs; must never disturb exterior particles outside `patchSites = changedSites U haloSites`.
+ * @anti-scope Must never import DOM, UI, or WebGPU APIs, must never disturb exterior particles outside `patchSites = changedSites U haloSites`, and must never overwrite `bz` or discard exterior solenoidal `E_rot` during morph reconciliation.
  * @invariants
  * - WHEN `applyPatchMaterials` paints `patches` onto `scene.materials`, THE morph module SHALL clamp patch coordinates to `[0, width - 1] × [0, height - 1]` and apply the same stride and material resolution rules used by `morphSceneCells`.
  * - WHEN `morphSceneCells` applies `patches` to `state.scene.materials` and `changedSites` is empty, THE morph module SHALL return immediately without modifying particles or bonds.
  * - WHEN `material` is `'donor'`/`MaterialCode.Donor` or `'acceptor'`/`MaterialCode.Acceptor` with `stride > 1`, THE morph module SHALL place the dopant on `(i % stride === 0 && j % stride === 0)` and fill non-dopant parity sites with `MaterialCode.Silicon`.
  * - THE morph module SHALL preserve all exterior nuclei and free electrons outside `patchSites` with their exact continuous positions `(x, y)` and velocities `(vx, vy)`.
- * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the unconditional local charge-neutral on-site rules from `populate()` and sample repopulated bound-orbital velocities via `sampleBoundOrbitalVel` + `addProperVel2D` (`ke < 0.92 * Eb`), rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, call `refreshElectrodes(state, false)`, prune `state.padRho` outside current `padOverlapWeights` while folding surviving `state.padRho` into `state.grid.rho`, and top up `Inactive` reservoir slots to `128 * conductionCount` when a contact site was touched.
+ * - THE morph module SHALL re-populate nuclei and electrons inside `patchSites` using the unconditional local charge-neutral on-site rules from `populate()` and sample repopulated bound-orbital velocities via `sampleBoundOrbitalVel` + `addProperVel2D` (`ke < 0.92 * Eb`), rebuild `state.bonds = buildBondTopology(state.scene, state.nuclei, state.world)` while remapping surviving exterior bound electron `slot` / `slotOccupant` indices, re-deposit `state.grid.rho`, call `refreshElectrodes(state, false)`, prune `state.padRho` outside current `padOverlapWeights` while folding surviving `state.padRho` into `state.grid.rho`, reconcile `deltaRho = rho_new - rho_old` with `solvePoissonDelta(state.grid, deltaRho)` so `div E = rho / eps0` holds while `bz` and solenoidal `E_rot` stay invariant, and top up `Inactive` reservoir slots to `128 * conductionCount` when a contact site was touched.
  * @see ../../docs/UI-UX-SPEC.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0019-isotropic-grid-operators-and-neutral-init.md
@@ -34,6 +34,7 @@ import {
   sampleBoundOrbitalVel,
 } from './bonds.js';
 import { depositCharge } from './deposit.js';
+import { solvePoissonDelta } from './poisson.js';
 import { padOverlapWeights } from './psu.js';
 import { refreshElectrodes, type SimState } from './simState.js';
 
@@ -584,6 +585,7 @@ export function morphSceneCells(
   }
 
   // Re-deposit rho so grid charge density reflects the morphed state immediately
+  const rhoOld = state.grid.rho.slice();
   state.grid.rho.fill(0);
   for (let k = 0; k < oldNuclei.count; k++) {
     depositCharge(
@@ -607,6 +609,12 @@ export function morphSceneCells(
     }
     state.grid.rho[idx] += state.padRho[idx];
   }
+
+  const deltaRho = new Float64Array(state.grid.rho.length);
+  for (let idx = 0; idx < deltaRho.length; idx++) {
+    deltaRho[idx] = state.grid.rho[idx]! - rhoOld[idx]!;
+  }
+  solvePoissonDelta(state.grid, deltaRho);
 
   const conductionElectrodes = state.pump.electrodes.filter(
     (e) => !e.isInsulatedGate && e.sites.length > 0,

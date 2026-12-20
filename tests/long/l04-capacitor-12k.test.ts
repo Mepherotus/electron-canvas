@@ -1,10 +1,10 @@
 /**
- * @module tests/long/l04-capacitor-12k.test.ts — Named RTX-only `L04` capacitor long-horizon gate: 3-seed 16,000-step DC matrix (±4 V, ±10 V, +10 V at T = 0.50 eV, +25 V) plus 3-seed 8 V AC Step 3 displacement-current windows.
+ * @module tests/long/l04-capacitor-12k.test.ts — Named RTX-only `L04` capacitor long-horizon gate: 3-seed 16,000-step DC matrix (±4 V, ±10 V, +10 V at T = 0.50 eV, +25 V) plus 3-seed 2,400-step V_peak = 8 V, f = 0.05 anti-phase AC Step 3 displacement-current windows.
  * @scope Verifies the `L04` hardened DC dielectric-blocking gate and AC displacement current through `runChromeLessonContracts` with `presetIds: []`, `includeL04Matrix: true` (18 DC + 3 AC jobs, `~7 min` at 8 RTX workers); skipped under Dawn `test:long` unless `EC_RUN_L04_12K_DAWN=1`.
  * @anti-scope Must never run in `test:gpu:ci`; must never store coupled multi-step run output as a reference; must never import lesson presets, `Engine`, or CPU solver routines.
  * @invariants
  * - THE gate SHALL assert `|l04Matrix.conditions[*].iInExactMean| < 0.005 A`, per-seed `condCrossPerStep < 0.0002`, per-seed `sagPct < 5%`, and per-seed `freedSlots === 0` on every DC condition.
- * - THE gate SHALL assert per-seed `iAcRms > 0.15 A` for the Step 3 `8 V AC, f = 0.25` window.
+ * - THE gate SHALL assert per-seed `vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `iAcRms > 0.15 A`, `iAcFundAmp > 0.30 A`, and `freedSlots === 0` for the Step 3 `V_peak = 8 V, f = 0.05` anti-phase AC window.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
@@ -31,6 +31,13 @@ const L04_MATRIX_OPTIONS = {
   includeL03NeckScaling: false,
   includeL04DcStep1: false,
   includeL04Matrix: true,
+  includeTier1ZeroBiasEquilibrium: false,
+  includeTier1BilateralOhmic: false,
+  includeL07ExtrinsicDoping: false,
+  includeL08SteadyDc: false,
+  includeL10Mosfet: false,
+  includeMetalTempSweep: false,
+  includeRcFeasibility: false,
 };
 
 describe.skipIf(
@@ -97,12 +104,21 @@ describe.skipIf(
     }
   }, 120_000);
 
-  it('runs the Step 3 8 V AC f = 0.25 displacement-current window with per-seed iAcRms > 0.15 A', () => {
+  it('runs the Step 3 V_peak = 8 V, f = 0.05 anti-phase AC window with per-seed vCapFundAmp > 1.0 V, vCapMaxAbs <= 9.20 V, iAcRms > 0.15 A, iAcFundAmp > 0.30 A and freedSlots === 0', () => {
     expect(l04Matrix).toBeDefined();
-    expect(l04Matrix!.acStep3.iAcRmsSeedMeans).toHaveLength(3);
-    for (const iAcRms of l04Matrix!.acStep3.iAcRmsSeedMeans) {
-      expect(Number.isFinite(iAcRms)).toBe(true);
-      expect(iAcRms).toBeGreaterThan(0.15);
+    const ac = l04Matrix!.acStep3;
+    expect(ac.vCapFundAmpSeedMeans).toHaveLength(3);
+    expect(ac.vCapMaxAbsSeedMeans).toHaveLength(3);
+    expect(ac.iAcRmsSeedMeans).toHaveLength(3);
+    expect(ac.iAcFundAmpSeedMeans).toHaveLength(3);
+    expect(ac.freedSlotsSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(Number.isFinite(ac.vCapFundAmpSeedMeans[k]!)).toBe(true);
+      expect(ac.vCapFundAmpSeedMeans[k]!).toBeGreaterThan(1.0);
+      expect(ac.vCapMaxAbsSeedMeans[k]!).toBeLessThanOrEqual(9.20);
+      expect(ac.iAcRmsSeedMeans[k]!).toBeGreaterThan(0.15);
+      expect(ac.iAcFundAmpSeedMeans[k]!).toBeGreaterThan(0.30);
+      expect(ac.freedSlotsSeedMeans[k]!).toBe(0);
     }
   }, 120_000);
 });

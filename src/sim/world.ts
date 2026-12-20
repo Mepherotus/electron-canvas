@@ -1,8 +1,9 @@
 /**
  * @module src/sim/world.ts — Defines simulation world physical parameters, default constants, and the triple numerical stability verification gate.
- * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, `StabilityReport`, `StabilityError`, `checkStability`, and `resolveWorldSettings`.
+ * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, `StabilityReport`, `StabilityError`, `computeMinStableTemperature`, `checkStability`, and `resolveWorldSettings`.
  * @anti-scope Must never import engine, particle, UI, or WebGPU modules; must never allow unstable `(dx, dt, c, T)` combinations to bypass `checkStability`.
  * @invariants
+ * - WHEN `computeMinStableTemperature(w, maxElectronDensity)` is called, THE world module SHALL return `0` when density, `dx`, or `epsilon0` is non-positive and otherwise return the Debye floor `T_min = dx * dx * maxElectronDensity / epsilon0` with an IEEE-754 1-ULP upward guard so `checkStability` reports `debyeRatio <= 1.0`.
  * - THE world module SHALL verify grid commensurability (`1 / dx` integer `>= 2` within `1e-6 * round(1 / dx)`) and four dimensionless stability ratios in `checkStability`: light Courant (`c * dt * sqrt(2) / dx <= 1.0`), plasma frequency (`omega_p * dt <= 0.2`), Debye length (`dx / lambda_D <= 1.0`), and particle CFL (`v_max * dt / dx < 1.0`).
  * - IF any parameter (`dx`, `dt`, `c`, `epsilon0`, `electronMass`, `nucleusMass`) is non-positive or any stability ratio is violated, THEN THE world module SHALL report `ok: false` with explicit human-readable violation strings.
  * - WHEN `resolveWorldSettings` is called, THE world module SHALL default omitted `dampedWall` and `mirrorBoundaryCore` to `true` and `wallRestitution` to `1.0`, with no `coreRadius > 0.3001` regime inference and no retired regime keys.
@@ -105,6 +106,24 @@ export function resolveWorldSettings(
     mirrorBoundaryCore: w?.mirrorBoundaryCore ?? true,
     wallRestitution: w?.wallRestitution ?? 1.0,
   };
+}
+
+/**
+ * Returns the Debye-length stability floor `T_min = dx^2 * n / epsilon0`,
+ * nudged upward by 1-ULP steps until `dx / lambda_D <= 1.0` in IEEE-754 arithmetic.
+ */
+export function computeMinStableTemperature(
+  w: Pick<WorldSettings, 'dx' | 'epsilon0'>,
+  maxElectronDensity: number,
+): number {
+  if (!(maxElectronDensity > 0) || !(w.dx > 0) || !(w.epsilon0 > 0)) {
+    return 0;
+  }
+  let tMin = (w.dx * w.dx * maxElectronDensity) / w.epsilon0;
+  while (w.dx / Math.sqrt((w.epsilon0 * tMin) / maxElectronDensity) > 1.0) {
+    tMin = tMin * (1 + Number.EPSILON);
+  }
+  return tMin;
 }
 
 export interface StabilityReport {

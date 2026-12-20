@@ -3,7 +3,7 @@
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
  * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (29 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep on `f7-silicon-temperature`, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
- * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), storyboard relations (`L01`, `L06`, `L08`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
+ * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), the 3-seed `L04` Step 3 anti-phase AC fundamental/RMS contract (`l04AcStep3`), storyboard relations (`L01`, `L06`, `L08`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -12,7 +12,7 @@
  * - WHEN `EC_GPU_SESSION_CDP` is set, THE lesson-contracts module SHALL pass `parseRtxWorkers` of `EC_RTX_WORKERS` to `runChromeLessonContracts` and optionally write `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT` while leaving the Dawn path sequential.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
  * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, or `V_diode`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
- * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1, and SHALL assert 3-seed `|l04DcStep1.iInExactMean| < 0.005 A` with per-seed `condCrossPerStep < 0.0002`, `sagPct < 5.0`, and `freedSlots === 0`.
+ * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1, SHALL assert 3-seed `|l04DcStep1.iInExactMean| < 0.005 A` with per-seed `condCrossPerStep < 0.0002`, `sagPct < 5.0`, and `freedSlots === 0`, and SHALL assert 3-seed per-seed `vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `iAcRms > 0.15 A`, `iAcFundAmp > 0.30 A`, and `freedSlots === 0` on `l04AcStep3`.
  * - EVERY closed `PHYS-2B` heterojunction contract SHALL read scalars whose positive finite companion norms (`Number.isFinite(val) && Math.abs(val) > 0`) are verified in the same `it(...)` test, and all GPU simulation SHALL execute in `beforeAll` with `0` async work inside `it` bodies (`G3-2`).
  * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
  * @see ./helpers/lessonContractsCollect.ts
@@ -41,6 +41,7 @@ import {
   type EdgeDensityContractSummary,
   type InductorTransientSummary,
   type L03NeckScalingContractSummary,
+  type L04AcStep3Summary,
   type L04DcConditionSummary,
   type L07ExtrinsicDopingSummary,
   type L08SteadyDcSummary,
@@ -62,6 +63,7 @@ export type {
   EdgeDensityContractSummary,
   InductorTransientSummary,
   L03NeckScalingContractSummary,
+  L04AcStep3Summary,
   L04DcConditionSummary,
   L07ExtrinsicDopingSummary,
   L08SteadyDcSummary,
@@ -102,7 +104,7 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
     key: 'f1-materials-first-principles:2:I_bar',
     target: 'tier2',
     verification:
-      'L01 Step 2 Semimetal vs Step 1 Insulator conduction contrast in tests/long/lesson-contracts.test.ts; closed in PHYS-2B; remaining L01 T-floor storyboard cleanup tracked in 6A-R',
+      'L01 Step 2 Semimetal vs Step 1 Insulator conduction contrast in tests/long/lesson-contracts.test.ts; closed in PHYS-2B; L01 T = 0.25 eV stability floor and live-morph Gauss reconciliation closed in 6A-R',
   },
   {
     source: 'lesson-parity',
@@ -116,7 +118,7 @@ export const KNOWN_GAP_RESTATEMENTS: readonly RestatementEntry[] = [
     key: 'f2-field-before-flow:3:I',
     target: 'tier2',
     verification:
-      'L02 Step 3 vs Step 2 Ohmic voltage scaling (|I(14 V)| / |I(8 V)| in [1.35, 2.15]) in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts',
+      'L02 Step 3 -14 V polarity reversal (I(-14 V) > +1.0 A) vs Step 2 +8 V and Ohmic ratio |I(-14 V)| / |I(8 V)| in [1.35, 2.15] in tests/long/lesson-contracts.test.ts and tests/gpu/lessons-tier2.test.ts',
   },
   {
     source: 'lesson-parity',
@@ -371,6 +373,7 @@ let tier2PadEdgeRatios:
     }
   | undefined;
 let l04DcStep1: L04DcConditionSummary | undefined;
+let l04AcStep3: L04AcStep3Summary | undefined;
 let l01Step2SemimetalCurrent: { i1: number; i2: number } | undefined;
 let l08RectificationCurrents: { iFwd: number; iRev: number } | undefined;
 
@@ -401,6 +404,7 @@ beforeAll(async () => {
   zeroBiasContract = artifact.zeroBiasContract!;
   l03NeckScaling = artifact.l03NeckScaling!;
   l04DcStep1 = artifact.l04DcStep1!;
+  l04AcStep3 = artifact.l04AcStep3!;
   tier1ZeroBiasEquilibrium = artifact.tier1ZeroBiasEquilibrium!;
   tier1BilateralOhmic = artifact.tier1BilateralOhmic!;
   l07ExtrinsicDoping = artifact.l07ExtrinsicDoping!;
@@ -518,7 +522,7 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     const contRelDiff = Math.abs(i2 - i1) / Math.abs(i1);
     expect(contRelDiff).toBeLessThan(0.25);
 
-    expect(i3).toBeLessThan(i2);
+    expect(i3).toBeGreaterThan(1.0);
     expect(i2).toBeLessThan(0);
     const ratio14Over8 = Math.abs(i3) / Math.abs(i2);
     expect(ratio14Over8).toBeGreaterThanOrEqual(1.35);
@@ -691,6 +695,23 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
       expect(l04DcStep1!.condCrossPerStepSeedMeans[k]!).toBeLessThan(0.0002);
       expect(l04DcStep1!.sagPctSeedMeans[k]!).toBeLessThan(5.0);
       expect(l04DcStep1!.freedSlotsSeedMeans[k]!).toBe(0);
+    }
+  });
+
+  it('L04 (f4-capacitor) Step 3 3-seed anti-phase AC contract: vCapFundAmp > 1.0 V, vCapMaxAbs <= 9.20 V, iAcRms > 0.15 A, iAcFundAmp > 0.30 A, freedSlots === 0', () => {
+    expect(l04AcStep3).toBeDefined();
+    expect(l04AcStep3!.vCapFundAmpSeedMeans).toHaveLength(3);
+    expect(l04AcStep3!.iAcRmsSeedMeans).toHaveLength(3);
+    expect(l04AcStep3!.iAcFundAmpSeedMeans).toHaveLength(3);
+    expect(l04AcStep3!.vCapMaxAbsSeedMeans).toHaveLength(3);
+    expect(l04AcStep3!.freedSlotsSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(Number.isFinite(l04AcStep3!.vCapFundAmpSeedMeans[k]!)).toBe(true);
+      expect(l04AcStep3!.vCapFundAmpSeedMeans[k]!).toBeGreaterThan(1.0);
+      expect(l04AcStep3!.vCapMaxAbsSeedMeans[k]!).toBeLessThanOrEqual(9.20);
+      expect(l04AcStep3!.iAcRmsSeedMeans[k]!).toBeGreaterThan(0.15);
+      expect(l04AcStep3!.iAcFundAmpSeedMeans[k]!).toBeGreaterThan(0.30);
+      expect(l04AcStep3!.freedSlotsSeedMeans[k]!).toBe(0);
     }
   });
 

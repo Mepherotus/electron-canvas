@@ -2,11 +2,11 @@
  * @module tests/gpu/lessons-tier2.test.ts — Single-seed GPU Tier 2 lesson behavioural contracts, conduction electron delocalization, and Block A (`L01`–`L05`) storyboard verification.
  * @scope
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
- * - `L01` (`f1-materials-first-principles`, deferred `6A-R`): Steps 0..3 finite smoke within `1.15x` voltmeter bound and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
- * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 800`, `window: 600`): forward conduction (`|I(8 V)| > 0.30 A`), Ohmic voltage scaling (`|I(14 V)| / |I(8 V)|` in `[1.35, 2.15]`), and Step 2 exterior Yee Poynting temporal smoothness (`mean |S_ext| > 0.05`, `CV <= 0.30`, `max/mean <= 2.0` across seeds `1..3`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
+ * - `L01` (`f1-materials-first-principles`): Steps 0..3 fast `15`-frame (`60`-step) smoke within `1.15x` voltmeter bounds (`<= 6.90 V` on Step 1, `<= 4.60 V` on Step 2, `<= 6.90 V` on Step 3) and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
+ * - `L02` (`f2-field-before-flow`) Tier 2 contract via steady-state storyboard replay (`lastStep: 3`, `warm: 800`, `window: 600`): forward conduction (`I(8 V) < -0.30 A` on Steps 1 and 2), `-14 V` polarity reversal (`I(-14 V) > +0.30 A`), Ohmic ratio (`|I(-14 V)| / |I(8 V)|` in `[1.35, 2.15]`), and Step 2 exterior Yee Poynting temporal smoothness (`mean |S_ext| > 0.05`, `CV <= 0.30`, `max/mean <= 2.0` across seeds `1..3`); zero-bias equilibrium is covered by the 3-seed `|i0| < 0.25 A` and 34,649-step `< 0.03 A` contracts in `tests/long/lesson-contracts.test.ts`.
  * - `L03` (`f1-wide-vs-narrow`) Tier 2 contract: series continuity (`|I_wide - I_narrow| / |I_wide| < 0.20`), `1.15x` voltmeter bound, Step 2 constriction Joule heating (`T_wire > 0.25 + 0.05 eV` at `warm: 400, window: 600`), Option `L03-A` neck conductance gain (`G_neck(6) / G_neck(3) >= 1.60` from `|I_wide| / |dV_neck|` over `400 + 1,400` steps), and series current gain (`|I_wide(6)| / |I_wide(3)| >= 1.20`).
  * - `F3` (`f3-energy-through-field`) Tier 2 contract at `8.0 V` (`warm: 800`, `window: 1,200`): `topHalo = { i0: 38, i1: 102, j0: 49, j1: 57 }` sits in a vacuum halo outside the pads (`subBoxBridgeShare < 0.05`) and the 25-pair sliding-endpoint balance `=|intPoynting - (dU + intBath)| / max(...)` stays `<= 0.32` across seeds `1..3`.
- * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge at `160/160/100` frames, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`8 V` AC) displacement current (`I_AC,rms > 0.15 A`).
+ * - `L04` (`f4-capacitor`) Tier 2 contract on Steps 0..2 (`±4 V` DC charging and polarity reversal: transient `0 -> 1 -> 2` RC current decay and reverse current surge at `160/160/100` frames, plus steady replay Step 1 `V_cap > 0.7 * 4.0 V` and Step 2 `V_cap < -1.5 V` at `warm: 400, window: 600`) and Step 3 (`V_peak = 8 V`, `f = 0.05` anti-phase AC; `spf = 8`, `50` warm + `100` window frames = `0.5 + 1` exact cycles) displacement current (`vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `|vCapMean| <= 9.20 V`, `iACRms > 0.15 A`, `iAcFundAmp > 0.30 A`).
  * - `L05` (`f5-inductor`) Tier 2 transient contract via `runInductorTransientSeed(1, device)`: closed conduction (`steadyClosedI > 0.50 A`), closed switch span (`steadyClosedVSwitch < 1.20 V`), 2D Ampere-turn non-cancellation (`L05_CORE_BOX` flux ratio `phiClosed / steadyClosedI` in `[7.296, 10.944]` with `phiClosed > 10.0`), post-open tail current (`openTailI < 0.15 * steadyClosedI`), flux collapse (`phiOpen < 0.50 * phiClosed`), and inductive flyback over-voltage (`maxOpenVSwitch > 8.0 V`) with coil polarity reversal (`minSignedVCoil < -0.50 V`), plus `subBoxBridgeShare < 0.02`.
  * - Tier 2 single-seed wire edge-density checks (800 steps each, snapshots every 40 steps from step 400 to 800): wire edge/interior ratio `wireRatio <= 1.10` on `L02` Steps 0..1 and `L03` Step 1, and `wireRatio === null` on `L04` Step 0 (3-seed contact-pad `padRatio <= 1.10` lives in `tests/long/lesson-contracts.test.ts`).
  * @anti-scope
@@ -16,6 +16,7 @@
  * - EVERY GPU test in this file SHALL reuse the shared `GPUDevice` from `./helpers/device.ts` and execute inside `withValidationScope(device, ...)`.
  * - EVERY `it.fails(...)` test SHALL read a scalar cached by a preceding passing `it(...)` test that already verified its positive finite companion norm (`Number.isFinite(val) && Math.abs(val) > 0`).
  * - WHEN `L04` (`f4-capacitor`) evaluates Steps 0..2 THE test SHALL keep the `0 -> 1 -> 2` transient sequence on its own controller and assert steady Step 1 `V_cap > 0.7 * 4.0` and Step 2 `V_cap < -1.5` on a separate `replayLessonSteps` controller (`lastStep: 2`, `warm: 400`, `window: 600`).
+ * - WHEN `L04` (`f4-capacitor`) Step 3 runs THE test SHALL step `spf = 8` with `50` warm frames (`0.5` cycle) plus `100` window frames (`1` exact cycle at `f = 0.05`), evaluate `V_cap` and `I_in` via `evaluateProbe`, and assert fundamental DFT amplitudes `vCapFundAmp > 1.0 V` and `iAcFundAmp > 0.30 A`, `vCapMaxAbs <= 9.20 V`, `|vCapMean| <= 9.20 V`, and `iACRms > 0.15 A`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
@@ -353,7 +354,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   );
 
   it(
-    'L01 (f1-materials-first-principles, deferred 6A-R): steps 0..3 stay finite within 1.15x voltmeter bound and Metal conducts > 5x Insulator under 6 V override',
+    'L01 (f1-materials-first-principles): steps 0..3 stay finite within 1.15x voltmeter bound and Metal conducts > 5x Insulator under 6 V override',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f1-materials-first-principles');
@@ -386,8 +387,10 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
             expect(Number.isFinite(meanI)).toBe(true);
 
             const vSrc = Math.abs(ctrl.session.scene.source.voltage);
+            const stepBounds = [Infinity, 6.90, 4.60, 6.90];
             if (vSrc > 0) {
               expect(Math.abs(meanV)).toBeLessThanOrEqual(1.15 * vSrc);
+              expect(Math.abs(meanV)).toBeLessThanOrEqual(stepBounds[stepIdx]!);
             }
           }
 
@@ -442,7 +445,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   );
 
   it(
-    'L02 (f2-field-before-flow) Tier 2 contract: forward conduction |I(8 V)| > 0.30 A and Ohmic scaling |I(14 V)| / |I(8 V)| in [1.35, 2.15]',
+    'L02 (f2-field-before-flow) Tier 2 contract: forward conduction I(8 V) < -0.30 A, -14 V polarity reversal I(-14 V) > +0.30 A, and Ohmic ratio |I(-14 V)| / |I(8 V)| in [1.35, 2.15]',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f2-field-before-flow');
@@ -476,8 +479,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
 
           expect(i8Step1).toBeLessThan(-0.30);
           expect(i8).toBeLessThan(-0.30);
-          expect(Math.abs(i8)).toBeGreaterThan(0.30);
-          expect(i14).toBeLessThan(i8);
+          expect(i14).toBeGreaterThan(0.30);
 
           const ratio = Math.abs(i14) / Math.abs(i8);
           expect(ratio).toBeGreaterThanOrEqual(1.35);
@@ -580,7 +582,7 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
   });
 
   it(
-    'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (8 V AC) displacement current',
+    'L04 (f4-capacitor) Tier 2 contract: Steps 0..2 (+4 V / -4 V DC) RC charging, current decay, and polarity reversal; Step 3 (V_peak = 8 V, f = 0.05 anti-phase AC) displacement current',
     async () => {
       await withValidationScope(device, async () => {
         const session = new SimulationSession('f4-capacitor');
@@ -634,7 +636,9 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           expect(s2.iIn).toBeGreaterThan(0.15);
           expect(Math.abs(s2.iIn)).toBeGreaterThan(Math.abs(s1.iIn));
 
-          // Step 3: 8 V AC at 0.25 Hz displacement current
+          // Step 3: V_peak = 8 V, f = 0.05 anti-phase AC displacement current:
+          // spf = 8, 50 warm frames (400 steps = 0.5 cycle) + 100 window frames (800 steps = 1 exact cycle)
+          ctrl.session.stepsPerFrame = 8;
           await ctrl.applyLessonStep(3);
           if (ctrl.session.sceneDirtyForRebuild) {
             await ctrl.rebuildEngines(device);
@@ -644,24 +648,46 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
           const iIdx3 = ctrl.session.probes.findIndex((p) => p.label === 'I_in');
           const pV3 = ctrl.session.probes[vIdx3]!;
           const pI3 = ctrl.session.probes[iIdx3]!;
+          const spf3 = ctrl.session.stepsPerFrame;
+          const dt3 = ctrl.session.world.dt;
+          const fAc = 0.05;
 
-          for (let f = 0; f < 20; f++) {
+          for (let f = 0; f < 50; f++) {
             await ctrl.stepFrameSettled();
           }
-          let sumV3 = 0;
-          let sumSqI3 = 0;
-          for (let f = 0; f < 60; f++) {
+          const vSamples: number[] = [];
+          const iSamples: number[] = [];
+          for (let f = 0; f < 100; f++) {
             const diag = await ctrl.stepFrameSettled();
-            const v = evaluateProbe(pV3, ctrl.state, diag, vIdx3);
-            const cur = evaluateProbe(pI3, ctrl.state, diag, iIdx3);
-            sumV3 += v;
-            sumSqI3 += cur * cur;
+            vSamples.push(evaluateProbe(pV3, ctrl.state, diag, vIdx3));
+            iSamples.push(evaluateProbe(pI3, ctrl.state, diag, iIdx3));
           }
-          const vCap3Mean = sumV3 / 60;
-          const iACRms = Math.sqrt(sumSqI3 / 60);
+          const sampleMean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+          const dftFundAmp = (xs: number[]) => {
+            const m = sampleMean(xs);
+            let re = 0;
+            let im = 0;
+            for (let k = 0; k < xs.length; k++) {
+              const t = k * spf3 * dt3;
+              const angle = 2 * Math.PI * fAc * t;
+              re += (xs[k]! - m) * Math.cos(angle);
+              im -= (xs[k]! - m) * Math.sin(angle);
+            }
+            return (2 / xs.length) * Math.hypot(re, im);
+          };
+          const vCap3Mean = sampleMean(vSamples);
+          const vCapFundAmp = dftFundAmp(vSamples);
+          const vCapMaxAbs = Math.max(...vSamples.map((v) => Math.abs(v)));
+          const iACRms = Math.sqrt(
+            iSamples.reduce((acc, cur) => acc + cur * cur, 0) / iSamples.length,
+          );
+          const iAcFundAmp = dftFundAmp(iSamples);
 
+          expect(vCapFundAmp).toBeGreaterThan(1.0);
+          expect(vCapMaxAbs).toBeLessThanOrEqual(9.20);
           expect(Math.abs(vCap3Mean)).toBeLessThanOrEqual(9.20);
           expect(iACRms).toBeGreaterThan(0.15);
+          expect(iAcFundAmp).toBeGreaterThan(0.30);
         } finally {
           ctrl.gpuEngine?.destroy();
           resetMaterialsToDefault();

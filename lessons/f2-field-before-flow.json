@@ -197,7 +197,7 @@
         "y1": 40
       },
       "spotlightRect": null,
-      "sourceVoltage": 14,
+      "sourceVoltage": -14,
       "temperature": 0.25,
       "layers": {
         "freeElectrons": true,
@@ -213,7 +213,7 @@
         {
           "id": "c4-scale",
           "title": "4. Scaling Voltage & Reversing Polarity",
-          "bodyHtml": "Stepping source voltage to <b>+14 V</b> strengthens the longitudinal field and boosts drift current relative to the <b>Ghost Trace</b>.",
+          "bodyHtml": "Reversing the source polarity to <b>−14 V</b> flips the longitudinal field and reverses the drift current relative to the <b>Ghost Trace</b>, while the larger voltage magnitude boosts the reversed current well beyond the <b>+8 V</b> Step 3 magnitude.",
           "targetCell": {
             "x": 35,
             "y": 23

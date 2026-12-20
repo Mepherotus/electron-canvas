@@ -9,7 +9,7 @@
  * @invariants
  * - THE strings module SHALL expose all user-facing UI copy and tooltip definitions as pure, immutable static constants.
  * - THE strings module SHALL document deliberate 2D PIC physical approximations (such as slowed speed of light and scaled carrier densities) transparently inside `UI_STRINGS.liberties`.
- * - WHEN a UI control defines a `data-tooltip` attribute key THE strings module SHALL provide a corresponding `{ title, body }` entry in `UI_STRINGS.tooltips`.
+ * - WHEN a UI control defines a `data-tooltip` attribute key THE strings module SHALL provide a corresponding `{ title, body }` entry in `UI_STRINGS.tooltips`, and the `slider-temp` tooltip SHALL describe lattice thermal vibrations (covalent-bond breaking in semiconductors, classical thermal speed in metals) and the dynamic Debye stability-floor minimum.
  * @see ../../docs/adr/0015-stationary-hover-tooltips-for-didactic-clarity.md
  */
 
@@ -583,7 +583,7 @@ export const UI_STRINGS: UIStrings = {
     },
     'slider-temp': {
       title: 'Surroundings Temperature (T)',
-      body: 'Set the ambient heat-bath temperature coupled to the lattice. Higher temperature increases nucleus vibrations, electron scattering, and electrical resistance.',
+      body: 'Set the ambient heat-bath temperature coupled to the lattice. Raising T strengthens lattice thermal vibrations (breaking covalent bonds in semiconductors and raising classical thermal speed in metals), and the slider minimum tracks the dynamic Debye stability floor for the current scene.',
     },
     'toggle-switch': {
       title: 'Switch Closed Toggle',

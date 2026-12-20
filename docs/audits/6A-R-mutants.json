@@ -29,7 +29,7 @@
       "targetTest": "tests/ui/canvas-divergence.test.ts",
       "archetype": "from-serialized-temp-floor-clamp",
       "originalSnippet": "    const minStableT = session.getMinStableTemperature();\n    if (session.world.surroundingsTemperature < minStableT) {",
-      "mutatedSnippet": "    const minStableT = session.getMinStableTemperature();\n    if (false && session.world.surroundingsTemperature < minStableT) {",
+      "mutatedSnippet": "    const minStableT = 0;\n    if (session.world.surroundingsTemperature < minStableT) {",
       "failureMode": "SimulationSession.fromSerializedState skips clamping a legacy or edited sub-floor temperature to the scene's Debye stability floor before buildEngine(), throwing StabilityError on restore and omitting startupNotice.",
       "analyticalOracle": "tests/ui/canvas-divergence.test.ts sub-floor snapshot restore oracle: wrap SimulationSession.fromSerializedState(subFloorState) inside expect(() => { restored = SimulationSession.fromSerializedState(subFloorState); }).not.toThrow() (so mutant A3 yields KILLED rather than INVALID non_assertion_runtime_exception), then assert restored.world.surroundingsTemperature === 0.25, restored.state.world.surroundingsTemperature === 0.25, restored.startupNotice matches /0\\.25/, and resolveStartupSession preserves storage."
     },

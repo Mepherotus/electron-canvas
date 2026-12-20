@@ -1,9 +1,10 @@
 /**
  * @module src/sim/poisson.ts — Solves the 2D electrostatic Poisson equation for Gauss-consistent field initialization and full-domain Dirichlet potential relaxation.
- * @scope Owns `PoissonResult`, `solvePoissonInit`, `relaxDirichletPhi`, and `gaussError` over `SetupGrid`.
+ * @scope Owns `PoissonResult`, `solvePoissonInit`, `solvePoissonDelta`, `relaxDirichletPhi`, and `gaussError` over `SetupGrid`.
  * @anti-scope Must never replace Maxwell FDTD magnetic evolution (`Bz` leapfrog); must never import particle, bond, UI, or WebGPU modules; must never overwrite transverse radiation fields with hard electrostatic resets during active stepping.
  * @invariants
  * - WHEN `solvePoissonInit` completes at initialization, THE poisson module SHALL set `Ex = -d(phi)/dx` and `Ey = -d(phi)/dy` on staggered Yee faces such that interior Gauss's law error `max |div(E) - rho / eps0|` is within `tol`.
+ * - WHEN `solvePoissonDelta(g, deltaRho)` runs after a live morph, THE poisson module SHALL solve `nabla^2(dPhi) = -deltaRho / eps0` with homogeneous outer Dirichlet `dPhi = 0` via Red-Black SOR, add `-grad(dPhi)` onto `g.ex` and `g.ey`, add `dPhi` onto `g.phi` and `g.phiPrev`, and leave `g.bz` untouched so the increment is curl-free with zero outer-wall tangential `E`.
  * - WHEN `relaxDirichletPhi` executes during stepping, THE poisson module SHALL pin nodes with `nodeElectrodeId[idx] > 0` to their instantaneous `electrodeVoltages[eId]` while non-electrode interior cells relax freely using the 4-color 9-point isotropic Mehrstellen stencil without artificial potential clamping.
  * - WHILE `coupleE !== false` in `relaxDirichletPhi`, THE poisson module SHALL couple incremental potential gradient `-grad(phi - phiPrev)` into `Ex` and `Ey` with curl-preserving factor `alpha = 0.55` at electrode boundaries and pure curl-preserving incremental gradient coupling (`alpha = 0.0`) on current-free vacuum/insulator edges while zeroing fields strictly inside equipotential electrodes.
  * - WHEN `relaxDirichletPhi` couples a non-electrode edge, THE poisson module SHALL add only the incremental potential gradient difference to that staggered edge component with no longitudinal replenishment, preserving solenoidal Faraday circulation.
@@ -171,6 +172,158 @@ export function solvePoissonInit(
   // Write solved electrostatic potential to g.phi and g.phiPrev
   g.phi.set(phi);
   g.phiPrev.set(phi);
+
+  return { iterations: iter, residual: maxRes };
+}
+
+/**
+ * Solves the incremental Poisson equation ∇²(dPhi) = -deltaRho / ε₀ with
+ * homogeneous outer Dirichlet dPhi = 0 using Red-Black SOR, then adds the
+ * curl-free longitudinal increment `-∇(dPhi)` onto the staggered `Ex` / `Ey`
+ * arrays and `dPhi` onto `phi` / `phiPrev` without touching `bz`.
+ */
+export function solvePoissonDelta(
+  g: SetupGrid,
+  deltaRho: Float64Array,
+  tol = 1e-10,
+  maxIterations = 20000,
+): PoissonResult {
+  const nx = g.nx;
+  const ny = g.ny;
+  const dx = g.dx;
+  const eps0 = g.eps0;
+  const stride = nx + 1;
+
+  const dPhi = new Float64Array(stride * (ny + 1));
+  const dx2OverEps0 = (dx * dx) / eps0;
+  const invDx2 = 1 / (dx * dx);
+
+  const rhoJ = 0.5 * (Math.cos(Math.PI / nx) + Math.cos(Math.PI / ny));
+  const omega = Math.min(1.99, Math.max(1.0, 2 / (1 + Math.sqrt(Math.max(0, 1 - rhoJ * rhoJ)))));
+
+  let maxRes = 0;
+  for (let j = 1; j < ny; j++) {
+    const row = j * stride;
+    for (let i = 1; i < nx; i++) {
+      const res = Math.abs(deltaRho[row + i]! / eps0);
+      if (res > maxRes) {
+        maxRes = res;
+      }
+    }
+  }
+
+  if (maxRes <= tol) {
+    return { iterations: 0, residual: maxRes };
+  }
+
+  let iter = 0;
+  for (iter = 1; iter <= maxIterations; iter++) {
+    // Red pass: (i + j) % 2 === 0
+    for (let j = 1; j < ny; j++) {
+      const row = j * stride;
+      const startI = 1 + ((1 + j) % 2);
+      for (let i = startI; i < nx; i += 2) {
+        const idx = row + i;
+        const res =
+          dPhi[idx + 1]! +
+          dPhi[idx - 1]! +
+          dPhi[idx + stride]! +
+          dPhi[idx - stride]! -
+          4 * dPhi[idx]! +
+          dx2OverEps0 * deltaRho[idx]!;
+        dPhi[idx] += 0.25 * omega * res;
+      }
+    }
+
+    // Black pass: (i + j) % 2 === 1
+    for (let j = 1; j < ny; j++) {
+      const row = j * stride;
+      const startI = 1 + (j % 2);
+      for (let i = startI; i < nx; i += 2) {
+        const idx = row + i;
+        const res =
+          dPhi[idx + 1]! +
+          dPhi[idx - 1]! +
+          dPhi[idx + stride]! +
+          dPhi[idx - stride]! -
+          4 * dPhi[idx]! +
+          dx2OverEps0 * deltaRho[idx]!;
+        dPhi[idx] += 0.25 * omega * res;
+      }
+    }
+
+    if (iter % 5 === 0) {
+      maxRes = 0;
+      for (let j = 1; j < ny; j++) {
+        const row = j * stride;
+        for (let i = 1; i < nx; i++) {
+          const idx = row + i;
+          const res = Math.abs(
+            (dPhi[idx + 1]! +
+              dPhi[idx - 1]! +
+              dPhi[idx + stride]! +
+              dPhi[idx - stride]! -
+              4 * dPhi[idx]!) *
+              invDx2 +
+              deltaRho[idx]! / eps0,
+          );
+          if (res > maxRes) {
+            maxRes = res;
+          }
+        }
+      }
+      if (maxRes <= tol) {
+        break;
+      }
+    }
+  }
+
+  if (maxRes > tol) {
+    maxRes = 0;
+    for (let j = 1; j < ny; j++) {
+      const row = j * stride;
+      for (let i = 1; i < nx; i++) {
+        const idx = row + i;
+        const res = Math.abs(
+          (dPhi[idx + 1]! +
+            dPhi[idx - 1]! +
+            dPhi[idx + stride]! +
+            dPhi[idx - stride]! -
+            4 * dPhi[idx]!) *
+            invDx2 +
+            deltaRho[idx]! / eps0,
+        );
+        if (res > maxRes) {
+          maxRes = res;
+        }
+      }
+    }
+  }
+
+  for (let j = 0; j <= ny; j++) {
+    const rowEx = j * nx;
+    const rowPhi = j * stride;
+    for (let i = 0; i < nx; i++) {
+      const dEx = -(dPhi[rowPhi + i + 1]! - dPhi[rowPhi + i]!) / dx;
+      g.ex[rowEx + i] += dEx;
+    }
+  }
+
+  for (let j = 0; j < ny; j++) {
+    const rowEy = j * stride;
+    const rowPhi = j * stride;
+    const rowPhiNext = (j + 1) * stride;
+    for (let i = 0; i <= nx; i++) {
+      const dEy = -(dPhi[rowPhiNext + i]! - dPhi[rowPhi + i]!) / dx;
+      g.ey[rowEy + i] += dEy;
+    }
+  }
+
+  for (let idx = 0; idx < g.phi.length; idx++) {
+    const d = dPhi[idx]!;
+    g.phi[idx] += d;
+    g.phiPrev[idx] += d;
+  }
 
   return { iterations: iter, residual: maxRes };
 }

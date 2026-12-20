@@ -6,8 +6,8 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 
 | Preset | Title | Grid | Steps | Source voltages in steps | Temperatures in steps | Fermi pressure | `lessons/*.json` |
 | :--- | :--- | :--- | ---: | :--- | :--- | ---: | :--- |
-| `f1-materials-first-principles` | 0. Conductors, Insulators, Semiconductors & Semimetals | 70×40 | 4 | 0, 6, 4 | 0.15, 0.25 | 0.6 | in sync |
-| `f2-field-before-flow` | 1. Field Before Flow (First Lesson) | 70×40 | 4 | 0, 8, 14 | 0.25 | 0.6 | in sync |
+| `f1-materials-first-principles` | 0. Conductors, Insulators, Semiconductors & Semimetals | 70×40 | 4 | 0, 6, 4 | 0.25 | 0.6 | in sync |
+| `f2-field-before-flow` | 1. Field Before Flow (First Lesson) | 70×40 | 4 | 0, 8, -14 | 0.25 | 0.6 | in sync |
 | `f1-wide-vs-narrow` | 2. Wide vs. Narrow Wire (Resistance & Heating) | 70×40 | 4 | 8 | — | 0.6 | in sync |
 | `f3-energy-through-field` | 3. Energy Travels Through the Field (Poynting Flow) | 70×40 | 0 | — | — | 0.6 | in sync |
 | `f4-capacitor` | 4. Capacitor & Dielectric Polarization | 70×40 | 4 | 4, -4, 8 | — | 0.6 | in sync |
@@ -27,16 +27,16 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: metal, insulator, silicon, eraser; probes editable: yes
 - Default probes: voltmeter `V_bar` (21, 26.5) → (48, 26.5); ammeter `I_bar` (35, 23) → (35, 30)
-- Prediction: What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and a cold semiconductor?
+- Prediction: What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and an ordinary-gap semiconductor at the same temperature?
 
 ### Storyboard of `f1-materials-first-principles`
 
 | # | Label | V | T | Gate | Switch | Warmup | Dock | Material overrides | Electrode overrides | Cell patches | Prediction |
 | ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | 1. Inside a Conductor (Metal) | 0 | 0.15 | — | — | — | band | — | — | metal [22..47)×[24..29) | — |
-| 2 | 2. Inside an Insulator (Wide Bandgap) | 6 | 0.25 | — | — | — | band | Insulator bondSlots=1 bindingEnergy=4.5 | — | insulator [22..47)×[24..29) | — |
-| 3 | 3. Semiconductor vs. Semimetal (Closing the Gap) | 4 | 0.25 | — | — | — | band | Silicon bindingEnergy=0.04 | — | silicon [22..47)×[24..29) | — |
-| 4 | 4. Interactive Bandgap Explorer | 6 | 0.25 | — | — | — | band | Silicon bindingEnergy=1.1 | — | silicon [22..47)×[24..29) | yes |
+| 1 | 1. Inside a Conductor (Metal) | 0 | 0.25 | — | — | — | band | — | — | metal [22..46)×[24..28) | — |
+| 2 | 2. Inside an Insulator (Wide Bandgap) | 6 | 0.25 | — | — | — | band | Insulator bondSlots=1 bindingEnergy=4.5 | — | insulator [22..46)×[24..28) | — |
+| 3 | 3. Semiconductor vs. Semimetal (Closing the Gap) | 4 | 0.25 | — | — | — | band | Silicon bindingEnergy=0.04 | — | silicon [22..46)×[24..28) | — |
+| 4 | 4. Interactive Bandgap Explorer | 6 | 0.25 | — | — | — | band | Silicon bindingEnergy=1.1 | — | silicon [22..46)×[24..28) | yes |
 
 ## Lesson `f2-field-before-flow` — 1. Field Before Flow (First Lesson)
 
@@ -55,7 +55,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | 1 | 1. Thermal Motion vs. Net Current (0 V) | 0 | 0.25 | — | — | — | scope yt | — | — | — | — |
 | 2 | 2. Surface Charges Steer the Interior Field | 8 | 0.25 | — | — | — | band | — | — | — | — |
 | 3 | 3. Slow Electron Drift Inside a Fast Field | 8 | 0.25 | — | — | — | scope yt | — | — | — | — |
-| 4 | 4. Scaling Voltage & Reversing Polarity | 14 | 0.25 | — | — | — | scope yt | — | — | — | yes |
+| 4 | 4. Scaling Voltage & Reversing Polarity | -14 | 0.25 | — | — | — | scope yt | — | — | — | yes |
 
 ## Lesson `f1-wide-vs-narrow` — 2. Wide vs. Narrow Wire (Resistance & Heating)
 
@@ -74,7 +74,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | 1 | 1. Current Continuity: Wide vs. Narrow | 8 | — | — | — | — | scope yt | — | — | — | — |
 | 2 | 2. Concentration of Voltage Drop & Electric Field | 8 | — | — | — | — | band | — | — | — | — |
 | 3 | 3. Microscopic Collisions & Joule Heating | 8 | — | — | — | — | scope yt | — | — | — | — |
-| 4 | 4. Ohm's Law & Metallic Temperature Coefficient | 8 | — | — | — | — | scope xy | — | — | — | yes |
+| 4 | 4. Ohm's Law & Wire Cross-Section | 8 | — | — | — | — | scope xy | — | — | — | yes |
 
 ## Lesson `f3-energy-through-field` — 3. Energy Travels Through the Field (Poynting Flow)
 
@@ -103,7 +103,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | 1 | 1. Transient Charging Surge (RC Exponential) | 4 | — | — | — | — | scope yt | — | plus dc; minus dc | — | — |
 | 2 | 2. Electrostatic Energy Stored in the Gap | 4 | — | — | — | — | band | — | plus dc; minus dc | — | — |
 | 3 | 3. Discharging & Polarity Reversal | -4 | — | — | — | — | scope yt | — | plus dc; minus dc | — | — |
-| 4 | 4. AC Displacement Current Across an Insulator | 8 | — | — | — | — | scope yt | — | plus ac amp 8 f 0.25; minus ac amp 8 f 0.25 | — | yes |
+| 4 | 4. AC Displacement Current Across an Insulator | 8 | — | — | — | — | scope yt | — | plus ac amp 4 f 0.05 dc 0; minus ac amp 4 f 0.05 dc 0 | — | yes |
 
 ## Lesson `f5-inductor` — 5. Hollow-Core Coil Inductor & Magnetic Kick
 
@@ -126,7 +126,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 
 ## Lesson `f6-metal-temperature` — 6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)
 
-- Subtitle: Thermal energy accelerates classical conduction electrons across lattice potential barriers
+- Subtitle: Classical thermal speed and nuclear-dipole scattering in the displacementOnly regime
 - Scene: 70×40, preset source 3 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 840, Insulator 20, Contact 90, ContactMinus 90
 - World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`

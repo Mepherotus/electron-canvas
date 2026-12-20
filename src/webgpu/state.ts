@@ -11,6 +11,7 @@
  * - WHEN `updatePumpContacts` runs, THE state module SHALL synchronize `params.minusCentroid`, `plusCentroid`, `minusSiteCount`, `plusSiteCount`, `hasElectrodes`, and `hasAcElectrode` from `pump` via `writeParams()`.
  * - THE state module SHALL allocate `buffers.rho` as `[rho_total | Q_f | rho_pad]` (`3 * nRho` floats) and `buffers.accum` as `[J | rho | free]` (`nEx + nEy + 2 * nRho` `i32`s), plus `electrodeDrive`, `electrodeState` (`128` bytes), `padMeta`, and `padNodes`; host uploads (`create`, `syncMorphedState`) write `rho[0 .. nRho)` and `rho[2 * nRho .. 3 * nRho)` (`readSnapshot` reads `rho` and `rhoPad`), and every `uploadParticles` call with `fermiPressure > 0` requires `WebGPUEngine.refreshFreeDensity()` before stepping.
  * - WHEN `syncMorphedState(engine)` is called and any morphed particle, bond, site, contact, or electrode drive/pad array exceeds its existing `GPUBuffer` capacity, THE state module SHALL return `true` (`needsRebuild`) immediately without mutating counts/params or reallocating/destroying any `GPUBuffer`.
+ * - WHEN `syncMorphedState(engine)` applies an in-place morph, THE state module SHALL upload `engine.grid.rho` and `engine.padRho`, upload reconciled `Ex`/`Ey` into `buffers.fieldEB` at offset `0` leaving `Bz` at `(nEx + nEy) * 4` untouched, and upload `engine.grid.phi` into `buffers.phi`.
  * - WHEN `applySnapshot(s, target)` restores a `GpuSnapshot` into a `SimState`, THE state module SHALL validate particle, bond slot, field, and crossing-counter counts (`s.counters.length >= target.crossingCounters.length`) and copy particle, slot, field, counter, pump, and clock state into `target`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -940,6 +941,16 @@ export class GpuState {
         rhoData.set(engine.padRho, 2 * this.layout.nRho);
       }
       this.device.queue.writeBuffer(this.buffers.rho, 0, rhoData.buffer);
+    }
+
+    const eField = new Float32Array(this.layout.nEx + this.layout.nEy);
+    eField.set(engine.grid.ex, 0);
+    eField.set(engine.grid.ey, this.layout.nEx);
+    this.device.queue.writeBuffer(this.buffers.fieldEB, 0, eField.buffer);
+    if (this.layout.nRho > 0) {
+      const phiData = new Float32Array(this.layout.nRho);
+      phiData.set(engine.grid.phi, 0);
+      this.device.queue.writeBuffer(this.buffers.phi, 0, phiData.buffer);
     }
 
     this.padCount = drivePack.padCount;

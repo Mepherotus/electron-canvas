@@ -2,7 +2,7 @@
   "v": 1,
   "presetId": "f6-metal-temperature",
   "title": "6. Conductor Resistance vs. Temperature (Classical Drift vs. Quantum Metals)",
-  "subtitle": "Thermal energy accelerates classical conduction electrons across lattice potential barriers",
+  "subtitle": "Classical thermal speed and nuclear-dipole scattering in the displacementOnly regime",
   "scene": {
     "w": 70,
     "h": 40,
@@ -34,16 +34,16 @@
       "ry": 2
     }
   ],
-  "guidance": "Raise the surroundings temperature slider and observe both the vibrating atomic nuclei and the conduction electrons. In this classical particle-in-cell crystal, higher thermal speed (v_th ∝ √T) helps electrons skim smoothly over the periodic Gaussian core potential hills with smaller deflection angles, increasing current on I_metal—an illuminating contrast with quantum metals where electrons are already pinned at the Fermi speed.",
+  "guidance": "Raise the surroundings temperature slider and observe both the vibrating atomic nuclei and the conduction electrons. In this classical displacementOnly crystal, thermal lattice vibrations (⟨u²⟩ ∝ T) create oscillating nuclear-dipole scattering centers while higher classical thermal speed (v_th ∝ √T) shortens each electron’s deflection interaction time, so classical effusion and ballistic throughput rise and current on I_metal increases—an illuminating contrast with quantum metals where electrons are already pinned at the Fermi speed.",
   "prediction": {
     "prompt": "When temperature increases in this classical particle simulation, what happens to the electric current flow?",
     "options": [
-      "Current increases because thermal kinetic energy accelerates classical electrons across lattice potential barriers",
+      "Current increases because higher classical thermal speed (v_th ∝ √T) shortens deflection interaction time and raises ballistic effusion throughput past the vibrating nuclear dipoles",
       "Current decreases because vibrating lattice nuclei scatter conduction electrons more frequently",
       "Current stays constant because electron density does not change"
     ],
     "correctIndex": 0,
-    "explanation": "In a classical plasma/lattice simulation, electrons move at thermal speeds v_th ∝ √T. Heating the wire gives classical electrons higher kinetic energy relative to the fixed Gaussian core potential hills, reducing large-angle Rutherford/core deflections and increasing drift current. In real quantum metals, Pauli exclusion already locks conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance."
+    "explanation": "In this classical displacementOnly simulation, electrons interact with oscillating thermal nuclear dipoles rather than a fixed periodic core potential: lattice vibrations (⟨u²⟩ ∝ T) provide the scattering and higher temperature raises the classical electron thermal speed v_th ∝ √T. Faster classical electrons spend less time inside each nuclear dipole’s interaction range, so classical effusion/ballistic throughput increases and drift current rises. In real quantum metals, Pauli exclusion already pins conduction electrons at the huge Fermi velocity (~10⁶ m/s) regardless of temperature, so heating only amplifies lattice phonon vibrations and increases resistance."
   },
   "uiProfile": {
     "showVoltageSlider": true,
