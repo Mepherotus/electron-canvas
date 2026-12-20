@@ -617,3 +617,63 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** RTX duration estimate predates the expanded 82-job collector/8-worker GPU contention; blocker root cause was misattributed before the H1 trace.
 - **Proposed fix:** `AGENTS.md` §1 → update `test:long:rtx` expected wall time for the 82-job suite at `EC_RTX_WORKERS=8`; `scripts/measure.ts` → retain `TRANSIENT_EXECUTION_CONTEXT_RE` readiness retry (committed in `ec742b0`).
 - **Status:** adopted → `AGENTS.md` §1 (updated 82-job `test:long:rtx` and named subset wall-time estimates); `scripts/measure.ts` H1 readiness retry retained (`ec742b0`)
+
+### 2026-12-20 | 6A-R | minor | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Writing the `syncTemperatureSliderBounds` test for the `"0.05"` minimum on a Vacuum-only scene.
+- **Friction:** The handoff calls `sandbox-editor` "Vacuum-only", but `buildSandboxScene` (`src/ui/experiments.ts:322-339`) paints Metal leads and contact pads, so `computeMaxFreeDensity` is `1` and `getMinStableTemperature()` is `0.25`; the `"0.05"` minimum only occurs after clearing the scene.
+- **Impact:** One test adjustment; no product change or weakened assertion.
+- **Workaround:** Cleared the sandbox scene with `session.clearScene()` before asserting `slider.min === "0.05"`.
+- **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` Functional Description C1 / app seam bullets describe `sandbox-editor` as Vacuum-only.
+- **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` app seam bullet → say "Vacuum-only scene (for example `sandbox-editor` after `clearScene()`)".
+- **Status:** open
+
+### 2026-12-20 | 6A-R | minor | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Wiring the `temperatureClampNotice` flush in `BrowserApp`.
+- **Friction:** The handoff names `BrowserApp.resetMaterialParameters`, but `BrowserApp` only exposed `resetActiveMaterial`; no method with the former name existed in `src/ui/app.ts`.
+- **Impact:** Small API addition; no behavior break.
+- **Workaround:** Added `BrowserApp.resetMaterialParameters(code?, doc?)` and delegated `resetActiveMaterial(doc?)` to it.
+- **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` C1 caller list uses a method name that was not present in the tree.
+- **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` C1 app bullet → name `resetActiveMaterial` or state that `resetMaterialParameters` must be added.
+- **Status:** open
+
+### 2026-12-20 | 6A-R | blocker | environment
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running the mandatory named RTX subset `timeout 20m npm run test:long:rtx:l04` (`tests/long/l04-capacitor-12k.test.ts`, 21 jobs) immediately after the green 85-job `npm run test:long:rtx` gate.
+- **Friction:** `npm run test:long:rtx:l04` exited `1` before any test or job ran: `TypeError: fetch failed` / `ConnectTimeoutError: Connect Timeout Error (attempted address: 127.0.0.1:9333, timeout: 10000ms)` during suite setup in `tests/long/l04-capacitor-12k.test.ts` (3 tests skipped, 10.59 s). No measured values were produced for the 18 DC + 3 AC subset jobs. The 85-job full RTX run had finished ~12 s earlier with `85/85` jobs and `39/39` tests green.
+- **Impact:** Mandatory gate stop; Phase `6A-R` set `BLOCKED` before the CDP visual gate, mutation baseline/hardened, `DEBT-15` closeout, and commits.
+- **Workaround:** none — blocked; left all changes uncommitted in the working tree and recorded the measured results in the `6A-R` ladder note.
+- **Suspected cause:** Chrome CDP on `127.0.0.1:9333` was not accepting connections when the second `gpu-session.mjs --adapter nvidia` session started back-to-back; possible teardown/startup race after the preceding 85-job RTX run.
+- **Proposed fix:** `scripts/gpu-session.mjs` → poll/retry CDP `/json/version` readiness after launching Chrome (and/or before failing the child env handoff) instead of exposing an endpoint that times out after 10 s.
+- **Status:** open
+
+### 2026-12-20 | 6A-R | none | environment
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Resuming Phase 6A-R from `W2_IMPL_IN_PROGRESS` after the `Unblock 2026-12-20` authorization and re-running both RTX gates.
+- **Friction:** None on the previously blocked path: `timeout 20m npm run test:long:rtx:l04` passed `21/21` jobs `3/3` tests in `284.4 s`, and `timeout 20m npm run test:long:rtx` passed `85/85` jobs `39/39` tests in `684.4 s`; the `ConnectTimeoutError 127.0.0.1:9333` blocker did not recur. Resolution of the prior blocker: H1 was a transient loopback stall after the preceding long RTX run, and latent H3 (`summarizeLessonContracts` consuming `l04AcStep3` before `l04DcMatrix`, plus missing `L04_MATRIX_OPTIONS` opt-outs) was fixed and verified (`21/21` matrix jobs).
+- **Impact:** Confirms the prior gate stop is cleared; no retries needed during this resume.
+- **Workaround:** Ran the two RTX gates sequentially with scratch logs in `/tmp/ec-*.log`.
+- **Suspected cause:** Transient Chrome CDP teardown/startup race between back-to-back RTX sessions, as diagnosed in the Unblock note.
+- **Proposed fix:** `scripts/gpu-session.mjs` → poll/retry CDP `/json/version` readiness across consecutive launches instead of exposing an endpoint that can time out after 10 s.
+- **Status:** open
+
+### 2026-12-20 | 6A-R | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running `npm run mutation:verify` on the 8 mutation specs after Commit 1.
+- **Friction:** `docs/audits/6A-R-mutants.json` A3 prechecked `0 INVALID` under `--reference`, but against the implemented tree `node scripts/mutation-precheck.mjs docs/audits/6A-R-mutants.json` reported `[INVALID] A3 (tsc_compile_error): src/ui/sessionController.ts TS18048: 'session.worldOverrides' is possibly 'undefined'`. The mutated `if (false && session.world.surroundingsTemperature < minStableT)` made the block unreachable, so TypeScript stopped narrowing the `session.worldOverrides?.surroundingsTemperature` guard inside it.
+- **Impact:** One precheck retry before baseline; no test or threshold changed.
+- **Workaround:** Changed only A3 `mutatedSnippet` to `const minStableT = 0;\n    if (session.world.surroundingsTemperature < minStableT) {` while preserving `originalSnippet`; `mutation:verify` then reported OK and baseline/hardened killed A3 via the analytical oracle.
+- **Suspected cause:** `scripts/mutation-precheck.mjs --reference` treats a missing target or zero-match snippet as `SKIPPED`, so the mutant's TypeScript validity was never exercised before the implementation existed.
+- **Proposed fix:** `scripts/mutation-precheck.mjs` → in `--reference` mode, still typecheck mutated overlays when `originalSnippet` is absent so spec authors catch TS-invalid mutants before implementation.
+- **Status:** open
+
+### 2026-12-20 | 6A-R | minor | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Executing the 6A-R CDP visual gate step 2 (inject `v: 2` edited snapshot with `surroundingsTemperature: 0.12`, call `Page.reload`, inspect `#toast` before the `1800 ms` hide timer).
+- **Friction:** Following the handoff literally (write `localStorage` in the live app tab then `Page.reload`) loses the injected snapshot: the unloading page's `pagehide` listener calls `persistSession`, which clears `STORAGE_KEY` for a pristine session before the reload document starts. The gate only works when the live tab is detached (opened from `#e=`) so `snapshotDetached` makes `persistSession` return early, then `history.replaceState(null, '', '/')` before writing `localStorage` and reloading.
+- **Impact:** One extra harness step; no product change or weakened assertion.
+- **Workaround:** Loaded L01 step 0 via the generated `#e=` share hash (`snapshotDetached`), called `history.replaceState(null, '', '/')`, wrote the edited f8 snapshot to `electron-canvas:experiment-state:v2`, called `Page.reload`, and inspected the visible toast at `826 ms` after reload (before the `1800 ms` timer).
+- **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` CDP visual gate bullet assumes `localStorage` writes survive `Page.reload` despite the app's `pagehide` persistence handler.
+- **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` CDP visual gate bullet → specify opening the app detached (share hash) and calling `history.replaceState` to `/` before injecting `localStorage` and reloading, or injecting from a static same-origin page.
+- **Status:** open
