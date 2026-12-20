@@ -332,3 +332,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The stage contract assumes every slice has Stage headings. The stage search roots omit `docs/llms.txt`. Grep omits long matching lines (also reported under TOOLS-6).
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md` → say what G1 does when the slice has no Stage headings, and to Read any line Grep elides. `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `docs/llms.txt`.
 - **Status:** adopted → `scripts/goldfish-guard.mjs`, `.agents/tools/repo-tools/src/core.mjs`, `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md`, `tests/scripts/repo-tools.test.ts`
+
+### 2026-12-20 | 6A-R | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase 6A-R.
+- **Friction:** G1 reported "Grep omitted several long matching lines (prose strings and `@invariants`), so some needed separate Reads or stayed unread." G2 reported "no shell, so the G2-1 job counts and the G2-3 Undo crash are traced from source, not run." G4 reported "the guard denied one Glob for docs/audits/*-mutation-report.json, so I did not check the PHYS-2B receipt." G3 and G5 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/3/7, G2 0/3/2, G3 1/1/2, G4 0/4/2, G5 0/1/2 (Blocker/Major/Nit).
+- **Impact:** No restarts. Some of G1's elided lines stayed unread. G2's job counts and Undo crash are unexecuted. G4 did not check the PHYS-2B receipt.
+- **Workaround:** G1 used separate Reads for some lines. G2 traced both from source. G4: none, the check was left undone.
+- **Suspected cause:** Grep omits long matching lines (also reported under TOOLS-6 and 6.0). Stage subagents have only Read, Grep, Glob and Write. The guard's allowed audit paths cover `docs/audits/*-mutants.json` but apparently not `*-mutation-report.json`.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md` → require a Read of every line Grep elides, and have stages label untested runtime claims as traced from source. `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → allow `docs/audits/*-mutation-report.json` if stages are meant to check receipts.
+- **Status:** open
