@@ -342,3 +342,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Grep omits long matching lines (also reported under TOOLS-6 and 6.0). Stage subagents have only Read, Grep, Glob and Write. The guard's allowed audit paths cover `docs/audits/*-mutants.json` but apparently not `*-mutation-report.json`.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md` → require a Read of every line Grep elides, and have stages label untested runtime claims as traced from source. `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → allow `docs/audits/*-mutation-report.json` if stages are meant to check receipts.
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md` (require `Read` on elided Grep lines, label unexecuted runtime traces, and clarify `*-mutation-report.json` is intentionally outside Goldfish search roots per `tests/scripts/repo-tools.test.ts`)
+
+### 2026-12-20 | 6B | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase 6B.
+- **Friction:** G3 reported "several Grep hits on long header and ledger lines came back as \"[Omitted long matching line]\", so I had to Read those files to see them." G1, G2, G4 and G5 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/2/4, G2 0/5/3, G3 0/4/4, G4 0/6/1, G5 0/1/1 (Blocker/Major/Nit).
+- **Impact:** No restarts. G3 needed extra Reads.
+- **Workaround:** G3 Read the affected files.
+- **Suspected cause:** Grep omits long matching lines (also reported under TOOLS-6, 6.0 and 6A-R). The 6A-R fix (Read every elided line) covers the workaround, not the omission.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` and `@module` headers → wrap or split very long ledger and header lines where the format allows, so Grep returns them; otherwise accept the extra Read and close as covered by the 6A-R adoption.
+- **Status:** open

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "6B",
+  "description": "Semantic mutation specification for Phase 6B (Curriculum Block B: L06–L08): LessonStep.voltageMapMode application & omission-reset and snapshot restore fallback (src/ui/sessionController.ts), per-step voltageMapMode schema validation (src/ui/share.ts), L06 stepIndex 3 semimetal bandgap collapse override (src/ui/experiments.ts), and L07 stepIndex 1 inclusive stride-2 cellPatches dopant clearance (src/ui/experiments.ts). B4 and B5 target tests/ui/experiments.test.ts (no static JSON corpus comparison) so every kill proves its dedicated oracle. Snippets are pinned verbatim in Phase 6B of docs/IMPLEMENTATION-LADDER.md and touch 0 upstream mutant snippets across 6A-R, PHYS-1C, and PHYS-3.",
+  "mutants": [
+    {
+      "id": "B1",
+      "targetFile": "src/ui/sessionController.ts",
+      "targetTest": "tests/ui/storyboard.test.ts",
+      "archetype": "lesson-step-voltage-map-mode-apply-and-reset",
+      "originalSnippet": "    this.voltageMapMode = step.voltageMapMode ?? 'potential';",
+      "mutatedSnippet": "    if (step.voltageMapMode) {\n      this.voltageMapMode = step.voltageMapMode;\n    }",
+      "failureMode": "SimulationSession.applyLessonStep fails to reset voltageMapMode back to 'potential' when stepping from a 'rho' step (L07 stepIndex 3 or L08 stepIndex 0 / 3) onto a step that omits voltageMapMode, leaking Charge rho rendering onto subsequent potential-mode steps.",
+      "analyticalOracle": "tests/ui/storyboard.test.ts f8-pn-diode voltageMapMode transition oracle: applyLessonStep(0) sets session.voltageMapMode === 'rho', applyLessonStep(1) (omits voltageMapMode) resets session.voltageMapMode === 'potential', applyLessonStep(3) sets session.voltageMapMode === 'rho', and applyLessonStep(2) resets session.voltageMapMode === 'potential'."
+    },
+    {
+      "id": "B2",
+      "targetFile": "src/ui/sessionController.ts",
+      "targetTest": "tests/ui/storyboard.test.ts",
+      "archetype": "from-serialized-voltage-map-mode-restore-and-fallback",
+      "originalSnippet": "    if (state.voltageMapMode !== undefined) {\n      session.voltageMapMode = state.voltageMapMode;\n    } else if (fallbackStep?.voltageMapMode !== undefined) {\n      session.voltageMapMode = fallbackStep.voltageMapMode;\n    }",
+      "mutatedSnippet": "    if (state.voltageMapMode !== undefined) {\n      session.voltageMapMode = 'potential';\n    } else if (fallbackStep?.voltageMapMode !== undefined) {\n      session.voltageMapMode = 'potential';\n    }",
+      "failureMode": "SimulationSession.fromSerializedState drops persisted state.voltageMapMode and ignores fallbackStep.voltageMapMode on snapshots lacking top-level voltageMapMode whose steps carry voltageMapMode (or omit steps), resetting restored L07 stepIndex 3 / L08 stepIndex 0 & 3 sessions to 'potential'.",
+      "analyticalOracle": "tests/ui/storyboard.test.ts voltageMapMode serialization round-trip oracle: f8-pn-diode after applyLessonStep(0) round-trips state.voltageMapMode === 'rho' through toSerializedState()/fromSerializedState(), and a snapshot with only the top-level voltageMapMode field deleted at stepIndex: 0 (steps still carrying voltageMapMode: 'rho') restores session.voltageMapMode === 'rho' via fallbackStep."
+    },
+    {
+      "id": "B3",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "validate-step-voltage-map-mode-enum",
+      "originalSnippet": "      if (\n        step.voltageMapMode !== undefined &&\n        step.voltageMapMode !== 'potential' &&\n        step.voltageMapMode !== 'rho'\n      ) {\n        return null;\n      }",
+      "mutatedSnippet": "      if (\n        step.voltageMapMode !== undefined &&\n        step.voltageMapMode !== 'potential' &&\n        step.voltageMapMode !== 'rho'\n      ) {\n        void step.voltageMapMode;\n      }",
+      "failureMode": "validateSerializedExperimentState accepts arbitrary invalid step.voltageMapMode strings or non-string payloads instead of returning null.",
+      "analyticalOracle": "tests/ui/share.test.ts voltageMapMode schema validation oracle: accepts undefined, 'potential', and 'rho' on both top-level state.voltageMapMode and step.voltageMapMode, and returns null when step.voltageMapMode is an unknown string such as 'invalid-mode' or a non-string value."
+    },
+    {
+      "id": "B4",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "l06-step3-semimetal-binding-energy-override",
+      "originalSnippet": "        materialOverrides: {\n          [MaterialCode.Silicon]: { bindingEnergy: 0.02 },\n        },",
+      "mutatedSnippet": "        materialOverrides: {\n          [MaterialCode.Silicon]: { bindingEnergy: 1.1 },\n        },",
+      "failureMode": "L06 (f7-silicon-temperature) stepIndex 3 fails to collapse Silicon bindingEnergy to 0.02 eV via materialOverrides, keeping a wide bandgap instead of demonstrating the semiconductor-to-semimetal threshold.",
+      "analyticalOracle": "tests/ui/experiments.test.ts Block B L06 structural contract: steps[0..2] omit Silicon bindingEnergy overrides (retaining canonical DEFAULT_MATERIALS[Silicon].bindingEnergy === 2.70 eV at T = 0.25, 0.45, 0.65 eV) and steps[3] sets materialOverrides[MaterialCode.Silicon].bindingEnergy === 0.02 at T = 0.25 eV."
+    },
+    {
+      "id": "B5",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "l07-step1-inclusive-stride2-cell-patches",
+      "originalSnippet": "          { x0: 29, y0: 27, x1: 41, y1: 33, material: 'donor', stride: 2 },\n          { x0: 29, y0: 16, x1: 41, y1: 22, material: 'silicon' },",
+      "mutatedSnippet": "          { x0: 29, y0: 27, x1: 42, y1: 33, material: 'donor', stride: 1 },\n          { x0: 29, y0: 16, x1: 42, y1: 22, material: 'silicon' },",
+      "failureMode": "L07 (f7b-extrinsic-doping) stepIndex 1 uses half-open x1 = 42 (overwriting the x = 42 Metal contact face via inclusive morphSceneCells bounds) and solid stride = 1 doping instead of inclusive [29..41] x [27..33] stride = 2 Donor doping.",
+      "analyticalOracle": "tests/ui/experiments.test.ts Block B L07 structural & dopant-clearance contract: steps[1].cellPatches match inclusive x1 = 41 with stride = 2 on top bar [29..41] x [27..33] and silicon reset on bottom bar [29..41] x [16..22]; applying steps[1].cellPatches via applyPatchMaterials yields exactly 18 Donor sites all at even (x, y) >= 1 cell clear of Metal leads and leaves x = 28 and x = 42 pure Metal."
+    }
+  ]
+}
