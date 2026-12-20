@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-1C-mutants.json",
   "mutantsSha256": "c7bf0de37bdb97f6358bd9061f7a5da7001b64994d4e95c00afd355f6ca42d82",
-  "gitHead": "fb0196c081fd641ef02ba329a198993e93a2d920",
-  "updatedAt": "2026-12-20T17:15:40.539Z",
+  "gitHead": "b7ea400c0fc24fb5bd0eda4ab5609bbf1edcad1c",
+  "updatedAt": "2026-12-20T22:01:04.220Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -130,7 +130,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-20T17:15:40.539Z",
+      "timestamp": "2026-12-20T22:01:04.220Z",
       "typecheckRan": true,
       "counts": {
         "total": 10,
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4.019999980926514 to be less than 4 | at tests/gpu/push.test.ts:243:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/push.test.ts:214:5",
-          "durationMs": 22496
+          "durationMs": 5964
         },
         {
           "id": "C2",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.0799999237060547 to be less than 3 | at tests/gpu/push.test.ts:283:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/push.test.ts:252:5",
-          "durationMs": 22467
+          "durationMs": 5816
         },
         {
           "id": "C3",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected -0.036092814058065414 to be -0.0841287150979042 // Object.is equality | at tests/gpu/push.test.ts:340:24 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/push.test.ts:292:5",
-          "durationMs": 26418
+          "durationMs": 5719
         },
         {
           "id": "C4",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4 to be close to 2, received difference is 2, but expected 5e-10 | at tests/webgpu/evaluators.test.ts:783:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2442
+          "durationMs": 2196
         },
         {
           "id": "C5",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2 to be close to 50, received difference is 48, but expected 5e-10 | at tests/webgpu/evaluators.test.ts:800:59 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2444
+          "durationMs": 2340
         },
         {
           "id": "C6",
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4.602939841643092 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:535:31 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fields.test.ts:452:7",
-          "durationMs": 85148
+          "durationMs": 82724
         },
         {
           "id": "C7",
@@ -214,7 +214,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 11.861457575694658 to be less than 0.00001 | at tests/gpu/tier1-fields.test.ts:535:31 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fields.test.ts:452:7",
-          "durationMs": 82512
+          "durationMs": 82298
         },
         {
           "id": "C8",
@@ -224,8 +224,8 @@
           "diffHash": "1bf5f7380768",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be 16 // Object.is equality | at tests/ui/experiments.test.ts:299:25 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3382
+          "failingAssertion": "AssertionError: expected +0 to be 16 // Object.is equality | at tests/ui/experiments.test.ts:310:25 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3456
         },
         {
           "id": "C9",
@@ -235,8 +235,8 @@
           "diffHash": "c7ba17792078",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 16 to be 130 // Object.is equality | at tests/ui/experiments.test.ts:300:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3338
+          "failingAssertion": "AssertionError: expected 16 to be 130 // Object.is equality | at tests/ui/experiments.test.ts:311:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3474
         },
         {
           "id": "C10",
@@ -246,8 +246,8 @@
           "diffHash": "de4c876e1388",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.2 to be 0.45 // Object.is equality | at tests/ui/experiments.test.ts:339:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1723
+          "failingAssertion": "AssertionError: expected 0.2 to be 0.45 // Object.is equality | at tests/ui/experiments.test.ts:350:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2145
         }
       ]
     }

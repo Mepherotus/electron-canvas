@@ -677,3 +677,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `.agent/tmp/phase-6A-R-handoff.md` CDP visual gate bullet assumes `localStorage` writes survive `Page.reload` despite the app's `pagehide` persistence handler.
 - **Proposed fix:** `.agent/tmp/phase-6A-R-handoff.md` CDP visual gate bullet → specify opening the app detached (share hash) and calling `history.replaceState` to `/` before injecting `localStorage` and reloading, or injecting from a static same-origin page.
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §1 (document detached `#e=` / static same-origin `localStorage` injection rule for CDP visual gates)
+
+### 2026-12-20 | 6B | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Running the Phase 6B CDP visual review on `#e=` snapshots for `L06`–`L08` steps `0..3` at `1920x1080` and `390x844`.
+- **Friction:** `scripts/cdp-visual-check.mjs` `waitForAppReady` resolves as soon as `#experiment-select` has options, but `initApp` populates that dropdown before its startup `applyLessonStep(session.activeStepIndex)`. For `L07` steps with `cellPatches`, that startup step awaits `prepareLessonStep` GPU `syncTo`, so the first captures showed the pre-update DOM (default `1.0 V` slider, gate/switch controls, blank canvas, missing step tabs and callouts) with `PASS` and zero console errors.
+- **Impact:** One full 12-state capture pass discarded and rerun; screenshots could not be trusted without a manual check.
+- **Workaround:** Imported `runVisualCheck` with a wrapped `createDefaultTransport` that delays `Page.captureScreenshot` by `1200 ms` so startup `applyLessonStep`, `updateUI`, `storyboard.syncAll`, and the next render frame settle before capture; all 12 states then rendered correctly.
+- **Suspected cause:** `waitForAppReady` (`scripts/cdp-visual-check.mjs`) treats dropdown option count as full startup readiness, which is false for storyboard steps whose `applyLessonStep` awaits GPU synchronization.
+- **Proposed fix:** `scripts/cdp-visual-check.mjs` `READINESS_EXPRESSION` / `waitForAppReady` → wait for a post-startup readiness marker (for example a `data-app-ready` attribute set after the startup `applyLessonStep` and `updateUI` at the end of `initApp`) or add a post-ready settle delay option before `Page.captureScreenshot`.
+- **Status:** open
+
+### 2026-12-20 | 6B | minor | spec
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Visually verifying `L08` `stepIndex 3` `W_dep` widening alongside the `Charge rho` overlay and `X-Y` scope.
+- **Friction:** `runVisualCheck` captures the clean-load state while the simulation is paused at `t = 0`, before `1,600` warm + `600` window steps; the 1D Band dock badge therefore showed `W_dep = 5.7 cells` on injected band-dock views of `stepIndex 0/2/3` (same paused initial profile), while the handoff asked the visual gate to verify `W_dep` widening on `stepIndex 3`. The widening itself passed numerically in the Dawn Tier 2 and 3-seed RTX tests (`13.364 / 7.023 = 1.90x`).
+- **Impact:** Needed an extra injected band-dock snapshot to inspect the badge/layout; no code or threshold change.
+- **Workaround:** Captured `6b-l08-s{0,2,3}-band` states with `activeDockTab: 'band'` for layout/badge inspection and relied on the numeric `depletionWidthCells` contracts for the widening ratio; documented in the `6B` ladder note.
+- **Suspected cause:** `.agent/tmp/phase-6B-handoff.md` visual review bullet does not distinguish layout verification (clean load) from steady-state measurement (`W_dep` after warmup).
+- **Proposed fix:** `.agent/tmp/phase-6B-handoff.md` visual review bullet → state that clean-load screenshots verify `Charge rho`/Band/`X-Y` layout and `W_dep` badge presence, while `W_dep` widening is verified by `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts` (or add a post-load warmup/step hook to `runVisualCheck`).
+- **Status:** open

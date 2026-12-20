@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/6B-mutants.json",
+  "mutantsSha256": "6ecaa106146aa5f64339e001b3d221b2196b55adf9bc8245dfe367d594eee885",
+  "gitHead": "b7ea400c0fc24fb5bd0eda4ab5609bbf1edcad1c",
+  "updatedAt": "2026-12-20T21:47:51.752Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-20T21:47:32.381Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 5,
+        "KILLED": 5,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "B1",
+          "archetype": "lesson-step-voltage-map-mode-apply-and-reset",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "bc82d99854a0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'rho' to be 'potential' // Object.is equality | at tests/ui/storyboard.test.ts:246:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4681
+        },
+        {
+          "id": "B2",
+          "archetype": "from-serialized-voltage-map-mode-restore-and-fallback",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "860936b2c2a1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'potential' to be 'rho' // Object.is equality | at tests/ui/storyboard.test.ts:256:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4752
+        },
+        {
+          "id": "B3",
+          "archetype": "validate-step-voltage-map-mode-enum",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "9f08e4c943b0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:740:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2753
+        },
+        {
+          "id": "B4",
+          "archetype": "l06-step3-semimetal-binding-energy-override",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "1923e125aede",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.1 to be 0.02 // Object.is equality | at tests/ui/experiments.test.ts:520:88 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4326
+        },
+        {
+          "id": "B5",
+          "archetype": "l07-step1-inclusive-stride2-cell-patches",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "5b11a584d580",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:621:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2480
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-20T21:47:51.752Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 5,
+        "KILLED": 5,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "B1",
+          "archetype": "lesson-step-voltage-map-mode-apply-and-reset",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "bc82d99854a0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'rho' to be 'potential' // Object.is equality | at tests/ui/storyboard.test.ts:246:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3786
+        },
+        {
+          "id": "B2",
+          "archetype": "from-serialized-voltage-map-mode-restore-and-fallback",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "860936b2c2a1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'potential' to be 'rho' // Object.is equality | at tests/ui/storyboard.test.ts:256:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3873
+        },
+        {
+          "id": "B3",
+          "archetype": "validate-step-voltage-map-mode-enum",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "9f08e4c943b0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:740:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2158
+        },
+        {
+          "id": "B4",
+          "archetype": "l06-step3-semimetal-binding-energy-override",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "1923e125aede",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1.1 to be 0.02 // Object.is equality | at tests/ui/experiments.test.ts:520:88 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3580
+        },
+        {
+          "id": "B5",
+          "archetype": "l07-step1-inclusive-stride2-cell-patches",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "5b11a584d580",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:621:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2182
+        }
+      ]
+    }
+  }
+}
