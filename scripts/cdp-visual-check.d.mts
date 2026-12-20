@@ -41,6 +41,7 @@ export interface VisualCheckOptions {
   outDir?: string;
   label?: string;
   timeoutMs?: number;
+  settleMs?: number;
   pollIntervalMs?: number;
   viewports?: readonly Viewport[];
   reload?: boolean;
@@ -53,6 +54,7 @@ export interface ParsedCliArgs {
   out: string;
   label: string;
   timeoutMs: number;
+  settleMs: number;
   session: 'nvidia' | 'intel';
 }
 

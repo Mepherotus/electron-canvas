@@ -42,6 +42,7 @@ function createFakeTransport(opts: FakeHarnessOptions = {}) {
   const wsUrl = opts.wsUrl ?? `ws://127.0.0.1:9222/devtools/page/${targetId}`;
   const readiness = [...(opts.readinessSequence ?? [{ optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none' }])];
   const steps: string[] = [];
+  const sleepCalls: number[] = [];
   const writtenFiles = new Map<string, Buffer>();
   const listeners: CdpEventListener[] = [];
   let nowMs = 1000;
@@ -125,6 +126,8 @@ function createFakeTransport(opts: FakeHarnessOptions = {}) {
       writtenFiles.set(normalized, data);
     },
     async sleep(ms: number): Promise<void> {
+      sleepCalls.push(ms);
+      steps.push(`SLEEP ${ms}`);
       nowMs += Math.max(ms, clockStep);
     },
     now(): number {
@@ -132,7 +135,7 @@ function createFakeTransport(opts: FakeHarnessOptions = {}) {
     },
   };
 
-  return { transport, steps, writtenFiles, emit };
+  return { transport, steps, sleepCalls, writtenFiles, emit };
 }
 
 describe('cdp-visual-check: contract header & CLI parsing', () => {
@@ -149,6 +152,7 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       out: 'artifacts/visual',
       label: 'visual',
       timeoutMs: 20000,
+      settleMs: 0,
       session: 'intel',
     });
 
@@ -163,6 +167,8 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
         'ux2-before',
         '--timeout-ms',
         '15000',
+        '--settle-ms',
+        '1200',
         '--session',
         'intel',
       ]),
@@ -172,10 +178,13 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       out: 'artifacts/ux2',
       label: 'ux2-before',
       timeoutMs: 15000,
+      settleMs: 1200,
       session: 'intel',
     });
 
     expect(() => parseArgs(['--session', 'bogus'])).toThrow(/expected nvidia or intel/);
+    expect(() => parseArgs(['--settle-ms', '-1'])).toThrow(/Invalid --settle-ms/);
+    expect(() => parseArgs(['--settle-ms', 'abc'])).toThrow(/Invalid --settle-ms/);
   });
 });
 
@@ -256,7 +265,9 @@ describe('cdp-visual-check: step order & readiness polling', () => {
       'CDP Page.enable',
       'CDP Page.navigate http://127.0.0.1:8124/?probe=1#test',
       'CDP Runtime.evaluate',
+      'SLEEP 50',
       'CDP Runtime.evaluate',
+      'SLEEP 50',
       'CDP Runtime.evaluate',
       'CDP Emulation.setDeviceMetricsOverride 1920x1080',
       'CDP Page.captureScreenshot png',
@@ -292,6 +303,19 @@ describe('cdp-visual-check: step order & readiness polling', () => {
     expect(writtenFiles.size).toBe(0);
     expect(steps.at(-2)).toBe('WS close');
     expect(steps.at(-1)).toBe('HTTP GET /json/close/TAB-42');
+  });
+
+  it('waits settleMs after waitForAppReady and before capturing viewports when settleMs > 0', async () => {
+    const { transport, steps, sleepCalls } = createFakeTransport();
+    const res = await runVisualCheck({ settleMs: 1200 }, transport);
+    expect(res.ok).toBe(true);
+    expect(sleepCalls).toEqual([1200]);
+    const evalIdx = steps.indexOf('CDP Runtime.evaluate');
+    const settleIdx = steps.indexOf('SLEEP 1200');
+    const metricsIdx = steps.indexOf('CDP Emulation.setDeviceMetricsOverride 1920x1080');
+    expect(evalIdx).toBeGreaterThan(-1);
+    expect(settleIdx).toBe(evalIdx + 1);
+    expect(metricsIdx).toBe(settleIdx + 1);
   });
 });
 

@@ -116,7 +116,7 @@ Steps (`0`-based `stepIndex`; uniform `+6 V`; `activeDockTab: 'scope'`, `scopeMo
 | 2 | `step-3` | `0.65 eV` | none (`E_b = 2.70 eV`) | `c3-hot-si` |
 | 3 | `step-4` | `0.25 eV` | `materialOverrides[MaterialCode.Silicon] = { bindingEnergy: 0.02 }` | `c4-semimetal` |
 
-`stepIndex 1` adds `protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }]`; `stepIndex 2` has `spotlightRect: null`; `stepIndex 3` has `showPrediction: true`.
+`stepIndex 0`, `1`, and `3` carry `protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }]`; `stepIndex 2` omits `protectRects` and sets `spotlightRect: null`; `stepIndex 3` sets `showPrediction: true`.
 
 ## `f7b-extrinsic-doping` (`L07`, `70x40`)
 

@@ -84,7 +84,7 @@ The app ships the curated lessons below (the authoritative list and count is `le
 | 3 | `f3-energy-through-field` | Energy flows through the surrounding field ($\mathbf{S} = \mathbf{E} \times \mathbf{B}/\mu_0$), not the wire bulk. |
 | 4 | `f4-capacitor` | Charge on parallel plates, displacement current and dielectric polarization. |
 | 5 | `f5-inductor` | Coil flux build-up and the Faraday kick when the switch opens. |
-| 6 | `f6-metal-temperature` | Metal resistance rising with temperature. |
+| 6 | `f6-metal-temperature` | Classical lattice-vibration effusion vs. quantum metallic resistance with temperature. |
 | 7 | `f7-silicon-temperature` | Thermal bond ionization in intrinsic silicon (thermistor behaviour). |
 | 8 | `f7b-extrinsic-doping` | Donor electron conduction versus acceptor vacancy hopping ([ADR-0005](docs/adr/0005-non-particle-holes-as-bond-vacancies.md)). |
 | 9 | `f8-pn-diode` | Depletion, built-in barrier, forward/reverse bias and rectification. |

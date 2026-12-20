@@ -6,7 +6,7 @@
  * @invariants
  * - WHEN `--url`, `--cdp`, or target `webSocketDebuggerUrl` does not have hostname `127.0.0.1`, THE helper SHALL refuse and throw before sending any request to that endpoint.
  * - WHEN running a visual check, THE helper SHALL open `about:blank` via `PUT /json/new?about:blank`, activate the tab via `GET /json/activate/<id>`, clear origin storage via `Storage.clearDataForOrigin` while still on `about:blank`, and only then navigate to `--url`.
- * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires.
+ * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires, and WHEN `--settle-ms` / `settleMs > 0` is given SHALL wait `settleMs` after readiness so async startup steps (such as `cellPatches` GPU sync) finish before `Page.captureScreenshot`.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
  * - WHEN the check finishes or throws after tab creation, THE helper SHALL always close the CDP session and invoke `GET /json/close/<id>` in `finally`.
  * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `intel`: screenshots are light work, so the RTX stays parked) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
@@ -34,6 +34,7 @@ const DEFAULT_CDP = 'http://127.0.0.1:9222';
 const DEFAULT_OUT = 'artifacts/visual';
 const DEFAULT_LABEL = 'visual';
 const DEFAULT_TIMEOUT_MS = 20000;
+const DEFAULT_SETTLE_MS = 0;
 const DEFAULT_POLL_INTERVAL_MS = 50;
 const DEFAULT_SESSION_ADAPTER = 'intel';
 const SESSION_ADAPTERS = new Set(['nvidia', 'intel']);
@@ -71,7 +72,7 @@ export function assertLoopback127(rawUrl, flagName = '--url', allowWs = false) {
 }
 
 /**
- * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--session`, `--adapter`).
+ * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--settle-ms`, `--session`, `--adapter`).
  */
 export function parseArgs(argv = []) {
   const out = {
@@ -80,6 +81,7 @@ export function parseArgs(argv = []) {
     out: DEFAULT_OUT,
     label: DEFAULT_LABEL,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    settleMs: DEFAULT_SETTLE_MS,
     session: DEFAULT_SESSION_ADAPTER,
   };
 
@@ -108,6 +110,12 @@ export function parseArgs(argv = []) {
         throw new Error(`Invalid --timeout-ms value: ${String(parsed)}`);
       }
       out.timeoutMs = parsed;
+    } else if (key === '--settle-ms') {
+      const parsed = Number(nextVal());
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        throw new Error(`Invalid --settle-ms value: ${String(parsed)}`);
+      }
+      out.settleMs = parsed;
     } else if (key === '--session' || key === '--adapter') {
       const val = nextVal();
       if (!SESSION_ADAPTERS.has(val)) {
@@ -305,6 +313,10 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
   const outDir = options.outDir ?? options.out ?? DEFAULT_OUT;
   const label = options.label ?? DEFAULT_LABEL;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
+  if (!Number.isFinite(settleMs) || settleMs < 0) {
+    throw new Error(`Invalid settleMs value: ${String(settleMs)}`);
+  }
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const viewports = options.viewports ?? DEFAULT_VIEWPORTS;
 
@@ -390,6 +402,10 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
     if (options.reload) {
       await session.send('Page.reload', {});
       readiness = await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+    }
+
+    if (settleMs > 0) {
+      await sleep(settleMs);
     }
 
     for (const vp of viewports) {

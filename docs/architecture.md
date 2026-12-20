@@ -205,6 +205,7 @@ Experiment state serialization (`src/ui/share.ts`) provides full offline portabi
   - `scene`: Grid dimensions ($W \times H$), RNG seed, power supply parameters ($V_{\text{source}}$, on/off, switch, boundary), a single RLE-compressed Base64Url material array (dopants are material codes `Donor = 4` and `Acceptor = 5`, not a separate doping layer), and the electrode configuration array.
   - `layers`: Bitmask of visible display layers.
   - `probes`: Active diagnostic probes (voltmeters, ammeters, thermometers) with exact coordinates.
+  - `stepIndex?`, `surroundingsTemperature?`, `activeDockTab?`, `scopeMode?`, `voltageMapMode?`, `spotlightRect?`: Active storyboard step and view-state fields (`voltageMapMode` validates as `'potential' | 'rho'`, captured alongside `scopeMode` in teacher keyframes and reset to `'potential'` on steps that omit it).
   - `guidance?`: Authored lesson guidance markdown.
   - `prediction?`: Authored `SerializedPredictionQuestion` or `null` if explicitly omitted.
   - `uiProfile?`: Authored `SerializedUIProfileOverride` controlling student-facing controls.

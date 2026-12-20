@@ -686,7 +686,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Imported `runVisualCheck` with a wrapped `createDefaultTransport` that delays `Page.captureScreenshot` by `1200 ms` so startup `applyLessonStep`, `updateUI`, `storyboard.syncAll`, and the next render frame settle before capture; all 12 states then rendered correctly.
 - **Suspected cause:** `waitForAppReady` (`scripts/cdp-visual-check.mjs`) treats dropdown option count as full startup readiness, which is false for storyboard steps whose `applyLessonStep` awaits GPU synchronization.
 - **Proposed fix:** `scripts/cdp-visual-check.mjs` `READINESS_EXPRESSION` / `waitForAppReady` → wait for a post-startup readiness marker (for example a `data-app-ready` attribute set after the startup `applyLessonStep` and `updateUI` at the end of `initApp`) or add a post-ready settle delay option before `Page.captureScreenshot`.
-- **Status:** open
+- **Status:** adopted → `scripts/cdp-visual-check.mjs` (`--settle-ms` / `settleMs`), `tests/scripts/cdp-visual-check.test.ts`, `references/worker-contract.md` item 5; scheduled deterministic `data-app-ready` marker → `UX-1`
 
 ### 2026-12-20 | 6B | minor | spec
 - **Agent:** Worker · DeepSeek Harness / deepseek-flash
@@ -696,4 +696,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Captured `6b-l08-s{0,2,3}-band` states with `activeDockTab: 'band'` for layout/badge inspection and relied on the numeric `depletionWidthCells` contracts for the widening ratio; documented in the `6B` ladder note.
 - **Suspected cause:** `.agent/tmp/phase-6B-handoff.md` visual review bullet does not distinguish layout verification (clean load) from steady-state measurement (`W_dep` after warmup).
 - **Proposed fix:** `.agent/tmp/phase-6B-handoff.md` visual review bullet → state that clean-load screenshots verify `Charge rho`/Band/`X-Y` layout and `W_dep` badge presence, while `W_dep` widening is verified by `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts` (or add a post-load warmup/step hook to `runVisualCheck`).
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/{elephant,worker}-contract.md` (distinguish clean-load paused `t = 0` layout/badge captures from steady-state numeric GPU/long contracts)

@@ -351,4 +351,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G3 Read the affected files.
 - **Suspected cause:** Grep omits long matching lines (also reported under TOOLS-6, 6.0 and 6A-R). The 6A-R fix (Read every elided line) covers the workaround, not the omission.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` and `@module` headers → wrap or split very long ledger and header lines where the format allows, so Grep returns them; otherwise accept the extra Read and close as covered by the 6A-R adoption.
-- **Status:** open
+- **Status:** duplicate of `2026-12-20 | 6A-R | minor | tooling` (covered by `references/goldfish-contract.md` `Read` rule for elided Grep lines; `@invariants` format keeps one line per invariant)
