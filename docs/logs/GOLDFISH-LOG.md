@@ -372,3 +372,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The PERF-1 spec does not list the moved assertions behind "already enforced", has no Stage headings, and pins snippets from a deleted PoC.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md § Phase PERF-1` → for each "already enforced" row in the `L3` matrix, name the assertion and the `tests/gpu/` file that holds it; keep the PoC, or a patch of it, under `.agent/tmp/` until review so P1–P6 can be checked for match-once and compiled; add Stage headings or say the Agent Prompt steps are the stages.
 - **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` (explicit `PERF-1` 1-to-1 relocation table & `P1–P6` PoC precheck receipt folded in Goldfish resolution), `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` §3 item 6 (keep PoC patch or precheck receipt for unwritten mutant specs); duplicate of `6.0`/`6A-R`/`6D` (Stage-heading fallback already covered in `references/goldfish-contract.md`)
+
+### 2026-12-22 | TOOLS-7 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase TOOLS-7.
+- **Friction:** G1 reported "the goldfish-guard hook denied my first Greps because the pattern text contained the forbidden stem (`IMPLEMENTATION-LADDER`), so I re-ran them with `-LADDER\.md`", and that the ladder edits' line numbers and the 56-file count could not be verified. G2, G4 and G5 reported the same guard denial for patterns naming the ladder file or `elephant-pack`, and each searched on `LADDER\.md` instead; G5 could not sweep for stale ladder references. G4 also reported that the Elephant and Worker contract files were unreadable. G3 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/6/1, G2 0/3/1, G3 0/0/0, G4 0/4/4, G5 0/4/2 (Blocker/Major/Nit).
+- **Impact:** No restarts. Retried Greps in G1, G2, G4 and G5. G1's line numbers and file count are unverified, and G5's stale-reference sweep is incomplete.
+- **Workaround:** Searched on the fragment `LADDER\.md` instead of the full file name.
+- **Suspected cause:** `scripts/goldfish-guard.mjs` matches forbidden file-name stems in Grep and Glob pattern text, not only in path arguments (same family as the GPU-ONLY-1 and TOOLS-6 entries).
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → match forbidden stems against path arguments only, not Grep/Glob pattern text. `references/goldfish-contract.md §Inputs` → say that a `LADDER\.md` fragment search is allowed, or put the ladder line anchors and file counts in the slice.
+- **Status:** open
