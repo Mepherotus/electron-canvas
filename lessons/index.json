@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "count": 12,
+  "count": 14,
   "lessons": [
     {
       "id": "f1-materials-first-principles",
@@ -91,8 +91,24 @@
       "probesCount": 2
     },
     {
+      "id": "f10-rc-lowpass",
+      "title": "11. RC Low-Pass Filter",
+      "subtitle": "Series resistor + shunt capacitor passing DC and slow AC while attenuating fast AC",
+      "file": "f10-rc-lowpass.json",
+      "hasPrediction": true,
+      "probesCount": 3
+    },
+    {
+      "id": "f11-rc-highpass",
+      "title": "12. RC High-Pass Filter & Edge Detector",
+      "subtitle": "Series capacitor + resistive divider blocking steady DC while passing edges and fast AC",
+      "file": "f11-rc-highpass.json",
+      "hasPrediction": true,
+      "probesCount": 3
+    },
+    {
       "id": "sandbox-editor",
-      "title": "11. Open Sandbox Editor (Teacher / Authoring Mode)",
+      "title": "13. Open Sandbox Editor (Teacher / Authoring Mode)",
       "subtitle": "Full unconstrained editor with all materials, layers, probes, and world settings",
       "file": "sandbox-editor.json",
       "hasPrediction": false,

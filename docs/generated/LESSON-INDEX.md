@@ -17,7 +17,9 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | 70×40 | 4 | 6, 0 | 0.25 | 0.6 | in sync |
 | `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | 70×40 | 4 | 0, 13, -6 | — | 0.6 | in sync |
 | `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | 32×20 | 0 | — | — | 0.6 | in sync |
-| `sandbox-editor` | 11. Open Sandbox Editor (Teacher / Authoring Mode) | 70×40 | 0 | — | — | 0.6 | in sync |
+| `f10-rc-lowpass` | 11. RC Low-Pass Filter | 112×64 | 4 | 8 | — | 0.6 | in sync |
+| `f11-rc-highpass` | 12. RC High-Pass Filter & Edge Detector | 112×64 | 4 | 8, -8 | — | 0.6 | in sync |
+| `sandbox-editor` | 13. Open Sandbox Editor (Teacher / Authoring Mode) | 70×40 | 0 | — | — | 0.6 | in sync |
 
 ## Lesson `f1-materials-first-principles` — 0. Conductors, Insulators, Semiconductors & Semimetals
 
@@ -201,7 +203,45 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 - Default probes: ammeter `I_drain` (24, 8) → (24, 14); voltmeter `V_gs` (5, 11) → (15, 5)
 - Prediction: What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?
 
-## Lesson `sandbox-editor` — 11. Open Sandbox Editor (Teacher / Authoring Mode)
+## Lesson `f10-rc-lowpass` — 11. RC Low-Pass Filter
+
+- Subtitle: Series resistor + shunt capacitor passing DC and slow AC while attenuating fast AC
+- Scene: 112×64, preset source 8 V (on), field boundary `absorbing`, switch closed
+- Materials: Metal 332, Insulator 96, Contact 60, ContactMinus 60
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
+- Visible brushes: insulator, eraser, psu; probes editable: yes
+- Default probes: voltmeter `V_in` (28, 32) → (84, 32); voltmeter `V_out` (59, 38) → (59, 26); ammeter `I_in` (34, 28) → (34, 38)
+- Prediction: What happens to V_out across the capacitor as the AC drive frequency is raised well above the corner frequency f_c?
+
+### Storyboard of `f10-rc-lowpass`
+
+| # | Label | V | T | Gate | Switch | Warmup | Dock | Material overrides | Electrode overrides | Cell patches | Prediction |
+| ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1. Series R + Capacitor Topology & DC Pass-Through | 8 | — | — | — | — | scope yt | — | plus dc amp 0 f 0 dc 4; minus dc amp 0 f 0 dc -4 | — | — |
+| 2 | 2. Low-Frequency AC Passband (f < f_c) | 8 | — | — | — | — | scope yt | — | plus ac amp 4 f 0.005 dc 0; minus ac amp 4 f 0.005 dc 0 | — | — |
+| 3 | 3. High-Frequency AC Attenuation (f > f_c) | 8 | — | — | — | — | scope yt | — | plus ac amp 4 f 0.05 dc 0; minus ac amp 4 f 0.05 dc 0 | — | — |
+| 4 | 4. Interactive Corner Frequency Explorer | 8 | — | — | — | — | scope yt | — | plus ac amp 4 f 0.01 dc 0; minus ac amp 4 f 0.01 dc 0 | — | yes |
+
+## Lesson `f11-rc-highpass` — 12. RC High-Pass Filter & Edge Detector
+
+- Subtitle: Series capacitor + resistive divider blocking steady DC while passing edges and fast AC
+- Scene: 112×64, preset source 8 V (on), field boundary `absorbing`, switch closed
+- Materials: Metal 192, Insulator 140, Contact 60, ContactMinus 60
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
+- Visible brushes: insulator, eraser, psu; probes editable: yes
+- Default probes: voltmeter `V_in` (30, 32) → (82, 32); voltmeter `V_out` (59, 32) → (76, 32); ammeter `I_in` (36, 28) → (36, 36)
+- Prediction: How does this series-capacitor RC network respond to steady DC versus a rapid voltage step?
+
+### Storyboard of `f11-rc-highpass`
+
+| # | Label | V | T | Gate | Switch | Warmup | Dock | Material overrides | Electrode overrides | Cell patches | Prediction |
+| ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1. Series Capacitor Blocks Steady DC | 8 | — | — | — | 160 | scope yt | — | plus dc amp 0 f 0 dc 4; minus dc amp 0 f 0 dc -4 | — | — |
+| 2 | 2. Edge Detection: Differentiating a Voltage Step | -8 | — | — | — | — | scope yt | — | plus dc amp 0 f 0 dc -4; minus dc amp 0 f 0 dc 4 | — | — |
+| 3 | 3. High-Frequency AC Passband (f > f_c) | 8 | — | — | — | — | scope yt | — | plus ac amp 4 f 0.05 dc 0; minus ac amp 4 f 0.05 dc 0 | — | — |
+| 4 | 4. Low-Frequency Roll-Off & Filter Comparison (f < f_c) | 8 | — | — | — | — | scope yt | — | plus ac amp 4 f 0.005 dc 0; minus ac amp 4 f 0.005 dc 0 | — | yes |
+
+## Lesson `sandbox-editor` — 13. Open Sandbox Editor (Teacher / Authoring Mode)
 
 - Subtitle: Full unconstrained editor with all materials, layers, probes, and world settings
 - Scene: 70×40, preset source 1 V (on), field boundary `absorbing`, switch closed

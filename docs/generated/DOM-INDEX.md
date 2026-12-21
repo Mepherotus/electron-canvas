@@ -283,7 +283,7 @@ Every element with an `id` in `index.html`, grouped by its nearest identified an
 
 | id | Element | Label |
 | :--- | :--- | :--- |
-| `#val-popover-ac-freq` | `span` | 0.15 Hz <div class="control-ro |
+| `#val-popover-ac-freq` | `span` | 0.15 Hz <div class="control- |
 | `#slider-popover-ac-freq` | `input[type=range]` | — |
 
 ## Container `#group-popover-ac-phase`

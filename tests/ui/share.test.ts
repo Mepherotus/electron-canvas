@@ -1,9 +1,10 @@
 /**
  * @module tests/ui/share.test.ts — Share hash/storage codec, scene serialization, and serialized-state schema validation tests.
- * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum validation.
+ * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum and Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` bound validation.
  * @anti-scope Must never mutate simulation state or perform GPU stepping.
  * @invariants
  * - THE share tests SHALL accept `undefined`, `'potential'`, and `'rho'` on top-level `voltageMapMode` and per-step `step.voltageMapMode`, and return `null` for unknown strings or non-string values.
+ * - THE share tests SHALL accept `undefined` or positive integer `scopeAvgSteps` and `undefined` or finite positive `scopeTimePerDiv` on both top-level state and per-step descriptors, and return `null` for out-of-bounds or wrong-type values on either level (D4).
  * @see ../../src/ui/share.ts
  */
 import fs from 'node:fs';
@@ -744,6 +745,71 @@ describe('Experiment Share & Storage Codec', () => {
           steps: [{ id: 'step-1', label: 'Step 1', callouts: [], voltageMapMode: true }],
         }),
       ).toBeNull();
+    });
+
+    it('validates scopeAvgSteps and scopeTimePerDiv bounds on top-level state and per-step descriptors (D4)', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const base = {
+        v: 2 as const,
+        presetId: 'f4-capacitor',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+
+      for (const avg of [undefined, 1, 64, 512] as const) {
+        for (const tpd of [undefined, 0.5, 1.5, 50] as const) {
+          expect(
+            validateSerializedExperimentState({
+              ...base,
+              scopeAvgSteps: avg,
+              scopeTimePerDiv: tpd,
+            }),
+          ).not.toBeNull();
+          expect(
+            validateSerializedExperimentState({
+              ...base,
+              steps: [
+                {
+                  id: 'step-1',
+                  label: 'Step 1',
+                  callouts: [],
+                  scopeAvgSteps: avg,
+                  scopeTimePerDiv: tpd,
+                },
+              ],
+            }),
+          ).not.toBeNull();
+        }
+      }
+
+      for (const badAvg of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '64', null] as const) {
+        expect(
+          validateSerializedExperimentState({ ...base, scopeAvgSteps: badAvg }),
+        ).toBeNull();
+        expect(
+          validateSerializedExperimentState({
+            ...base,
+            steps: [
+              { id: 'step-1', label: 'Step 1', callouts: [], scopeAvgSteps: badAvg },
+            ],
+          }),
+        ).toBeNull();
+      }
+
+      for (const badTpd of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '50', null] as const) {
+        expect(
+          validateSerializedExperimentState({ ...base, scopeTimePerDiv: badTpd }),
+        ).toBeNull();
+        expect(
+          validateSerializedExperimentState({
+            ...base,
+            steps: [
+              { id: 'step-1', label: 'Step 1', callouts: [], scopeTimePerDiv: badTpd },
+            ],
+          }),
+        ).toBeNull();
+      }
     });
 
     it('strips every KNOWN_LEGACY_WORLD_KEYS entry from v: 1 and v: 2 hash round-trips', () => {

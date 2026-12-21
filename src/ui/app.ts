@@ -1,6 +1,6 @@
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `formatAcFrequencyLabel`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -18,7 +18,8 @@
  * - WHEN `resolveStartupSession` restores a `localStorage` snapshot with zero `structural` divergence and no `startupNotice`, THE ui/app module SHALL purge `STORAGE_KEY` via `clearStorageState()` and initialize a fresh `SimulationSession` from code; when `structural` divergence is non-empty or `startupNotice` is set, THE ui/app module SHALL preserve the restored session without clearing storage and skip the startup `applyLessonStep` call; when `urlHash` contains `#e=`, THE ui/app module SHALL set `session.snapshotDetached = true` on both decoded and fallback sessions; and when `LAST_PRESET_KEY` holds an unknown preset id, THE ui/app module SHALL fall back to `'f2-field-before-flow'` and overwrite `LAST_PRESET_KEY`.
  * - WHEN `resolveLoadedSession(raw, current)` parses an uploaded JSON file, THE ui/app module SHALL validate the payload with `validateSerializedExperimentState` and `getExperimentById` before constructing `SimulationSession` so `MATERIALS` and `current` remain untouched on failure, and SHALL copy `current.snapshotDetached` onto the returned session.
  * - WHEN `initApp` finishes startup without running `applyLessonStep`, THE ui/app module SHALL invoke `syncGpuProbes()`, `syncGpuParams()`, and `refreshProbeValues()` in order, and SHALL persist `session` on `window` `pagehide` and `document` `visibilitychange` (`hidden`).
- * - WHEN `BrowserApp.updateUI` or `initApp`'s `updateUI` runs, THE ui/app module SHALL call `syncTemperatureSliderBounds(session, doc)` to set `#slider-temp` `min` (`>= 0.05` and `getMinStableTemperature()`), `max` (`>= 1.5`), `value`, and `#val-temp.textContent`, sync `#select-voltage-mode.value` to `session.voltageMapMode`, invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge`, and `applyTemperatureSliderInput` SHALL clamp slider input to `session.getMinStableTemperature()`, sync slider/value, and call `onNotice` when clamped; WHEN the `#select-voltage-mode` `'change'` listener runs, IT SHALL call `persistSession(session)` after updating `session.voltageMapMode`.
+ * - WHEN `BrowserApp.updateUI` or `initApp`'s `updateUI` runs, THE ui/app module SHALL call `syncTemperatureSliderBounds(session, doc)` to set `#slider-temp` `min` (`>= 0.05` and `getMinStableTemperature()`), `max` (`>= 1.5`), `value`, and `#val-temp.textContent`, sync `#select-voltage-mode.value` to `session.voltageMapMode`, sync `#scope-avg-select` to `String(session.scopeAvgSteps)` and `#scope-timediv-select` to `String(session.scopeTimePerDiv)` only when `!el.options || Array.from(el.options).some((o) => o.value === str)`, invoke `syncMaterialEditorUI` and `syncCanvasDiffBadge`, and `applyTemperatureSliderInput` SHALL clamp slider input to `session.getMinStableTemperature()`, sync slider/value, and call `onNotice` when clamped; WHEN the `#select-voltage-mode` `'change'` listener runs, IT SHALL call `persistSession(session)` after updating `session.voltageMapMode`.
+ * - THE ui/app module SHALL drive oscilloscope averaging and timebase strictly from `session.scopeAvgSteps` and `session.scopeTimePerDiv`: `initApp` SHALL construct `ProbeManager(session.scopeAvgSteps)`, sync `probeManager.averagingWindow` after `session.applyLessonStep(...)` and at the top of `updateUI()` before `refreshProbeValues()`, use `session.scopeAvgSteps` in `syncScopeLegend` and `frame()` (`Math.max(1, Math.round(session.scopeAvgSteps / session.stepsPerFrame))`) and `session.scopeTimePerDiv` in `frame()`, update and persist session fields/`probeManager.averagingWindow` on `#scope-avg-select`/`#scope-timediv-select` `'change'`, keep `getInitialScopeAveragingWindow` exported, and format AC frequency labels via `formatAcFrequencyLabel` (`.toFixed(3)` below `0.1 Hz`, `.toFixed(2)` otherwise) in `syncPopoverToActiveElectrode` and the `#slider-popover-ac-freq` input listener.
  * - WHEN `session.temperatureClampNotice` is pending after a lesson step, Undo/Redo, material reset, or engine rebuild, THE ui/app module SHALL flush it via `showToastMessage` into `#toast` (clearing the field to `null`), and `BrowserApp.undo`, `redo`, `applyLessonStep`, and `resetMaterialParameters` SHALL accept an optional `doc` defaulting to `document`; `rebuildEngines` SHALL clamp `session.syncTemperatureToStabilityFloor('rebuild')` before destroying or rebuilding the GPU engine.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -500,6 +501,23 @@ export function applyTemperatureSliderInput(
 }
 
 /**
+ * Formats an AC frequency for the PSU electrode popover readout: three decimals below
+ * `0.1 Hz` (`0.005 Hz`) and two decimals otherwise (`0.15 Hz`).
+ */
+export function formatAcFrequencyLabel(freq: number): string {
+  return freq < 0.1 ? `${freq.toFixed(3)} Hz` : `${freq.toFixed(2)} Hz`;
+}
+
+type ScopeSelectElement = { value: string; options?: ArrayLike<{ value: string }> } | null;
+
+function syncScopeSelectValue(el: ScopeSelectElement, value: string): void {
+  if (!el) return;
+  if (!el.options || Array.from(el.options).some((o) => o.value === value)) {
+    el.value = value;
+  }
+}
+
+/**
  * Application controller managing browser DOM bindings, UI profile progressive disclosure,
  * and dual CPU/GPU simulation engine synchronization.
  */
@@ -743,6 +761,14 @@ export class BrowserApp {
     if (selectVoltageMode) {
       selectVoltageMode.value = this.session.voltageMapMode;
     }
+    syncScopeSelectValue(
+      targetDoc.getElementById('scope-avg-select') as ScopeSelectElement,
+      String(this.session.scopeAvgSteps),
+    );
+    syncScopeSelectValue(
+      targetDoc.getElementById('scope-timediv-select') as ScopeSelectElement,
+      String(this.session.scopeTimePerDiv),
+    );
     this.syncMaterialEditorUI(targetDoc as Document);
     this.syncSwitchControlState(targetDoc as Document);
     syncCanvasDiffBadge(this.session, targetDoc);
@@ -1427,14 +1453,8 @@ export async function initApp(): Promise<void> {
   const btnScopeXy = document.getElementById('btn-scope-xy') as HTMLButtonElement | null;
   const btnScopeGhost = document.getElementById('btn-scope-ghost') as HTMLButtonElement | null;
 
-  let scopeAveragingWindow = scopeAvgSelect?.value ? parseInt(scopeAvgSelect.value, 10) : 512;
-  if (isNaN(scopeAveragingWindow) || scopeAveragingWindow <= 0) {
-    scopeAveragingWindow = 512;
-  }
-  let scopeTimePerDiv = 1.0;
-
   // Oscilloscope ring buffers per probe, event markers, and 1D Band Profile EMA state
-  const probeManager = new ProbeManager(scopeAveragingWindow);
+  const probeManager = new ProbeManager(session.scopeAvgSteps);
   const probeRings = probeManager.rings;
   const latestProbeValues = probeManager.latestValues;
   const scopeLegendEl = document.getElementById('scope-legend');
@@ -1466,8 +1486,8 @@ export async function initApp(): Promise<void> {
               : `${val.toFixed(2)} ${unit}`;
         const title =
           p.type === 'ammeter'
-            ? `Average of the last ${scopeAveragingWindow} simulation steps, then smoothed`
-            : `Average of the last ${scopeAveragingWindow} simulation steps`;
+            ? `Average of the last ${session.scopeAvgSteps} simulation steps, then smoothed`
+            : `Average of the last ${session.scopeAvgSteps} simulation steps`;
         return `<span class="scope-legend-item" data-probe-id="${p.id}" title="${title}" style="color: ${color}; border-color: ${color};"><span class="scope-legend-dot" style="background: ${color};"></span>${p.label}: ${formatted}</span>`;
       })
       .join('');
@@ -1746,6 +1766,7 @@ export async function initApp(): Promise<void> {
       camera,
       safeRect: safe,
     });
+    probeManager.averagingWindow = session.scopeAvgSteps;
     if (session.temperatureClampNotice) {
       const notice = session.temperatureClampNotice;
       session.temperatureClampNotice = null;
@@ -1804,7 +1825,7 @@ export async function initApp(): Promise<void> {
     if (sliderPopoverAcFreq) {
       sliderPopoverAcFreq.value = cfg.frequency.toString();
       if (valPopoverAcFreq) {
-        valPopoverAcFreq.textContent = `${cfg.frequency.toFixed(2)} Hz`;
+        valPopoverAcFreq.textContent = formatAcFrequencyLabel(cfg.frequency);
       }
     }
     if (sliderPopoverAcPhase) {
@@ -1859,6 +1880,9 @@ export async function initApp(): Promise<void> {
 
   // Update full UI according to session and progressive disclosure state
   function updateUI() {
+    probeManager.averagingWindow = session.scopeAvgSteps;
+    syncScopeSelectValue(scopeAvgSelect, String(session.scopeAvgSteps));
+    syncScopeSelectValue(scopeTimeDivSelect, String(session.scopeTimePerDiv));
     refreshProbeValues();
     if (playBtn) {
       playBtn.textContent = session.running ? UI_STRINGS.controls.pause : UI_STRINGS.controls.run;
@@ -2798,7 +2822,7 @@ export async function initApp(): Promise<void> {
     sliderPopoverAcFreq.addEventListener('input', () => {
       if (session.activeElectrodeId !== null) {
         const val = parseFloat(sliderPopoverAcFreq.value);
-        if (valPopoverAcFreq) valPopoverAcFreq.textContent = `${val.toFixed(2)} Hz`;
+        if (valPopoverAcFreq) valPopoverAcFreq.textContent = formatAcFrequencyLabel(val);
         applyElectrodeConfigPatch(session.activeElectrodeId, { frequency: val });
       }
     });
@@ -2963,15 +2987,19 @@ export async function initApp(): Promise<void> {
   if (scopeAvgSelect) {
     scopeAvgSelect.addEventListener('change', () => {
       const parsed = parseInt(scopeAvgSelect.value, 10);
-      scopeAveragingWindow = !isNaN(parsed) && parsed > 0 ? parsed : 512;
-      probeManager.averagingWindow = scopeAveragingWindow;
+      session.scopeAvgSteps = !isNaN(parsed) && parsed > 0 ? parsed : 512;
+      probeManager.averagingWindow = session.scopeAvgSteps;
       refreshProbeValues();
+      persistSession(session);
     });
   }
 
   if (scopeTimeDivSelect) {
     scopeTimeDivSelect.addEventListener('change', () => {
-      scopeTimePerDiv = Math.max(0.1, Number(scopeTimeDivSelect.value) || 1.0);
+      session.scopeTimePerDiv = Math.max(0.1, Number(scopeTimeDivSelect.value) || 1.0);
+      probeManager.averagingWindow = session.scopeAvgSteps;
+      refreshProbeValues();
+      persistSession(session);
     });
   }
 
@@ -3244,8 +3272,8 @@ export async function initApp(): Promise<void> {
           latestValue: latestProbeValues.get(p.id),
         }));
         renderOscilloscope(scopeCtx, scopeCanvas.width, scopeCanvas.height, series, {
-          averagingWindow: Math.max(1, Math.round(scopeAveragingWindow / session.stepsPerFrame)),
-          timePerDiv: scopeTimePerDiv,
+          averagingWindow: Math.max(1, Math.round(session.scopeAvgSteps / session.stepsPerFrame)),
+          timePerDiv: session.scopeTimePerDiv,
           mode: session.scopeMode,
           events: scopeEvents,
           ghostSeries: session.ghostSeries ?? undefined,

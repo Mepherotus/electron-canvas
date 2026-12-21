@@ -1,7 +1,7 @@
 /**
  * @module tests/gpu/rc-filters-smoke.test.ts — Fast 1-seed Dawn smoke check for the locked `112x64` RC filter scene builders and Option A1 AC/DC voltmeter path.
  * @scope Verifies seed `1` builder `checkStability`, static `[-2..+2]` pure-material ammeter clearance (`I_in` Metal, `I_mid` Insulator), `DEFAULT_MATERIALS` insulator breakdown margin `V_bd >= 2.5 * 8.0` (derived from material constants), and `200`-step finite AC and DC GPU runs (`onSubmittedWorkDone()` at `100`-step boundaries).
- * @anti-scope Must never run long-horizon 3-seed or 12,800-step contracts here (`tests/long/rc-filters.test.ts`); must never import CPU `Engine` or lesson presets.
+ * @anti-scope Must never run long-horizon 3-seed or 12,800-step contracts here (`tests/long/rc-filters.test.ts`); must never import CPU `Engine`, `STAGE1_EXPERIMENTS`, or `getExperimentById` (the locked geometry builder re-exports via `rcFilterScenes.ts` are permitted).
  * @invariants
  * - THE smoke test SHALL reuse the shared Dawn `GPUDevice` from `tests/gpu/helpers/device.ts` inside `withValidationScope(device, ...)` and release it only in `afterAll`.
  * - WHEN any smoke run completes `200` steps, THE smoke test SHALL assert every active probe result is finite and that `onSubmittedWorkDone()` was awaited at each `100`-step boundary.

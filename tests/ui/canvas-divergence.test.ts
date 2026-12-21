@@ -1,10 +1,11 @@
 /**
  * @module tests/ui/canvas-divergence.test.ts — Canvas divergence, snapshot versioning, startup restore, and runtime temperature-floor regression tests.
- * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, and `HOTFIX-2` bypass retirement.
+ * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, `HOTFIX-2` bypass retirement, and Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` snapshot round-trip fields.
  * @anti-scope Must never launch a browser or Dawn GPU.
  * @invariants
  * - THE canvas-divergence suite SHALL verify sub-floor snapshot restore wraps `fromSerializedState` in `not.toThrow()`, clamps to `0.25 eV`, records `startupNotice`, and preserves storage via `resolveStartupSession`.
  * - THE canvas-divergence suite SHALL verify sub-floor custom `applyLessonStep` and live-morphed steps omitting `temperature` clamp to `0.25 eV`, record `temperatureClampNotice`, and notify `gpuEngine.setSurroundingsTemperature`, while forced sub-floor `buildEngine()` throws `StabilityError`.
+ * - THE canvas-divergence suite SHALL verify Defect 2 round-trips `scopeAvgSteps`/`scopeTimePerDiv` across every shipped preset and step and Defect 5 runs under a `15_000` ms timeout.
  * @see ../../src/ui/sessionController.ts
  * @see ../../src/ui/app.ts
  */
@@ -986,6 +987,8 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
           const expectedTemp = s.world.surroundingsTemperature;
           const expectedDock = s.activeDockTab;
           const expectedMode = s.scopeMode;
+          const expectedScopeAvgSteps = s.scopeAvgSteps;
+          const expectedScopeTimePerDiv = s.scopeTimePerDiv;
           const expectedSpotlight = s.activeSpotlightRect ? { ...s.activeSpotlightRect } : null;
 
           const storage = createMemoryStorage();
@@ -1010,6 +1013,14 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
             `preset ${preset.id} step ${i} scopeMode`,
           ).toBe(expectedMode);
           expect(
+            restored.scopeAvgSteps,
+            `preset ${preset.id} step ${i} scopeAvgSteps`,
+          ).toBe(expectedScopeAvgSteps);
+          expect(
+            restored.scopeTimePerDiv,
+            `preset ${preset.id} step ${i} scopeTimePerDiv`,
+          ).toBe(expectedScopeTimePerDiv);
+          expect(
             restored.activeSpotlightRect,
             `preset ${preset.id} step ${i} activeSpotlightRect`,
           ).toEqual(expectedSpotlight);
@@ -1023,7 +1034,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
           ).toBe(i);
         }
       }
-    });
+    }, 15_000);
 
     it('Defect 2: absent fields on v: 2 with numeric stepIndex fall back to step values, while v: 1 keeps session values and saved surroundingsTemperature wins over worldOverrides', () => {
       // v: 2 with numeric stepIndex and absent fields takes step values at appliedStepIndex
@@ -1209,7 +1220,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
       const subFloorBuildSession = new SimulationSession('f2-field-before-flow');
       subFloorBuildSession.world.surroundingsTemperature = 0.05;
       expect(() => subFloorBuildSession.buildEngine()).toThrow(StabilityError);
-    });
+    }, 15_000);
 
     it('Phase 6A-R A3: sub-floor snapshot restore clamps to 0.25 eV before buildEngine, records startupNotice, and resolveStartupSession preserves storage', () => {
       const base = new SimulationSession('f8-pn-diode').toSerializedState();

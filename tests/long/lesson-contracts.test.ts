@@ -2,8 +2,8 @@
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
  * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 11 interactive presets in `STAGE1_EXPERIMENTS` (35 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `'f7b-extrinsic-doping': 800`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep derived from `f7-silicon-temperature` steps 0/2, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
- * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), the 3-seed `L04` Step 3 anti-phase AC fundamental/RMS contract (`l04AcStep3`), storyboard relations (`L01`, `L06`, `L07`, `L08`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
+ * - Collects all 13 interactive presets in `STAGE1_EXPERIMENTS` (43 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `'f7b-extrinsic-doping': 800`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep derived from `f7-silicon-temperature` steps 0/2, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
+ * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`, `V_in`, `V_out`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), the 3-seed `L04` Step 3 anti-phase AC fundamental/RMS contract (`l04AcStep3`), storyboard relations (`L01`, `L06`, `L07`, `L08`, `L12`, `L13`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -11,7 +11,8 @@
  * - THE lesson-contracts module SHALL execute all GPU replays in `beforeAll` so a simulation crash fails the suite immediately rather than satisfying an `it.fails` block.
  * - WHEN `EC_GPU_SESSION_CDP` is set, THE lesson-contracts module SHALL pass `parseRtxWorkers` of `EC_RTX_WORKERS` to `runChromeLessonContracts` and optionally write `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT` while leaving the Dawn path sequential.
  * - WHEN `EC_GPU_ADAPTER` is set, THE lesson-contracts module SHALL assert in a passing `it(...)` test that `adapterInfo.vendor === EC_GPU_ADAPTER`, failing closed if the vendor is missing.
- * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, `V_diode`, or `V_silicon`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
+ * - WHEN a step has nonzero effective source voltage and includes `V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`, `V_in`, or `V_out`, THE lesson-contracts module SHALL assert `|gpuMean| <= 1.15 * |V_source|`.
+ * - THE lesson-contracts module SHALL assert 3-seed sequential replay bounds for Block D RC filters: `L12` `stepIndex 0` `V_in > 5.0 V` and `V_out > 2.5 V`, `L13` `stepIndex 0` `V_in > 5.0 V` and `|V_out| < 1.0 V`, and `L13` `stepIndex 1` `V_in < -3.0 V` and `V_out < -0.3 V` (negative edge polarity on every seed).
  * - THE lesson-contracts module SHALL assert on `f1-wide-vs-narrow` Step 1 across 3 seeds that the post-1,000-step PSU pump transfer Fano factor satisfies `overallFano <= 1.27` ($N = 250$) and every 500-step block ($N = 25$) satisfies `fano <= 1.87` with `mu > 0`, SHALL assert on `f2-field-before-flow` Step 0 across 3 seeds over `ZERO_BIAS_WINDOW_STEPS = 34,649` steps that every seed satisfies `|I| < 0.03 A`, SHALL assert `wireRatio <= 1.10` on Tier 2 steps with nonzero wire interior (`L02` Steps 0..1, `L03` Step 1), SHALL assert `padRatio <= 1.10` on closed-loop `L02` Steps 0..1, `L03` Step 1, and open-circuit `L04` Steps 0..1 plus `padEdge <= 1.10` on open-circuit `L04` Steps 0..1, SHALL assert 3-seed `|l04DcStep1.iInExactMean| < 0.005 A` with per-seed `condCrossPerStep < 0.0002`, `sagPct < 5.0`, and `freedSlots === 0`, and SHALL assert 3-seed per-seed `vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `iAcRms > 0.15 A`, `iAcFundAmp > 0.30 A`, and `freedSlots === 0` on `l04AcStep3`.
  * - EVERY closed `PHYS-2B` heterojunction contract SHALL read scalars whose positive finite companion norms (`Number.isFinite(val) && Math.abs(val) > 0`) are verified in the same `it(...)` test, and all GPU simulation SHALL execute in `beforeAll` with `0` async work inside `it` bodies (`G3-2`).
  * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
@@ -476,8 +477,8 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     }
   });
 
-  it('produces finite 3-seed raw and HUD means across all 35 interactive windows and 1-seed sandbox-editor smoke', () => {
-    expect(allStepSummaries).toHaveLength(35);
+  it('produces finite 3-seed raw and HUD means across all 43 interactive windows and 1-seed sandbox-editor smoke', () => {
+    expect(allStepSummaries).toHaveLength(43);
     expect(sandboxSmokeFinite).toBe(true);
 
     for (const stepSummary of allStepSummaries) {
@@ -974,5 +975,29 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(
       l08RectificationCurrents!.iFwd / 13.0,
     ).toBeGreaterThan(l08RectificationCurrents!.iRev / 6.0);
+  });
+
+  it('L12/L13 (Block D RC filters) 3-seed sequential storyboard bounds: DC pass-through, DC blocking, and negative edge polarity', () => {
+    const l12VIn0 = getChannelMean('f10-rc-lowpass', 0, 'V_in');
+    const l12VOut0 = getChannelMean('f10-rc-lowpass', 0, 'V_out');
+    expect(l12VIn0).toBeGreaterThan(5.0);
+    expect(l12VOut0).toBeGreaterThan(2.5);
+
+    const l13VIn0 = getChannelMean('f11-rc-highpass', 0, 'V_in');
+    const l13VOut0 = getChannelMean('f11-rc-highpass', 0, 'V_out');
+    expect(l13VIn0).toBeGreaterThan(5.0);
+    expect(Math.abs(l13VOut0)).toBeLessThan(1.0);
+
+    const l13VIn1 = getChannelMean('f11-rc-highpass', 1, 'V_in');
+    const l13VOut1 = getChannelMean('f11-rc-highpass', 1, 'V_out');
+    expect(l13VIn1).toBeLessThan(-3.0);
+    expect(l13VOut1).toBeLessThan(-0.3);
+    const l13Step1VOut = summaryByPresetStep.get('f11-rc-highpass:1')?.channels['V_out'];
+    expect(l13Step1VOut).toBeDefined();
+    expect(l13Step1VOut!.gpuRawSeedMeans).toHaveLength(3);
+    for (const seedMean of l13Step1VOut!.gpuRawSeedMeans) {
+      expect(Number.isFinite(seedMean)).toBe(true);
+      expect(seedMean).toBeLessThanOrEqual(-0.3);
+    }
   });
 });

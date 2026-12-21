@@ -1,7 +1,7 @@
 /**
  * @module tests/long/rc-filters.test.ts — Opt-in 18-job RTX/Dawn RC filter feasibility gate: 3-seed LP `f10-rc-lowpass` / HP `f11-rc-highpass` frequency response, quasi-static gauge, corner/DC output, and 12,800-step DC blocking.
  * @scope Verifies `RC_FEASIBILITY_OPTIONS` (`12` `rcAc` + `6` `rcDc` jobs) via `runChromeLessonContracts` on RTX (`~4-5 min` at 8 workers) or Dawn when `EC_RUN_RC_DAWN=1`; skipped under Dawn `test:long` unless enabled.
- * @anti-scope Must never run in `test:gpu:ci`; must never store coupled multi-step run output as a reference; must never import lesson presets, CPU `Engine`, or solver routines.
+ * @anti-scope Must never run in `test:gpu:ci`; must never store coupled multi-step run output as a reference; must never import CPU `Engine`, solver routines, `STAGE1_EXPERIMENTS`, or `getExperimentById` (the locked geometry builder re-exports via `rcFilterScenes.ts` are permitted).
  * @invariants
  * - THE gate SHALL assert per-seed LP `|H|(0.005) >= 0.70` and LP separation `|H|(0.005) / |H|(0.05) >= 3.0`, and per-seed HP separation `|H|(0.05) / |H|(0.005) >= 3.0`.
  * - THE gate SHALL assert per-seed LP `f = 0.005` `V_out` quasi-static `40`-instant `|amp_phi_40 - amp_Edl_40| / max(1e-9, amp_Edl_40) <= 0.15`.

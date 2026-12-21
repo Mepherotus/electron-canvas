@@ -1,6 +1,6 @@
 # Curriculum Geometries — RC Filters (`L12` / `L13`)
 
-Locked geometry, probe, world, and drive registry for Phase `6D` (`Lessons L12 – L13`), generalized in Phase `6.0`. The scene builders live in `tests/long/helpers/rcFilterScenes.ts` and are promoted into `src/ui/experiments.ts` by `6D`. Per `ADR-0021` Decision 6 this document records **zero measured coupled-run outputs**; measured Phase `6.0` tables live only in the `6.0` ladder note.
+Locked geometry, probe, world, and drive registry for Phase `6D` (`Lessons L12 – L13`), generalized in Phase `6.0`. The single-source scene builders, constants, types, `buildRcDcOverrides`, and `buildRcAcOverrides` now live in `src/ui/experiments.ts` (extracted by `6D`); `tests/long/helpers/rcFilterScenes.ts` is a thin browser-safe collector wrapper that re-exports them, attaches collector probes (`I_mid` on LP; `V_cap`, `I_mid` on HP), and runs `validateRcScene`. Per `ADR-0021` Decision 6 this document records **zero measured coupled-run outputs**; measured Phase `6.0` tables live only in the `6.0` ladder note and `6D` measurements live only in the `6D` ladder note.
 
 ## Grid and World
 
@@ -74,6 +74,35 @@ Both builders accept `RcDriveSpec = { mode: 'dc'; voltage: number } | { mode: 'a
 | :--- | :--- | :--- | :--- | :--- |
 | `{ mode: 'dc', voltage: V }` | `{ voltage: V, on: true }` | `mode: 'dc'`, `dcVoltage: +V/2`, `acAmplitude: 0`, `frequency: 0`, `phase: 0` | `mode: 'dc'`, `dcVoltage: -V/2`, `acAmplitude: 0`, `frequency: 0`, `phase: 0` | `V_diff = V` |
 | `{ mode: 'ac', peakVoltage: P, frequency: f }` | `{ voltage: 0, on: true }` | `mode: 'ac'`, `dcVoltage: 0`, `acAmplitude: P/2`, `frequency: f`, `phase: 0` | `mode: 'ac'`, `dcVoltage: 0`, `acAmplitude: P/2`, `frequency: f`, `phase: Math.PI` | `V_diff(t) = P * sin(2 * pi * f * t)` (`8.0 V` peak / `16.0 V` pp) |
+
+## `6D` Extraction & Storyboard Registry (`src/ui/experiments.ts`)
+
+- **Extracted symbols (`src/ui/experiments.ts`):** `RcSceneId`, `RcDriveSpec`, `RcRect`, `RcSceneMetadata`, `RcSceneBuild`, `RC_GRID`, `RC_SCENE_IDS`, `RC_AC_FREQUENCIES`, `RC_DC_VOLTAGE`, `RC_AC_PEAK_VOLTAGE`, `RC_LOWPASS_RECTS`, `RC_HIGHPASS_RECTS`, `rcBreakdownVoltage`, `rcAmmeterBandPure`, `buildRcDcOverrides(voltage)`, `buildRcAcOverrides(acFreq, peakVoltage?)`, `buildF10RcLowPassScene(seed = 1, drive = { mode: 'dc', voltage: RC_DC_VOLTAGE })`, `buildF11RcHighPassScene(seed = 1, drive = { mode: 'dc', voltage: RC_DC_VOLTAGE })`, and `validateRcScene(scene, probes)` (collector-only). `buildF10RcLowPassScene`/`buildF11RcHighPassScene` paint the locked rects and configure `scene.source` (`on: true`), `scene.switchOpen = false`, and explicit `scene.electrodes` configs without calling `validateRcScene`/`rcAmmeterBandPure`.
+- **Preset registration (`STAGE1_EXPERIMENTS`, `14` presets):** `f10-rc-lowpass` is registered at `11.` immediately before `f11-rc-highpass` (`12.`) and `sandbox-editor` (`13.`). Both presets use `worldOverrides: { ...CANONICAL_LESSON_WORLD }`, the 10-key default layers `freeElectrons: true, bondingElectrons: true, vacancies: false, nucleiVibration: false, electricField: true, magneticField: false, voltageMap: false, energyFlow: false, surfaceCharge: true, currentDensity: false`, `uiProfile: { visibleBrushes: ['insulator', 'eraser', 'psu'], showVoltageSlider: true, showTemperatureSlider: false, showSwitchToggle: false, showWorldSettings: false, visibleLayers: ['freeElectrons', 'bondingElectrons', 'electricField', 'voltageMap', 'surfaceCharge', 'currentDensity'], allowProbes: true }`, and default probes `V_in`, `V_out`, `I_in` (collector wrapper adds `I_mid`, and `V_cap` on HP).
+- **Oscilloscope scope window:** both Block D storyboards set `activeDockTab: 'scope'`, `scopeMode: 'yt'`, `scopeAvgSteps: 64` on every step; `DEFAULT_SCOPE_RING_CAPACITY = 8192` (`src/ui/probes.ts`) holds `819.2` sim-time at `stepsPerFrame = 4`, `#scope-timediv-select` adds `20` and `50 t/div`, and `#slider-popover-ac-freq` exposes `min="0.005" max="1.5" step="0.001"` with `formatAcFrequencyLabel`.
+- **Drive override symbols:** every `L12`/`L13` step carries explicit `electrodeOverrides`: DC steps use `buildRcDcOverrides(voltage)` (`plus` `role: 'plus', mode: 'dc', dcOffset: +voltage/2, acAmp: 0, acFreq: 0, acPhaseDeg: 0`; `minus` `role: 'minus', mode: 'dc', dcOffset: -voltage/2, acAmp: 0, acFreq: 0, acPhaseDeg: 0`), and AC steps use `buildRcAcOverrides(frequency)` (`plus`/`minus` `mode: 'ac', dcOffset: 0, acAmp: 4.0, acFreq: frequency, acPhaseDeg: 0 / 180`).
+
+### `L12` (`f10-rc-lowpass`) storyboard (`stepIndex 0..3`, `112x64`)
+
+All steps use the default `cameraRect` unless shown; `showPrediction` is only on `stepIndex 3`; `protectRects` are listed as half-open grid rects. Callouts use the same `title` as the step label.
+
+| stepIndex | id | label | cameraRect | spotlightRect | protectRects | sourceVoltage | electrodeOverrides | ghostTraceId | warmupSteps | scopeAvgSteps | scopeTimePerDiv | callout (`id` @ `targetCell`) | showPrediction |
+| ---: | :--- | :--- | :--- | :--- | :--- | ---: | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
+| 0 | `step-1` | `1. Series R + Capacitor Topology & DC Pass-Through` | `{0, 0, 112, 64}` | `null` | `[{25, 22, 87, 40}]` | `8.0` | `buildRcDcOverrides(8.0)` | — | — | `64` | `20` | `c1-lp-dc` @ `{59, 32}` | false |
+| 1 | `step-2` | `2. Low-Frequency AC Passband (f < f_c)` | `{0, 0, 112, 64}` | `null` | `[{25, 22, 87, 40}]` | `8.0` | `buildRcAcOverrides(0.005)` | — | — | `64` | `50` | `c2-lp-slow` @ `{59, 32}` | false |
+| 2 | `step-3` | `3. High-Frequency AC Attenuation (f > f_c)` | `{16, 10, 96, 56}` | `{37, 24, 65, 40}` | `[{37, 24, 65, 40}]` | `8.0` | `buildRcAcOverrides(0.05)` | `step-2` | — | `64` | `5` | `c3-lp-fast` @ `{45, 37}` | false |
+| 3 | `step-4` | `4. Interactive Corner Frequency Explorer` | `{0, 0, 112, 64}` | `null` | `[{25, 22, 87, 40}]` | `8.0` | `buildRcAcOverrides(0.01)` | — | — | `64` | `20` | `c4-lp-corner` @ `{59, 32}` | true |
+
+### `L13` (`f11-rc-highpass`) storyboard (`stepIndex 0..3`, `112x64`)
+
+All steps use the default `cameraRect` unless shown; `showPrediction` is only on `stepIndex 3`.
+
+| stepIndex | id | label | cameraRect | spotlightRect | protectRects | sourceVoltage | electrodeOverrides | ghostTraceId | warmupSteps | scopeAvgSteps | scopeTimePerDiv | callout (`id` @ `targetCell`) | showPrediction |
+| ---: | :--- | :--- | :--- | :--- | :--- | ---: | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
+| 0 | `step-1` | `1. Series Capacitor Blocks Steady DC` | `{0, 0, 112, 64}` | `null` | `[{27, 27, 85, 37}]` | `8.0` | `buildRcDcOverrides(8.0)` | — | `160` | `64` | `10` | `c1-hp-dc` @ `{48, 32}` | false |
+| 1 | `step-2` | `2. Edge Detection: Differentiating a Voltage Step` | `{10, 6, 102, 58}` | `{39, 27, 75, 37}` | `[{39, 27, 75, 37}]` | `-8.0` | `buildRcDcOverrides(-8.0)` | `step-1` | — | `64` | `10` | `c2-hp-edge` @ `{67, 32}` | false |
+| 2 | `step-3` | `3. High-Frequency AC Passband (f > f_c)` | `{0, 0, 112, 64}` | `null` | `[{27, 27, 85, 37}]` | `8.0` | `buildRcAcOverrides(0.05)` | — | — | `64` | `5` | `c3-hp-fast` @ `{67, 32}` | false |
+| 3 | `step-4` | `4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)` | `{0, 0, 112, 64}` | `null` | `[{27, 27, 85, 37}]` | `8.0` | `buildRcAcOverrides(0.005)` | `step-3` | — | `64` | `50` | `c4-hp-slow` @ `{48, 32}` | true |
 
 ## Measurement Scheduling Registry (Feasibility Gate)
 

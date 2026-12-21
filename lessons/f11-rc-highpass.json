@@ -1,0 +1,378 @@
+{
+  "v": 1,
+  "presetId": "f11-rc-highpass",
+  "title": "12. RC High-Pass Filter & Edge Detector",
+  "subtitle": "Series capacitor + resistive divider blocking steady DC while passing edges and fast AC",
+  "scene": {
+    "w": 112,
+    "h": 64,
+    "seed": 1,
+    "vSrc": 8,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wD_AP8A_wD_AP8A_wD_AP8A_wD_APYABgcGAAIBDgICARYABgY2AAYHCAEOAgYBDAAGAQYGNgAGBwgBDgIGAQwABgEGBjYABgcIAQ4CBgEMAAYBBgY2AAYHCAEOAhgBBgY2AAYHCAEOAhgBBgY2AAYHCAEOAgYBDAAGAQYGNgAGBwgBDgIGAQwABgEGBjYABgcIAQ4CBgEMAAYBBgY2AAYHBgACAQ4CAgEWAAYG_wD_AP8A_wD_AP8A_wD_AP8A_wD_APYA",
+    "electrodes": [
+      {
+        "id": 1,
+        "label": "PSU #1",
+        "mode": "dc",
+        "dcVoltage": -4,
+        "acAmplitude": 0,
+        "frequency": 0,
+        "phase": 0,
+        "workFunction": 0.08
+      },
+      {
+        "id": 2,
+        "label": "PSU #2",
+        "mode": "dc",
+        "dcVoltage": 4,
+        "acAmplitude": 0,
+        "frequency": 0,
+        "phase": 0,
+        "workFunction": 0.08
+      }
+    ]
+  },
+  "layers": 275,
+  "probes": [
+    {
+      "id": "v_in",
+      "type": "voltmeter",
+      "label": "V_in",
+      "ax": 30,
+      "ay": 32,
+      "bx": 82,
+      "by": 32
+    },
+    {
+      "id": "v_out",
+      "type": "voltmeter",
+      "label": "V_out",
+      "ax": 59,
+      "ay": 32,
+      "bx": 76,
+      "by": 32
+    },
+    {
+      "id": "i_in",
+      "type": "ammeter",
+      "label": "I_in",
+      "x0": 36,
+      "y0": 28,
+      "x1": 36,
+      "y1": 36
+    }
+  ],
+  "guidance": "Explore the 112x64 RC high-pass filter and edge detector: a 1D series parallel-plate capacitor (Insulator gap) followed by a downstream resistive neck in the Metal lead. Steady DC and low-frequency waves below the corner frequency (f < f_c) are blocked by the dielectric so V_out settles near 0 V, while rapid polarity steps and high-frequency AC above f_c (f > f_c) transmit across the resistive neck via displacement current. Use the oscilloscope to compare the DC-blocked trace, the negative edge pulse, and the f < f_c / f > f_c passbands.",
+  "prediction": {
+    "prompt": "How does this series-capacitor RC network respond to steady DC versus a rapid voltage step?",
+    "options": [
+      "Both steady DC and rapid steps pass equally across the resistor",
+      "Steady DC is blocked as the capacitor charges and holds the drop, while a rapid step briefly drives displacement current across the resistor",
+      "Steady DC passes freely and rapid steps are completely blocked"
+    ],
+    "correctIndex": 1,
+    "explanation": "A series capacitor blocks steady current once it charges to the applied DC voltage, leaving V_out near 0 V across the downstream resistor. A sudden voltage step changes the capacitor voltage rapidly, driving a transient displacement current through the dielectric that flows across the resistive neck and produces a sharp output pulse before decaying back to zero."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "insulator",
+      "eraser",
+      "psu"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "electricField",
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "epsilon0": 1,
+    "latticeScattering": "displacementOnly",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "heatExchangeRate": 0.1
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Series Capacitor Blocks Steady DC",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 112,
+        "y1": 64
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 27,
+          "x1": 85,
+          "y1": 37
+        }
+      ],
+      "sourceVoltage": 8,
+      "warmupSteps": 160,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "dc",
+          "dcOffset": 4,
+          "acAmp": 0,
+          "acFreq": 0,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "dc",
+          "dcOffset": -4,
+          "acAmp": 0,
+          "acFreq": 0,
+          "acPhaseDeg": 0
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 10,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-hp-dc",
+          "title": "1. Series Capacitor Blocks Steady DC",
+          "bodyHtml": "After an initial charging pulse across the resistor, the series <code>Insulator</code> capacitor blocks steady DC current and holds the voltage drop across the dielectric, so <b>V_out</b> settles near <b>0 V</b> (<code>|V_out(DC)| &lt; 0.4 V</code>).",
+          "targetCell": {
+            "x": 48,
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Edge Detection: Differentiating a Voltage Step",
+      "cameraRect": {
+        "x0": 10,
+        "y0": 6,
+        "x1": 102,
+        "y1": 58
+      },
+      "spotlightRect": {
+        "x0": 39,
+        "y0": 27,
+        "x1": 75,
+        "y1": 37
+      },
+      "protectRects": [
+        {
+          "x0": 39,
+          "y0": 27,
+          "x1": 75,
+          "y1": 37
+        }
+      ],
+      "sourceVoltage": -8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "dc",
+          "dcOffset": -4,
+          "acAmp": 0,
+          "acFreq": 0,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "dc",
+          "dcOffset": 4,
+          "acAmp": 0,
+          "acFreq": 0,
+          "acPhaseDeg": 0
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 10,
+      "ghostTraceId": "step-1",
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c2-hp-edge",
+          "title": "2. Edge Detection: Differentiating a Voltage Step",
+          "bodyHtml": "Flipping the battery from <b>+8 V</b> to <b>−8 V</b> drives a sharp negative displacement-current pulse across the resistive neck: <b>V_out</b> spikes negative, then decays back toward <b>0 V</b> — this RC high-pass network differentiates sudden edges.",
+          "targetCell": {
+            "x": 67,
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. High-Frequency AC Passband (f > f_c)",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 112,
+        "y1": 64
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 27,
+          "x1": 85,
+          "y1": 37
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.05,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.05,
+          "acPhaseDeg": 180
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 5,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-hp-fast",
+          "title": "3. High-Frequency AC Passband (f > f_c)",
+          "bodyHtml": "Above the corner frequency at <code>f = 0.05</code> (<code>T = 20</code>), rapid reversals continuously couple displacement current across the dielectric gap, so a strong AC signal passes across the output resistor.",
+          "targetCell": {
+            "x": 67,
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 112,
+        "y1": 64
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 27,
+          "y0": 27,
+          "x1": 85,
+          "y1": 37
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.005,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.005,
+          "acPhaseDeg": 180
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 50,
+      "ghostTraceId": "step-3",
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-hp-slow",
+          "title": "4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)",
+          "bodyHtml": "Slowing the wave below the corner frequency to <code>f = 0.005</code> (<code>T = 200</code>) gives the capacitor time to charge and absorb most of <b>V_in</b>, rolling off <b>V_out</b> (roughly 3x smaller than at <code>f = 0.05</code>) — the mirror image of L12.",
+          "targetCell": {
+            "x": 48,
+            "y": 32
+          }
+        }
+      ]
+    }
+  ]
+}

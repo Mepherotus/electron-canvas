@@ -1,10 +1,10 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 82-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 88-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
- * - THE collector test SHALL verify the default plan is exactly `82` jobs with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
+ * - THE collector test SHALL verify the default plan is exactly `88` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
  * - THE Dawn GPU test SHALL verify that `collectLessonContracts` and out-of-order (`LPT` and reversed) `runContractJob` + `summarizeLessonContracts` produce field-by-field `Object.is`-identical artifacts (apart from `generatedAt`) with finite channel means, expected `edges` / `siliconTempSweep` population, and `null` disabled sweeps.
  * @see ../long/helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -60,12 +60,12 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 82 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 88 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(82);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 82 }, (_, i) => i));
+    expect(jobs).toHaveLength(88);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 88 }, (_, i) => i));
 
-    expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(33);
+    expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(39);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
     const inductor = jobs.filter((j) => j.kind === 'inductorTransient');
     const psuWave = jobs.filter((j) => j.kind === 'psuWave');

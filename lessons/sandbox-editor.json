@@ -1,7 +1,7 @@
 {
   "v": 1,
   "presetId": "sandbox-editor",
-  "title": "11. Open Sandbox Editor (Teacher / Authoring Mode)",
+  "title": "13. Open Sandbox Editor (Teacher / Authoring Mode)",
   "subtitle": "Full unconstrained editor with all materials, layers, probes, and world settings",
   "scene": {
     "w": 70,

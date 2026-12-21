@@ -1,7 +1,7 @@
 /**
  * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window signal smoothing, and real-time oscilloscope time plot.
  * @scope
- * - `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `ProbeHost`, `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 4096`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
+ * - `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `ProbeHost`, `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 8192`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
  * - `evaluateProbe`, `computeAveragedSeries`, and `computeLatestAveragedValue` for probe sampling and temporal moving-average filtering.
  * - `renderOscilloscope` 2D HUD DSO plotting and pointer hit-testing/dragging (`hitTestProbeHandle`, `moveProbeHandle`).
  * @anti-scope
@@ -12,6 +12,7 @@
  * - THE probes module SHALL sample ammeter current using `lineCurrent` 5-slice Gaussian spatial band averaging combined with step-normalized sliding-window temporal averaging (`averagingWindow`, default `512` simulation steps) and elapsed-time-normalized exponential moving average (`ammeterEmaAlpha`) smoothing in `ProbeManager.sample` (while `refresh` never mutates `emaValues`) so zero-mean thermal Johnson-Nyquist noise at `0.0 V` reads `~0.00 A` visually while responding smoothly to voltage changes.
  * - WHEN hit-testing interactive probe handles (`hitTestProbeHandle`) THE probes module SHALL accept a caller-supplied `hitRadiusSites` in world lattice units (the UI passes the 24 CSS px radius / 48 px touch target from `getProbeHitRadiusSites`).
  * - WHILE a voltmeter probe pair is active THE probes module SHALL compute potential difference `V(b) - V(a)` between measurement lead `(bx, by)` and reference lead `(ax, ay)` via `samplePhi(bx, by) - samplePhi(ax, ay)` when the circuit switch is closed (`!engine.scene.switchOpen`), no electrode has active AC drive (`!hasActiveAcElectrode(engine.pump.electrodes)`), and `|dPhi| > 1e-12 || engine.pump.electrodes.length > 0`, and otherwise via `voltageBetween` (`-\int E \cdot dl`) with `voltmeterSampleCount(segmentLength)` midpoint samples so active-AC and open-switch rotational Faraday inductive fields (`-\partial_t B`) are captured in full.
+ * - THE probes module SHALL set `DEFAULT_SCOPE_RING_CAPACITY = 8192` samples (819.2 sim-time at `stepsPerFrame = 4`) so a `50 t/div` (`500` sim-time) slow-AC trace retains its full span without eviction.
  * - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
  * - WHEN `renderOscilloscope` is invoked, THE probes module SHALL support both `Y-T` time-domain (`mode === 'yt'`) and `X-Y` (`I-V` curve tracer, `mode === 'xy'`) modes, rendering left/right axis ticks (`0V`, `±V_max`, `0A`, `±I_max`), a primary voltage `Peak / Min` badge, vertical dashed event markers (`options.events`), and a dashed `Ghost Trace` overlay (`options.ghostSeries`, `alpha = 0.42`, `setLineDash([5, 4])`).
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -104,7 +105,7 @@ export function resolveProbeColors(probes: ReadonlyArray<Probe>): string[] {
   return probes.map((p) => resolveProbeColor(p, probes));
 }
 
-export const DEFAULT_SCOPE_RING_CAPACITY = 4096;
+export const DEFAULT_SCOPE_RING_CAPACITY = 8192;
 export const SCOPE_DIVISIONS = 10;
 
 export const DEFAULT_UNIT_MIN_SPANS: Readonly<Record<string, number>> = {

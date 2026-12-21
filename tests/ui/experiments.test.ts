@@ -1,10 +1,11 @@
 /**
- * @module tests/ui/experiments.test.ts — Stage-1 classroom preset metadata, progressive-disclosure UI profiles, stability, probe geometry, and Block B (`L06`–`L08`) storyboard contracts.
- * @scope Covers the 12 `STAGE1_EXPERIMENTS` presets, scene builders, default probes, and Phase 6B structural oracles for B4 (`L06` step 3 `bindingEnergy = 0.02 eV`) and B5 (`L07` inclusive stride-2 `cellPatches`, 18 Donors >= 1 cell clear of Metal, `x = 28/42` Metal).
+ * @module tests/ui/experiments.test.ts — Stage-1 classroom preset metadata, progressive-disclosure UI profiles, stability, probe geometry, and Block B (`L06`–`L08`) plus Block D (`L12`–`L13`) storyboard contracts.
+ * @scope Covers the 14 `STAGE1_EXPERIMENTS` presets, scene builders, default probes, Phase 6B structural oracles for B4 (`L06` step 3 `bindingEnergy = 0.02 eV`) and B5 (`L07` inclusive stride-2 `cellPatches`, 18 Donors >= 1 cell clear of Metal, `x = 28/42` Metal), and Phase 6D D5/D6 RC override and locked geometry oracles.
  * @anti-scope Must never launch a browser or Dawn GPU; dynamic GPU contracts live in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE experiments tests SHALL verify `L06` steps `0..2` omit Silicon `bindingEnergy` overrides (`2.70 eV`) and step `3` sets `0.02 eV` at `T = 0.25 eV`.
  * - THE experiments tests SHALL verify `L07` steps `1..3` use inclusive `x1 = 41` stride-2 patches producing `18` Donor sites at even `(x, y)` clear of Metal `x = 28/42`, and that `L08` sets `voltageMapMode: 'rho'` only on steps `0` and `3`.
+ * - THE experiments tests SHALL verify Block D `f10-rc-lowpass` steps `1..3` and `f11-rc-highpass` steps `2..3` carry anti-phase (`|Δphase| = 180 deg`) zero-DC `acAmp = 4.0` AC overrides and `buildScene()` yields `96`/`140` pure Insulator sites with `V_bd >= 2.5 * 8.0` (D5/D6).
  * @see ../../src/ui/experiments.ts
  */
 import { describe, it, expect } from 'vitest';
@@ -20,12 +21,15 @@ import {
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
+  buildRcAcOverrides,
+  buildRcDcOverrides,
+  rcBreakdownVoltage,
 } from '../../src/ui/experiments.js';
 import { evaluateProbe } from '../../src/ui/probes.js';
 
 describe('Stage-1 Classroom Experiments', () => {
-  it('defines exactly 12 curated classroom presets in STAGE1_EXPERIMENTS', () => {
-    expect(STAGE1_EXPERIMENTS).toHaveLength(12);
+  it('defines exactly 14 curated classroom presets in STAGE1_EXPERIMENTS', () => {
+    expect(STAGE1_EXPERIMENTS).toHaveLength(14);
     const ids = STAGE1_EXPERIMENTS.map((e) => e.id);
     expect(ids).toEqual([
       'f1-materials-first-principles',
@@ -39,6 +43,8 @@ describe('Stage-1 Classroom Experiments', () => {
       'f7b-extrinsic-doping',
       'f8-pn-diode',
       'f9-mosfet-transistor',
+      'f10-rc-lowpass',
+      'f11-rc-highpass',
       'sandbox-editor',
     ]);
   });
@@ -77,6 +83,8 @@ describe('Stage-1 Classroom Experiments', () => {
       'f7b-extrinsic-doping',
       'f8-pn-diode',
       'f9-mosfet-transistor',
+      'f10-rc-lowpass',
+      'f11-rc-highpass',
     ];
 
     for (const id of guidedIds) {
@@ -171,9 +179,23 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(f9.uiProfile.allowProbes).toBe(true);
     expect(f9.defaultProbes).toHaveLength(2);
 
-    // 11. Sandbox: all brushes, world settings, all layers unlocked
+    // 11. RC Low-Pass Filter: psu/insulator/eraser brushes, probes allowed
+    const f10 = getExperimentById('f10-rc-lowpass');
+    expect(f10.title).toBe('11. RC Low-Pass Filter');
+    expect(f10.uiProfile.visibleBrushes).toEqual(['insulator', 'eraser', 'psu']);
+    expect(f10.uiProfile.allowProbes).toBe(true);
+    expect(f10.defaultProbes).toHaveLength(3);
+
+    // 12. RC High-Pass Filter: psu/insulator/eraser brushes, probes allowed
+    const f11 = getExperimentById('f11-rc-highpass');
+    expect(f11.title).toBe('12. RC High-Pass Filter & Edge Detector');
+    expect(f11.uiProfile.visibleBrushes).toEqual(['insulator', 'eraser', 'psu']);
+    expect(f11.uiProfile.allowProbes).toBe(true);
+    expect(f11.defaultProbes).toHaveLength(3);
+
+    // 13. Sandbox: all brushes, world settings, all layers unlocked
     const sandbox = getExperimentById('sandbox-editor');
-    expect(sandbox.title).toBe('11. Open Sandbox Editor (Teacher / Authoring Mode)');
+    expect(sandbox.title).toBe('13. Open Sandbox Editor (Teacher / Authoring Mode)');
     expect(sandbox.uiProfile.showGateVoltageSlider).toBe(false);
     expect(sandbox.uiProfile.visibleBrushes).toContain('metal');
     expect(sandbox.uiProfile.visibleBrushes).toContain('insulator');
@@ -217,8 +239,8 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(gapInsulatorCount).toBeGreaterThan(0);
   });
 
-  it('builds valid scenes, passes numerical stability, has valid probes, and initializes finite SimState for all 12 presets', () => {
-    expect(STAGE1_EXPERIMENTS).toHaveLength(12);
+  it('builds valid scenes, passes numerical stability, has valid probes, and initializes finite SimState for all 14 presets', () => {
+    expect(STAGE1_EXPERIMENTS).toHaveLength(14);
     for (const preset of STAGE1_EXPERIMENTS) {
       const scene = preset.buildScene();
       expect(scene.width).toBeGreaterThan(0);
@@ -415,6 +437,8 @@ describe('Stage-1 Classroom Experiments', () => {
       'f7b-extrinsic-doping',
       'f8-pn-diode',
       'f9-mosfet-transistor',
+      'f10-rc-lowpass',
+      'f11-rc-highpass',
       'sandbox-editor',
     ];
     for (const id of circuitPresets) {
@@ -723,5 +747,101 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(metalCount).toBeGreaterThan(200);
     expect(contactPlusCount).toBe(63);
     expect(contactMinusCount).toBe(63);
+  });
+
+  it('Block D RC AC/DC overrides drive zero-DC anti-phase differential waveforms (D5)', () => {
+    const direct = buildRcAcOverrides(0.05);
+    expect(direct).toEqual([
+      { role: 'plus', mode: 'ac', dcOffset: 0, acAmp: 4.0, acFreq: 0.05, acPhaseDeg: 0 },
+      { role: 'minus', mode: 'ac', dcOffset: 0, acAmp: 4.0, acFreq: 0.05, acPhaseDeg: 180 },
+    ]);
+    expect(buildRcAcOverrides(0.005, 10)).toEqual([
+      { role: 'plus', mode: 'ac', dcOffset: 0, acAmp: 5, acFreq: 0.005, acPhaseDeg: 0 },
+      { role: 'minus', mode: 'ac', dcOffset: 0, acAmp: 5, acFreq: 0.005, acPhaseDeg: 180 },
+    ]);
+    expect(buildRcDcOverrides(8.0)).toEqual([
+      { role: 'plus', mode: 'dc', dcOffset: 4, acAmp: 0, acFreq: 0, acPhaseDeg: 0 },
+      { role: 'minus', mode: 'dc', dcOffset: -4, acAmp: 0, acFreq: 0, acPhaseDeg: 0 },
+    ]);
+    expect(buildRcDcOverrides(-8.0)).toEqual([
+      { role: 'plus', mode: 'dc', dcOffset: -4, acAmp: 0, acFreq: 0, acPhaseDeg: 0 },
+      { role: 'minus', mode: 'dc', dcOffset: 4, acAmp: 0, acFreq: 0, acPhaseDeg: 0 },
+    ]);
+
+    const acChecks: Array<{ id: string; steps: number[] }> = [
+      { id: 'f10-rc-lowpass', steps: [1, 2, 3] },
+      { id: 'f11-rc-highpass', steps: [2, 3] },
+    ];
+    for (const { id, steps } of acChecks) {
+      const preset = getExperimentById(id);
+      for (const stepIndex of steps) {
+        const step = preset.steps![stepIndex]!;
+        const plus = step.electrodeOverrides?.find((o) => o.role === 'plus');
+        const minus = step.electrodeOverrides?.find((o) => o.role === 'minus');
+        expect(plus, `${id} step ${stepIndex} plus`).toBeDefined();
+        expect(minus, `${id} step ${stepIndex} minus`).toBeDefined();
+        for (const ov of [plus!, minus!]) {
+          expect(ov.mode).toBe('ac');
+          expect(ov.dcOffset).toBe(0);
+          expect(ov.acAmp).toBe(4.0);
+          expect(ov.acFreq).toBeGreaterThan(0);
+        }
+        expect(plus!.acFreq).toBe(minus!.acFreq);
+        expect(Math.abs((plus!.acPhaseDeg ?? 0) - (minus!.acPhaseDeg ?? 0))).toBe(180);
+      }
+    }
+    expect(getExperimentById('f10-rc-lowpass').steps![0]!.electrodeOverrides).toEqual(
+      buildRcDcOverrides(8.0),
+    );
+    expect(getExperimentById('f11-rc-highpass').steps![0]!.electrodeOverrides).toEqual(
+      buildRcDcOverrides(8.0),
+    );
+    expect(getExperimentById('f11-rc-highpass').steps![1]!.electrodeOverrides).toEqual(
+      buildRcDcOverrides(-8.0),
+    );
+  });
+
+  it('Block D locked RC geometries keep pure Insulator gaps of 96 and 140 sites with breakdown margin (D6)', () => {
+    const lp = getExperimentById('f10-rc-lowpass');
+    const lpScene = lp.buildScene();
+    expect(lpScene.width).toBe(112);
+    expect(lpScene.height).toBe(64);
+    expect(lpScene.source.voltage).toBe(8.0);
+    expect(lpScene.source.on).toBe(true);
+    let lpInsulatorTotal = 0;
+    for (const mat of lpScene.materials) {
+      if (mat === MaterialCode.Insulator) lpInsulatorTotal++;
+    }
+    expect(lpInsulatorTotal).toBe(96);
+    let lpGap = 0;
+    for (let y = 28; y < 36; y++) {
+      for (let x = 53; x < 65; x++) {
+        expect(lpScene.materials[y * lpScene.width + x]).toBe(MaterialCode.Insulator);
+        lpGap++;
+      }
+    }
+    expect(lpGap).toBe(96);
+    expect(rcBreakdownVoltage(8)).toBeGreaterThanOrEqual(2.5 * 8.0);
+
+    const hp = getExperimentById('f11-rc-highpass');
+    const hpScene = hp.buildScene();
+    expect(hpScene.width).toBe(112);
+    expect(hpScene.height).toBe(64);
+    expect(hpScene.source.voltage).toBe(8.0);
+    expect(hpScene.source.on).toBe(true);
+    let hpInsulatorTotal = 0;
+    for (const mat of hpScene.materials) {
+      if (mat === MaterialCode.Insulator) hpInsulatorTotal++;
+    }
+    expect(hpInsulatorTotal).toBe(140);
+    let hpGap = 0;
+    for (let y = 27; y < 37; y++) {
+      for (let x = 41; x < 55; x++) {
+        expect(hpScene.materials[y * hpScene.width + x]).toBe(MaterialCode.Insulator);
+        hpGap++;
+      }
+    }
+    expect(hpGap).toBe(140);
+    expect(rcBreakdownVoltage(14)).toBeGreaterThanOrEqual(2.5 * 8.0);
   });
 });

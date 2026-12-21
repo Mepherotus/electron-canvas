@@ -18,12 +18,13 @@
  * - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
  * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `state.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
- * - WHEN `SimulationSession` is constructed, `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` and reset `voltageMapMode = 'potential'` before `buildEngine()` so modified runtime material parameters and Charge rho rendering never leak across presets, resets, or steps.
- * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL set `voltageMapMode = step.voltageMapMode ?? 'potential'` after applying `step.layers` (so omitted `voltageMapMode` resets to `'potential'`), synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping subsequent `gpuEngine` calls (including warmup) when any material patch is structural or when `gpuEngine.syncMorphedState(state)` returns `true` (`needsRebuild`), and when `gpuEngine` and `gpuWarmupFrame` are provided on a warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized (skipping warmup when `gpuEngine` is absent).
+ * - WHEN `SimulationSession` is constructed, `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` and reset `voltageMapMode = 'potential'`, `scopeAvgSteps = 512`, and `scopeTimePerDiv = 1.0` before `buildEngine()` so modified runtime material parameters, Charge rho rendering, and RC oscilloscope scope settings never leak across presets, resets, or steps.
+ * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL set `voltageMapMode = step.voltageMapMode ?? 'potential'` and `scopeAvgSteps = step.scopeAvgSteps ?? 512` / `scopeTimePerDiv = step.scopeTimePerDiv ?? 1.0` after applying `step.layers` (so omitted fields reset to defaults), capture `scopeAvgSteps`/`scopeTimePerDiv` alongside `scopeMode`/`voltageMapMode` in `updateActiveStepFromView`/`recordStepFromView`, synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping subsequent `gpuEngine` calls (including warmup) when any material patch is structural or when `gpuEngine.syncMorphedState(state)` returns `true` (`needsRebuild`), and when `gpuEngine` and `gpuWarmupFrame` are provided on a warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized (skipping warmup when `gpuEngine` is absent).
+ * - WHEN `SimulationController` is constructed, applies a lesson step, or rebuilds engines (`doRebuildEngines`), THE sessionController module SHALL sync `scopeAveragingWindow` and `probeManager.averagingWindow` to `session.scopeAvgSteps` (reset to `512` by `loadPreset`/`reset`/omitted-step defaults) before refreshing probe values.
  * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
- * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL sanitize any `world.dx` outside `[0.1, 0.125, 0.2, 0.25, 0.5]` before `buildEngine()` (recording a one-line `startupNotice`), clamp `world.surroundingsTemperature` (and `worldOverrides.surroundingsTemperature` when lower) up to `getMinStableTemperature()` appending a floor notice to `startupNotice` before `buildEngine()`, restore `voltageMapMode` from `state.voltageMapMode` or `fallbackStep?.voltageMapMode` (captured alongside `scopeMode` by `recordStepFromView`/`updateActiveStepFromView`), preserve saved per-electrode configurations across `buildEngine()`, and call `refreshElectrodes(session.state)`.
+ * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, `scopeAvgSteps`, `scopeTimePerDiv`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL sanitize any `world.dx` outside `[0.1, 0.125, 0.2, 0.25, 0.5]` before `buildEngine()` (recording a one-line `startupNotice`), clamp `world.surroundingsTemperature` (and `worldOverrides.surroundingsTemperature` when lower) up to `getMinStableTemperature()` appending a floor notice to `startupNotice` before `buildEngine()`, restore `voltageMapMode` from `state.voltageMapMode` or `fallbackStep?.voltageMapMode` and `scopeAvgSteps`/`scopeTimePerDiv` from `state` or `fallbackStep` (captured alongside `scopeMode`/`voltageMapMode` by `recordStepFromView`/`updateActiveStepFromView`), preserve saved per-electrode configurations across `buildEngine()`, and call `refreshElectrodes(session.state)`.
  * - WHEN `SimulationSession.buildEngine()` constructs `SimState`, THE sessionController module SHALL call `buildSimState(this.scene, this.world)` directly with no sub-floor temperature bypass (so forcing `world.surroundingsTemperature` below the Debye floor throws `StabilityError`), and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured.
  * - WHEN `SimulationSession.getMinStableTemperature()` or `syncTemperatureToStabilityFloor(reason?)` runs, THE sessionController module SHALL compute the Debye floor with `computeMinStableTemperature(this.world, computeMaxFreeDensity(this.scene))`, raise `world.surroundingsTemperature` to that floor when lower (leaving `worldOverrides.surroundingsTemperature` untouched for runtime edits), and set `temperatureClampNotice`; the session SHALL invoke the clamp on `fromSerializedState`, `applyLessonStep` (explicit `step.temperature` clamp and omitted-temperature live-morph steps), every material/history mutation (`paintCell`, `onPaintStroke`, `onPaintBox`, `onPaintWire`, `onPaintLoop`, `onPaintStamp`, `undo`, `redo`, `cancelStroke`, `updateMaterialParameters`, `resetMaterialParameters`, `resizeGrid`), and before `buildEngine()` in `SimulationController.doRebuildEngines` and `initApp`'s `rebuildEngines`.
  * - WHEN `hasSwitchCells()` or `formatCellTelemetry(i, j, gpuActive)` is queried, THE sessionController module SHALL inspect `scene.materials` and `state.grid` (`samplePhi(ci + 0.5, cj + 0.5)` and `sampleE(ci + 0.5, cj + 0.5)`, or `φ = — V · |E| = — V/cell` when `gpuActive` is `true`) in O(1) allocation-free scratch buffers without mutating simulation state.
@@ -829,6 +830,8 @@ export class SimulationSession {
   activeElectrodeId: number | null = null;
   activeDockTab: 'scope' | 'band' = 'scope';
   scopeMode: 'yt' | 'xy' = 'yt';
+  scopeAvgSteps: number = 512;
+  scopeTimePerDiv: number = 1.0;
   ghostSeries: Array<{
     label: string;
     color: string;
@@ -965,6 +968,8 @@ export class SimulationSession {
     this.sceneDirtyForRebuild = false;
     this.voltageKernelRadius = 3;
     this.voltageMapMode = 'potential';
+    this.scopeAvgSteps = 512;
+    this.scopeTimePerDiv = 1.0;
     this.activeElectrodeId = null;
     this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
     this.activeStepIndex = 0;
@@ -999,6 +1004,8 @@ export class SimulationSession {
     this.activeElectrodeId = null;
     this.layers = { ...this.preset.defaultLayers };
     this.voltageMapMode = 'potential';
+    this.scopeAvgSteps = 512;
+    this.scopeTimePerDiv = 1.0;
     this.probes = this.preset.defaultProbes.map((p) => ({ ...p }));
     this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
     this.activeStepIndex = 0;
@@ -1034,6 +1041,8 @@ export class SimulationSession {
     this.activeElectrodeId = null;
     this.layers = { ...this.preset.defaultLayers };
     this.voltageMapMode = 'potential';
+    this.scopeAvgSteps = 512;
+    this.scopeTimePerDiv = 1.0;
     this.probes = this.preset.defaultProbes.map((p) => ({ ...p }));
     this.steps = this.preset.steps ? structuredClone(this.preset.steps) : [];
     this.activeStepIndex = 0;
@@ -2150,6 +2159,8 @@ export class SimulationSession {
       this.layers = { ...this.layers, ...step.layers };
     }
     this.voltageMapMode = step.voltageMapMode ?? 'potential';
+    this.scopeAvgSteps = step.scopeAvgSteps ?? 512;
+    this.scopeTimePerDiv = step.scopeTimePerDiv ?? 1.0;
     if (step.activeDockTab) {
       this.activeDockTab = step.activeDockTab;
     }
@@ -2226,6 +2237,8 @@ export class SimulationSession {
     step.activeDockTab = this.activeDockTab;
     step.scopeMode = this.scopeMode;
     step.voltageMapMode = this.voltageMapMode;
+    step.scopeAvgSteps = this.scopeAvgSteps;
+    step.scopeTimePerDiv = this.scopeTimePerDiv;
     return step;
   }
 
@@ -2260,6 +2273,8 @@ export class SimulationSession {
       activeDockTab: this.activeDockTab,
       scopeMode: this.scopeMode,
       voltageMapMode: this.voltageMapMode,
+      scopeAvgSteps: this.scopeAvgSteps,
+      scopeTimePerDiv: this.scopeTimePerDiv,
       callouts: [
         {
           id: `callout-${newIndex + 1}-0`,
@@ -2374,6 +2389,8 @@ export class SimulationSession {
       activeDockTab: this.activeDockTab,
       scopeMode: this.scopeMode,
       voltageMapMode: this.voltageMapMode,
+      scopeAvgSteps: this.scopeAvgSteps,
+      scopeTimePerDiv: this.scopeTimePerDiv,
       spotlightRect: this.activeSpotlightRect ? { ...this.activeSpotlightRect } : null,
     };
     if (this.loadedPresetHash !== null) {
@@ -2592,6 +2609,16 @@ export class SimulationSession {
     } else if (fallbackStep?.voltageMapMode !== undefined) {
       session.voltageMapMode = fallbackStep.voltageMapMode;
     }
+    if (state.scopeAvgSteps !== undefined) {
+      session.scopeAvgSteps = state.scopeAvgSteps;
+    } else if (fallbackStep?.scopeAvgSteps !== undefined) {
+      session.scopeAvgSteps = fallbackStep.scopeAvgSteps;
+    }
+    if (state.scopeTimePerDiv !== undefined) {
+      session.scopeTimePerDiv = state.scopeTimePerDiv;
+    } else if (fallbackStep?.scopeTimePerDiv !== undefined) {
+      session.scopeTimePerDiv = fallbackStep.scopeTimePerDiv;
+    }
     if (state.spotlightRect !== undefined) {
       session.activeSpotlightRect = state.spotlightRect
         ? { ...state.spotlightRect }
@@ -2736,9 +2763,16 @@ export class SimulationController {
       this.createGpuEngine = options?.createGpuEngine;
     }
     this.session.buildEngine();
+    this.scopeAveragingWindow = this.session.scopeAvgSteps;
     this.probeManager = new ProbeManager(this.scopeAveragingWindow);
     this.probeRings = this.probeManager.rings;
     this.latestProbeValues = this.probeManager.latestValues;
+    this.syncScopeWindowFromSession();
+  }
+
+  private syncScopeWindowFromSession(): void {
+    this.scopeAveragingWindow = this.session.scopeAvgSteps;
+    this.probeManager.averagingWindow = this.session.scopeAvgSteps;
   }
 
   async applyLessonStep(
@@ -2785,6 +2819,7 @@ export class SimulationController {
       safeRect,
       skipWarmup,
     });
+    this.syncScopeWindowFromSession();
     if (this.session.sceneDirtyForRebuild) {
       void this.rebuildEngines(this.device);
     } else {
@@ -2837,6 +2872,7 @@ export class SimulationController {
     this.probeManager.clear();
     this.simTime = 0;
     this.session.buildEngine();
+    this.syncScopeWindowFromSession();
     if (this.createGpuEngine) {
       this.gpuEngine = await this.createGpuEngine(this.state);
       this.syncGpuProbes();

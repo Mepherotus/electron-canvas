@@ -1,12 +1,14 @@
 /**
- * @module src/ui/experiments.ts — Defines the curated classroom experiment presets (`f1` through `f9` plus `sandbox`), progressive disclosure profiles, multi-step `LessonStep` storyboards, and prediction questions.
- * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `LessonCallout`, `ElectrodeStepOverride`, `CellPatch`, `LessonStep`, `ExperimentPreset`, `ExperimentDefinition`, `CANONICAL_LESSON_WORLD`, scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
- * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`.
+ * @module src/ui/experiments.ts — Defines the curated classroom experiment presets (`f1` through `f11` plus `sandbox`), progressive disclosure profiles, multi-step `LessonStep` storyboards, prediction questions, and locked `6.0` RC filter scene metadata/builders.
+ * @scope Owns `PredictionQuestion`, `ExperimentUIProfile`, `LessonCallout`, `ElectrodeStepOverride`, `CellPatch`, `LessonStep`, `ExperimentPreset`, `ExperimentDefinition`, `CANONICAL_LESSON_WORLD`, locked RC scene constants/types (`RcSceneId`, `RcDriveSpec`, `RcRect`, `RcSceneMetadata`, `RcSceneBuild`, `RC_GRID`, `RC_SCENE_IDS`, `RC_AC_FREQUENCIES`, `RC_DC_VOLTAGE`, `RC_AC_PEAK_VOLTAGE`, `RC_LOWPASS_RECTS`, `RC_HIGHPASS_RECTS`, `rcBreakdownVoltage`, `rcAmmeterBandPure`), RC drive/scene builders (`buildRcDcOverrides`, `buildRcAcOverrides`, `buildF10RcLowPassScene`, `buildF11RcHighPassScene`), scene builders (`buildF1Scene`..`buildF9MosfetScene`), `STAGE1_EXPERIMENTS`, and `getExperimentById`.
+ * @anti-scope Must never instantiate simulation engines or WebGPU contexts; must never specify `worldOverrides` that violate `checkStability(world)`; RC scene builders (`buildF10RcLowPassScene`, `buildF11RcHighPassScene`) must never call `validateRcScene`/`rcAmmeterBandPure` (collector wrapper owns validation).
  * @invariants
  * - THE ui/experiments module SHALL ensure every preset's `worldOverrides` merged with `DEFAULT_WORLD` passes `checkStability` (`surroundingsTemperature >= 0.25` at `dx = 0.5`) and specifies explicit `heatExchangeRate` and `fermiPressure: DEFAULT_FERMI_PRESSURE` (`0.60`) via `CANONICAL_LESSON_WORLD` to damp macroscopic Langmuir plasma oscillations.
  * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `CANONICAL_LESSON_WORLD` with a 1-turn `45°`-chamfered hollow-core C-loop whose contacts sit outside the `258`-site Vacuum core.
  * - THE ui/experiments module SHALL set `L01` `stepIndex: 0` `temperature` to `0.25` eV, `L01` `stepIndex: 0..3` `cellPatches` to inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }` matching the half-open `[22, 47) x [24, 29)` body, `L02` `stepIndex: 3` `sourceVoltage` to `-14.0`, `L03` `stepIndex: 3` label/title to `"4. Ohm's Law & Wire Cross-Section"`, `L04` `stepIndex: 3` to zero-DC anti-phase AC (`dcOffset: 0`, `acAmp: 4.0`, `acFreq: 0.05`, `acPhaseDeg: 0 / 180`), and describe `f6-metal-temperature` as `displacementOnly` thermal nuclear-dipole / classical effusion scattering with `correctIndex: 0`.
  * - THE ui/experiments module SHALL author the locked `70x40` Block B (`L06`–`L08`) storyboards: `L06` `16x8` Silicon rail `[27, 43) x [22, 30)` at canonical `E_b = 2.70 eV` on `stepIndex 0..2` with `T = 0.25/0.45/0.65/0.25 eV` and `stepIndex 3` `bindingEnergy = 0.02 eV`; `L07` dual `13x7` pure-Silicon bars `[29, 42) x [27, 34)` and `[29, 42) x [16, 23)` with inclusive stride-2 `cellPatches` (`18` Donors top vs `24` Acceptors bottom, disclosed in guidance/callouts without "equally doped") and explicit per-step `probes`/`layers`; `L08` bottom-loop `+13 V`/`-6 V` geometry preserved with `voltageMapMode: 'rho'` on `L07` `stepIndex 3` and `L08` `stepIndex 0`/`3` omitted elsewhere so `applyLessonStep` resets to `'potential'`.
+ * - THE ui/experiments module SHALL author the locked `112x64` Block D (`L12`–`L13`) storyboards: `L12` (`f10-rc-lowpass`, `lp-zsym-L16-d8W12`) `stepIndex 0..3` with `scopeAvgSteps: 64`, `scopeTimePerDiv` `[20, 50, 5, 20]`, DC `+8 V` on `stepIndex 0`, anti-phase AC `f = 0.005/0.05/0.01` on `stepIndex 1..3`, and `L13` (`f11-rc-highpass`, `hp-W2-L12-d14H10`) `stepIndex 0..3` with `scopeTimePerDiv` `[10, 10, 5, 50]`, `stepIndex 0` `warmupSteps: 160` DC `+8 V`, `stepIndex 1` DC `-8 V`, anti-phase AC `f = 0.05/0.005` on `stepIndex 2..3`, explicit 10-key `layers`, and zero `shortLabel`.
+ * - THE ui/experiments module SHALL keep `RC_LOWPASS_RECTS` Insulator at `[53, 65) x [28, 36)` (`96` sites, `d = 8`), `RC_HIGHPASS_RECTS` Insulator at `[41, 55) x [27, 37)` (`140` sites, `d = 14`), drive anti-phase `acPhaseDeg` `0/180` with `dcOffset: 0` and `acAmp: peakVoltage / 2` in `buildRcAcOverrides`, explicit `+voltage/2`/`-voltage/2` DC configs in `buildRcDcOverrides`, and configure `scene.source`/`scene.switchOpen = false`/explicit `scene.electrodes` in `buildF10RcLowPassScene`/`buildF11RcHighPassScene` without calling scene validation.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -16,11 +18,17 @@ import {
   createScene,
   paintRect,
   MaterialCode,
+  siteMaterial,
+  computeMaxFreeDensity,
   type Scene,
 } from '../sim/scene.js';
+import { DEFAULT_MATERIALS } from '../sim/materials.js';
+import { discoverElectrodes } from '../sim/psu.js';
 import {
   CANONICAL_LESSON_WORLD,
+  DEFAULT_WORLD,
   DEFAULT_FERMI_PRESSURE,
+  checkStability,
   type WorldSettings,
 } from '../sim/world.js';
 import { DEFAULT_LAYERS, type LayerVisibility, type VoltageMapMode } from './layers.js';
@@ -102,6 +110,8 @@ export interface LessonStep {
   activeDockTab?: 'scope' | 'band';
   scopeMode?: 'yt' | 'xy';
   voltageMapMode?: VoltageMapMode;
+  scopeAvgSteps?: number;
+  scopeTimePerDiv?: number;
   ghostTraceId?: string | null;
   cellPatches?: CellPatch[];
   warmupSteps?: number;
@@ -127,6 +137,193 @@ export interface ExperimentPreset {
 export type ExperimentDefinition = ExperimentPreset;
 
 export { CANONICAL_LESSON_WORLD };
+
+export type RcSceneId = 'f10-rc-lowpass' | 'f11-rc-highpass';
+
+export type RcDriveSpec =
+  | { mode: 'dc'; voltage: number }
+  | { mode: 'ac'; peakVoltage: number; frequency: number };
+
+export interface RcRect {
+  name: string;
+  material: MaterialCode;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface RcSceneMetadata {
+  scene: RcSceneId;
+  geometry: string;
+  width: number;
+  height: number;
+  minVac: readonly [number, number];
+  insulatorThickness: number;
+  drive: RcDriveSpec;
+}
+
+export interface RcSceneBuild {
+  scene: Scene;
+  probes: Probe[];
+  metadata: RcSceneMetadata;
+}
+
+export const RC_GRID = { width: 112, height: 64 } as const;
+export const RC_SCENE_IDS = ['f10-rc-lowpass', 'f11-rc-highpass'] as const;
+export const RC_AC_FREQUENCIES = [0.005, 0.05] as const;
+export const RC_DC_VOLTAGE = 8.0;
+export const RC_AC_PEAK_VOLTAGE = 8.0;
+
+/** Locked `lp-zsym-L16-d8W12` orthogonal vertical-gap shunt-C geometry. */
+export const RC_LOWPASS_RECTS: readonly RcRect[] = [
+  { name: 'ContactMinus', material: MaterialCode.ContactMinus, x0: 25, y0: 27, x1: 31, y1: 37 },
+  { name: 'leadL', material: MaterialCode.Metal, x0: 31, y0: 28, x1: 37, y1: 38 },
+  { name: 'neck', material: MaterialCode.Metal, x0: 37, y0: 36, x1: 53, y1: 38 },
+  { name: 'topPlate', material: MaterialCode.Metal, x0: 53, y0: 36, x1: 65, y1: 40 },
+  { name: 'Insulator', material: MaterialCode.Insulator, x0: 53, y0: 28, x1: 65, y1: 36 },
+  { name: 'botPlate', material: MaterialCode.Metal, x0: 53, y0: 24, x1: 65, y1: 28 },
+  { name: 'botBus', material: MaterialCode.Metal, x0: 65, y0: 22, x1: 75, y1: 28 },
+  { name: 'leadR', material: MaterialCode.Metal, x0: 75, y0: 22, x1: 81, y1: 36 },
+  { name: 'ContactPlus', material: MaterialCode.ContactPlus, x0: 81, y0: 27, x1: 87, y1: 37 },
+];
+
+/** Locked `hp-W2-L12-d14H10` 1D series-C + series-R geometry. */
+export const RC_HIGHPASS_RECTS: readonly RcRect[] = [
+  { name: 'ContactMinus', material: MaterialCode.ContactMinus, x0: 27, y0: 27, x1: 33, y1: 37 },
+  { name: 'leadL', material: MaterialCode.Metal, x0: 33, y0: 28, x1: 39, y1: 36 },
+  { name: 'plateL', material: MaterialCode.Metal, x0: 39, y0: 27, x1: 41, y1: 37 },
+  { name: 'Insulator', material: MaterialCode.Insulator, x0: 41, y0: 27, x1: 55, y1: 37 },
+  { name: 'plateR', material: MaterialCode.Metal, x0: 55, y0: 27, x1: 57, y1: 37 },
+  { name: 'mid', material: MaterialCode.Metal, x0: 57, y0: 28, x1: 61, y1: 36 },
+  { name: 'neck', material: MaterialCode.Metal, x0: 61, y0: 31, x1: 73, y1: 33 },
+  { name: 'leadR', material: MaterialCode.Metal, x0: 73, y0: 28, x1: 79, y1: 36 },
+  { name: 'ContactPlus', material: MaterialCode.ContactPlus, x0: 79, y0: 27, x1: 85, y1: 37 },
+];
+
+export function rcBreakdownVoltage(insulatorThickness: number): number {
+  const ins = DEFAULT_MATERIALS[MaterialCode.Insulator];
+  return (
+    insulatorThickness *
+    Math.sqrt(ins.bondStiffness * ins.freeingEnergy) *
+    Math.exp(-0.5)
+  );
+}
+
+export function rcAmmeterBandPure(
+  scene: Scene,
+  probe: Probe,
+  material: MaterialCode,
+): boolean {
+  if (probe.type !== 'ammeter') return false;
+  const isVertical = probe.x0 === probe.x1;
+  const fixed = Math.round(isVertical ? probe.x0 : probe.y0);
+  const lo = Math.min(isVertical ? probe.y0 : probe.x0, isVertical ? probe.y1 : probe.x1);
+  const hi = Math.max(isVertical ? probe.y0 : probe.x0, isVertical ? probe.y1 : probe.x1);
+  for (let along = Math.round(lo); along < Math.round(hi); along++) {
+    for (let offset = -2; offset <= 2; offset++) {
+      const i = isVertical ? fixed + offset : along;
+      const j = isVertical ? along : fixed + offset;
+      if (siteMaterial(scene, i, j) !== material) return false;
+    }
+  }
+  return true;
+}
+
+function paintRcRects(scene: Scene, rects: readonly RcRect[]): void {
+  for (const rect of rects) {
+    paintRect(scene, rect.x0, rect.y0, rect.x1, rect.y1, rect.material);
+  }
+}
+
+function configureRcDrive(scene: Scene, drive: RcDriveSpec): void {
+  scene.source =
+    drive.mode === 'dc'
+      ? { voltage: drive.voltage, on: true }
+      : { voltage: 0, on: true };
+  scene.switchOpen = false;
+  const discovery = discoverElectrodes(scene);
+  if (
+    discovery.electrodes.length !== 2 ||
+    discovery.electrodes.filter((e) => e.isPlusSeed).length !== 1
+  ) {
+    throw new Error(
+      `RC scene must discover exactly one ContactPlus and one ContactMinus electrode, got ${discovery.electrodes.length}`,
+    );
+  }
+  for (const electrode of discovery.electrodes) {
+    const cfg = electrode.config;
+    if (drive.mode === 'dc') {
+      cfg.mode = 'dc';
+      cfg.dcVoltage = (electrode.isPlusSeed ? 1 : -1) * (drive.voltage / 2);
+      cfg.acAmplitude = 0;
+      cfg.frequency = 0;
+      cfg.phase = 0;
+    } else {
+      cfg.mode = 'ac';
+      cfg.dcVoltage = 0;
+      cfg.acAmplitude = drive.peakVoltage / 2;
+      cfg.frequency = drive.frequency;
+      cfg.phase = electrode.isPlusSeed ? 0 : Math.PI;
+    }
+  }
+  scene.electrodes = discovery.electrodes.map((e) => e.config);
+}
+
+export function buildRcDcOverrides(voltage: number): ElectrodeStepOverride[] {
+  return [
+    { role: 'plus', mode: 'dc', dcOffset: voltage / 2, acAmp: 0, acFreq: 0, acPhaseDeg: 0 },
+    { role: 'minus', mode: 'dc', dcOffset: -voltage / 2, acAmp: 0, acFreq: 0, acPhaseDeg: 0 },
+  ];
+}
+
+export function buildRcAcOverrides(
+  acFreq: number,
+  peakVoltage: number = RC_AC_PEAK_VOLTAGE,
+): ElectrodeStepOverride[] {
+  const halfPeak = peakVoltage / 2;
+  return [
+    { role: 'plus', mode: 'ac', dcOffset: 0, acAmp: halfPeak, acFreq, acPhaseDeg: 0 },
+    { role: 'minus', mode: 'ac', dcOffset: 0, acAmp: halfPeak, acFreq, acPhaseDeg: 180 },
+  ];
+}
+
+export function buildF10RcLowPassScene(
+  seed = 1,
+  drive: RcDriveSpec = { mode: 'dc', voltage: RC_DC_VOLTAGE },
+): Scene {
+  const scene = createScene(RC_GRID.width, RC_GRID.height, seed);
+  paintRcRects(scene, RC_LOWPASS_RECTS);
+  configureRcDrive(scene, drive);
+  return scene;
+}
+
+export function buildF11RcHighPassScene(
+  seed = 1,
+  drive: RcDriveSpec = { mode: 'dc', voltage: RC_DC_VOLTAGE },
+): Scene {
+  const scene = createScene(RC_GRID.width, RC_GRID.height, seed);
+  paintRcRects(scene, RC_HIGHPASS_RECTS);
+  configureRcDrive(scene, drive);
+  return scene;
+}
+
+export function validateRcScene(scene: Scene, probes: Probe[]): void {
+  const stability = checkStability(DEFAULT_WORLD, computeMaxFreeDensity(scene));
+  if (!stability.ok) {
+    throw new Error(`RC scene stability violated: ${stability.violations.join('; ')}`);
+  }
+  const inProbe = probes.find((p) => p.label === 'I_in');
+  const midProbe = probes.find((p) => p.label === 'I_mid');
+  if (
+    !inProbe ||
+    !midProbe ||
+    !rcAmmeterBandPure(scene, inProbe, MaterialCode.Metal) ||
+    !rcAmmeterBandPure(scene, midProbe, MaterialCode.Insulator)
+  ) {
+    throw new Error('RC scene ammeter [-2..+2] pure-material clearance check failed');
+  }
+}
 
 /**
  * Builds L01 first-principles materials bar scene (70x40, left-to-right rail):
@@ -2000,8 +2197,400 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
   },
 
   {
+    id: 'f10-rc-lowpass',
+    title: '11. RC Low-Pass Filter',
+    subtitle: 'Series resistor + shunt capacitor passing DC and slow AC while attenuating fast AC',
+    guidance:
+      'Explore the 112x64 RC low-pass filter: a series resistive neck in the Metal lead feeds a vertical-gap parallel-plate shunt capacitor (Insulator gap). Under steady DC the capacitor charges until V_out approaches V_in and current stops; low-frequency AC below the corner frequency (f < f_c) passes to V_out, while high-frequency AC above f_c (f > f_c) is attenuated by the resistive neck before the capacitor can charge. Use the oscilloscope to compare V_in and V_out across steps, and open the PSU electrode popover to tune the AC frequency.',
+    prediction: {
+      prompt:
+        'What happens to V_out across the capacitor as the AC drive frequency is raised well above the corner frequency f_c?',
+      options: [
+        'V_out rises above V_in because higher frequency pushes more charge through the resistor',
+        'V_out is strongly attenuated because the resistive neck cannot supply charge fast enough to keep the capacitor voltage in step with V_in',
+        'V_out stays equal to V_in at all frequencies because a capacitor is a short circuit to AC',
+      ],
+      correctIndex: 1,
+      explanation:
+        'Above the corner frequency the capacitor charging time constant is much longer than the AC period. The series resistive neck throttles charge flow before the shunt capacitor voltage can build, so most of the input voltage drops across the resistor and V_out is strongly attenuated; below the corner frequency the capacitor has time to track V_in.',
+    },
+    buildScene: () => buildF10RcLowPassScene(1),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: true,
+      vacancies: false,
+      nucleiVibration: false,
+      electricField: true,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+      surfaceCharge: true,
+      currentDensity: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['insulator', 'eraser', 'psu'],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'electricField',
+        'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'v_in', type: 'voltmeter', label: 'V_in', ax: 28, ay: 32, bx: 84, by: 32 },
+      { id: 'v_out', type: 'voltmeter', label: 'V_out', ax: 59, ay: 38, bx: 59, by: 26 },
+      { id: 'i_in', type: 'ammeter', label: 'I_in', x0: 34, y0: 28, x1: 34, y1: 38 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Series R + Capacitor Topology & DC Pass-Through',
+        cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
+        spotlightRect: null,
+        protectRects: [{ x0: 25, y0: 22, x1: 87, y1: 40 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: buildRcDcOverrides(8.0),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 20,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-lp-dc',
+            title: '1. Series R + Capacitor Topology & DC Pass-Through',
+            bodyHtml:
+              'The <b>112x64</b> circuit is a series resistive <b>Metal</b> neck feeding a vertical-gap parallel-plate shunt capacitor (<code>Insulator</code> gap between the top and bottom plates). Under steady <b>+8 V DC</b>, charging stops once the capacitor fills: <b>V_out</b> approaches <b>V_in</b> while <b>I_in</b> drops toward zero.',
+            targetCell: { x: 59, y: 32 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Low-Frequency AC Passband (f < f_c)',
+        cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
+        spotlightRect: null,
+        protectRects: [{ x0: 25, y0: 22, x1: 87, y1: 40 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: buildRcAcOverrides(0.005),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 50,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c2-lp-slow',
+            title: '2. Low-Frequency AC Passband (f < f_c)',
+            bodyHtml:
+              'Below the corner frequency at <code>f = 0.005</code> (<code>T = 200</code>), the capacitor has time to charge and discharge on each half-cycle, so <b>V_out</b> closely tracks <b>V_in</b> (<code>|H| >= 0.70</code>).',
+            targetCell: { x: 59, y: 32 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. High-Frequency AC Attenuation (f > f_c)',
+        cameraRect: { x0: 16, y0: 10, x1: 96, y1: 56 },
+        spotlightRect: { x0: 37, y0: 24, x1: 65, y1: 40 },
+        protectRects: [{ x0: 37, y0: 24, x1: 65, y1: 40 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: buildRcAcOverrides(0.05),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 5,
+        ghostTraceId: 'step-2',
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-lp-fast',
+            title: '3. High-Frequency AC Attenuation (f > f_c)',
+            bodyHtml:
+              'Above the corner frequency at <code>f = 0.05</code> (<code>T = 20</code>), the resistive neck throttles charge flow before the capacitor voltage can build, attenuating <b>V_out</b> strongly relative to <b>V_in</b> (at least 3x separation versus Step 2).',
+            targetCell: { x: 45, y: 37 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Interactive Corner Frequency Explorer',
+        cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
+        spotlightRect: null,
+        protectRects: [{ x0: 25, y0: 22, x1: 87, y1: 40 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: buildRcAcOverrides(0.01),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 20,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-lp-corner',
+            title: '4. Interactive Corner Frequency Explorer',
+            bodyHtml:
+              'This near-corner drive at <code>f = 0.01</code> (<code>T = 100</code>) sits between the slow passband of Step 2 and the fast attenuation of Step 3. To sweep manually while keeping a pure differential sine wave, click each PSU electrode and set <b>both</b> to the same AC frequency between <code>0.005</code> and <code>0.05 Hz</code> (use keyboard arrow keys on the frequency slider for <code>0.001 Hz</code> precision).',
+            targetCell: { x: 59, y: 32 },
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'f11-rc-highpass',
+    title: '12. RC High-Pass Filter & Edge Detector',
+    subtitle: 'Series capacitor + resistive divider blocking steady DC while passing edges and fast AC',
+    guidance:
+      'Explore the 112x64 RC high-pass filter and edge detector: a 1D series parallel-plate capacitor (Insulator gap) followed by a downstream resistive neck in the Metal lead. Steady DC and low-frequency waves below the corner frequency (f < f_c) are blocked by the dielectric so V_out settles near 0 V, while rapid polarity steps and high-frequency AC above f_c (f > f_c) transmit across the resistive neck via displacement current. Use the oscilloscope to compare the DC-blocked trace, the negative edge pulse, and the f < f_c / f > f_c passbands.',
+    prediction: {
+      prompt:
+        'How does this series-capacitor RC network respond to steady DC versus a rapid voltage step?',
+      options: [
+        'Both steady DC and rapid steps pass equally across the resistor',
+        'Steady DC is blocked as the capacitor charges and holds the drop, while a rapid step briefly drives displacement current across the resistor',
+        'Steady DC passes freely and rapid steps are completely blocked',
+      ],
+      correctIndex: 1,
+      explanation:
+        'A series capacitor blocks steady current once it charges to the applied DC voltage, leaving V_out near 0 V across the downstream resistor. A sudden voltage step changes the capacitor voltage rapidly, driving a transient displacement current through the dielectric that flows across the resistive neck and produces a sharp output pulse before decaying back to zero.',
+    },
+    buildScene: () => buildF11RcHighPassScene(1),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
+    defaultLayers: {
+      freeElectrons: true,
+      bondingElectrons: true,
+      vacancies: false,
+      nucleiVibration: false,
+      electricField: true,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+      surfaceCharge: true,
+      currentDensity: false,
+    },
+    uiProfile: {
+      visibleBrushes: ['insulator', 'eraser', 'psu'],
+      showVoltageSlider: true,
+      showTemperatureSlider: false,
+      showSwitchToggle: false,
+      showWorldSettings: false,
+      visibleLayers: [
+        'freeElectrons',
+        'bondingElectrons',
+        'electricField',
+        'voltageMap',
+        'surfaceCharge',
+        'currentDensity',
+      ],
+      allowProbes: true,
+    },
+    defaultProbes: [
+      { id: 'v_in', type: 'voltmeter', label: 'V_in', ax: 30, ay: 32, bx: 82, by: 32 },
+      { id: 'v_out', type: 'voltmeter', label: 'V_out', ax: 59, ay: 32, bx: 76, by: 32 },
+      { id: 'i_in', type: 'ammeter', label: 'I_in', x0: 36, y0: 28, x1: 36, y1: 36 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Series Capacitor Blocks Steady DC',
+        cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
+        spotlightRect: null,
+        protectRects: [{ x0: 27, y0: 27, x1: 85, y1: 37 }],
+        sourceVoltage: 8.0,
+        warmupSteps: 160,
+        electrodeOverrides: buildRcDcOverrides(8.0),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 10,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-hp-dc',
+            title: '1. Series Capacitor Blocks Steady DC',
+            bodyHtml:
+              'After an initial charging pulse across the resistor, the series <code>Insulator</code> capacitor blocks steady DC current and holds the voltage drop across the dielectric, so <b>V_out</b> settles near <b>0 V</b> (<code>|V_out(DC)| &lt; 0.4 V</code>).',
+            targetCell: { x: 48, y: 32 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Edge Detection: Differentiating a Voltage Step',
+        cameraRect: { x0: 10, y0: 6, x1: 102, y1: 58 },
+        spotlightRect: { x0: 39, y0: 27, x1: 75, y1: 37 },
+        protectRects: [{ x0: 39, y0: 27, x1: 75, y1: 37 }],
+        sourceVoltage: -8.0,
+        electrodeOverrides: buildRcDcOverrides(-8.0),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 10,
+        ghostTraceId: 'step-1',
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c2-hp-edge',
+            title: '2. Edge Detection: Differentiating a Voltage Step',
+            bodyHtml:
+              'Flipping the battery from <b>+8 V</b> to <b>−8 V</b> drives a sharp negative displacement-current pulse across the resistive neck: <b>V_out</b> spikes negative, then decays back toward <b>0 V</b> — this RC high-pass network differentiates sudden edges.',
+            targetCell: { x: 67, y: 32 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. High-Frequency AC Passband (f > f_c)',
+        cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
+        spotlightRect: null,
+        protectRects: [{ x0: 27, y0: 27, x1: 85, y1: 37 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: buildRcAcOverrides(0.05),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 5,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-hp-fast',
+            title: '3. High-Frequency AC Passband (f > f_c)',
+            bodyHtml:
+              'Above the corner frequency at <code>f = 0.05</code> (<code>T = 20</code>), rapid reversals continuously couple displacement current across the dielectric gap, so a strong AC signal passes across the output resistor.',
+            targetCell: { x: 67, y: 32 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)',
+        cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
+        spotlightRect: null,
+        protectRects: [{ x0: 27, y0: 27, x1: 85, y1: 37 }],
+        sourceVoltage: 8.0,
+        electrodeOverrides: buildRcAcOverrides(0.005),
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 50,
+        ghostTraceId: 'step-3',
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: false,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-hp-slow',
+            title: '4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)',
+            bodyHtml:
+              'Slowing the wave below the corner frequency to <code>f = 0.005</code> (<code>T = 200</code>) gives the capacitor time to charge and absorb most of <b>V_in</b>, rolling off <b>V_out</b> (roughly 3x smaller than at <code>f = 0.05</code>) — the mirror image of L12.',
+            targetCell: { x: 48, y: 32 },
+          },
+        ],
+      },
+    ],
+  },
+
+  {
     id: 'sandbox-editor',
-    title: '11. Open Sandbox Editor (Teacher / Authoring Mode)',
+    title: '13. Open Sandbox Editor (Teacher / Authoring Mode)',
     subtitle: 'Full unconstrained editor with all materials, layers, probes, and world settings',
     guidance:
       'Paint, probe, and test custom circuits and semiconductor devices with every brush, field visualization layer, and physics parameter unlocked. Combine Metal leads, Insulator dielectrics, Switches, and Silicon/Donor/Acceptor regions, place Voltmeters, Ammeters, and Thermometers anywhere on the canvas, and export or share your custom lesson via URL or JSON.',

@@ -3,16 +3,17 @@
  * @scope
  * - Verify presence and schema validity of all static JSON files in `lessons/`.
  * - Verify `lessons/index.json` manifest structure, version, and complete catalog coverage.
- * - Verify `SimState` deserialization, 4-step `70x40` Block A storyboard structure, left-to-right linear rail topology, and cross-lesson material-table reset invariants.
+ * - Verify `SimState` deserialization, 4-step `70x40` Block A storyboard structure, left-to-right linear rail topology, cross-lesson material-table reset invariants, and Block D `112x64` RC storyboard/ammeter-clearance pins.
  * @anti-scope
  * - Does not perform dynamic GPU stepping or Tier 2 relational physics tests (which live in `tests/gpu/lessons-tier2.test.ts`).
  * @invariants
- * - THE lessons directory SHALL contain an `index.json` manifest with version 1 and count equal to STAGE1_EXPERIMENTS.length (12).
+ * - THE lessons directory SHALL contain an `index.json` manifest with version 1 and count equal to STAGE1_EXPERIMENTS.length (14).
  * - FOR EACH preset in STAGE1_EXPERIMENTS, THE lessons module SHALL verify that a corresponding `<id>.json` file exists in `lessons/`, validates under `validateSerializedExperimentState`, deserializes into `SimulationSession` with a finite initial `SimState` matching `buildSimState`, and round-trips losslessly.
  * - THE Phase 6A curriculum presets (`L01`–`L05`) SHALL each define 4 storyboard steps on a `70x40` grid, enforce left-to-right electrode topology on `L01`–`L04`, and reset `MATERIALS` and `spotFreeingEnergy` across preset loads and storyboard steps.
  * - THE storyboard stability lint SHALL replay every preset's steps sequentially via `applyLessonStep(k, { skipWarmup: true })`, assert `temperatureClampNotice === null`, and verify each step's raw authored temperature passes `checkStability` at `computeMaxFreeDensity(session.scene)`.
  * - THE Block A structural contracts SHALL assert `L01` `cellPatches` match inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }`, `L02` `stepIndex: 3` sets `sourceVoltage === -14.0`, and `L04` `stepIndex: 3` drives anti-phase `acPhaseDeg: 0/180` zero-DC differential AC (`V_peak = 8 V`, `f = 0.05`).
  * - THE Block B structural contracts SHALL verify `L06`–`L08` 4-step `70x40` storyboards, `L06`/`L07` left-to-right zero `y < 14` rails, `L07` 18-Donor vs 24-Acceptor dopant/ammeter clearance, and the Block B `voltageMapMode`/material-override pins.
+ * - THE Block D structural contracts SHALL verify `L12`/`L13` 4-step `112x64` storyboards with explicit 10-key `layers`, `scopeAvgSteps: 64`, timebases `[20, 50, 5, 20]`/`[10, 10, 5, 50]`, `L13` `stepIndex 0` `warmupSteps: 160`, no `shortLabel`/`<<`/`>>`, and every `I_in` ammeter band `[-2..+2]` in pure `Metal`.
  * @see ../gpu/lessons-tier2.test.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
@@ -51,8 +52,8 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
 
     expect(manifest.version).toBe(1);
     expect(manifest.count).toBe(STAGE1_EXPERIMENTS.length);
-    expect(manifest.count).toBe(12);
-    expect(manifest.lessons).toHaveLength(12);
+    expect(manifest.count).toBe(14);
+    expect(manifest.lessons).toHaveLength(14);
 
     const expectedIds = STAGE1_EXPERIMENTS.map((p) => p.id);
     const manifestIds = manifest.lessons.map((l) => l.id);
@@ -665,6 +666,87 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
         );
       } finally {
         resetMaterialsToDefault();
+      }
+    });
+  });
+
+  describe('Phase 6D: Curriculum Block D Storyboards & Geometry Pins (L12–L13)', () => {
+    const blockDIds = ['f10-rc-lowpass', 'f11-rc-highpass'] as const;
+
+    it('defines 4-step 112x64 storyboards with scope settings, protectRects, and Step 4 prediction challenges', () => {
+      for (const id of blockDIds) {
+        const preset = getExperimentById(id);
+        const scene = preset.buildScene();
+        expect(scene.width, id).toBe(112);
+        expect(scene.height, id).toBe(64);
+        expect(preset.steps, id).toBeDefined();
+        expect(preset.steps, id).toHaveLength(4);
+        for (let idx = 0; idx < 4; idx++) {
+          const step = preset.steps![idx]!;
+          expect(step.id).toBe(`step-${idx + 1}`);
+          expect(step.callouts.length).toBeGreaterThanOrEqual(1);
+          expect(step.layers).toEqual({
+            freeElectrons: true,
+            bondingElectrons: true,
+            vacancies: false,
+            nucleiVibration: false,
+            electricField: true,
+            magneticField: false,
+            voltageMap: false,
+            energyFlow: false,
+            surfaceCharge: true,
+            currentDensity: false,
+          });
+          expect(step.activeDockTab).toBe('scope');
+          expect(step.scopeMode).toBe('yt');
+          expect(step.scopeAvgSteps).toBe(64);
+          expect(step.protectRects?.length).toBeGreaterThan(0);
+          expect(Math.abs(step.sourceVoltage ?? 0)).toBe(8.0);
+          expect('shortLabel' in step).toBe(false);
+        }
+        expect(preset.steps![3]!.showPrediction).toBe(true);
+      }
+
+      const l12 = getExperimentById('f10-rc-lowpass');
+      expect(l12.steps!.map((s) => s.scopeTimePerDiv)).toEqual([20, 50, 5, 20]);
+      expect(l12.steps!.map((s) => s.sourceVoltage)).toEqual([8.0, 8.0, 8.0, 8.0]);
+      expect(l12.steps![1]!.callouts[0]!.bodyHtml).toMatch(/0\.70/);
+      expect(l12.steps![2]!.ghostTraceId).toBe('step-2');
+
+      const l13 = getExperimentById('f11-rc-highpass');
+      expect(l13.steps!.map((s) => s.scopeTimePerDiv)).toEqual([10, 10, 5, 50]);
+      expect(l13.steps!.map((s) => s.sourceVoltage)).toEqual([8.0, -8.0, 8.0, 8.0]);
+      expect(l13.steps![0]!.warmupSteps).toBe(160);
+      expect(l13.steps![1]!.ghostTraceId).toBe('step-1');
+      expect(l13.steps![3]!.callouts[0]!.bodyHtml).toMatch(/roughly 3x/);
+      expect(l13.steps![3]!.callouts[0]!.bodyHtml).not.toMatch(/>= 3x/);
+    });
+
+    it('keeps L12/L13 labels and callouts free of << / >> and clears every I_in band [-2..+2] in Metal', () => {
+      for (const id of blockDIds) {
+        const preset = getExperimentById(id);
+        const scene = preset.buildScene();
+        const text = JSON.stringify(preset.steps);
+        expect(text, id).not.toContain('<<');
+        expect(text, id).not.toContain('>>');
+        for (let idx = 0; idx < 4; idx++) {
+          const step = preset.steps![idx]!;
+          const probes = step.probes ?? preset.defaultProbes;
+          const iIn = probes.find((p) => p.label === 'I_in');
+          expect(iIn, `${id} step ${idx} I_in`).toBeDefined();
+          expect(iIn!.type).toBe('ammeter');
+          if (iIn!.type === 'ammeter') {
+            expect(iIn!.x0).toBe(iIn!.x1);
+            for (let y = iIn!.y0; y < iIn!.y1; y++) {
+              for (let dx = -2; dx <= 2; dx++) {
+                expect(
+                  scene.materials[y * scene.width + iIn!.x0 + dx],
+                  `${id} step ${idx} I_in band (${iIn!.x0 + dx}, ${y})`,
+                ).toBe(MaterialCode.Metal);
+              }
+            }
+          }
+        }
       }
     });
   });

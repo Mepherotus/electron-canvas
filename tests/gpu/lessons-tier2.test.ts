@@ -1,5 +1,5 @@
 /**
- * @module tests/gpu/lessons-tier2.test.ts — Single-seed GPU Tier 2 lesson behavioural contracts, conduction electron delocalization, and Block A (`L01`–`L05`) plus Block B (`L06`–`L08`) storyboard verification.
+ * @module tests/gpu/lessons-tier2.test.ts — Single-seed GPU Tier 2 lesson behavioural contracts, conduction electron delocalization, and Block A (`L01`–`L05`), Block B (`L06`–`L08`), plus Block D (`L12`–`L13`) storyboard verification.
  * @scope
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
  * - `L01` (`f1-materials-first-principles`): Steps 0..3 fast `15`-frame (`60`-step) smoke within `1.15x` voltmeter bounds (`<= 6.90 V` on Step 1, `<= 4.60 V` on Step 2, `<= 6.90 V` on Step 3) and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
@@ -12,6 +12,8 @@
  * - `L06` (`f7-silicon-temperature`) Tier 2 contract via `replayLessonSteps` (`lastStep: 3`, `400 + 600`): `|I(2)| / max(|I(0)|, 1e-3) >= 5.0`, `|I(3)| > 1.0 A`, `T(2) > T(0) + 0.25 eV`, and `|V_silicon| <= 6.90 V` on `stepIndex 0..3`.
  * - `L07` (`f7b-extrinsic-doping`) Tier 2 contract via a manual async step loop (`warm = 800`, `window = 600`, `stepsPerFrame = 4`): pre/post-morph `gaussError` change `< 1e-3` across `applyLessonStep(1)` and `applyLessonStep(2)`, per-step `endGauss < 0.10` paired with positive bar-node `rho`/`E` norms, `|I_n(1)| > 0.80 A`, `|I_n(1)| > 4 * |I_p(1)|`, `|I_n(2)| > 0.80 A`, `|I_p(2)| > 0.06 A`, `|V_bar| <= 6.90 V`, and `stepIndex 3` `30`-snapshot full-bar `meanRhoSites` means `|<rho_N>| < 0.04`, `|<rho_P>| < 0.08`.
  * - `L08` (`f8-pn-diode`) Tier 2 contract via `replayLessonSteps` (`lastStep: 3`, `1,600 + 600`): `|V_diode(0)| < 0.30 V`, `|V_diode(2)| <= 14.95 V`, `|V_diode(3)| <= 6.90 V`, `I_diode(2) > 0.15 A`, `W_dep(3) / W_dep(0) >= 1.6`, and `W_dep(3) / W_dep(2) >= 1.6`.
+ * - `L12` (`f10-rc-lowpass`, seed 1, `spf = 4`, exact `1,920` steps, `300_000` ms timeout): `stepIndex 0 -> 1 -> 2 -> 3 -> 0` verifying `checkStability.ok`, `temperatureClampNotice === null`, `scopeAvgSteps = 64`, `scopeAveragingWindow = 64`, `probeManager.averagingWindow = 64`, `scopeTimePerDiv = [20, 50, 5, 20, 20]`, live `hasAcElectrode` `false -> true -> true -> true -> false`, DC pass-through (`V_in > 4.5 V`, `V_out > 1.5 V`, both `<= 9.20 V`), finite positive `V_in` on transition steps, `f = 0.05` fundamental `ampIn > 4.0 V`, `ampIn <= 9.20 V`, `ampOut <= 9.20 V`, `|H|(0.05) < 0.35`, and `96` active Insulator slots with `freedSlots === 0`.
+ * - `L13` (`f11-rc-highpass`, seed 1, `spf = 4`, exact `2,200` steps, `300_000` ms timeout): `stepIndex 0 -> 1 -> 2 -> 3 -> 0` (`skipWarmup = true` on backward `stepIndex 0`) verifying `checkStability.ok`, `temperatureClampNotice === null`, `scopeAvgSteps = 64`, `scopeAveragingWindow = 64`, `probeManager.averagingWindow = 64`, `scopeTimePerDiv = [10, 10, 5, 50, 10]`, live `hasAcElectrode` `false -> false -> true -> true -> false`, `160`-step warmup + DC blocking (`V_in > 5.0 V`, `|V_out| < 1.5 V`, both `<= 9.20 V`), `-8 V` edge `min V_out < -1.5 V`, `f = 0.05` fundamental `ampIn > 4.0 V`, `ampIn <= 9.20 V`, `ampOut > 2.0 V`, `ampOut <= 9.20 V`, `|H|(0.05) >= 0.35`, finite positive `V_in` companions, and `140` active Insulator slots with `freedSlots === 0`.
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
  * - Must never run simulations or companion-norm assertions inside `it.fails(...)` callbacks (`G3-2`).
@@ -21,6 +23,7 @@
  * - WHEN `L04` (`f4-capacitor`) evaluates Steps 0..2 THE test SHALL keep the `0 -> 1 -> 2` transient sequence on its own controller and assert steady Step 1 `V_cap > 0.7 * 4.0` and Step 2 `V_cap < -1.5` on a separate `replayLessonSteps` controller (`lastStep: 2`, `warm: 400`, `window: 600`).
  * - WHEN `L04` (`f4-capacitor`) Step 3 runs THE test SHALL step `spf = 8` with `50` warm frames (`0.5` cycle) plus `100` window frames (`1` exact cycle at `f = 0.05`), evaluate `V_cap` and `I_in` via `evaluateProbe`, and assert fundamental DFT amplitudes `vCapFundAmp > 1.0 V` and `iAcFundAmp > 0.30 A`, `vCapMaxAbs <= 9.20 V`, `|vCapMean| <= 9.20 V`, and `iACRms > 0.15 A`.
  * - THE Block B Tier 2 tests SHALL run `L06`/`L07`/`L08` single-seed contracts inside `withValidationScope(device, ...)`, with `L07`'s manual async step loop asserting pre/post-morph `gaussError` drift `< 1e-3`, per-step `endGauss < 0.10`, positive bar-node `rho`/`E` norms, and 30-snapshot step 3 `meanRhoSites` bounds.
+ * - THE Block D Tier 2 tests SHALL run `L12`/`L13` manual async loops inside `withValidationScope(device, ...)`, stepping with `ctrl.session.play()` + `await ctrl.stepFrameSettled()`, awaiting `device.queue.onSubmittedWorkDone()` every `<= 100` steps and before/after every `applyLessonStep`, asserting live `hasAcElectrode` sync and `countActiveInsulatorSlots` positive total slots with `freedSlots === 0`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
@@ -28,12 +31,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { replayLessonSteps, type EdgeStats } from '../../scripts/measure-core.js';
 import { resetMaterialsToDefault } from '../../src/sim/materials.js';
-import { MaterialCode, paintRect } from '../../src/sim/scene.js';
+import { MaterialCode, computeMaxFreeDensity, paintRect } from '../../src/sim/scene.js';
 import { evaluateProbe, type Probe } from '../../src/ui/probes.js';
 import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
 import { buildElectrodeDriveData } from '../../src/sim/psu.js';
 import type { Scene } from '../../src/sim/scene.js';
-import type { WorldSettings } from '../../src/sim/world.js';
+import { checkStability, type WorldSettings } from '../../src/sim/world.js';
+import { hasActiveAcElectrode } from '../../src/webgpu/layout.js';
 import {
   evaluatorContext,
   yeeSubBoxInwardPoyntingPower,
@@ -44,6 +48,7 @@ import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { expectPositiveNorm, withValidationScope } from './helpers/guard.js';
 import {
   L05_CORE_BOX,
+  countActiveInsulatorSlots,
   meanRhoSites,
   runInductorTransientSeed,
 } from '../long/helpers/lessonContractsCollect.js';
@@ -95,6 +100,25 @@ async function measureF6MetalTemperature(temperature: number): Promise<F6MetalMe
     ctrl.gpuEngine?.destroy();
     resetMaterialsToDefault();
   }
+}
+
+function rcSampleMean(values: readonly number[]): number {
+  let sum = 0;
+  for (const v of values) sum += v;
+  return sum / Math.max(1, values.length);
+}
+
+function rcDftFundAmp(xs: readonly number[], fAc: number, frameDt: number): number {
+  const m = rcSampleMean(xs);
+  let re = 0;
+  let im = 0;
+  for (let k = 0; k < xs.length; k++) {
+    const t = k * frameDt;
+    const angle = 2 * Math.PI * fAc * t;
+    re += (xs[k]! - m) * Math.cos(angle);
+    im -= (xs[k]! - m) * Math.sin(angle);
+  }
+  return (2 / Math.max(1, xs.length)) * Math.hypot(re, im);
 }
 
 beforeAll(async () => {
@@ -1111,4 +1135,307 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
       expect(freeRatio).toBeLessThanOrEqual(1.10);
     });
   }, 300_000);
+
+  it(
+    'L12 (f10-rc-lowpass) Tier 2 contract: DC pass-through, slow/fast AC, scope window sync, live AC flag, and 96 Insulator slots',
+    async () => {
+      await withValidationScope(device, async () => {
+        const session = new SimulationSession('f10-rc-lowpass');
+        session.scene.seed = 1;
+        session.stepsPerFrame = 4;
+        const ctrl = new SimulationController({ session });
+        try {
+          await ctrl.rebuildEngines(device);
+          ctrl.session.play();
+          const expectedTimePerDiv = [20, 50, 5, 20, 20];
+          const expectedAc = [false, true, true, true, false];
+          const visitSteps = [0, 1, 2, 3, 0];
+          let stepsRun = 0;
+
+          const drain = async () => {
+            await device.queue.onSubmittedWorkDone();
+          };
+          const runFrames = async (
+            frames: number,
+            onFrame?: (
+              diag: Awaited<ReturnType<SimulationController['stepFrameSettled']>>,
+            ) => void,
+          ) => {
+            for (let f = 1; f <= frames; f++) {
+              const diag = await ctrl.stepFrameSettled();
+              onFrame?.(diag);
+              stepsRun += session.stepsPerFrame;
+              if (f % 25 === 0) await drain();
+            }
+            await drain();
+          };
+          const applyStep = async (stepIndex: number) => {
+            await drain();
+            const step = await ctrl.applyLessonStep(stepIndex, null, null, false);
+            await drain();
+            expect(step, `L12 applyLessonStep(${stepIndex})`).not.toBeNull();
+            expect(ctrl.session.temperatureClampNotice).toBeNull();
+            expect(
+              checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok,
+            ).toBe(true);
+            return step!;
+          };
+
+          expect(
+            checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok,
+          ).toBe(true);
+
+          for (let visit = 0; visit < visitSteps.length; visit++) {
+            const stepIndex = visitSteps[visit]!;
+            const step = await applyStep(stepIndex);
+            expect(step.warmupSteps).toBeUndefined();
+            expect(ctrl.session.scopeAvgSteps).toBe(64);
+            expect(ctrl.scopeAveragingWindow).toBe(64);
+            expect(ctrl.probeManager.averagingWindow).toBe(64);
+            expect(ctrl.session.scopeTimePerDiv).toBe(expectedTimePerDiv[visit]);
+            expect(hasActiveAcElectrode(ctrl.state.pump.electrodes)).toBe(expectedAc[visit]);
+            expect(Boolean(ctrl.gpuEngine!.state.params.hasAcElectrode)).toBe(expectedAc[visit]);
+            expect(Boolean(ctrl.gpuEngine!.state.params.hasAcElectrode)).toBe(
+              hasActiveAcElectrode(ctrl.state.pump.electrodes),
+            );
+
+            const probes = ctrl.session.probes;
+            const vInIdx = probes.findIndex((p) => p.label === 'V_in');
+            const vOutIdx = probes.findIndex((p) => p.label === 'V_out');
+            expect(vInIdx).toBeGreaterThanOrEqual(0);
+            expect(vOutIdx).toBeGreaterThanOrEqual(0);
+            const pIn = probes[vInIdx]!;
+            const pOut = probes[vOutIdx]!;
+
+            if (visit === 0) {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(100); // 400 warmup steps
+              await runFrames(50, (diag) => {
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              const vIn = rcSampleMean(vInSamples);
+              const vOut = rcSampleMean(vOutSamples);
+              expect(vIn).toBeGreaterThan(4.5);
+              expect(vOut).toBeGreaterThan(1.5);
+              expect(vIn).toBeLessThanOrEqual(9.20);
+              expect(vOut).toBeLessThanOrEqual(9.20);
+            } else if (visit === 1) {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(10, (diag) => {
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expectPositiveNorm('L12 step 1 maxAbsVIn', vInSamples);
+            } else if (visit === 2) {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(100); // 400 warmup steps = 0.5 cycle at f = 0.05
+              await runFrames(200, (diag) => {
+                // 800 steps = 1 exact cycle at f = 0.05
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              const frameDt = session.stepsPerFrame * session.world.dt;
+              const ampIn = rcDftFundAmp(vInSamples, 0.05, frameDt);
+              const ampOut = rcDftFundAmp(vOutSamples, 0.05, frameDt);
+              expectPositiveNorm('L12 step 2 ampIn', ampIn);
+              expect(ampIn).toBeGreaterThan(4.0);
+              expect(ampIn).toBeLessThanOrEqual(9.20);
+              expectPositiveNorm('L12 step 2 ampOut', ampOut);
+              expect(ampOut).toBeLessThanOrEqual(9.20);
+              expect(ampOut / ampIn).toBeLessThan(0.35);
+            } else {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(10, (diag) => {
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expectPositiveNorm(`L12 visit ${visit} maxAbsVIn`, vInSamples);
+            }
+          }
+
+          expect(stepsRun).toBe(1920);
+          expect(
+            checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok,
+          ).toBe(true);
+          const snap = await ctrl.gpuEngine!.readSnapshot();
+          const ins = countActiveInsulatorSlots(ctrl, snap);
+          expectPositiveNorm('L12 active Insulator slots', ins.totalSlots);
+          expect(ins.totalSlots).toBe(96);
+          expect(ins.freedSlots).toBe(0);
+        } finally {
+          ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
+        }
+      });
+    },
+    300_000,
+  );
+
+  it(
+    'L13 (f11-rc-highpass) Tier 2 contract: DC block, negative edge pulse, AC passband, scope window sync, live AC flag, and 140 Insulator slots',
+    async () => {
+      await withValidationScope(device, async () => {
+        const session = new SimulationSession('f11-rc-highpass');
+        session.scene.seed = 1;
+        session.stepsPerFrame = 4;
+        const ctrl = new SimulationController({ session });
+        try {
+          await ctrl.rebuildEngines(device);
+          ctrl.session.play();
+          const expectedTimePerDiv = [10, 10, 5, 50, 10];
+          const expectedAc = [false, false, true, true, false];
+          const visitSteps = [0, 1, 2, 3, 0];
+          let stepsRun = 0;
+
+          const drain = async () => {
+            await device.queue.onSubmittedWorkDone();
+          };
+          const runFrames = async (
+            frames: number,
+            onFrame?: (
+              diag: Awaited<ReturnType<SimulationController['stepFrameSettled']>>,
+            ) => void,
+          ) => {
+            for (let f = 1; f <= frames; f++) {
+              const diag = await ctrl.stepFrameSettled();
+              onFrame?.(diag);
+              stepsRun += session.stepsPerFrame;
+              if (f % 25 === 0) await drain();
+            }
+            await drain();
+          };
+          const applyStep = async (stepIndex: number, skipWarmup: boolean) => {
+            await drain();
+            const step = await ctrl.applyLessonStep(stepIndex, null, null, skipWarmup);
+            await drain();
+            expect(step, `L13 applyLessonStep(${stepIndex})`).not.toBeNull();
+            expect(ctrl.session.temperatureClampNotice).toBeNull();
+            expect(
+              checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok,
+            ).toBe(true);
+            return step!;
+          };
+
+          expect(
+            checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok,
+          ).toBe(true);
+
+          for (let visit = 0; visit < visitSteps.length; visit++) {
+            const stepIndex = visitSteps[visit]!;
+            const step = await applyStep(stepIndex, visit === 4);
+            if (visit === 0) {
+              expect(step.warmupSteps).toBe(160);
+              stepsRun += 160;
+            }
+            expect(ctrl.session.scopeAvgSteps).toBe(64);
+            expect(ctrl.scopeAveragingWindow).toBe(64);
+            expect(ctrl.probeManager.averagingWindow).toBe(64);
+            expect(ctrl.session.scopeTimePerDiv).toBe(expectedTimePerDiv[visit]);
+            expect(hasActiveAcElectrode(ctrl.state.pump.electrodes)).toBe(expectedAc[visit]);
+            expect(Boolean(ctrl.gpuEngine!.state.params.hasAcElectrode)).toBe(expectedAc[visit]);
+            expect(Boolean(ctrl.gpuEngine!.state.params.hasAcElectrode)).toBe(
+              hasActiveAcElectrode(ctrl.state.pump.electrodes),
+            );
+
+            const probes = ctrl.session.probes;
+            const vInIdx = probes.findIndex((p) => p.label === 'V_in');
+            const vOutIdx = probes.findIndex((p) => p.label === 'V_out');
+            expect(vInIdx).toBeGreaterThanOrEqual(0);
+            expect(vOutIdx).toBeGreaterThanOrEqual(0);
+            const pIn = probes[vInIdx]!;
+            const pOut = probes[vOutIdx]!;
+
+            if (visit === 0) {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(100); // 400 warmup steps after 160-step step warmup
+              await runFrames(50, (diag) => {
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              const vIn = rcSampleMean(vInSamples);
+              const vOut = rcSampleMean(vOutSamples);
+              expect(vIn).toBeGreaterThan(5.0);
+              expect(Math.abs(vOut)).toBeLessThan(1.5);
+              expect(vIn).toBeLessThanOrEqual(9.20);
+              expect(Math.abs(vOut)).toBeLessThanOrEqual(9.20);
+            } else if (visit === 1) {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(40, (diag) => {
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              const minVOut = Math.min(...vOutSamples);
+              expect(minVOut).toBeLessThan(-1.5);
+              expectPositiveNorm('L13 step 1 |min V_out|', Math.abs(minVOut));
+              expectPositiveNorm('L13 step 1 maxAbsVIn', vInSamples);
+            } else if (visit === 2) {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(100); // 400 warmup steps = 0.5 cycle at f = 0.05
+              await runFrames(200, (diag) => {
+                // 800 steps = 1 exact cycle at f = 0.05
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              const frameDt = session.stepsPerFrame * session.world.dt;
+              const ampIn = rcDftFundAmp(vInSamples, 0.05, frameDt);
+              const ampOut = rcDftFundAmp(vOutSamples, 0.05, frameDt);
+              expectPositiveNorm('L13 step 2 ampIn', ampIn);
+              expectPositiveNorm('L13 step 2 ampOut', ampOut);
+              expect(ampIn).toBeGreaterThan(4.0);
+              expect(ampIn).toBeLessThanOrEqual(9.20);
+              expect(ampOut).toBeGreaterThan(2.0);
+              expect(ampOut).toBeLessThanOrEqual(9.20);
+              expect(ampOut / ampIn).toBeGreaterThanOrEqual(0.35);
+            } else {
+              const vInSamples: number[] = [];
+              const vOutSamples: number[] = [];
+              await runFrames(10, (diag) => {
+                vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+                vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+              });
+              expect(vInSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expect(vOutSamples.every((v) => Number.isFinite(v))).toBe(true);
+              expectPositiveNorm(`L13 visit ${visit} maxAbsVIn`, vInSamples);
+            }
+          }
+
+          expect(stepsRun).toBe(2200);
+          expect(
+            checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok,
+          ).toBe(true);
+          const snap = await ctrl.gpuEngine!.readSnapshot();
+          const ins = countActiveInsulatorSlots(ctrl, snap);
+          expectPositiveNorm('L13 active Insulator slots', ins.totalSlots);
+          expect(ins.totalSlots).toBe(140);
+          expect(ins.freedSlots).toBe(0);
+        } finally {
+          ctrl.gpuEngine?.destroy();
+          resetMaterialsToDefault();
+        }
+      });
+    },
+    300_000,
+  );
 });

@@ -1,0 +1,376 @@
+{
+  "v": 1,
+  "presetId": "f10-rc-lowpass",
+  "title": "11. RC Low-Pass Filter",
+  "subtitle": "Series resistor + shunt capacitor passing DC and slow AC while attenuating fast AC",
+  "scene": {
+    "w": 112,
+    "h": 64,
+    "seed": 1,
+    "vSrc": 8,
+    "on": true,
+    "sw": false,
+    "fb": "absorbing",
+    "m": "_wD_AP8A_wD_AP8A_wD_AP8A6gAQAWAAEAFUABwBVAAcAVQAHAE4AAYHFgAcAQYGMgAGBwYBEAAMAgoABgEGBjIABgcGARAADAIKAAYBBgYyAAYHBgEQAAwCCgAGAQYGMgAGBwYBEAAMAgoABgEGBjIABgcGARAADAIKAAYBBgYyAAYHBgEQAAwCCgAGAQYGMgAGBwYBEAAMAgoABgEGBjIABgcGARAADAIKAAYBBgYyAAYHIgEQAAYGOAAiAWQADAFkAAwB_wD_AP8A_wD_AP8A_wD_AP8A_wC5AA",
+    "electrodes": [
+      {
+        "id": 1,
+        "label": "PSU #1",
+        "mode": "dc",
+        "dcVoltage": -4,
+        "acAmplitude": 0,
+        "frequency": 0,
+        "phase": 0,
+        "workFunction": 0.08
+      },
+      {
+        "id": 2,
+        "label": "PSU #2",
+        "mode": "dc",
+        "dcVoltage": 4,
+        "acAmplitude": 0,
+        "frequency": 0,
+        "phase": 0,
+        "workFunction": 0.08
+      }
+    ]
+  },
+  "layers": 275,
+  "probes": [
+    {
+      "id": "v_in",
+      "type": "voltmeter",
+      "label": "V_in",
+      "ax": 28,
+      "ay": 32,
+      "bx": 84,
+      "by": 32
+    },
+    {
+      "id": "v_out",
+      "type": "voltmeter",
+      "label": "V_out",
+      "ax": 59,
+      "ay": 38,
+      "bx": 59,
+      "by": 26
+    },
+    {
+      "id": "i_in",
+      "type": "ammeter",
+      "label": "I_in",
+      "x0": 34,
+      "y0": 28,
+      "x1": 34,
+      "y1": 38
+    }
+  ],
+  "guidance": "Explore the 112x64 RC low-pass filter: a series resistive neck in the Metal lead feeds a vertical-gap parallel-plate shunt capacitor (Insulator gap). Under steady DC the capacitor charges until V_out approaches V_in and current stops; low-frequency AC below the corner frequency (f < f_c) passes to V_out, while high-frequency AC above f_c (f > f_c) is attenuated by the resistive neck before the capacitor can charge. Use the oscilloscope to compare V_in and V_out across steps, and open the PSU electrode popover to tune the AC frequency.",
+  "prediction": {
+    "prompt": "What happens to V_out across the capacitor as the AC drive frequency is raised well above the corner frequency f_c?",
+    "options": [
+      "V_out rises above V_in because higher frequency pushes more charge through the resistor",
+      "V_out is strongly attenuated because the resistive neck cannot supply charge fast enough to keep the capacitor voltage in step with V_in",
+      "V_out stays equal to V_in at all frequencies because a capacitor is a short circuit to AC"
+    ],
+    "correctIndex": 1,
+    "explanation": "Above the corner frequency the capacitor charging time constant is much longer than the AC period. The series resistive neck throttles charge flow before the shunt capacitor voltage can build, so most of the input voltage drops across the resistor and V_out is strongly attenuated; below the corner frequency the capacitor has time to track V_in."
+  },
+  "uiProfile": {
+    "showVoltageSlider": true,
+    "showTempSlider": false,
+    "showSwitchToggle": false,
+    "showWorldSettings": false,
+    "showProbes": true,
+    "allowedBrushes": [
+      "insulator",
+      "eraser",
+      "psu"
+    ],
+    "allowedLayers": [
+      "freeElectrons",
+      "bondingElectrons",
+      "electricField",
+      "voltageMap",
+      "surfaceCharge",
+      "currentDensity"
+    ]
+  },
+  "worldOverrides": {
+    "c": 5,
+    "epsilon0": 1,
+    "latticeScattering": "displacementOnly",
+    "coreRepulsion": 0.45,
+    "coreRadius": 0.5,
+    "heatExchangeRate": 0.1
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Series R + Capacitor Topology & DC Pass-Through",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 112,
+        "y1": 64
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 25,
+          "y0": 22,
+          "x1": 87,
+          "y1": 40
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "dc",
+          "dcOffset": 4,
+          "acAmp": 0,
+          "acFreq": 0,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "dc",
+          "dcOffset": -4,
+          "acAmp": 0,
+          "acFreq": 0,
+          "acPhaseDeg": 0
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 20,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-lp-dc",
+          "title": "1. Series R + Capacitor Topology & DC Pass-Through",
+          "bodyHtml": "The <b>112x64</b> circuit is a series resistive <b>Metal</b> neck feeding a vertical-gap parallel-plate shunt capacitor (<code>Insulator</code> gap between the top and bottom plates). Under steady <b>+8 V DC</b>, charging stops once the capacitor fills: <b>V_out</b> approaches <b>V_in</b> while <b>I_in</b> drops toward zero.",
+          "targetCell": {
+            "x": 59,
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Low-Frequency AC Passband (f < f_c)",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 112,
+        "y1": 64
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 25,
+          "y0": 22,
+          "x1": 87,
+          "y1": 40
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.005,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.005,
+          "acPhaseDeg": 180
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 50,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c2-lp-slow",
+          "title": "2. Low-Frequency AC Passband (f < f_c)",
+          "bodyHtml": "Below the corner frequency at <code>f = 0.005</code> (<code>T = 200</code>), the capacitor has time to charge and discharge on each half-cycle, so <b>V_out</b> closely tracks <b>V_in</b> (<code>|H| >= 0.70</code>).",
+          "targetCell": {
+            "x": 59,
+            "y": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. High-Frequency AC Attenuation (f > f_c)",
+      "cameraRect": {
+        "x0": 16,
+        "y0": 10,
+        "x1": 96,
+        "y1": 56
+      },
+      "spotlightRect": {
+        "x0": 37,
+        "y0": 24,
+        "x1": 65,
+        "y1": 40
+      },
+      "protectRects": [
+        {
+          "x0": 37,
+          "y0": 24,
+          "x1": 65,
+          "y1": 40
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.05,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.05,
+          "acPhaseDeg": 180
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 5,
+      "ghostTraceId": "step-2",
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-lp-fast",
+          "title": "3. High-Frequency AC Attenuation (f > f_c)",
+          "bodyHtml": "Above the corner frequency at <code>f = 0.05</code> (<code>T = 20</code>), the resistive neck throttles charge flow before the capacitor voltage can build, attenuating <b>V_out</b> strongly relative to <b>V_in</b> (at least 3x separation versus Step 2).",
+          "targetCell": {
+            "x": 45,
+            "y": 37
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. Interactive Corner Frequency Explorer",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 112,
+        "y1": 64
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 25,
+          "y0": 22,
+          "x1": 87,
+          "y1": 40
+        }
+      ],
+      "sourceVoltage": 8,
+      "electrodeOverrides": [
+        {
+          "role": "plus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.01,
+          "acPhaseDeg": 0
+        },
+        {
+          "role": "minus",
+          "mode": "ac",
+          "dcOffset": 0,
+          "acAmp": 4,
+          "acFreq": 0.01,
+          "acPhaseDeg": 180
+        }
+      ],
+      "scopeAvgSteps": 64,
+      "scopeTimePerDiv": 20,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": false,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-lp-corner",
+          "title": "4. Interactive Corner Frequency Explorer",
+          "bodyHtml": "This near-corner drive at <code>f = 0.01</code> (<code>T = 100</code>) sits between the slow passband of Step 2 and the fast attenuation of Step 3. To sweep manually while keeping a pure differential sine wave, click each PSU electrode and set <b>both</b> to the same AC frequency between <code>0.005</code> and <code>0.05 Hz</code> (use keyboard arrow keys on the frequency slider for <code>0.001 Hz</code> precision).",
+          "targetCell": {
+            "x": 59,
+            "y": 32
+          }
+        }
+      ]
+    }
+  ]
+}

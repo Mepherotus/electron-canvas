@@ -1,3 +1,11 @@
+/**
+ * @module tests/ui/probes.test.ts — Probe evaluation, time-series ring buffers, oscilloscope rendering, and `ProbeManager` GPU diagnostics tests.
+ * @scope Covers `TimeSeriesRing` buffering, `DEFAULT_SCOPE_RING_CAPACITY` 50 t/div capacity, `ProbeManager` probe sampling and smoothing, probe handles, and `renderOscilloscope`.
+ * @anti-scope Must never launch a browser or Dawn GPU.
+ * @invariants
+ * - THE probes tests SHALL assert `DEFAULT_SCOPE_RING_CAPACITY === 8192` and that `ProbeManager.getRing('v_in')` / `TimeSeriesRing(DEFAULT_SCOPE_RING_CAPACITY)` retain the first sample after 5,001 pushes at 0.1 sim-time spacing (500.0 sim-time, full `50 t/div` span).
+ * @see ../../src/ui/probes.ts
+ */
 import { describe, test, expect, vi } from 'vitest';
 import {
   type Probe,
@@ -1032,8 +1040,31 @@ describe('renderOscilloscope', () => {
 
 describe('Oscilloscope Signal Averaging and Constants', () => {
   test('constants have expected values', () => {
-    expect(DEFAULT_SCOPE_RING_CAPACITY).toBe(4096);
+    expect(DEFAULT_SCOPE_RING_CAPACITY).toBe(8192);
     expect(SCOPE_DIVISIONS).toBe(10);
+  });
+
+  test('default scope ring retains a full 50 t/div (500 sim-time) trace across 5,001 samples at 0.1 spacing', () => {
+    expect(DEFAULT_SCOPE_RING_CAPACITY).toBe(8192);
+    const manager = new ProbeManager();
+    const ring = manager.getRing('v_in');
+    expect(ring.capacity).toBe(DEFAULT_SCOPE_RING_CAPACITY);
+    for (let i = 0; i < 5001; i++) {
+      ring.push(i * 0.1, i);
+    }
+    const ordered = ring.values();
+    expect(ordered.count).toBe(5001);
+    expect(ordered.times[0]).toBe(0);
+    expect(ordered.times[ordered.count - 1]).toBeCloseTo(500.0, 6);
+
+    const direct = new TimeSeriesRing(DEFAULT_SCOPE_RING_CAPACITY);
+    for (let i = 0; i < 5001; i++) {
+      direct.push(i * 0.1, i);
+    }
+    const directOrdered = direct.values();
+    expect(directOrdered.count).toBe(5001);
+    expect(directOrdered.times[0]).toBe(0);
+    expect(directOrdered.times[directOrdered.count - 1]).toBeCloseTo(500.0, 6);
   });
 
   test('computeAveragedSeries returns copy when windowSize <= 1 or empty array', () => {

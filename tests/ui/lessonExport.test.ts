@@ -1,3 +1,12 @@
+/**
+ * @module tests/ui/lessonExport.test.ts — Static lesson JSON export and schema-validation tests for `exportLessonPresetToJson` and `exportAllLessonsToDirectory`.
+ * @scope Covers per-preset export shape (`f5-inductor`, `f9-mosfet-transistor`), validation rejections, and the full 14-preset / 15-file lesson export including Block D `f10-rc-lowpass` and `f11-rc-highpass`.
+ * @anti-scope Must never launch a browser or Dawn GPU; must never mutate `lessons/` in place (writes to temporary directories).
+ * @invariants
+ * - THE lesson-export tests SHALL verify `exportAllLessonsToDirectory` writes `15` files (`14` lesson JSON files plus `index.json`), with manifest count `14` and Block D IDs `f10-rc-lowpass` and `f11-rc-highpass` present in `STAGE1_EXPERIMENTS`.
+ * @see ../../src/ui/lessonExport.ts
+ * @see ../../src/ui/experiments.ts
+ */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -95,12 +104,12 @@ describe('Lesson Serialization & Export Engine', () => {
   });
 
   describe('exportAllLessonsToDirectory', () => {
-    it('writes all 12 lesson JSON files and index.json to target directory', () => {
+    it('writes all 14 lesson JSON files and index.json to target directory', () => {
       const result = exportAllLessonsToDirectory(tempDir);
 
-      expect(result.writtenFiles.length).toBe(13);
-      expect(result.manifest.count).toBe(12);
-      expect(result.manifest.lessons.length).toBe(12);
+      expect(result.writtenFiles.length).toBe(15);
+      expect(result.manifest.count).toBe(14);
+      expect(result.manifest.lessons.length).toBe(14);
 
       const expectedIds = [
         'f1-materials-first-principles',
@@ -114,6 +123,8 @@ describe('Lesson Serialization & Export Engine', () => {
         'f7b-extrinsic-doping',
         'f8-pn-diode',
         'f9-mosfet-transistor',
+        'f10-rc-lowpass',
+        'f11-rc-highpass',
         'sandbox-editor',
       ];
 
@@ -131,8 +142,8 @@ describe('Lesson Serialization & Export Engine', () => {
       expect(fs.existsSync(indexPath), 'Expected index.json to exist').toBe(true);
 
       const indexContent = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-      expect(indexContent.count).toBe(12);
-      expect(indexContent.lessons.length).toBe(12);
+      expect(indexContent.count).toBe(14);
+      expect(indexContent.lessons.length).toBe(14);
       expect(indexContent.lessons.map((l: { id: string }) => l.id).sort()).toEqual(
         [...expectedIds].sort(),
       );

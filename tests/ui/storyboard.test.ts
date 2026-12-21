@@ -1,10 +1,11 @@
 /**
- * @module tests/ui/storyboard.test.ts — Storyboard player, callout placement, keyframe recorder, and `voltageMapMode` serialization contracts.
- * @scope Covers callout placement, `resizeSceneNonDestructive` step shifting, `f8-pn-diode` step transitions, teacher keyframe record/update, and Phase 6B `voltageMapMode` B1/B2 oracles.
+ * @module tests/ui/storyboard.test.ts — Storyboard player, callout placement, keyframe recorder, and `voltageMapMode`/scope-window serialization contracts.
+ * @scope Covers callout placement, `resizeSceneNonDestructive` step shifting, `f8-pn-diode` step transitions, teacher keyframe record/update, Phase 6B `voltageMapMode` B1/B2 oracles, and Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` D2/D3 oracles.
  * @anti-scope Must never launch a browser or Dawn GPU.
  * @invariants
  * - THE storyboard tests SHALL verify `f8-pn-diode` `applyLessonStep` sets `voltageMapMode = 'rho'` on steps `0` and `3` and resets to `'potential'` on steps `1` and `2` that omit it, and that `toSerializedState`/`fromSerializedState` round-trips or `fallbackStep`-restores `'rho'`.
  * - THE storyboard tests SHALL verify `recordStepFromView` and `updateActiveStepFromView` capture `voltageMapMode` and `loadPreset`/`reset` reset it to `'potential'`.
+ * - THE storyboard tests SHALL verify `applyLessonStep` sets `scopeAvgSteps`/`scopeTimePerDiv` and resets omitted fields to `512`/`1.0`, serialization round-trips and `fallbackStep`-restores them, teacher keyframes capture them, and `SimulationSession`/`SimulationController` `loadPreset`/`reset` plus `SimulationController` apply/rebuild sync `scopeAveragingWindow` and `probeManager.averagingWindow`.
  * @see ../../src/ui/sessionController.ts
  * @see ../../src/ui/experiments.ts
  */
@@ -18,6 +19,7 @@ import { exportLessonPresetToJson } from '../../src/ui/lessonExport.js';
 import { validateSerializedExperimentState, type SerializedExperimentState } from '../../src/ui/share.js';
 import {
   SimulationSession,
+  SimulationController,
   BrowserApp,
   scoreCalloutPlacement,
   buildCalloutKeepOutRects,
@@ -285,6 +287,137 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     const updated = session.updateActiveStepFromView(viewRect);
     expect(updated.voltageMapMode).toBe('potential');
     expect(session.steps[session.activeStepIndex].voltageMapMode).toBe('potential');
+  });
+
+  it('applies scopeAvgSteps/scopeTimePerDiv with omission reset, round-trips and fallback-restores them, and resets on loadPreset/reset (D2/D3)', () => {
+    const scopeSteps = (): LessonStep[] => [
+      {
+        id: 'step-1',
+        label: '1. Scope Step',
+        scopeAvgSteps: 64,
+        scopeTimePerDiv: 50,
+        callouts: [],
+      },
+      { id: 'step-2', label: '2. Omitted Scope Step', callouts: [] },
+    ];
+    const session = new SimulationSession('f4-capacitor');
+    session.steps = scopeSteps();
+    expect(session.scopeAvgSteps).toBe(512);
+    expect(session.scopeTimePerDiv).toBe(1.0);
+
+    session.applyLessonStep(0, { skipWarmup: true });
+    expect(session.scopeAvgSteps).toBe(64);
+    expect(session.scopeTimePerDiv).toBe(50);
+
+    const serialized = session.toSerializedState();
+    expect(serialized.scopeAvgSteps).toBe(64);
+    expect(serialized.scopeTimePerDiv).toBe(50);
+    const restored = SimulationSession.fromSerializedState(serialized);
+    expect(restored.scopeAvgSteps).toBe(64);
+    expect(restored.scopeTimePerDiv).toBe(50);
+
+    const {
+      scopeAvgSteps: _topLevelAvgOmitted,
+      scopeTimePerDiv: _topLevelTimeOmitted,
+      ...withoutTopLevel
+    } = serialized;
+    const restoredFallback = SimulationSession.fromSerializedState(
+      withoutTopLevel as SerializedExperimentState,
+    );
+    expect(restoredFallback.scopeAvgSteps).toBe(64);
+    expect(restoredFallback.scopeTimePerDiv).toBe(50);
+
+    session.applyLessonStep(1, { skipWarmup: true });
+    expect(session.scopeAvgSteps).toBe(512);
+    expect(session.scopeTimePerDiv).toBe(1.0);
+
+    const l12 = new SimulationSession('f10-rc-lowpass');
+    const l12Timebases = [20, 50, 5, 20];
+    for (let k = 0; k < 4; k++) {
+      l12.applyLessonStep(k, { skipWarmup: true });
+      expect(l12.scopeAvgSteps).toBe(64);
+      expect(l12.scopeTimePerDiv).toBe(l12Timebases[k]);
+    }
+    l12.applyLessonStep(1, { skipWarmup: true });
+    const l12Serialized = l12.toSerializedState();
+    expect(l12Serialized.scopeAvgSteps).toBe(64);
+    expect(l12Serialized.scopeTimePerDiv).toBe(50);
+    const l12Restored = SimulationSession.fromSerializedState(l12Serialized);
+    expect(l12Restored.scopeAvgSteps).toBe(64);
+    expect(l12Restored.scopeTimePerDiv).toBe(50);
+    const {
+      scopeAvgSteps: _l12AvgOmitted,
+      scopeTimePerDiv: _l12TimeOmitted,
+      ...l12WithoutTopLevel
+    } = l12Serialized;
+    const l12Fallback = SimulationSession.fromSerializedState(
+      l12WithoutTopLevel as SerializedExperimentState,
+    );
+    expect(l12Fallback.scopeAvgSteps).toBe(64);
+    expect(l12Fallback.scopeTimePerDiv).toBe(50);
+
+    session.applyLessonStep(0, { skipWarmup: true });
+    session.loadPreset('f4-capacitor');
+    expect(session.scopeAvgSteps).toBe(512);
+    expect(session.scopeTimePerDiv).toBe(1.0);
+
+    session.steps = scopeSteps();
+    session.applyLessonStep(0, { skipWarmup: true });
+    expect(session.scopeAvgSteps).toBe(64);
+    session.reset();
+    expect(session.scopeAvgSteps).toBe(512);
+    expect(session.scopeTimePerDiv).toBe(1.0);
+  });
+
+  it('syncs SimulationController scopeAveragingWindow and probeManager.averagingWindow on applyLessonStep, loadPreset, and reset', async () => {
+    const controller = new SimulationController(new SimulationSession('f4-capacitor'));
+    const scopeStep: LessonStep = {
+      id: 'step-1',
+      label: '1. Scope Controller Step',
+      scopeAvgSteps: 64,
+      scopeTimePerDiv: 50,
+      callouts: [],
+    };
+    controller.session.steps = [scopeStep];
+    expect(controller.scopeAveragingWindow).toBe(512);
+    expect(controller.probeManager.averagingWindow).toBe(512);
+
+    await controller.applyLessonStep(0, null, null, true);
+    expect(controller.scopeAveragingWindow).toBe(64);
+    expect(controller.probeManager.averagingWindow).toBe(64);
+
+    await controller.loadPreset('f4-capacitor');
+    expect(controller.scopeAveragingWindow).toBe(512);
+    expect(controller.probeManager.averagingWindow).toBe(512);
+
+    controller.session.steps = [scopeStep];
+    await controller.applyLessonStep(0, null, null, true);
+    expect(controller.scopeAveragingWindow).toBe(64);
+    expect(controller.probeManager.averagingWindow).toBe(64);
+
+    await controller.reset();
+    expect(controller.scopeAveragingWindow).toBe(512);
+    expect(controller.probeManager.averagingWindow).toBe(512);
+  });
+
+  it('captures scopeAvgSteps and scopeTimePerDiv in teacher-recorded keyframes and view updates', () => {
+    const session = new SimulationSession('sandbox-editor');
+    const viewRect = { x0: 10, y0: 8, x1: 40, y1: 28 };
+    session.scopeAvgSteps = 64;
+    session.scopeTimePerDiv = 50;
+    const recorded = session.recordStepFromView(viewRect);
+    expect(recorded.scopeAvgSteps).toBe(64);
+    expect(recorded.scopeTimePerDiv).toBe(50);
+    session.scopeAvgSteps = 256;
+    session.scopeTimePerDiv = 5;
+    const updated = session.updateActiveStepFromView(viewRect);
+    expect(updated.scopeAvgSteps).toBe(256);
+    expect(updated.scopeTimePerDiv).toBe(5);
+    expect(session.steps[session.activeStepIndex].scopeAvgSteps).toBe(256);
+    expect(session.steps[session.activeStepIndex].scopeTimePerDiv).toBe(5);
+    const restored = SimulationSession.fromSerializedState(session.toSerializedState());
+    expect(restored.scopeAvgSteps).toBe(256);
+    expect(restored.scopeTimePerDiv).toBe(5);
   });
 
   it('supports Teacher Keyframe Recorder operations (record, update, spotlight, add callout, reorder, delete) and defines Phase 5E DOM contracts in index.html', () => {

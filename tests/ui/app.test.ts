@@ -1,11 +1,12 @@
 /**
  * @module tests/ui/app.test.ts — UI string, session controller, `BrowserApp`, and runtime stability-floor UI seam tests.
- * @scope Covers `UI_STRINGS` tooltips/liberties, `SimulationSession`/`SimulationController` headless behavior, `BrowserApp` lifecycle hooks, Phase 6A-R exported seams (`syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `showToastMessage`, toast flushing), and Phase 6B `#select-voltage-mode` sync/reset.
+ * @scope Covers `UI_STRINGS` tooltips/liberties, `SimulationSession`/`SimulationController` headless behavior, `BrowserApp` lifecycle hooks, Phase 6A-R exported seams (`syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `showToastMessage`, toast flushing), Phase 6B `#select-voltage-mode` sync/reset, and Phase 6D scope-select sync / `formatAcFrequencyLabel`.
  * @anti-scope Must never launch a browser or Dawn GPU; DOM behavior is exercised through fake documents and fake GPU engines.
  * @invariants
  * - THE app UI seam tests SHALL verify `syncTemperatureSliderBounds` sets `"0.25"` on Metal presets and `"0.05"` on a Vacuum-only `sandbox-editor` scene, `applyTemperatureSliderInput` clamps sub-floor input and calls `onNotice`, and `showToastMessage` toggles `#toast.visible` for `1800 ms`.
  * - THE app UI seam tests SHALL verify `BrowserApp.undo` and `BrowserApp.applyLessonStep` flush `temperatureClampNotice` into `#toast` and clear it without throwing.
  * - THE app UI seam tests SHALL verify `BrowserApp.applyLessonStep` and `BrowserApp.updateUI` sync `#select-voltage-mode` to `session.voltageMapMode` across `'rho'` steps and omission-reset `'potential'` steps.
+ * - THE app UI seam tests SHALL verify `BrowserApp.updateUI` syncs `#scope-avg-select`/`#scope-timediv-select` from `session.scopeAvgSteps`/`session.scopeTimePerDiv` under the listed-option guard (preserving an unlisted value, assigning on minimal optionless mocks), `formatAcFrequencyLabel` formats `< 0.1 Hz` with three decimals and otherwise two, `getInitialScopeAveragingWindow` keeps its `512` fallback, and `index.html` exposes `#slider-popover-ac-freq` `min="0.005" step="0.001"` plus `20`/`50 t/div` options.
  * @see ../../src/ui/app.ts
  * @see ../../src/ui/sessionController.ts
  */
@@ -26,6 +27,7 @@ import {
   BrowserApp,
   getProbeHitRadiusSites,
   getInitialScopeAveragingWindow,
+  formatAcFrequencyLabel,
   computeEffectivePSUVoltage,
   applyElectrodeConfigPatch,
   showToastMessage,
@@ -435,13 +437,7 @@ describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §
     expect(appTs).toContain('computeLatestAveragedValue');
   });
 
-  it('initializes scopeAveragingWindow from DOM select value with 512 fallback', () => {
-    const appTs = readFileSync(resolve(__dirname, '../../src/ui/app.ts'), 'utf-8');
-    expect(appTs).toMatch(
-      /let\s+scopeAveragingWindow\s*=\s*scopeAvgSelect\?\.value\s*\?\s*parseInt\(scopeAvgSelect\.value,\s*10\)\s*:\s*512/,
-    );
-    expect(appTs).not.toMatch(/let\s+scopeAveragingWindow\s*=\s*16;/);
-
+  it('keeps getInitialScopeAveragingWindow fallback, formats AC frequency labels, and syncs scope selects in BrowserApp.updateUI', () => {
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '512' } as any) })).toBe(512);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '128' } as any) })).toBe(128);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '64' } as any) })).toBe(64);
@@ -449,6 +445,54 @@ describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §
     expect(getInitialScopeAveragingWindow({ getElementById: () => null })).toBe(512);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: 'invalid' } as any) })).toBe(512);
     expect(getInitialScopeAveragingWindow({ getElementById: () => ({ value: '-5' } as any) })).toBe(512);
+
+    expect(formatAcFrequencyLabel(0.005)).toBe('0.005 Hz');
+    expect(formatAcFrequencyLabel(0.05)).toBe('0.050 Hz');
+    expect(formatAcFrequencyLabel(0.099)).toBe('0.099 Hz');
+    expect(formatAcFrequencyLabel(0.1)).toBe('0.10 Hz');
+    expect(formatAcFrequencyLabel(0.15)).toBe('0.15 Hz');
+    expect(formatAcFrequencyLabel(1.5)).toBe('1.50 Hz');
+
+    const session = new SimulationSession('f4-capacitor');
+    session.scopeAvgSteps = 64;
+    session.scopeTimePerDiv = 50;
+    const selectAvg = {
+      value: '512',
+      options: [{ value: '1' }, { value: '64' }, { value: '512' }],
+    };
+    const selectTime = {
+      value: '10',
+      options: [{ value: '1' }, { value: '20' }, { value: '50' }],
+    };
+    const doc = {
+      getElementById(id: string) {
+        if (id === 'scope-avg-select') return selectAvg;
+        if (id === 'scope-timediv-select') return selectTime;
+        if (id === 'slider-temp') return { min: '', max: '', value: '' };
+        if (id === 'val-temp') return { textContent: '' };
+        return null;
+      },
+    };
+    const app = new BrowserApp(session);
+    app.updateUI(doc as never);
+    expect(selectAvg.value).toBe('64');
+    expect(selectTime.value).toBe('50');
+
+    session.scopeAvgSteps = 9999;
+    app.updateUI(doc as never);
+    expect(selectAvg.value).toBe('64');
+
+    const minimal = { value: '' };
+    const minimalDoc = {
+      getElementById(id: string) {
+        if (id === 'scope-avg-select') return minimal;
+        if (id === 'scope-timediv-select') return null;
+        return null;
+      },
+    };
+    session.scopeAvgSteps = 256;
+    app.updateUI(minimalDoc as never);
+    expect(minimal.value).toBe('256');
   });
 
 
@@ -496,6 +540,9 @@ describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §
     expect(html).toContain('<option value="256">');
     expect(html).toMatch(/<option value="512" selected>/);
     expect(html).toContain('<option value="1024">');
+    expect(html).toMatch(/<option value="1"[^>]*>1\.0 t\/div/);
+    expect(html).toContain('<option value="20">20.0 t/div</option>');
+    expect(html).toContain('<option value="50">50.0 t/div</option>');
   });
 
   it('initializes voltageKernelRadius=3, voltageMapMode="potential", activeElectrodeId=null', () => {
@@ -579,7 +626,7 @@ describe('Viewport-Locked Layout, Internal Block Scrolling & Scope Dock (Spec §
     expect(html).toContain('id="popover-mode"');
     expect(html).toMatch(/id="slider-popover-dc"[^>]*min="-20"[^>]*max="20"/);
     expect(html).toMatch(/id="slider-popover-ac-amp"[^>]*min="0"[^>]*max="10"/);
-    expect(html).toMatch(/id="slider-popover-ac-freq"[^>]*min="0.02"[^>]*max="1.5"/);
+    expect(html).toMatch(/id="slider-popover-ac-freq"[^>]*min="0.005"[^>]*max="1.5"[^>]*step="0.001"/);
     expect(html).toMatch(/id="slider-popover-ac-phase"[^>]*min="-180"[^>]*max="180"/);
     expect(html).toMatch(/id="slider-popover-workfunc"[^>]*min="0.01"[^>]*max="0.5"/);
     expect(html).toContain('id="btn-close-popover"');
