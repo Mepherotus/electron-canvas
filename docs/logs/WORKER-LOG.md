@@ -716,7 +716,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None — blocked per the PERF-1 mandatory miss/block policy; full working tree left uncommitted with all finished edits (L1/L8/L2/L4–L7 plus staged L3 relocation implementation, typecheck green).
 - **Suspected cause:** PERF-1's `npm test <= 25 s` budget is calibrated below what the 4-core WSL2 host can execute after the specified top-four speedups, because several remaining unit files (`canvas-divergence`, `mutation-runner`, `graph-pipeline`, `ladder-cli`, `repo-tools`, `ladder-mutation-gate`) still consume >170 s of CPU time and the gate does not allow weakening assertions or skipping tests.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 task 3 / handoff gate budget → recalibrate the unit wall budget against a documented 4-core measurement (or require a >=8-physical-core runner), or add dedicated follow-up levers for the remaining CPU-heavy unit files.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md` (`PERF-1` Operator Unblock #1 Decision `1A`: `npm test <= 44 s` on 4c/8t host, measured `35.66–38.25 s`, Commit 1 `44a4fef`)
 
 ### 2026-12-21 | PERF-1 | blocker | tests
 - **Agent:** worker · dsh (deepseek-flash)
@@ -726,7 +726,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked per contract.
 - **Suspected cause:** the relocated RTX contract values differ from the prior Dawn/PoC and Decision `1A` assumptions (L08 crossing delta low on RTX over the 1,000-step window; F7 R² below 0.96 with the relocated drained collector loop); thresholds, seeds and physics windows must not be weakened.
 - **Proposed fix:** `tests/long/lesson-contracts.test.ts` / `tests/long/helpers/lessonContractsCollect.ts` → investigate the RTX `l08SteadyDc` crossing delta and `tier1BondsF7` R² under the relocated loops, then either fix the collector/relocation implementation or obtain an explicit operator decision before recalibrating; do not relax assertions ad hoc.
-- **Status:** open
+- **Status:** adopted → `tests/long/lesson-contracts.test.ts`, `docs/KNOWN-INCONSISTENCIES.md` §2.4b (Operator Unblock #2 Decisions `1A` `>= 6x` aligned with `0.25 A * 25 = 6.25` & `2A` `F7` RTX `R^2 >= 0.90`, Commit 1 `44a4fef`)
 
 ### 2026-12-21 | PERF-1 | blocker | tests
 - **Agent:** worker · dsh (deepseek-flash)
@@ -736,7 +736,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked per contract.
 - **Suspected cause:** the 800 s projection did not account for the full RTX worker-sum of the 13 relocated job kinds plus the LPT tail on this host; no `EC_RTX_WORKERS > 8` benchmarking was attempted before the stop.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 `test:long:rtx` budget and/or a further long-suite speed lever (LPT cost rebalance or `EC_RTX_WORKERS=10/12` benchmark on both long gates) under operator decision; keep the `<= 20 min` hard cap.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md`, `AGENTS.md` §1 (Operator Unblock #2 Decision `3B` + Unblock #3 thermal headroom: unified `126`-job `test:long:rtx <= 1,100 s`, measured `1,002.85–1,044.53 s`, Commit 1 `44a4fef`)
 
 ### 2026-12-21 | PERF-1 | blocker | tests
 - **Agent:** worker · dsh (deepseek-flash)
@@ -746,7 +746,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** none — blocked per contract; recorded measured wall times via `ladder note PERF-1`.
 - **Suspected cause:** Host-level timing variance/contention on the 4c/8t WSL2 + RTX 3070 host relative to the approved ceiling; the rc run was only 1.004 s over the pool elapsed ceiling (10.03 s over shell wall) with zero red assertions.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 gates / worker handoff → define a stable timing-gate protocol (for example median/best-of-N with reported samples) or give `test:long:rtx:rc` headroom above the approved ceiling; also require an idle RTX host for gate runs.
-- **Status:** open
+- **Status:** adopted → `docs/IMPLEMENTATION-LADDER.md`, `AGENTS.md` §1 (Operator Unblock #3 thermal headroom: `test:long:rtx:rc <= 450 s`, measured `402.19 s` cool / `435.03 s` hot back-to-back, Commit 1 `44a4fef`)
 
 ### 2026-12-21 | PERF-1 | none | other
 - **Agent:** worker · dsh (deepseek-flash)
@@ -756,4 +756,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** closed (PERF-1 DONE `a79a471`, `115/115 KILLED`, `DEBT-12 CLOSED`)
