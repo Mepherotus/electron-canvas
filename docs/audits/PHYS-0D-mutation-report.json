@@ -3,12 +3,12 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-0D-mutants.json",
   "mutantsSha256": "966f4922888467bc6992287969087234b0f8d4a73145909134571968ed81775e",
-  "gitHead": "fb0196c081fd641ef02ba329a198993e93a2d920",
-  "updatedAt": "2026-12-20T16:54:38.491Z",
+  "gitHead": "44a4feff02819d9ef21de343229b8719f5130341",
+  "updatedAt": "2026-12-21T21:59:23.652Z",
   "srcTreeClean": true,
   "stages": {
     "hardened": {
-      "timestamp": "2026-12-20T16:54:38.491Z",
+      "timestamp": "2026-12-21T21:59:23.652Z",
       "typecheckRan": true,
       "counts": {
         "total": 15,
@@ -26,7 +26,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.014070548313579878 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:246:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 40395
+          "durationMs": 19553
         },
         {
           "id": "D2",
@@ -37,7 +37,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: uniform walkable max |F| at dx=0.5: expected 1.2613601717636074 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:456:68 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:342:5",
-          "durationMs": 40469
+          "durationMs": 23917
         },
         {
           "id": "D3",
@@ -48,7 +48,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: FD mismatch at metal-insulator-wall-m11=0 dx=0.5 (gpu=[-15.906771946202518,-17.99194261510546], fd=[11.113857421874718,-5.052480468749909]): expected 2.453966494294023 to be less than 0.0001 | at tests/gpu/tier1-fermi.test.ts:639:113 | at Module.withValidationScop",
-          "durationMs": 40497
+          "durationMs": 20254
         },
         {
           "id": "D4",
@@ -59,7 +59,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.25: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:246:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 38829
+          "durationMs": 20213
         },
         {
           "id": "D5",
@@ -70,7 +70,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.0419262747787645 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:400:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:342:5",
-          "durationMs": 41698
+          "durationMs": 20338
         },
         {
           "id": "D6",
@@ -81,7 +81,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.005694612666989651 to be less than 0.000001 | at tests/gpu/tier1-fermi.test.ts:536:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:342:5",
-          "durationMs": 40721
+          "durationMs": 20463
         },
         {
           "id": "D7",
@@ -92,7 +92,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:253:118 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 22783
+          "durationMs": 24417
         },
         {
           "id": "D8",
@@ -103,7 +103,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: post-step |F| at interior dx=0.5: expected 0.03110004803186379 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:253:118 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 22385
+          "durationMs": 21062
         },
         {
           "id": "D9",
@@ -114,7 +114,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pre-step |F| at interior dx=0.5: expected 0.01036686209922676 to be +0 // Object.is equality | at tests/gpu/tier1-fermi.test.ts:246:117 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-fermi.test.ts:200:5",
-          "durationMs": 24059
+          "durationMs": 19824
         },
         {
           "id": "D10",
@@ -125,7 +125,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] to deeply equal Uint32Array[ 0, 0, 0, 0, 0, 0, 0, …(358) ] | at expectBitExact (tests/gpu/tier1-fermi.test.ts:307:50) | at tests/gpu/tier1-fermi.test.ts:333:11 | at Module.withValidationScope (tests/gpu/helpers/g",
-          "durationMs": 24735
+          "durationMs": 20426
         },
         {
           "id": "D11",
@@ -136,7 +136,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: pair snapshotEnergy.fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:430:5 | at file://node_modules/@vitest/runner/dist/index.js:14",
-          "durationMs": 2107
+          "durationMs": 2508
         },
         {
           "id": "D12",
@@ -147,7 +147,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.3 to be +0 // Object.is equality | at tests/webgpu/evaluators.test.ts:394:27 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2136
+          "durationMs": 2432
         },
         {
           "id": "D13",
@@ -158,7 +158,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4.8 to be close to 7.2, received difference is 2.4000000000000004, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:534:25 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2222
+          "durationMs": 2374
         },
         {
           "id": "D14",
@@ -169,7 +169,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'Debye length condition violated: dx/l…' to match /grid commensurability violated/ | at tests/sim/world.test.ts:88:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1811
+          "durationMs": 1959
         },
         {
           "id": "D15",
@@ -180,7 +180,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.35 to be 1 // Object.is equality | at tests/sim/world.test.ts:153:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 841
+          "durationMs": 1070
         }
       ]
     }

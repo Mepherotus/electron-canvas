@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/PERF-1-mutants.json",
+  "mutantsSha256": "06ad75b67eb19902ef5fe7ad5c398306ce0fd0cf3261549daf986a4cf0c82702",
+  "gitHead": "44a4feff02819d9ef21de343229b8719f5130341",
+  "updatedAt": "2026-12-21T21:51:03.076Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-21T21:50:02.006Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "P1",
+          "archetype": "packed-read-snapshot-byte-offsets",
+          "targetFile": "src/webgpu/state.ts",
+          "targetTest": "tests/gpu/state.test.ts",
+          "diffHash": "8820b4001f8c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: snap.bz: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/state.test.ts:63:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 5120
+        },
+        {
+          "id": "P2",
+          "archetype": "packed-read-snapshot-slice-offset",
+          "targetFile": "src/webgpu/state.ts",
+          "targetTest": "tests/gpu/state.test.ts",
+          "diffHash": "5e609e6006db",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: snap.ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at tests/gpu/state.test.ts:61:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 5046
+        },
+        {
+          "id": "P3",
+          "archetype": "flush-diagnostics-awaits-fresh-map",
+          "targetFile": "src/webgpu/engine.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "cb6d0cec788c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: flushed.probeResults[0]: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/engine.test.ts:249:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14",
+          "durationMs": 19647
+        },
+        {
+          "id": "P4",
+          "archetype": "flush-diagnostics-noop-fallback-drain",
+          "targetFile": "src/webgpu/engine.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "c370d724ca62",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/engine.test.ts:287:23 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/engine.test.ts:260:5",
+          "durationMs": 19547
+        },
+        {
+          "id": "P5",
+          "archetype": "branch-elliptic-fused-residual-tol",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "824f567bd66b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: uniformStrip: expected false to be true // Object.is equality | at assertSpongeDisjoint (tests/sim/psu.test.ts:250:41) | at tests/sim/psu.test.ts:283:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2355
+        },
+        {
+          "id": "P6",
+          "archetype": "branch-elliptic-compact-scatter-back",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "cacf2003e858",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: uniformStrip: expected false to be true // Object.is equality | at assertSpongeDisjoint (tests/sim/psu.test.ts:250:41) | at tests/sim/psu.test.ts:283:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2480
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-21T21:51:03.076Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "P1",
+          "archetype": "packed-read-snapshot-byte-offsets",
+          "targetFile": "src/webgpu/state.ts",
+          "targetTest": "tests/gpu/state.test.ts",
+          "diffHash": "8820b4001f8c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: snap.bz: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/state.test.ts:63:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 4995
+        },
+        {
+          "id": "P2",
+          "archetype": "packed-read-snapshot-slice-offset",
+          "targetFile": "src/webgpu/state.ts",
+          "targetTest": "tests/gpu/state.test.ts",
+          "diffHash": "5e609e6006db",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: snap.ex: expected finite norm, got NaN: expected false to be true // Object.is equality | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:48:80) | at tests/gpu/state.test.ts:61:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 5039
+        },
+        {
+          "id": "P3",
+          "archetype": "flush-diagnostics-awaits-fresh-map",
+          "targetFile": "src/webgpu/engine.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "cb6d0cec788c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: flushed.probeResults[0]: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/engine.test.ts:249:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14",
+          "durationMs": 16535
+        },
+        {
+          "id": "P4",
+          "archetype": "flush-diagnostics-noop-fallback-drain",
+          "targetFile": "src/webgpu/engine.ts",
+          "targetTest": "tests/gpu/engine.test.ts",
+          "diffHash": "c370d724ca62",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/engine.test.ts:287:23 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/engine.test.ts:260:5",
+          "durationMs": 19592
+        },
+        {
+          "id": "P5",
+          "archetype": "branch-elliptic-fused-residual-tol",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "824f567bd66b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: uniformStrip: expected false to be true // Object.is equality | at assertSpongeDisjoint (tests/sim/psu.test.ts:250:41) | at tests/sim/psu.test.ts:283:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2252
+        },
+        {
+          "id": "P6",
+          "archetype": "branch-elliptic-compact-scatter-back",
+          "targetFile": "src/sim/psu.ts",
+          "targetTest": "tests/sim/psu.test.ts",
+          "diffHash": "cacf2003e858",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: uniformStrip: expected false to be true // Object.is equality | at assertSpongeDisjoint (tests/sim/psu.test.ts:250:41) | at tests/sim/psu.test.ts:283:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
+          "durationMs": 2389
+        }
+      ]
+    }
+  }
+}

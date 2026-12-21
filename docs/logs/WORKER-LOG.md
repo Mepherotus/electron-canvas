@@ -747,3 +747,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Host-level timing variance/contention on the 4c/8t WSL2 + RTX 3070 host relative to the approved ceiling; the rc run was only 1.004 s over the pool elapsed ceiling (10.03 s over shell wall) with zero red assertions.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 gates / worker handoff → define a stable timing-gate protocol (for example median/best-of-N with reported samples) or give `test:long:rtx:rc` headroom above the approved ceiling; also require an idle RTX host for gate runs.
 - **Status:** open
+
+### 2026-12-21 | PERF-1 | none | other
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Resume PERF-1 at W2 after Operator Unblock #3, run fast verification gates, verify all 10 mutation specs, land Commit 1, run hardened mutation gates (115/115), close `DEBT-12`, and land Commit 2.
+- **Friction:** No new friction on this resume: per Unblock #3 the prior Object.is bit-identity results (208,343 Dawn / 202,921 RTX / 5,008,409 L8 / 111,863 L2 leaf fields identical) and GPU/RTX wall-time measurements were reused unchanged on the untouched `src/`/`tests/`/`scripts/` tree; fast gates all exited 0 (`typecheck`, `headers:audit` 63 files 0 errors, `graph:docs` and `--check`, `ladder:validate`, `build`, `npm test` 56 files/1,121 tests 38.25 s wall <= 44 s); `mutation:verify` returned 0 INVALID for all 10 specs; `mutation:hardened` returned 115/115 KILLED (0 SURVIVED, 0 INVALID). The earlier 2026-12-21 PERF-1 blocker entries (`environment` `npm test <= 25 s`, `tests` RTX assertion miss, `tests` RTX `<= 800 s` miss, `tests` RC `<= 425 s` miss) are resolved by Operator Unblocks #1–#3 and this closeout (Commit 1 `44a4fef`; `DEBT-12` CLOSED).
+- **Impact:** None.
+- **Workaround:** None.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open
