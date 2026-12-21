@@ -352,3 +352,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Grep omits long matching lines (also reported under TOOLS-6, 6.0 and 6A-R). The 6A-R fix (Read every elided line) covers the workaround, not the omission.
 - **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` and `@module` headers → wrap or split very long ledger and header lines where the format allows, so Grep returns them; otherwise accept the extra Read and close as covered by the 6A-R adoption.
 - **Status:** duplicate of `2026-12-20 | 6A-R | minor | tooling` (covered by `references/goldfish-contract.md` `Read` rule for elided Grep lines; `@invariants` format keeps one line per invariant)
+
+### 2026-12-21 | 6D | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase 6D.
+- **Friction:** G5 reported "the slice has no Stage headings, so I copied the Agent Prompt step titles instead" and that `scripts/cdp-visual-check.mjs` cannot select a preset or step, so it traced Checkpoint 6D-1 from source and ran nothing. G4 reported that Grep elides long matching lines (module headers, mutants JSON), which forced extra full Reads. G2 reported that a hook blocked a Read of its own spilled tool-result file and denied Grep on `docs/CURRICULUM-GEOMETRIES.md`, so it could not quote that doc's drive-contract wording. G1 and G3 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/7/2, G2 0/3/4, G3 0/6/1, G4 0/3/4, G5 0/7/3 (Blocker/Major/Nit).
+- **Impact:** No restarts. G5's Checkpoint 6D-1 trace is unexecuted. G4 needed extra Reads. G2 left the drive-contract wording unchecked.
+- **Workaround:** G5 copied the Agent Prompt step titles and traced from source. G4 used full Reads. G2: none, the check was left undone.
+- **Suspected cause:** The slice has no Stage headings (also reported under 6.0). Grep omits long matching lines (also reported under TOOLS-6, 6.0, 6A-R and 6B). The guard denies a stage's own spilled tool output (also reported under GPU-ONLY-1) and `docs/CURRICULUM-GEOMETRIES.md`. `scripts/cdp-visual-check.mjs` has no preset or step option.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → allow a session's own spilled tool output and Read/Grep on `docs/CURRICULUM-GEOMETRIES.md` if stages are meant to check it. `docs/IMPLEMENTATION-LADDER.md § Phase 6D` → add Stage headings or say the Agent Prompt steps are the stages. `scripts/cdp-visual-check.mjs` → add `--preset` and `--step` options.
+- **Status:** open
