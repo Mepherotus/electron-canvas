@@ -1,6 +1,6 @@
 /**
  * @module tests/ui/canvas-divergence.test.ts — Canvas divergence, snapshot versioning, startup restore, and runtime temperature-floor regression tests.
- * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, `HOTFIX-2` bypass retirement, and Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` snapshot round-trip fields.
+ * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, `HOTFIX-2` bypass retirement, Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` snapshot round-trip fields, and the single-session sequential Defect 2 walk restoring the edited Vacuum cell after `persistSession`.
  * @anti-scope Must never launch a browser or Dawn GPU.
  * @invariants
  * - THE canvas-divergence suite SHALL verify sub-floor snapshot restore wraps `fromSerializedState` in `not.toThrow()`, clamps to `0.25 eV`, records `startupNotice`, and preserves storage via `resolveStartupSession`.
@@ -972,13 +972,10 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
 
     it('Defect 2: round-trips surroundingsTemperature, activeDockTab, scopeMode, activeSpotlightRect, and stepIndex for every shipped preset and step', () => {
       for (const preset of STAGE1_EXPERIMENTS) {
-        const session = new SimulationSession(preset.id);
-        const stepCount = session.steps.length;
+        const s = new SimulationSession(preset.id);
+        const stepCount = s.steps.length;
         for (let i = 0; i < stepCount; i++) {
-          const s = new SimulationSession(preset.id);
-          for (let k = 0; k <= i; k++) {
-            s.applyLessonStep(k, { skipWarmup: true });
-          }
+          s.applyLessonStep(i, { skipWarmup: true });
           // Edit one cell
           const vacIdx = s.scene.materials.findIndex((m) => m === MaterialCode.Vacuum);
           expect(vacIdx).toBeGreaterThanOrEqual(0);
@@ -993,6 +990,7 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
 
           const storage = createMemoryStorage();
           persistSession(s, storage);
+          s.scene.materials[vacIdx] = MaterialCode.Vacuum;
 
           const resolved = resolveStartupSession('', storage);
           const restored = resolved.session;

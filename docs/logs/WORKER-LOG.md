@@ -707,3 +707,43 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `mcp__repo-tools__ladder_query` `worker_checkpoint` reports failure-driven checkpoint without checking whether any `W2`–`W4` implementation work exists.
 - **Proposed fix:** `repo-tools` worker checkpoint heuristic → require dirty `src/`/`tests/` or an existing mutation report before reporting `W3_MUTATION_GATE`; otherwise return `W1_START_AND_BASELINE`.
 - **Status:** adopted → `.agents/tools/repo-tools/src/core.mjs` (`hasWorkerCommit` / `detectWorkerCheckpoint` ignores Elephant's pre-dispatch `docs(<ID>):` commit and counts post-`baseHead` commits) + `tests/scripts/repo-tools.test.ts`
+
+### 2026-12-21 | PERF-1 | blocker | environment
+- **Agent:** worker · dsh
+- **Task:** Execute PERF-1 test-suite speedups and measure Commit 1 gates (`npm run typecheck && npm test`, GPU/long suites).
+- **Friction:** On this 4-physical-core / 8-logical-thread WSL2 host, `npm test` wall after L1/L8/L2/L4–L7 and the L6 test-file speedups is 39.44 s (56 files, 1,121 tests, exit 0), versus the PERF-1 gate `<= 25 s`; the stated baseline was 52.49 s wall and a fresh HEAD archive run here measured 49.57 s wall. The remaining test-suite CPU work (~173 s user + ~30 s sys) cannot reach 25 s wall on 4 physical cores under the 0.15 ms / no-weakening rules. Individual post-change timings: graph-pipeline 14.9 s isolated (was 35.0 s), mutation-runner 19.6 s isolated (was 25.5 s), psu 3.1 s isolated (was 15.2 s), canvas-divergence 18.6 s isolated (was 20.1 s); full-run 39.44 s still misses the 25 s budget.
+- **Impact:** Blocked at the Commit 1 gate before any commit could be created; bit-identity, GPU, RTX-long, mutation baseline/hardened, and closeout gates were not run after the halt.
+- **Workaround:** None — blocked per the PERF-1 mandatory miss/block policy; full working tree left uncommitted with all finished edits (L1/L8/L2/L4–L7 plus staged L3 relocation implementation, typecheck green).
+- **Suspected cause:** PERF-1's `npm test <= 25 s` budget is calibrated below what the 4-core WSL2 host can execute after the specified top-four speedups, because several remaining unit files (`canvas-divergence`, `mutation-runner`, `graph-pipeline`, `ladder-cli`, `repo-tools`, `ladder-mutation-gate`) still consume >170 s of CPU time and the gate does not allow weakening assertions or skipping tests.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 task 3 / handoff gate budget → recalibrate the unit wall budget against a documented 4-core measurement (or require a >=8-physical-core runner), or add dedicated follow-up levers for the remaining CPU-heavy unit files.
+- **Status:** open
+
+### 2026-12-21 | PERF-1 | blocker | tests
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Resume PERF-1 at W2, verify the dirty L1–L8/L3 tree against `Object.is`, and run Commit 1 gates.
+- **Friction:** `timeout 20m npm run test:long:rtx` exited 1 with 2 failed assertions out of 77 on RTX 3070: `L08` `l08SteadyDc` `fwdNetCrossingsSeedMeans=[7,6,8]` (mean `7`) and `revNetCrossingsSeedMeans=[1,-1,0]` (mean `0`) failed `mean(fwdNetCrossings) >= 8 * max(1, |mean(revNetCrossings)|)` (`7 < 8`), and `F7` `tier1BondsF7` `r2=0.9258151647091714` failed `>= 0.96` (`meanFree=[2.4,7.7,11.9,14.8,17.5]`, `slope=-1.6645994324977167`, `niAt025=0`). The other 75 long tests passed.
+- **Impact:** Mandatory gate stop before Commit 1; PERF-1 set `BLOCKED`; no commit created; `test:long:rtx:rc`, `mutation:verify/baseline/hardened`, and Commit 2 were not run (`DEBT-12` remains `OPEN`).
+- **Workaround:** none — blocked per contract.
+- **Suspected cause:** the relocated RTX contract values differ from the prior Dawn/PoC and Decision `1A` assumptions (L08 crossing delta low on RTX over the 1,000-step window; F7 R² below 0.96 with the relocated drained collector loop); thresholds, seeds and physics windows must not be weakened.
+- **Proposed fix:** `tests/long/lesson-contracts.test.ts` / `tests/long/helpers/lessonContractsCollect.ts` → investigate the RTX `l08SteadyDc` crossing delta and `tier1BondsF7` R² under the relocated loops, then either fix the collector/relocation implementation or obtain an explicit operator decision before recalibrating; do not relax assertions ad hoc.
+- **Status:** open
+
+### 2026-12-21 | PERF-1 | blocker | tests
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Measure the PERF-1 `test:long:rtx` wall-time budget on the resumed 126-job tree.
+- **Friction:** `timeout 20m npm run test:long:rtx` wall `1002.85 s` (`[rtx-pool] workers=8 jobs=126 elapsedMs=993752`) against the `<= 800 s` gate; the other timed gates passed (`npm test` `35.66 s <= 44 s`, `test:gpu:ci` `88.02 s <= 100 s`, `test:gpu` `230.18 s <= 240 s`). The handoff projected `~750–770 s`; pre-existing heavy jobs dominate (`zeroBias` 3 jobs sum `878.8 s`, `tier1ZeroBiasEquilibrium` 12 jobs sum `761.6 s`, `preset:f8-pn-diode` 3 jobs sum `684.0 s`), and the 13 new job kinds add roughly `1347 s` of worker-sum. `test:long:rtx:rc` was not run after the mandatory gate stop.
+- **Impact:** Gate miss blocks Commit 1 and Commit 2 together with the two red RTX assertions; the working tree was left intact with no revert or commit.
+- **Workaround:** none — blocked per contract.
+- **Suspected cause:** the 800 s projection did not account for the full RTX worker-sum of the 13 relocated job kinds plus the LPT tail on this host; no `EC_RTX_WORKERS > 8` benchmarking was attempted before the stop.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 `test:long:rtx` budget and/or a further long-suite speed lever (LPT cost rebalance or `EC_RTX_WORKERS=10/12` benchmark on both long gates) under operator decision; keep the `<= 20 min` hard cap.
+- **Status:** open
+
+### 2026-12-21 | PERF-1 | blocker | tests
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Resume PERF-1 at W2 after Operator Unblock #2, apply the two approved RTX assertion updates, and re-run Commit 1 gates.
+- **Friction:** `timeout 20m npm run test:long:rtx:rc` exited 0 with 18 jobs / 7/7 tests passed, but took rtx-pool `elapsedMs=426004` (Duration `427.30 s`, shell wall `435.03 s`) against the operator-approved `<= 425 s` ceiling; `timeout 20m npm run test:long:rtx` also ran close to its ceiling (`elapsedMs=1035467`, Duration `1036.93 s`, shell wall `1044.53 s` vs `<= 1,050 s`), while `npm test` passed at 37.15 s wall vs `<= 44 s`. Only the two approved assertion bounds in `tests/long/lesson-contracts.test.ts` changed this resume; `tests/long/rc-filters.test.ts` does not assert those bounds.
+- **Impact:** Mandatory gate stop at the `test:long:rtx:rc` wall-time budget before `mutation:verify`, Commit 1, and Commit 2; `PERF-1` set `BLOCKED` and the dirty tree left uncommitted (`DEBT-12` still `OPEN`).
+- **Workaround:** none — blocked per contract; recorded measured wall times via `ladder note PERF-1`.
+- **Suspected cause:** Host-level timing variance/contention on the 4c/8t WSL2 + RTX 3070 host relative to the approved ceiling; the rc run was only 1.004 s over the pool elapsed ceiling (10.03 s over shell wall) with zero red assertions.
+- **Proposed fix:** `docs/IMPLEMENTATION-LADDER.md` PERF-1 gates / worker handoff → define a stable timing-gate protocol (for example median/best-of-N with reported samples) or give `test:long:rtx:rc` headroom above the approved ceiling; also require an idle RTX host for gate runs.
+- **Status:** open

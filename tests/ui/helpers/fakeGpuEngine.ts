@@ -1,9 +1,9 @@
 /**
  * @module tests/ui/helpers/fakeGpuEngine.ts — Lightweight Dawn-free `WebGPUEngine` test double for UI and session-controller plumbing tests.
- * @scope Owns `createFakeGpuEngine` and `FakeGpuEngine`, stubbing all `WebGPUEngine` host-facing methods (`step`, `syncTo`, `syncMorphedState`, `refreshFreeDensity`, `updateMaterialTable`, `updateSiteMaterials`, `setSurroundingsTemperature`, `setSwitchOpen`, `setSource`, `uploadPhi`, `updatePumpContacts`, `setWorldParams`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `readSnapshot`, `destroy`), `state.params.usePinnedPhi`, and `device.queue.onSubmittedWorkDone`.
+ * @scope Owns `createFakeGpuEngine` and `FakeGpuEngine`, stubbing all `WebGPUEngine` host-facing methods (`step`, `syncTo`, `syncMorphedState`, `refreshFreeDensity`, `updateMaterialTable`, `updateSiteMaterials`, `setSurroundingsTemperature`, `setSwitchOpen`, `setSource`, `uploadPhi`, `updatePumpContacts`, `setWorldParams`, `updateProbes`, `pollDiagnostics`, `flushDiagnostics`, `readSnapshot`, `destroy`), `state.params.usePinnedPhi`, `state.device.queue.onSubmittedWorkDone`, and `device.queue.onSubmittedWorkDone`.
  * @anti-scope Must never allocate a Dawn `GPU` or `GPUDevice` instance or import `src/sim/engine.ts`.
  * @invariants
- * - WHEN `createFakeGpuEngine(overrides)` is called, THE fakeGpuEngine helper module SHALL return a `vi.fn()`-backed `WebGPUEngine` double recording `stepCalls` and defaulting `syncTo`, `flushDiagnostics`, `readSnapshot`, and `device.queue.onSubmittedWorkDone` to resolved promises.
+ * - WHEN `createFakeGpuEngine(overrides)` is called, THE fakeGpuEngine helper module SHALL return a `vi.fn()`-backed `WebGPUEngine` double recording `stepCalls` and defaulting `syncTo`, `flushDiagnostics`, `readSnapshot`, and both `state.device.queue.onSubmittedWorkDone` and `device.queue.onSubmittedWorkDone` to resolved promises.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -142,6 +142,11 @@ export function createFakeGpuEngine(options: FakeGpuEngineOptions = {}): FakeGpu
     state: {
       params: {
         usePinnedPhi: 1,
+      },
+      device: {
+        queue: {
+          onSubmittedWorkDone,
+        },
       },
     },
     device: {

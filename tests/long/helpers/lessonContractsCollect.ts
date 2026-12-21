@@ -1,9 +1,9 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `countActiveInsulatorSlots`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runRcAcJob`, `runRcDcJob`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `F3EnergyThroughFieldSummary`, `L02PoyntingSmoothnessSummary`, `L07StoryboardGaussSummary`, `L12StoryboardContractSummary`, `L13StoryboardContractSummary`, `Tier1BondsV14JobSummary`, `Tier1BondsF4Summary`, `Tier1BondsF7Summary`, `Tier1RelationsF1Summary`, `Tier1RelationsF2Summary`, `Tier1RelationsF3Summary`, `SessionF2Polarity20VSummary`, `Tier1ConservationF63Summary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `countActiveInsulatorSlots`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runRcAcJob`, `runRcDcJob`, `stepDrained`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
- * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs` (88 default jobs, with `siliconTempSweep` derived from `f7-silicon-temperature` preset step 0/2 windows instead of standalone jobs), sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
+ * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs` (126 default jobs, including the 13 relocated RTX job kinds `f3EnergyThroughField`, `l02PoyntingSmoothness`, `l07StoryboardGauss`, `l12StoryboardContract`, `l13StoryboardContract`, `tier1BondsV14`, `tier1BondsF4`, `tier1BondsF7`, `tier1RelationsF1`, `tier1RelationsF2`, `tier1RelationsF3`, `sessionF2Polarity20V`, `tier1ConservationF63` defaulting to `opts.presetIds === undefined` and explicitly disabled in `RC_FEASIBILITY_OPTIONS`, `L04_MATRIX_OPTIONS`, and `gpuOpts`; with `siliconTempSweep` derived from `f7-silicon-temperature` preset step 0/2 windows instead of standalone jobs), sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
  * - THE collector SHALL bound voltmeter labels `V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`, `V_in`, and `V_out` under the `1.15x` source-voltage rule, and export `countActiveInsulatorSlots(ctrl, snap)` returning `{ totalSlots, freedSlots }` over active `Insulator` bond slots with `l04FreedSlotCount` delegating to it.
  * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` and `f7b-extrinsic-doping` to `800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
  * - THE collector SHALL plan and emit non-`null` `siliconTempSweep` (derived from `f7-silicon-temperature:0`/`:2` `I_silicon` windows), `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise; `meanRhoSites` SHALL integrate a full-bar `rho` node region with a cell-aligned trapezoidal weight sum (`wSum = 364` on `13x7` at `dx = 0.5`).
@@ -11,6 +11,8 @@
  * - WHEN `includeL03NeckScaling` is omitted, THE collector SHALL enable it exactly when `presetIds` is omitted, planning `3` paired `kind: 'l03NeckScaling'` jobs (`2 * (400 + 1,400) = 3,600` estimated steps each) after the `zeroBias` jobs.
  * - THE collector SHALL run the `f4-capacitor` `L04` DC condition gate (`stepIndex: 1`, `+4 V`) on `3` seeds through `runL04DcCondition` (`3,200` warm + `12,800` window steps at `stepsPerFrame = 16`, contiguous half-window exact cumulative-counter current `iInExact`, bound-subtracted mid-gap conduction crossing `condCrossPerStep`, `sagPct`, and active-`Insulator` `freedSlots`) when `includeL04DcStep1` is enabled, run the `18`-condition `L04` DC matrix (`+4/-4/+10/-10/+10 at T = 0.50/ +25 V`) when `includeL04Matrix` is enabled, and emit the `3` `stepIndex: 3` anti-phase AC jobs (`V_peak = 8 V`, `f = 0.05`, `200` warm + `400` window frames at `stepsPerFrame = 4` = `2,400` steps = `1 + 2` exact cycles) once whenever `includeL04Matrix` is enabled or `includeL04AcStep3` is enabled for `f4-capacitor` (defaulting to `opts.presetIds === undefined`), consuming `l04DcMatrix` results before `l04AcStep3` in `summarizeLessonContracts` and populating both `artifact.l04AcStep3` and `artifact.l04Matrix.acStep3`.
  * - WHEN `advanceDcSteps` runs an unsampled DC warmup, THE collector SHALL step the active engine in chunks, advance `advanceClock` and `simTime` bookkeeping, and await `onSubmittedWorkDone` after every chunk.
+ * - WHEN any relocated `PERF-1` job advances multi-step loops on Dawn, THE collector SHALL use `stepDrained` or `advanceDcSteps` in `<= 100`-step drained chunks and await `onSubmittedWorkDone` after each chunk.
+ * - WHEN `l08SteadyDc` measures `f8-pn-diode`, THE collector SHALL keep `1,600`-step DC warmup + `1,000`-step window means and additionally record per-seed `fwdFreeInVacuum`, `revFreeInVacuum`, `fwdNetCrossings`, and `revNetCrossings` for the 3-seed `Decision 1A` contract.
  * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds.
  * - WHEN `includeRcFeasibility` is enabled, THE collector SHALL append exactly `12` `rcAc` jobs (2 scenes x 2 frequencies x 3 seeds, `estimatedCostSteps` `17,600` at `f <= 0.01` and `4,800` otherwise) and `6` `rcDc` jobs (2 scenes x 3 seeds, `estimatedCostSteps` `16,000`) last, run them through the locked `rcFilterScenes` builders under `DEFAULT_WORLD`, compute single-tone DFT fundamental amplitudes/gains plus `Vpp_raw`, `40`-instant LP `f = 0.005` `snap.phi` gauge relative difference, DC `tau63`/`fc`/`V_out(DC)`/`sagPct`/`iInExact`/`condCrossPerStep`/`freedSlots`, and expose the aggregate as `rcFeasibility` (`null` when disabled).
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
@@ -27,15 +29,26 @@ import {
 } from '../../../scripts/measure-core.js';
 import { resetMaterialsToDefault } from '../../../src/sim/materials.js';
 import { applyPatchMaterials } from '../../../src/sim/morph.js';
-import { MaterialCode, createScene, paintRect, type Scene } from '../../../src/sim/scene.js';
+import {
+  MaterialCode,
+  computeMaxFreeDensity,
+  createScene,
+  paintRect,
+  siteMaterial,
+  type Scene,
+} from '../../../src/sim/scene.js';
 import { ElectronBoundState } from '../../../src/sim/particles.js';
+import { CrossingCounter } from '../../../src/sim/diagnostics.js';
+import { gaussError } from '../../../src/sim/poisson.js';
+import { buildElectrodeDriveData } from '../../../src/sim/psu.js';
 import {
   CANONICAL_LESSON_WORLD,
   DEFAULT_WORLD,
+  checkStability,
   resolveWorldSettings,
   type WorldSettings,
 } from '../../../src/sim/world.js';
-import { advanceClock } from '../../../src/sim/simState.js';
+import { advanceClock, buildSimState } from '../../../src/sim/simState.js';
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
@@ -45,10 +58,15 @@ import { evaluateProbe, type Probe } from '../../../src/ui/probes.js';
 import {
   evaluatorContext,
   snapshotEnergy,
+  snapshotMomentum,
+  snapshotTotalCharge,
+  subBoxEnergyAndBathPower,
+  yeeSubBoxInwardPoyntingPower,
   yeeSubBoxMagneticFlux,
   type YeeSubBox,
 } from '../../../src/webgpu/evaluators.js';
 import { WebGPUEngine } from '../../../src/webgpu/engine.js';
+import { hasActiveAcElectrode } from '../../../src/webgpu/layout.js';
 import { SimulationController, SimulationSession } from '../../../src/ui/sessionController.js';
 import {
   buildRcHighPassScene,
@@ -61,6 +79,15 @@ import {
   type RcSceneBuild,
   type RcSceneId,
 } from './rcFilterScenes.js';
+import {
+  closedBoxScene,
+  makeTier1BondsF4Scene,
+  makeTier1BondsF7Scene,
+  makeTier1BondsScene,
+  resistiveLoopScene,
+  uniformStripScene,
+  type Tier1BondsGeometry,
+} from './tier1Scenes.js';
 
 export function mean(values: readonly number[]): number {
   if (values.length === 0) return 0;
@@ -304,6 +331,114 @@ export interface L07ExtrinsicDopingSummary {
 export interface L08SteadyDcSummary {
   iFwdSeedMeans: number[];
   iRevSeedMeans: number[];
+  fwdFreeInVacuumSeedMeans: number[];
+  revFreeInVacuumSeedMeans: number[];
+  fwdNetCrossingsSeedMeans: number[];
+  revNetCrossingsSeedMeans: number[];
+}
+
+export interface F3EnergyThroughFieldSummary {
+  bridgeShareSeedMeans: number[];
+  intPoyntingSeedMeans: number[];
+  intBathSeedMeans: number[];
+  balanceErrorSeedMeans: number[];
+}
+
+export interface L02PoyntingSmoothnessSummary {
+  meanSSeedMeans: number[];
+  cvSeedMeans: number[];
+  maxOverMeanSeedMeans: number[];
+}
+
+export interface L07StoryboardGaussSummary {
+  morphGaussDiffs: number[];
+  stepEndGauss: number[];
+  barRhoNorms: number[];
+  barENorms: number[];
+  rhoN: number;
+  rhoP: number;
+  rhoSamples: number;
+  nRhoNorm: number;
+  pRhoNorm: number;
+  eNorm: number;
+}
+
+export interface L12StoryboardContractSummary {
+  stepsRun: number;
+  vInDc: number;
+  vOutDc: number;
+  ampInAc: number;
+  ampOutAc: number;
+  gainAc: number;
+  insTotalSlots: number;
+  insFreedSlots: number;
+  syncOk: boolean;
+}
+
+export interface L13StoryboardContractSummary extends L12StoryboardContractSummary {
+  minVOutEdge: number;
+}
+
+export interface Tier1BondsV14JobSummary {
+  geometry: Tier1BondsGeometry;
+  seed: number;
+  energy0: number;
+  maxDrift: number;
+  maxMomentumDrift: number;
+  maxCharge: number;
+  oxideFreeCount: number;
+  madmMeanI: number | null;
+}
+
+export interface Tier1BondsF4Summary {
+  insulatorQSeedMeans: number[];
+  vacuumQSeedMeans: number[];
+  ratioSeedMeans: number[];
+}
+
+export interface Tier1BondsF7Summary {
+  meanFree: number[];
+  slope: number;
+  r2: number;
+  niAt025: number;
+}
+
+export interface Tier1RelationsF1Summary {
+  i2VSeedMeans: number[];
+  i4VSeedMeans: number[];
+  iH6SeedMeans: number[];
+}
+
+export interface Tier1RelationsF2Summary {
+  noiseSdSeedMeans: number[];
+  peakFarVxSeedMeans: number[];
+  endMeanDriftSeedMeans: number[];
+  tFarSeedMeans: Array<number | null>;
+  maxTFarSeedMeans: number[];
+  dispAtTFarSeedMeans: number[];
+}
+
+export interface Tier1RelationsF3Summary {
+  bridgeShareSeedMeans: number[];
+  intPoyntingSeedMeans: number[];
+  intBathSeedMeans: number[];
+  balanceErrorSeedMeans: number[];
+}
+
+export interface SessionF2Polarity20VSummary {
+  xferDelta: number;
+  exLeftMean: number;
+  exRightMean: number;
+  free1: number;
+  free2: number;
+}
+
+export interface Tier1ConservationF63Summary {
+  seeds: number[];
+  uf0SeedMeans: number[];
+  coarseSlopeSeedMeans: number[];
+  coarseMax100SeedMeans: number[];
+  fineSlopeSeedMeans: number[];
 }
 
 export interface L10MosfetSummary {
@@ -477,6 +612,19 @@ export interface LessonContractsArtifact {
   tier1BilateralOhmic: Tier1BilateralOhmicSummary | null;
   l07ExtrinsicDoping: L07ExtrinsicDopingSummary | null;
   l08SteadyDc: L08SteadyDcSummary | null;
+  f3EnergyThroughField: F3EnergyThroughFieldSummary | null;
+  l02PoyntingSmoothness: L02PoyntingSmoothnessSummary | null;
+  l07StoryboardGauss: L07StoryboardGaussSummary | null;
+  l12StoryboardContract: L12StoryboardContractSummary | null;
+  l13StoryboardContract: L13StoryboardContractSummary | null;
+  tier1BondsV14: Tier1BondsV14JobSummary[] | null;
+  tier1BondsF4: Tier1BondsF4Summary | null;
+  tier1BondsF7: Tier1BondsF7Summary | null;
+  tier1RelationsF1: Tier1RelationsF1Summary | null;
+  tier1RelationsF2: Tier1RelationsF2Summary | null;
+  tier1RelationsF3: Tier1RelationsF3Summary | null;
+  sessionF2Polarity20V: SessionF2Polarity20VSummary | null;
+  tier1ConservationF63: Tier1ConservationF63Summary | null;
   l10Mosfet: L10MosfetSummary | null;
   metalTempSweep: MetalTempSweepSummary | null;
   rcFeasibility?: RcFeasibilitySummary | null;
@@ -512,6 +660,19 @@ export interface CollectLessonContractsOptions {
   includeL10Mosfet?: boolean;
   includeMetalTempSweep?: boolean;
   includeRcFeasibility?: boolean;
+  includeF3EnergyThroughField?: boolean;
+  includeL02PoyntingSmoothness?: boolean;
+  includeL07StoryboardGauss?: boolean;
+  includeL12StoryboardContract?: boolean;
+  includeL13StoryboardContract?: boolean;
+  includeTier1BondsV14?: boolean;
+  includeTier1BondsF4?: boolean;
+  includeTier1BondsF7?: boolean;
+  includeTier1RelationsF1?: boolean;
+  includeTier1RelationsF2?: boolean;
+  includeTier1RelationsF3?: boolean;
+  includeSessionF2Polarity20V?: boolean;
+  includeTier1ConservationF63?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
 
@@ -535,6 +696,19 @@ export const RC_FEASIBILITY_OPTIONS: CollectLessonContractsOptions = {
   includeL10Mosfet: false,
   includeMetalTempSweep: false,
   includeRcFeasibility: true,
+  includeF3EnergyThroughField: false,
+  includeL02PoyntingSmoothness: false,
+  includeL07StoryboardGauss: false,
+  includeL12StoryboardContract: false,
+  includeL13StoryboardContract: false,
+  includeTier1BondsV14: false,
+  includeTier1BondsF4: false,
+  includeTier1BondsF7: false,
+  includeTier1RelationsF1: false,
+  includeTier1RelationsF2: false,
+  includeTier1RelationsF3: false,
+  includeSessionF2Polarity20V: false,
+  includeTier1ConservationF63: false,
 };
 
 export type ContractJob =
@@ -646,6 +820,98 @@ export type ContractJob =
       jobIndex: number;
       estimatedCostSteps: number;
       kind: 'metalTempSweep';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'f3EnergyThroughField';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l02PoyntingSmoothness';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l07StoryboardGauss';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l12StoryboardContract';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'l13StoryboardContract';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1BondsV14';
+      geometry: Tier1BondsGeometry;
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1BondsF4';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1BondsF7';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1RelationsF1';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1RelationsF2';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1RelationsF3';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'sessionF2Polarity20V';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'tier1ConservationF63';
       seed: number;
       seedIndex: number;
     }
@@ -765,6 +1031,135 @@ export type ContractJobResult =
       kind: 'l08SteadyDc';
       iFwd: number;
       iRev: number;
+      fwdFreeInVacuum: number;
+      revFreeInVacuum: number;
+      fwdNetCrossings: number;
+      revNetCrossings: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'f3EnergyThroughField';
+      bridgeShare: number;
+      intPoynting: number;
+      intBath: number;
+      balanceError: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l02PoyntingSmoothness';
+      meanS: number;
+      cv: number;
+      maxOverMean: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l07StoryboardGauss';
+      morphGaussDiffs: number[];
+      stepEndGauss: number[];
+      barRhoNorms: number[];
+      barENorms: number[];
+      rhoN: number;
+      rhoP: number;
+      rhoSamples: number;
+      nRhoNorm: number;
+      pRhoNorm: number;
+      eNorm: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l12StoryboardContract';
+      stepsRun: number;
+      vInDc: number;
+      vOutDc: number;
+      ampInAc: number;
+      ampOutAc: number;
+      gainAc: number;
+      insTotalSlots: number;
+      insFreedSlots: number;
+      syncOk: boolean;
+    }
+  | {
+      jobIndex: number;
+      kind: 'l13StoryboardContract';
+      stepsRun: number;
+      vInDc: number;
+      vOutDc: number;
+      minVOutEdge: number;
+      ampInAc: number;
+      ampOutAc: number;
+      gainAc: number;
+      insTotalSlots: number;
+      insFreedSlots: number;
+      syncOk: boolean;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1BondsV14';
+      geometry: Tier1BondsGeometry;
+      seed: number;
+      energy0: number;
+      maxDrift: number;
+      maxMomentumDrift: number;
+      maxCharge: number;
+      oxideFreeCount: number;
+      madmMeanI: number | null;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1BondsF4';
+      insulatorQ: number;
+      vacuumQ: number;
+      ratio: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1BondsF7';
+      meanFree: number[];
+      slope: number;
+      r2: number;
+      niAt025: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1RelationsF1';
+      i2V: number;
+      i4V: number;
+      iH6: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1RelationsF2';
+      noiseSd: number;
+      peakFarVx: number;
+      endMeanDrift: number;
+      tFar: number | null;
+      maxTFar: number;
+      dispAtTFar: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1RelationsF3';
+      bridgeShare: number;
+      intPoynting: number;
+      intBath: number;
+      balanceError: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'sessionF2Polarity20V';
+      xferDelta: number;
+      exLeftMean: number;
+      exRightMean: number;
+      free1: number;
+      free2: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'tier1ConservationF63';
+      uf0: number;
+      coarseSlope: number;
+      coarseMax100: number;
+      fineSlope: number;
     }
   | {
       jobIndex: number;
@@ -1175,6 +1570,19 @@ interface ResolvedCollectorConfig {
   includeL10Mosfet: boolean;
   includeMetalTempSweep: boolean;
   includeRcFeasibility: boolean;
+  includeF3EnergyThroughField: boolean;
+  includeL02PoyntingSmoothness: boolean;
+  includeL07StoryboardGauss: boolean;
+  includeL12StoryboardContract: boolean;
+  includeL13StoryboardContract: boolean;
+  includeTier1BondsV14: boolean;
+  includeTier1BondsF4: boolean;
+  includeTier1BondsF7: boolean;
+  includeTier1RelationsF1: boolean;
+  includeTier1RelationsF2: boolean;
+  includeTier1RelationsF3: boolean;
+  includeSessionF2Polarity20V: boolean;
+  includeTier1ConservationF63: boolean;
 }
 
 function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
@@ -1207,6 +1615,32 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     includeL10Mosfet: opts.includeL10Mosfet ?? true,
     includeMetalTempSweep: opts.includeMetalTempSweep ?? true,
     includeRcFeasibility: opts.includeRcFeasibility ?? false,
+    includeF3EnergyThroughField:
+      opts.includeF3EnergyThroughField ?? (opts.presetIds === undefined),
+    includeL02PoyntingSmoothness:
+      opts.includeL02PoyntingSmoothness ?? (opts.presetIds === undefined),
+    includeL07StoryboardGauss:
+      opts.includeL07StoryboardGauss ?? (opts.presetIds === undefined),
+    includeL12StoryboardContract:
+      opts.includeL12StoryboardContract ?? (opts.presetIds === undefined),
+    includeL13StoryboardContract:
+      opts.includeL13StoryboardContract ?? (opts.presetIds === undefined),
+    includeTier1BondsV14:
+      opts.includeTier1BondsV14 ?? (opts.presetIds === undefined),
+    includeTier1BondsF4:
+      opts.includeTier1BondsF4 ?? (opts.presetIds === undefined),
+    includeTier1BondsF7:
+      opts.includeTier1BondsF7 ?? (opts.presetIds === undefined),
+    includeTier1RelationsF1:
+      opts.includeTier1RelationsF1 ?? (opts.presetIds === undefined),
+    includeTier1RelationsF2:
+      opts.includeTier1RelationsF2 ?? (opts.presetIds === undefined),
+    includeTier1RelationsF3:
+      opts.includeTier1RelationsF3 ?? (opts.presetIds === undefined),
+    includeSessionF2Polarity20V:
+      opts.includeSessionF2Polarity20V ?? (opts.presetIds === undefined),
+    includeTier1ConservationF63:
+      opts.includeTier1ConservationF63 ?? (opts.presetIds === undefined),
   };
 }
 
@@ -1443,6 +1877,155 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
     }
   }
 
+  if (cfg.includeF3EnergyThroughField) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 9_500,
+        kind: 'f3EnergyThroughField',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeL02PoyntingSmoothness) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 2_150,
+        kind: 'l02PoyntingSmoothness',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeL07StoryboardGauss) {
+    jobs.push({
+      jobIndex: jobs.length,
+      estimatedCostSteps: 6_500,
+      kind: 'l07StoryboardGauss',
+      seed: 1,
+      seedIndex: 0,
+    });
+  }
+
+  if (cfg.includeL12StoryboardContract) {
+    jobs.push({
+      jobIndex: jobs.length,
+      estimatedCostSteps: 1_920,
+      kind: 'l12StoryboardContract',
+      seed: 1,
+      seedIndex: 0,
+    });
+  }
+
+  if (cfg.includeL13StoryboardContract) {
+    jobs.push({
+      jobIndex: jobs.length,
+      estimatedCostSteps: 2_200,
+      kind: 'l13StoryboardContract',
+      seed: 1,
+      seedIndex: 0,
+    });
+  }
+
+  if (cfg.includeTier1BondsV14) {
+    for (const geometry of ['Metal|Si', 'MADM', 'NP', 'Si|Ins'] as const) {
+      for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+        jobs.push({
+          jobIndex: jobs.length,
+          estimatedCostSteps: 42_000,
+          kind: 'tier1BondsV14',
+          geometry,
+          seed: cfg.seeds[seedIndex]!,
+          seedIndex,
+        });
+      }
+    }
+  }
+
+  if (cfg.includeTier1BondsF4) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 4_000,
+        kind: 'tier1BondsF4',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeTier1BondsF7) {
+    jobs.push({
+      jobIndex: jobs.length,
+      estimatedCostSteps: 8_500,
+      kind: 'tier1BondsF7',
+      seed: 42,
+      seedIndex: 0,
+    });
+  }
+
+  if (cfg.includeTier1RelationsF1) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 10_500,
+        kind: 'tier1RelationsF1',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeTier1RelationsF2) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 4_400,
+        kind: 'tier1RelationsF2',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeTier1RelationsF3) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 9_300,
+        kind: 'tier1RelationsF3',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
+  if (cfg.includeSessionF2Polarity20V) {
+    jobs.push({
+      jobIndex: jobs.length,
+      estimatedCostSteps: 2_000,
+      kind: 'sessionF2Polarity20V',
+      seed: 1,
+      seedIndex: 0,
+    });
+  }
+
+  if (cfg.includeTier1ConservationF63) {
+    for (let seedIndex = 0; seedIndex < 3; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 10_100,
+        kind: 'tier1ConservationF63',
+        seed: [11, 12, 13][seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
   if (cfg.includeRcFeasibility) {
     for (const scene of RC_SCENE_IDS) {
       for (const frequency of RC_AC_FREQUENCIES) {
@@ -1668,8 +2251,10 @@ export async function runL04DcCondition(
     const midCounterIdx = ammeterLabels.findIndex((p) => p.label === 'I_mid');
     const pV = ctrl.session.probes.find((p) => p.label === 'V_cap')!;
 
+    await ctrl.stepFrameSettled();
+    await advanceDcSteps(ctrl, 2_160, 100);
     let diag = (await ctrl.stepFrameSettled())!;
-    for (let f = 1; f < 200; f++) {
+    for (let f = 1; f < 64; f++) {
       diag = (await ctrl.stepFrameSettled())!;
     }
     const snapWarm = await ctrl.gpuEngine!.readSnapshot();
@@ -1997,12 +2582,11 @@ async function runTier1ZeroBiasEquilibriumSeed(
       const chunk = Math.min(100, 10_000 - done);
       engine.step(chunk);
       done += chunk;
-      await engine.state.device.queue.onSubmittedWorkDone();
-      if (done === 2_000) {
-        qAt2000 = leftHalfActiveCharge(await engine.readSnapshot());
-      }
       if (done % 25 === 0) {
         const snap = await engine.readSnapshot();
+        if (done === 2_000) {
+          qAt2000 = leftHalfActiveCharge(snap);
+        }
         const e = snapshotEnergy(snap, ctx).total;
         if (Math.abs(e0) > 1e-12) {
           maxRelDrift = Math.max(maxRelDrift, Math.abs(e - e0) / Math.abs(e0));
@@ -2224,11 +2808,39 @@ async function runL07ExtrinsicDopingSeed(
   };
 }
 
+function freeElectronsInVacuum(ctrl: SimulationController, snap: GpuSnap): number {
+  const scene = ctrl.session.scene;
+  let freeInVacuum = 0;
+  const e = snap.electrons;
+  for (let i = 0; i < e.x.length; i++) {
+    if (e.bound[i] !== 0) continue;
+    const si = Math.floor(e.x[i]!);
+    const sj = Math.floor(e.y[i]!);
+    if (si < 0 || sj < 0 || si >= scene.width || sj >= scene.height) {
+      freeInVacuum++;
+      continue;
+    }
+    if (siteMaterial(scene, si, sj) === MaterialCode.Vacuum) freeInVacuum++;
+  }
+  return freeInVacuum;
+}
+
 async function runL08SteadyDcSeed(
   seed: number,
   device: GPUDevice,
-): Promise<{ iFwd: number; iRev: number }> {
-  const run = async (voltage: number): Promise<number> => {
+): Promise<{
+  iFwd: number;
+  iRev: number;
+  fwdFreeInVacuum: number;
+  revFreeInVacuum: number;
+  fwdNetCrossings: number;
+  revNetCrossings: number;
+}> {
+  const run = async (voltage: number): Promise<{
+    meanI: number;
+    freeInVacuum: number;
+    netCrossings: number;
+  }> => {
     const session = new SimulationSession('f8-pn-diode');
     session.scene.seed = seed;
     session.stepsPerFrame = 4;
@@ -2238,23 +2850,41 @@ async function runL08SteadyDcSeed(
       ctrl.session.stepsPerFrame = 4;
       ctrl.session.running = true;
       ctrl.setSource(voltage, true);
-      await advanceDcSteps(ctrl, 1_600);
+      await advanceDcSteps(ctrl, 1_600, 100);
       const idx = ctrl.session.probes.findIndex((p) => p.label === 'I_diode');
       const probe = ctrl.session.probes[idx]!;
+      const ammeterIndex = ctrl.session.probes
+        .filter((p) => p.type === 'ammeter')
+        .findIndex((p) => p.id === probe.id);
       const spf = Math.max(1, ctrl.session.stepsPerFrame);
       const windowFrames = Math.ceil(1_000 / spf);
+      const start = await ctrl.gpuEngine!.readSnapshot();
       let sum = 0;
       for (let f = 0; f < windowFrames; f++) {
         const diag = await ctrl.stepFrameSettled();
         sum += evaluateProbe(probe, ctrl.state, diag, idx);
       }
-      return sum / Math.max(1, windowFrames);
+      const end = await ctrl.gpuEngine!.readSnapshot();
+      return {
+        meanI: sum / Math.max(1, windowFrames),
+        freeInVacuum: freeElectronsInVacuum(ctrl, end),
+        netCrossings: end.counters[ammeterIndex]! - start.counters[ammeterIndex]!,
+      };
     } finally {
       ctrl.gpuEngine?.destroy();
       resetMaterialsToDefault();
     }
   };
-  return { iFwd: await run(13.0), iRev: await run(-6.0) };
+  const fwd = await run(13.0);
+  const rev = await run(-6.0);
+  return {
+    iFwd: fwd.meanI,
+    iRev: rev.meanI,
+    fwdFreeInVacuum: fwd.freeInVacuum,
+    revFreeInVacuum: rev.freeInVacuum,
+    fwdNetCrossings: fwd.netCrossings,
+    revNetCrossings: rev.netCrossings,
+  };
 }
 
 async function runL10MosfetSeed(
@@ -2722,6 +3352,1012 @@ export async function runRcDcJob(
   }
 }
 
+/** Steps a GPU engine in `<= 100`-step chunks, draining the queue after each chunk. */
+export async function stepDrained(
+  gpu: WebGPUEngine,
+  totalSteps: number,
+  chunk = 100,
+): Promise<void> {
+  let done = 0;
+  while (done < totalSteps) {
+    const k = Math.min(chunk, totalSteps - done);
+    gpu.step(k);
+    done += k;
+    await gpu.state.device.queue.onSubmittedWorkDone();
+  }
+}
+
+const ENSEMBLE_WORLD: Partial<WorldSettings> = {
+  c: 5,
+  dx: 0.5,
+  dt: 0.025,
+  coreRadius: 0.5,
+  dampedWall: true,
+  mirrorBoundaryCore: false,
+  latticeScattering: 'full',
+  heatExchangeRate: 0,
+  fermiPressure: 0.6,
+  coreRepulsion: 0.45,
+  surroundingsTemperature: 0.25,
+  pumpRate: 0,
+};
+
+const UNDAMPED_FULL_WORLD: Partial<WorldSettings> = {
+  dampedWall: false,
+  mirrorBoundaryCore: false,
+  latticeScattering: 'full',
+  c: 10,
+  coreRepulsion: 2.0,
+  coreRadius: 0.3,
+  heatExchangeRate: 0,
+  surroundingsTemperature: 0.5,
+};
+
+const TIER1_BONDS_V14_GEOMETRIES: readonly Tier1BondsGeometry[] = [
+  'Metal|Si',
+  'MADM',
+  'NP',
+  'Si|Ins',
+];
+
+const TIER1_CONSERVATION_F63_SEEDS = [11, 12, 13] as const;
+
+function subBoxBridgeShare(scene: Scene, world: WorldSettings, box: YeeSubBox): number {
+  const drive = buildElectrodeDriveData(scene, world);
+  const nx = Math.round(scene.width / world.dx);
+  const ny = Math.round(scene.height / world.dx);
+  const strideEy = nx + 1;
+  const nEx = nx * (ny + 1);
+  let total = 0;
+  let onBox = 0;
+  for (const branch of drive.branches) {
+    for (const edge of branch.edges) {
+      const g2 = edge.gVal * edge.gVal;
+      total += g2;
+      let onFace = false;
+      if (edge.edgeIdx < nEx) {
+        const i = edge.edgeIdx % nx;
+        const j = Math.floor(edge.edgeIdx / nx);
+        onFace = (j === box.j0 || j === box.j1) && i >= box.i0 && i < box.i1;
+      } else {
+        const k = edge.edgeIdx - nEx;
+        const i = k % strideEy;
+        const j = Math.floor(k / strideEy);
+        onFace = (i === box.i0 || i === box.i1) && j >= box.j0 && j < box.j1;
+      }
+      if (onFace) onBox += g2;
+    }
+  }
+  return total > 0 ? onBox / total : 0;
+}
+
+function slidingEndpoints(
+  U: readonly number[],
+  phi: readonly number[],
+  bath: readonly number[],
+  dtSpan: number,
+  kBlock: number,
+): { dU: number; intPoynting: number; intBath: number; balanceError: number } {
+  const samples = U.length - 1;
+  let dUSum = 0;
+  let phiSum = 0;
+  let bathSum = 0;
+  for (let tau = 0; tau < kBlock; tau++) {
+    const end = samples - kBlock + 1 + tau;
+    dUSum += U[end]! - U[tau]!;
+    let intPhi = 0.5 * (phi[tau]! + phi[end]!);
+    let intBath = 0.5 * (bath[tau]! + bath[end]!);
+    for (let k = tau + 1; k < end; k++) {
+      intPhi += phi[k]!;
+      intBath += bath[k]!;
+    }
+    phiSum += intPhi * dtSpan;
+    bathSum += intBath * dtSpan;
+  }
+  const dU = dUSum / kBlock;
+  const intPoynting = phiSum / kBlock;
+  const intBath = bathSum / kBlock;
+  const denom = Math.max(Math.abs(intPoynting), Math.abs(dU + intBath));
+  return {
+    dU,
+    intPoynting,
+    intBath,
+    balanceError: denom > 0 ? Math.abs(intPoynting - (dU + intBath)) / denom : Infinity,
+  };
+}
+
+function meanFarVx(bound: Uint32Array, x: Float32Array, vx: Float32Array): number {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < bound.length; i++) {
+    if (bound[i] === 0 && x[i]! >= 36 && x[i]! < 46) {
+      sum += vx[i]!;
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+function rcSampleMean(values: readonly number[]): number {
+  let sum = 0;
+  for (const value of values) sum += value;
+  return sum / Math.max(1, values.length);
+}
+
+function rcDftFundAmp(values: readonly number[], fAc: number, frameDt: number): number {
+  const n = values.length;
+  if (n === 0) return Number.NaN;
+  const meanValue = rcSampleMean(values);
+  let re = 0;
+  let im = 0;
+  for (let k = 0; k < n; k++) {
+    const angle = 2 * Math.PI * fAc * (k * frameDt);
+    re += (values[k]! - meanValue) * Math.cos(angle);
+    im -= (values[k]! - meanValue) * Math.sin(angle);
+  }
+  return (2 / Math.max(1, n)) * Math.hypot(re, im);
+}
+
+async function runF3EnergyThroughFieldSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ bridgeShare: number; intPoynting: number; intBath: number; balanceError: number }> {
+  const box: YeeSubBox = { i0: 38, i1: 102, j0: 49, j1: 57 };
+  const session = new SimulationSession('f3-energy-through-field');
+  session.scene.seed = seed;
+  session.setSourceVoltage(8.0);
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    const bridgeShare = subBoxBridgeShare(session.scene, session.world, box);
+    for (let f = 0; f < 200; f++) {
+      await ctrl.stepFrameSettled();
+    }
+    const ctx = evaluatorContext(ctrl.state);
+    const gpu = ctrl.gpuEngine!;
+    const samples = 300;
+    const U: number[] = [];
+    const phi: number[] = [];
+    const bath: number[] = [];
+    for (let k = 0; k <= samples; k++) {
+      if (k > 0) await stepDrained(gpu, 4, 100);
+      const snap = await gpu.readSnapshot();
+      const energy = subBoxEnergyAndBathPower(snap, ctx, box);
+      U.push(energy.total);
+      phi.push(yeeSubBoxInwardPoyntingPower(snap, ctx, box));
+      bath.push(energy.bathPower);
+    }
+    const balance = slidingEndpoints(U, phi, bath, 4 * session.world.dt, 25);
+    return {
+      bridgeShare,
+      intPoynting: balance.intPoynting,
+      intBath: balance.intBath,
+      balanceError: balance.balanceError,
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runL02PoyntingSmoothnessSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ meanS: number; cv: number; maxOverMean: number }> {
+  const box: YeeSubBox = { i0: 40, i1: 100, j0: 41, j1: 51 };
+  const session = new SimulationSession('f2-field-before-flow');
+  session.scene.seed = seed;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    await ctrl.applyLessonStep(1);
+    if (ctrl.session.sceneDirtyForRebuild) {
+      await ctrl.rebuildEngines(device);
+      ctrl.session.running = true;
+    }
+    for (let f = 0; f < 200; f++) {
+      await ctrl.stepFrameSettled();
+    }
+    const ctx = evaluatorContext(ctrl.state);
+    const samples: number[] = [];
+    for (let k = 0; k < 30; k++) {
+      for (let f = 0; f < 5; f++) {
+        await ctrl.stepFrameSettled();
+      }
+      const snap = await ctrl.gpuEngine!.readSnapshot();
+      samples.push(Math.abs(yeeSubBoxInwardPoyntingPower(snap, ctx, box)));
+    }
+    const meanS = samples.reduce((a, b) => a + b, 0) / samples.length;
+    const variance =
+      samples.reduce((a, b) => a + (b - meanS) ** 2, 0) / (samples.length - 1);
+    return {
+      meanS,
+      cv: Math.sqrt(variance) / meanS,
+      maxOverMean: Math.max(...samples) / meanS,
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runL07StoryboardGaussJob(device: GPUDevice): Promise<{
+  morphGaussDiffs: number[];
+  stepEndGauss: number[];
+  barRhoNorms: number[];
+  barENorms: number[];
+  rhoN: number;
+  rhoP: number;
+  rhoSamples: number;
+  nRhoNorm: number;
+  pRhoNorm: number;
+  eNorm: number;
+}> {
+  const session = new SimulationSession('f7b-extrinsic-doping');
+  session.scene.seed = 1;
+  session.stepsPerFrame = 4;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    const morphGaussDiffs: number[] = [];
+    const stepEndGauss: number[] = [];
+    const barRhoNorms: number[] = [];
+    const barENorms: number[] = [];
+    let rhoNSum = 0;
+    let rhoPSum = 0;
+    let rhoSamples = 0;
+    let nRhoNorm = Infinity;
+    let pRhoNorm = Infinity;
+    let eNorm = Infinity;
+    const maxAbs = (values: readonly number[]): number => {
+      let m = 0;
+      for (const v of values) m = Math.max(m, Math.abs(v));
+      return m;
+    };
+    for (let s = 0; s < 4; s++) {
+      if (s === 1 || s === 2) {
+        await ctrl.gpuEngine!.syncTo(ctrl.state);
+        const preMorphGauss = gaussError(ctrl.state.grid);
+        await ctrl.applyLessonStep(s);
+        await ctrl.gpuEngine!.syncTo(ctrl.state);
+        const postMorphGauss = gaussError(ctrl.state.grid);
+        morphGaussDiffs.push(Math.abs(postMorphGauss - preMorphGauss));
+      } else {
+        await ctrl.applyLessonStep(s);
+      }
+      for (let f = 0; f < 200; f++) {
+        await ctrl.stepFrameSettled();
+      }
+      for (let f = 0; f < 150; f++) {
+        await ctrl.stepFrameSettled();
+        if (s === 3 && f % 5 === 0) {
+          const snap = await ctrl.gpuEngine!.readSnapshot();
+          const grid = ctrl.state.grid;
+          const sub = Math.round(1 / ctrl.state.world.dx);
+          const nRho: number[] = [];
+          const pRho: number[] = [];
+          const eNormValues: number[] = [];
+          for (let j = sub * 27; j <= sub * 34; j++) {
+            for (let i = sub * 29; i <= sub * 42; i++) {
+              nRho.push(snap.rho[grid.indexRho(i, j)]!);
+              if (i < grid.nx) eNormValues.push(snap.ex[grid.indexEx(i, j)]!);
+              if (j < grid.ny) eNormValues.push(snap.ey[grid.indexEy(i, j)]!);
+            }
+          }
+          for (let j = sub * 16; j <= sub * 23; j++) {
+            for (let i = sub * 29; i <= sub * 42; i++) {
+              pRho.push(snap.rho[grid.indexRho(i, j)]!);
+              if (i < grid.nx) eNormValues.push(snap.ex[grid.indexEx(i, j)]!);
+              if (j < grid.ny) eNormValues.push(snap.ey[grid.indexEy(i, j)]!);
+            }
+          }
+          nRhoNorm = Math.min(nRhoNorm, maxAbs(nRho));
+          pRhoNorm = Math.min(pRhoNorm, maxAbs(pRho));
+          eNorm = Math.min(eNorm, maxAbs(eNormValues));
+          rhoNSum += meanRhoSites(snap.rho, grid.nx, 29, 42, 27, 34, ctrl.state.world.dx);
+          rhoPSum += meanRhoSites(snap.rho, grid.nx, 29, 42, 16, 23, ctrl.state.world.dx);
+          rhoSamples++;
+        }
+      }
+      await ctrl.gpuEngine!.syncTo(ctrl.state);
+      const endGauss = gaussError(ctrl.state.grid);
+      stepEndGauss.push(endGauss);
+      const grid = ctrl.state.grid;
+      const sub = Math.round(1 / ctrl.state.world.dx);
+      const barRho: number[] = [];
+      const barE: number[] = [];
+      for (const [sy0, sy1] of [
+        [27, 34],
+        [16, 23],
+      ] as const) {
+        for (let j = sub * sy0; j <= sub * sy1; j++) {
+          for (let i = sub * 29; i <= sub * 42; i++) {
+            barRho.push(grid.rho[grid.indexRho(i, j)]!);
+            if (i < grid.nx) barE.push(grid.ex[grid.indexEx(i, j)]!);
+            if (j < grid.ny) barE.push(grid.ey[grid.indexEy(i, j)]!);
+          }
+        }
+      }
+      barRhoNorms.push(maxAbs(barRho));
+      barENorms.push(maxAbs(barE));
+    }
+    return {
+      morphGaussDiffs,
+      stepEndGauss,
+      barRhoNorms,
+      barENorms,
+      rhoN: rhoNSum / Math.max(1, rhoSamples),
+      rhoP: rhoPSum / Math.max(1, rhoSamples),
+      rhoSamples,
+      nRhoNorm,
+      pRhoNorm,
+      eNorm,
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runRcStoryboardContractJob(
+  device: GPUDevice,
+  variant: 'L12' | 'L13',
+): Promise<{
+  stepsRun: number;
+  vInDc: number;
+  vOutDc: number;
+  minVOutEdge: number | null;
+  ampInAc: number;
+  ampOutAc: number;
+  gainAc: number;
+  insTotalSlots: number;
+  insFreedSlots: number;
+  syncOk: boolean;
+}> {
+  const sceneId = variant === 'L12' ? 'f10-rc-lowpass' : 'f11-rc-highpass';
+  const session = new SimulationSession(sceneId);
+  session.scene.seed = 1;
+  session.stepsPerFrame = 4;
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.play();
+    const expectedTimePerDiv = variant === 'L12' ? [20, 50, 5, 20, 20] : [10, 10, 5, 50, 10];
+    const expectedAc = variant === 'L12'
+      ? [false, true, true, true, false]
+      : [false, false, true, true, false];
+    const visitSteps = [0, 1, 2, 3, 0];
+    let stepsRun = 0;
+    let syncOk = true;
+    const drain = async () => {
+      await device.queue.onSubmittedWorkDone();
+    };
+    const runFrames = async (
+      frames: number,
+      onFrame?: (
+        diag: Awaited<ReturnType<SimulationController['stepFrameSettled']>>,
+      ) => void,
+    ) => {
+      for (let f = 1; f <= frames; f++) {
+        const diag = await ctrl.stepFrameSettled();
+        onFrame?.(diag);
+        stepsRun += session.stepsPerFrame;
+        if (f % 25 === 0) await drain();
+      }
+      await drain();
+    };
+    const applyStep = async (stepIndex: number, skipWarmup: boolean) => {
+      await drain();
+      const step = await ctrl.applyLessonStep(stepIndex, null, null, skipWarmup);
+      await drain();
+      if (!step) syncOk = false;
+      if (ctrl.session.temperatureClampNotice !== null) syncOk = false;
+      if (!checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok) {
+        syncOk = false;
+      }
+      return step;
+    };
+    if (!checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok) {
+      syncOk = false;
+    }
+    let vInDc = Number.NaN;
+    let vOutDc = Number.NaN;
+    let minVOutEdge: number | null = null;
+    let ampInAc = Number.NaN;
+    let ampOutAc = Number.NaN;
+    const anyNonFinite = (values: readonly number[]): boolean =>
+      values.some((v) => !Number.isFinite(v));
+    const maxAbsFinitePositive = (values: readonly number[]): boolean => {
+      if (values.length === 0) return false;
+      let maxAbs = 0;
+      for (const v of values) {
+        if (!Number.isFinite(v)) return false;
+        maxAbs = Math.max(maxAbs, Math.abs(v));
+      }
+      return maxAbs > 0;
+    };
+    for (let visit = 0; visit < visitSteps.length; visit++) {
+      const stepIndex = visitSteps[visit]!;
+      const step = await applyStep(stepIndex, variant === 'L13' && visit === 4);
+      if (variant === 'L12') {
+        if (step?.warmupSteps !== undefined) syncOk = false;
+      } else if (visit === 0) {
+        if (step?.warmupSteps !== 160) syncOk = false;
+        stepsRun += 160;
+      }
+      if (ctrl.session.scopeAvgSteps !== 64) syncOk = false;
+      if (ctrl.scopeAveragingWindow !== 64) syncOk = false;
+      if (ctrl.probeManager.averagingWindow !== 64) syncOk = false;
+      if (ctrl.session.scopeTimePerDiv !== expectedTimePerDiv[visit]) syncOk = false;
+      const active = hasActiveAcElectrode(ctrl.state.pump.electrodes);
+      if (active !== expectedAc[visit]) syncOk = false;
+      const gotAc = Boolean(ctrl.gpuEngine!.state.params.hasAcElectrode);
+      if (gotAc !== expectedAc[visit] || gotAc !== active) syncOk = false;
+
+      const probes = ctrl.session.probes;
+      const vInIdx = probes.findIndex((p) => p.label === 'V_in');
+      const vOutIdx = probes.findIndex((p) => p.label === 'V_out');
+      if (vInIdx < 0 || vOutIdx < 0) {
+        syncOk = false;
+        continue;
+      }
+      const pIn = probes[vInIdx]!;
+      const pOut = probes[vOutIdx]!;
+      const vInSamples: number[] = [];
+      const vOutSamples: number[] = [];
+      if (visit === 0) {
+        await runFrames(100);
+        await runFrames(50, (diag) => {
+          vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+          vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+        });
+        if (anyNonFinite(vInSamples) || anyNonFinite(vOutSamples)) syncOk = false;
+        vInDc = rcSampleMean(vInSamples);
+        vOutDc = rcSampleMean(vOutSamples);
+      } else if (visit === 1) {
+        if (variant === 'L12') {
+          await runFrames(10, (diag) => {
+            vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+            vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+          });
+          if (anyNonFinite(vInSamples) || anyNonFinite(vOutSamples)) syncOk = false;
+          if (!maxAbsFinitePositive(vInSamples)) syncOk = false;
+        } else {
+          await runFrames(40, (diag) => {
+            vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+            vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+          });
+          if (anyNonFinite(vInSamples) || anyNonFinite(vOutSamples)) syncOk = false;
+          minVOutEdge = Math.min(...vOutSamples);
+          if (!Number.isFinite(minVOutEdge) || Math.abs(minVOutEdge) <= 0) syncOk = false;
+          if (!maxAbsFinitePositive(vInSamples)) syncOk = false;
+        }
+      } else if (visit === 2) {
+        await runFrames(100);
+        await runFrames(200, (diag) => {
+          vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+          vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+        });
+        if (anyNonFinite(vInSamples) || anyNonFinite(vOutSamples)) syncOk = false;
+        const frameDt = session.stepsPerFrame * session.world.dt;
+        ampInAc = rcDftFundAmp(vInSamples, 0.05, frameDt);
+        ampOutAc = rcDftFundAmp(vOutSamples, 0.05, frameDt);
+        if (!Number.isFinite(ampInAc) || ampInAc <= 0) syncOk = false;
+        if (!Number.isFinite(ampOutAc) || ampOutAc <= 0) syncOk = false;
+      } else {
+        await runFrames(10, (diag) => {
+          vInSamples.push(evaluateProbe(pIn, ctrl.state, diag, vInIdx));
+          vOutSamples.push(evaluateProbe(pOut, ctrl.state, diag, vOutIdx));
+        });
+        if (anyNonFinite(vInSamples) || anyNonFinite(vOutSamples)) syncOk = false;
+        if (!maxAbsFinitePositive(vInSamples)) syncOk = false;
+      }
+    }
+    if (!checkStability(ctrl.state.world, computeMaxFreeDensity(ctrl.session.scene)).ok) {
+      syncOk = false;
+    }
+    const snap = await ctrl.gpuEngine!.readSnapshot();
+    const ins = countActiveInsulatorSlots(ctrl, snap);
+    const gainAc = ampOutAc / ampInAc;
+    return {
+      stepsRun,
+      vInDc,
+      vOutDc,
+      minVOutEdge,
+      ampInAc,
+      ampOutAc,
+      gainAc,
+      insTotalSlots: ins.totalSlots,
+      insFreedSlots: ins.freedSlots,
+      syncOk,
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runTier1BondsV14Job(
+  geometry: Tier1BondsGeometry,
+  seed: number,
+  device: GPUDevice,
+): Promise<{
+  energy0: number;
+  maxDrift: number;
+  maxMomentumDrift: number;
+  maxCharge: number;
+  oxideFreeCount: number;
+  madmMeanI: number | null;
+}> {
+  const world: Partial<WorldSettings> = {
+    ...ENSEMBLE_WORLD,
+    dt: 0.01,
+    surroundingsTemperature: 0.25,
+    heatExchangeRate: 0,
+  };
+  const state = buildSimState(makeTier1BondsScene(geometry, seed), world);
+  state.grid.ex.fill(0);
+  state.grid.ey.fill(0);
+  state.grid.bz.fill(0);
+  const ctx = evaluatorContext(state);
+  const gpu = await WebGPUEngine.create(device, state);
+  let energy0 = 0;
+  let maxDrift = 0;
+  let maxMomentumDrift = 0;
+  let maxCharge = 0;
+  let oxideFreeCount = 0;
+  let madmMeanI: number | null = null;
+  try {
+    const initial = await gpu.readSnapshot();
+    energy0 = snapshotEnergy(initial, ctx).total;
+    const momentumOf = (snap: GpuSnap): { px: number; py: number } => {
+      const p = snapshotMomentum(snap, ctx);
+      return { px: p.pxElectrons + p.pxNuclei, py: p.pyElectrons + p.pyNuclei };
+    };
+    for (let step = 1; step <= 2000; step++) {
+      gpu.runStages(['push']);
+      const before = await gpu.readSnapshot();
+      const pBefore = momentumOf(before);
+      gpu.runStages(['bondEvents']);
+      const after = await gpu.readSnapshot();
+      gpu.runStages(['deposit']);
+      const pAfter = momentumOf(after);
+      maxMomentumDrift = Math.max(
+        maxMomentumDrift,
+        Math.hypot(pAfter.px - pBefore.px, pAfter.py - pBefore.py),
+      );
+      if (step <= 50 || step % 25 === 0) {
+        const total = snapshotEnergy(after, ctx).total;
+        maxDrift = Math.max(maxDrift, Math.abs(total - energy0) / Math.abs(energy0));
+        maxCharge = Math.max(maxCharge, Math.abs(snapshotTotalCharge(after)));
+      }
+      if (geometry === 'Si|Ins' && step === 2000) {
+        for (let p = 0; p < after.electrons.bound.length; p++) {
+          if (after.electrons.bound[p] !== 0) continue;
+          const px = after.electrons.x[p]!;
+          const py = after.electrons.y[p]!;
+          if (px >= 8 && px < 14 && py >= 1 && py < 7) oxideFreeCount++;
+        }
+      }
+    }
+    if (geometry === 'MADM' && seed === 1) {
+      const smokeState = buildSimState(makeTier1BondsScene('MADM', 1), world);
+      smokeState.crossingCounters.push(new CrossingCounter(8, 1, 8, 7));
+      const smokeGpu = await WebGPUEngine.create(device, smokeState);
+      try {
+        await stepDrained(smokeGpu, 2000, 100);
+        const snap = await smokeGpu.readSnapshot();
+        madmMeanI = Math.abs(snap.counters[0] ?? 0) / (2000 * smokeState.world.dt);
+      } finally {
+        smokeGpu.destroy();
+      }
+    }
+  } finally {
+    gpu.destroy();
+    resetMaterialsToDefault();
+  }
+  return { energy0, maxDrift, maxMomentumDrift, maxCharge, oxideFreeCount, madmMeanI };
+}
+
+async function runTier1BondsF4Seed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ insulatorQ: number; vacuumQ: number; ratio: number }> {
+  const leftAssemblyCharge = (snap: GpuSnap, dx: number): number => {
+    let q = 0;
+    for (let k = 0; k < snap.nuclei.x.length; k++) {
+      if (snap.nuclei.x[k]! < 18) q += snap.nuclei.charge[k]!;
+    }
+    for (let i = 0; i < snap.electrons.x.length; i++) {
+      if (snap.electrons.bound[i] !== 2 && snap.electrons.x[i]! < 18) q -= 1;
+    }
+    if (snap.rhoPad) {
+      const sideNodes = Math.round(18 / dx) + 1;
+      const stride = Math.round(56 / dx) + 1;
+      for (let g = 0; g < snap.rhoPad.length; g++) {
+        if (g % stride < sideNodes) q += snap.rhoPad[g]! * dx * dx;
+      }
+    }
+    return q;
+  };
+  const meanAbsLeftCharge = async (gapMaterial: MaterialCode): Promise<number> => {
+    const state = buildSimState(makeTier1BondsF4Scene(gapMaterial, seed), ENSEMBLE_WORLD);
+    const gpu = await WebGPUEngine.create(device, state);
+    try {
+      const samples: number[] = [];
+      for (let step = 1; step <= 1600; step++) {
+        gpu.step(1);
+        if (step % 100 === 0) await gpu.state.device.queue.onSubmittedWorkDone();
+        if (step >= 800 && (step - 800) % 50 === 0) {
+          samples.push(leftAssemblyCharge(await gpu.readSnapshot(), 0.5));
+        }
+      }
+      return samples.reduce((a, b) => a + Math.abs(b), 0) / samples.length;
+    } finally {
+      gpu.destroy();
+    }
+  };
+  const insulatorQ = await meanAbsLeftCharge(MaterialCode.Insulator);
+  const vacuumQ = await meanAbsLeftCharge(MaterialCode.Vacuum);
+  resetMaterialsToDefault();
+  return { insulatorQ, vacuumQ, ratio: insulatorQ / vacuumQ };
+}
+
+async function runTier1BondsF7Job(device: GPUDevice): Promise<{
+  meanFree: number[];
+  slope: number;
+  r2: number;
+  niAt025: number;
+}> {
+  const temperatures = [0.42, 0.5, 0.62, 0.78, 1.0];
+  const countFree = (snap: GpuSnap): number => {
+    let free = 0;
+    for (let i = 0; i < snap.electrons.bound.length; i++) {
+      if (snap.electrons.bound[i] === 0) free++;
+    }
+    return free;
+  };
+  const meanFreeAt = async (T: number): Promise<number> => {
+    const scene = makeTier1BondsF7Scene(42);
+    const state = buildSimState(scene, {
+      ...ENSEMBLE_WORLD,
+      surroundingsTemperature: T,
+      heatExchangeRate: 0.1,
+    });
+    const gpu = await WebGPUEngine.create(device, state);
+    try {
+      await stepDrained(gpu, 800, 100);
+      let sum = 0;
+      for (let frame = 0; frame < 10; frame++) {
+        await stepDrained(gpu, 80, 80);
+        sum += countFree(await gpu.readSnapshot());
+      }
+      return sum / 10;
+    } finally {
+      gpu.destroy();
+    }
+  };
+  const meanFree: number[] = [];
+  for (const T of temperatures) {
+    meanFree.push(await meanFreeAt(T));
+  }
+  const xs = temperatures.map((T) => 1 / T);
+  const ys = meanFree.map((n, i) => Math.log(n * Math.sqrt(temperatures[i]!)));
+  const n = xs.length;
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  let sxx = 0;
+  let sxy = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    sxx += (xs[i]! - meanX) ** 2;
+    sxy += (xs[i]! - meanX) * (ys[i]! - meanY);
+    syy += (ys[i]! - meanY) ** 2;
+  }
+  const slope = sxy / sxx;
+  const r2 = (sxy * sxy) / (sxx * syy);
+  const cold = await meanFreeAt(0.25);
+  resetMaterialsToDefault();
+  return { meanFree, slope, r2, niAt025: cold / (14 * 14) };
+}
+
+async function runTier1RelationsF1Seed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ i2V: number; i4V: number; iH6: number }> {
+  const measureStripCurrent = async (L: number, H: number, V: number): Promise<number> => {
+    const scene = uniformStripScene(L, H, V, seed);
+    const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD, heatExchangeRate: 0.5 });
+    state.crossingCounters.push(new CrossingCounter(6 + L / 2, 4, 6 + L / 2, 4 + H));
+    const gpu = await WebGPUEngine.create(device, state);
+    try {
+      await stepDrained(gpu, 500, 100);
+      const snap0 = await gpu.readSnapshot();
+      const c0 = snap0.counters[0];
+      await stepDrained(gpu, 3000, 100);
+      const snap1 = await gpu.readSnapshot();
+      const c1 = snap1.counters[0];
+      return Math.abs(c1! - c0!) / 3000;
+    } finally {
+      gpu.destroy();
+    }
+  };
+  const i2V = await measureStripCurrent(20, 3, 2);
+  const i4V = await measureStripCurrent(20, 3, 4);
+  const iH6 = await measureStripCurrent(20, 6, 2);
+  resetMaterialsToDefault();
+  return { i2V, i4V, iH6 };
+}
+
+async function runTier1RelationsF2Seed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{
+  noiseSd: number;
+  peakFarVx: number;
+  endMeanDrift: number;
+  tFar: number | null;
+  maxTFar: number;
+  dispAtTFar: number;
+}> {
+  const L = 40;
+  const H = 8;
+  const V = 8;
+  const scene = uniformStripScene(L, H, V, seed);
+  scene.source = { voltage: V, on: false };
+  const state = buildSimState(scene, CANONICAL_LESSON_WORLD);
+  const dt = state.world.dt;
+  const maxTFar = (5 * L) / state.world.c;
+  const gpu = await WebGPUEngine.create(device, state);
+  try {
+    await stepDrained(gpu, 200, 100);
+    let lastPreSnap = await gpu.readSnapshot();
+    const preSamples: number[] = [];
+    for (let s = 0; s < 60; s++) {
+      await stepDrained(gpu, 5, 5);
+      lastPreSnap = await gpu.readSnapshot();
+      preSamples.push(
+        meanFarVx(
+          lastPreSnap.electrons.bound,
+          lastPreSnap.electrons.x,
+          lastPreSnap.electrons.vx,
+        ),
+      );
+    }
+    let noiseMean = 0;
+    for (const v of preSamples) noiseMean += v;
+    noiseMean /= preSamples.length;
+    let noiseVar = 0;
+    for (const v of preSamples) noiseVar += (v - noiseMean) ** 2;
+    const noiseSd = Math.sqrt(noiseVar / (preSamples.length - 1));
+    const nearIndices: number[] = [];
+    for (let i = 0; i < lastPreSnap.electrons.bound.length; i++) {
+      if (
+        lastPreSnap.electrons.bound[i] === 0 &&
+        lastPreSnap.electrons.x[i]! >= 6 &&
+        lastPreSnap.electrons.x[i]! < 14
+      ) {
+        nearIndices.push(i);
+      }
+    }
+    const nearX0 = nearIndices.map((idx) => lastPreSnap.electrons.x[idx]!);
+    gpu.setSource(V, true);
+    const threshold = noiseMean + 5 * noiseSd;
+    let tFar: number | null = null;
+    let dispAtTFar = Number.POSITIVE_INFINITY;
+    let endMeanDrift = 0;
+    let peakFarVx = 0;
+    for (let s = 1; s <= 80; s++) {
+      await stepDrained(gpu, 5, 5);
+      const snap = await gpu.readSnapshot();
+      const farVx = meanFarVx(snap.electrons.bound, snap.electrons.x, snap.electrons.vx);
+      if (Math.abs(farVx) > peakFarVx) peakFarVx = Math.abs(farVx);
+      if (tFar === null && farVx > threshold) {
+        tFar = s * 5 * dt;
+        let sumSignedDisp = 0;
+        for (let k = 0; k < nearIndices.length; k++) {
+          sumSignedDisp += snap.electrons.x[nearIndices[k]!]! - nearX0[k]!;
+        }
+        dispAtTFar = Math.abs(sumSignedDisp / nearIndices.length);
+      }
+      if (s === 80) {
+        let sumEndDisp = 0;
+        for (let k = 0; k < nearIndices.length; k++) {
+          sumEndDisp += snap.electrons.x[nearIndices[k]!]! - nearX0[k]!;
+        }
+        endMeanDrift = sumEndDisp / nearIndices.length;
+      }
+    }
+    return { noiseSd, peakFarVx, endMeanDrift, tFar, maxTFar, dispAtTFar };
+  } finally {
+    gpu.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runTier1RelationsF3Seed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ bridgeShare: number; intPoynting: number; intBath: number; balanceError: number }> {
+  const box: YeeSubBox = { i0: 24, i1: 56, j0: 31, j1: 39 };
+  const scene = resistiveLoopScene(seed, 6.0);
+  const state = buildSimState(scene, CANONICAL_LESSON_WORLD);
+  const bridgeShare = subBoxBridgeShare(scene, state.world, box);
+  const gpu = await WebGPUEngine.create(device, state);
+  try {
+    const ctx = evaluatorContext(state);
+    await stepDrained(gpu, 600, 100);
+    const sampleCount = 300;
+    const u: number[] = [];
+    const phi: number[] = [];
+    const bath: number[] = [];
+    for (let k = 0; k <= sampleCount; k++) {
+      if (k > 0) await stepDrained(gpu, 4, 100);
+      const snap = await gpu.readSnapshot();
+      const energy = subBoxEnergyAndBathPower(snap, ctx, box);
+      u.push(energy.total);
+      phi.push(yeeSubBoxInwardPoyntingPower(snap, ctx, box));
+      bath.push(energy.bathPower);
+    }
+    const balance = slidingEndpoints(u, phi, bath, 4 * state.world.dt, 25);
+    return {
+      bridgeShare,
+      intPoynting: balance.intPoynting,
+      intBath: balance.intBath,
+      balanceError: balance.balanceError,
+    };
+  } finally {
+    gpu.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runSessionF2Polarity20VJob(device: GPUDevice): Promise<{
+  xferDelta: number;
+  exLeftMean: number;
+  exRightMean: number;
+  free1: number;
+  free2: number;
+}> {
+  const session = new SimulationSession('f2-field-before-flow');
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    ctrl.session.running = true;
+    ctrl.setSource(20.0, true);
+    ctrl.flipPolarity();
+    const runFrames = async (frames: number): Promise<void> => {
+      for (let f = 0; f < frames; f++) {
+        ctrl.stepFrame();
+        if ((f + 1) % 25 === 0) await device.queue.onSubmittedWorkDone();
+      }
+      await device.queue.onSubmittedWorkDone();
+    };
+    await runFrames(250);
+    ctrl.flipPolarity();
+    await runFrames(50);
+    ctrl.flipPolarity();
+    await runFrames(75);
+    const snap1500 = await ctrl.gpuEngine!.readSnapshot();
+    const xfer1500 = snap1500.stepState.transfers;
+    await runFrames(125);
+    const snap2000 = await ctrl.gpuEngine!.readSnapshot();
+    const xferDelta = snap2000.stepState.transfers - xfer1500;
+    const nx = ctrl.state.grid.nx;
+    let exLeft = 0;
+    let nLeft = 0;
+    for (let gj = 42; gj < 50; gj++) {
+      for (let gi = 32; gi < 70; gi++) {
+        exLeft += snap2000.ex[gj * nx + gi]!;
+        nLeft++;
+      }
+    }
+    let exRight = 0;
+    let nRight = 0;
+    for (let gj = 42; gj < 50; gj++) {
+      for (let gi = 70; gi < 108; gi++) {
+        exRight += snap2000.ex[gj * nx + gi]!;
+        nRight++;
+      }
+    }
+    const w = ctrl.session.scene.width;
+    const h = ctrl.session.scene.height;
+    const eIdMap = ctrl.state.pump.electrodeIdOfSite;
+    const e = snap2000.electrons;
+    let free1 = 0;
+    let free2 = 0;
+    for (let i = 0; i < e.x.length; i++) {
+      if (e.bound[i] !== 0) continue;
+      const si = Math.floor(e.x[i]!);
+      const sj = Math.floor(e.y[i]!);
+      if (si >= 0 && si < w && sj >= 0 && sj < h) {
+        const eid = eIdMap[sj * w + si];
+        if (eid === 1) free1++;
+        else if (eid === 2) free2++;
+      }
+    }
+    return {
+      xferDelta,
+      exLeftMean: exLeft / nLeft,
+      exRightMean: exRight / nRight,
+      free1,
+      free2,
+    };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
+async function runTier1ConservationF63Seed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ uf0: number; coarseSlope: number; coarseMax100: number; fineSlope: number }> {
+  const T_END = 50;
+  const SAMPLE_T = 0.625;
+  const runClosedBox = async (
+    dt: number,
+    K: number,
+  ): Promise<{ slope: number; max100: number; uf0: number }> => {
+    const state = buildSimState(closedBoxScene(20, 20, seed), {
+      ...UNDAMPED_FULL_WORLD,
+      fermiPressure: K,
+      dt,
+    });
+    const ctx = evaluatorContext(state);
+    const gpu = await WebGPUEngine.create(device, state);
+    try {
+      const totalSteps = Math.round(T_END / dt);
+      const every = Math.round(SAMPLE_T / dt);
+      const ts: number[] = [];
+      const es: number[] = [];
+      const s0 = snapshotEnergy(await gpu.readSnapshot(), ctx);
+      ts.push(0);
+      es.push(s0.total);
+      let done = 0;
+      let max100 = 0;
+      for (let k = 0; k < 4; k++) {
+        await stepDrained(gpu, 25, 25);
+        done += 25;
+        const e = snapshotEnergy(await gpu.readSnapshot(), ctx);
+        max100 = Math.max(max100, Math.abs(e.total / s0.total - 1));
+        ts.push(done * dt);
+        es.push(e.total);
+      }
+      while (done < totalSteps) {
+        const n = Math.min(every, totalSteps - done);
+        await stepDrained(gpu, n, Math.min(100, n));
+        done += n;
+        const e = snapshotEnergy(await gpu.readSnapshot(), ctx);
+        ts.push(done * dt);
+        es.push(e.total);
+      }
+      const pts = ts
+        .map((t, i) => [t, es[i]! / s0.total - 1] as const)
+        .filter(([t]) => t >= 6.25);
+      const mt = pts.reduce((a, [t]) => a + t, 0) / pts.length;
+      const me = pts.reduce((a, [, e]) => a + e, 0) / pts.length;
+      const num = pts.reduce((a, [t, e]) => a + (t - mt) * (e - me), 0);
+      const den = pts.reduce((a, [t]) => a + (t - mt) ** 2, 0);
+      return { slope: num / den, max100, uf0: s0.fermi };
+    } finally {
+      gpu.destroy();
+    }
+  };
+  const coarseK = await runClosedBox(0.025, 0.6);
+  const fineK = await runClosedBox(0.0125, 0.6);
+  resetMaterialsToDefault();
+  return {
+    uf0: coarseK.uf0,
+    coarseSlope: coarseK.slope,
+    coarseMax100: coarseK.max100,
+    fineSlope: fineK.slope,
+  };
+}
+
 export async function runContractJob(
   device: GPUDevice,
   job: ContractJob,
@@ -2821,6 +4457,89 @@ export async function runContractJob(
     case 'metalTempSweep': {
       const res = await runMetalTempSweepSeed(job.seed, device);
       return { jobIndex: job.jobIndex, kind: 'metalTempSweep', ...res };
+    }
+    case 'f3EnergyThroughField': {
+      const res = await runF3EnergyThroughFieldSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'f3EnergyThroughField', ...res };
+    }
+    case 'l02PoyntingSmoothness': {
+      const res = await runL02PoyntingSmoothnessSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'l02PoyntingSmoothness', ...res };
+    }
+    case 'l07StoryboardGauss': {
+      const res = await runL07StoryboardGaussJob(device);
+      return { jobIndex: job.jobIndex, kind: 'l07StoryboardGauss', ...res };
+    }
+    case 'l12StoryboardContract': {
+      const res = await runRcStoryboardContractJob(device, 'L12');
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l12StoryboardContract',
+        stepsRun: res.stepsRun,
+        vInDc: res.vInDc,
+        vOutDc: res.vOutDc,
+        ampInAc: res.ampInAc,
+        ampOutAc: res.ampOutAc,
+        gainAc: res.gainAc,
+        insTotalSlots: res.insTotalSlots,
+        insFreedSlots: res.insFreedSlots,
+        syncOk: res.syncOk,
+      };
+    }
+    case 'l13StoryboardContract': {
+      const res = await runRcStoryboardContractJob(device, 'L13');
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l13StoryboardContract',
+        stepsRun: res.stepsRun,
+        vInDc: res.vInDc,
+        vOutDc: res.vOutDc,
+        minVOutEdge: res.minVOutEdge ?? Number.NaN,
+        ampInAc: res.ampInAc,
+        ampOutAc: res.ampOutAc,
+        gainAc: res.gainAc,
+        insTotalSlots: res.insTotalSlots,
+        insFreedSlots: res.insFreedSlots,
+        syncOk: res.syncOk,
+      };
+    }
+    case 'tier1BondsV14': {
+      const res = await runTier1BondsV14Job(job.geometry, job.seed, device);
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1BondsV14',
+        geometry: job.geometry,
+        seed: job.seed,
+        ...res,
+      };
+    }
+    case 'tier1BondsF4': {
+      const res = await runTier1BondsF4Seed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'tier1BondsF4', ...res };
+    }
+    case 'tier1BondsF7': {
+      const res = await runTier1BondsF7Job(device);
+      return { jobIndex: job.jobIndex, kind: 'tier1BondsF7', ...res };
+    }
+    case 'tier1RelationsF1': {
+      const res = await runTier1RelationsF1Seed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'tier1RelationsF1', ...res };
+    }
+    case 'tier1RelationsF2': {
+      const res = await runTier1RelationsF2Seed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'tier1RelationsF2', ...res };
+    }
+    case 'tier1RelationsF3': {
+      const res = await runTier1RelationsF3Seed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'tier1RelationsF3', ...res };
+    }
+    case 'sessionF2Polarity20V': {
+      const res = await runSessionF2Polarity20VJob(device);
+      return { jobIndex: job.jobIndex, kind: 'sessionF2Polarity20V', ...res };
+    }
+    case 'tier1ConservationF63': {
+      const res = await runTier1ConservationF63Seed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'tier1ConservationF63', ...res };
     }
     case 'rcAc': {
       const res = await runRcAcJob(device, job.scene, job.frequency, job.seed);
@@ -3365,13 +5084,28 @@ export function summarizeLessonContracts(
   if (cfg.includeL08SteadyDc && hasPreset('f8-pn-diode')) {
     const iFwdSeedMeans: number[] = [];
     const iRevSeedMeans: number[] = [];
+    const fwdFreeInVacuumSeedMeans: number[] = [];
+    const revFreeInVacuumSeedMeans: number[] = [];
+    const fwdNetCrossingsSeedMeans: number[] = [];
+    const revNetCrossingsSeedMeans: number[] = [];
     for (let k = 0; k < cfg.seeds.length; k++) {
       const seed = cfg.seeds[k]!;
       const res = nextResult('l08SteadyDc', (j) => j.seed === seed && j.seedIndex === k);
       iFwdSeedMeans.push(res.iFwd);
       iRevSeedMeans.push(res.iRev);
+      fwdFreeInVacuumSeedMeans.push(res.fwdFreeInVacuum);
+      revFreeInVacuumSeedMeans.push(res.revFreeInVacuum);
+      fwdNetCrossingsSeedMeans.push(res.fwdNetCrossings);
+      revNetCrossingsSeedMeans.push(res.revNetCrossings);
     }
-    l08SteadyDc = { iFwdSeedMeans, iRevSeedMeans };
+    l08SteadyDc = {
+      iFwdSeedMeans,
+      iRevSeedMeans,
+      fwdFreeInVacuumSeedMeans,
+      revFreeInVacuumSeedMeans,
+      fwdNetCrossingsSeedMeans,
+      revNetCrossingsSeedMeans,
+    };
   }
 
   let l10Mosfet: L10MosfetSummary | null = null;
@@ -3435,6 +5169,262 @@ export function summarizeLessonContracts(
       meanFreeHotMean: mean(meanFreeHotSeedMeans),
       meanIRatio: mean(iRatioSeedMeans),
       meanFreeRatio: mean(meanFreeRatioSeedMeans),
+    };
+  }
+
+  let f3EnergyThroughField: F3EnergyThroughFieldSummary | null = null;
+  if (cfg.includeF3EnergyThroughField) {
+    const bridgeShareSeedMeans: number[] = [];
+    const intPoyntingSeedMeans: number[] = [];
+    const intBathSeedMeans: number[] = [];
+    const balanceErrorSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult(
+        'f3EnergyThroughField',
+        (j) => j.seed === seed && j.seedIndex === k,
+      );
+      bridgeShareSeedMeans.push(res.bridgeShare);
+      intPoyntingSeedMeans.push(res.intPoynting);
+      intBathSeedMeans.push(res.intBath);
+      balanceErrorSeedMeans.push(res.balanceError);
+    }
+    f3EnergyThroughField = {
+      bridgeShareSeedMeans,
+      intPoyntingSeedMeans,
+      intBathSeedMeans,
+      balanceErrorSeedMeans,
+    };
+  }
+
+  let l02PoyntingSmoothness: L02PoyntingSmoothnessSummary | null = null;
+  if (cfg.includeL02PoyntingSmoothness) {
+    const meanSSeedMeans: number[] = [];
+    const cvSeedMeans: number[] = [];
+    const maxOverMeanSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult(
+        'l02PoyntingSmoothness',
+        (j) => j.seed === seed && j.seedIndex === k,
+      );
+      meanSSeedMeans.push(res.meanS);
+      cvSeedMeans.push(res.cv);
+      maxOverMeanSeedMeans.push(res.maxOverMean);
+    }
+    l02PoyntingSmoothness = { meanSSeedMeans, cvSeedMeans, maxOverMeanSeedMeans };
+  }
+
+  let l07StoryboardGauss: L07StoryboardGaussSummary | null = null;
+  if (cfg.includeL07StoryboardGauss) {
+    const res = nextResult('l07StoryboardGauss', (j) => j.seed === 1 && j.seedIndex === 0);
+    l07StoryboardGauss = {
+      morphGaussDiffs: [...res.morphGaussDiffs],
+      stepEndGauss: [...res.stepEndGauss],
+      barRhoNorms: [...res.barRhoNorms],
+      barENorms: [...res.barENorms],
+      rhoN: res.rhoN,
+      rhoP: res.rhoP,
+      rhoSamples: res.rhoSamples,
+      nRhoNorm: res.nRhoNorm,
+      pRhoNorm: res.pRhoNorm,
+      eNorm: res.eNorm,
+    };
+  }
+
+  let l12StoryboardContract: L12StoryboardContractSummary | null = null;
+  if (cfg.includeL12StoryboardContract) {
+    const res = nextResult(
+      'l12StoryboardContract',
+      (j) => j.seed === 1 && j.seedIndex === 0,
+    );
+    l12StoryboardContract = {
+      stepsRun: res.stepsRun,
+      vInDc: res.vInDc,
+      vOutDc: res.vOutDc,
+      ampInAc: res.ampInAc,
+      ampOutAc: res.ampOutAc,
+      gainAc: res.gainAc,
+      insTotalSlots: res.insTotalSlots,
+      insFreedSlots: res.insFreedSlots,
+      syncOk: res.syncOk,
+    };
+  }
+
+  let l13StoryboardContract: L13StoryboardContractSummary | null = null;
+  if (cfg.includeL13StoryboardContract) {
+    const res = nextResult(
+      'l13StoryboardContract',
+      (j) => j.seed === 1 && j.seedIndex === 0,
+    );
+    l13StoryboardContract = {
+      stepsRun: res.stepsRun,
+      vInDc: res.vInDc,
+      vOutDc: res.vOutDc,
+      minVOutEdge: res.minVOutEdge,
+      ampInAc: res.ampInAc,
+      ampOutAc: res.ampOutAc,
+      gainAc: res.gainAc,
+      insTotalSlots: res.insTotalSlots,
+      insFreedSlots: res.insFreedSlots,
+      syncOk: res.syncOk,
+    };
+  }
+
+  let tier1BondsV14: Tier1BondsV14JobSummary[] | null = null;
+  if (cfg.includeTier1BondsV14) {
+    const list: Tier1BondsV14JobSummary[] = [];
+    for (const geometry of TIER1_BONDS_V14_GEOMETRIES) {
+      for (let k = 0; k < cfg.seeds.length; k++) {
+        const seed = cfg.seeds[k]!;
+        const res = nextResult(
+          'tier1BondsV14',
+          (j) => j.geometry === geometry && j.seed === seed && j.seedIndex === k,
+        );
+        list.push({
+          geometry: res.geometry,
+          seed: res.seed,
+          energy0: res.energy0,
+          maxDrift: res.maxDrift,
+          maxMomentumDrift: res.maxMomentumDrift,
+          maxCharge: res.maxCharge,
+          oxideFreeCount: res.oxideFreeCount,
+          madmMeanI: res.madmMeanI,
+        });
+      }
+    }
+    tier1BondsV14 = list;
+  }
+
+  let tier1BondsF4: Tier1BondsF4Summary | null = null;
+  if (cfg.includeTier1BondsF4) {
+    const insulatorQSeedMeans: number[] = [];
+    const vacuumQSeedMeans: number[] = [];
+    const ratioSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('tier1BondsF4', (j) => j.seed === seed && j.seedIndex === k);
+      insulatorQSeedMeans.push(res.insulatorQ);
+      vacuumQSeedMeans.push(res.vacuumQ);
+      ratioSeedMeans.push(res.ratio);
+    }
+    tier1BondsF4 = { insulatorQSeedMeans, vacuumQSeedMeans, ratioSeedMeans };
+  }
+
+  let tier1BondsF7: Tier1BondsF7Summary | null = null;
+  if (cfg.includeTier1BondsF7) {
+    const res = nextResult('tier1BondsF7', (j) => j.seed === 42 && j.seedIndex === 0);
+    tier1BondsF7 = {
+      meanFree: [...res.meanFree],
+      slope: res.slope,
+      r2: res.r2,
+      niAt025: res.niAt025,
+    };
+  }
+
+  let tier1RelationsF1: Tier1RelationsF1Summary | null = null;
+  if (cfg.includeTier1RelationsF1) {
+    const i2VSeedMeans: number[] = [];
+    const i4VSeedMeans: number[] = [];
+    const iH6SeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('tier1RelationsF1', (j) => j.seed === seed && j.seedIndex === k);
+      i2VSeedMeans.push(res.i2V);
+      i4VSeedMeans.push(res.i4V);
+      iH6SeedMeans.push(res.iH6);
+    }
+    tier1RelationsF1 = { i2VSeedMeans, i4VSeedMeans, iH6SeedMeans };
+  }
+
+  let tier1RelationsF2: Tier1RelationsF2Summary | null = null;
+  if (cfg.includeTier1RelationsF2) {
+    const noiseSdSeedMeans: number[] = [];
+    const peakFarVxSeedMeans: number[] = [];
+    const endMeanDriftSeedMeans: number[] = [];
+    const tFarSeedMeans: Array<number | null> = [];
+    const maxTFarSeedMeans: number[] = [];
+    const dispAtTFarSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('tier1RelationsF2', (j) => j.seed === seed && j.seedIndex === k);
+      noiseSdSeedMeans.push(res.noiseSd);
+      peakFarVxSeedMeans.push(res.peakFarVx);
+      endMeanDriftSeedMeans.push(res.endMeanDrift);
+      tFarSeedMeans.push(res.tFar);
+      maxTFarSeedMeans.push(res.maxTFar);
+      dispAtTFarSeedMeans.push(res.dispAtTFar);
+    }
+    tier1RelationsF2 = {
+      noiseSdSeedMeans,
+      peakFarVxSeedMeans,
+      endMeanDriftSeedMeans,
+      tFarSeedMeans,
+      maxTFarSeedMeans,
+      dispAtTFarSeedMeans,
+    };
+  }
+
+  let tier1RelationsF3: Tier1RelationsF3Summary | null = null;
+  if (cfg.includeTier1RelationsF3) {
+    const bridgeShareSeedMeans: number[] = [];
+    const intPoyntingSeedMeans: number[] = [];
+    const intBathSeedMeans: number[] = [];
+    const balanceErrorSeedMeans: number[] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const res = nextResult('tier1RelationsF3', (j) => j.seed === seed && j.seedIndex === k);
+      bridgeShareSeedMeans.push(res.bridgeShare);
+      intPoyntingSeedMeans.push(res.intPoynting);
+      intBathSeedMeans.push(res.intBath);
+      balanceErrorSeedMeans.push(res.balanceError);
+    }
+    tier1RelationsF3 = {
+      bridgeShareSeedMeans,
+      intPoyntingSeedMeans,
+      intBathSeedMeans,
+      balanceErrorSeedMeans,
+    };
+  }
+
+  let sessionF2Polarity20V: SessionF2Polarity20VSummary | null = null;
+  if (cfg.includeSessionF2Polarity20V) {
+    const res = nextResult(
+      'sessionF2Polarity20V',
+      (j) => j.seed === 1 && j.seedIndex === 0,
+    );
+    sessionF2Polarity20V = {
+      xferDelta: res.xferDelta,
+      exLeftMean: res.exLeftMean,
+      exRightMean: res.exRightMean,
+      free1: res.free1,
+      free2: res.free2,
+    };
+  }
+
+  let tier1ConservationF63: Tier1ConservationF63Summary | null = null;
+  if (cfg.includeTier1ConservationF63) {
+    const uf0SeedMeans: number[] = [];
+    const coarseSlopeSeedMeans: number[] = [];
+    const coarseMax100SeedMeans: number[] = [];
+    const fineSlopeSeedMeans: number[] = [];
+    for (let k = 0; k < TIER1_CONSERVATION_F63_SEEDS.length; k++) {
+      const seed = TIER1_CONSERVATION_F63_SEEDS[k]!;
+      const res = nextResult(
+        'tier1ConservationF63',
+        (j) => j.seed === seed && j.seedIndex === k,
+      );
+      uf0SeedMeans.push(res.uf0);
+      coarseSlopeSeedMeans.push(res.coarseSlope);
+      coarseMax100SeedMeans.push(res.coarseMax100);
+      fineSlopeSeedMeans.push(res.fineSlope);
+    }
+    tier1ConservationF63 = {
+      seeds: [...TIER1_CONSERVATION_F63_SEEDS],
+      uf0SeedMeans,
+      coarseSlopeSeedMeans,
+      coarseMax100SeedMeans,
+      fineSlopeSeedMeans,
     };
   }
 
@@ -3554,6 +5544,19 @@ export function summarizeLessonContracts(
     tier1BilateralOhmic,
     l07ExtrinsicDoping,
     l08SteadyDc,
+    f3EnergyThroughField,
+    l02PoyntingSmoothness,
+    l07StoryboardGauss,
+    l12StoryboardContract,
+    l13StoryboardContract,
+    tier1BondsV14,
+    tier1BondsF4,
+    tier1BondsF7,
+    tier1RelationsF1,
+    tier1RelationsF2,
+    tier1RelationsF3,
+    sessionF2Polarity20V,
+    tier1ConservationF63,
     l10Mosfet,
     metalTempSweep,
     rcFeasibility,

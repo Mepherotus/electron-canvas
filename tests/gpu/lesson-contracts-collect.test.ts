@@ -1,10 +1,10 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 88-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 126-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
- * - THE collector test SHALL verify the default plan is exactly `88` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
+ * - THE collector test SHALL verify the default plan is exactly `126` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
  * - THE Dawn GPU test SHALL verify that `collectLessonContracts` and out-of-order (`LPT` and reversed) `runContractJob` + `summarizeLessonContracts` produce field-by-field `Object.is`-identical artifacts (apart from `generatedAt`) with finite channel means, expected `edges` / `siliconTempSweep` population, and `null` disabled sweeps.
  * @see ../long/helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -60,10 +60,10 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 88 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 126 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(88);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 88 }, (_, i) => i));
+    expect(jobs).toHaveLength(126);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 126 }, (_, i) => i));
 
     expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(39);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
@@ -126,6 +126,25 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     expect(l08[0]!.estimatedCostSteps).toBe(5_200);
     expect(l10[0]!.estimatedCostSteps).toBe(2_000);
     expect(metalTemp[0]!.estimatedCostSteps).toBe(3_200);
+
+    expect(jobs.filter((j) => j.kind === 'f3EnergyThroughField')).toHaveLength(3);
+    expect(jobs.filter((j) => j.kind === 'l02PoyntingSmoothness')).toHaveLength(3);
+    expect(jobs.filter((j) => j.kind === 'l07StoryboardGauss')).toHaveLength(1);
+    expect(jobs.filter((j) => j.kind === 'l12StoryboardContract')).toHaveLength(1);
+    expect(jobs.filter((j) => j.kind === 'l13StoryboardContract')).toHaveLength(1);
+    expect(jobs.filter((j) => j.kind === 'tier1BondsV14')).toHaveLength(12);
+    expect(jobs.filter((j) => j.kind === 'tier1BondsF4')).toHaveLength(3);
+    expect(jobs.filter((j) => j.kind === 'tier1BondsF7')).toHaveLength(1);
+    expect(jobs.filter((j) => j.kind === 'tier1RelationsF1')).toHaveLength(3);
+    expect(jobs.filter((j) => j.kind === 'tier1RelationsF2')).toHaveLength(3);
+    expect(jobs.filter((j) => j.kind === 'tier1RelationsF3')).toHaveLength(3);
+    expect(jobs.filter((j) => j.kind === 'sessionF2Polarity20V')).toHaveLength(1);
+    expect(jobs.filter((j) => j.kind === 'tier1ConservationF63')).toHaveLength(3);
+    expect(jobs.find((j) => j.kind === 'tier1BondsV14')!.estimatedCostSteps).toBe(42_000);
+    expect(jobs.find((j) => j.kind === 'tier1BondsF7')!.seed).toBe(42);
+    expect(
+      jobs.filter((j) => j.kind === 'tier1ConservationF63').map((j) => (j.kind === 'tier1ConservationF63' ? j.seed : -1)),
+    ).toEqual([11, 12, 13]);
 
     const matrixOpts: CollectLessonContractsOptions = {
       presetIds: [],
@@ -312,7 +331,7 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
         (prev.estimatedCostSteps === curr.estimatedCostSteps && prev.jobIndex < curr.jobIndex);
       expect(validOrder).toBe(true);
     }
-    expect(ordered[0]!.kind).toBe('zeroBias');
+    expect(ordered[0]!.kind).toBe('tier1BondsV14');
     expect(ordered[ordered.length - 1]!.kind).toBe('sandboxSmoke');
   });
 
@@ -413,6 +432,19 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     includeL08SteadyDc: false,
     includeL10Mosfet: false,
     includeMetalTempSweep: false,
+    includeF3EnergyThroughField: false,
+    includeL02PoyntingSmoothness: false,
+    includeL07StoryboardGauss: false,
+    includeL12StoryboardContract: false,
+    includeL13StoryboardContract: false,
+    includeTier1BondsV14: false,
+    includeTier1BondsF4: false,
+    includeTier1BondsF7: false,
+    includeTier1RelationsF1: false,
+    includeTier1RelationsF2: false,
+    includeTier1RelationsF3: false,
+    includeSessionF2Polarity20V: false,
+    includeTier1ConservationF63: false,
   };
 
   let device: GPUDevice;
@@ -464,6 +496,19 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     expect(directArtifact.tier1BilateralOhmic).toBeNull();
     expect(directArtifact.l07ExtrinsicDoping).toBeNull();
     expect(directArtifact.l08SteadyDc).toBeNull();
+    expect(directArtifact.f3EnergyThroughField).toBeNull();
+    expect(directArtifact.l02PoyntingSmoothness).toBeNull();
+    expect(directArtifact.l07StoryboardGauss).toBeNull();
+    expect(directArtifact.l12StoryboardContract).toBeNull();
+    expect(directArtifact.l13StoryboardContract).toBeNull();
+    expect(directArtifact.tier1BondsV14).toBeNull();
+    expect(directArtifact.tier1BondsF4).toBeNull();
+    expect(directArtifact.tier1BondsF7).toBeNull();
+    expect(directArtifact.tier1RelationsF1).toBeNull();
+    expect(directArtifact.tier1RelationsF2).toBeNull();
+    expect(directArtifact.tier1RelationsF3).toBeNull();
+    expect(directArtifact.sessionF2Polarity20V).toBeNull();
+    expect(directArtifact.tier1ConservationF63).toBeNull();
     expect(directArtifact.l10Mosfet).toBeNull();
     expect(directArtifact.metalTempSweep).toBeNull();
     expect(directArtifact.rcFeasibility).toBeNull();

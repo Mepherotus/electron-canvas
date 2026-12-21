@@ -7,6 +7,7 @@
  * - IF `scene.source.on === false`, THEN THE psu module SHALL return `0` from `evaluateElectrodeVoltage` regardless of configured DC or AC amplitudes.
  * - WHEN `evaluateElectrodeVoltage` is called with `sourceOn === true`, THE psu module SHALL return the instantaneous un-ramped DC or AC terminal potential `dcVoltage + acAmplitude * sin(2 * pi * frequency * time + phase)`.
  * - WHEN `padOverlapWeights` or `buildElectrodeDriveData` computes `w_pad` for an electrode, THE psu module SHALL evaluate the exact 4-quadrant dual-cell CIC overlap `0.25 * (q00 + q10 + q01 + q11)` without spatial insets so `sum(w_pad) * dx^2 == sites.length`, solve sponge-disjoint (with perimeter fallback) Float64 CG bridge basis fields `g_b`, and assemble zero-`rInt` step elastance `M_ab = (dt / eps0) * A_ab` plus CSR GPU tables.
+ * - WHEN `solveBranchElliptic` solves a branch field, THE psu module SHALL preserve the exact `!grounded` zero-mean projection on `r` (before each residual check and at `(iter & 31) === 31`) and `z`, stop only at `maxR <= 1e-12` after recomputing the true residual `<= 1e-12`, and scatter compact free-node potentials back to grid indices `u[freeIdx[k]]`.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
  */
@@ -509,125 +510,194 @@ function solveBranchElliptic(
     }
   }
 
+  let nFree = 0;
+  for (let idx = 0; idx < nRho; idx++) {
+    if (freeMask[idx]) nFree++;
+  }
+  const freeIdx = new Int32Array(nFree);
+  const flatToFree = new Int32Array(nRho);
+  flatToFree.fill(nFree);
+  let freeCount = 0;
+  for (let idx = 0; idx < nRho; idx++) {
+    if (freeMask[idx]) {
+      freeIdx[freeCount] = idx;
+      flatToFree[idx] = freeCount;
+      freeCount++;
+    }
+  }
+
+  const pad = nFree + 1;
+  const uF = new Float64Array(pad);
+  const r = new Float64Array(pad);
+  const z = new Float64Array(pad);
+  const p = new Float64Array(pad);
+  const ap = new Float64Array(pad);
+  const rhsF = new Float64Array(nFree);
+  const freeDiag = new Float64Array(nFree);
+  const wE = new Float64Array(nFree);
+  const wW = new Float64Array(nFree);
+  const wN = new Float64Array(nFree);
+  const wS = new Float64Array(nFree);
+  const nE = new Int32Array(nFree);
+  const nW = new Int32Array(nFree);
+  const nN = new Int32Array(nFree);
+  const nS = new Int32Array(nFree);
+  for (let k = 0; k < nFree; k++) {
+    const idx = freeIdx[k]!;
+    const j = Math.floor(idx / stride);
+    const i = idx - j * stride;
+    rhsF[k] = rhsDiv[idx]!;
+    freeDiag[k] = diag[idx]!;
+    if (i < nx) {
+      wE[k] = wx[j * nx + i]!;
+      nE[k] = flatToFree[idx + 1]!;
+    } else {
+      nE[k] = nFree;
+    }
+    if (i > 0) {
+      wW[k] = wx[j * nx + (i - 1)]!;
+      nW[k] = flatToFree[idx - 1]!;
+    } else {
+      nW[k] = nFree;
+    }
+    if (j < ny) {
+      wN[k] = wy[j * stride + i]!;
+      nN[k] = flatToFree[idx + stride]!;
+    } else {
+      nN[k] = nFree;
+    }
+    if (j > 0) {
+      wS[k] = wy[(j - 1) * stride + i]!;
+      nS[k] = flatToFree[idx - stride]!;
+    } else {
+      nS[k] = nFree;
+    }
+  }
+
   const applyA = (vec: Float64Array, out: Float64Array): void => {
-    out.fill(0);
-    for (let j = 0; j <= ny; j++) {
-      const row = j * stride;
-      for (let i = 0; i <= nx; i++) {
-        const idx = row + i;
-        if (!freeMask[idx]) continue;
-        const vCenter = vec[idx]!;
-        let acc = 0.0;
-        if (i < nx) acc += wx[j * nx + i]! * (vCenter - vec[idx + 1]!);
-        if (i > 0) acc += wx[j * nx + (i - 1)]! * (vCenter - vec[idx - 1]!);
-        if (j < ny) acc += wy[row + i]! * (vCenter - vec[idx + stride]!);
-        if (j > 0) acc += wy[(j - 1) * stride + i]! * (vCenter - vec[idx - stride]!);
-        out[idx] = acc * invDx2;
-      }
+    for (let k = 0; k < nFree; k++) {
+      const v = vec[k]!;
+      out[k] =
+        (wE[k]! * (v - vec[nE[k]!]!) +
+          wW[k]! * (v - vec[nW[k]!]!) +
+          wN[k]! * (v - vec[nN[k]!]!) +
+          wS[k]! * (v - vec[nS[k]!]!)) *
+        invDx2;
     }
   };
 
   const projectZeroMean = (vec: Float64Array): void => {
     let sum = 0.0;
-    let count = 0;
-    for (let idx = 0; idx < nRho; idx++) {
-      if (freeMask[idx]) {
-        sum += vec[idx]!;
-        count++;
-      } else {
-        vec[idx] = 0.0;
-      }
+    for (let k = 0; k < nFree; k++) {
+      sum += vec[k]!;
     }
-    if (count > 0) {
-      const mean = sum / count;
-      for (let idx = 0; idx < nRho; idx++) {
-        if (freeMask[idx]) vec[idx] -= mean;
+    if (nFree > 0) {
+      const mean = sum / nFree;
+      for (let k = 0; k < nFree; k++) {
+        vec[k] = vec[k]! - mean;
       }
     }
   };
 
-  const r = new Float64Array(nRho);
-  const z = new Float64Array(nRho);
-  const p = new Float64Array(nRho);
-  const ap = new Float64Array(nRho);
-
-  for (let idx = 0; idx < nRho; idx++) {
-    if (freeMask[idx]) r[idx] = rhsDiv[idx]!;
+  for (let k = 0; k < nFree; k++) {
+    r[k] = rhsF[k]!;
   }
   if (!grounded) projectZeroMean(r);
 
   let rz = 0.0;
-  for (let idx = 0; idx < nRho; idx++) {
-    if (freeMask[idx]) {
-      z[idx] = r[idx]! / diag[idx]!;
-    }
+  for (let k = 0; k < nFree; k++) {
+    z[k] = r[k]! / freeDiag[k]!;
   }
   if (!grounded) projectZeroMean(z);
-  for (let idx = 0; idx < nRho; idx++) {
-    p[idx] = z[idx]!;
-    rz += r[idx]! * z[idx]!;
+  for (let k = 0; k < nFree; k++) {
+    p[k] = z[k]!;
+    rz += r[k]! * z[k]!;
+  }
+
+  let maxR = 0.0;
+  for (let k = 0; k < nFree; k++) {
+    const a = Math.abs(r[k]!);
+    if (a > maxR) maxR = a;
   }
 
   const maxIter = Math.max(4000, 4 * nRho);
   for (let iter = 0; iter < maxIter; iter++) {
-    let maxR = 0.0;
-    for (let idx = 0; idx < nRho; idx++) {
-      if (!freeMask[idx]) continue;
-      const a = Math.abs(r[idx]!);
-      if (a > maxR) maxR = a;
-    }
     if (maxR <= 1e-12) {
-      applyA(u, ap);
+      applyA(uF, ap);
       let trueMax = 0.0;
-      for (let idx = 0; idx < nRho; idx++) {
-        if (!freeMask[idx]) continue;
-        r[idx] = rhsDiv[idx]! - ap[idx]!;
-        const a = Math.abs(r[idx]!);
+      for (let k = 0; k < nFree; k++) {
+        const rv = rhsF[k]! - ap[k]!;
+        r[k] = rv;
+        const a = Math.abs(rv);
         if (a > trueMax) trueMax = a;
       }
       if (trueMax <= 1e-12) break;
       if (!grounded) projectZeroMean(r);
       rz = 0.0;
-      for (let idx = 0; idx < nRho; idx++) {
-        z[idx] = freeMask[idx] ? r[idx]! / diag[idx]! : 0.0;
+      for (let k = 0; k < nFree; k++) {
+        z[k] = r[k]! / freeDiag[k]!;
       }
       if (!grounded) projectZeroMean(z);
-      for (let idx = 0; idx < nRho; idx++) {
-        p[idx] = z[idx]!;
-        rz += r[idx]! * z[idx]!;
+      for (let k = 0; k < nFree; k++) {
+        p[k] = z[k]!;
+        rz += r[k]! * z[k]!;
       }
     }
 
-    applyA(p, ap);
     let pAp = 0.0;
-    for (let idx = 0; idx < nRho; idx++) {
-      pAp += p[idx]! * ap[idx]!;
+    for (let k = 0; k < nFree; k++) {
+      const v = p[k]!;
+      const av =
+        (wE[k]! * (v - p[nE[k]!]!) +
+          wW[k]! * (v - p[nW[k]!]!) +
+          wN[k]! * (v - p[nN[k]!]!) +
+          wS[k]! * (v - p[nS[k]!]!)) *
+        invDx2;
+      ap[k] = av;
+      pAp += v * av;
     }
     if (pAp <= 1e-30) break;
     const alpha = rz / pAp;
-    for (let idx = 0; idx < nRho; idx++) {
-      if (!freeMask[idx]) continue;
-      u[idx] += alpha * p[idx]!;
-      r[idx] -= alpha * ap[idx]!;
-    }
-    if (!grounded && (iter & 31) === 31) {
+    const projectNow = !grounded && (iter & 31) === 31;
+    let maxRNext = 0.0;
+    if (projectNow) {
+      for (let k = 0; k < nFree; k++) {
+        uF[k] = uF[k]! + alpha * p[k]!;
+        r[k] = r[k]! - alpha * ap[k]!;
+      }
       projectZeroMean(r);
-    }
-
-    for (let idx = 0; idx < nRho; idx++) {
-      z[idx] = freeMask[idx] ? r[idx]! / diag[idx]! : 0.0;
+      for (let k = 0; k < nFree; k++) {
+        const rk = r[k]!;
+        const a = Math.abs(rk);
+        if (a > maxRNext) maxRNext = a;
+        z[k] = rk / freeDiag[k]!;
+      }
+    } else {
+      for (let k = 0; k < nFree; k++) {
+        uF[k] = uF[k]! + alpha * p[k]!;
+        const rv = r[k]! - alpha * ap[k]!;
+        r[k] = rv;
+        const a = Math.abs(rv);
+        if (a > maxRNext) maxRNext = a;
+        z[k] = rv / freeDiag[k]!;
+      }
     }
     if (!grounded) projectZeroMean(z);
     let rzNew = 0.0;
-    for (let idx = 0; idx < nRho; idx++) {
-      rzNew += r[idx]! * z[idx]!;
+    for (let k = 0; k < nFree; k++) {
+      rzNew += r[k]! * z[k]!;
     }
     if (rzNew <= 1e-30) break;
     const beta = rzNew / rz;
-    for (let idx = 0; idx < nRho; idx++) {
-      p[idx] = z[idx]! + beta * p[idx]!;
+    for (let k = 0; k < nFree; k++) {
+      p[k] = z[k]! + beta * p[k]!;
     }
     rz = rzNew;
+    maxR = maxRNext;
+  }
+
+  for (let k = 0; k < nFree; k++) {
+    u[freeIdx[k]!] = uF[k]!;
   }
 
   for (let j = 0; j <= ny; j++) {

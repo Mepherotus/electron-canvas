@@ -11,6 +11,7 @@
  * - THE tests SHALL fail if a re-extracted document or a file deleted from disk blocks `merge`, or if a lost node of an unchanged file gets past the guard.
  * - THE tests SHALL fail if `agy` is spawned with no LLM work, on an unapproved model (default `gemini-helium-low`, `EC_GRAPH_MODEL` override, or fallback `gemini-3.8-flash-medium` / `gemini-helium-medium` when Flash is absent), with more than its exact output files writable, or if a run that wrote nothing exits 0.
  * - THE tests SHALL fail if the daemon rebuilds while `.mutation-lock.json` exists, or if a second watcher can start after the pid file is lost.
+ * - THE daemon test SHALL use `EC_GRAPH_DEBOUNCE_MS=150` / `EC_GRAPH_LOCK_POLL_MS=100` env overrides and a type-free fixture TSX shim, keeping production debounce/poll defaults unchanged.
  * - THE tests SHALL fail if `docs/IMPLEMENTATION-LADDER.md`, `docs/audits/`, `AGENTS.md` or `CLAUDE.md` would trigger a rebuild.
  * @see ../../scripts/graph-semantic.mjs
  * @see ../../scripts/graphify-daemon.mjs
@@ -31,6 +32,12 @@ const STUB = `#!/bin/sh
 echo "$*" >> "$STUB_LOG"
 [ -n "$STUB_FAIL" ] && [ "$1" = "$STUB_FAIL" ] && exit 7
 exit 0
+`;
+
+// Fast fixture TSX shim: the fixture's export-graph-docs.ts is type-free, so Node imports it directly.
+const TSX_STUB = `const target = process.argv[2];
+if (!target) process.exit(1);
+await import(new URL(target, 'file://' + process.cwd() + '/').href);
 `;
 
 // Records each pipeline step and writes the status file the real steps write.
@@ -133,10 +140,12 @@ function setup(): { r: TmpRepo; log: string; env: (extra?: Record<string, string
       'bin/python': PYTHON_STUB,
       'bin/agy': AGY_STUB,
       'graphify-out/graph.json': JSON.stringify(GRAPH),
+      'node_modules/tsx/dist/cli.mjs': TSX_STUB,
+      'node_modules/.bin/tsx': '#!/bin/sh\nexec node "$(dirname "$0")/../tsx/dist/cli.mjs" "$@"\n',
     },
-    nodeModules: true,
   });
   for (const bin of ['graphify', 'python', 'agy']) chmodSync(join(r.root, 'bin', bin), 0o755);
+  chmodSync(join(r.root, 'node_modules/.bin/tsx'), 0o755);
   repo = r;
   const log = join(r.root, 'stub.log');
   writeFileSync(log, '');
@@ -885,25 +894,26 @@ describe('graphify daemon', () => {
   it('rebuilds on change, holds rebuilds while the mutation lock exists, and rebuilds once after', async () => {
     const { r, log, env } = setup();
     r.write('src/a.ts', 'export const a = 0;\n'); // the daemon watches directories that exist at start
-    const start = spawnSync(process.execPath, [join(r.root, 'scripts/graphify-daemon.mjs'), 'start'], { cwd: r.root, env: env(), encoding: 'utf8' });
+    const fastEnv = { EC_GRAPH_DEBOUNCE_MS: '150', EC_GRAPH_LOCK_POLL_MS: '100' };
+    const start = spawnSync(process.execPath, [join(r.root, 'scripts/graphify-daemon.mjs'), 'start'], { cwd: r.root, env: env(fastEnv), encoding: 'utf8' });
     expect(start.status, start.stderr).toBe(0);
     const updates = (): number => calls(log).filter((l) => l === 'update .').length;
 
     r.write('src/a.ts', 'export const a = 1;\n');
-    expect(await waitFor(() => updates() === 1, 15_000)).toBe(true);
+    expect(await waitFor(() => updates() === 1, 6_000)).toBe(true);
 
     r.write('.mutation-lock.json', '{}');
     r.write('src/a.ts', 'export const a = 2;\n');
-    await new Promise((res) => setTimeout(res, 7_000));
+    await new Promise((res) => setTimeout(res, 600));
     expect(updates()).toBe(1);
     expect(readFileSync(join(r.root, '.graphify-watch.log'), 'utf8')).toMatch(/mutation lock present: rebuild paused/);
 
     r.write('src/a.ts', 'export const a = 3;\n');
-    await new Promise((res) => setTimeout(res, 500));
+    await new Promise((res) => setTimeout(res, 400));
     // Removing the lock is not itself a relevant change; the queued edits drive one rebuild.
     rmSync(join(r.root, '.mutation-lock.json'));
-    expect(await waitFor(() => updates() === 2, 15_000)).toBe(true);
-    await new Promise((res) => setTimeout(res, 4_000));
+    expect(await waitFor(() => updates() === 2, 6_000)).toBe(true);
+    await new Promise((res) => setTimeout(res, 400));
     expect(updates()).toBe(2);
-  }, 90_000);
+  }, 30_000);
 });

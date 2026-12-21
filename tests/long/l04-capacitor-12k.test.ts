@@ -5,6 +5,7 @@
  * @invariants
  * - THE gate SHALL assert `|l04Matrix.conditions[*].iInExactMean| < 0.005 A`, per-seed `condCrossPerStep < 0.0002`, per-seed `sagPct < 5%`, and per-seed `freedSlots === 0` on every DC condition.
  * - THE gate SHALL assert per-seed `vCapFundAmp > 1.0 V`, `vCapMaxAbs <= 9.20 V`, `iAcRms > 0.15 A`, `iAcFundAmp > 0.30 A`, and `freedSlots === 0` for the Step 3 `V_peak = 8 V, f = 0.05` anti-phase AC window.
+ * - THE `L04_MATRIX_OPTIONS` gate SHALL explicitly disable all 13 `PERF-1` relocated job kinds so the named matrix keeps exactly 18 DC + 3 AC jobs.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
@@ -38,6 +39,19 @@ const L04_MATRIX_OPTIONS = {
   includeL10Mosfet: false,
   includeMetalTempSweep: false,
   includeRcFeasibility: false,
+  includeF3EnergyThroughField: false,
+  includeL02PoyntingSmoothness: false,
+  includeL07StoryboardGauss: false,
+  includeL12StoryboardContract: false,
+  includeL13StoryboardContract: false,
+  includeTier1BondsV14: false,
+  includeTier1BondsF4: false,
+  includeTier1BondsF7: false,
+  includeTier1RelationsF1: false,
+  includeTier1RelationsF2: false,
+  includeTier1RelationsF3: false,
+  includeSessionF2Polarity20V: false,
+  includeTier1ConservationF63: false,
 };
 
 describe.skipIf(

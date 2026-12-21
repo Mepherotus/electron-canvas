@@ -11,6 +11,7 @@
  * - WHEN a lock appears during a rebuild, THE daemon SHALL rebuild again after the lock disappears so the graph never describes a mutated tree.
  * - WHEN a changed path matches `.graphifyignore` (last matching rule wins, `!` re-includes), THE daemon SHALL not schedule a rebuild for it; WHEN `.graphifyignore` itself changes, THE daemon SHALL reload it and rebuild.
  * - THE daemon SHALL serialise with git hooks through graphify's own `graphify-out/.rebuild.lock` flock, which `graphify update` blocks on.
+ * - WHEN `EC_GRAPH_DEBOUNCE_MS` or `EC_GRAPH_LOCK_POLL_MS` is set to a positive integer, THE daemon SHALL use it as the debounce or mutation-lock poll interval and otherwise default to `3000` ms and `2000` ms.
  * @see ./graph-refresh.sh
  * @see ./graph-semantic.mjs
  * @see ./mutation-runner.mjs
@@ -33,8 +34,16 @@ const IGNORE_FILE = path.join(ROOT, '.graphifyignore');
 const WATCH_DIRS = ['src', 'tests', 'scripts', 'docs', 'feasibility', 'bench', 'lessons'];
 const ROOT_FILES = new Set(['README.md', 'package.json', 'tsconfig.json', '.graphifyignore']);
 const IGNORED_SEGMENTS = new Set(['node_modules', 'dist', 'results', 'graphify-out', '.codegraph', '.mutation-backup']);
-const DEBOUNCE_MS = 3000;
-const LOCK_POLL_MS = 2000;
+function envPositiveInt(name, fallback) {
+  const raw = process.env[name];
+  if (raw !== undefined && /^[1-9]\d*$/.test(raw.trim())) {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
+  return fallback;
+}
+const DEBOUNCE_MS = envPositiveInt('EC_GRAPH_DEBOUNCE_MS', 3000);
+const LOCK_POLL_MS = envPositiveInt('EC_GRAPH_LOCK_POLL_MS', 2000);
 const LOG_MAX_BYTES = 1_000_000;
 // GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';

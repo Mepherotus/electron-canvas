@@ -7,6 +7,7 @@
  * - THE webgpu/engine module SHALL execute compute passes in the exact order `['halfB', 'push', 'bondEvents', 'deposit', 'advanceE', 'halfB', 'pump', 'thermostat', 'finishStep']`.
  * - WHEN `WebGPUEngine.create` completes or `syncMorphedState(engine)` succeeds in place (`needsRebuild === false`), THE webgpu/engine module SHALL call `refreshFreeDensity()` so `rho[nRho .. 2 * nRho)` holds the snapped free-electron weights before the next `push`; WHEN `syncMorphedState` returns `true` (`needsRebuild`), IT SHALL skip `refreshFreeDensity()` and return `true` so the caller rebuilds; and WHEN a caller invokes `state.uploadParticles` with `fermiPressure > 0`, IT SHALL call `refreshFreeDensity()` before stepping.
  * - WHEN `pollDiagnostics()` is called, THE webgpu/engine module SHALL initiate an asynchronous staging copy into a free slot in the 2-buffer staging ring without blocking or awaiting on the animation loop.
+ * - WHEN `flushDiagnostics()` is called, THE webgpu/engine module SHALL sequentially await any in-flight staging promises, poll for a fresh map without a redundant pre-poll queue drain, sequentially await the new map, and call `device.queue.onSubmittedWorkDone()` exactly once only when no fresh map was available or `diagnosticSeq` did not advance.
  * - WHEN `updateProbes(probes)` is called with ammeter line segments, THE webgpu/engine module SHALL synchronize active counter lines into `buffers.counterLines` and configure `params.counterCount`.
  * - WHEN `destroy()` is called, THE webgpu/engine module SHALL release all underlying `GPUBuffer` allocations via `state.destroy()`.
  * - WHEN `uploadPhi(phi, true)` / `uploadElectrodePhi(phi)` is called, THE webgpu/engine module SHALL update only the 16 electrode target potentials in `buffers.electrodeState[0 .. 16)`, set `usePinnedPhi = 1` through a full `writeParams()` (preserving every `_pad0` regime bit), and SHALL NOT overwrite the live interior potential; WHEN `setSource` is called directly, IT SHALL clear `usePinnedPhi = 0` and rewrite unpinned DC pad voltages via `state.syncUnpinnedSourceVoltage`.
@@ -251,19 +252,22 @@ export class WebGPUEngine {
   }
 
   async flushDiagnostics(): Promise<DecodedDiagnostics> {
-    await this.state.device.queue.onSubmittedWorkDone();
-    const initialPromises = this.state.diagnosticRing.slots
-      .map((s) => s.pendingPromise)
-      .filter((p): p is Promise<void> => p !== undefined);
-    if (initialPromises.length > 0) {
-      await Promise.all(initialPromises);
+    for (const s of this.state.diagnosticRing.slots) {
+      if (s.pendingPromise !== undefined) {
+        await s.pendingPromise;
+      }
     }
+    const seqBefore = this.diagnosticSeq;
     this.pollDiagnostics();
-    const activePromises = this.state.diagnosticRing.slots
-      .map((s) => s.pendingPromise)
-      .filter((p): p is Promise<void> => p !== undefined);
-    if (activePromises.length > 0) {
-      await Promise.all(activePromises);
+    let mapped = false;
+    for (const s of this.state.diagnosticRing.slots) {
+      if (s.pendingPromise !== undefined) {
+        mapped = true;
+        await s.pendingPromise;
+      }
+    }
+    if (!mapped || this.diagnosticSeq === seqBefore) {
+      await this.state.device.queue.onSubmittedWorkDone();
     }
     return this.cachedDiagnostics;
   }

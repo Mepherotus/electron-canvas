@@ -8,7 +8,7 @@
  * - Target-only electrode upload (`buffers.electrodeState[0..16)`): the per-frame UI path never clobbers the GPU's live interior `phi`.
  * - Live-state lesson `cellPatches` (`HOTFIX-3`, `PHYS-0D` `G2-4`): `applyLessonStep` pulls GPU state via `syncTo` before `morphSceneCells`, preserving outside particles' `(x, y, vx, vy)`, blocking concurrent stepping while `pendingLessonPreparation` is active, and flagging `sceneDirtyForRebuild = true` without GPU validation errors when a patch exceeds existing buffer capacity.
  * - Live-morph GPU Gauss continuity (`Phase 6A-R A6`): after `f1-materials-first-principles` Step 1 `syncMorphedState`, interior `div(E) - rho/eps0` stays continuous (`|gaussAfter - gaussBefore| < 1e-3`) and `Bz` stays bit-exact before any `step()`.
- * - 2-seed (`[1, 2]`) `f8-pn-diode` companion and vacuum-confinement checks (`meanFwdJ > 0.35`, finite positive companion norms, `freeInVacuum === 0`) alongside the synchronous `PHYS-2B`-owned `8x / 2x / 4x` rectification assertions (`G3-2`).
+ * - Fast 1-seed (`seed=1`) `f8-pn-diode` smoke (50 warm + 25 sample frames per bias at `+13 V` / `-6 V`, `freeInVacuum === 0`, finite `meanJ`/crossing delta, positive forward `meanJ`) and 1-seed `f2-field-before-flow` 20 V polarity-flip smoke (600 steps, `transfers > 0`, `free1/free2 >= 60`); the full 3-seed `l08SteadyDc` and `sessionF2Polarity20V` contracts live in `tests/long/lesson-contracts.test.ts`.
  * @anti-scope
  * - Must never issue parallel `mapAsync` readbacks (ADR-0012); all snapshots are awaited sequentially.
  * - Must never let the Dawn `GPU` instance be collected while the device is alive (handled by `helpers/device.ts`).
@@ -16,6 +16,7 @@
  * - WHEN stepping any interactive preset across 90 frames THE suite SHALL verify bounded `fieldEB` (`max |E| < 50`), host-cell nucleus confinement (`|d| < 0.55` and Rayleigh tail bound), zero free electrons in vacuum, and non-stalling pad reservoir transfers.
  * - WHEN `applyLessonStep` applies `cellPatches` exceeding existing GPU particle capacity THE suite SHALL verify `sceneDirtyForRebuild === true`, zero GPU validation errors, and bit-exact free-electron density after `rebuildEngines`.
  * - WHEN `applyLessonStep` morphs `f1-materials-first-principles` Step 1 via `syncMorphedState` THE suite SHALL verify GPU interior Gauss error `|div(E) - rho/eps0|` stays continuous (`|gaussAfter - gaussBefore| < 1e-3`) and `Bz` is bit-exact before any subsequent `step()`.
+ * - WHEN the relocated `f8-pn-diode` and `f2-field-before-flow` 20 V smoke run, THE suite SHALL assert `freeInVacuum === 0`, finite `meanJ`/crossing delta, positive forward `meanJ`, `transfers > 0`, and `free1`/`free2 >= 60` over 600 steps.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -546,167 +547,99 @@ describe('SimulationController live interactions on the GPU', () => {
     }
   });
 
-  it('sustains steady-state current, wire electric field, and contact populations (>= 60 of 99) on f2-field-before-flow at 20.0 V over 2000 steps with polarity flip', async () => {
-    const ctrl = await makeController('f2-field-before-flow');
-    try {
-      ctrl.setSource(20.0, true);
-      ctrl.flipPolarity();
+  it('sustains steady-state current and contact populations (>= 60 of 99) on f2-field-before-flow at 20.0 V with polarity flip (600-step smoke)', async () => {
+    await withValidationScope(device, async () => {
+      const ctrl = await makeController('f2-field-before-flow', 1);
+      try {
+        ctrl.setSource(20.0, true);
+        ctrl.flipPolarity();
+        await runFrames(ctrl, 50);
+        ctrl.flipPolarity();
+        await runFrames(ctrl, 50);
+        ctrl.flipPolarity();
+        await runFrames(ctrl, 50);
 
-      // Run 250 frames (1000 steps), flip polarity, run 50 frames (200 steps), flip back, run to step 1500
-      await runFrames(ctrl, 250);
-      ctrl.flipPolarity();
-      await runFrames(ctrl, 50);
-      ctrl.flipPolarity();
-      await runFrames(ctrl, 75);
+        const snap = await snapshot(ctrl);
+        expectPhysical('f2@20V-smoke', measure(ctrl, snap));
+        expect(snap.stepState.transfers).toBeGreaterThan(0);
 
-      const snap1500 = await snapshot(ctrl);
-      const xfer1500 = snap1500.stepState.transfers;
-
-      // Advance from step 1500 to step 2000 (125 frames of 4 sub-steps)
-      await runFrames(ctrl, 125);
-      const snap2000 = await snapshot(ctrl);
-      const xfer2000 = snap2000.stepState.transfers;
-
-      expect(xfer2000 - xfer1500).toBeGreaterThan(20);
-
-      const nx = ctrl.state.grid.nx;
-      let exLeft = 0;
-      let nLeft = 0;
-      for (let gj = 42; gj < 50; gj++) {
-        for (let gi = 32; gi < 70; gi++) {
-          exLeft += snap2000.ex[gj * nx + gi];
-          nLeft++;
+        const w = ctrl.session.scene.width;
+        const h = ctrl.session.scene.height;
+        const eIdMap = ctrl.state.pump.electrodeIdOfSite;
+        const e = snap.electrons;
+        let free1 = 0;
+        let free2 = 0;
+        for (let i = 0; i < e.x.length; i++) {
+          if (e.bound[i] !== 0) continue;
+          const si = Math.floor(e.x[i]);
+          const sj = Math.floor(e.y[i]);
+          if (si >= 0 && si < w && sj >= 0 && sj < h) {
+            const eid = eIdMap[sj * w + si];
+            if (eid === 1) free1++;
+            else if (eid === 2) free2++;
+          }
         }
+        expect(free1).toBeGreaterThanOrEqual(60);
+        expect(free2).toBeGreaterThanOrEqual(60);
+      } finally {
+        ctrl.gpuEngine?.destroy();
       }
-      let exRight = 0;
-      let nRight = 0;
-      for (let gj = 42; gj < 50; gj++) {
-        for (let gi = 70; gi < 108; gi++) {
-          exRight += snap2000.ex[gj * nx + gi];
-          nRight++;
-        }
-      }
-      expect(exLeft / nLeft).toBeGreaterThan(0.015);
-      expect(exRight / nRight).toBeGreaterThan(0.015);
-
-      const w = ctrl.session.scene.width;
-      const h = ctrl.session.scene.height;
-      const eIdMap = ctrl.state.pump.electrodeIdOfSite;
-      const e = snap2000.electrons;
-      let free1 = 0;
-      let free2 = 0;
-      for (let i = 0; i < e.x.length; i++) {
-        if (e.bound[i] !== 0) continue;
-        const si = Math.floor(e.x[i]);
-        const sj = Math.floor(e.y[i]);
-        if (si >= 0 && si < w && sj >= 0 && sj < h) {
-          const eid = eIdMap[sj * w + si];
-          if (eid === 1) free1++;
-          else if (eid === 2) free2++;
-        }
-      }
-      expect(free1).toBeGreaterThanOrEqual(60);
-      expect(free2).toBeGreaterThanOrEqual(60);
-    } finally {
-      ctrl.gpuEngine?.destroy();
-    }
+    });
   });
 
-  interface F8RectificationRun {
-    fwdFreeInVacuum: number;
-    revFreeInVacuum: number;
-    meanFwdJ: number;
-    meanRevJ: number;
-    fwdNetCrossings: number;
-    revNetCrossings: number;
-  }
-  let f8RectificationMetrics: F8RectificationRun | undefined;
-
-  async function runF8Bias(seed: number, voltage: number): Promise<{
-    meanJ: number;
-    netCrossings: number;
-    freeInVacuum: number;
-  }> {
-    const ctrl = await makeController('f8-pn-diode', seed);
-    try {
-      ctrl.setSource(voltage, true);
-      for (let batch = 0; batch < 8; batch++) {
-        await runFrames(ctrl, 50);
-      }
-      const diodeProbe = ctrl.session.probes.find((probe) => probe.label === 'I_diode');
-      expect(diodeProbe).toBeDefined();
-      const probeIndex = ctrl.session.probes.indexOf(diodeProbe!);
-      const ammeterIndex = ctrl.session.probes
-        .filter((probe) => probe.type === 'ammeter')
-        .findIndex((probe) => probe.id === diodeProbe!.id);
-      expect(ammeterIndex).toBeGreaterThanOrEqual(0);
-      const start = await snapshot(ctrl);
-      let sumJ = 0;
-      let samples = 0;
-      for (let frame = 0; frame < 250; frame++) {
-        const diag = await ctrl.stepFrameSettled();
-        if (diag) {
-          sumJ += evaluateProbe(diodeProbe!, ctrl.state, diag, probeIndex);
-          samples++;
-        }
-      }
-      expect(samples).toBeGreaterThan(0);
-      const end = await snapshot(ctrl);
-      return {
-        meanJ: Math.abs(sumJ / samples),
-        netCrossings: end.counters[ammeterIndex]! - start.counters[ammeterIndex]!,
-        freeInVacuum: measure(ctrl, end).freeInVacuum,
-      };
-    } finally {
-      ctrl.gpuEngine?.destroy();
-    }
-  }
-
   it(
-    'f8-pn-diode maintains forward current > 0.35, finite transfer counts, and 0 electrons in vacuum on GPU',
+    'f8-pn-diode smoke: +13 V/-6 V freeInVacuum === 0, finite meanJ and crossing delta, positive forward meanJ',
     async () => {
       await withValidationScope(device, async () => {
-        const seeds = [1, 2] as const;
-        const runs: F8RectificationRun[] = [];
-        for (const seed of seeds) {
-          const fwd = await runF8Bias(seed, 13.0);
-          const rev = await runF8Bias(seed, -6.0);
-          runs.push({
-            fwdFreeInVacuum: fwd.freeInVacuum,
-            revFreeInVacuum: rev.freeInVacuum,
-            meanFwdJ: fwd.meanJ,
-            meanRevJ: rev.meanJ,
-            fwdNetCrossings: fwd.netCrossings,
-            revNetCrossings: rev.netCrossings,
-          });
-        }
-        const n = runs.length;
-        const m: F8RectificationRun = {
-          fwdFreeInVacuum: runs.reduce((s, r) => s + r.fwdFreeInVacuum, 0),
-          revFreeInVacuum: runs.reduce((s, r) => s + r.revFreeInVacuum, 0),
-          meanFwdJ: runs.reduce((s, r) => s + r.meanFwdJ, 0) / n,
-          meanRevJ: runs.reduce((s, r) => s + r.meanRevJ, 0) / n,
-          fwdNetCrossings: runs.reduce((s, r) => s + r.fwdNetCrossings, 0) / n,
-          revNetCrossings: runs.reduce((s, r) => s + r.revNetCrossings, 0) / n,
+        const runBias = async (voltage: number): Promise<{
+          meanJ: number;
+          netCrossings: number;
+          freeInVacuum: number;
+        }> => {
+          const ctrl = await makeController('f8-pn-diode', 1);
+          try {
+            ctrl.setSource(voltage, true);
+            await runFrames(ctrl, 50);
+            const diodeProbe = ctrl.session.probes.find((probe) => probe.label === 'I_diode');
+            expect(diodeProbe).toBeDefined();
+            const probeIndex = ctrl.session.probes.indexOf(diodeProbe!);
+            const ammeterIndex = ctrl.session.probes
+              .filter((probe) => probe.type === 'ammeter')
+              .findIndex((probe) => probe.id === diodeProbe!.id);
+            expect(ammeterIndex).toBeGreaterThanOrEqual(0);
+            const start = await snapshot(ctrl);
+            let sumJ = 0;
+            let samples = 0;
+            for (let frame = 0; frame < 25; frame++) {
+              const diag = await ctrl.stepFrameSettled();
+              if (diag) {
+                sumJ += evaluateProbe(diodeProbe!, ctrl.state, diag, probeIndex);
+                samples++;
+              }
+            }
+            expect(samples).toBeGreaterThan(0);
+            const end = await snapshot(ctrl);
+            return {
+              meanJ: Math.abs(sumJ / samples),
+              netCrossings: end.counters[ammeterIndex]! - start.counters[ammeterIndex]!,
+              freeInVacuum: measure(ctrl, end).freeInVacuum,
+            };
+          } finally {
+            ctrl.gpuEngine?.destroy();
+          }
         };
-        expect(m.fwdFreeInVacuum).toBe(0);
-        expect(m.revFreeInVacuum).toBe(0);
-        expect(m.meanFwdJ).toBeGreaterThan(0.35);
-        expectPositiveNorm('f8 meanFwdJ', m.meanFwdJ);
-        expectPositiveNorm('f8 meanRevJ', m.meanRevJ);
-        expect(Number.isFinite(m.meanRevJ)).toBe(true);
-        expect(m.meanRevJ).toBeGreaterThanOrEqual(0);
-        expect(m.meanFwdJ).toBeGreaterThan(8 * Math.max(1e-4, m.meanRevJ));
-        expect(
-          m.meanFwdJ / 13.0 / Math.max(1e-4 / 6.0, m.meanRevJ / 6.0),
-        ).toBeGreaterThanOrEqual(8.0);
-        expect(m.fwdNetCrossings).toBeGreaterThanOrEqual(
-          8 * Math.max(1, Math.abs(m.revNetCrossings)),
-        );
-        f8RectificationMetrics = m;
+        const fwd = await runBias(13.0);
+        const rev = await runBias(-6.0);
+        expect(fwd.freeInVacuum).toBe(0);
+        expect(rev.freeInVacuum).toBe(0);
+        expect(Number.isFinite(fwd.meanJ)).toBe(true);
+        expect(Number.isFinite(rev.meanJ)).toBe(true);
+        expect(Number.isFinite(fwd.netCrossings)).toBe(true);
+        expect(Number.isFinite(rev.netCrossings)).toBe(true);
+        expectPositiveNorm('f8 smoke meanFwdJ', fwd.meanJ);
       });
     },
-    360_000,
+    120_000,
   );
 
   it('P16: f9-mosfet-transistor V_GS = 0 V reads a source-referenced gate voltage below 0.25 V', async () => {

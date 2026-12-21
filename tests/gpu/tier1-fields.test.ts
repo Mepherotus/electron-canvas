@@ -6,6 +6,7 @@
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY bounded-residual or zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
  * - WHEN `FULL_STEP` runs on an interrupted loop with an open `Switch`, THE test SHALL verify `|(Phi_B^{k+1} - Phi_B^k)/dt + 0.5 * (C^k + C^{k+1})| < 1e-5` and exact `Switch` home-cell confinement without position snapping.
+ * - WHEN the `F5` loop warmup runs, THE test SHALL advance `1,200` closed steps in `<= 100`-step drained chunks via `stepDrained` and sample the `480` open-switch two-step intervals with `gpu.step(2)` + packed `readSnapshot()` + CPU `evaluateProbe`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -45,6 +46,20 @@ afterAll(() => {
 function gaussian(x: number, x0: number, s: number): number {
   const z = (x - x0) / s;
   return Math.exp(-0.5 * z * z);
+}
+
+async function stepDrained(
+  gpu: WebGPUEngine,
+  totalSteps: number,
+  chunk = 100,
+): Promise<void> {
+  let done = 0;
+  while (done < totalSteps) {
+    const k = Math.min(chunk, totalSteps - done);
+    gpu.step(k);
+    done += k;
+    await gpu.state.device.queue.onSubmittedWorkDone();
+  }
 }
 
 describe('Tier 1 Rank 2: FieldStage Analytical Oracles', () => {
@@ -580,16 +595,12 @@ describe('Tier 1 Rank 2: FieldStage Analytical Oracles', () => {
             gpu.setSource(14.0, true);
             // Same fast divergence guard as the Faraday loop: a sign-flipped bridge
             // solve would otherwise hang the 1,200-step warmup before its assertion.
-            for (let step = 0; step < 20; step++) {
-              gpu.runStages(FULL_STEP);
-            }
+            await stepDrained(gpu, 20);
             const snapGuard = await gpu.readSnapshot();
             let maxExGuard = 0;
             for (const v of snapGuard.ex) maxExGuard = Math.max(maxExGuard, Math.abs(v));
             expect(maxExGuard).toBeLessThan(1e3);
-            for (let step = 20; step < 1200; step++) {
-              gpu.runStages(FULL_STEP);
-            }
+            await stepDrained(gpu, 1180);
             const snapClosed = await gpu.readSnapshot();
             const uB = yeeSubBoxMagneticEnergy(snapClosed, ctx, coilRegion);
             expectPositiveNorm('closed-loop uB', uB);
@@ -600,9 +611,7 @@ describe('Tier 1 Rank 2: FieldStage Analytical Oracles', () => {
             // 480 two-step samples = 960 open steps, matching the L05 collector's 60 x 16-step
             // open frames; the first reverse terminal lobe peaks around step 950.
             for (let batch = 0; batch < 480; batch++) {
-              for (let k = 0; k < 2; k++) {
-                gpu.runStages(FULL_STEP);
-              }
+              gpu.step(2);
               const snap = await gpu.readSnapshot();
               state.grid.ex.set(snap.ex);
               state.grid.ey.set(snap.ey);

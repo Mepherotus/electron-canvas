@@ -8,6 +8,7 @@
  * - WHEN `--edges` is passed, THE measurement core SHALL read `GpuSnapshot` on the sample cadence to report `edges` (`padEdge`, `padInterior`, `padRatio`, `wireEdge`, `wireInterior`, `wireRatio`, averaged every 40 steps once past `warmFrames` with `null` for a zero-interior ratio) and `pumpSeries` (per 20-step `step`, `transfers`, `minusFill`, `plusFill`), and SHALL average `depletionWidthCells` from `sampleBandProfile` across every `f8-pn-diode` window frame (`f > warmFrames`) when a `V_diode` probe is present.
  * - WHEN `--material` overrides are passed, THE measurement core SHALL apply them through `updateMaterialSpec` before building the simulation state and SHALL call `resetMaterialsToDefault()` in a `finally` block after every run.
  * - THE measurement core SHALL report a `StabilityError` for a combination as that combination's `error` and continue with the remaining combinations.
+ * - WHEN `replayLessonSteps` runs pure-DC warmup with `warm > 1024`, no pump series, no active AC electrode, and a real `gpuEngine.state.device`, THE measurement core SHALL run frame 1 via `stepFrameSettled()`, batch middle warmup frames in `<= 100`-step drained chunks, and keep the final `>= 1024` warm steps and 100% of window frames on `stepFrameSettled()`.
  * - WHEN `stringifyWithNonFinite` and `parseWithNonFinite` serialize and revive values across CDP, THE measurement core SHALL preserve `NaN`, `Infinity`, `-Infinity`, and `-0` via `{ "$num": "NaN" | "Infinity" | "-Infinity" | "-0" }`.
  * @see ../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -21,14 +22,14 @@ import {
   type MaterialPatch,
 } from '../src/sim/materials.js';
 import { paintRect } from '../src/sim/scene.js';
-import { buildSimState, type SimState } from '../src/sim/simState.js';
+import { advanceClock, buildSimState, type SimState } from '../src/sim/simState.js';
 import { StabilityError, resolveWorldSettings, type WorldSettings } from '../src/sim/world.js';
 import { getExperimentById } from '../src/ui/experiments.js';
 import { sampleBandProfile } from '../src/ui/bandProfile.js';
 import { evaluateProbe } from '../src/ui/probes.js';
 import { SimulationController, SimulationSession } from '../src/ui/sessionController.js';
 import type { WebGPUEngine } from '../src/webgpu/engine.js';
-import type { DecodedDiagnostics } from '../src/webgpu/layout.js';
+import { hasActiveAcElectrode, type DecodedDiagnostics } from '../src/webgpu/layout.js';
 
 export interface AdapterInfoSummary {
   vendor: string;
@@ -573,6 +574,7 @@ export async function replayLessonSteps(
     const warmFrames = toFrames(opts.warm);
     const windowFrames = toFrames(opts.window);
     const totalFrames = warmFrames + windowFrames;
+    const warmSteps = opts.warm;
     const probes = controller.session.probes;
     const rawSums = new Float64Array(probes.length);
     const hudSums = new Float64Array(probes.length);
@@ -652,7 +654,36 @@ export async function replayLessonSteps(
       }
     };
 
-    for (let f = 1; f <= totalFrames; f++) {
+    const canBatchDcWarmup =
+      !wantPump &&
+      !hasActiveAcElectrode(controller.state.pump.electrodes) &&
+      warmSteps > 1024 &&
+      typeof controller.gpuEngine?.step === 'function' &&
+      Boolean(controller.gpuEngine?.state?.device);
+    let firstFrame = 1;
+    if (canBatchDcWarmup && warmFrames > 0) {
+      const diag = await controller.stepFrameSettled();
+      lastDiag = diag;
+      const settleWarmFrames = Math.min(warmFrames - 1, Math.ceil(1024 / spf));
+      const batchWarmFrames = Math.max(0, warmFrames - 1 - settleWarmFrames);
+      const batchSteps = batchWarmFrames * spf;
+      if (batchSteps > 0) {
+        const engine = controller.gpuEngine!;
+        const dt = controller.state.world.dt;
+        let done = 0;
+        while (done < batchSteps) {
+          const chunk = Math.min(100, batchSteps - done);
+          engine.step(chunk);
+          advanceClock(controller.state, chunk);
+          controller.simTime += chunk * dt;
+          done += chunk;
+          await engine.state.device.queue.onSubmittedWorkDone();
+        }
+      }
+      firstFrame = batchWarmFrames + 2;
+    }
+
+    for (let f = firstFrame; f <= totalFrames; f++) {
       const diag = await controller.stepFrameSettled();
       lastDiag = diag;
       if (f > warmFrames) {

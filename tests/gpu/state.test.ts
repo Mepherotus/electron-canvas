@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/state.test.ts — GPU verification for `GpuState` and `WebGPUEngine` buffer allocation, `f32`-exact upload/readback, `SimParams` initialization, `clearBuffer`, `phiStaging` reuse, and `applySnapshot` / `syncTo` on `SimState`.
- * @scope Verifies `f32`-exact particle/bond/field upload and readback against `SimState` arrays (including distinct `ex`, `ey`, `bz` offsets), unknown-stage errors, `SimParams` counts and `captureRadius`, `writeParams`, `clearBuffer`, minimum 16-byte buffer allocations on empty scenes, `uploadPhi` `phiStaging` buffer reuse, and `applySnapshot` / `WebGPUEngine.syncTo` on `SimState`.
+ * @scope Verifies `f32`-exact particle/bond/field upload and readback against `SimState` arrays (including distinct `ex`, `ey`, `bz` offsets), `readBuffersPacked` disjoint 4-byte-aligned single-staging slices and packed `readSnapshot`, unknown-stage errors, `SimParams` counts and `captureRadius`, `writeParams`, `clearBuffer`, minimum 16-byte buffer allocations on empty scenes, `uploadPhi` `phiStaging` buffer reuse, and `applySnapshot` / `WebGPUEngine.syncTo` on `SimState`.
  * @anti-scope Must never import the legacy CPU `Engine`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -18,7 +18,7 @@ import { CrossingCounter } from '../../src/sim/diagnostics.js';
 import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { snapshotTotalCharge } from '../../src/webgpu/evaluators.js';
-import { unpackSimParams } from '../../src/webgpu/layout.js';
+import { unpackSimParams, unpackStepState } from '../../src/webgpu/layout.js';
 import { GpuState, applySnapshot, type GpuSnapshot } from '../../src/webgpu/state.js';
 
 let device: GPUDevice;
@@ -229,6 +229,59 @@ describe('GpuState and WebGPUEngine skeleton', () => {
         expect(snap.electrons.x.length).toBe(0);
         expect(snap.nuclei.x.length).toBe(0);
         expect(snap.slotOccupant.length).toBe(0);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('readBuffersPacked returns disjoint 4-byte-aligned slices from one staging buffer', async () => {
+    await withValidationScope(device, async () => {
+      const state = buildSimState(mixedScene());
+      for (let i = 0; i < state.grid.ex.length; i++) {
+        state.grid.ex[i] = 0.25 + (i % 7) * 0.03;
+      }
+      for (let i = 0; i < state.grid.ey.length; i++) {
+        state.grid.ey[i] = -0.35 - (i % 5) * 0.04;
+      }
+      for (let i = 0; i < state.grid.bz.length; i++) {
+        state.grid.bz[i] = 0.15 + (i % 11) * 0.02;
+      }
+      state.stepCount = 37;
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const buffers = [
+          gpu.state.buffers.electrons,
+          gpu.state.buffers.nuclei,
+          gpu.state.buffers.fieldEB,
+          gpu.state.buffers.stepState,
+          gpu.state.buffers.counterAcc,
+        ];
+        const packed = await gpu.state.readBuffersPacked(buffers);
+        for (let i = 0; i < buffers.length; i++) {
+          expect(packed[i]!.byteLength).toBe(buffers[i]!.size);
+        }
+        const eb = new Float32Array(packed[2]!);
+        const nEx = state.grid.ex.length;
+        const nEy = state.grid.ey.length;
+        expectPositiveNorm('packed.fieldEB', eb);
+        expect(eb[0]).toBe(Math.fround(state.grid.ex[0]));
+        expect(eb[nEx]).toBe(Math.fround(state.grid.ey[0]));
+        expect(eb[nEx + nEy]).toBe(Math.fround(state.grid.bz[0]));
+        const stepState = unpackStepState(packed[3]!);
+        expect(stepState.step).toBe(37);
+        const snap = await gpu.readSnapshot();
+        expectPositiveNorm('snap.electrons.x', snap.electrons.x);
+        expectPositiveNorm('snap.nuclei.x', snap.nuclei.x);
+        expect(snap.stepState.step).toBe(37);
+        expect(snap.ex[0]).toBe(Math.fround(state.grid.ex[0]));
+        expect(snap.ey[0]).toBe(Math.fround(state.grid.ey[0]));
+        expect(snap.bz[0]).toBe(Math.fround(state.grid.bz[0]));
+        expect(snap.ex[nEx - 1]).toBe(Math.fround(state.grid.ex[nEx - 1]));
+        expect(snap.ey[nEy - 1]).toBe(Math.fround(state.grid.ey[nEy - 1]));
+        expect(snap.bz[state.grid.bz.length - 1]).toBe(
+          Math.fround(state.grid.bz[state.grid.bz.length - 1]),
+        );
       } finally {
         gpu.destroy();
       }

@@ -1,6 +1,6 @@
 /**
- * @module tests/gpu/tier1-conservation.test.ts — ADR-0021 Tier 1 Rank 1 & Rank 3 closed-box symplectic energy conservation (`F6.1`, `F6.2`, `F6.3`) on `WebGPUEngine` and `evaluators.ts`.
- * @scope Verifies `F6.1` (2,000-step closed-box energy drift `< 0.02` at seed 11), `F6.2` (100-step particle-field energy exchange `< 0.05` at seed 12), and `F6.3` (50-time-unit `dt`-convergence of closed-box `K = 0.6` energy drift slope across seeds `11, 12, 13` with `|fineK.slope| < 2.0e-4`, `|fineK.slope| <= 0.5 * |coarseK.slope|`, and `< 0.05` 100-step bound).
+ * @module tests/gpu/tier1-conservation.test.ts — ADR-0021 Tier 1 Rank 1 closed-box symplectic energy conservation smoke checks (`F6.1`, `F6.2`) on `WebGPUEngine` and `evaluators.ts`; `F6.3` lives in `tests/long/lesson-contracts.test.ts`.
+ * @scope Verifies `F6.1` (2,000-step closed-box energy drift `< 0.02` at seed 11) and `F6.2` (100-step particle-field energy exchange `< 0.05` at seed 12); the 3-seed `F6.3` `dt`-convergence matrix is enforced by the RTX `tier1ConservationF63` job.
  * @anti-scope Must never import `Engine`, lesson presets, or change seed 11 or the `< 0.02` threshold on `F6.1`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -94,85 +94,4 @@ describe('Tier 1 Rank 1: Closed-Box Symplectic Energy Conservation (F6.1, F6.2)'
     });
   });
 
-  it(
-    'F6.3: Closed-box K = 0.6 secular energy drift slope halves from dt = 0.025 to dt = 0.0125 (< 2.0e-4) over 50 time units across seeds 11..13 and stays < 0.05 over 100 steps',
-    async () => {
-      await withValidationScope(device, async () => {
-        const T_END = 50;
-        const SAMPLE_T = 0.625;
-
-        async function runClosedBox(
-          seed: number,
-          dt: number,
-          K: number,
-        ): Promise<{ slope: number; max100: number; uf0: number }> {
-          const state = buildSimState(closedBox(20, 20, seed), {
-            ...UNDAMPED_FULL_WORLD,
-            fermiPressure: K,
-            dt,
-          });
-          const ctx = evaluatorContext(state);
-          const gpu = await WebGPUEngine.create(device, state);
-          try {
-            const totalSteps = Math.round(T_END / dt);
-            const every = Math.round(SAMPLE_T / dt);
-            const ts: number[] = [];
-            const es: number[] = [];
-            const s0 = snapshotEnergy(await gpu.readSnapshot(), ctx);
-            expectPositiveNorm(`F6.3 E0 seed=${seed} dt=${dt} K=${K}`, s0.total);
-            ts.push(0);
-            es.push(s0.total);
-
-            let done = 0;
-            let max100 = 0;
-            for (let k = 0; k < 4; k++) {
-              gpu.step(25);
-              done += 25;
-              const e = snapshotEnergy(await gpu.readSnapshot(), ctx);
-              max100 = Math.max(max100, Math.abs(e.total / s0.total - 1));
-              ts.push(done * dt);
-              es.push(e.total);
-            }
-            while (done < totalSteps) {
-              const n = Math.min(every, totalSteps - done);
-              gpu.step(n);
-              done += n;
-              const e = snapshotEnergy(await gpu.readSnapshot(), ctx);
-              ts.push(done * dt);
-              es.push(e.total);
-            }
-
-            const pts = ts
-              .map((t, i) => [t, es[i]! / s0.total - 1] as const)
-              .filter(([t]) => t >= 6.25);
-            const mt = pts.reduce((a, [t]) => a + t, 0) / pts.length;
-            const me = pts.reduce((a, [, e]) => a + e, 0) / pts.length;
-            const num = pts.reduce((a, [t, e]) => a + (t - mt) * (e - me), 0);
-            const den = pts.reduce((a, [t]) => a + (t - mt) ** 2, 0);
-            return { slope: num / den, max100, uf0: s0.fermi };
-          } finally {
-            gpu.destroy();
-          }
-        }
-
-        for (const seed of [11, 12, 13]) {
-          const coarseK = await runClosedBox(seed, 0.025, 0.6);
-          const fineK = await runClosedBox(seed, 0.0125, 0.6);
-
-          expectPositiveNorm(`F6.3 seed=${seed} U_F(0)`, coarseK.uf0);
-          expectPositiveNorm(`F6.3 seed=${seed} |coarseK.slope|`, Math.abs(coarseK.slope));
-          expect(coarseK.max100, `F6.3 seed=${seed} 100-step max |E/E0 - 1|`).toBeLessThan(0.05);
-          expect(
-            Math.abs(fineK.slope),
-            `F6.3 seed=${seed} |fineK.slope|=${Math.abs(fineK.slope)}`,
-          ).toBeLessThan(2.0e-4);
-          expect(
-            Math.abs(fineK.slope),
-            `F6.3 seed=${seed} |fineK.slope|=${Math.abs(fineK.slope)} vs 0.5*|coarseK.slope|=${0.5 * Math.abs(coarseK.slope)}`,
-          ).toBeLessThanOrEqual(0.5 * Math.abs(coarseK.slope));
-        }
-      });
-    },
-    480_000,
-  );
 });

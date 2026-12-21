@@ -17,6 +17,7 @@
  * - THE runner SHALL record in each stage's `typecheckRan` whether the TypeScript pre-check ran, so `scripts/ladder.ts` never treats a `--skip-typecheck` report as proof that the tree compiles.
  * - WHEN a control run starts, THE runner SHALL use `resolveControlTimeoutMs(rawJson, opts)` (`--control-timeout` / per-spec `controlTimeoutMs` / `600_000` default, floored by `--timeout`) while mutant timeouts stay `resolveMutantTimeoutMs(opts, durationMs, pool)` with the `30_000` `--timeout` floor, and invalid timeout options SHALL log `[FATAL]` and exit `1`.
  * - THE runner SHALL infer the phase from the spec's file name and pass it to `validateSpec`, so a phase's quarantine allowlist applies here as it does in the pre-check.
+ * - WHEN routing target tests to Vitest configs, THE runner SHALL cache `vitest list --filesOnly --config <cfg>` once per config (`vitest.config.ts`, `vitest.gpu.config.ts`) and resolve each target test against the cached file lists.
  * - THE runner SHALL scrub `REPO_ROOT`, `file://` repository URLs, and `/home/<user>` host prefixes from `failingAssertion` and `excerpt` strings before truncating them into the report.
  * @see ./mutation-precheck.mjs
  * @see ./wgsl-check.ts
@@ -365,14 +366,25 @@ async function runPool(items, size, worker) {
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, lane));
 }
 
-/** Which Vitest config collects `targetTest`, or null when neither does. */
-async function resolveVitestConfig(targetTest) {
-  for (const config of [NODE_CONFIG, GPU_CONFIG]) {
-    const res = await run(process.execPath, [VITEST_BIN, 'list', '--filesOnly', '--config', config, targetTest], { timeoutMs: 120_000 });
-    if (res.code === 0 && res.stdout.split('\n').some((l) => l.trim().endsWith(targetTest))) return config;
-  }
-  return null;
+async function listVitestConfigFiles(config) {
+  const res = await run(process.execPath, [VITEST_BIN, 'list', '--filesOnly', '--config', config], { timeoutMs: 120_000 });
+  return res.code === 0 ? res.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : [];
 }
+
+/** Builds a `resolveVitestConfig` that caches `vitest list --filesOnly` once per config. */
+export function createVitestConfigResolver(listFiles) {
+  const cache = new Map();
+  return async function resolve(targetTest) {
+    for (const config of [NODE_CONFIG, GPU_CONFIG]) {
+      if (!cache.has(config)) cache.set(config, await listFiles(config));
+      if (cache.get(config).some((l) => l.endsWith(targetTest))) return config;
+    }
+    return null;
+  };
+}
+
+/** Which Vitest config collects `targetTest`, or null when neither does. */
+const resolveVitestConfig = createVitestConfigResolver(listVitestConfigFiles);
 
 async function runVitest(targetTest, config, timeoutMs, overlay = null) {
   const outFile = path.join(runTmp(), `vitest-${crypto.randomBytes(4).toString('hex')}.json`);

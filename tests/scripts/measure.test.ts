@@ -1,9 +1,9 @@
 /**
  * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, RTX worker pool, non-finite JSON encoding, and browser bundle safety.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation, storyboard replay, and multi-frame `depletionWidthCells` averaging via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation, pure-DC `warm > 1024` batching with AC and `wantPump` non-batching controls, storyboard replay, and multi-frame `depletionWidthCells` averaging via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
- * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast.
+ * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast, except for the single fast fake-GPU `warm > 1024` warmup-batching unit test (and its AC / `wantPump` non-batching negative controls).
  * - THE measure CLI tests SHALL verify `replayLessonSteps` averages `depletionWidthCells` over every `f8-pn-diode` window frame from distinct per-frame `bandProfile` arrays.
  * - THE browser-bundle safety test SHALL fail if `scripts/measure-core.ts` or `tests/long/helpers/lessonContractsCollect.ts` imports `node:*`, `fs`, `path`, `webgpu`, or `vitest`.
  * - THE RTX Chrome pool tests SHALL verify persistent tab reuse, LPT job dispatch, vendor validation, and bounded abort/teardown via fake `VisualCheckTransport` without launching Chrome.
@@ -345,6 +345,95 @@ describe('runAppMeasurement', () => {
     expect(flushCalls).toBe(4);
     expect(windows).toHaveLength(1);
     expect(windows[0]!.depletionWidthCells).toBeCloseTo(expected, 10);
+  });
+
+  it('batches pure-DC warmup > 1024 steps while keeping frame 1, final >= 1024 warm steps, and full window on stepFrameSettled', async () => {
+    const preset = getExperimentById('f1-wide-vs-narrow')!;
+    const session = new SimulationSession(preset.id);
+    session.stepsPerFrame = 4;
+    const fake = createFakeGpuEngine();
+    const controller = new SimulationController({
+      session,
+      createGpuEngine: () => fake.engine,
+    });
+    await controller.rebuildEngines();
+    fake.step.mockClear();
+    fake.flushDiagnostics.mockClear();
+    fake.onSubmittedWorkDone.mockClear();
+
+    const windows = await replayLessonSteps(controller, {
+      lastStep: 0,
+      warm: 1200,
+      window: 8,
+    });
+
+    const warmFrames = Math.ceil(1200 / 4);
+    const settleWarmFrames = Math.min(warmFrames - 1, Math.ceil(1024 / 4));
+    const batchWarmFrames = Math.max(0, warmFrames - 1 - settleWarmFrames);
+    const batchSteps = batchWarmFrames * 4;
+    const windowFrames = Math.ceil(8 / 4);
+    const expectedFrameSteps = 1 + settleWarmFrames + windowFrames;
+    expect(windows).toHaveLength(1);
+    expect(fake.flushDiagnostics).toHaveBeenCalledTimes(expectedFrameSteps);
+    expect(fake.stepCalls.filter((n) => n === 4)).toHaveLength(expectedFrameSteps);
+    expect(fake.stepCalls.filter((n) => n !== 4)).toEqual([100, batchSteps - 100]);
+    expect(fake.stepCalls.reduce((sum, n) => sum + n, 0)).toBe(1200 + 8);
+    expect(batchSteps).toBe(172);
+    expect(fake.onSubmittedWorkDone).toHaveBeenCalledTimes(
+      Math.ceil(batchSteps / 100),
+    );
+  });
+
+  it('never batches active-AC warmup frames', async () => {
+    const preset = getExperimentById('f4-capacitor')!;
+    const session = new SimulationSession(preset.id);
+    session.stepsPerFrame = 4;
+    const fake = createFakeGpuEngine();
+    const controller = new SimulationController({
+      session,
+      createGpuEngine: () => fake.engine,
+    });
+    await controller.rebuildEngines();
+    fake.step.mockClear();
+    fake.flushDiagnostics.mockClear();
+
+    await replayLessonSteps(controller, {
+      lastStep: 3,
+      warm: 1100,
+      window: 8,
+      dwell: 0,
+    });
+
+    const frames = Math.ceil(1100 / 4) + Math.ceil(8 / 4);
+    expect(fake.flushDiagnostics).toHaveBeenCalledTimes(frames);
+    expect(fake.stepCalls).toHaveLength(frames);
+    expect(fake.stepCalls.every((n) => n === 4)).toBe(true);
+  });
+
+  it('never batches warmup when wantPump is true', async () => {
+    const preset = getExperimentById('f1-wide-vs-narrow')!;
+    const session = new SimulationSession(preset.id);
+    session.stepsPerFrame = 4;
+    const fake = createFakeGpuEngine();
+    const controller = new SimulationController({
+      session,
+      createGpuEngine: () => fake.engine,
+    });
+    await controller.rebuildEngines();
+    fake.step.mockClear();
+    fake.flushDiagnostics.mockClear();
+
+    await replayLessonSteps(controller, {
+      lastStep: 0,
+      warm: 1100,
+      window: 8,
+      edges: true,
+    });
+
+    const frames = Math.ceil(1100 / 4) + Math.ceil(8 / 4);
+    expect(fake.flushDiagnostics).toHaveBeenCalledTimes(frames);
+    expect(fake.stepCalls).toHaveLength(frames);
+    expect(fake.stepCalls.every((n) => n === 4)).toBe(true);
   });
 
   it('computes edges (with null for zero interior count) and pumpSeries when --edges is passed, and mirrors Switch conductor rules', async () => {
@@ -1167,6 +1256,148 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         kind: 'l08SteadyDc',
         iFwd: 1,
         iRev: 0.001,
+        fwdFreeInVacuum: 0,
+        revFreeInVacuum: 0,
+        fwdNetCrossings: 100,
+        revNetCrossings: -2,
+      };
+    case 'f3EnergyThroughField':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'f3EnergyThroughField',
+        bridgeShare: 0.01,
+        intPoynting: 1,
+        intBath: 1,
+        balanceError: 0.1,
+      };
+    case 'l02PoyntingSmoothness':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l02PoyntingSmoothness',
+        meanS: 0.1,
+        cv: 0.1,
+        maxOverMean: 1.2,
+      };
+    case 'l07StoryboardGauss':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l07StoryboardGauss',
+        morphGaussDiffs: [0.0001, 0.0001],
+        stepEndGauss: [0.01, 0.01, 0.01, 0.01],
+        barRhoNorms: [1, 1, 1, 1],
+        barENorms: [1, 1, 1, 1],
+        rhoN: 0.01,
+        rhoP: 0.02,
+        rhoSamples: 30,
+        nRhoNorm: 1,
+        pRhoNorm: 1,
+        eNorm: 1,
+      };
+    case 'l12StoryboardContract':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l12StoryboardContract',
+        stepsRun: 1920,
+        vInDc: 8,
+        vOutDc: 7.5,
+        ampInAc: 8,
+        ampOutAc: 1,
+        gainAc: 0.125,
+        insTotalSlots: 96,
+        insFreedSlots: 0,
+        syncOk: true,
+      };
+    case 'l13StoryboardContract':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'l13StoryboardContract',
+        stepsRun: 2200,
+        vInDc: 8,
+        vOutDc: 0.05,
+        minVOutEdge: -2,
+        ampInAc: 8,
+        ampOutAc: 5,
+        gainAc: 0.625,
+        insTotalSlots: 140,
+        insFreedSlots: 0,
+        syncOk: true,
+      };
+    case 'tier1BondsV14':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1BondsV14',
+        geometry: job.geometry,
+        seed: job.seed,
+        energy0: 100,
+        maxDrift: 0.01,
+        maxMomentumDrift: 1e-5,
+        maxCharge: 1e-5,
+        oxideFreeCount: 0,
+        madmMeanI: job.geometry === 'MADM' && job.seed === 1 ? 0.001 : null,
+      };
+    case 'tier1BondsF4':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1BondsF4',
+        insulatorQ: 2,
+        vacuumQ: 1,
+        ratio: 2,
+      };
+    case 'tier1BondsF7':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1BondsF7',
+        meanFree: [1, 2, 3, 4, 5],
+        slope: -1.5,
+        r2: 0.99,
+        niAt025: 0.01,
+      };
+    case 'tier1RelationsF1':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1RelationsF1',
+        i2V: 0.5,
+        i4V: 1.0,
+        iH6: 1.0,
+      };
+    case 'tier1RelationsF2':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1RelationsF2',
+        noiseSd: 0.01,
+        peakFarVx: 1,
+        endMeanDrift: 0.1,
+        tFar: 1,
+        maxTFar: 5,
+        dispAtTFar: 0.5,
+      };
+    case 'tier1RelationsF3':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1RelationsF3',
+        bridgeShare: 0.01,
+        intPoynting: 1,
+        intBath: 1,
+        balanceError: 0.1,
+      };
+    case 'sessionF2Polarity20V':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'sessionF2Polarity20V',
+        xferDelta: 30,
+        exLeftMean: 0.1,
+        exRightMean: 0.1,
+        free1: 70,
+        free2: 70,
+      };
+    case 'tier1ConservationF63':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'tier1ConservationF63',
+        uf0: 1,
+        coarseSlope: 0.001,
+        coarseMax100: 0.01,
+        fineSlope: 0.0001,
       };
     case 'l10Mosfet':
       return {

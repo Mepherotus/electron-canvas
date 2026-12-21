@@ -17,6 +17,22 @@ fi
 cd "$ROOT"
 NPX="$(command -v npx)"
 
+CPU_COUNT="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+if [ -n "${EC_GPU_MAX_FORKS:-}" ] && [[ "${EC_GPU_MAX_FORKS}" =~ ^[1-9][0-9]*$ ]]; then
+  EFFECTIVE_FORKS="${EC_GPU_MAX_FORKS}"
+elif [ "${CPU_COUNT}" -ge 6 ]; then
+  EFFECTIVE_FORKS=2
+else
+  EFFECTIVE_FORKS=1
+fi
+if [ -z "${LP_NUM_THREADS:-}" ] && [ "${EFFECTIVE_FORKS}" -ge 2 ]; then
+  LP_THREADS="$(( (CPU_COUNT - 2) / EFFECTIVE_FORKS ))"
+  if [ "${LP_THREADS}" -lt 1 ]; then
+    LP_THREADS=1
+  fi
+  export LP_NUM_THREADS="${LP_THREADS}"
+fi
+
 # Serialize headless Dawn (Mesa llvmpipe) access across parallel /teamwork-preview agents.
 # /tmp is the shared host /tmp, so the lock is visible across sandboxed agent commands.
 LOCK_FILE="/tmp/electron-canvas-gpu.lock"

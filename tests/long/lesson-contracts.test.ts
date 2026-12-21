@@ -1,8 +1,8 @@
 /**
  * @module tests/long/lesson-contracts.test.ts — Multi-seed (3-seed) GPU-only lesson storyboard replay, voltmeter bound, and Tier 2 behavioural contract suite.
  * @scope
- * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
- * - Collects all 13 interactive presets in `STAGE1_EXPERIMENTS` (43 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `'f7b-extrinsic-doping': 800`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep derived from `f7-silicon-temperature` steps 0/2, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), and a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`).
+ * - Exports `RestatementEntry`, `KNOWN_GAP_RESTATEMENTS`, and re-exports collector types (`ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `F3EnergyThroughFieldSummary`, `L02PoyntingSmoothnessSummary`, `L07StoryboardGaussSummary`, `L12StoryboardContractSummary`, `L13StoryboardContractSummary`, `Tier1BondsV14JobSummary`, `Tier1BondsF4Summary`, `Tier1BondsF7Summary`, `Tier1RelationsF1Summary`, `Tier1RelationsF2Summary`, `Tier1RelationsF3Summary`, `SessionF2Polarity20VSummary`, `Tier1ConservationF63Summary`, `LessonContractsArtifact`) from `tests/long/helpers/lessonContractsCollect.ts`.
+ * - Collects all 13 interactive presets in `STAGE1_EXPERIMENTS` (43 step/stepless windows) across `SEEDS = [1, 2, 3]` on `WebGPUEngine` (`WARM_STEPS = 400`, `L02_INDUCTIVE_WARM_STEPS = 800` on `f2-field-before-flow`, `'f7b-extrinsic-doping': 800`, `WINDOW_STEPS = 600`) via `collectLessonContracts` (either on Dawn via `getTestDevice` or on RTX Chrome when `EC_GPU_SESSION_CDP` is set, sized by `parseRtxWorkers` / `EC_RTX_WORKERS`), plus a 1-seed smoke window on `sandbox-editor`, a 3-seed `T = 0.25 eV` vs `0.65 eV` sweep derived from `f7-silicon-temperature` steps 0/2, a 3-seed hollow-core coil transient on `f5-inductor`, a 3-seed 6,000-step PSU emission-wave Fano trace on `f1-wide-vs-narrow` Step 1 (`psuWaveContract`), and a 3-seed 34,649-step zero-bias equilibrium replay on `f2-field-before-flow` Step 0 (`zeroBiasContract`), a 3-seed `L03` Option `L03-A` constriction replay on `f1-wide-vs-narrow` (`400 + 1,400` steps, `l03NeckScaling`), and the `PERF-1` 13 relocated job kinds (`f3EnergyThroughField`, `l02PoyntingSmoothness`, `l07StoryboardGauss`, `l12StoryboardContract`, `l13StoryboardContract`, `tier1BondsV14`, `tier1BondsF4`, `tier1BondsF7`, `tier1RelationsF1`, `tier1RelationsF2`, `tier1RelationsF3`, `sessionF2Polarity20V`, `tier1ConservationF63`) making `126` default jobs.
  * - Writes `artifacts/long/lesson-contracts.json` (plus optional non-finite `stringifyWithNonFinite` output to `EC_LESSON_CONTRACTS_RAW_OUT`) and enforces adapter vendor matching (`EC_GPU_ADAPTER`), per-window finite raw/HUD means, `1.15x` voltmeter bounds (`V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`, `V_in`, `V_out`), Tier 2 relational/wave/zero-bias/wire-edge/pad-edge contracts (`L02`, `L03`, `L04`), the `L04` hardened DC dielectric-blocking gate (`l04DcStep1`), the 3-seed `L04` Step 3 anti-phase AC fundamental/RMS contract (`l04AcStep3`), storyboard relations (`L01`, `L06`, `L07`, `L08`, `L12`, `L13`), `L05` flyback bounds, and `G3-2`-isolated L01/L08 heterojunction conduction, depletion-widening and conductance-rectification checks (no open `PHYS-2B` `it.fails`).
  * @anti-scope
  * - Must never import CPU `Engine`, `src/sim/diagnostics.ts`, or `feasibility/` modules, and must never compare against stored empirical output snapshots (ADR-0021).
@@ -17,6 +17,7 @@
  * - EVERY closed `PHYS-2B` heterojunction contract SHALL read scalars whose positive finite companion norms (`Number.isFinite(val) && Math.abs(val) > 0`) are verified in the same `it(...)` test, and all GPU simulation SHALL execute in `beforeAll` with `0` async work inside `it` bodies (`G3-2`).
  * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
  * - THE lesson-contracts module SHALL assert `L06` NTC ratio `>= 5.0` with monotonic step `0..2` currents and thermometer rise plus step `3` semimetal collapse, `L07` steady `rN >= 5.0`, `rP >= 3.0`, `|I_N| > 2.5 |I_P|` with full-bar `meanRhoSites` bounds and positive companion norms plus sequential storyboard bounds, and `L08` Checkpoint `6B-1` `W_dep(3)/W_dep(0) >= 1.6` alongside `W_dep(3)/W_dep(2) >= 1.6`.
+ * - THE lesson-contracts module SHALL enforce the relocated 1-to-1 `PERF-1` bounds: `L06` `T(2) > T(0) + 0.25`, 3-seed `F3`/`L02` Poynting, `L07` `l07StoryboardGauss` morph/end-Gauss/bar-neutrality, `L12`/`L13` 1,920/2,200-step storyboards, `V14`/`F4`/`F7`/`F1`/`F2`/`F3` bonds and relations jobs, `sessionF2Polarity20V`, `tier1ConservationF63`, and `l08SteadyDc` `fwdFreeInVacuum === 0`, `revFreeInVacuum === 0`, and `mean(fwdNetCrossings) >= 6 * max(1, |mean(revNetCrossings)|)`, plus RTX-calibrated `tier1BondsF7` `r2 >= 0.90`.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -42,21 +43,34 @@ import {
   planPresetSteps,
   type ChannelContractSummary,
   type EdgeDensityContractSummary,
+  type F3EnergyThroughFieldSummary,
   type InductorTransientSummary,
+  type L02PoyntingSmoothnessSummary,
   type L03NeckScalingContractSummary,
   type L04AcStep3Summary,
   type L04DcConditionSummary,
   type L07ExtrinsicDopingSummary,
+  type L07StoryboardGaussSummary,
   type L08SteadyDcSummary,
+  type L12StoryboardContractSummary,
+  type L13StoryboardContractSummary,
   type L10MosfetSummary,
   type LessonContractsArtifact,
   type MetalTempSweepSummary,
   type PsuWaveBlockSummary,
   type PsuWaveContractSummary,
   type PsuWaveSeedSummary,
+  type SessionF2Polarity20VSummary,
   type SiliconTempSweepSummary,
   type StepContractSummary,
   type Tier1BilateralOhmicSummary,
+  type Tier1BondsF4Summary,
+  type Tier1BondsF7Summary,
+  type Tier1BondsV14JobSummary,
+  type Tier1ConservationF63Summary,
+  type Tier1RelationsF1Summary,
+  type Tier1RelationsF2Summary,
+  type Tier1RelationsF3Summary,
   type Tier1ZeroBiasEquilibriumSummary,
   type ZeroBiasContractSummary,
 } from './helpers/lessonContractsCollect.js';
@@ -64,21 +78,34 @@ import {
 export type {
   ChannelContractSummary,
   EdgeDensityContractSummary,
+  F3EnergyThroughFieldSummary,
   InductorTransientSummary,
+  L02PoyntingSmoothnessSummary,
   L03NeckScalingContractSummary,
   L04AcStep3Summary,
   L04DcConditionSummary,
   L07ExtrinsicDopingSummary,
+  L07StoryboardGaussSummary,
   L08SteadyDcSummary,
+  L12StoryboardContractSummary,
+  L13StoryboardContractSummary,
   L10MosfetSummary,
   LessonContractsArtifact,
   MetalTempSweepSummary,
   PsuWaveBlockSummary,
   PsuWaveContractSummary,
   PsuWaveSeedSummary,
+  SessionF2Polarity20VSummary,
   SiliconTempSweepSummary,
   StepContractSummary,
   Tier1BilateralOhmicSummary,
+  Tier1BondsF4Summary,
+  Tier1BondsF7Summary,
+  Tier1BondsV14JobSummary,
+  Tier1ConservationF63Summary,
+  Tier1RelationsF1Summary,
+  Tier1RelationsF2Summary,
+  Tier1RelationsF3Summary,
   Tier1ZeroBiasEquilibriumSummary,
   ZeroBiasContractSummary,
 };
@@ -362,6 +389,19 @@ let l07ExtrinsicDoping: L07ExtrinsicDopingSummary;
 let l08SteadyDc: L08SteadyDcSummary;
 let l10Mosfet: L10MosfetSummary;
 let metalTempSweep: MetalTempSweepSummary;
+let f3EnergyThroughField: F3EnergyThroughFieldSummary;
+let l02PoyntingSmoothness: L02PoyntingSmoothnessSummary;
+let l07StoryboardGauss: L07StoryboardGaussSummary;
+let l12StoryboardContract: L12StoryboardContractSummary;
+let l13StoryboardContract: L13StoryboardContractSummary;
+let tier1BondsV14: Tier1BondsV14JobSummary[];
+let tier1BondsF4: Tier1BondsF4Summary;
+let tier1BondsF7: Tier1BondsF7Summary;
+let tier1RelationsF1: Tier1RelationsF1Summary;
+let tier1RelationsF2: Tier1RelationsF2Summary;
+let tier1RelationsF3: Tier1RelationsF3Summary;
+let sessionF2Polarity20V: SessionF2Polarity20VSummary;
+let tier1ConservationF63: Tier1ConservationF63Summary;
 
 // Cached scalars verified in passing it(...) tests for companion it.fails(...) tests (rule G3-2)
 let tier2PadEdgeRatios:
@@ -414,6 +454,19 @@ beforeAll(async () => {
   l08SteadyDc = artifact.l08SteadyDc!;
   l10Mosfet = artifact.l10Mosfet!;
   metalTempSweep = artifact.metalTempSweep!;
+  f3EnergyThroughField = artifact.f3EnergyThroughField!;
+  l02PoyntingSmoothness = artifact.l02PoyntingSmoothness!;
+  l07StoryboardGauss = artifact.l07StoryboardGauss!;
+  l12StoryboardContract = artifact.l12StoryboardContract!;
+  l13StoryboardContract = artifact.l13StoryboardContract!;
+  tier1BondsV14 = artifact.tier1BondsV14!;
+  tier1BondsF4 = artifact.tier1BondsF4!;
+  tier1BondsF7 = artifact.tier1BondsF7!;
+  tier1RelationsF1 = artifact.tier1RelationsF1!;
+  tier1RelationsF2 = artifact.tier1RelationsF2!;
+  tier1RelationsF3 = artifact.tier1RelationsF3!;
+  sessionF2Polarity20V = artifact.sessionF2Polarity20V!;
+  tier1ConservationF63 = artifact.tier1ConservationF63!;
 
   const outPath = path.join('artifacts', 'long', 'lesson-contracts.json');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -780,6 +833,7 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     const t2 = getChannelMean('f7-silicon-temperature', 2, 'T_silicon');
     expect(t2).toBeGreaterThan(t1);
     expect(t1).toBeGreaterThan(t0);
+    expect(t2).toBeGreaterThan(t0 + 0.25);
     expect(t2).toBeGreaterThan(0.55);
     expect(i3).toBeGreaterThan(1.0);
     expect(i3).toBeGreaterThan(10 * Math.max(siliconTempSweep.iT025Mean, 1e-3));
@@ -902,9 +956,17 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(iP3).toBeLessThan(0.20);
   });
 
-  it('L08 (f8-pn-diode) 3-seed neutral-start steady DC rectification: |I_rev| < 0.02 A, mean I_fwd > 0.25 A and conductance ratio >= 10', () => {
+  it('L08 (f8-pn-diode) 3-seed neutral-start steady DC rectification: |I_rev| < 0.02 A, mean I_fwd > 0.25 A, conductance ratio >= 10, zero vacuum electrons, and net forward crossings >= 6x reverse', () => {
     expect(l08SteadyDc.iFwdSeedMeans).toHaveLength(3);
     expect(l08SteadyDc.iRevSeedMeans).toHaveLength(3);
+    expect(l08SteadyDc.fwdFreeInVacuumSeedMeans).toHaveLength(3);
+    expect(l08SteadyDc.revFreeInVacuumSeedMeans).toHaveLength(3);
+    expect(l08SteadyDc.fwdNetCrossingsSeedMeans).toHaveLength(3);
+    expect(l08SteadyDc.revNetCrossingsSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(l08SteadyDc.fwdFreeInVacuumSeedMeans[k]).toBe(0);
+      expect(l08SteadyDc.revFreeInVacuumSeedMeans[k]).toBe(0);
+    }
     const iFwdMean = mean(l08SteadyDc.iFwdSeedMeans);
     const iRevMean = mean(l08SteadyDc.iRevSeedMeans);
     expect(iFwdMean).toBeGreaterThan(0.25);
@@ -915,6 +977,11 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     // The binding conductance ratio algebraically implies
     // I_fwd / max(1e-4, |I_rev|) >= 21.67 > 20.0 at 13 V / 6 V bias.
     expect(iFwdMean / Math.max(1e-4, Math.abs(iRevMean))).toBeGreaterThan(20.0);
+    const fwdNetCrossingsMean = mean(l08SteadyDc.fwdNetCrossingsSeedMeans);
+    const revNetCrossingsMean = mean(l08SteadyDc.revNetCrossingsSeedMeans);
+    expect(fwdNetCrossingsMean).toBeGreaterThanOrEqual(
+      6 * Math.max(1, Math.abs(revNetCrossingsMean)),
+    );
   });
 
   it('L10 (f9-mosfet-transistor) 3-seed insulated-gate integrity and floating-body inversion: zero oxide carriers, net non-polarization crossing rate < 0.01 A and I_DS(+7.5 V) >= 3x I_DS(0 V)', () => {
@@ -998,6 +1065,220 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     for (const seedMean of l13Step1VOut!.gpuRawSeedMeans) {
       expect(Number.isFinite(seedMean)).toBe(true);
       expect(seedMean).toBeLessThanOrEqual(-0.3);
+    }
+  });
+
+  it('F3 (f3-energy-through-field) 3-seed inward Yee Poynting balance: bridgeShare < 0.05, intPoynting > 0.5, intBath > 0.5, balanceError <= 0.32', () => {
+    expect(f3EnergyThroughField.bridgeShareSeedMeans).toHaveLength(3);
+    expect(f3EnergyThroughField.intPoyntingSeedMeans).toHaveLength(3);
+    expect(f3EnergyThroughField.intBathSeedMeans).toHaveLength(3);
+    expect(f3EnergyThroughField.balanceErrorSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(f3EnergyThroughField.bridgeShareSeedMeans[k]!).toBeLessThan(0.05);
+      expectPositiveNorm(`F3 intPoynting seed=${k}`, f3EnergyThroughField.intPoyntingSeedMeans[k]!);
+      expectPositiveNorm(`F3 intBath seed=${k}`, f3EnergyThroughField.intBathSeedMeans[k]!);
+      expect(f3EnergyThroughField.intPoyntingSeedMeans[k]!).toBeGreaterThan(0.5);
+      expect(f3EnergyThroughField.intBathSeedMeans[k]!).toBeGreaterThan(0.5);
+      expect(f3EnergyThroughField.balanceErrorSeedMeans[k]!).toBeLessThanOrEqual(0.32);
+    }
+  });
+
+  it('L02 (f2-field-before-flow) Step 2 exterior Yee Poynting smoothness: 3-seed mean |S_ext| > 0.05, CV <= 0.30, max/mean <= 2.0', () => {
+    expect(l02PoyntingSmoothness.meanSSeedMeans).toHaveLength(3);
+    expect(l02PoyntingSmoothness.cvSeedMeans).toHaveLength(3);
+    expect(l02PoyntingSmoothness.maxOverMeanSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expectPositiveNorm(`L02 mean |S_ext| seed=${k}`, l02PoyntingSmoothness.meanSSeedMeans[k]!);
+      expect(l02PoyntingSmoothness.meanSSeedMeans[k]!).toBeGreaterThan(0.05);
+      expect(l02PoyntingSmoothness.cvSeedMeans[k]!).toBeLessThanOrEqual(0.30);
+      expect(l02PoyntingSmoothness.maxOverMeanSeedMeans[k]!).toBeLessThanOrEqual(2.0);
+    }
+  });
+
+  it('L07 (f7b-extrinsic-doping) storyboard morph Gauss reconciliation and bar neutrality: morphDiff < 1e-3, endGauss < 0.10, |rhoN| < 0.04, |rhoP| < 0.08 and positive bar norms', () => {
+    expect(l07StoryboardGauss.morphGaussDiffs).toHaveLength(2);
+    for (const diff of l07StoryboardGauss.morphGaussDiffs) {
+      expect(diff).toBeLessThan(1e-3);
+    }
+    expect(l07StoryboardGauss.stepEndGauss).toHaveLength(4);
+    for (const gauss of l07StoryboardGauss.stepEndGauss) {
+      expect(gauss).toBeLessThan(0.10);
+    }
+    expect(l07StoryboardGauss.barRhoNorms).toHaveLength(4);
+    expect(l07StoryboardGauss.barENorms).toHaveLength(4);
+    for (let s = 0; s < 4; s++) {
+      expectPositiveNorm(`L07 step ${s} bar rho norm`, l07StoryboardGauss.barRhoNorms[s]!);
+      expectPositiveNorm(`L07 step ${s} bar E norm`, l07StoryboardGauss.barENorms[s]!);
+    }
+    expect(l07StoryboardGauss.rhoSamples).toBe(30);
+    expect(Math.abs(l07StoryboardGauss.rhoN)).toBeLessThan(0.04);
+    expect(Math.abs(l07StoryboardGauss.rhoP)).toBeLessThan(0.08);
+    expectPositiveNorm('L07 step 3 N-bar rho norm', l07StoryboardGauss.nRhoNorm);
+    expectPositiveNorm('L07 step 3 P-bar rho norm', l07StoryboardGauss.pRhoNorm);
+    expectPositiveNorm('L07 step 3 bar E norm', l07StoryboardGauss.eNorm);
+  });
+
+  it('L12 (f10-rc-lowpass) storyboard contract: 1,920 steps, DC pass-through, AC attenuation |H| < 0.35, scope/AC sync and 96 Insulator slots', () => {
+    expect(l12StoryboardContract.stepsRun).toBe(1920);
+    expect(l12StoryboardContract.syncOk).toBe(true);
+    expect(Number.isFinite(l12StoryboardContract.vInDc)).toBe(true);
+    expect(Number.isFinite(l12StoryboardContract.vOutDc)).toBe(true);
+    expect(l12StoryboardContract.vInDc).toBeGreaterThan(4.5);
+    expect(l12StoryboardContract.vInDc).toBeLessThanOrEqual(9.20);
+    expect(l12StoryboardContract.vOutDc).toBeGreaterThan(1.5);
+    expect(l12StoryboardContract.vOutDc).toBeLessThanOrEqual(9.20);
+    expectPositiveNorm('L12 ampInAc', l12StoryboardContract.ampInAc);
+    expect(l12StoryboardContract.ampInAc).toBeGreaterThan(4.0);
+    expect(l12StoryboardContract.ampInAc).toBeLessThanOrEqual(9.20);
+    expectPositiveNorm('L12 ampOutAc', l12StoryboardContract.ampOutAc);
+    expect(l12StoryboardContract.ampOutAc).toBeLessThanOrEqual(9.20);
+    expect(Math.abs(l12StoryboardContract.gainAc)).toBeLessThan(0.35);
+    expect(l12StoryboardContract.insTotalSlots).toBe(96);
+    expect(l12StoryboardContract.insFreedSlots).toBe(0);
+  });
+
+  it('L13 (f11-rc-highpass) storyboard contract: 2,200 steps, DC block, -8 V edge minVOut < -1.5 V, AC passband |H| >= 0.35 and 140 Insulator slots', () => {
+    expect(l13StoryboardContract.stepsRun).toBe(2200);
+    expect(l13StoryboardContract.syncOk).toBe(true);
+    expect(Number.isFinite(l13StoryboardContract.vInDc)).toBe(true);
+    expect(Number.isFinite(l13StoryboardContract.vOutDc)).toBe(true);
+    expect(l13StoryboardContract.vInDc).toBeGreaterThan(5.0);
+    expect(Math.abs(l13StoryboardContract.vOutDc)).toBeLessThan(1.5);
+    expect(l13StoryboardContract.vInDc).toBeLessThanOrEqual(9.20);
+    expect(Math.abs(l13StoryboardContract.vOutDc)).toBeLessThanOrEqual(9.20);
+    expect(l13StoryboardContract.minVOutEdge).toBeLessThan(-1.5);
+    expectPositiveNorm('L13 step 1 |min V_out|', Math.abs(l13StoryboardContract.minVOutEdge));
+    expectPositiveNorm('L13 ampInAc', l13StoryboardContract.ampInAc);
+    expectPositiveNorm('L13 ampOutAc', l13StoryboardContract.ampOutAc);
+    expect(l13StoryboardContract.ampInAc).toBeGreaterThan(4.0);
+    expect(l13StoryboardContract.ampInAc).toBeLessThanOrEqual(9.20);
+    expect(l13StoryboardContract.ampOutAc).toBeGreaterThan(2.0);
+    expect(l13StoryboardContract.ampOutAc).toBeLessThanOrEqual(9.20);
+    expect(l13StoryboardContract.gainAc).toBeGreaterThanOrEqual(0.35);
+    expect(l13StoryboardContract.insTotalSlots).toBe(140);
+    expect(l13StoryboardContract.insFreedSlots).toBe(0);
+  });
+
+  it('Tier 1 3-seed V14 closed-box heterojunctions: energy drift <= 0.02, momentum drift < 1e-4, charge < 1e-4, zero oxide electrons and MADM |<I>| < 0.02 A', () => {
+    expect(tier1BondsV14).toHaveLength(12);
+    for (const geometry of ['Metal|Si', 'MADM', 'NP', 'Si|Ins'] as const) {
+      for (const seed of [1, 2, 3]) {
+        const entry = tier1BondsV14.find((e) => e.geometry === geometry && e.seed === seed);
+        expect(entry, `${geometry} seed ${seed}`).toBeDefined();
+        expectPositiveNorm(`${geometry} seed ${seed} energy0`, entry!.energy0);
+        expect(entry!.maxDrift).toBeLessThanOrEqual(0.02);
+        expect(entry!.maxMomentumDrift).toBeLessThan(1e-4);
+        expect(entry!.maxCharge).toBeLessThan(1e-4);
+        if (geometry === 'Si|Ins') {
+          expect(entry!.oxideFreeCount).toBe(0);
+        }
+        if (geometry === 'MADM' && seed === 1) {
+          expect(entry!.madmMeanI).not.toBeNull();
+          expect(entry!.madmMeanI!).toBeLessThan(0.02);
+        }
+      }
+    }
+  });
+
+  it('Tier 1 3-seed F4 parallel-plate capacitor: Insulator gap stores at least 1.30x the Vacuum-gap left-assembly charge', () => {
+    expect(tier1BondsF4.insulatorQSeedMeans).toHaveLength(3);
+    expect(tier1BondsF4.vacuumQSeedMeans).toHaveLength(3);
+    expect(tier1BondsF4.ratioSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expectPositiveNorm(`F4 insulatorQ seed=${k}`, tier1BondsF4.insulatorQSeedMeans[k]!);
+      expectPositiveNorm(`F4 vacuumQ seed=${k}`, tier1BondsF4.vacuumQSeedMeans[k]!);
+      expect(tier1BondsF4.ratioSeedMeans[k]!).toBeGreaterThanOrEqual(1.3);
+    }
+  });
+
+  it('Tier 1 F7 intrinsic Silicon Arrhenius ionization: slope in [-1.85, -1.15], R^2 >= 0.90, n_i(0.25) < 0.02 and positive carrier norms', () => {
+    expect(tier1BondsF7.meanFree).toHaveLength(5);
+    for (const n of tier1BondsF7.meanFree) {
+      expectPositiveNorm('F7 mean free carriers', n);
+    }
+    expect(tier1BondsF7.meanFree[4]!).toBeGreaterThan(tier1BondsF7.meanFree[0]!);
+    expect(tier1BondsF7.slope).toBeGreaterThanOrEqual(-1.85);
+    expect(tier1BondsF7.slope).toBeLessThanOrEqual(-1.15);
+    expect(tier1BondsF7.r2).toBeGreaterThanOrEqual(0.90);
+    expect(tier1BondsF7.niAt025).toBeLessThan(0.02);
+  });
+
+  it('Tier 1 3-seed F1 isothermal bath-coupled current scaling: 4 V/2 V and H=6/H=3 mean ratios in [1.6, 2.4]', () => {
+    expect(tier1RelationsF1.i2VSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF1.i4VSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF1.iH6SeedMeans).toHaveLength(3);
+    const i2VMean = mean(tier1RelationsF1.i2VSeedMeans);
+    const i4VMean = mean(tier1RelationsF1.i4VSeedMeans);
+    const iH6Mean = mean(tier1RelationsF1.iH6SeedMeans);
+    expectPositiveNorm('I(2 V) seed mean', i2VMean);
+    expectPositiveNorm('I(4 V) seed mean', i4VMean);
+    expectPositiveNorm('I(H = 6) seed mean', iH6Mean);
+    expect(i4VMean / i2VMean).toBeGreaterThanOrEqual(1.6);
+    expect(i4VMean / i2VMean).toBeLessThanOrEqual(2.4);
+    expect(iH6Mean / i2VMean).toBeGreaterThanOrEqual(1.6);
+    expect(iH6Mean / i2VMean).toBeLessThanOrEqual(2.4);
+  });
+
+  it('Tier 1 3-seed F2 signal arrival before charge drift: far-window drift exceeds 5 SD before near-contact electrons drift 1 site', () => {
+    expect(tier1RelationsF2.noiseSdSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF2.peakFarVxSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF2.endMeanDriftSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF2.tFarSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF2.maxTFarSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF2.dispAtTFarSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expectPositiveNorm(`F2 noiseSd seed=${k}`, tier1RelationsF2.noiseSdSeedMeans[k]!);
+      expectPositiveNorm(`F2 peakFarVx seed=${k}`, tier1RelationsF2.peakFarVxSeedMeans[k]!);
+      expectPositiveNorm(`F2 endMeanDrift seed=${k}`, tier1RelationsF2.endMeanDriftSeedMeans[k]!);
+      expect(tier1RelationsF2.endMeanDriftSeedMeans[k]!).toBeGreaterThan(0);
+      expect(tier1RelationsF2.tFarSeedMeans[k]).not.toBeNull();
+      expect(tier1RelationsF2.tFarSeedMeans[k]!).toBeLessThanOrEqual(
+        tier1RelationsF2.maxTFarSeedMeans[k]!,
+      );
+      expect(tier1RelationsF2.dispAtTFarSeedMeans[k]!).toBeLessThanOrEqual(1.0);
+    }
+  });
+
+  it('Tier 1 3-seed F3 resistiveLoop balance: vacuum-halo bridgeShare < 0.05, intPoynting > 0.5, intBath > 0.5, balanceError <= 0.32', () => {
+    expect(tier1RelationsF3.bridgeShareSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF3.intPoyntingSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF3.intBathSeedMeans).toHaveLength(3);
+    expect(tier1RelationsF3.balanceErrorSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expect(tier1RelationsF3.bridgeShareSeedMeans[k]!).toBeLessThan(0.05);
+      expectPositiveNorm(`F3 intPoynting seed=${k}`, tier1RelationsF3.intPoyntingSeedMeans[k]!);
+      expectPositiveNorm(`F3 intBath seed=${k}`, tier1RelationsF3.intBathSeedMeans[k]!);
+      expect(tier1RelationsF3.intPoyntingSeedMeans[k]!).toBeGreaterThan(0.5);
+      expect(tier1RelationsF3.intBathSeedMeans[k]!).toBeGreaterThan(0.5);
+      expect(tier1RelationsF3.balanceErrorSeedMeans[k]!).toBeLessThanOrEqual(0.32);
+    }
+  });
+
+  it('sessionF2Polarity20V: 2,000-step 20 V polarity flip keeps transfers > 20, Ex > 0.015 on both halves, and >= 60 free electrons per contact', () => {
+    expect(sessionF2Polarity20V.xferDelta).toBeGreaterThan(20);
+    expect(sessionF2Polarity20V.exLeftMean).toBeGreaterThan(0.015);
+    expect(sessionF2Polarity20V.exRightMean).toBeGreaterThan(0.015);
+    expect(sessionF2Polarity20V.free1).toBeGreaterThanOrEqual(60);
+    expect(sessionF2Polarity20V.free2).toBeGreaterThanOrEqual(60);
+  });
+
+  it('Tier 1 3-seed F6.3 dt-convergence: coarse 100-step drift < 0.05, |fineSlope| < 2.0e-4 and <= 0.5 * |coarseSlope| across seeds 11..13', () => {
+    expect(tier1ConservationF63.seeds).toEqual([11, 12, 13]);
+    expect(tier1ConservationF63.uf0SeedMeans).toHaveLength(3);
+    expect(tier1ConservationF63.coarseSlopeSeedMeans).toHaveLength(3);
+    expect(tier1ConservationF63.coarseMax100SeedMeans).toHaveLength(3);
+    expect(tier1ConservationF63.fineSlopeSeedMeans).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      expectPositiveNorm(`F6.3 seed=${tier1ConservationF63.seeds[k]} U_F(0)`, tier1ConservationF63.uf0SeedMeans[k]!);
+      expectPositiveNorm(
+        `F6.3 seed=${tier1ConservationF63.seeds[k]} |coarseSlope|`,
+        Math.abs(tier1ConservationF63.coarseSlopeSeedMeans[k]!),
+      );
+      expect(tier1ConservationF63.coarseMax100SeedMeans[k]!).toBeLessThan(0.05);
+      expect(Math.abs(tier1ConservationF63.fineSlopeSeedMeans[k]!)).toBeLessThan(2.0e-4);
+      expect(Math.abs(tier1ConservationF63.fineSlopeSeedMeans[k]!)).toBeLessThanOrEqual(
+        0.5 * Math.abs(tier1ConservationF63.coarseSlopeSeedMeans[k]!),
+      );
     }
   });
 });

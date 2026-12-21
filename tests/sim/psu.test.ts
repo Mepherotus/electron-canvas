@@ -1,3 +1,14 @@
+/**
+ * @module tests/sim/psu.test.ts — Host PSU, Dirichlet boundary, electrode discovery, CIC pad-overlap, exterior bridge elliptic-solver, and reservoir-slot unit/oracle tests (`B3`–`B7`).
+ * @scope Verifies electrode voltage mapping (`evaluateElectrodeVoltage` DC/AC ramp semantics), exact 4-quadrant dual-cell CIC overlap `w_pad` integration, sponge-disjoint exterior bridge fields (`buildElectrodeDriveData` B4 violation counter covering all edges, bounds, `Bz` distances, and `gVal !== 0`), and `populate` reservoir slot allocation per conduction pad.
+ * @anti-scope Must never import `Engine`, `src/webgpu/`, lesson presets' runtime physics, or store coupled simulation output snapshots; must never weaken the B4 `maxResidual < 1e-10` or sponge-clearance checks.
+ * @invariants
+ * - THE psu suite SHALL check every exterior bridge edge of every eligible `STAGE1_EXPERIMENTS` scene, `uniformStrip`, corner fallback, and single-pad grounded scene with zero violation counter entries and `maxResidual < 1e-10`.
+ * - THE psu suite SHALL verify exact CIC overlap area `N_sites` within `1e-12` and `padOverlapWeights` parity for `dx = 0.5` and `0.25`.
+ * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
+ * @see ../../docs/adr/0011-mur-absorbing-boundary-conditions-with-perimeter-sponge.md
+ */
+
 import { describe, it, expect } from 'vitest';
 import { createScene, paintRect, MaterialCode, type ElectrodeConfig } from '../../src/sim/scene.js';
 import { DEFAULT_WORLD, type WorldSettings } from '../../src/sim/world.js';
@@ -239,25 +250,32 @@ describe('Power Supply Unit (PSU) & Dirichlet Boundaries', () => {
         expect(br.avoidedSponge, label).toBe(true);
         expect(br.maxResidual, label).toBeLessThan(1e-10);
         expect(br.edges.length, label).toBeGreaterThan(0);
+        let violations = 0;
+        let firstViolation = '';
+        const record = (msg: string): void => {
+          if (violations === 0) firstViolation = `${label}: ${msg}`;
+          violations++;
+        };
         for (const { edgeIdx, gVal } of br.edges) {
-          expect(gVal, label).not.toBe(0);
+          if (gVal === 0) record(`gVal === 0 at edge ${edgeIdx}`);
           if (edgeIdx < nEx) {
             const i = edgeIdx % nx;
             const j = Math.floor(edgeIdx / nx);
-            expect(j, `${label} Ex j`).toBeGreaterThan(0);
-            expect(j, `${label} Ex j`).toBeLessThan(ny);
-            expect(bzDist(i, j - 1), `${label} Ex Bz(i,j-1)`).toBeGreaterThanOrEqual(4);
-            expect(bzDist(i, j), `${label} Ex Bz(i,j)`).toBeGreaterThanOrEqual(4);
+            if (!(j > 0)) record(`Ex j>0 at edge ${edgeIdx} (j=${j})`);
+            if (!(j < ny)) record(`Ex j<ny at edge ${edgeIdx} (j=${j})`);
+            if (!(bzDist(i, j - 1) >= 4)) record(`Ex Bz(i,j-1) sponge at edge ${edgeIdx}`);
+            if (!(bzDist(i, j) >= 4)) record(`Ex Bz(i,j) sponge at edge ${edgeIdx}`);
           } else {
             const rel = edgeIdx - nEx;
             const i = rel % stride;
             const j = Math.floor(rel / stride);
-            expect(i, `${label} Ey i`).toBeGreaterThan(0);
-            expect(i, `${label} Ey i`).toBeLessThan(nx);
-            expect(bzDist(i - 1, j), `${label} Ey Bz(i-1,j)`).toBeGreaterThanOrEqual(4);
-            expect(bzDist(i, j), `${label} Ey Bz(i,j)`).toBeGreaterThanOrEqual(4);
+            if (!(i > 0)) record(`Ey i>0 at edge ${edgeIdx} (i=${i})`);
+            if (!(i < nx)) record(`Ey i<nx at edge ${edgeIdx} (i=${i})`);
+            if (!(bzDist(i - 1, j) >= 4)) record(`Ey Bz(i-1,j) sponge at edge ${edgeIdx}`);
+            if (!(bzDist(i, j) >= 4)) record(`Ey Bz(i,j) sponge at edge ${edgeIdx}`);
           }
         }
+        expect(violations, firstViolation).toBe(0);
       }
     };
 

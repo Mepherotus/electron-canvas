@@ -1,6 +1,6 @@
 /**
  * @module tests/gpu/engine.test.ts — GPU verification for `WebGPUEngine` charge conservation, Gauss's law residual, energy conservation, same-seed determinism, uniform controls, and dynamic site-material updates.
- * @scope Verifies exact charge and bounded `gaussError` with pump active, conducting-box energy conservation via `snapshotEnergy`, byte-identical same-seed buffer determinism vs differing-seed divergence, `setSource`/`setSwitchOpen`/`setExternalField`/`setSurroundingsTemperature`/`warmup`/`resetCrossingCounters`, and `updateSiteMaterials` on `buildSimState` scenes.
+ * @scope Verifies exact charge and bounded `gaussError` with pump active, conducting-box energy conservation via `snapshotEnergy`, byte-identical same-seed buffer determinism vs differing-seed divergence, `setSource`/`setSwitchOpen`/`setExternalField`/`setSurroundingsTemperature`/`warmup`/`resetCrossingCounters`, `flushDiagnostics` fresh-map and unavailable-slot fallback oracles, and `updateSiteMaterials` on `buildSimState` scenes.
  * @anti-scope Must never import `Engine`, call `syncTo`, or run CPU lockstep parity comparisons.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
@@ -221,6 +221,75 @@ describe('WebGPUEngine full step & conservation', () => {
           expect(snapAfterReset.counters[i]).toBe(0);
         }
       } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('flushDiagnostics awaits the fresh diagnostic map after stepping with an active probe', async () => {
+    await withValidationScope(device, async () => {
+      const scene = loopWithSwitchScene(4);
+      const state = buildSimState(scene);
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        gpu.setSource(1, true);
+        gpu.updateProbes([
+          {
+            type: 'voltmeter',
+            ax: 5,
+            ay: 15.5,
+            bx: 16,
+            by: 15.5,
+          },
+        ]);
+        const before = await gpu.flushDiagnostics();
+        gpu.step(4);
+        const flushed = await gpu.flushDiagnostics();
+        expect(flushed.seq ?? 0).toBeGreaterThan(before.seq ?? 0);
+        expectPositiveNorm('flushed.probeResults[0]', flushed.probeResults[0]);
+        for (const slot of gpu.state.diagnosticRing.slots) {
+          expect(slot.pendingPromise).toBeUndefined();
+        }
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('flushDiagnostics calls onSubmittedWorkDone once when no diagnostic slot is free', async () => {
+    await withValidationScope(device, async () => {
+      const scene = loopWithSwitchScene(4);
+      const state = buildSimState(scene);
+      const gpu = await WebGPUEngine.create(device, state);
+      const ring = gpu.state.diagnosticRing;
+      const saved = ring.slots.map((s) => ({
+        state: s.state,
+        pendingPromise: s.pendingPromise,
+      }));
+      try {
+        for (const s of ring.slots) {
+          s.state = 'inFlight';
+          s.pendingPromise = undefined;
+        }
+        const queue = device.queue;
+        const original = queue.onSubmittedWorkDone.bind(queue);
+        let calls = 0;
+        const spy = (): Promise<void> => {
+          calls++;
+          return original();
+        };
+        (queue as unknown as { onSubmittedWorkDone: () => Promise<void> }).onSubmittedWorkDone = spy;
+        try {
+          await gpu.flushDiagnostics();
+        } finally {
+          (queue as unknown as { onSubmittedWorkDone: () => Promise<void> }).onSubmittedWorkDone = original;
+        }
+        expect(calls).toBe(1);
+      } finally {
+        for (let i = 0; i < ring.slots.length; i++) {
+          ring.slots[i]!.state = saved[i]!.state;
+          ring.slots[i]!.pendingPromise = saved[i]!.pendingPromise;
+        }
         gpu.destroy();
       }
     });

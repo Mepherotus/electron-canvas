@@ -41,5 +41,8 @@ export const DEFAULT_CONTROL_TIMEOUT_MS: number;
 export function resolveControlTimeoutMs(rawJson: unknown, opts: ControlTimeoutOptions): number;
 export function resolveMutantTimeoutMs(opts: Pick<ControlTimeoutOptions, 'timeoutMs'>, durationMs: number, pool: number): number;
 export function parseArgs(argv: readonly string[]): ParsedRunnerArgs;
+export function createVitestConfigResolver(
+  listFiles: (config: string) => Promise<string[]> | string[],
+): (targetTest: string) => Promise<string | null>;
 export const WEBGPU_ERROR_PATTERNS: readonly RegExp[];
 export { buildMutatedFileContent, isUnder, validateSpec, type MutationPatch } from './mutation-precheck.mjs';

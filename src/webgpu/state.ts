@@ -1,9 +1,9 @@
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
- * @scope Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
+ * @scope Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readBuffersPacked`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.
  * @anti-scope Must never issue concurrent `mapAsync` calls via `Promise.all` on Dawn; must never import the CPU solver (`Engine`), UI DOM modules, or the Node-only `webgpu` npm package; must never allocate 0-byte `GPUBuffer` objects.
  * @invariants
- * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL await `readBuffer()` calls sequentially one by one to prevent native Dawn C++ mutex/staging corruption.
+ * - WHEN `readSnapshot()` reads back GPU buffers, THE state module SHALL copy all buffers into ONE shared `COPY_DST | MAP_READ` staging buffer via `readBuffersPacked()` with 4-byte-aligned disjoint offsets and await exactly ONE sequential `staging.mapAsync(GPUMapMode.READ)` (per `docs/adr/0012` December 2026 amendment, never `Promise.all`).
  * - IF a particle, spot, or contact array has length 0, THEN THE state module SHALL allocate a minimum dummy buffer size (`>= 4` bytes or 1 stride) so WebGPU bind group creation never fails on 0-byte bindings.
  * - THE state module SHALL manage a 2-buffer diagnostic staging ring (`diagnosticRing`) with `'free' | 'inFlight'` slot state tracking, releasing all staging buffers on `destroy()`.
  * - WHEN `destroy()` is called on `GpuState`, THE state module SHALL destroy all managed `GPUBuffer` instances.
@@ -1012,17 +1012,69 @@ export class GpuState {
     return copy;
   }
 
-  async readSnapshot(): Promise<GpuSnapshot> {
-    const electronBuf = await this.readBuffer(this.buffers.electrons);
-    const nucleusBuf = await this.readBuffer(this.buffers.nuclei);
-    const slotOccBuf = await this.readBuffer(this.buffers.slotOccupant);
-    const fieldEbBuf = await this.readBuffer(this.buffers.fieldEB);
-    const fieldJBuf = await this.readBuffer(this.buffers.fieldJ);
-    const rhoBuf = await this.readBuffer(this.buffers.rho);
-    const phiBuf = await this.readBuffer(this.buffers.phi);
-    const stepStateBuf = await this.readBuffer(this.buffers.stepState);
-    const counterBuf = await this.readBuffer(this.buffers.counterAcc);
+  async readBuffersPacked(buffers: ReadonlyArray<GPUBuffer>): Promise<ArrayBuffer[]> {
+    const offsets = new Array<number>(buffers.length);
+    let totalSize = 0;
+    for (let i = 0; i < buffers.length; i++) {
+      offsets[i] = totalSize;
+      totalSize += (buffers[i]!.size + 3) & ~3;
+    }
+    const staging = this.device.createBuffer({
+      size: Math.max(4, totalSize),
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    try {
+      const enc = this.device.createCommandEncoder();
+      for (let i = 0; i < buffers.length; i++) {
+        enc.copyBufferToBuffer(
+          buffers[i]!,
+          0,
+          staging,
+          offsets[i]!,
+          buffers[i]!.size,
+        );
+      }
+      this.device.queue.submit([enc.finish()]);
+      await staging.mapAsync(GPUMapMode.READ);
+      const mapped = staging.getMappedRange();
+      const out: ArrayBuffer[] = new Array<ArrayBuffer>(buffers.length);
+      for (let i = 0; i < buffers.length; i++) {
+        const off = offsets[i]!;
+        out[i] = mapped.slice(off, off + buffers[i]!.size);
+      }
+      return out;
+    } finally {
+      try {
+        staging.unmap();
+      } catch {
+        // Ignore if mapping never resolved
+      }
+      staging.destroy();
+    }
+  }
 
+  async readSnapshot(): Promise<GpuSnapshot> {
+    const [
+      electronBuf,
+      nucleusBuf,
+      slotOccBuf,
+      fieldEbBuf,
+      fieldJBuf,
+      rhoBuf,
+      phiBuf,
+      stepStateBuf,
+      counterBuf,
+    ] = await this.readBuffersPacked([
+      this.buffers.electrons,
+      this.buffers.nuclei,
+      this.buffers.slotOccupant,
+      this.buffers.fieldEB,
+      this.buffers.fieldJ,
+      this.buffers.rho,
+      this.buffers.phi,
+      this.buffers.stepState,
+      this.buffers.counterAcc,
+    ]);
 
     const electrons = unpackElectrons(electronBuf, this.counts.electrons);
     const nuclei = unpackNuclei(nucleusBuf, this.counts.nuclei);

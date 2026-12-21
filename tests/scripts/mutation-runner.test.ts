@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/mutation-runner.test.ts — Regression tests for the 3-state mutation runner (`scripts/mutation-runner.mjs`).
- * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder`, `classify`, `resolveControlTimeoutMs`, `resolveMutantTimeoutMs` and `parseArgs`; runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, the Vite overlay (no `src/` writes, runtime relative imports, `overlay_not_loaded`), pool determinism, signal teardown, and `--recover` for stale, live, unreadable and manifest-less locks.
+ * @scope Unit-tests `buildMutatedFileContent`, `validateSpec`, `isUnder`, `classify`, `resolveControlTimeoutMs`, `resolveMutantTimeoutMs`, `parseArgs` and `createVitestConfigResolver` (config-list cache hits); runs the real runner end to end in disposable git repositories to check KILLED / SURVIVED / INVALID classification, the report receipt, the unmutated control run, pre-flight refusals, the Vite overlay (no `src/` writes, runtime relative imports, `overlay_not_loaded`), pool determinism, signal teardown, and `--recover` for stale, live, unreadable and manifest-less locks.
  * @anti-scope Must never run the runner against this repository's `src/`; every end-to-end case uses a temp repo from `tests/scripts/helpers/tmpRepo.ts`.
  * @invariants
  * - THE tests SHALL fail if a test assertion failure is not classified KILLED, a passing suite not SURVIVED, or a tsc error / snippet mismatch / new WebGPU error not INVALID.
@@ -10,6 +10,7 @@
  * - THE tests SHALL fail if a hardened report does not record whether the TypeScript pre-check ran.
  * - THE tests SHALL fail if a run changes any byte or mtime under `src/`, if a mutated module with runtime relative imports is not KILLED, or if a mutant whose bytes were never served reports a verdict.
  * - THE tests SHALL fail if pool size changes a verdict or the report order, or if SIGTERM leaves a child process alive.
+ * - THE tests SHALL fail if target-test Vitest config resolution spawns `vitest list` more than once per config across cache hits.
  * @see ../../scripts/mutation-runner.mjs
  */
 
@@ -22,6 +23,7 @@ import {
   DEFAULT_CONTROL_TIMEOUT_MS,
   buildMutatedFileContent,
   classify,
+  createVitestConfigResolver,
   isUnder,
   parseArgs,
   resolveControlTimeoutMs,
@@ -192,13 +194,32 @@ describe('control and mutant timeout separation', () => {
   });
 });
 
+describe('vitest config resolution cache', () => {
+  it('spawns vitest list once per config across multiple target tests', async () => {
+    const calls: string[] = [];
+    const listed: Record<string, string[]> = {
+      'vitest.config.ts': ['tests/a.test.ts', 'tests/b.test.ts'],
+      'vitest.gpu.config.ts': ['tests/gpu/c.test.ts'],
+    };
+    const resolve = createVitestConfigResolver(async (config: string) => {
+      calls.push(config);
+      return listed[config] ?? [];
+    });
+    expect(await resolve('tests/a.test.ts')).toBe('vitest.config.ts');
+    expect(await resolve('tests/b.test.ts')).toBe('vitest.config.ts');
+    expect(await resolve('tests/gpu/c.test.ts')).toBe('vitest.gpu.config.ts');
+    expect(await resolve('tests/missing.test.ts')).toBeNull();
+    expect(calls).toEqual(['vitest.config.ts', 'vitest.gpu.config.ts']);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // End to end, in a disposable repository
 // ---------------------------------------------------------------------------
 
 const FIXTURE = {
   'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, noEmit: true, skipLibCheck: true, types: [] }, include: ['src/**/*'] }),
-  'vitest.config.ts': "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: ['tests/**/*.test.ts'] } });\n",
+  'vitest.config.ts': "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: ['tests/**/*.test.ts'], pool: 'threads', poolOptions: { threads: { singleThread: true, minThreads: 1, maxThreads: 1 } } } });\n",
   'src/m.ts': 'export function clamp(x: number): number {\n  if (x > 10) return 10;\n  return x;\n}\nexport const unused = 1;\n',
   'tests/m.test.ts': "import { expect, it } from 'vitest';\nimport { clamp } from '../src/m.js';\nit('clamps', () => {\n  expect(clamp(20)).toBe(10);\n  expect(clamp(3)).toBe(3);\n});\n",
 };
@@ -272,7 +293,7 @@ describe('mutation runner end to end', () => {
     const r = setup({ 'tests/m.test.ts': "import { expect, it } from 'vitest';\nit('already broken', () => { expect(1).toBe(2); });\n" });
     r.write('docs/audits/C-mutants.json', JSON.stringify([MUTANTS[0]]));
     r.commit('spec');
-    const res = runRunner(r, 'docs/audits/C-mutants.json', '--stage', 'baseline');
+    const res = runRunner(r, 'docs/audits/C-mutants.json', '--stage', 'baseline', '--skip-typecheck');
     expect(res.status).toBe(1);
     expect(res.stderr).toMatch(/Control run of tests\/m\.test\.ts .* fails on the unmutated tree/);
     expect(existsSync(join(r.root, 'docs/audits/C-mutation-report.json'))).toBe(false);
@@ -328,7 +349,7 @@ describe('mutation runner end to end', () => {
       const r = setup();
       const file = join(r.root, 'src/m.ts');
       const before = [readFileSync(file, 'utf8'), statSync(file).mtimeMs];
-      runSpec(r, 'B', [MUTANTS[0], MUTANTS[1]]);
+      runSpec(r, 'B', [MUTANTS[0], MUTANTS[1]], '--skip-typecheck');
       expect([readFileSync(file, 'utf8'), statSync(file).mtimeMs]).toEqual(before);
       expect(existsSync(join(r.root, '.mutation-backup'))).toBe(false);
     }, 240_000);
@@ -348,7 +369,7 @@ describe('mutation runner end to end', () => {
 
     it('reports overlay_not_loaded when the target test never imports the target', () => {
       const r = setup({ ...IMPORT_FIXTURE, 'tests/other.test.ts': "import { expect, it } from 'vitest';\nit('ignores the target', () => { expect(1).toBe(1); });\n" });
-      const res = runSpec(r, 'O', [{ ...IMPORT_MUTANT, id: 'O1', targetTest: 'tests/other.test.ts' }]);
+      const res = runSpec(r, 'O', [{ ...IMPORT_MUTANT, id: 'O1', targetTest: 'tests/other.test.ts' }], '--skip-typecheck');
       expect(res.status).toBe(1);
       expect(results(r, 'O').O1).toMatchObject({ status: 'INVALID', reason: 'overlay_not_loaded' });
     }, 240_000);
@@ -356,9 +377,9 @@ describe('mutation runner end to end', () => {
     it('gives the same verdicts in spec order at pool sizes 1 and 4', () => {
       const r = setup();
       const spec = [MUTANTS[1], MUTANTS[0], MUTANTS[3], MUTANTS[2]];
-      runSpec(r, 'P', spec, '--node-pool', '1');
+      runSpec(r, 'P', spec, '--node-pool', '1', '--skip-typecheck');
       const serial = results(r, 'P');
-      runSpec(r, 'P', spec, '--node-pool', '4');
+      runSpec(r, 'P', spec, '--node-pool', '4', '--skip-typecheck');
       const pooled = results(r, 'P');
       expect(Object.keys(pooled)).toEqual(['S1', 'K1', 'N1', 'T1']);
       expect(Object.fromEntries(Object.entries(pooled).map(([k, v]) => [k, v.status]))).toEqual(Object.fromEntries(Object.entries(serial).map(([k, v]) => [k, v.status])));
@@ -373,7 +394,7 @@ describe('mutation runner end to end', () => {
       const spec = [{ ...slow, id: 'W1', originalSnippet: 'if (x > 10)', mutatedSnippet: 'if (x > 11)' }, { ...slow, id: 'W2', originalSnippet: 'if (x > 10)', mutatedSnippet: 'if (x > 12)' }];
       r.write('docs/audits/W-mutants.json', JSON.stringify(spec));
       r.commit('spec');
-      const child = spawn(process.execPath, [join(r.root, RUNNER), 'docs/audits/W-mutants.json', '--stage', 'baseline'], { cwd: r.root, env: childEnv(), stdio: 'ignore' });
+      const child = spawn(process.execPath, [join(r.root, RUNNER), 'docs/audits/W-mutants.json', '--stage', 'baseline', '--skip-typecheck'], { cwd: r.root, env: childEnv(), stdio: 'ignore' });
       const exited = new Promise<number | null>((done) => child.on('close', done));
       const workers = (): number[] => readdirSync(r.root).filter((f) => f.startsWith('pid-')).map((f) => Number(f.slice(4)));
       expect(await waitFor(() => workers().length === 2, 90_000)).toBe(true);

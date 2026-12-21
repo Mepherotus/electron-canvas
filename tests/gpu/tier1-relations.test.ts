@@ -1,7 +1,7 @@
 /**
- * @module tests/gpu/tier1-relations.test.ts — ADR-0021 Tier 1 relational GPU physics verification (`F1` current scaling, `F2` signal arrival before charge drift, and `F3` discrete Yee Poynting energy balance) on `uniformStrip`, `vacuumBox`, and `resistiveLoop`.
- * @scope Verifies isothermal bath-coupled (`heatExchangeRate: 0.5`, 3000-step window) 3-seed `F1` voltage scaling (`mean I(4 V) / mean I(2 V)` in `[1.6, 2.4]`) and `F1` width scaling (`mean I(H=6) / mean I(H=3)` in `[1.6, 2.4]`), 3-seed `F2` signal arrival before charge drift (`tFar <= 5 L / c` over an 80-snapshot $t = 10.0$ scan after 200 warmup + 60 baseline snapshots, with collective net near-contact charge drift `|mean(x - x0)| <= 1` site at `tFar` and positive 400-step forward drift), vacuum dual-Yee Poynting `O(dt^2)` conservation, and 3-seed `resistiveLoop` Poynting-vs-Joule/bath `F3` balance (`balanceError <= 0.32`, `subBoxBridgeShare < 0.05`) with zero stored golden reference numbers.
- * @anti-scope Must never import `Engine`, lesson presets, or CPU `feasibility/` runners; must never store coupled simulation output snapshots.
+ * @module tests/gpu/tier1-relations.test.ts — Fast Dawn Tier 1 relational smoke checks retained from `F3`: vacuum dual-Yee Poynting `O(dt^2)` conservation and the 1-seed `resistiveLoop` Poynting-vs-Joule/bath balance (`balanceError <= 0.32`, `subBoxBridgeShare < 0.05`); full 3-seed `F1`/`F2`/`F3` relational contracts live in `tests/long/lesson-contracts.test.ts`.
+ * @scope Verifies 1-seed `resistiveLoop` `F3` balance (`intPoynting > 0.5`, `intBath > 0.5`, `balanceError <= 0.32`, positive companion norms), vacuum dual-Yee Poynting `O(dt^2)` conservation (`< 5e-4` at `dt = 0.025`, `>= 3.5x` reduction at `dt = 0.0125`), and the `kBlock = 25` sliding-endpoint vacuum-halo box.
+ * @anti-scope Must never import `Engine`, lesson presets, or CPU `feasibility/` runners; must never store coupled simulation output snapshots; full 3-seed relational scaling/arrival contracts live in `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY relational assertion SHALL pair with a positive companion norm via `expectPositiveNorm`.
@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
-import { uniformStrip, uniformStripCounter, vacuumBox, resistiveLoop } from './helpers/microScenes.js';
+import { vacuumBox, resistiveLoop } from './helpers/microScenes.js';
 import { buildSimState } from '../../src/sim/simState.js';
 import { CANONICAL_LESSON_WORLD, type WorldSettings } from '../../src/sim/world.js';
 import type { Scene } from '../../src/sim/scene.js';
@@ -41,205 +41,12 @@ afterAll(() => {
 async function stepDrained(gpu: WebGPUEngine, totalSteps: number): Promise<void> {
   let done = 0;
   while (done < totalSteps) {
-    const chunk = Math.min(200, totalSteps - done);
+    const chunk = Math.min(100, totalSteps - done);
     gpu.step(chunk);
     done += chunk;
     await gpu.state.device.queue.onSubmittedWorkDone();
   }
 }
-
-async function measureStripCurrent(L: number, H: number, V: number, seed = 1): Promise<number> {
-  const scene = uniformStrip(L, H, V, seed);
-  const state = buildSimState(scene, { ...CANONICAL_LESSON_WORLD, heatExchangeRate: 0.5 });
-  state.crossingCounters.push(uniformStripCounter(L, H));
-
-  const gpu = await WebGPUEngine.create(device, state);
-  try {
-    await stepDrained(gpu, 500);
-    const snap0 = await gpu.readSnapshot();
-    const c0 = snap0.counters[0];
-
-    await stepDrained(gpu, 3000);
-    const snap1 = await gpu.readSnapshot();
-    const c1 = snap1.counters[0];
-
-    return Math.abs(c1 - c0) / 3000;
-  } finally {
-    gpu.destroy();
-  }
-}
-
-const mean = (values: readonly number[]): number =>
-  values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
-
-const baseStripCurrentCache = new Map<number, Promise<number>>();
-function getBaseStripCurrent(seed: number): Promise<number> {
-  let pending = baseStripCurrentCache.get(seed);
-  if (!pending) {
-    pending = measureStripCurrent(20, 3, 2, seed);
-    baseStripCurrentCache.set(seed, pending);
-  }
-  return pending;
-}
-
-function meanFarVx(bound: Uint32Array, x: Float32Array, vx: Float32Array): number {
-  let sum = 0;
-  let count = 0;
-  for (let i = 0; i < bound.length; i++) {
-    if (bound[i] === 0 && x[i] >= 36 && x[i] < 46) {
-      sum += vx[i];
-      count++;
-    }
-  }
-  return count > 0 ? sum / count : 0;
-}
-
-describe('Tier 1 Relational Oracles on uniformStrip (F1, F2)', () => {
-  it(
-    'F1 isothermal bath-coupled voltage scaling: doubling strip voltage (4 V vs 2 V at H = 3, heatExchangeRate = 0.5) scales 3-seed mean current by [1.6, 2.4]',
-    async () => {
-      await withValidationScope(device, async () => {
-        const i2V: number[] = [];
-        const i4V: number[] = [];
-        for (const seed of [1, 2, 3]) {
-          i2V.push(await getBaseStripCurrent(seed));
-          i4V.push(await measureStripCurrent(20, 3, 4, seed));
-        }
-        expectPositiveNorm('I(2 V) seed mean', mean(i2V));
-        expectPositiveNorm('I(4 V) seed mean', mean(i4V));
-
-        const ratio = mean(i4V) / mean(i2V);
-        expect(ratio).toBeGreaterThanOrEqual(1.6);
-        expect(ratio).toBeLessThanOrEqual(2.4);
-      });
-    },
-    600_000,
-  );
-
-  it(
-    'F1 isothermal bath-coupled width scaling: doubling strip width (H = 6 vs H = 3 at 2 V, heatExchangeRate = 0.5) scales 3-seed mean current by [1.6, 2.4]',
-    async () => {
-      await withValidationScope(device, async () => {
-        const iH3: number[] = [];
-        const iH6: number[] = [];
-        for (const seed of [1, 2, 3]) {
-          iH3.push(await getBaseStripCurrent(seed));
-          iH6.push(await measureStripCurrent(20, 6, 2, seed));
-        }
-        expectPositiveNorm('I(H = 3) seed mean', mean(iH3));
-        expectPositiveNorm('I(H = 6) seed mean', mean(iH6));
-
-        const ratio = mean(iH6) / mean(iH3);
-        expect(ratio).toBeGreaterThanOrEqual(1.6);
-        expect(ratio).toBeLessThanOrEqual(2.4);
-      });
-    },
-    600_000,
-  );
-
-  it(
-    'F2 signal arrival before charge drift: far-window drift velocity exceeds 5 SD before near-contact electrons drift 1 site across 3 seeds',
-    async () => {
-      await withValidationScope(device, async () => {
-        const L = 40;
-        const H = 8;
-        const V = 8;
-
-        for (const seed of [1, 2, 3]) {
-          const scene = uniformStrip(L, H, V, seed);
-          scene.source = { voltage: V, on: false };
-          const state = buildSimState(scene, CANONICAL_LESSON_WORLD);
-          const dt = state.world.dt;
-          const maxTFar = (5 * L) / state.world.c;
-
-          const gpu = await WebGPUEngine.create(device, state);
-          try {
-            gpu.step(200);
-            let lastPreSnap = await gpu.readSnapshot();
-
-            const preSamples: number[] = [];
-            for (let s = 0; s < 60; s++) {
-              gpu.step(5);
-              lastPreSnap = await gpu.readSnapshot();
-              preSamples.push(
-                meanFarVx(
-                  lastPreSnap.electrons.bound,
-                  lastPreSnap.electrons.x,
-                  lastPreSnap.electrons.vx,
-                ),
-              );
-            }
-
-            let noiseMean = 0;
-            for (const v of preSamples) noiseMean += v;
-            noiseMean /= preSamples.length;
-
-            let noiseVar = 0;
-            for (const v of preSamples) noiseVar += (v - noiseMean) ** 2;
-            const noiseSd = Math.sqrt(noiseVar / (preSamples.length - 1));
-            expectPositiveNorm(`F2 pre-switch noiseSd (seed=${seed})`, noiseSd);
-
-            const nearIndices: number[] = [];
-            for (let i = 0; i < lastPreSnap.electrons.bound.length; i++) {
-              if (
-                lastPreSnap.electrons.bound[i] === 0 &&
-                lastPreSnap.electrons.x[i] >= 6 &&
-                lastPreSnap.electrons.x[i] < 14
-              ) {
-                nearIndices.push(i);
-              }
-            }
-            expect(nearIndices.length).toBeGreaterThan(0);
-
-            const nearX0 = nearIndices.map((idx) => lastPreSnap.electrons.x[idx]);
-
-            gpu.setSource(V, true);
-
-            const threshold = noiseMean + 5 * noiseSd;
-            let tFar: number | null = null;
-            let dispAtTFar = Number.POSITIVE_INFINITY;
-            let endMeanDrift = 0;
-            let peakFarVx = 0;
-
-            for (let s = 1; s <= 80; s++) {
-              gpu.step(5);
-              const snap = await gpu.readSnapshot();
-              const farVx = meanFarVx(snap.electrons.bound, snap.electrons.x, snap.electrons.vx);
-              if (Math.abs(farVx) > peakFarVx) peakFarVx = Math.abs(farVx);
-
-              if (tFar === null && farVx > threshold) {
-                tFar = s * 5 * dt;
-                let sumSignedDisp = 0;
-                for (let k = 0; k < nearIndices.length; k++) {
-                  sumSignedDisp += snap.electrons.x[nearIndices[k]] - nearX0[k];
-                }
-                dispAtTFar = Math.abs(sumSignedDisp / nearIndices.length);
-              }
-
-              if (s === 80) {
-                let sumEndDisp = 0;
-                for (let k = 0; k < nearIndices.length; k++) {
-                  sumEndDisp += snap.electrons.x[nearIndices[k]] - nearX0[k];
-                }
-                endMeanDrift = sumEndDisp / nearIndices.length;
-              }
-            }
-
-            expectPositiveNorm(`F2 peak farVx (seed=${seed})`, peakFarVx);
-            expectPositiveNorm(`F2 400-step near-contact net drift (seed=${seed})`, endMeanDrift);
-            expect(endMeanDrift).toBeGreaterThan(0);
-            expect(tFar).not.toBeNull();
-            expect(tFar!).toBeLessThanOrEqual(maxTFar);
-            expect(dispAtTFar).toBeLessThanOrEqual(1.0);
-          } finally {
-            gpu.destroy();
-          }
-        }
-      });
-    },
-    240_000,
-  );
-});
 
 function subBoxBridgeShare(scene: Scene, world: WorldSettings, box: YeeSubBox): number {
   const drive = buildElectrodeDriveData(scene, world);
@@ -290,13 +97,13 @@ async function measureSubBoxBalance(
   const gpu = await WebGPUEngine.create(device, state);
   try {
     const ctx = evaluatorContext(state);
-    gpu.step(warmSteps);
+    await stepDrained(gpu, warmSteps);
     const sampleCount = Math.round(windowSteps / every);
     const u: number[] = [];
     const phi: number[] = [];
     const bath: number[] = [];
     for (let k = 0; k <= sampleCount; k++) {
-      if (k > 0) gpu.step(every);
+      if (k > 0) await stepDrained(gpu, every);
       const snap = await gpu.readSnapshot();
       const energy = subBoxEnergyAndBathPower(snap, ctx, box);
       u.push(energy.total);
@@ -411,7 +218,7 @@ describe('Tier 1 F3 discrete Yee Poynting theorem', () => {
   );
 
   it(
-    'resistiveLoop 3-seed F3 balance: inward Poynting influx matches EM/matter/bath energy change within 32%',
+    'resistiveLoop 1-seed F3 smoke: inward Poynting influx matches EM/matter/bath energy change within 32%',
     async () => {
       await withValidationScope(device, async () => {
         const box: YeeSubBox = { i0: 24, i1: 56, j0: 31, j1: 39 };
@@ -420,17 +227,16 @@ describe('Tier 1 F3 discrete Yee Poynting theorem', () => {
         const share = subBoxBridgeShare(seedProbe, probeState.world, box);
         expect(share).toBeLessThan(0.05);
 
-        for (const seed of [1, 2, 3]) {
-          const scene = resistiveLoop(seed, 6.0);
-          const balance = await measureSubBoxBalance(scene, box, 600, 1200, 4, 25);
-          expectPositiveNorm(`intPoynting (seed=${seed})`, balance.intPoynting);
-          expectPositiveNorm(`intBath (seed=${seed})`, balance.intBath);
-          expect(balance.intPoynting).toBeGreaterThan(0.5);
-          expect(balance.intBath).toBeGreaterThan(0.5);
-          expect(balance.balanceError).toBeLessThanOrEqual(0.32);
-        }
+        const seed = 1;
+        const scene = resistiveLoop(seed, 6.0);
+        const balance = await measureSubBoxBalance(scene, box, 600, 1200, 4, 25);
+        expectPositiveNorm(`intPoynting (seed=${seed})`, balance.intPoynting);
+        expectPositiveNorm(`intBath (seed=${seed})`, balance.intBath);
+        expect(balance.intPoynting).toBeGreaterThan(0.5);
+        expect(balance.intBath).toBeGreaterThan(0.5);
+        expect(balance.balanceError).toBeLessThanOrEqual(0.32);
       });
     },
-    600_000,
+    300_000,
   );
 });
