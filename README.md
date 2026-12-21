@@ -89,7 +89,9 @@ The app ships the curated lessons below (the authoritative list and count is `le
 | 8 | `f7b-extrinsic-doping` | Donor electron conduction versus acceptor vacancy hopping ([ADR-0005](docs/adr/0005-non-particle-holes-as-bond-vacancies.md)). |
 | 9 | `f8-pn-diode` | Depletion, built-in barrier, forward/reverse bias and rectification. |
 | 10 | `f9-mosfet-transistor` | An insulated gate field induces a channel between source and drain with zero gate current. |
-| 11 | `sandbox-editor` | Open sandbox with every brush, probes, world settings and lesson authoring. |
+| 11 | `f10-rc-lowpass` | Series resistor and shunt capacitor pass DC and slow AC while shunting fast AC through displacement current. |
+| 12 | `f11-rc-highpass` | Series capacitor blocks steady DC and transmits fast AC across the dielectric gap to the load. |
+| 13 | `sandbox-editor` | Open sandbox with every brush, probes, world settings and lesson authoring. |
 
 Which lessons currently meet their physics targets, and which are being fixed, is tracked phase by phase in [docs/IMPLEMENTATION-LADDER.md](docs/IMPLEMENTATION-LADDER.md).
 

@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/repo-tools.test.ts — Regression tests for the `repo-tools` MCP logic and the Goldfish guard.
- * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic`, the `debt-ledger` gate and `goldfishDecision` (including bounded brace globs, `docs/llms.txt`, and `index.html`), in disposable repositories with a stub `language_server` and a fake ladder.
+ * @scope Tests `requireAllowlisted`, `parseGoldfishReport`, `quotaFromUserStatus`, every dispatch and complete action, `resolve_goldfish`, `restore_locks`, `graph_semantic`, the `debt-ledger` gate, `detectWorkerCheckpoint` (including ignoring Elephant's pre-dispatch `docs(<ID>):` commit), and `goldfishDecision` (including bounded brace globs, Claude own `tool-results` spills, `docs/CURRICULUM-GEOMETRIES.md`, `docs/llms.txt`, and `index.html`), in disposable repositories with a stub `language_server` and a fake ladder.
  * @anti-scope Must never reach a real Hub or start a real conversation: `home` always points at a temp directory holding the stub.
  * @invariants
  * - THE tests SHALL fail if a `claude-*` model is accepted, if the Hub token appears in any tool result, or if a dispatch runs without its pre-conditions.
@@ -1598,6 +1598,27 @@ describe('repo tools', () => {
       await expect(workerAt(clean)).resolves.toBe('W2_IMPL_IN_PROGRESS');
     });
 
+    it('ignores Elephant pre-dispatch docs(<ID>) commits at W1_START_AND_BASELINE, and advances once a Worker commit lands after baseHead', async () => {
+      const e = setup({ mutationGate: '{"required":true,"failures":["no hardened report"]}' });
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY'));
+      e.r.write(`docs/audits/${ID}-mutants.json`, '{"schemaVersion":2,"mutants":[]}\n');
+      e.r.commit(`docs(${ID}): lock spec and resolve Goldfish review`);
+      const baseHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: e.r.root, encoding: 'utf8' }).stdout.trim();
+      // Even without activeDispatches.worker, a docs-only pre-dispatch commit stays at W1_START_AND_BASELINE after `ladder start`.
+      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
+      // With activeDispatches.worker.baseHead recorded at the pre-dispatch commit, still stays at W1_START_AND_BASELINE.
+      await e.tools.ladderAction({ action: 'switch_role', role: 'worker', host: 'dsh' });
+      const reg = JSON.parse(readFileSync(join(e.r.root, '.agent/tmp/model-registry.json'), 'utf8'));
+      reg.activeDispatches.worker = { model: 'deepseek-flash', host: 'dsh', family: 'deepseek', phaseId: ID, baseHead, ts: new Date().toISOString() };
+      writeFileSync(join(e.r.root, '.agent/tmp/model-registry.json'), JSON.stringify(reg, null, 2));
+      await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
+      // Once a Worker commits after baseHead (even a docs-only phase commit), checkpoint advances to W3_MUTATION_GATE.
+      e.r.write('docs/architecture.md', '# updated\n');
+      e.r.commit(`docs(${ID}): update architecture docs`);
+      await expect(workerAt(e)).resolves.toBe('W3_MUTATION_GATE');
+    });
+
     it('names the checkpoint in a resumed Worker prompt', async () => {
       const e = setup();
       e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
@@ -1979,6 +2000,8 @@ describe('goldfishDecision', () => {
     expect(search('/repo/feasibility')).toBe('deny');
     expect(search('/repo/docs/adr')).toBe('allow');
     expect(search('/repo/docs/KNOWN-INCONSISTENCIES.md')).toBe('allow');
+    expect(search('/repo/docs/CURRICULUM-GEOMETRIES.md')).toBe('allow');
+    expect(search('/repo/docs/CURRICULUM-GEOMETRIES.md.bak')).toBe('deny');
     expect(search('/repo/.github/workflows/ci.yml')).toBe('allow');
     expect(search('/repo/artifacts/long/lesson-contracts.json')).toBe('allow');
     expect(search('/repo/package.json')).toBe('allow');
@@ -2197,6 +2220,14 @@ describe('goldfishDecision for a multi-agent Claude Goldfish', () => {
     expect(g2('LS', { path: '.agent/tmp' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
     expect(g2('Read', { file_path: 'src/ui/app.ts' }).decision).toBe('allow');
     expect(g2('Grep', { pattern: 'x', path: 'src' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'lp-zsym', path: 'docs/CURRICULUM-GEOMETRIES.md' }).decision).toBe('allow');
+    expect(g2('Read', { file_path: '/home/u/.claude/projects/ec/s1/tool-results/toolu_01abc.txt' }).decision).toBe('allow');
+    expect(coordinator('Read', { file_path: '/home/u/.claude/projects/ec/s1/tool-results/toolu_01abc.txt' }).decision).toBe('allow');
+    expect(g2('Read', { file_path: '/home/u/.claude/projects/ec/s2/tool-results/toolu_01abc.txt' }).decision).toBe('deny');
+    expect(g2('Read', { file_path: '/home/u/.claude/projects/ec/s1/tool-results/../s1.jsonl' }).decision).toBe('deny');
+    expect(g2('Read', { file_path: '/home/u/.claude/projects/ec/s1/s1.jsonl' }).decision).toBe('deny');
+    expect(g2('Write', { file_path: '/home/u/.claude/projects/ec/s1/tool-results/toolu_01abc.txt', content: 'x' }).decision).toBe('deny');
+    expect(g2('Bash', { command: 'cat /home/u/.claude/projects/ec/s1/tool-results/toolu_01abc.txt' }).decision).toBe('deny');
     expect(g2('Read', { file_path: 'docs/IMPLEMENTATION-LADDER.md' }).decision).toBe('deny');
     expect(as('general-purpose')('Read', { file_path: 'src/ui/app.ts' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
   });

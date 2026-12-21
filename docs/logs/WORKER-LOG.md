@@ -706,4 +706,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Followed the dispatch prompt's explicit `W1_START_AND_BASELINE` and the handoff's resume rule; treated the checkpoint output as advisory.
 - **Suspected cause:** `mcp__repo-tools__ladder_query` `worker_checkpoint` reports failure-driven checkpoint without checking whether any `W2`–`W4` implementation work exists.
 - **Proposed fix:** `repo-tools` worker checkpoint heuristic → require dirty `src/`/`tests/` or an existing mutation report before reporting `W3_MUTATION_GATE`; otherwise return `W1_START_AND_BASELINE`.
-- **Status:** open
+- **Status:** adopted → `.agents/tools/repo-tools/src/core.mjs` (`hasWorkerCommit` / `detectWorkerCheckpoint` ignores Elephant's pre-dispatch `docs(<ID>):` commit and counts post-`baseHead` commits) + `tests/scripts/repo-tools.test.ts`

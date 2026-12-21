@@ -29,6 +29,7 @@
  * - WHEN `complete_goldfish` or `resolve_goldfish` finishes and `scripts/export-audit-artifacts.mjs` exists, THE repo tools SHALL run it for that phase, and `resolve_goldfish` SHALL regenerate the slice first, so the reviewer's files carry the resolved spec; an export failure SHALL be reported and SHALL NOT change the gate.
  * - WHEN `complete_worker` runs, THE repo tools SHALL record a `debt-ledger` gate whose `ok` is true only when `debt-gate <ID>` returns parsed `{ open, failures }` with both arrays empty, so `OPEN` §3 rows owned by `<ID>` block closeout.
  * - WHEN `complete_worker` passes and `package.json` defines `scripts['build:single']`, THE repo tools SHALL invoke `node scripts/build-singlefile.mjs --phase <ID>` best-effort and return `shareBundle` path and size metadata without altering the gate verdict.
+ * - WHEN `detectWorkerCheckpoint` checks whether Worker implementation commits exist for `<ID>`, THE repo tools SHALL count any commit matching `(<ID>)` strictly after the active Worker dispatch's `baseHead`, and SHALL ignore pre-dispatch `docs(<ID>): ...` commits whose changed files stay exclusively under `docs/` or `graphify-out/`, so Elephant's pre-dispatch commit never skips `W1_START_AND_BASELINE`.
  * @see ../../../../scripts/ladder.ts
  * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../../../scripts/mutation-precheck.mjs
@@ -1942,6 +1943,24 @@ export function createRepoTools(options) {
     return res.status === 0 ? res.stdout.trim() : '';
   };
 
+  /** True when git history holds a Worker-authored commit for `id`, ignoring Elephant's pre-dispatch `docs(<ID>): ...` commit. */
+  const hasWorkerCommit = (id) => {
+    const activeWorker = readRegistry().activeDispatches?.worker;
+    const rawBase = activeWorker?.phaseId === id ? activeWorker.baseHead : null;
+    const baseHead = rawBase && /^[0-9a-f]{7,40}$/i.test(String(rawBase)) && gitOutput('rev-parse', '--verify', `${rawBase}^{commit}`) !== '' ? String(rawBase) : null;
+    if (baseHead && gitOutput('log', '-1', '--oneline', '--fixed-strings', `--grep=(${id})`, `${baseHead}..HEAD`) !== '') return true;
+    const lines = gitOutput('log', '--format=%H %s', '--fixed-strings', `--grep=(${id})`).split('\n').filter((line) => line.trim() !== '');
+    for (const line of lines) {
+      const spaceIdx = line.indexOf(' ');
+      const sha = spaceIdx === -1 ? line : line.slice(0, spaceIdx);
+      const subject = spaceIdx === -1 ? '' : line.slice(spaceIdx + 1);
+      if (!/^docs\(/i.test(subject)) return true;
+      const files = gitOutput('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha).split('\n').filter(Boolean);
+      if (files.some((file) => !file.startsWith('docs/') && !file.startsWith('graphify-out/'))) return true;
+    }
+    return false;
+  };
+
   /** Where a Worker stands. Dirty work or a `WIP <ID>` stash is continued, never reverted (Worker Contract item 3). */
   const detectWorkerCheckpoint = (phaseId) => {
     const id = requirePhase(phaseId);
@@ -1952,7 +1971,7 @@ export function createRepoTools(options) {
     const stashed = gitOutput('stash', 'list', '--fixed-strings', `--grep=WIP ${id}`) !== '';
     if (status !== 'IN_PROGRESS' && status !== 'BLOCKED' && !stashed) return { ...base, checkpoint: 'W1_START_AND_BASELINE' };
     if (dirty || stashed) return { ...base, checkpoint: 'W2_IMPL_IN_PROGRESS', dirty, stashed };
-    if (gitOutput('log', '-1', '--oneline', '--fixed-strings', `--grep=(${id})`) === '') return { ...base, checkpoint: 'W1_START_AND_BASELINE' };
+    if (!hasWorkerCommit(id)) return { ...base, checkpoint: 'W1_START_AND_BASELINE' };
     const failures = mutationGate(id).result?.failures ?? ['unreadable mutation gate'];
     return { ...base, checkpoint: failures.length > 0 ? 'W3_MUTATION_GATE' : 'W4_CLOSEOUT', failures };
   };

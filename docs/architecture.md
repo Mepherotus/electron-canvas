@@ -173,7 +173,7 @@ Every preset and custom scene configuration must satisfy all criteria in `checkS
 ## 5. Curated Curriculum Presets & Teacher Lesson Authoring
 
 ### 5.1 Curated Curriculum Presets (`src/ui/experiments.ts`)
-The application includes 12 curated lessons accessible via the experiment picker (`STAGE1_EXPERIMENTS`). `lessons/*.json` is generated from this array by `npm run export:lessons`; edit `src/ui/experiments.ts`, never the JSON. Lesson titles below are paraphrased; the exact titles live in `lessons/index.json`.
+The application includes 14 curated lessons accessible via the experiment picker (`STAGE1_EXPERIMENTS`). `lessons/*.json` is generated from this array by `npm run export:lessons`; edit `src/ui/experiments.ts`, never the JSON. Lesson titles below are paraphrased; the exact titles live in `lessons/index.json`.
 
 | Preset ID | Title | Core Physical Principle |
 | :--- | :--- | :--- |
@@ -188,7 +188,9 @@ The application includes 12 curated lessons accessible via the experiment picker
 | `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | Visual comparison of N-type conduction (free donor electrons drifting through conduction band) vs. P-type conduction (bound valence electrons hopping into vacant acceptor bond slots). |
 | `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | Spontaneous diffusion creates built-in potential barrier and carrier depletion region; conducts under forward bias ($+V$), blocks under reverse bias ($-V$), rectifies AC sine waves. |
 | `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | Third-terminal capacitive insulated Gate electrode modulates channel inversion layer across gate oxide; controls Source–Drain current ($I_D$) with zero Gate current ($I_G = 0$). |
-| `sandbox-editor` | 11. Open Sandbox Editor (Teacher / Authoring Mode) | Unrestricted open canvas with all 10 material brushes (`ALL_BRUSHES`), custom electrode placement, and teacher lesson authoring modal. |
+| `f10-rc-lowpass` | 11. RC Low-Pass Filter (Integrator & Frequency Cutoff) | Series intrinsic-Silicon resistor and shunt parallel-plate capacitor pass DC and low-frequency AC (`f = 0.005`) while shunting high-frequency AC (`f = 0.05`) through displacement current. |
+| `f11-rc-highpass` | 12. RC High-Pass Filter (Differentiator & DC Blocking) | Series parallel-plate capacitor blocks steady DC (`V_out ≈ 0`) while passing fast AC (`f = 0.05`) across the dielectric gap to the shunt intrinsic-Silicon load. |
+| `sandbox-editor` | 13. Open Sandbox Editor (Teacher / Authoring Mode) | Unrestricted open canvas with all 10 material brushes (`ALL_BRUSHES`), custom electrode placement, and teacher lesson authoring modal. |
 
 ### 5.2 Teacher Lesson Authoring UI (`#dialog-author-lesson`)
 When Teacher Unlock mode is toggled (`#btn-teacher-unlock`), instructors gain access to the lesson authoring dialog (`#dialog-author-lesson`, opened via `#btn-edit-lesson` in `index.html` and managed in `src/ui/app.ts`):
@@ -205,7 +207,7 @@ Experiment state serialization (`src/ui/share.ts`) provides full offline portabi
   - `scene`: Grid dimensions ($W \times H$), RNG seed, power supply parameters ($V_{\text{source}}$, on/off, switch, boundary), a single RLE-compressed Base64Url material array (dopants are material codes `Donor = 4` and `Acceptor = 5`, not a separate doping layer), and the electrode configuration array.
   - `layers`: Bitmask of visible display layers.
   - `probes`: Active diagnostic probes (voltmeters, ammeters, thermometers) with exact coordinates.
-  - `stepIndex?`, `surroundingsTemperature?`, `activeDockTab?`, `scopeMode?`, `voltageMapMode?`, `spotlightRect?`: Active storyboard step and view-state fields (`voltageMapMode` validates as `'potential' | 'rho'`, captured alongside `scopeMode` in teacher keyframes and reset to `'potential'` on steps that omit it).
+  - `stepIndex?`, `surroundingsTemperature?`, `activeDockTab?`, `scopeMode?`, `voltageMapMode?`, `scopeAvgSteps?`, `scopeTimePerDiv?`, `spotlightRect?`: Active storyboard step and view-state fields (`voltageMapMode` validates as `'potential' | 'rho'`, `scopeAvgSteps` as integer `[1, 4096]`, and `scopeTimePerDiv` as finite `(0, 1000]`; captured alongside `scopeMode` in teacher keyframes and reset to defaults `'potential'` / `512` / `1.0` on steps that omit them).
   - `guidance?`: Authored lesson guidance markdown.
   - `prediction?`: Authored `SerializedPredictionQuestion` or `null` if explicitly omitted.
   - `uiProfile?`: Authored `SerializedUIProfileOverride` controlling student-facing controls.

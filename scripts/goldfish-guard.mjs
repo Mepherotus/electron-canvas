@@ -16,8 +16,8 @@
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
  * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
  * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
- * - WHILE a lock is active, THE guard SHALL confine search tools — a Glob by its `path` and `pattern` together, and a Grep by its `path` and safe `glob` together (bounded single-level brace expansion, rejecting absolute paths, `..` segments, whitespace, top-level commas, `!`, nested/empty braces and over 32 expansions, with every expanded branch inside the searchable roots) — to `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/llms.txt`, `.github/workflows/`, `artifacts/long/`, `.agents/tools/`, `.agents/hooks.json`, `.claude/settings.json`, `AGENTS.md`, `index.html`, `docs/audits/*-mutants.json`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`, plus `Grep`/`grep_search` on a stage's own phase review files and coordinator `Grep` on `COORDINATOR_READS`.
- * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/`; another session's output and every transcript stay denied.
+ * - WHILE a lock is active, THE guard SHALL confine search tools — a Glob by its `path` and `pattern` together, and a Grep by its `path` and safe `glob` together (bounded single-level brace expansion, rejecting absolute paths, `..` segments, whitespace, top-level commas, `!`, nested/empty braces and over 32 expansions, with every expanded branch inside the searchable roots) — to `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/CURRICULUM-GEOMETRIES.md`, `docs/llms.txt`, `.github/workflows/`, `artifacts/long/`, `.agents/tools/`, `.agents/hooks.json`, `.claude/settings.json`, `AGENTS.md`, `index.html`, `docs/audits/*-mutants.json`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`, plus `Grep`/`grep_search` on a stage's own phase review files and coordinator `Grep` on `COORDINATOR_READS`.
+ * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/` and let Claude `Read` open only the calling session's own spilled tool output under `.claude/projects/<project>/<sessionId>/tool-results/`; another session's output, memory files, and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
  */
@@ -31,6 +31,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const AUDIT_ARGS_CHARS = 4096;
 const FREE_TEXT_ARGS = ['Prompt', 'Content', 'Message', 'content', 'new_string', 'old_string', 'prompt', 'description'];
 const SPILLED_OUTPUT = /(?:^|\/)\.gemini\/antigravity(?:-cli)?\/brain\/([0-9a-f-]+)\/\.system_generated\/steps\/\d+\/output\.txt$/;
+const CLAUDE_SPILLED_OUTPUT = /(?:^|\/)\.claude\/projects\/[^/]+\/([A-Za-z0-9_-]+)\/tool-results\/[A-Za-z0-9._-]+\.(?:txt|json|out|log)$/;
 
 const FORBIDDEN_STEMS = [
   [/IMPLEMENTATION-?LADDER/i, 'the ladder'],
@@ -57,7 +58,7 @@ const AGENT_KEYS = new Set(['description', 'prompt', 'subagent_type', 'name', 'r
 const STAGE_AGENT = /^goldfish-g([1-5])$/;
 const COORDINATOR_READS = new Set([GOLDFISH_LOG, 'docs/logs/README.md', 'AGENTS.md', '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md']);
 const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
-const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|docs\/llms\.txt|\.github\/workflows|artifacts\/long|\.agents\/tools)(?:\/|$)|^(?:AGENTS\.md|index\.html|\.claude\/settings\.json|\.agents\/hooks\.json|docs\/audits\/[A-Za-z0-9._*-]+-mutants\.json|package\.json|tsconfig(?:\*|\.[A-Za-z0-9_*-]+)?\.json|vitest(?:\*|\.[A-Za-z0-9_*-]+)?\.config\.[cm]?ts)$/;
+const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|docs\/CURRICULUM-GEOMETRIES\.md|docs\/llms\.txt|\.github\/workflows|artifacts\/long|\.agents\/tools)(?:\/|$)|^(?:AGENTS\.md|index\.html|\.claude\/settings\.json|\.agents\/hooks\.json|docs\/audits\/[A-Za-z0-9._*-]+-mutants\.json|package\.json|tsconfig(?:\*|\.[A-Za-z0-9_*-]+)?\.json|vitest(?:\*|\.[A-Za-z0-9_*-]+)?\.config\.[cm]?ts)$/;
 
 /**
  * Expands a bounded single-level brace glob, rejecting whitespace, `!`, `..` path segments,
@@ -112,15 +113,22 @@ export function expandSafeBraces(glob, maxExpansions = 32) {
   return expanded;
 }
 
-const isOwnSpill = (name, value, conversationId) =>
-  name === 'read_file' && Boolean(conversationId) && typeof value === 'string' && !value.split('/').includes('..') && SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
+const isOwnSpill = (name, value, conversationId) => {
+  if (!conversationId || typeof value !== 'string' || value.includes('\\') || value.split('/').includes('..')) return false;
+  if (name === 'read_file') return SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
+  if (name === 'Read') return CLAUDE_SPILLED_OUTPUT.exec(value)?.[1] === conversationId;
+  return false;
+};
 
 /** Decides one tool call. `lock` is the parsed lock file; `agentType` is a Claude subagent's `agent_type`, null for the coordinator. Returns `{ decision, reason?, rule? }`. */
 export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationId = null, agentType = null) {
   const name = String(toolCall?.name ?? '');
   const args = { ...(toolCall?.args ?? {}) };
   for (const key of FREE_TEXT_ARGS) delete args[key];
-  if (isOwnSpill(name, args.Path, conversationId)) delete args.Path;
+  const ownAntigravitySpill = name === 'read_file' && isOwnSpill(name, args.Path, conversationId);
+  const ownClaudeSpill = name === 'Read' && isOwnSpill(name, args.file_path, conversationId);
+  if (ownAntigravitySpill) delete args.Path;
+  if (ownClaudeSpill) delete args.file_path;
   const text = JSON.stringify(args);
   const deny = (rule, reason) => ({ decision: 'deny', rule, reason: `Goldfish lock on ${lock.phaseId}: ${reason}` });
 
@@ -176,7 +184,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
       if (GREP_TOOL.test(name) && COORDINATOR_READS.has(searchTarget())) return { decision: 'allow' };
       return deny('coordinator-scope', 'the coordinator starts the stages and searches only COORDINATOR_READS.');
     }
-    if (name === 'Read') {
+    if (name === 'Read' && !ownClaudeSpill) {
       const target = relativeTo(args.file_path ?? '');
       const ownInput = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice|goldfish-prompt)\\.md$`);
       if (!COORDINATOR_READS.has(target) && !ownInput.test(target)) return deny('coordinator-scope', 'the coordinator reads only its prompt, the slice, AGENTS.md, the Goldfish Contract and the log files; the stages read the code.');
@@ -199,7 +207,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     };
     const ownReviewFile = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice\\.md|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`);
     const scopeAllowed = (scope) => (GREP_TOOL.test(name) && ownReviewFile.test(scope)) || SEARCHABLE_ROOT.test(scope);
-    const searchRootMessage = 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, index.html, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts.';
+    const searchRootMessage = 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, docs/CURRICULUM-GEOMETRIES.md, docs/llms.txt, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, index.html, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts.';
     const isGlobTool = /^glob$/i.test(name);
     const isGrepTool = GREP_TOOL.test(name);
     const globString = isGlobTool ? args.pattern : isGrepTool ? args.glob : undefined;
