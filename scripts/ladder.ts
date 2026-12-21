@@ -1,10 +1,10 @@
 #!/usr/bin/env tsx
 /**
- * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/IMPLEMENTATION-LADDER.md`.
- * @scope Owns `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `formatOpenDebtSection`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/ladder/`.
+ * @scope Owns `LADDER_DIR_REL`, `LADDER_INDEX_REL`, `LADDER_PHASES_REL`, `LADDER_DIR`, `LADDER_INDEX_PATH`, `LADDER_PHASES_DIR`, `PHASE_ID_PATTERN`, `LadderDocument`, `loadLadder`, `saveLadder`, `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `formatOpenDebtSection`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
- * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/IMPLEMENTATION-LADDER.md` while ignoring fenced template placeholders (`<ID>`).
+ * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/ladder/phases/*.md` ordered canonically by `docs/ladder/INDEX.md` while ignoring fenced template placeholders (`<ID>`).
  * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
  * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `gemini-4-neon-*` / `Gemini 4 Neon`, `gemini-helium-*` / `Gemini Helium`, `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`, `deepseek-flash` / `DeepSeek 4.1 Flash`, and legacy `Gemini Argon`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
@@ -21,7 +21,8 @@
  * - WHEN `note` is invoked, THE ladder CLI SHALL normalize embedded newlines onto a single `[Handoff Note]` bullet line and add the note after the last entry of the section, so file order is chronological, the later note wins (Worker Contract rule 1), and `verifyLadderFirewall` never sees unprefixed continuation lines.
  * - WHEN the CLI writes free text into the ladder, THE ladder CLI SHALL keep it literal through `replaceLiteral`, so `$&`, `$$`, `` $` `` and `$'` never act as replacement patterns.
  * - WHEN `--no-clip` is passed on `process.argv`, THE ladder CLI SHALL suppress `clip.exe` clipboard spawning while still printing full envelopes to stdout.
- * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL deterministically update `docs/IMPLEMENTATION-LADDER.md` and preserve schema validity.
+ * - WHEN `start <ID>`, `done <ID>`, `status-set <ID> <STATUS>`, `mark ...`, `note <ID> "<text>"`, or `scaffold <ID> "<Title>"` is invoked, THE ladder CLI SHALL refuse when `dirErrors` is non-empty, validate phase IDs against `PHASE_ID_PATTERN` (rejecting `..`), and perform surgical per-file writes under `docs/ladder/` while preserving schema validity.
+ * - WHEN `loadLadder` encounters a missing `INDEX.md` or `phases/` directory, case-insensitive filename collisions, orphan `phases/*.md` files, missing Matrix-referenced phase files, filename/header ID mismatches, or multi-block phase files, THE ladder CLI SHALL record them in `dirErrors` without throwing raw `ENOENT` and SHALL exclude invalid files from `phases[]`.
  * - WHEN `validate` is invoked while `.mutation-lock.json` exists, THE ladder CLI SHALL first run `node scripts/mutation-runner.mjs --recover` and SHALL fail if recovery is refused (live run) or `src/` is still dirty afterwards.
  * - WHEN a phase is marked DONE (`done`, `status-set ... DONE`, `mark ... as DONE`) and `docs/audits/<ID>-mutants.json` exists, THE ladder CLI SHALL refuse unless `checkMutationGate` passes: the report exists, `srcTreeClean === true`, `stages.hardened.counts.INVALID === 0`, `stages.hardened.counts.SURVIVED === 0`, `mutantsSha256` matches the current spec, and `git status --porcelain -- src/` is empty.
  * - WHEN a phase with its own `docs/audits/<ID>-mutants.json` is marked DONE, THE ladder CLI SHALL also refuse if `src/` or `tests/`, outside `CONFIG.stalenessExcludeGlobs`, differ from that report's `gitHead`.
@@ -36,7 +37,7 @@
  * @see ./mutation-runner.mjs
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { dirname, posix, relative, resolve } from 'node:path';
@@ -69,8 +70,192 @@ export const CONFIG = {
   typecheckInputs: ['*.ts', '*.tsx', '*.mts', '*.cts', 'tsconfig.json', 'package-lock.json'] as readonly string[],
 } as const;
 
-export const LADDER_PATH = resolve(process.cwd(), 'docs/IMPLEMENTATION-LADDER.md');
+export const LADDER_DIR_REL = 'docs/ladder';
+export const LADDER_INDEX_REL = 'docs/ladder/INDEX.md';
+export const LADDER_PHASES_REL = 'docs/ladder/phases';
+export const PHASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export const LADDER_DIR = resolve(process.cwd(), LADDER_DIR_REL);
+export const LADDER_INDEX_PATH = resolve(process.cwd(), LADDER_INDEX_REL);
+export const LADDER_PHASES_DIR = resolve(process.cwd(), LADDER_PHASES_REL);
 export const KNOWN_INCONSISTENCIES_PATH = resolve(process.cwd(), 'docs/KNOWN-INCONSISTENCIES.md');
+
+export interface LadderDocument {
+  indexMd: string;
+  phases: PhaseNode[];
+  phaseFiles: Map<string, string>;
+  dirErrors: string[];
+}
+
+function isValidPhaseId(id: string): boolean {
+  return PHASE_ID_PATTERN.test(id) && !id.includes('..');
+}
+
+/**
+ * Loads the split ladder directory (`docs/ladder/INDEX.md` + `docs/ladder/phases/*.md`)
+ * in canonical Master Execution Matrix row order without throwing raw `ENOENT`.
+ */
+export function loadLadder(root: string = process.cwd()): LadderDocument {
+  const indexPath = resolve(root, LADDER_INDEX_REL);
+  const phasesDir = resolve(root, LADDER_PHASES_REL);
+  const dirErrors: string[] = [];
+  const phaseFiles = new Map<string, string>();
+  const phases: PhaseNode[] = [];
+
+  const indexExists = existsSync(indexPath) && statSync(indexPath).isFile();
+  const phasesExists = existsSync(phasesDir) && statSync(phasesDir).isDirectory();
+  if (!indexExists) {
+    dirErrors.push(`Missing ladder index file: ${LADDER_INDEX_REL}`);
+  }
+  if (!phasesExists) {
+    dirErrors.push(`Missing ladder phases directory: ${LADDER_PHASES_REL}/`);
+  }
+  if (!indexExists || !phasesExists) {
+    return { indexMd: '', phases, phaseFiles, dirErrors };
+  }
+
+  const indexMd = readFileSync(indexPath, 'utf8');
+  const entries = readdirSync(phasesDir, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  const exactFiles = new Set<string>();
+  const filesByLower = new Map<string, string[]>();
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    exactFiles.add(entry.name);
+    const lower = entry.name.toLowerCase();
+    const list = filesByLower.get(lower);
+    if (list) list.push(entry.name);
+    else filesByLower.set(lower, [entry.name]);
+  }
+
+  const collidedLower = new Set<string>();
+  for (const [lower, names] of filesByLower.entries()) {
+    if (names.length > 1) {
+      collidedLower.add(lower);
+      dirErrors.push(
+        `Case-insensitive filename collision in ${LADDER_PHASES_REL}/: ${names.join(', ')}`,
+      );
+    }
+    const stem = names[0]!.slice(0, -3);
+    if (!isValidPhaseId(stem)) {
+      dirErrors.push(
+        `Invalid phase filename in ${LADDER_PHASES_REL}/: ${names[0]!} (stem must match ${PHASE_ID_PATTERN.source} with no "..").`,
+      );
+    }
+  }
+
+  const rowLines = matrixRowLines(indexMd) ?? [];
+  const claimedLower = new Set<string>();
+  const seenMatrixLower = new Set<string>();
+
+  for (const row of rowLines) {
+    const id = row.match(MATRIX_ROW_ID_REGEX)?.[1]?.trim();
+    if (!id) continue;
+    const idLower = id.toLowerCase();
+    if (seenMatrixLower.has(idLower)) continue;
+    seenMatrixLower.add(idLower);
+
+    if (!isValidPhaseId(id)) {
+      dirErrors.push(
+        `Invalid phase ID "${id}" in Master Execution Matrix (must match ${PHASE_ID_PATTERN.source} with no "..").`,
+      );
+      continue;
+    }
+
+    const expectedFile = `${id}.md`;
+    const expectedLower = expectedFile.toLowerCase();
+    claimedLower.add(expectedLower);
+
+    if (collidedLower.has(expectedLower)) {
+      continue;
+    }
+
+    if (!exactFiles.has(expectedFile)) {
+      const altNames = filesByLower.get(expectedLower);
+      if (altNames && altNames.length > 0) {
+        dirErrors.push(
+          `Phase ${id}: exact filename casing mismatch in ${LADDER_PHASES_REL}/ (expected ${expectedFile}, found ${altNames[0]!}).`,
+        );
+      } else {
+        dirErrors.push(
+          `Phase ${id}: missing phase file ${LADDER_PHASES_REL}/${expectedFile}.`,
+        );
+      }
+      continue;
+    }
+
+    const raw = readFileSync(resolve(phasesDir, expectedFile), 'utf8');
+    const parsed = parseLadder(raw);
+    if (parsed.length !== 1) {
+      dirErrors.push(
+        `Phase ${id}: ${LADDER_PHASES_REL}/${expectedFile} must contain exactly 1 phase block (found ${parsed.length}).`,
+      );
+      continue;
+    }
+    const node = parsed[0]!;
+    if (node.id !== id) {
+      dirErrors.push(
+        `Phase ${id}: filename/header ID mismatch in ${LADDER_PHASES_REL}/${expectedFile} (header declares "${node.id}").`,
+      );
+      continue;
+    }
+    phases.push(node);
+    phaseFiles.set(id, `${LADDER_PHASES_REL}/${expectedFile}`);
+  }
+
+  for (const fileName of exactFiles) {
+    const lower = fileName.toLowerCase();
+    if (claimedLower.has(lower) || collidedLower.has(lower)) continue;
+    const stem = fileName.slice(0, -3);
+    if (!isValidPhaseId(stem)) continue;
+    dirErrors.push(
+      `Orphan phase file ${LADDER_PHASES_REL}/${fileName}: no matching row in Master Execution Matrix.`,
+    );
+  }
+
+  return { indexMd, phases, phaseFiles, dirErrors };
+}
+
+/**
+ * Surgically writes `INDEX.md` (when non-null) and only the modified phase files.
+ * Validates every phase ID and checks case-insensitive collisions before touching disk.
+ */
+export function saveLadder(
+  root: string,
+  indexMd: string | null,
+  updatedPhases: ReadonlyMap<string, string>,
+): void {
+  const seenLower = new Set<string>();
+  for (const id of updatedPhases.keys()) {
+    if (!isValidPhaseId(id)) {
+      throw new Error(
+        `Invalid phase ID "${id}" passed to saveLadder (must match ${PHASE_ID_PATTERN.source} with no "..").`,
+      );
+    }
+    const lower = id.toLowerCase();
+    if (seenLower.has(lower)) {
+      throw new Error(
+        `Case-insensitive phase ID collision in saveLadder for "${id}".`,
+      );
+    }
+    seenLower.add(lower);
+  }
+
+  if (indexMd !== null) {
+    const indexPath = resolve(root, LADDER_INDEX_REL);
+    mkdirSync(dirname(indexPath), { recursive: true });
+    writeFileSync(indexPath, `${indexMd.trimEnd()}\n`, 'utf8');
+  }
+  if (updatedPhases.size > 0) {
+    const phasesDir = resolve(root, LADDER_PHASES_REL);
+    mkdirSync(phasesDir, { recursive: true });
+    for (const [id, content] of updatedPhases.entries()) {
+      writeFileSync(resolve(phasesDir, `${id}.md`), `${content.trimEnd()}\n`, 'utf8');
+    }
+  }
+}
 
 const KNOWN_INCONSISTENCIES_REL = 'docs/KNOWN-INCONSISTENCIES.md';
 const DEBT_SECTION_HEADING = /^## 3\. Structured Tech-Debt, Discrete-PIC & Harness Ledger\s*$/m;
@@ -798,8 +983,9 @@ export function validateLadder(
   md: string,
   phases: readonly PhaseNode[],
   debtMarkdown: string | null = null,
+  dirErrors: readonly string[] = [],
 ): ValidationResult {
-  const errors: string[] = [];
+  const errors: string[] = [...dirErrors];
   if (phases.length === 0) {
     errors.push('No phase blocks (`## Phase `<ID>`: <Title>`) found in document.');
     return { valid: false, errors };
@@ -1013,7 +1199,7 @@ export function formatPromptEnvelope(target: PhaseNode): string {
     `- **Metadata:** ${target.modelMeta}`,
     '',
     `Run \`npm run ladder start ${target.id}\`. If it refuses, stop and report why.`,
-    `Then read \`${handoffRelPath(target.id)}\` in full and implement Phase ${target.id} exactly as it says. It holds the Worker Contract, the phase spec, every binding note, the agent prompt and the handoff rules. Do not open \`docs/IMPLEMENTATION-LADDER.md\`.`,
+    `Then read \`${handoffRelPath(target.id)}\` in full and implement Phase ${target.id} exactly as it says. It holds the Worker Contract, the phase spec, every binding note, the agent prompt and the handoff rules. Do not open \`docs/ladder/\`.`,
   ].join('\n');
 }
 
@@ -1058,7 +1244,7 @@ export function formatHandoff(
     `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(contract, target, openDebtRows)} -->`,
     `# Worker Handoff: Phase ${target.id}`,
     '',
-    'Generated by `npm run ladder handoff`; do not edit it. Read all of it: it replaces `docs/IMPLEMENTATION-LADDER.md` for this phase. Change the ladder only through `npm run ladder`.',
+    'Generated by `npm run ladder handoff`; do not edit it. Read all of it: it replaces `docs/ladder/` for this phase. Change the ladder only through `npm run ladder`.',
     '',
     '## Worker Contract',
     '',
@@ -1200,21 +1386,26 @@ function updateMatrixStatus(md: string, phaseId: string, newStatus: string): str
   return md.replace(rowRegex, (_row, prefix: string, suffix: string) => `${prefix}\`${newStatus}\`${suffix}`);
 }
 
-function setPhaseStatusInMarkdown(
-  md: string,
-  target: PhaseNode,
-  newStatus: string,
-  matrixStatus: string = newStatus,
-): string {
-  const updatedBlock = target.rawBlock.includes('* **Status:**')
+function updatePhaseBlockStatus(target: PhaseNode, newStatus: string): string {
+  return target.rawBlock.includes('* **Status:**')
     ? replaceLiteral(target.rawBlock, /^\* \*\*Status:\*\*\s*.+$/m, `* **Status:** ${newStatus}`)
     : replaceLiteral(
         target.rawBlock,
         `* **Phase ID:** \`${target.id}\``,
         `* **Phase ID:** \`${target.id}\`\n* **Status:** ${newStatus}`,
       );
-  const nextMd = replaceLiteral(md, target.rawBlock, updatedBlock);
-  return updateMatrixStatus(nextMd, target.id, matrixStatus);
+}
+
+function setPhaseStatus(
+  indexMd: string,
+  target: PhaseNode,
+  newStatus: string,
+  matrixStatus: string = newStatus,
+): { updatedBlock: string; nextIndexMd: string } {
+  return {
+    updatedBlock: updatePhaseBlockStatus(target, newStatus),
+    nextIndexMd: updateMatrixStatus(indexMd, target.id, matrixStatus),
+  };
 }
 
 export function tryCopyToClipboard(
@@ -1565,7 +1756,7 @@ export function checkForbiddenImports(
   return violations;
 }
 
-function applyDoneStatus(md: string, target: PhaseNode): void {
+function applyDoneStatus(doc: LadderDocument, target: PhaseNode): void {
   const debtGate = checkOpenDebtGate(target.id, process.cwd());
   if (debtGate.failures.length > 0) {
     console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: open tech-debt gate failed.`);
@@ -1590,11 +1781,17 @@ function applyDoneStatus(md: string, target: PhaseNode): void {
     console.error(`\n✗ Refusing to mark Phase ${target.id} as DONE: tsc --noEmit failed.\n${typeErrors.split('\n').slice(0, 20).join('\n')}`);
     process.exit(1);
   }
-  let nextMd = setPhaseStatusInMarkdown(md, target, 'DONE');
-  const refreshedPhases = parseLadder(nextMd);
+
+  const updatedPhases = new Map<string, string>();
+  const doneTransition = setPhaseStatus(doc.indexMd, target, 'DONE');
+  let nextIndexMd = doneTransition.nextIndexMd;
+  updatedPhases.set(target.id, doneTransition.updatedBlock);
+  const doneNode = parseLadder(doneTransition.updatedBlock)[0]!;
+  const refreshedPhases = doc.phases.map((p) => (p.id === target.id ? doneNode : p));
   const refreshedById = new Map(refreshedPhases.map((p) => [p.id.toUpperCase(), p]));
   const promoted: string[] = [];
-  for (const p of refreshedPhases) {
+  for (let i = 0; i < refreshedPhases.length; i++) {
+    const p = refreshedPhases[i]!;
     if (
       isPhaseDone(p) ||
       isPhaseInProgress(p) ||
@@ -1613,25 +1810,29 @@ function applyDoneStatus(md: string, target: PhaseNode): void {
       return node ? isPhaseDone(node) : false;
     });
     if (!allStatusIdsDone) continue;
-    nextMd = setPhaseStatusInMarkdown(nextMd, p, 'READY');
+    const promo = setPhaseStatus(nextIndexMd, p, 'READY');
+    nextIndexMd = promo.nextIndexMd;
+    updatedPhases.set(p.id, promo.updatedBlock);
+    const promotedNode = parseLadder(promo.updatedBlock)[0]!;
+    refreshedPhases[i] = promotedNode;
+    refreshedById.set(p.id.toUpperCase(), promotedNode);
     promoted.push(p.id);
   }
 
-  writeFileSync(LADDER_PATH, nextMd, 'utf8');
+  saveLadder(process.cwd(), nextIndexMd, updatedPhases);
   console.log(
-    `✓ Marked Phase ${target.id} as DONE in docs/IMPLEMENTATION-LADDER.md` +
+    `✓ Marked Phase ${target.id} as DONE in docs/ladder/` +
       (promoted.length > 0 ? ` (newly unblocked READY: ${promoted.join(', ')})` : ''),
   );
-  const parsedPhases = parseLadder(nextMd);
   for (const id of promoted) {
-    const phase = parsedPhases.find((p) => p.id === id);
+    const phase = refreshedPhases.find((p) => p.id === id);
     if (phase && !hasCodeFitPass(phase)) {
       console.log(`→ Phase ${id} needs its code-fit pass: ${formatCodeFitInstruction(id)}`);
     }
   }
 }
 
-function applyCustomStatus(md: string, target: PhaseNode, rawStatus: string): void {
+function applyCustomStatus(doc: LadderDocument, target: PhaseNode, rawStatus: string): void {
   const statusToken = (rawStatus.split(/\s+/)[0] ?? '').toUpperCase();
   if (!ALLOWED_STATUSES.has(statusToken)) {
     console.error(
@@ -1640,26 +1841,26 @@ function applyCustomStatus(md: string, target: PhaseNode, rawStatus: string): vo
     process.exit(1);
   }
   if (statusToken === 'DONE') {
-    applyDoneStatus(md, target);
+    applyDoneStatus(doc, target);
     return;
   }
   const formattedStatus =
     statusToken === 'BLOCKED' && rawStatus.length > statusToken.length
       ? `BLOCKED ${rawStatus.slice(statusToken.length).trim()}`
       : statusToken;
-  const nextMd = setPhaseStatusInMarkdown(
-    md,
+  const { updatedBlock, nextIndexMd } = setPhaseStatus(
+    doc.indexMd,
     target,
     formattedStatus,
     statusToken,
   );
-  writeFileSync(LADDER_PATH, nextMd, 'utf8');
+  saveLadder(process.cwd(), nextIndexMd, new Map([[target.id, updatedBlock]]));
   console.log(
-    `✓ Set Phase ${target.id} status to ${formattedStatus} in docs/IMPLEMENTATION-LADDER.md`,
+    `✓ Set Phase ${target.id} status to ${formattedStatus} in docs/ladder/`,
   );
 }
 
-function appendHandoffNote(md: string, target: PhaseNode, noteText: string): void {
+function appendHandoffNote(target: PhaseNode, noteText: string): void {
   const normalized = noteText.replace(/\s*\r?\n\s*/g, ' ').trim();
   if (!normalized) {
     console.error('Usage: npm run ladder note <ID> "<handoff note text>"');
@@ -1680,9 +1881,9 @@ function appendHandoffNote(md: string, target: PhaseNode, noteText: string): voi
     updatedBlock = `${target.rawBlock.trimEnd()}\n* **Missing Information / TODOs:**\n${bullet}\n`;
   }
 
-  writeFileSync(LADDER_PATH, replaceLiteral(md, target.rawBlock, updatedBlock), 'utf8');
+  saveLadder(process.cwd(), null, new Map([[target.id, updatedBlock]]));
   console.log(
-    `✓ Appended handoff note to Phase ${target.id} in docs/IMPLEMENTATION-LADDER.md`,
+    `✓ Appended handoff note to Phase ${target.id} in docs/ladder/`,
   );
 }
 
@@ -1804,6 +2005,12 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
     );
     process.exit(1);
   }
+  if (!isValidPhaseId(rawId)) {
+    console.error(
+      `Invalid phase ID "${rawId}": must match ${PHASE_ID_PATTERN.source} and contain no "..".`,
+    );
+    process.exit(1);
+  }
 
   return { id: rawId, title, afterIds, beforeIds, model, effort };
 }
@@ -1903,17 +2110,24 @@ function updateMasterMatrixWithScaffold(
 }
 
 function scaffoldPhase(
-  md: string,
-  phases: readonly PhaseNode[],
+  doc: LadderDocument,
   opts: ScaffoldOptions,
 ): void {
+  const { indexMd, phases } = doc;
   const existingMap = new Map<string, PhaseNode>(
     phases.map((p) => [p.id.toUpperCase(), p]),
   );
-  const baselineIds = extractHistoricalBaselineIds(md);
+  const baselineIds = extractHistoricalBaselineIds(indexMd);
+
+  if (!isValidPhaseId(opts.id)) {
+    console.error(
+      `Invalid phase ID "${opts.id}": must match ${PHASE_ID_PATTERN.source} and contain no "..".`,
+    );
+    process.exit(1);
+  }
 
   if (existingMap.has(opts.id.toUpperCase())) {
-    console.error(`Phase "${opts.id}" already exists in docs/IMPLEMENTATION-LADDER.md.`);
+    console.error(`Phase "${opts.id}" already exists in docs/ladder/.`);
     process.exit(1);
   }
 
@@ -1955,20 +2169,21 @@ function scaffoldPhase(
       : `BLOCKED (${unresolvedUpstreams.join(', ')})`;
   const matrixStatus = unresolvedUpstreams.length === 0 ? 'READY' : 'BLOCKED';
 
-  let nextMd = md;
+  let nextIndexMd = indexMd;
+  const updatedPhases = new Map<string, string>();
 
   // 1. Update upstream phase blocks' `Depended On By (Downstream)`
   for (const upId of opts.afterIds) {
     const upNode = existingMap.get(upId.toUpperCase());
     if (upNode) {
+      const currentBlock = updatedPhases.get(upNode.id) ?? upNode.rawBlock;
       const updatedBlock = appendDependencyTokenToLine(
-        upNode.rawBlock,
+        currentBlock,
         'Depended On By (Downstream)',
         opts.id,
       );
-      nextMd = replaceLiteral(nextMd, upNode.rawBlock, updatedBlock);
-      nextMd = appendDependencyTokenToMatrixRow(nextMd, upNode.id, MATRIX_DOWNSTREAM_COLUMN, opts.id);
-      upNode.rawBlock = updatedBlock;
+      updatedPhases.set(upNode.id, updatedBlock);
+      nextIndexMd = appendDependencyTokenToMatrixRow(nextIndexMd, upNode.id, MATRIX_DOWNSTREAM_COLUMN, opts.id);
     }
   }
 
@@ -1976,20 +2191,20 @@ function scaffoldPhase(
   for (const downId of opts.beforeIds) {
     const downNode = existingMap.get(downId.toUpperCase());
     if (downNode) {
+      const currentBlock = updatedPhases.get(downNode.id) ?? downNode.rawBlock;
       const updatedBlock = appendDependencyTokenToLine(
-        downNode.rawBlock,
+        currentBlock,
         'Depends On (Upstream)',
         opts.id,
       );
-      nextMd = replaceLiteral(nextMd, downNode.rawBlock, updatedBlock);
-      nextMd = appendDependencyTokenToMatrixRow(nextMd, downNode.id, MATRIX_UPSTREAM_COLUMN, opts.id);
-      downNode.rawBlock = updatedBlock;
+      updatedPhases.set(downNode.id, updatedBlock);
+      nextIndexMd = appendDependencyTokenToMatrixRow(nextIndexMd, downNode.id, MATRIX_UPSTREAM_COLUMN, opts.id);
     }
   }
 
-  // 3. Update Master Execution Matrix
-  nextMd = updateMasterMatrixWithScaffold(
-    nextMd,
+  // 3. Update Master Execution Matrix in INDEX.md
+  nextIndexMd = updateMasterMatrixWithScaffold(
+    nextIndexMd,
     opts,
     matrixStatus,
     dependsOnSpec,
@@ -2021,53 +2236,48 @@ function scaffoldPhase(
     `  * **Checkpoint \`${opts.id}-1\`:** Populate concrete file/line hook points and verification assertions prior to execution.`,
   ].join('\n');
 
-  // 5. Insert phase block in topological order
-  let inserted = false;
-  if (opts.beforeIds.length > 0) {
-    for (const downId of opts.beforeIds) {
-      const downNode = existingMap.get(downId.toUpperCase());
-      if (downNode && nextMd.includes(downNode.rawBlock)) {
-        nextMd = replaceLiteral(
-          nextMd,
-          downNode.rawBlock,
-          `${newPhaseBlock}\n\n---\n\n${downNode.rawBlock}`,
-        );
-        inserted = true;
-        break;
-      }
-    }
+  updatedPhases.set(opts.id, `${newPhaseBlock}\n`);
+
+  // 5. Build and validate the complete next ladder state in memory before touching disk
+  const candidateById = new Map<string, PhaseNode>();
+  for (const p of phases) {
+    const updatedBlock = updatedPhases.get(p.id);
+    const node = updatedBlock !== undefined ? parseLadder(updatedBlock)[0] : p;
+    if (node) candidateById.set(node.id.toUpperCase(), node);
   }
-  if (!inserted && opts.afterIds.length > 0) {
-    for (let i = opts.afterIds.length - 1; i >= 0; i--) {
-      const upNode = existingMap.get(opts.afterIds[i]!.toUpperCase());
-      if (upNode && nextMd.includes(upNode.rawBlock)) {
-        const trimmedRaw = upNode.rawBlock.trimEnd();
-        const suffixSeparator = trimmedRaw.endsWith('---')
-          ? `\n\n${newPhaseBlock}\n\n---\n`
-          : `\n\n---\n\n${newPhaseBlock}\n`;
-        nextMd = replaceLiteral(nextMd, upNode.rawBlock, `${trimmedRaw}${suffixSeparator}`);
-        inserted = true;
-        break;
-      }
-    }
+  const newPhaseNode = parseLadder(`${newPhaseBlock}\n`)[0];
+  if (newPhaseNode) candidateById.set(opts.id.toUpperCase(), newPhaseNode);
+
+  const nextPhases: PhaseNode[] = [];
+  const nextErrors: string[] = [...doc.dirErrors];
+  const rowLines = matrixRowLines(nextIndexMd) ?? [];
+  for (const row of rowLines) {
+    const rowId = row.match(MATRIX_ROW_ID_REGEX)?.[1]?.trim();
+    if (!rowId) continue;
+    const node = candidateById.get(rowId.toUpperCase());
+    if (node) nextPhases.push(node);
   }
-  if (!inserted) {
-    nextMd = `${nextMd.trimEnd()}\n\n---\n\n${newPhaseBlock}\n`;
+  const seenLower = new Set<string>();
+  for (const p of nextPhases) {
+    const lower = p.id.toLowerCase();
+    if (seenLower.has(lower)) {
+      nextErrors.push(`Case-insensitive phase ID collision for "${p.id}".`);
+    }
+    seenLower.add(lower);
   }
 
-  const nextPhases = parseLadder(nextMd);
-  const validation = validateLadder(nextMd, nextPhases);
+  const validation = validateLadder(nextIndexMd, nextPhases, null, nextErrors);
   if (!validation.valid) {
-    console.error('\n✗ Scaffold validation failed; aborting without modifying docs/IMPLEMENTATION-LADDER.md:');
+    console.error('\n✗ Scaffold validation failed; aborting without modifying docs/ladder/:');
     for (const err of validation.errors) {
       console.error(`  - ${err}`);
     }
     process.exit(1);
   }
 
-  writeFileSync(LADDER_PATH, nextMd, 'utf8');
+  saveLadder(process.cwd(), nextIndexMd, updatedPhases);
   console.log(
-    `✓ Scaffolded Phase \`${opts.id}\` ("${opts.title}") [${blockStatus}] in docs/IMPLEMENTATION-LADDER.md (Upstream: ${dependsOnSpec} -> Downstream: ${dependedOnBySpec})`,
+    `✓ Scaffolded Phase \`${opts.id}\` ("${opts.title}") [${blockStatus}] in docs/ladder/ (Upstream: ${dependsOnSpec} -> Downstream: ${dependedOnBySpec})`,
   );
 }
 
@@ -2113,7 +2323,7 @@ Files (.agent/tmp/)
   handoff <ID>          Write the stamped worker file; refuses without a code-fit pass
   pack for elephant [phase <ID>] [flags] | checkpoint [<ID>]   Elephant pack (npm run elephant:pack)
 
-State changes (docs/IMPLEMENTATION-LADDER.md)
+State changes (docs/ladder/)
   start <ID>            IN_PROGRESS; refuses a missing or stale handoff
   done <ID>             DONE; runs the mutation and open-debt gates and promotes unblocked phases
   status-set <ID> <READY|IN_PROGRESS|BLOCKED|DONE> | mark <ID> as <STATUS>
@@ -2141,8 +2351,33 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     return;
   }
 
-  const md = readFileSync(LADDER_PATH, 'utf8');
-  const phases = parseLadder(md);
+  const doc = loadLadder(process.cwd());
+  const { indexMd: md, phases, dirErrors } = doc;
+  const isValidateCmd = lower === 'validate' || lower === 'validate dag';
+  const isMutatingCmd =
+    args[0]?.toLowerCase() === 'scaffold' ||
+    (args[0]?.toLowerCase() === 'add' && args[1]?.toLowerCase() === 'phase') ||
+    /^start(?:\s+phase)?\s+\S+/i.test(joined) ||
+    /^done(?:\s+phase)?\s+\S+/i.test(joined) ||
+    /^(?:mark(?:\s+phase)?|status-set)\s+\S+\s+(?:as\s+)?.+/i.test(joined) ||
+    /^add\s+note(?:\s+to)?(?:\s+phase)?\s+\S+\s+[\s\S]+/i.test(joined) ||
+    args[0]?.toLowerCase() === 'note';
+
+  if (!isValidateCmd) {
+    if (isMutatingCmd && dirErrors.length > 0) {
+      console.error('\n✗ Refusing to modify docs/ladder/ due to directory errors:');
+      for (const err of dirErrors) console.error(`  - ${err}`);
+      process.exit(1);
+    }
+    if (phases.length === 0 && dirErrors.length > 0) {
+      console.error('\n✗ Ladder directory could not be loaded:');
+      for (const err of dirErrors) console.error(`  - ${err}`);
+      process.exit(1);
+    }
+    if (dirErrors.length > 0) {
+      for (const err of dirErrors) console.warn(`⚠ Ladder directory warning: ${err}`);
+    }
+  }
 
   // 1. DAG / Status queries: `status`, `dag`, `get dag`
   if (!lower || lower === 'status' || lower === 'dag' || lower === 'get dag') {
@@ -2349,7 +2584,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     const debtMarkdown = existsSync(KNOWN_INCONSISTENCIES_PATH)
       ? readFileSync(KNOWN_INCONSISTENCIES_PATH, 'utf8')
       : null;
-    const result = validateLadder(md, phases, debtMarkdown);
+    const result = validateLadder(md, phases, debtMarkdown, dirErrors);
     if (!result.valid) {
       console.error('\n✗ Ladder validation failed:');
       for (const err of result.errors) {
@@ -2435,7 +2670,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     (args[0]?.toLowerCase() === 'add' && args[1]?.toLowerCase() === 'phase')
   ) {
     const opts = parseScaffoldArgs(args);
-    scaffoldPhase(md, phases, opts);
+    scaffoldPhase(doc, opts);
     return;
   }
 
@@ -2495,7 +2730,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
       console.error(`\n✗ Refusing to start Phase ${target.id}: ${handoffProblem}`);
       process.exit(1);
     }
-    applyCustomStatus(md, target, 'IN_PROGRESS');
+    applyCustomStatus(doc, target, 'IN_PROGRESS');
     return;
   }
 
@@ -2503,7 +2738,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   const doneMatch = joined.match(/^done(?:\s+phase)?\s+([^\s]+)$/i);
   if (doneMatch?.[1]) {
     const target = findPhaseOrExit(doneMatch[1], phases);
-    applyDoneStatus(md, target);
+    applyDoneStatus(doc, target);
     return;
   }
 
@@ -2513,7 +2748,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   );
   if (markMatch?.[1] && markMatch?.[2]) {
     const target = findPhaseOrExit(markMatch[1], phases);
-    applyCustomStatus(md, target, markMatch[2].trim());
+    applyCustomStatus(doc, target, markMatch[2].trim());
     return;
   }
 
@@ -2523,14 +2758,14 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   );
   if (addNotePhraseMatch?.[1] && addNotePhraseMatch?.[2]) {
     const target = findPhaseOrExit(addNotePhraseMatch[1], phases);
-    appendHandoffNote(md, target, addNotePhraseMatch[2].trim());
+    appendHandoffNote(target, addNotePhraseMatch[2].trim());
     return;
   }
 
   if (args[0]?.toLowerCase() === 'note') {
     const target = findPhaseOrExit(args[1], phases);
     const noteText = args.slice(2).join(' ').trim();
-    appendHandoffNote(md, target, noteText);
+    appendHandoffNote(target, noteText);
     return;
   }
 

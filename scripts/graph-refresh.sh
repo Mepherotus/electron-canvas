@@ -38,7 +38,7 @@ REPORT="graphify-out/GRAPH_REPORT.md"
 GENERATED_DIR="docs/generated"
 MUTATION_LOCK=".mutation-lock.json"
 # Staged paths the graph does not index (.graphifyignore), plus the files this hook itself writes.
-OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
+OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/ladder/|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
 
 daemon_running() {
   pid="$(cat .graphify-watch.pid 2>/dev/null)" || return 1
@@ -102,7 +102,7 @@ case "$mode" in
     fi
     # Only docs that are in the graph; the ladder, audits, logs and agent instructions are excluded.
     if git diff --cached --name-only | grep -E '^docs/.*\.md$' \
-      | grep -v -E '^docs/(IMPLEMENTATION-LADDER\.md|audits/|logs/|generated/|EXTERNAL-ELEPHANT-WORKFLOW\.md|AGENT-COMMANDS\.md|ELEPHANT-LADDER-DOGFOOD-LOG\.md)' | grep -q .; then
+      | grep -v -E '^docs/(IMPLEMENTATION-LADDER\.md|ladder/|audits/|logs/|generated/|EXTERNAL-ELEPHANT-WORKFLOW\.md|AGENT-COMMANDS\.md|ELEPHANT-LADDER-DOGFOOD-LOG\.md)' | grep -q .; then
       echo "graph hook: documentation changed. The structural graph is refreshed. Semantic (LLM) extraction is Antigravity's job at the end of the phase: '/graphify --update' in agy, or 'npm run graph:semantic' with GEMINI_API_KEY set. Claude never runs it." >&2
     fi
     ;;

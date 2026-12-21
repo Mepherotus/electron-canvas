@@ -2,7 +2,7 @@
 
 *Date: 2026-10-13 · Status: original design brief (historical)*
 
-> This is the founding design brief. Intent, users and goals (§1–§3) still hold. Implementation details have since been decided in `docs/adr/` and `docs/architecture.md`, and current work is planned in `docs/IMPLEMENTATION-LADDER.md`; where they differ from this brief, they win.
+> This is the founding design brief. Intent, users and goals (§1–§3) still hold. Implementation details have since been decided in `docs/adr/` and `docs/architecture.md`, and current work is planned in `docs/ladder/`; where they differ from this brief, they win.
 
 ## 1. Intent and the why
 

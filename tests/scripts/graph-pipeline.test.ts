@@ -784,13 +784,38 @@ describe('graphify daemon', () => {
     const watched = ['src/sim/world.ts', 'tests/a.test.ts', 'scripts/ladder.ts', 'scripts/graphify-daemon.mjs', 'docs/adr/0001.md', 'docs/architecture.md', 'docs/UI-UX-SPEC.md', 'docs/generated/WGSL-INDEX.md', 'README.md', '.graphifyignore'];
     for (const p of watched) expect(isRelevant(p), p).toBe(true);
     const skipped = [
-      'docs/IMPLEMENTATION-LADDER.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
+      'docs/IMPLEMENTATION-LADDER.md', 'docs/ladder/INDEX.md', 'docs/ladder/phases/7A.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
       'docs/EXTERNAL-ELEPHANT-WORKFLOW.md', 'docs/AGENT-COMMANDS.md', 'docs/ELEPHANT-LADDER-DOGFOOD-LOG.md', 'artifacts/elephant-pack-6B.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
       '.agents/plugins/electron-canvas/rules/AGENTS.md', '.agent/skills/x/SKILL.md', '.claude/settings.json',
       '.mutation-lock.json', '.mutation-backup/x.orig', '.graphify-watch.log', '.graphify-watch.pid', 'node_modules/a/b.js', 'dist/app.js', 'graphify-out/graph.json',
       'src/a.ts.tmp.123', 'src/.hidden/a.ts', 'src/types.d.ts', 'LICENSE', 'feasibility/results/q.json', 'feasibility/run.ts', 'lessons/l01.json', '',
     ];
     for (const p of skipped) expect(isRelevant(p), p).toBe(false);
+  });
+
+  it('pruneIgnoredSources drops legacy and split ladder paths alongside ignored docs', () => {
+    const { r } = setup();
+    const graphPath = join(r.root, 'graphify-out/graph.json');
+    writeFileSync(
+      graphPath,
+      JSON.stringify({
+        nodes: [
+          { id: 'legacy', source_file: 'docs/IMPLEMENTATION-LADDER.md', _origin: 'semantic' },
+          { id: 'idx', source_file: 'docs/ladder/INDEX.md', _origin: 'semantic' },
+          { id: 'ph', source_file: 'docs/ladder/phases/7A.md', _origin: 'semantic' },
+          { id: 'keep', source_file: 'docs/architecture.md', _origin: 'semantic' },
+        ],
+        links: [
+          { source: 'idx', target: 'keep' },
+          { source: 'ph', target: 'keep' },
+        ],
+      }),
+    );
+    const ignored = compileIgnore('**/IMPLEMENTATION-LADDER.md\ndocs/ladder/\n');
+    expect(pruneIgnoredSources(graphPath, ignored)).toEqual({ nodes: 3, edges: 2 });
+    const g = JSON.parse(readFileSync(graphPath, 'utf8'));
+    expect(g.nodes.map((n: { id: string }) => n.id)).toEqual(['keep']);
+    expect(g.links).toEqual([]);
   });
 
   it('compileIgnore follows gitignore rules: depth, directories, globs, negation, last rule wins', () => {

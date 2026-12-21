@@ -1,7 +1,7 @@
 # Electron Canvas — Phase 5 UI/UX Architecture & Adversarial Parity Specification (`v2.2`)
 
 - **Interactive Reference Mockup:** [`docs/mockups/ui-v2-mockup.html`](./mockups/ui-v2-mockup.html)
-- **Execution DAG & Phase Prompts:** [`docs/IMPLEMENTATION-LADDER.md`](./IMPLEMENTATION-LADDER.md) (Phases `5A`–`5E` and `6.0`–`6D`)
+- **Execution DAG & Phase Prompts:** [`docs/ladder/INDEX.md`](./ladder/INDEX.md) (Phases `5A`–`5E` and `6.0`–`6D`)
 - **Target Desktop Viewport:** `1920 × 1080` (`overflow: hidden`, zero nested sidebar scrollbars, zero top-bar line wrapping)
 - **Mockup verification:** open `ui-v2-mockup.html#selftest` (70 synthetic-event assertions covering §2.2.3, §3.3, §5, §6 and Phase UI-1 `#canvas-diff-badge`; the report panel and console show `SUMMARY 70/70`). Deep links for review: `#teacher`, `#step=N`, `#grid=140x80`, `#safe` (draw the HUD bands, `safeRect` and protect rects), `#dock=band`, `#xy`, `#static` (disable transitions).
 - **Revision `v2.2` (Pass 2 Frontend UX Review):** adds the Teacher Drawer column (§3.2), the Canvas HUD Safe-Frame contract (§3.3), the Pointer / Zoom / Keyboard arbitration state machine (§5), and the exact `screenToGrid` / `gridToScreen` affine contract (§6). Pass 2 findings are listed in §0.

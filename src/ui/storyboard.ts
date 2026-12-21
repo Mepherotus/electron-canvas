@@ -10,7 +10,7 @@
  * - WHEN `callout.cardPos` is omitted, THE ui/storyboard module SHALL evaluate the 12 candidate slots (`{left, center, right} x {top, 1/3, 2/3, bottom}` of `safeRect`, inset `8px`) and select the slot minimizing `sum(overlapArea) + 0.002 * leaderLength`.
  * - WHEN Teacher Mode (`session.unlockAllControls`) is active, THE ui/storyboard module SHALL allow dragging callout headers (`cardPos` normalized to `[0, 1]`), dragging `↘` resize grips (`cardWidth` clamped to `[220, 360]`), and dragging `🎯` target pins (`targetCell` snapped to `camera.screenToGrid().cell`), highlighting cards overlapping a `protectRect` with `⚠ covers circuit`.
  * @see ../../docs/UI-UX-SPEC.md
- * @see ../../docs/IMPLEMENTATION-LADDER.md
+ * @see ../../docs/ladder/INDEX.md
  */
 
 import { MaterialCode, type Scene } from '../sim/scene.js';

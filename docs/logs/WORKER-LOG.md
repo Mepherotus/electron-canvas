@@ -757,3 +757,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
 - **Status:** closed (PERF-1 DONE `a79a471`, `115/115 KILLED`, `DEBT-12 CLOSED`)
+
+### 2026-12-22 | TOOLS-7 | minor | tooling
+- **Agent:** worker · Antigravity / Gemini Helium
+- **Task:** Split `docs/IMPLEMENTATION-LADDER.md` into `docs/ladder/INDEX.md` + 56 flat `docs/ladder/phases/*.md` files, migrate `ladder.ts`, `elephant-pack.ts`, `repo-tools`, `goldfish-guard.mjs`, `export-audit-artifacts.mjs`, Graphify config/hook, 5 script test suites, and 13 docs/contracts/briefs.
+- **Friction:** `git rm docs/IMPLEMENTATION-LADDER.md` required `-f` after `ladder start TOOLS-7` modified the monolith before splitting, and `npx tsx scripts/ladder.ts pack elephant phase TOOLS-7 --no-clip` wrote `artifacts/elephant-pack-20261222-0016-{full,delta}.md` (timestamp slug instead of `TOOLS-7`) while still including `docs/ladder/INDEX.md` and `docs/ladder/phases/TOOLS-7.md`. Also `npx tsx -e` evaluates CJS instead of ESM when importing `.js`-suffixed TS modules, so the parity capture script had to run from a `.ts` file under `/tmp/ec-tools7-parity/`.
+- **Impact:** One retry for `git rm -f` and one extra file creation for the `.ts` capture script (< 1 min total).
+- **Workaround:** Used `git rm -f docs/IMPLEMENTATION-LADDER.md` after confirming parity proof, and ran `/tmp/ec-tools7-parity/{capture,split,compare}.ts` via `npx tsx`.
+- **Suspected cause:** Expected dirty-file check on `git rm` after `ladder start`; `pack` CLI natural-phrase routing regex in `scripts/ladder.ts` (`pack elephant phase <ID>`).
+- **Proposed fix:** `scripts/ladder.ts` (`packMatch`) → Check why `pack elephant phase <ID>` falls back to a timestamp slug instead of `<ID>` (and update the handoff smoke command to `pack for elephant phase <ID>` if needed).
+- **Status:** open

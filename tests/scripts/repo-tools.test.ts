@@ -25,7 +25,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import { parseStatuslineRateLimits, runStatusline, syncStatuslineQuota } from '../../scripts/claude-statusline-quota.mjs';
-import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, detectRunningDshWeb, evaluatePoolQuota, evaluateQuotaApprovalGate, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, isDshWebArgv, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, verifyLadderFirewall, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { extractReferencedPhaseIds, parseLadder } from '../../scripts/ladder.js';
+import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, detectRunningDshWeb, evaluatePoolQuota, evaluateQuotaApprovalGate, expandPhaseRefs, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, isDshWebArgv, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, verifyLadderFirewall, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -675,7 +676,8 @@ describe('repo tools', () => {
 
     it('sends a DEFER note to its named phase, by either field, and keeps the reviewed phase as the default', async () => {
       const e = setup();
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: A\n\n* **Status:** READY\n\n---\n\n## Phase \`PX-2\`: B\n\n* **Status:** BLOCKED\n\n---\n`);
+      e.r.write(`docs/ladder/phases/${ID}.md`, `## Phase \`${ID}\`: A\n\n* **Status:** READY\n`);
+      e.r.write('docs/ladder/phases/PX-2.md', `## Phase \`PX-2\`: B\n\n* **Status:** BLOCKED\n`);
       await finishGoldfish(e, `### G1-1 🟢 Nit — a\n### G1-2 🟢 Nit — b\n### G2-1 🟢 Nit — c\n\n0 🔴 Blocker | 0 🟡 Major | 3 🟢 Nit\n`);
       const before = e.calls.length;
       const res = await e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, operatorApproved: true, resolutions: [
@@ -693,7 +695,7 @@ describe('repo tools', () => {
 
     it('refuses a DEFER to a phase the ladder does not hold, before writing any note', async () => {
       const e = setup();
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: A\n\n* **Status:** READY\n\n---\n`);
+      e.r.write(`docs/ladder/phases/${ID}.md`, `## Phase \`${ID}\`: A\n\n* **Status:** READY\n`);
       await finishGoldfish(e, NIT_REPORT);
       const before = e.calls.length;
       await expect(e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, operatorApproved: true, resolutions: [{ finding: 'G1-1', decision: 'DEFER', note: 'x', targetPhase: 'PX-9' }] })).rejects.toThrow(/PX-9 is not in the ladder/);
@@ -756,7 +758,7 @@ describe('repo tools', () => {
         const resume = setup();
         await finishGoldfish(resume);
         await resolve(resume, 'FIX');
-        resume.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: A\n\n* **Status:** ${status}\n\n---\n`);
+        resume.r.write(`docs/ladder/phases/${ID}.md`, `## Phase \`${ID}\`: A\n\n* **Status:** ${status}\n`);
         resume.r.write('src/a.ts', 'export const a = 2;\n');
         const resumed = await worker(resume);
         expect(resumed).toMatchObject({ dispatched: true, checkpoint: 'W2_IMPL_IN_PROGRESS' });
@@ -798,7 +800,8 @@ describe('repo tools', () => {
       const e = setup();
       e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
       e.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', ladder);
+      e.r.write(`docs/ladder/phases/${ID}.md`, ladder.split('---\n')[0]!);
+      e.r.write('docs/ladder/phases/PX-10.md', ladder.split('---\n')[1]!);
       for (const f of [`phase-${ID}-slice.md`, `phase-${ID}-goldfish.md`, 'px-1-external-review.md', 'phase-PX-10-slice.md', 'agy-usage-ledger.json']) e.r.write(`.agent/tmp/${f}`, 'x');
       return e;
     };
@@ -872,7 +875,11 @@ describe('repo tools', () => {
     const block = (id: string, status: string): string => `## Phase \`${id}\`: Title\n\n* **Status:** ${status}\n\n---\n\n`;
     const seeded = (): Env => {
       const e = setup({ hub: false });
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', [block(ID, 'READY'), block('PX-2', 'IN_PROGRESS'), block('PX-3', 'READY'), block('PX-4', 'READY'), block('PX-5', 'DONE')].join(''));
+      e.r.write(`docs/ladder/phases/${ID}.md`, block(ID, 'READY'));
+      e.r.write('docs/ladder/phases/PX-2.md', block('PX-2', 'IN_PROGRESS'));
+      e.r.write('docs/ladder/phases/PX-3.md', block('PX-3', 'READY'));
+      e.r.write('docs/ladder/phases/PX-4.md', block('PX-4', 'READY'));
+      e.r.write('docs/ladder/phases/PX-5.md', block('PX-5', 'DONE'));
       for (const f of ['phase-PX-2-handoff.md', 'phase-PX-3-goldfish-gate.json', 'phase-PX-3-slice.md', 'phase-PX-4-slice.md', 'phase-PX-5-goldfish-gate.json', 'phase-PX-10-slice.md', 'phase-VER-5F-FIX-5F-goldfish.md', 'px-5-external-review.md']) e.r.write(`.agent/tmp/${f}`, '{}');
       return e;
     };
@@ -1225,7 +1232,7 @@ describe('repo tools', () => {
     it('survives every purge', async () => {
       const e = setup();
       await setQuota(e, 50);
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: T\n\n* **Status:** DONE\n`);
+      e.r.write(`docs/ladder/phases/${ID}.md`, `## Phase \`${ID}\`: T\n\n* **Status:** DONE\n`);
       e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
       e.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
       await expect(e.tools.ladderAction({ action: 'complete_worker', phaseId: ID })).resolves.toMatchObject({ passed: true });
@@ -1272,7 +1279,7 @@ describe('repo tools', () => {
 
     it('starts one Antigravity finalizer after a Claude Worker, and keeps the files until it finishes', async () => {
       const e = setup();
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', `## Phase \`${ID}\`: T\n\n* **Status:** DONE\n`);
+      e.r.write(`docs/ladder/phases/${ID}.md`, `## Phase \`${ID}\`: T\n\n* **Status:** DONE\n`);
       e.r.write('docs/logs/WORKER-LOG.md', `${ID}\n`);
       e.r.write('graphify-out/.graphify_update_status.json', '{"state":"running"}');
       e.r.write(`.agent/tmp/phase-${ID}-slice.md`, 'x');
@@ -1306,13 +1313,15 @@ describe('repo tools', () => {
       expect(rankModels({ role: 'elephant', demand: workerDemand, preferredHost: 'dsh' }).primaryMatch.fitScore).toBe(-1);
 
       const e = setup({ env: { PATH: '/usr/bin:/bin' } });
-      const initialLadder = [
+      const initialIndex = [
         '## Master Execution Matrix',
         '',
         '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
         '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
         `| **1** | **\`${ID}\`** | \`READY\` | Title | — | — | DeepSeek 4.1 Flash | \`Normal\` | \`Max\` |`,
         '',
+      ].join('\n');
+      const initialPhase = [
         `## Phase \`${ID}\`: Title`,
         '',
         `* **Phase ID:** \`${ID}\``,
@@ -1333,7 +1342,8 @@ describe('repo tools', () => {
         '  * **[Handoff Note]:** Code-fit pass 2026-11-16: verified.',
         '',
       ].join('\n');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', initialLadder);
+      e.r.write('docs/ladder/INDEX.md', initialIndex);
+      e.r.write(`docs/ladder/phases/${ID}.md`, initialPhase);
       e.r.commit('seed ladder');
 
       await expect(e.tools.ladderAction({ action: 'switch_role', role: 'elephant', host: 'dsh' })).rejects.toThrow(/dsh is a Worker-only host/);
@@ -1389,7 +1399,7 @@ describe('repo tools', () => {
       expect(e.spawned[0]).not.toContain(' -p ');
       const promptOnDisk = readFileSync(e.tmp(`phase-${ID}-worker-prompt.txt`), 'utf8');
       expect(promptOnDisk).toContain(`.agent/tmp/phase-${ID}-handoff.md`);
-      expect(promptOnDisk).toContain('docs/IMPLEMENTATION-LADDER.md');
+      expect(promptOnDisk).toContain('docs/ladder/');
       expect(promptOnDisk).toContain('status --no-clip');
       expect(promptOnDisk).toContain('timeout: 1200000');
       expect(promptOnDisk).toContain('web_search');
@@ -1407,16 +1417,17 @@ describe('repo tools', () => {
       expect(regAfterLaunch.quotaPools.deepseek_api.window5h.remainingPct).toBe(99);
 
       // 3. Legitimate CLI transitions (Status + Matrix row status + appended [Handoff Note]) pass verifyLadderFirewall and complete_worker.
-      const doneLadder = initialLadder
-        .replace('| `READY` |', '| `DONE` |')
+      const doneIndex = initialIndex.replace('| `READY` |', '| `DONE` |');
+      const donePhase = initialPhase
         .replace('* **Status:** READY', '* **Status:** DONE')
         .replace('Code-fit pass 2026-11-16: verified.', 'Code-fit pass 2026-11-16: verified.\n  * **[Handoff Note]:** Measured ratio 1.85 -> 1.95.');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', doneLadder);
+      e.r.write('docs/ladder/INDEX.md', doneIndex);
+      e.r.write(`docs/ladder/phases/${ID}.md`, donePhase);
       e.r.write('docs/logs/WORKER-LOG.md', `# Log\n${ID} done\n`);
       e.r.write('graphify-out/.graphify_update_status.json', '{"state":"ast-only"}');
       e.r.commit(`feat(${ID}): finish phase`);
 
-      expect(verifyLadderFirewall(e.r.root, expectedBaseHead)).toEqual({ ladderFirewallClean: true, ladderFirewallViolations: [] });
+      expect(verifyLadderFirewall(e.r.root, expectedBaseHead, ID)).toEqual({ ladderFirewallClean: true, ladderFirewallViolations: [] });
 
       // Unfinalized graphify triggers pendingGraphFinalizer on Antigravity just like claude:
       const unfinalized = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
@@ -1429,14 +1440,14 @@ describe('repo tools', () => {
 
       // Tampering with Functional Description or Prompt Metadata fails closed with ladderFirewallViolations:
       e.r.write('graphify-out/.graphify_update_status.json', '{"state":"finalized"}');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', doneLadder.replace('Keep strict gate <= 0.32.', 'Keep relaxed gate <= 0.80.'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, donePhase.replace('Keep strict gate <= 0.32.', 'Keep relaxed gate <= 0.80.'));
       const tampered = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
       expect(tampered.passed).toBe(false);
       expect(tampered.ladderFirewallClean).toBe(false);
       expect(tampered.ladderFirewallViolations.join('\n')).toContain('Keep relaxed gate <= 0.80.');
 
       // Restoring clean CLI-only ladder + finalized graphify passes complete_worker immediately and preserves model-registry.json:
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', doneLadder);
+      e.r.write(`docs/ladder/phases/${ID}.md`, donePhase);
       const cleanDone = await e.tools.ladderAction({ action: 'complete_worker', phaseId: ID });
       expect(cleanDone).toMatchObject({ passed: true, ladderFirewallClean: true, ladderFirewallViolations: [] });
       expect(existsSync(e.tmp('model-registry.json'))).toBe(true);
@@ -1485,10 +1496,8 @@ describe('repo tools', () => {
       // dispatch_worker (host: 'dsh', mode: 'desktop') auto-downgrades when isDshWebRunning reports { running: true, pid: 4242 }
       const e = setup({ env: { PATH: '/usr/bin:/bin' }, isDshWebRunning: () => ({ running: true, pid: 4242 }) });
       e.r.write(
-        'docs/IMPLEMENTATION-LADDER.md',
+        `docs/ladder/phases/${ID}.md`,
         [
-          '# Ladder',
-          '',
           `## Phase \`${ID}\`: Test Phase`,
           '',
           `* **Phase ID:** \`${ID}\``,
@@ -1562,35 +1571,35 @@ describe('repo tools', () => {
 
     it('walks the Elephant stages from files and the ladder', async () => {
       const e = setup();
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('READY'));
       await expect(elephant(e)).resolves.toBe('STAGE_1_SPEC_AND_CODEFIT');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY', '* Code-fit pass 2026-11-07: done'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('READY', '* Code-fit pass 2026-11-07: done'));
       await expect(elephant(e)).resolves.toBe('STAGE_2_DISPATCH_GOLDFISH');
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-gate.json`, '{}');
       await expect(elephant(e)).resolves.toBe('STAGE_3_RESOLVE_GOLDFISH');
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-resolution.json`, '{}');
       await expect(elephant(e)).resolves.toBe('STAGE_4_DISPATCH_WORKER');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('DONE'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('DONE'));
       await expect(e.tools.ladderQuery({ query: 'elephant_checkpoint', phaseId: ID })).resolves.toMatchObject({ checkpoint: 'STAGE_5_DRIFT_AUDIT', audited: false });
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', `${LADDER('DONE')}\n## Phase \`PX-2\`: T\n\n* Drift audit of ${ID}, 2026-11-07: ok\n`);
+      e.r.write('docs/ladder/phases/PX-2.md', `## Phase \`PX-2\`: T\n\n* Drift audit of ${ID}, 2026-11-07: ok\n`);
       await expect(e.tools.ladderQuery({ query: 'elephant_checkpoint', phaseId: ID })).resolves.toMatchObject({ audited: true });
     });
 
     it('walks the Worker stages, and treats dirty work and a WIP stash as work to continue', async () => {
       const e = setup({ mutationGate: '{"required":true,"failures":["no hardened report"]}' });
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('READY'));
       await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('IN_PROGRESS'));
       e.r.commit('ladder');
       await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
       e.r.write('src/a.ts', 'export const a = 2;\n');
       await expect(workerAt(e)).resolves.toBe('W2_IMPL_IN_PROGRESS');
       e.r.commit(`feat(${ID}): work`);
       await expect(workerAt(e)).resolves.toBe('W3_MUTATION_GATE');
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('DONE'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('DONE'));
       await expect(workerAt(e)).resolves.toBe('W4_CLOSEOUT');
       const clean = setup();
-      clean.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      clean.r.write(`docs/ladder/phases/${ID}.md`, LADDER('IN_PROGRESS'));
       clean.r.commit(`feat(${ID}): work`);
       await expect(workerAt(clean)).resolves.toBe('W4_CLOSEOUT');
       clean.r.write('src/a.ts', 'export const a = 3;\n');
@@ -1600,12 +1609,12 @@ describe('repo tools', () => {
 
     it('ignores Elephant pre-dispatch docs(<ID>) commits at W1_START_AND_BASELINE, and advances once a Worker commit lands after baseHead', async () => {
       const e = setup({ mutationGate: '{"required":true,"failures":["no hardened report"]}' });
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('READY'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('READY'));
       e.r.write(`docs/audits/${ID}-mutants.json`, '{"schemaVersion":2,"mutants":[]}\n');
       e.r.commit(`docs(${ID}): lock spec and resolve Goldfish review`);
       const baseHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: e.r.root, encoding: 'utf8' }).stdout.trim();
       // Even without activeDispatches.worker, a docs-only pre-dispatch commit stays at W1_START_AND_BASELINE after `ladder start`.
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('IN_PROGRESS'));
       await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
       // With activeDispatches.worker.baseHead recorded at the pre-dispatch commit, still stays at W1_START_AND_BASELINE.
       await e.tools.ladderAction({ action: 'switch_role', role: 'worker', host: 'dsh' });
@@ -1621,7 +1630,7 @@ describe('repo tools', () => {
 
     it('names the checkpoint in a resumed Worker prompt', async () => {
       const e = setup();
-      e.r.write('docs/IMPLEMENTATION-LADDER.md', LADDER('IN_PROGRESS'));
+      e.r.write(`docs/ladder/phases/${ID}.md`, LADDER('IN_PROGRESS'));
       e.r.commit('ladder');
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-gate.json`, JSON.stringify({ findings: [], auditEntries: 1, breaches: [], auditClean: true, logUpdated: true, unparsed: 0, countsMatch: true }));
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-resolution.json`, JSON.stringify({ resolutions: [] }));
@@ -1744,10 +1753,8 @@ describe('repo tools', () => {
         expect(match.primaryMatch.id, role).toBe('gemini-4-carbon-high');
       }
 
-      const ladderMd = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
-      const blocks = ladderMd.split(/^(?=## Phase `)/m).filter((b) => b.startsWith('## Phase `') && !b.startsWith('## Phase `<'));
       const pickElephant = (phaseId: string) => {
-        const text = blocks.find((b) => b.startsWith(`## Phase \`${phaseId}\`:`)) ?? '';
+        const text = readFileSync(join(REPO_ROOT, 'docs/ladder/phases', `${phaseId}.md`), 'utf8');
         expect(text.length, phaseId).toBeGreaterThan(0);
         const hasMutants = existsSync(join(REPO_ROOT, 'docs/audits', `${phaseId}-mutants.json`));
         const demand = demandFromText({ phaseId, role: 'elephant', text, hasMutants });
@@ -1934,25 +1941,196 @@ describe('repo tools', () => {
   });
 });
 
+describe('verifyLadderFirewall and expandPhaseRefs', () => {
+  let repo: TmpRepo | null = null;
+  afterEach(() => {
+    repo?.cleanup();
+    repo = null;
+  });
+
+  const makeIndex = (rows: Array<{ id: string; status: string; up?: string; down?: string }>): string =>
+    [
+      '# Ladder Index',
+      '',
+      '## Master Execution Matrix',
+      '',
+      '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+      '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+      ...rows.map(
+        (r, i) => `| **${i + 1}** | **\`${r.id}\`** | \`${r.status}\` | Title ${r.id} | ${r.up ?? '—'} | ${r.down ?? '—'} | M | \`Normal\` | \`Low\` |`,
+      ),
+      '',
+    ].join('\n');
+
+  const makePhase = (id: string, status: string, up = '—', down = '—'): string =>
+    [
+      `## Phase \`${id}\`: Title ${id}`,
+      '',
+      `* **Phase ID:** \`${id}\``,
+      `* **Status:** ${status}`,
+      `* **Depends On (Upstream):** ${up}`,
+      `* **Depended On By (Downstream):** ${down}`,
+      '* **Functional Description:**',
+      `  * Spec for ${id}.`,
+      '* **Architectural / Design Description:**',
+      '  * Arch.',
+      '* **Prompt Metadata:**',
+      '  * **Model:** `M` | **Mode:** `Normal` | **Effort:** `Low` | **Budget:** `< 10 tasks`',
+      '* **Prompt for the Implementation Agent:**',
+      '  ```markdown',
+      '  1. Do it.',
+      '  ```',
+      '* **Missing Information / TODOs:**',
+      `  * **Checkpoint \`${id}-1\`:** Initial note.`,
+      '',
+    ].join('\n');
+
+  const seed = (): { r: TmpRepo; baseHead: string } => {
+    const r = makeTmpRepo({
+      files: {
+        'docs/ladder/INDEX.md': makeIndex([
+          { id: 'P1', status: 'READY', up: '—', down: '`P2`' },
+          { id: 'P2', status: 'BLOCKED', up: '`P1`', down: '—' },
+          { id: 'P3', status: 'READY', up: '—', down: '—' },
+        ]),
+        'docs/ladder/phases/P1.md': makePhase('P1', 'READY', '—', '`P2`'),
+        'docs/ladder/phases/P2.md': makePhase('P2', 'BLOCKED (P1)', '`P1`', '—'),
+        'docs/ladder/phases/P3.md': makePhase('P3', 'READY', '—', '—'),
+      },
+    });
+    repo = r;
+    const baseHead = spawnSync('git', ['--no-optional-locks', 'rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+    return { r, baseHead };
+  };
+
+  it('matches scripts/ladder.ts extractReferencedPhaseIds across single IDs, ranges and bare tokens', () => {
+    const orderedIds = ['5A', '5B', '5C', '5D', '6A', '6B'];
+    const fakePhases = parseLadder(orderedIds.map((id) => makePhase(id, 'DONE')).join('\n---\n'));
+    for (const spec of ['`5A`–`5C`', '`5A`..`5D`', '`5B`-`5D`', '5A–5C', '`5A`, `6B`', '—', '`UNKNOWN`', '`6A`–`5A`']) {
+      expect(expandPhaseRefs(spec, orderedIds), spec).toEqual(extractReferencedPhaseIds(spec, fakePhases));
+    }
+  });
+
+  it('allows active status/note, INDEX status-only, and direct downstream BLOCKED->READY promotion + note', () => {
+    const { r, baseHead } = seed();
+    r.write(
+      'docs/ladder/INDEX.md',
+      makeIndex([
+        { id: 'P1', status: 'DONE', up: '—', down: '`P2`' },
+        { id: 'P2', status: 'READY', up: '`P1`', down: '—' },
+        { id: 'P3', status: 'READY', up: '—', down: '—' },
+      ]),
+    );
+    r.write(
+      'docs/ladder/phases/P1.md',
+      makePhase('P1', 'DONE', '—', '`P2`').replace('Initial note.', 'Initial note.\n  * **[Handoff Note]:** Done cleanly.'),
+    );
+    r.write(
+      'docs/ladder/phases/P2.md',
+      makePhase('P2', 'READY', '`P1`', '—').replace('Initial note.', 'Initial note.\n  * **[Handoff Note]:** Downstream interface ready.'),
+    );
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1')).toEqual({
+      ladderFirewallClean: true,
+      ladderFirewallViolations: [],
+    });
+  });
+
+  it('rejects downstream non-READY status, unrelated phase edits, INDEX column/unrelated-row edits, and spec tampering', () => {
+    const { r, baseHead } = seed();
+    // 1. Downstream non-READY status change
+    r.write('docs/ladder/phases/P2.md', makePhase('P2', 'IN_PROGRESS', '`P1`', '—'));
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallClean).toBe(false);
+
+    // 2. Unrelated phase edit
+    r.write('docs/ladder/phases/P2.md', makePhase('P2', 'BLOCKED (P1)', '`P1`', '—'));
+    r.write('docs/ladder/phases/P3.md', makePhase('P3', 'DONE', '—', '—'));
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallViolations.join('\n')).toMatch(/non-downstream phase file: docs\/ladder\/phases\/P3\.md/);
+
+    // 3. INDEX unrelated row / column edit
+    r.write('docs/ladder/phases/P3.md', makePhase('P3', 'READY', '—', '—'));
+    r.write(
+      'docs/ladder/INDEX.md',
+      makeIndex([
+        { id: 'P1', status: 'READY', up: '—', down: '`P2`' },
+        { id: 'P2', status: 'BLOCKED', up: '`P1`', down: '—' },
+        { id: 'P3', status: 'DONE', up: '—', down: '—' },
+      ]),
+    );
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallClean).toBe(false);
+
+    // 4. baseHead allowlist tamper (adding P3 to P1's downstream in working tree cannot unlock P3)
+    r.write('docs/ladder/INDEX.md', makeIndex([
+      { id: 'P1', status: 'READY', up: '—', down: '`P2`, `P3`' },
+      { id: 'P2', status: 'BLOCKED', up: '`P1`', down: '—' },
+      { id: 'P3', status: 'READY', up: '—', down: '—' },
+    ]));
+    r.write('docs/ladder/phases/P1.md', makePhase('P1', 'READY', '—', '`P2`, `P3`'));
+    r.write('docs/ladder/phases/P3.md', makePhase('P3', 'READY', '—', '—').replace('Initial note.', 'Initial note.\n  * **[Handoff Note]:** sneaked.'));
+    const tamper = verifyLadderFirewall(r.root, baseHead, 'P1');
+    expect(tamper.ladderFirewallClean).toBe(false);
+    expect(tamper.ladderFirewallViolations.join('\n')).toMatch(/non-downstream phase file: docs\/ladder\/phases\/P3\.md/);
+
+    // 5. Spec tamper in active phase
+    r.write('docs/ladder/phases/P3.md', makePhase('P3', 'READY', '—', '—'));
+    r.write('docs/ladder/INDEX.md', makeIndex([
+      { id: 'P1', status: 'READY', up: '—', down: '`P2`' },
+      { id: 'P2', status: 'BLOCKED', up: '`P1`', down: '—' },
+      { id: 'P3', status: 'READY', up: '—', down: '—' },
+    ]));
+    r.write('docs/ladder/phases/P1.md', makePhase('P1', 'READY', '—', '`P2`').replace('Spec for P1.', 'Weakened spec.'));
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallViolations.join('\n')).toContain('Weakened spec.');
+  });
+
+  it('fails closed on untracked/added/deleted ladder files and on absent baseHead ladder/phase', () => {
+    const { r, baseHead } = seed();
+    // Untracked file under docs/ladder/
+    r.write('docs/ladder/phases/ROGUE.md', makePhase('ROGUE', 'READY'));
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallViolations.join('\n')).toMatch(/Untracked file under ladder/);
+    rmSync(join(r.root, 'docs/ladder/phases/ROGUE.md'));
+
+    // Deleted phase file
+    rmSync(join(r.root, 'docs/ladder/phases/P3.md'));
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallViolations.join('\n')).toMatch(/Disallowed ladder file change \(D\)/);
+    r.write('docs/ladder/phases/P3.md', makePhase('P3', 'READY'));
+
+    // Absent activePhaseId at baseHead
+    expect(verifyLadderFirewall(r.root, baseHead, 'MISSING').ladderFirewallViolations.join('\n')).toMatch(/git show .*MISSING\.md failed/);
+
+    // Added tracked file under docs/ladder/
+    r.write('docs/ladder/phases/NEW.md', makePhase('NEW', 'READY'));
+    r.commit('add rogue phase');
+    expect(verifyLadderFirewall(r.root, baseHead, 'P1').ladderFirewallViolations.join('\n')).toMatch(/Disallowed ladder file change \(A\)/);
+
+    // Pre-split baseHead (no docs/ladder/INDEX.md)
+    const preSplit = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': '# old\n' } });
+    try {
+      const oldHead = spawnSync('git', ['--no-optional-locks', 'rev-parse', 'HEAD'], { cwd: preSplit.root, encoding: 'utf8' }).stdout.trim();
+      expect(verifyLadderFirewall(preSplit.root, oldHead, 'P1').ladderFirewallViolations.join('\n')).toMatch(/git show .*INDEX\.md failed/);
+    } finally {
+      preSplit.cleanup();
+    }
+  });
+});
+
 describe('goldfishDecision', () => {
   const lock = { phaseId: 'PX-1' };
   const read = (Path: string) => goldfishDecision({ name: 'read_file', args: { Path } }, lock, '/repo').decision;
   const shell = (CommandLine: string) => goldfishDecision({ name: 'run_command', args: { CommandLine } }, lock, '/repo').decision;
 
   it('denies every path the contract forbids', () => {
-    for (const p of ['docs/IMPLEMENTATION-LADDER.md', 'docs/logs/ELEPHANT-LOG.md', 'docs/logs/WORKER-LOG.md', 'x/references/elephant-contract.md', 'x/references/worker-contract.md', 'artifacts/elephant-pack-latest.md', 'scripts/elephant-pack-latest.md', '/home/u/.gemini/antigravity/brain/1/t.jsonl', '.agent/tmp/phase-PX-1-handoff.md', '.agent/tmp/phase-OTHER-slice.md', '.agent/tmp/phase-OTHER-goldfish.md']) {
+    for (const p of ['docs/IMPLEMENTATION-LADDER.md', 'docs/ladder', 'docs/ladder/INDEX.md', 'docs/ladder/phases/PX-1.md', 'docs\\ladder\\INDEX.md', 'docs/logs/ELEPHANT-LOG.md', 'docs/logs/WORKER-LOG.md', 'x/references/elephant-contract.md', 'x/references/worker-contract.md', 'artifacts/elephant-pack-latest.md', 'scripts/elephant-pack-latest.md', '/home/u/.gemini/antigravity/brain/1/t.jsonl', '.agent/tmp/phase-PX-1-handoff.md', '.agent/tmp/phase-OTHER-slice.md', '.agent/tmp/phase-OTHER-goldfish.md']) {
       expect(read(p), p).toBe('deny');
     }
   });
 
   it('allows the phase own files and ordinary code', () => {
-    for (const p of ['.agent/tmp/phase-PX-1-slice.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', '.agent/tmp/phase-PX-1-goldfish.md', '.agent/tmp/phase-PX-1-goldfish-2.md', 'AGENTS.md', 'src/webgpu/engine.ts', 'scripts/elephant-pack.ts', 'docs/adr/0021-x.md', 'x/references/goldfish-contract.md']) {
+    for (const p of ['.agent/tmp/phase-PX-1-slice.md', '.agent/tmp/phase-PX-1-goldfish-prompt.md', '.agent/tmp/phase-PX-1-goldfish.md', '.agent/tmp/phase-PX-1-goldfish-2.md', 'AGENTS.md', 'src/webgpu/engine.ts', 'scripts/ladder.ts', 'tests/scripts/ladder-cli.test.ts', 'scripts/elephant-pack.ts', 'docs/adr/0021-x.md', 'x/references/goldfish-contract.md']) {
       expect(read(p), p).toBe('allow');
     }
   });
 
   it('denies git history inspection and recursive reads of docs/', () => {
-    for (const c of ['git show HEAD:x', 'git --no-optional-locks show HEAD~1', 'git log -p', 'git log --patch -- x', 'git cat-file -p HEAD:x', 'git grep foo', 'git archive HEAD', 'grep -r foo docs/', 'rg foo docs', 'cat docs/IMPLEMENTATION-LADDER.md', 'chmod 644 x', 'rm .agent/tmp/goldfish-lock.json', 'cat .agent/tmp/phase-PX-1-goldfish-audit.jsonl']) {
+    for (const c of ['git show HEAD:x', 'git --no-optional-locks show HEAD~1', 'git log -p', 'git log --patch -- x', 'git cat-file -p HEAD:x', 'git grep foo', 'git archive HEAD', 'grep -r foo docs/', 'rg foo docs', 'cat docs/IMPLEMENTATION-LADDER.md', 'cat docs/ladder/INDEX.md', 'ls docs/ladder', 'chmod 644 x', 'rm .agent/tmp/goldfish-lock.json', 'cat .agent/tmp/phase-PX-1-goldfish-audit.jsonl']) {
       expect(shell(c), c).toBe('deny');
     }
   });

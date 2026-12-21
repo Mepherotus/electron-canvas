@@ -93,7 +93,7 @@ The app ships the curated lessons below (the authoritative list and count is `le
 | 12 | `f11-rc-highpass` | Series capacitor blocks steady DC and transmits fast AC across the dielectric gap to the load. |
 | 13 | `sandbox-editor` | Open sandbox with every brush, probes, world settings and lesson authoring. |
 
-Which lessons currently meet their physics targets, and which are being fixed, is tracked phase by phase in [docs/IMPLEMENTATION-LADDER.md](docs/IMPLEMENTATION-LADDER.md).
+Which lessons currently meet their physics targets, and which are being fixed, is tracked phase by phase in [docs/ladder/INDEX.md](docs/ladder/INDEX.md).
 
 ---
 
@@ -141,7 +141,7 @@ For module boundaries and data-flow diagrams see [docs/architecture.md](docs/arc
 | [docs/architecture.md](docs/architecture.md) | System topology, stage pipeline and subsystem constraints. |
 | [docs/adr/](docs/adr/) | Architecture Decision Records; [docs/llms.txt](docs/llms.txt) indexes them. |
 | [docs/KNOWN-INCONSISTENCIES.md](docs/KNOWN-INCONSISTENCIES.md) | Where prose and code are known to disagree. Code and passing tests win. |
-| [docs/IMPLEMENTATION-LADDER.md](docs/IMPLEMENTATION-LADDER.md) | The living phase DAG: what is done, ready, blocked, and the prompt for each phase. |
+| [docs/ladder/](docs/ladder/INDEX.md) | The living phase DAG: what is done, ready, blocked, and per-phase specs (`docs/ladder/phases/*.md`). |
 | [Ladder workflow skill](.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md) | How phases are specified, goldfish-reviewed, executed and audited. |
 | [docs/logs/](docs/logs/README.md) | Elephant, goldfish and worker friction logs used to improve the skills and directives. |
 | [docs/UI-UX-SPEC.md](docs/UI-UX-SPEC.md) | UI shell layout, pointer arbitration and coordinate contracts. |

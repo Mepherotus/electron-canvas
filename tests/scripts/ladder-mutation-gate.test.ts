@@ -1,7 +1,7 @@
 /**
  * @module tests/scripts/ladder-mutation-gate.test.ts — Regression tests for the mutation hardening gate and the mutation-lock auto-heal in `scripts/ladder.ts`.
  * @scope Unit-tests `typecheckCoveredByReport`, `checkForbiddenImports` on fixtures and on this repository, and `checkMutationGate` against fixture audit directories (no spec, missing report, unreadable report, no hardened stage, INVALID / SURVIVED counts, `srcTreeClean`, spec hash drift, dirty `src/`); runs the real CLI in disposable repositories to check that `done` / `status-set ... DONE` refuse a gated phase without editing the ladder, accept it once the report passes, and that `validate` heals a stale `.mutation-lock.json` and fails while a live run holds it.
- * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a copy in a temp repo.
+ * @anti-scope Must never edit this repository's `docs/ladder/`; CLI cases run on a copy in a temp repo.
  * @invariants
  * - THE tests SHALL fail if a phase with `docs/audits/<ID>-mutants.json` can be marked DONE while any gate condition fails.
  * - THE tests SHALL fail if a phase with a `Mutation Regression` field can be marked DONE on a stale or failing upstream report.
@@ -14,11 +14,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkForbiddenImports, checkMutationGate, typecheckCoveredByReport, type ForbiddenImportRule } from '../../scripts/ladder.js';
+import { LADDER_INDEX_REL, LADDER_PHASES_REL, checkForbiddenImports, checkMutationGate, loadLadder, typecheckCoveredByReport, type ForbiddenImportRule } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
 const SPEC = '[{"id":"M1"}]\n';
@@ -255,10 +255,22 @@ describe('ladder CLI in a disposable repo', () => {
     repo = null;
   });
   const PHASE = '7A';
+  const copyRealLadder = (): Record<string, string> => {
+    const files: Record<string, string> = {
+      [LADDER_INDEX_REL]: readFileSync(join(REPO_ROOT, LADDER_INDEX_REL), 'utf8'),
+    };
+    const phasesDir = join(REPO_ROOT, LADDER_PHASES_REL);
+    for (const name of readdirSync(phasesDir)) {
+      if (name.endsWith('.md')) {
+        files[`${LADDER_PHASES_REL}/${name}`] = readFileSync(join(phasesDir, name), 'utf8');
+      }
+    }
+    return files;
+  };
   const setup = (): TmpRepo => {
     repo = makeTmpRepo({
       scripts: ['scripts/mutation-runner.mjs', 'scripts/mutation-precheck.mjs'],
-      files: { 'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8') },
+      files: copyRealLadder(),
     });
     return repo;
   };
@@ -269,9 +281,12 @@ describe('ladder CLI in a disposable repo', () => {
       encoding: 'utf8',
       timeout: 60_000,
     });
-  const ladderText = (r: TmpRepo): string => readFileSync(join(r.root, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+  const ladderText = (r: TmpRepo): string => {
+    const doc = loadLadder(r.root);
+    return [doc.indexMd, ...doc.phases.map((p) => p.rawBlock)].join('\n---\n');
+  };
   const phaseStatus = (r: TmpRepo): string => {
-    const block = ladderText(r).split(/^## Phase /m).find((b) => b.startsWith(`\`${PHASE}\``)) ?? '';
+    const block = readFileSync(join(r.root, `${LADDER_PHASES_REL}/${PHASE}.md`), 'utf8');
     return /^\* \*\*Status:\*\*\s*(\S+)/m.exec(block)?.[1] ?? '';
   };
 
@@ -302,7 +317,7 @@ describe('ladder CLI in a disposable repo', () => {
     repo = makeTmpRepo({
       nodeModules: true,
       files: {
-        'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8'),
+        ...copyRealLadder(),
         'tsconfig.json': '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"skipLibCheck":true},"include":["src/**/*"]}',
         'src/a.ts': 'export const a: number = "not a number";\n',
       },
@@ -331,7 +346,7 @@ describe('ladder CLI in a disposable repo', () => {
     repo = makeTmpRepo({
       nodeModules: true,
       files: {
-        'docs/IMPLEMENTATION-LADDER.md': readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8'),
+        ...copyRealLadder(),
         'tsconfig.json': '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"skipLibCheck":true},"include":["src/**/*","scripts/**/*"]}',
         'src/a.ts': 'export const a: number = "not a number";\n',
       },
@@ -366,10 +381,10 @@ describe('ladder CLI in a disposable repo', () => {
 
   it('done enforces a Mutation Regression field against the real git history', () => {
     const r = setup();
-    const withField = ladderText(r);
-    const blockStart = withField.indexOf(`## Phase \`${PHASE}\``);
-    const head = withField.indexOf('* **Missing Information / TODOs:**\n', blockStart) + '* **Missing Information / TODOs:**\n'.length;
-    r.write('docs/IMPLEMENTATION-LADDER.md', `${withField.slice(0, head)}  * **Mutation Regression:** \`PARITY-1\`\n${withField.slice(head)}`);
+    const phaseRel = `${LADDER_PHASES_REL}/${PHASE}.md`;
+    const withField = readFileSync(join(r.root, phaseRel), 'utf8');
+    const head = withField.indexOf('* **Missing Information / TODOs:**\n') + '* **Missing Information / TODOs:**\n'.length;
+    r.write(phaseRel, `${withField.slice(0, head)}  * **Mutation Regression:** \`PARITY-1\`\n${withField.slice(head)}`);
     r.write('docs/audits/PARITY-1-mutants.json', SPEC);
     r.write('src/a.ts', 'export const a = 1;\n');
     r.commit('before the run');

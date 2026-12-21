@@ -1,11 +1,11 @@
 ---
 name: ladder
-description: Query, inspect, scaffold, audit, pack, or execute nodes in the Electron Canvas Implementation Ladder DAG (docs/IMPLEMENTATION-LADDER.md) via scripts/ladder.ts and scripts/elephant-pack.ts. Triggered by /ladder commands or DAG phase queries.
+description: Query, inspect, scaffold, audit, pack, or execute nodes in the Electron Canvas Implementation Ladder DAG (docs/ladder/) via scripts/ladder.ts and scripts/elephant-pack.ts. Triggered by /ladder commands or DAG phase queries.
 ---
 
 # `/ladder` — Implementation Ladder CLI
 
-Use the CLI instead of reading `docs/IMPLEMENTATION-LADDER.md`: the blocks are the DAG, and `npx tsx scripts/ladder.ts --help` lists every subcommand. Role rules live in `external-elephant-ladder/references/`.
+Use the CLI instead of reading `docs/ladder/`: the phase files under `docs/ladder/phases/` ordered by `docs/ladder/INDEX.md` are the DAG, and `npx tsx scripts/ladder.ts --help` lists every subcommand. Role rules live in `external-elephant-ladder/references/`.
 
 ## Routing
 

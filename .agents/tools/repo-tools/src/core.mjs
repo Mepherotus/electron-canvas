@@ -16,7 +16,7 @@
  * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
  * - WHEN a Worker ran on Claude or `dsh` and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
  * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `mode`, `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, automatically downgrade `desktop` to `prompt_only` (`autoDowngradedToPromptOnly: true`) without spawning or deducting burn when `detectRunningDshWeb` / `isDshWebRunning` finds a live `dsh web` process, and otherwise launch the detached `ec-worker-<ID>` `tmux` session with `NODE_OPTIONS="--max-old-space-size=8192"` and `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin` running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
- * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `git diff <baseHead>` on `docs/IMPLEMENTATION-LADDER.md` and fail closed with `ladderFirewallViolations` if any changed line is not a CLI-owned `Status` transition, Master Execution Matrix status update, or appended `[Handoff Note]` / `Missing Information / TODOs` entry.
+ * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `docs/ladder/` (status, untracked `-uall`, `--name-status --no-renames`, and per-file unified diff) against `baseHead` (reading `baseHead`'s `INDEX.md` and active phase file via `git show`, failing closed if absent) and fail closed with `ladderFirewallViolations` on any untracked/added/deleted/renamed file, non-allowlisted edit, or edit outside `INDEX.md` status-cell transitions, active phase status/note changes, or direct downstream `BLOCKED -> READY` promotions and appended `[Handoff Note]` entries.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
  * - THE repo tools SHALL refuse `dispatch_worker` unless `complete_goldfish` recorded an audit with no breach and counts that match the report, every Blocker and Major is resolved, any REJECT, DEFER, denied call or missing mutant snippet carries operator approval, and `git status --porcelain -- src/` is empty (except when resuming an `IN_PROGRESS` or `BLOCKED` phase at `W2_IMPL_IN_PROGRESS`).
  * - IF the audit log is missing or holds a denial or breach, a finding has no recognised severity, the declared counts disagree with the parsed findings or are absent, or a mutant's `originalSnippet` is not quoted verbatim, THEN `complete_goldfish` SHALL fail closed.
@@ -780,17 +780,68 @@ const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const doubleQuote = (value) => `"${String(value).replace(/[\\"$`]/g, '\\$&')}"`;
 
 const STATUS_LINE_ALLOWED = /^\* \*\*Status:\*\*\s*(?:READY|IN_PROGRESS|DONE|BLOCKED(?:\s.*)?)$/;
+const STATUS_BLOCKED_LINE = /^\* \*\*Status:\*\*\s*BLOCKED(?:\s.*)?$/;
+const STATUS_READY_LINE = /^\* \*\*Status:\*\*\s*READY\s*$/;
 const HANDOFF_NOTE_ALLOWED = /^\s*\* \*\*\[Handoff Note\]:\*\*\s+\S/;
 const TODOS_HEADER_ALLOWED = /^\* \*\*Missing Information \/ TODOs:\*\*\s*$/;
-const MATRIX_STATUS_ROW = /^(\|\s*\*\*\d+\*\*\s*\|\s*\*\*`[^`]+`\*\*\s*\|\s*)`(?:READY|IN_PROGRESS|DONE|BLOCKED)`(\s*\|.*)$/;
+const MATRIX_STATUS_ROW = /^(\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*\s*\|\s*)`([^`]+)`(\s*\|.*)$/;
+const MATRIX_SECTION_REGEX =
+  /(^## Master Execution Matrix\r?\n[\s\S]*?\r?\n\|?\s*:?---+:?\s*\|[^\r\n]*\r?\n)((?:\|[^\r\n]*\r?\n)+)/m;
+const MATRIX_ROW_ID_REGEX = /^\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*/;
+const LADDER_INDEX_REL = 'docs/ladder/INDEX.md';
+const LADDER_PHASE_FILE_RE = /^docs\/ladder\/phases\/([A-Za-z0-9][A-Za-z0-9._-]*)\.md$/;
 
 function matrixRowInvariantKey(line) {
   const m = MATRIX_STATUS_ROW.exec(line);
-  return m ? `${m[1]}<STATUS>${m[2]}` : null;
+  if (!m) return null;
+  if (!/^(?:READY|IN_PROGRESS|DONE|BLOCKED)$/.test(m[3])) return null;
+  return { key: `${m[1]}<STATUS>${m[4]}`, id: m[2], status: m[3] };
 }
 
-function parseLadderDiffViolations(diffText) {
-  const violations = [];
+function matrixRowsFromIndex(indexMd) {
+  const rowsBlock = String(indexMd ?? '').match(MATRIX_SECTION_REGEX)?.[2];
+  if (!rowsBlock) return [];
+  return rowsBlock
+    .trimEnd()
+    .split(/\r?\n/)
+    .filter((line) => line.trim().startsWith('|'))
+    .map((line) => {
+      const id = line.match(MATRIX_ROW_ID_REGEX)?.[1]?.trim() ?? null;
+      const cells = line.split('|').slice(1, -1);
+      return id ? { id, upstream: cells[4] ?? '', downstream: cells[5] ?? '' } : null;
+    })
+    .filter(Boolean);
+}
+
+/** Pure `.mjs` port of `extractReferencedPhaseIds` from `scripts/ladder.ts`. */
+export function expandPhaseRefs(spec, orderedIds) {
+  const idLookup = new Map();
+  orderedIds.forEach((id, idx) => idLookup.set(id.toUpperCase(), idx));
+  const matchedIndices = new Set();
+  const rangeRegex =
+    /`([0-9A-Za-z._-]+)`\s*(?:–|—|-|\.\.)\s*`([0-9A-Za-z._-]+)`|([0-9A-Za-z._-]+)\s*(?:–|—|\.\.)\s*([0-9A-Za-z._-]+)/g;
+  for (const match of String(spec ?? '').matchAll(rangeRegex)) {
+    const left = (match[1] ?? match[3] ?? '').toUpperCase();
+    const right = (match[2] ?? match[4] ?? '').toUpperCase();
+    const startIdx = idLookup.get(left);
+    const endIdx = idLookup.get(right);
+    if (startIdx !== undefined && endIdx !== undefined && startIdx <= endIdx) {
+      for (let i = startIdx; i <= endIdx; i++) matchedIndices.add(i);
+    }
+  }
+  const tokenRegex = /`([^`]+)`|([0-9A-Za-z._-]+)/g;
+  for (const match of String(spec ?? '').matchAll(tokenRegex)) {
+    const token = (match[1] ?? match[2] ?? '').trim().toUpperCase();
+    const idx = idLookup.get(token);
+    if (idx !== undefined) matchedIndices.add(idx);
+  }
+  return Array.from(matchedIndices)
+    .sort((a, b) => a - b)
+    .map((idx) => orderedIds[idx]);
+}
+
+function splitDiffHunks(diffText) {
+  const out = [];
   const hunks = String(diffText ?? '').split(/^@@ [^\n]*\n/m).slice(1);
   for (const hunk of hunks) {
     const removed = [];
@@ -809,48 +860,216 @@ function parseLadderDiffViolations(diffText) {
         addUsed[exactIdx] = true;
       }
     }
+    out.push({ removed, added, remUsed, addUsed });
+  }
+  return out;
+}
+
+function parseIndexDiffViolations(diffText, activePhaseId, allowedDownstreamUpper) {
+  const violations = [];
+  const activeUpper = activePhaseId ? activePhaseId.toUpperCase() : null;
+  for (const { removed, added, remUsed, addUsed } of splitDiffHunks(diffText)) {
     for (let i = 0; i < removed.length; i++) {
       if (remUsed[i]) continue;
-      const key = matrixRowInvariantKey(removed[i]);
-      if (!key) continue;
-      const pairIdx = added.findIndex((a, j) => !addUsed[j] && matrixRowInvariantKey(a) === key);
+      const rem = matrixRowInvariantKey(removed[i]);
+      if (!rem) continue;
+      const pairIdx = added.findIndex((a, j) => {
+        if (addUsed[j]) return false;
+        const add = matrixRowInvariantKey(a);
+        return add && add.key === rem.key && add.id === rem.id;
+      });
       if (pairIdx !== -1) {
-        remUsed[i] = true;
-        addUsed[pairIdx] = true;
+        const add = matrixRowInvariantKey(added[pairIdx]);
+        if (activeUpper) {
+          const rowUpper = rem.id.toUpperCase();
+          if (rowUpper === activeUpper) {
+            remUsed[i] = true;
+            addUsed[pairIdx] = true;
+          } else if (allowedDownstreamUpper.has(rowUpper) && rem.status === 'BLOCKED' && add.status === 'READY') {
+            remUsed[i] = true;
+            addUsed[pairIdx] = true;
+          }
+        } else {
+          remUsed[i] = true;
+          addUsed[pairIdx] = true;
+        }
       }
     }
     for (let i = 0; i < removed.length; i++) {
-      if (remUsed[i]) continue;
-      if (!STATUS_LINE_ALLOWED.test(removed[i])) violations.push(`- ${removed[i]}`);
+      if (!remUsed[i]) violations.push(`${LADDER_INDEX_REL}: - ${removed[i]}`);
     }
     for (let j = 0; j < added.length; j++) {
-      if (addUsed[j]) continue;
-      if (
-        !STATUS_LINE_ALLOWED.test(added[j]) &&
-        !HANDOFF_NOTE_ALLOWED.test(added[j]) &&
-        !TODOS_HEADER_ALLOWED.test(added[j])
-      ) {
-        violations.push(`+ ${added[j]}`);
+      if (!addUsed[j]) violations.push(`${LADDER_INDEX_REL}: + ${added[j]}`);
+    }
+  }
+  return violations;
+}
+
+function parsePhaseFileDiffViolations(fileRel, diffText, isDownstreamOnly) {
+  const violations = [];
+  for (const { removed, added, remUsed, addUsed } of splitDiffHunks(diffText)) {
+    if (isDownstreamOnly) {
+      for (let i = 0; i < removed.length; i++) {
+        if (remUsed[i] || !STATUS_BLOCKED_LINE.test(removed[i])) continue;
+        const pairIdx = added.findIndex((a, j) => !addUsed[j] && STATUS_READY_LINE.test(a));
+        if (pairIdx !== -1) {
+          remUsed[i] = true;
+          addUsed[pairIdx] = true;
+        }
+      }
+      for (let i = 0; i < removed.length; i++) {
+        if (!remUsed[i]) violations.push(`${fileRel}: - ${removed[i]}`);
+      }
+      for (let j = 0; j < added.length; j++) {
+        if (addUsed[j]) continue;
+        if (!HANDOFF_NOTE_ALLOWED.test(added[j]) && !TODOS_HEADER_ALLOWED.test(added[j])) {
+          violations.push(`${fileRel}: + ${added[j]}`);
+        }
+      }
+    } else {
+      for (let i = 0; i < removed.length; i++) {
+        if (!remUsed[i] && !STATUS_LINE_ALLOWED.test(removed[i])) violations.push(`${fileRel}: - ${removed[i]}`);
+      }
+      for (let j = 0; j < added.length; j++) {
+        if (addUsed[j]) continue;
+        if (
+          !STATUS_LINE_ALLOWED.test(added[j]) &&
+          !HANDOFF_NOTE_ALLOWED.test(added[j]) &&
+          !TODOS_HEADER_ALLOWED.test(added[j])
+        ) {
+          violations.push(`${fileRel}: + ${added[j]}`);
+        }
       }
     }
   }
   return violations;
 }
 
-/** Post-hoc epistemic firewall check on `docs/IMPLEMENTATION-LADDER.md` against `baseHead` (including working tree). */
-export function verifyLadderFirewall(root, baseHead) {
+/** Post-hoc epistemic firewall check on `docs/ladder/` against `baseHead` (including working tree). */
+export function verifyLadderFirewall(root, baseHead, activePhaseId = null) {
   if (!baseHead || !/^[0-9a-f]{7,40}$/i.test(String(baseHead))) {
     return { ladderFirewallClean: false, ladderFirewallViolations: [`Invalid baseHead: ${String(baseHead)}`] };
   }
-  const net = spawnSync('git', ['--no-optional-locks', 'diff', '--unified=0', String(baseHead), '--', 'docs/IMPLEMENTATION-LADDER.md'], { cwd: root, encoding: 'utf8' });
-  if (net.status !== 0) {
+  const ref = String(baseHead);
+  const statusRes = spawnSync(
+    'git',
+    ['--no-optional-locks', 'status', '--porcelain', '-uall', '--', 'docs/ladder/', 'docs/IMPLEMENTATION-LADDER.md'],
+    { cwd: root, encoding: 'utf8' },
+  );
+  if (statusRes.status !== 0) {
     return {
       ladderFirewallClean: false,
-      ladderFirewallViolations: [`git diff against ${baseHead} failed: ${(net.stderr || '').trim()}`],
+      ladderFirewallViolations: [`git status against ${ref} failed: ${(statusRes.stderr || '').trim()}`],
     };
   }
-  const violations = [...new Set(parseLadderDiffViolations(net.stdout))];
-  return { ladderFirewallClean: violations.length === 0, ladderFirewallViolations: violations };
+  const violations = [];
+  for (const line of String(statusRes.stdout ?? '').split(/\r?\n/)) {
+    if (line.startsWith('?? ')) {
+      violations.push(`Untracked file under ladder: ${line.slice(3)}`);
+    }
+  }
+
+  const nameStatusRes = spawnSync(
+    'git',
+    ['--no-optional-locks', 'diff', '--name-status', '--no-renames', ref, '--', 'docs/ladder/', 'docs/IMPLEMENTATION-LADDER.md'],
+    { cwd: root, encoding: 'utf8' },
+  );
+  if (nameStatusRes.status !== 0) {
+    return {
+      ladderFirewallClean: false,
+      ladderFirewallViolations: [`git diff --name-status against ${ref} failed: ${(nameStatusRes.stderr || '').trim()}`],
+    };
+  }
+
+  const modifiedFiles = [];
+  for (const rawLine of String(nameStatusRes.stdout ?? '').split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    const tab = rawLine.indexOf('\t');
+    const code = tab === -1 ? rawLine.trim() : rawLine.slice(0, tab).trim();
+    const fileRel = tab === -1 ? '' : rawLine.slice(tab + 1).trim();
+    if (code !== 'M') {
+      violations.push(`Disallowed ladder file change (${code}): ${fileRel}`);
+      continue;
+    }
+    const phaseMatch = LADDER_PHASE_FILE_RE.exec(fileRel);
+    const validPhasePath = Boolean(phaseMatch && !phaseMatch[1].includes('..'));
+    if (fileRel !== LADDER_INDEX_REL && !validPhasePath) {
+      violations.push(`Disallowed ladder file path: ${fileRel}`);
+      continue;
+    }
+    modifiedFiles.push(fileRel);
+  }
+
+  const allowedDownstreamUpper = new Set();
+  const activeId = activePhaseId ? String(activePhaseId).trim() : null;
+  if (activeId) {
+    const indexShow = spawnSync(
+      'git',
+      ['--no-optional-locks', 'show', `${ref}:${LADDER_INDEX_REL}`],
+      { cwd: root, encoding: 'utf8' },
+    );
+    if (indexShow.status !== 0) {
+      violations.push(`git show ${ref}:${LADDER_INDEX_REL} failed: ${(indexShow.stderr || '').trim()}`);
+      return { ladderFirewallClean: false, ladderFirewallViolations: [...new Set(violations)] };
+    }
+    const activeRel = `docs/ladder/phases/${activeId}.md`;
+    const activeShow = spawnSync(
+      'git',
+      ['--no-optional-locks', 'show', `${ref}:${activeRel}`],
+      { cwd: root, encoding: 'utf8' },
+    );
+    if (activeShow.status !== 0) {
+      violations.push(`git show ${ref}:${activeRel} failed: ${(activeShow.stderr || '').trim()}`);
+      return { ladderFirewallClean: false, ladderFirewallViolations: [...new Set(violations)] };
+    }
+    const rows = matrixRowsFromIndex(indexShow.stdout);
+    const orderedIds = rows.map((r) => r.id);
+    const activeUpper = activeId.toUpperCase();
+    const dependedOnBy = activeShow.stdout.match(/^\* \*\*Depended On By \(Downstream\):\*\*\s*(.+)$/m)?.[1] ?? '';
+    for (const id of expandPhaseRefs(dependedOnBy, orderedIds)) {
+      if (id.toUpperCase() !== activeUpper) allowedDownstreamUpper.add(id.toUpperCase());
+    }
+    for (const row of rows) {
+      if (row.id.toUpperCase() === activeUpper) {
+        for (const id of expandPhaseRefs(row.downstream, orderedIds)) {
+          if (id.toUpperCase() !== activeUpper) allowedDownstreamUpper.add(id.toUpperCase());
+        }
+      } else if (expandPhaseRefs(row.upstream, orderedIds).some((u) => u.toUpperCase() === activeUpper)) {
+        allowedDownstreamUpper.add(row.id.toUpperCase());
+      }
+    }
+  }
+
+  for (const fileRel of modifiedFiles) {
+    const diffRes = spawnSync(
+      'git',
+      ['--no-optional-locks', 'diff', '--unified=0', ref, '--', fileRel],
+      { cwd: root, encoding: 'utf8' },
+    );
+    if (diffRes.status !== 0) {
+      violations.push(`git diff against ${ref} failed for ${fileRel}: ${(diffRes.stderr || '').trim()}`);
+      continue;
+    }
+    if (fileRel === LADDER_INDEX_REL) {
+      violations.push(...parseIndexDiffViolations(diffRes.stdout, activeId, allowedDownstreamUpper));
+      continue;
+    }
+    const phaseIdInPath = LADDER_PHASE_FILE_RE.exec(fileRel)?.[1] ?? '';
+    if (activeId) {
+      if (phaseIdInPath.toUpperCase() === activeId.toUpperCase()) {
+        violations.push(...parsePhaseFileDiffViolations(fileRel, diffRes.stdout, false));
+      } else if (allowedDownstreamUpper.has(phaseIdInPath.toUpperCase())) {
+        violations.push(...parsePhaseFileDiffViolations(fileRel, diffRes.stdout, true));
+      } else {
+        violations.push(`Disallowed edit to non-downstream phase file: ${fileRel}`);
+      }
+    } else {
+      violations.push(...parsePhaseFileDiffViolations(fileRel, diffRes.stdout, false));
+    }
+  }
+
+  const deduped = [...new Set(violations)];
+  return { ladderFirewallClean: deduped.length === 0, ladderFirewallViolations: deduped };
 }
 
 const DSH_INFO_FLAGS = new Set([
@@ -1225,16 +1444,40 @@ export function createRepoTools(options) {
     throw new Error(`Unknown query ${query}.`);
   };
 
-  /** Every phase block of the ladder, as `{ id, status }`. */
+  /** Every phase block of `docs/ladder/phases/*.md`, ordered by `INDEX.md` Matrix rows when present. */
   const ladderBlocks = () => {
-    const file = path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md');
-    if (!fs.existsSync(file)) return [];
-    return fs.readFileSync(file, 'utf8').split(/^(?=## Phase `)/m).filter((block) => block.startsWith('## Phase `'));
+    const phasesDir = path.join(root, 'docs', 'ladder', 'phases');
+    if (!fs.existsSync(phasesDir) || !fs.statSync(phasesDir).isDirectory()) return [];
+    const files = fs.readdirSync(phasesDir).filter((f) => f.endsWith('.md')).sort();
+    const byId = new Map();
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(phasesDir, file), 'utf8');
+      for (const block of content.split(/^(?=## Phase `)/m).filter((b) => b.startsWith('## Phase `') && !b.startsWith('## Phase `<'))) {
+        const id = /^## Phase `([^`]+)`/.exec(block)?.[1];
+        if (id && !byId.has(id)) byId.set(id, block);
+      }
+    }
+    const ordered = [];
+    const seen = new Set();
+    const indexFile = path.join(root, 'docs', 'ladder', 'INDEX.md');
+    if (fs.existsSync(indexFile) && fs.statSync(indexFile).isFile()) {
+      for (const row of matrixRowsFromIndex(fs.readFileSync(indexFile, 'utf8'))) {
+        const block = byId.get(row.id);
+        if (block && !seen.has(row.id)) {
+          ordered.push(block);
+          seen.add(row.id);
+        }
+      }
+    }
+    for (const [id, block] of byId.entries()) {
+      if (!seen.has(id)) ordered.push(block);
+    }
+    return ordered;
   };
   const ladderPhases = () => ladderBlocks().map((block) => ({ id: /^## Phase `([^`]+)`/.exec(block)[1], status: /^\* \*\*Status:\*\* (\S+)/m.exec(block)?.[1] ?? null, block }));
   const phaseIsDone = (id) => ladderPhases().find((p) => p.id === id)?.status === 'DONE';
-  /** Without a ladder file there is nothing to check against, so `ladder note` reports the error. */
-  const phaseExists = (id) => !fs.existsSync(path.join(root, 'docs', 'IMPLEMENTATION-LADDER.md')) || ladderPhases().some((p) => p.id === id);
+  /** Without a ladder directory there is nothing to check against, so `ladder note` reports the error. */
+  const phaseExists = (id) => !fs.existsSync(path.join(root, 'docs', 'ladder')) || ladderPhases().some((p) => p.id === id);
   const deferTarget = (resolution, id) => resolution.targetPhase ?? resolution.deferTo ?? id;
 
   /** Deletes other phases' files so they cannot leak into this one. Parallel work keeps its files: a Goldfish reading them, a Worker running from them, or a review waiting on its gate. */
@@ -1803,7 +2046,7 @@ export function createRepoTools(options) {
   const buildDshWorkerPrompt = ({ id, checkpoint, profile }) => [
     `Execute phase ${id}.${checkpoint === 'W1_START_AND_BASELINE' ? '' : ` Resume from ${checkpoint}: continue the work in the tree or the \`WIP ${id}\` stash, and revert nothing.`}`,
     `1. Run \`npx tsx scripts/ladder.ts start ${id} --no-clip\` (when at \`W1_START_AND_BASELINE\`), then read \`.agent/tmp/phase-${id}-handoff.md\` in full and follow it and \`AGENTS.md\` exactly. \`.agent/tmp/phase-${id}-handoff.md\` is your sole specification input.`,
-    `2. NEVER read, grep, search, or edit \`docs/IMPLEMENTATION-LADDER.md\` directly even at \`W4\` closeout (\`dsh\` has no \`PreToolUse\` hook, so \`complete_worker\` verifies \`docs/IMPLEMENTATION-LADDER.md\` post-hoc against \`baseHead\` and fails on any non-CLI edit). Check phase status exclusively via \`npx tsx scripts/ladder.ts status --no-clip\` and change ladder state strictly via \`npx tsx scripts/ladder.ts <start|note|status-set|done> ... --no-clip\`.`,
+    `2. NEVER read, grep, search, or edit \`docs/ladder/\` directly even at \`W4\` closeout (\`dsh\` has no \`PreToolUse\` hook, so \`complete_worker\` verifies \`docs/ladder/\` post-hoc against \`baseHead\` and fails on any non-CLI edit). Check phase status exclusively via \`npx tsx scripts/ladder.ts status --no-clip\` and change ladder state strictly via \`npx tsx scripts/ladder.ts <start|note|status-set|done> ... --no-clip\`.`,
     `3. NEVER call \`web_search\` or \`web_fetch\` (all network search/fetch backends are disabled in profile \`${profile}\`).`,
     `4. You run in a WSL2-native shell (there is no \`BypassSandbox\` parameter). Because stdio MCP tool calls have a 120 s timeout ceiling, ALWAYS run long gates (\`bash scripts/test-gpu.sh\`, \`timeout 20m npm run test:long:rtx\`, \`npm run mutation:verify\`, \`npm run mutation:baseline\`, \`npm run mutation:hardened\`, \`npm run graph:semantic\`, \`npm run browser:up\`, \`node scripts/cdp-visual-check.mjs\`, \`npm run browser:down\`) via bash with explicit \`timeout: 1200000\` (20 min) on the bash tool call and scratch logs in \`/tmp/ec-*.log\` (never pipe through \`| tail\`), never via MCP.`,
     `5. ANY single red assertion or non-zero exit in \`npm test\`, \`bash scripts/test-gpu.sh\`, \`npm run test:long:rtx\`, or any phase-specific \`npm run test:long:rtx:*\` subset is a mandatory gate stop: record measured values via \`npx tsx scripts/ladder.ts note ${id} "..." --no-clip\`, append friction to \`docs/logs/WORKER-LOG.md\`, run \`npx tsx scripts/ladder.ts status-set ${id} BLOCKED --no-clip\`, and stop without committing — NEVER run \`ladder done ${id}\` with a "documented miss".`,
@@ -2122,7 +2365,7 @@ export function createRepoTools(options) {
     add('worker-log', fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes(id));
     const activeWorker = readRegistry().activeDispatches.worker;
     const baseHead = activeWorker && (!activeWorker.phaseId || activeWorker.phaseId === id) ? activeWorker.baseHead ?? null : null;
-    const firewall = baseHead ? verifyLadderFirewall(root, baseHead) : { ladderFirewallClean: true, ladderFirewallViolations: [] };
+    const firewall = baseHead ? verifyLadderFirewall(root, baseHead, id) : { ladderFirewallClean: true, ladderFirewallViolations: [] };
     if (baseHead) add('ladder-firewall', firewall.ladderFirewallClean, firewall.ladderFirewallViolations.join('\n'));
     const state = readJson(STATUS_FILE)?.state ?? null;
     add('graph-finalized', state === 'finalized', `state: ${state}`);

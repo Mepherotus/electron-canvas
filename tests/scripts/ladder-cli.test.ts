@@ -1,7 +1,7 @@
 /**
  * @module tests/scripts/ladder-cli.test.ts — Regression tests for TODO parsing, note ordering, literal text handling, status validation and the tech-debt ledger in `scripts/ladder.ts`.
  * @scope Unit-tests `parseLadder`, `formatBriefEnvelope`, `validateLadder`, debt parsing/validation/formatting, BLOCKED preservation, promotion and both fingerprints on a fixture ladder and on the real ladder (read-only); runs the real CLI in disposable repositories to check `note`, `status-set`, `scaffold`, `debt list|add|close`, `debt-gate` and envelope injection.
- * @anti-scope Must never edit this repository's `docs/IMPLEMENTATION-LADDER.md`; CLI cases run on a fixture in a temp repo.
+ * @anti-scope Must never edit this repository's `docs/ladder/`; CLI cases run on a fixture in a temp repo.
  * @invariants
  * - THE tests SHALL fail if any `[Handoff Note]` of the real ladder is missing from its phase's brief.
  * - THE tests SHALL fail if debt add/list/close/debt-gate or validate accepts malformed §3 tables, duplicate or invalid rows, unknown/DONE owners or OPEN rows on DONE phases, if an OPEN row still allows DONE, or if explicit BLOCKED phases are promoted/reported READY.
@@ -16,11 +16,15 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { generateElephantPack } from '../../scripts/elephant-pack.js';
 import {
   ALLOWED_EFFORTS,
+  LADDER_INDEX_REL,
+  LADDER_PHASES_REL,
   canonicalizeMetadataModel,
   checkHandoff,
   formatBriefEnvelope,
@@ -36,12 +40,14 @@ import {
   handoffFingerprint,
   handoffRelPath,
   loadGoldfishContract,
+  loadLadder,
   loadWorkerContract,
   noteGrowthWarning,
   openDebtForPhase,
   parseDebtLedger,
   parseLadder,
   roleContractRelPath,
+  saveLadder,
   sliceRelPath,
   validateDebtLedger,
   validateLadder,
@@ -131,6 +137,24 @@ const dagFixture = (dagPhases: readonly DagPhase[], extraRows: string[] = []): s
     ]),
   ].join('\n');
 
+/** Splits a combined fixture string into `docs/ladder/INDEX.md` + `docs/ladder/phases/*.md`. */
+const splitFixtureFiles = (md: string): Record<string, string> => {
+  const firstPhase = md.search(/^## Phase `[^`<]/m);
+  const indexMd = firstPhase === -1 ? md : `${md.slice(0, firstPhase).trimEnd()}\n`;
+  const files: Record<string, string> = { [LADDER_INDEX_REL]: indexMd };
+  for (const p of parseLadder(md)) {
+    const body = p.rawBlock.replace(/\r?\n---\s*$/, '').trimEnd();
+    files[`${LADDER_PHASES_REL}/${p.id}.md`] = `${body}\n`;
+  }
+  return files;
+};
+
+/** Reassembles a temp repo's split ladder into one string for assertions. */
+const readCombinedLadder = (root: string): string => {
+  const doc = loadLadder(root);
+  return [doc.indexMd.trimEnd(), ...doc.phases.map((p) => p.rawBlock.trimEnd())].join('\n\n---\n\n') + '\n';
+};
+
 describe('parseLadder TODO section', () => {
   it('captures every entry and carries it into the brief', () => {
     const phases = parseLadder(fixture());
@@ -147,8 +171,9 @@ describe('parseLadder TODO section', () => {
   });
 
   it('keeps every handoff note of the real ladder in its brief', () => {
-    const md = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
-    const phases = parseLadder(md);
+    const doc = loadLadder(REPO_ROOT);
+    expect(doc.dirErrors).toEqual([]);
+    const phases = doc.phases;
     let checked = 0;
     for (const phase of phases) {
       const brief = formatBriefEnvelope(phase, phases);
@@ -270,7 +295,7 @@ describe('worker handoff file', () => {
     const prompt = formatPromptEnvelope(phases[0]!);
     expect(prompt).toContain('npm run ladder start P1');
     expect(prompt).toContain(handoffRelPath('P1'));
-    expect(prompt).toContain('Do not open `docs/IMPLEMENTATION-LADDER.md`');
+    expect(prompt).toContain('Do not open `docs/ladder/`');
   });
 
   it('ignores the Status line but not the contract or a note', () => {
@@ -289,11 +314,13 @@ describe('worker handoff file', () => {
   });
 
   it('leaves no open phase of the real ladder telling a worker to read the ladder', () => {
-    const md = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
-    for (const phase of parseLadder(md)) {
+    const doc = loadLadder(REPO_ROOT);
+    expect(doc.dirErrors).toEqual([]);
+    for (const phase of doc.phases) {
       if (phase.status.startsWith('DONE')) continue;
       expect(phase.prompt, phase.id).not.toContain('Read `docs/IMPLEMENTATION-LADDER.md`');
       expect(phase.prompt, phase.id).not.toContain('top of `docs/IMPLEMENTATION-LADDER.md`');
+      expect(phase.prompt, phase.id).not.toContain('Read `docs/ladder/`');
       expect(phase.prompt, phase.id).not.toContain('Follow the Worker Contract');
       expect(phase.prompt, phase.id).not.toContain('Keep your reasoning');
     }
@@ -357,8 +384,9 @@ describe('validateLadder matrix drift', () => {
   const P1: DagPhase = { id: 'P1', down: '`P2`' };
 
   it('accepts the real ladder', () => {
-    const md = readFileSync(join(REPO_ROOT, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
-    expect(errors(md)).toEqual([]);
+    const doc = loadLadder(REPO_ROOT);
+    expect(doc.dirErrors).toEqual([]);
+    expect(validateLadder(doc.indexMd, doc.phases, null, doc.dirErrors).errors).toEqual([]);
   });
 
   it('flags Matrix Status column drift on both active and DONE rows', () => {
@@ -596,7 +624,7 @@ describe('ladder CLI writes', () => {
   });
   const setup = (opts: { debt?: string } = {}): TmpRepo => {
     const files: Record<string, string> = {
-      'docs/IMPLEMENTATION-LADDER.md': fixture(),
+      ...splitFixtureFiles(fixture()),
       ...CONTRACT_FILES,
     };
     if (opts.debt !== undefined) files['docs/KNOWN-INCONSISTENCIES.md'] = opts.debt;
@@ -610,35 +638,42 @@ describe('ladder CLI writes', () => {
       encoding: 'utf8',
       timeout: 60_000,
     });
-  const text = (r: TmpRepo): string => readFileSync(join(r.root, 'docs/IMPLEMENTATION-LADDER.md'), 'utf8');
+  const text = (r: TmpRepo): string => readCombinedLadder(r.root);
+  const indexText = (r: TmpRepo): string => readFileSync(join(r.root, LADDER_INDEX_REL), 'utf8');
+  const phaseText = (r: TmpRepo, id: string): string => readFileSync(join(r.root, `${LADDER_PHASES_REL}/${id}.md`), 'utf8');
 
-  it('note appends after the last entry and keeps the block separator', () => {
+  it('note appends after the last entry and modifies only that phase file', () => {
     const r = setup();
+    const indexBefore = indexText(r);
+    const p2Before = phaseText(r, 'P2');
     expect(ladder(r, 'note', 'P1', 'second').status).toBe(0);
     expect(ladder(r, 'note', 'P1', 'third').status).toBe(0);
-    expect(text(r)).toBe(
-      fixture().replace(`${OLD_NOTE}\n`, () => `${OLD_NOTE}\n  * **[Handoff Note]:** second\n  * **[Handoff Note]:** third\n`),
+    expect(phaseText(r, 'P1')).toBe(
+      `${phaseBlock('P1', 'READY', [FIRST, OLD_NOTE, '**[Handoff Note]:** second', '**[Handoff Note]:** third'])}\n`,
     );
+    expect(indexText(r)).toBe(indexBefore);
+    expect(phaseText(r, 'P2')).toBe(p2Before);
   }, 60_000);
 
   it('note appends to the last phase at the end of the file', () => {
     const r = setup();
     expect(ladder(r, 'note', 'P2', 'tail').status).toBe(0);
-    expect(text(r).trimEnd().endsWith('only entry.\n  * **[Handoff Note]:** tail')).toBe(true);
+    expect(phaseText(r, 'P2').trimEnd().endsWith('only entry.\n  * **[Handoff Note]:** tail')).toBe(true);
   }, 30_000);
 
   it.each(['cost $& here', "quote $' here", 'tick $` here', 'double $$ here'])('note keeps %s literal', (note) => {
     const r = setup();
     expect(ladder(r, 'note', 'P1', note).status).toBe(0);
-    expect(text(r)).toBe(fixture().replace(`${OLD_NOTE}\n`, () => `${OLD_NOTE}\n  * **[Handoff Note]:** ${note}\n`));
+    expect(phaseText(r, 'P1')).toBe(`${phaseBlock('P1', 'READY', [FIRST, OLD_NOTE, `**[Handoff Note]:** ${note}`])}\n`);
   }, 30_000);
 
   it('start refuses a missing or stale handoff and accepts a current one', () => {
     const r = setup();
     const missing = ladder(r, 'start', 'P1');
     expect(missing.status).toBe(1);
+    const before = text(r);
     expect(missing.stderr).toMatch(/Refusing to start Phase P1: .* is missing/);
-    expect(text(r)).toBe(fixture());
+    expect(text(r)).toBe(before);
 
     expect(ladder(r, 'note', 'P1', 'Code-fit pass 2026-11-04: checked.').status).toBe(0);
     const written = ladder(r, 'handoff', 'P1', '--no-clip');
@@ -706,7 +741,7 @@ describe('ladder CLI writes', () => {
 
   it('--help lists the subcommands without a ladder present', () => {
     const r = setup();
-    rmSync(join(r.root, 'docs/IMPLEMENTATION-LADDER.md'));
+    rmSync(join(r.root, 'docs/ladder'), { recursive: true, force: true });
     for (const flag of ['--help', '-h']) {
       const res = ladder(r, flag);
       expect(res.status, res.stderr).toBe(0);
@@ -715,20 +750,19 @@ describe('ladder CLI writes', () => {
   }, 60_000);
 
   it('done names a promoted phase that still needs its code-fit pass', () => {
-    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': fixture('BLOCKED (P1)'), ...CONTRACT_FILES } });
+    repo = makeTmpRepo({ files: { ...splitFixtureFiles(fixture('BLOCKED (P1)')), ...CONTRACT_FILES } });
     const done = ladder(repo, 'done', 'P1');
     expect(done.status, done.stderr).toBe(0);
     expect(done.stdout).toMatch(/Phase P2 needs its code-fit pass/);
   }, 30_000);
 
-  it('status-set keeps a free-text reason literal', () => {
+  it('status-set keeps a free-text reason literal and touches only INDEX.md and the target phase', () => {
     const r = setup();
+    const p2Before = phaseText(r, 'P2');
     expect(ladder(r, 'status-set', 'P1', "BLOCKED (waiting on $' and $&)").status).toBe(0);
-    expect(text(r)).toBe(
-      fixture()
-        .replace('* **Status:** READY', () => "* **Status:** BLOCKED (waiting on $' and $&)")
-        .replace('`READY`', () => '`BLOCKED`'),
-    );
+    expect(phaseText(r, 'P1')).toContain("* **Status:** BLOCKED (waiting on $' and $&)");
+    expect(indexText(r)).toContain('| **1** | **`P1`** | `BLOCKED` |');
+    expect(phaseText(r, 'P2')).toBe(p2Before);
   }, 30_000);
 
   it('scaffold keeps a free-text title literal', () => {
@@ -751,7 +785,8 @@ describe('ladder CLI writes', () => {
     const out = text(r);
     expect(out).toMatch(/^\| \*\*\d+\*\* \| \*\*`P1`\*\* \| `READY` \| Title of P1 \| — \| `P3` \| M \|/m);
     expect(out).toMatch(/^\| \*\*\d+\*\* \| \*\*`P2`\*\* \| `READY` \| Title of P2 \| `P3` \| — \| M \|/m);
-    expect(validateLadder(out, parseLadder(out)).errors).toEqual([]);
+    const doc = loadLadder(r.root);
+    expect(validateLadder(doc.indexMd, doc.phases, null, doc.dirErrors).errors).toEqual([]);
   }, 30_000);
 
   it('scaffold canonicalizes --model deepseek-flash to DeepSeek 4.1 Flash with default Effort Max', () => {
@@ -761,7 +796,8 @@ describe('ladder CLI writes', () => {
     const out = text(r);
     expect(out).toContain('| DeepSeek 4.1 Flash | `Normal` | `Max` |');
     expect(out).toContain('* **Model:** `DeepSeek 4.1 Flash` | **Mode:** `Normal` | **Effort:** `Max` |');
-    expect(validateLadder(out, parseLadder(out)).errors).toEqual([]);
+    const doc = loadLadder(r.root);
+    expect(validateLadder(doc.indexMd, doc.phases, null, doc.dirErrors).errors).toEqual([]);
   }, 30_000);
 
   it('next skips an explicitly BLOCKED phase in favor of a genuinely READY one', () => {
@@ -770,13 +806,13 @@ describe('ladder CLI writes', () => {
       { id: 'P2', status: 'BLOCKED (P1)', up: '`P1`' },
       { id: 'P3', status: 'READY' },
     ]);
-    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': md, ...CONTRACT_FILES } });
+    repo = makeTmpRepo({ files: { ...splitFixtureFiles(md), ...CONTRACT_FILES } });
     const res = ladder(repo, 'next', '--no-clip');
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toContain('NEXT UNBLOCKED PHASE: P3');
   }, 30_000);
 
-  it('done promotes a dependent but leaves unrelated and multi-blocker BLOCKED phases alone', () => {
+  it('done promotes a dependent, leaves unrelated and multi-blocker BLOCKED phases alone, and isolates writes', () => {
     const md = dagFixture([
       { id: 'P1', status: 'READY' },
       { id: 'P2', status: 'BLOCKED (P1)', up: '`P1`' },
@@ -784,10 +820,14 @@ describe('ladder CLI writes', () => {
       { id: 'P4', status: 'BLOCKED (P1, P5)', up: '`P1`' },
       { id: 'P5', status: 'READY' },
     ]);
-    repo = makeTmpRepo({ files: { 'docs/IMPLEMENTATION-LADDER.md': md, ...CONTRACT_FILES } });
+    repo = makeTmpRepo({ files: { ...splitFixtureFiles(md), ...CONTRACT_FILES } });
+    const p3Before = phaseText(repo, 'P3');
+    const p4Before = phaseText(repo, 'P4');
+    const p5Before = phaseText(repo, 'P5');
     const res = ladder(repo, 'done', 'P1');
     expect(res.status, res.stderr).toBe(0);
-    const statuses = Object.fromEntries(parseLadder(text(repo)).map((p) => [p.id, p.status]));
+    const doc = loadLadder(repo.root);
+    const statuses = Object.fromEntries(doc.phases.map((p) => [p.id, p.status]));
     expect(statuses).toEqual({
       P1: 'DONE',
       P2: 'READY',
@@ -795,7 +835,10 @@ describe('ladder CLI writes', () => {
       P4: 'BLOCKED (P1, P5)',
       P5: 'READY',
     });
-    expect(validateLadder(text(repo), parseLadder(text(repo))).errors).toEqual([]);
+    expect(validateLadder(doc.indexMd, doc.phases, null, doc.dirErrors).errors).toEqual([]);
+    expect(phaseText(repo, 'P3')).toBe(p3Before);
+    expect(phaseText(repo, 'P4')).toBe(p4Before);
+    expect(phaseText(repo, 'P5')).toBe(p5Before);
   }, 30_000);
 
   it('debt add normalizes ID/owner, escapes pipes and newlines, defaults release, and list filters with JSON', () => {
@@ -828,7 +871,7 @@ describe('ladder CLI writes', () => {
 
     const doneRepo = makeTmpRepo({
       files: {
-        'docs/IMPLEMENTATION-LADDER.md': fixture('DONE'),
+        ...splitFixtureFiles(fixture('DONE')),
         'docs/KNOWN-INCONSISTENCIES.md': debtLedger([]),
         ...CONTRACT_FILES,
       },
@@ -889,7 +932,7 @@ describe('ladder CLI writes', () => {
     expect(ladder(setup(), 'validate').status).toBe(0);
     const openOnDone = makeTmpRepo({
       files: {
-        'docs/IMPLEMENTATION-LADDER.md': fixture('DONE'),
+        ...splitFixtureFiles(fixture('DONE')),
         'docs/KNOWN-INCONSISTENCIES.md': debtLedger([debtRowLine('DEBT-01', 'P2', 'OPEN')]),
         ...CONTRACT_FILES,
       },
@@ -974,5 +1017,123 @@ describe('ladder CLI writes', () => {
     const next = ladder(r, 'next', '--no-clip');
     expect(next.status, next.stderr).toBe(0);
     expect(next.stdout).toContain('## Open Tech-Debt & Harness Items (Owned by P1)');
+  }, 60_000);
+
+  it('rejects invalid phase IDs (path traversal) in both scaffold and saveLadder', () => {
+    const r = setup();
+    for (const badId of ['../evil', 'a/b', 'P1..P2', '.hidden']) {
+      const res = ladder(r, 'scaffold', badId, 'Bad');
+      expect(res.status, badId).toBe(1);
+      expect(res.stderr, badId).toMatch(/Invalid phase ID/);
+      expect(() => saveLadder(r.root, null, new Map([[badId, '## Phase\n']]))).toThrow(/Invalid phase ID/);
+    }
+    expect(() => saveLadder(r.root, null, new Map([['P1', 'a'], ['p1', 'b']]))).toThrow(/collision/i);
+  }, 60_000);
+
+  it('loadLadder records directory errors without throwing ENOENT and blocks mutating commands', () => {
+    const missing = mkdtempSync(join(tmpdir(), 'ec-missing-ladder-'));
+    try {
+      const doc = loadLadder(missing);
+      expect(doc.phases).toEqual([]);
+      expect(doc.dirErrors.join('\n')).toMatch(/Missing ladder index file/);
+      expect(doc.dirErrors.join('\n')).toMatch(/Missing ladder phases directory/);
+    } finally {
+      rmSync(missing, { recursive: true, force: true });
+    }
+
+    const r = setup();
+    r.write(`${LADDER_PHASES_REL}/ORPHAN.md`, `${phaseBlock('ORPHAN', 'READY', ['Entry.'])}\n`);
+    const orphanDoc = loadLadder(r.root);
+    expect(orphanDoc.dirErrors.join('\n')).toMatch(/Orphan phase file.*ORPHAN\.md/);
+    expect(orphanDoc.phases.some((p) => p.id === 'ORPHAN')).toBe(false);
+    const val = ladder(r, 'validate');
+    expect(val.status).toBe(1);
+    expect(val.stderr).toMatch(/Orphan phase file/);
+    const refused = ladder(r, 'note', 'P1', 'should fail');
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/Refusing to modify docs\/ladder/);
+    expect(phaseText(r, 'P1')).not.toContain('should fail');
+
+    // Missing file for a Matrix row
+    rmSync(join(r.root, `${LADDER_PHASES_REL}/ORPHAN.md`));
+    rmSync(join(r.root, `${LADDER_PHASES_REL}/P2.md`));
+    const missingDoc = loadLadder(r.root);
+    expect(missingDoc.dirErrors.join('\n')).toMatch(/missing phase file.*P2\.md/);
+    expect(missingDoc.phases.map((p) => p.id)).toEqual(['P1']);
+
+    // Filename vs header ID mismatch
+    r.write(`${LADDER_PHASES_REL}/P2.md`, `${phaseBlock('P9', 'READY', ['Entry.'])}\n`);
+    const mismatchDoc = loadLadder(r.root);
+    expect(mismatchDoc.dirErrors.join('\n')).toMatch(/filename\/header ID mismatch/);
+    expect(mismatchDoc.phases.map((p) => p.id)).toEqual(['P1']);
+
+    // Multi-block phase file
+    r.write(`${LADDER_PHASES_REL}/P2.md`, `${phaseBlock('P2', 'READY', ['A'])}\n\n---\n\n${phaseBlock('P3', 'READY', ['B'])}\n`);
+    const multiDoc = loadLadder(r.root);
+    expect(multiDoc.dirErrors.join('\n')).toMatch(/must contain exactly 1 phase block \(found 2\)/);
+    expect(multiDoc.phases.map((p) => p.id)).toEqual(['P1']);
+
+    // Case-insensitive filename collision
+    r.write(`${LADDER_PHASES_REL}/P2.md`, `${phaseBlock('P2', 'READY', ['A'])}\n`);
+    writeFileSync(join(r.root, `${LADDER_PHASES_REL}/p2.md`), `${phaseBlock('p2', 'READY', ['B'])}\n`, 'utf8');
+    const colDoc = loadLadder(r.root);
+    expect(colDoc.dirErrors.join('\n')).toMatch(/Case-insensitive filename collision/);
+    expect(colDoc.phases.map((p) => p.id)).toEqual(['P1']);
+  }, 60_000);
+
+  it('scaffold validates atomically before touching disk when dirErrors or collisions exist', () => {
+    const r = setup();
+    r.write(`${LADDER_PHASES_REL}/ORPHAN.md`, `${phaseBlock('ORPHAN', 'READY', ['Entry.'])}\n`);
+    const indexBefore = indexText(r);
+    const p1Before = phaseText(r, 'P1');
+    const res = ladder(r, 'scaffold', 'P3', 'Should Not Write', '--after', 'P1');
+    expect(res.status).toBe(1);
+    expect(indexText(r)).toBe(indexBefore);
+    expect(phaseText(r, 'P1')).toBe(p1Before);
+    expect(existsSync(join(r.root, `${LADDER_PHASES_REL}/P3.md`))).toBe(false);
+  }, 60_000);
+
+  it('generateElephantPack includes docs/ladder/INDEX.md and open/target phase files across full, delta, and --only', () => {
+    const r = setup();
+    const prevCwd = process.cwd();
+    const md = dagFixture([
+      { id: 'P1', status: 'DONE' },
+      { id: 'P2', status: 'READY' },
+    ]);
+    for (const [rel, body] of Object.entries(splitFixtureFiles(md))) {
+      r.write(rel, body);
+    }
+    r.write('AGENTS.md', '# Agents\n');
+    r.write(roleContractRelPath('elephant'), '# Elephant Contract\n');
+    r.write('docs/UI-UX-SPEC.md', '# Spec\n');
+    r.write('src/sim/a.ts', 'export const a = 1;\n');
+    r.write('index.html', '<!doctype html>\n');
+    process.chdir(r.root);
+    try {
+      const pack = generateElephantPack({
+        phaseId: 'P1',
+        explicitFiles: [],
+        includeSpec: true,
+        clip: false,
+        mode: 'full',
+        onlyPrefixes: ['src/sim'],
+        excludePrefixes: [],
+        includeTests: false,
+        includeScripts: false,
+      });
+      expect(pack.includedFiles).toContain(LADDER_INDEX_REL);
+      expect(pack.includedFiles).toContain(`${LADDER_PHASES_REL}/P1.md`);
+      expect(pack.includedFiles).toContain(`${LADDER_PHASES_REL}/P2.md`);
+      expect(pack.deltaIncludedFiles).toContain(LADDER_INDEX_REL);
+      expect(pack.deltaIncludedFiles).toContain(`${LADDER_PHASES_REL}/P1.md`);
+      const fullContent = readFileSync(pack.fullArchivePath, 'utf8');
+      expect(fullContent).toContain('docs/ladder/INDEX.md');
+      expect(fullContent).toContain('docs/ladder/phases/P1.md');
+      const deltaContent = readFileSync(pack.deltaArchivePath, 'utf8');
+      expect(deltaContent).toContain('docs/ladder/INDEX.md');
+      expect(deltaContent).toContain('docs/ladder/phases/P1.md');
+    } finally {
+      process.chdir(prevCwd);
+    }
   }, 60_000);
 });

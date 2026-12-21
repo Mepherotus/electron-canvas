@@ -1,0 +1,37 @@
+## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
+
+* **Phase ID:** `REL-0`
+* **Status:** BLOCKED (CI-2, DOCS-2, PHYS-3)
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6`
+* **Depended On By (Downstream):** `7A`
+* **Functional Description:**
+  * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
+  * **Stage A, AGPL-3.0 compliance (absorbs the licensing items formerly in `7A`):** canonical AGPLv3 text in `LICENSE`; `"license": "AGPL-3.0-or-later"` in `package.json`; `SPDX-License-Identifier: AGPL-3.0-or-later` in the entry points (`src/webgpu/engine.ts`, `src/ui/app.ts`, `index.html`); `THIRD-PARTY-NOTICES.md` listing every dependency that ships in `dist/app.js`, with its license verified compatible (dev-only tools listed separately); the §13 notice `#agpl-source-notice` inside `#dialog-why-world` linking to `https://github.com/Mepherotus/electron-canvas` and naming the commit SHA of the deployed build (from `CI-2`).
+  * **Stage B, leak check:** no tracked file or `_site/` file contains `.agent/`, `artifacts/`, `.graphify_*`, `graphify-out/` caches, personal paths (`/home/<user>`, `C:\\Users\\<user>`), e-mail addresses or tokens; scan the full git history for secrets (e.g. `gitleaks` run in a disposable clone); confirm `.gitignore` covers agent scratch. Findings are fixed (or history rewritten only with the owner's explicit decision) before Stage C.
+  * **Stage C, go public (owner action, stop and ask first):** make `Mepherotus/electron-canvas` public, and on the same day the pipeline repository from `TOOLS-3`. Stages A and B also run on the pipeline repository, with MIT in place of AGPL (MIT `LICENSE`, dependency licenses, leak and secret scan of its history).
+  * **Stage D, enable Pages (owner approval, stop and ask first):** `gh api -X POST repos/Mepherotus/electron-canvas/pages -f build_type=workflow`; run the `CI-2` workflow once; verify the site root and `/preview/` load in a WebGPU browser (`scripts/cdp-visual-check.mjs` cannot target a non-`127.0.0.1` host, so the owner or a manual Chrome check confirms the live URLs).
+  * **Exit criteria:** Stage A tests pass; Stage B report is empty; the repo is public; both Pages URLs load the app with no fallback overlay; `npm run ladder note REL-0` records the URLs.
+* **Architectural / Design Description:**
+  * Stage A adds a release-readiness test in `tests/ui/` (`LICENSE` holds the AGPLv3 text, `package.json` has the license field, `#dialog-why-world` contains `#agpl-source-notice` with the repository link).
+  * The release rule for `7A` (shipped lessons pass their Tier-2 contracts with no `it.fails`) is checked here once, so a failing lesson is held back before the repository goes public, not after.
+  * Stages C and D are outward-facing and irreversible in practice (a public repository can be cloned immediately): the worker stops at each and waits for explicit owner approval in the session.
+* **Prompt Metadata:**
+  * **Model:** `Claude Opus 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Run **Phase REL-0: Pre-Release AGPL Compliance & Public Hosting** according to this handoff file.
+
+  1. Stage A: licensing files, SPDX headers, `THIRD-PARTY-NOTICES.md`, the §13 notice with commit SHA, and the release-readiness test.
+  2. Stage B: leak and secret scan of the tree, `_site/` and git history; fix findings; record the report with `npm run ladder note REL-0`.
+  3. Verify the `7A` release rule: list every lesson in `lessons/index.json` and its Tier-2 contract status; any lesson with an `it.fails` contract is reported to the owner for a hold-back decision.
+  4. Stage C: STOP. Ask the owner to make the repository public (or to approve doing it). Continue only after the answer.
+  5. Stage D: STOP. Ask the owner to approve enabling Pages; then enable it, run the Pages workflow, and have the owner confirm both URLs.
+  6. Run `npm run typecheck && npm test && npm run build && npm run ladder:validate`; commit; `npm run ladder done REL-0`.
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `REL-0-1`:** Owner decision on any lesson whose Tier-2 contract still has an `it.fails` (fix phase or hold back from v2.0).
+  * **[Handoff Note]:** PHYS-3 DONE interface: retired world keys (relaxCoupling, ribbonTransfer, dirichletRelaxation, junctionBarriers, contactUnsticking, pumpInteriorReplenish) are stripped from v:1/v:2 snapshots by KNOWN_LEGACY_WORLD_KEYS; DEFAULT_WORLD and CANONICAL_LESSON_WORLD are frozen. No host user-home paths or environment-specific literals were added.
+  * **[Handoff Note]:** TOOLS-6 landed the mechanical tech-debt ledger gate: docs/KNOWN-INCONSISTENCIES.md §3 validation, ladder debt list|add|close, debt-gate <ID>, done/status-set DONE/complete_worker debt-ledger refusal while OPEN rows are owned by the phase, and open-debt injection into slices, handoffs and elephant packs; keep §3 rows CLOSED before marking REL-0 DONE.
+  * **[Handoff Note]:** 6A-R DONE (fb0196c): AGENTS.md §1 now documents the 85-job test:long:rtx suite; docs/generated regenerated; lessons/*.json re-exported; docs/audits/6A-R-mutation-report.json + 7 refreshed regression mutation reports committed in Commit 2; no new external dependencies.
+  * **[Handoff Note]:** 6B closeout: regenerated lessons/f7-silicon-temperature.json, f7b-extrinsic-doping.json, f8-pn-diode.json, lessons/index.json, docs/generated/LESSON-INDEX.md and MODULE-CONTRACTS.md; AGENTS.md updated 85-job -> 82-job; docs/KNOWN-INCONSISTENCIES.md sections 2.4/2.5 updated; 34/34 mutation hardened receipts (6B 5/5 + 6A-R 7/7 + PHYS-1C 10/10 + PHYS-3 12/12); no new dependencies, network code, or host-home path literals; RTX long suite 82 jobs/47 tests green.
+  * **[Handoff Note]:** 6D shipped Block D: 14 lesson JSON files + index.json under lessons/ (f10-rc-lowpass, f11-rc-highpass added), docs/CURRICULUM-GEOMETRIES.md and docs/KNOWN-INCONSISTENCIES.md §2.5 updated, AGENTS §1 now documents the 88-job RTX suite, and 6D+upstream hardened mutation receipts (46/46 KILLED) are recorded in docs/audits/.

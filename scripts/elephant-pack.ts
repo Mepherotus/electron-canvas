@@ -4,7 +4,7 @@
  * @scope Assembles a self-contained Markdown artifact (`artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`) containing the External Elephant bootstrap prompt, live DAG state, 1-hop phase brief(s), recent git activity (`--no-optional-locks`), and production code / context extracts.
  * @anti-scope Must never modify source files under `src/` or `tests/` or invoke git operations without `--no-optional-locks`.
  * @invariants
- * - THE generator SHALL import `parseLadder`, `validateLadder`, `extractReferencedPhaseIds`, and `formatBriefEnvelope` from `./ladder.js` with zero external npm dependencies and zero `any`.
+ * - THE generator SHALL import `loadLadder`, `validateLadder`, `extractReferencedPhaseIds`, and `formatBriefEnvelope` from `./ladder.js` with zero external npm dependencies and zero `any`.
  * - THE generator SHALL include full production code (`index.html` + `src/**` in inward layer order `src/sim` -> `src/webgpu` -> `src/ui`) and `docs/UI-UX-SPEC.md` by default unless opt-in reduction flags (`--diff-only`, `--smart`, `--no-spec`, `--only`, `--exclude`) are passed.
  * - THE generator SHALL always execute read-only git commands with `--no-optional-locks` (and `GIT_OPTIONAL_LOCKS=0`) so `.git/index.lock` never fails in sandboxed WSL2 environments.
  * - THE generator SHALL write both `artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`, print file/line/token telemetry to stdout, and optionally copy to Windows clipboard when `--clip` is passed.
@@ -16,7 +16,8 @@ import { spawnSync } from 'node:child_process';
 import { extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  LADDER_PATH,
+  LADDER_INDEX_REL,
+  LADDER_PHASES_REL,
   type DebtRow,
   type PhaseNode,
   extractReferencedPhaseIds,
@@ -28,8 +29,8 @@ import {
   isPhaseInProgress,
   isPhaseUnblocked,
   loadDebtRows,
+  loadLadder,
   openDebtForPhase,
-  parseLadder,
   roleContractRelPath,
   tryCopyToClipboard,
   validateLadder,
@@ -441,19 +442,20 @@ function buildBootstrapPromptSection(): string {
     '### How to Output Updates Back to the Local Execution Agent',
     'When responding to this artifact pack, structure your output in one or more of the following actionable formats:',
     '- **Ready-to-Run Local Agent Execution Prompt:** Self-contained implementation or remediation instructions ready to paste into the local agent (`/ladder execute phase <ID>`).',
-    '- **Downstream Handoff Notes:** Exact CLI commands to log cross-phase constraints into `docs/IMPLEMENTATION-LADDER.md`:',
+    '- **Downstream Handoff Notes:** Exact CLI commands to log cross-phase constraints into `docs/ladder/`:',
     '  - `/ladder add note to <ID> "<concise architectural or interface handoff note>"` (or `npm run ladder -- note <ID> "<note>"`)',
     '- **Validated 9-Section Phase Blocks:** Complete `## Phase `<ID>`: <Title>` Markdown blocks (containing `* **Phase ID:**`, `* **Status:**`, `* **Depends On (Upstream):**`, `* **Depended On By (Downstream):**`, `* **Functional Description:**`, `* **Architectural / Design Description:**`, `* **Prompt Metadata:**`, `* **Prompt for the Implementation Agent:**`, and `* **Missing Information / TODOs:**`) compatible with `npx tsx scripts/ladder.ts validate` or `/ladder add phase <ID> "<Title>" --after <UPSTREAM> --before <DOWNSTREAM>`.',
   ].join('\n');
 }
 
 function buildDagAndBriefSection(
-  md: string,
+  indexMd: string,
   phases: readonly PhaseNode[],
   requestedPhaseId: string | undefined,
   debtRows: readonly DebtRow[],
+  dirErrors: readonly string[] = [],
 ): { sectionText: string; resolvedSlug: string } {
-  const validation = validateLadder(md, phases);
+  const validation = validateLadder(indexMd, phases, null, dirErrors);
   const validationBadge = validation.valid
     ? `✓ VALID (${phases.length} phases, 0 unresolved refs, 0 cycles)`
     : `✗ INVALID (${validation.errors.join('; ')})`;
@@ -467,7 +469,7 @@ function buildDagAndBriefSection(
     );
     if (!target) {
       console.error(
-        `Phase "${requestedPhaseId}" not found in docs/IMPLEMENTATION-LADDER.md. Available: ${phases.map((p) => p.id).join(', ')}`,
+        `Phase "${requestedPhaseId}" not found in docs/ladder/. Available: ${phases.map((p) => p.id).join(', ')}`,
       );
       process.exit(1);
     }
@@ -559,25 +561,31 @@ export function generateElephantPack(
   options: ElephantPackOptions,
 ): ElephantPackResult {
   const sinceRef = options.sinceRef || 'HEAD~1';
-  const ladderMd = readFileSync(LADDER_PATH, 'utf8');
-  const phases = parseLadder(ladderMd);
+  const doc = loadLadder();
+  const { indexMd, phases, dirErrors } = doc;
   const targetPhase = resolveTargetPhase(phases, options.phaseId);
   const debtRows = loadDebtRows();
 
   const section1 = buildBootstrapPromptSection();
   const { sectionText: section2, resolvedSlug } = buildDagAndBriefSection(
-    ladderMd,
+    indexMd,
     phases,
     options.phaseId,
     debtRows,
+    dirErrors,
   );
   const section3 = buildGitActivitySection(sinceRef);
 
   // Ordered candidate file collector
   const candidates: string[] = [];
 
-  // 1. Always include docs/IMPLEMENTATION-LADDER.md
-  candidates.push('docs/IMPLEMENTATION-LADDER.md');
+  // 1. Always include docs/ladder/INDEX.md, every non-DONE phase file, and targetPhase if DONE
+  candidates.push(LADDER_INDEX_REL);
+  for (const p of phases) {
+    if (!isPhaseDone(p) || (targetPhase && p.id === targetPhase.id)) {
+      candidates.push(`${LADDER_PHASES_REL}/${p.id}.md`);
+    }
+  }
 
   // 2. Include docs/UI-UX-SPEC.md (default true unless --no-spec)
   if (options.includeSpec) {
@@ -675,7 +683,9 @@ export function generateElephantPack(
 
     // Apply --only prefix filter to code files (preserving ladder spec unless explicitly excluded)
     const isSpecDoc =
-      rel === 'docs/IMPLEMENTATION-LADDER.md' || rel === 'docs/UI-UX-SPEC.md';
+      rel === LADDER_INDEX_REL ||
+      rel.startsWith(`${LADDER_PHASES_REL}/`) ||
+      rel === 'docs/UI-UX-SPEC.md';
     if (
       options.onlyPrefixes.length > 0 &&
       !isSpecDoc &&
@@ -737,8 +747,11 @@ export function generateElephantPack(
     '',
   ].join('\n');
 
-  // Build Delta + 1-Hop Pack (Sections 1-3 + unified git diff + Section 4 with only docs/IMPLEMENTATION-LADDER.md, git-modified production files, and target-phase backticked production files)
-  const deltaCandidates: string[] = ['docs/IMPLEMENTATION-LADDER.md'];
+  // Build Delta + 1-Hop Pack (Sections 1-3 + unified git diff + Section 4 with only docs/ladder/INDEX.md + target phase file, git-modified production files, and target-phase backticked production files)
+  const deltaCandidates: string[] = [
+    LADDER_INDEX_REL,
+    ...(targetPhase ? [`${LADDER_PHASES_REL}/${targetPhase.id}.md`] : []),
+  ];
   deltaCandidates.push(...collectModifiedGitFiles(sinceRef));
   if (targetPhase) {
     deltaCandidates.push(...extractBacktickedFilePaths(targetPhase.rawBlock));

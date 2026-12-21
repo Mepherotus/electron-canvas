@@ -1,0 +1,127 @@
+# Electron Canvas — Living Implementation & Curriculum Ladder (DAG Specification)
+
+Phase state and specs for `scripts/ladder.ts`; query with `npx tsx scripts/ladder.ts --help`.
+Project rules: `AGENTS.md`. Role rules: `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/{elephant,goldfish,worker}-contract.md`.
+Phase blocks hold phase-specific content only; do not restate those files here.
+
+## Completed Historical Baseline (`1` – `4B`)
+
+| Phase ID | Status | Scope Summary | Reference Doc |
+| :---: | :---: | :--- | :--- |
+| **`1`** | `DONE` | Free-Electron Ornstein-Uhlenbeck Langevin Thermostat & Contact-to-Wire Core Continuity | `docs/FIRST-PRINCIPLES-ROADMAP.md` §1 |
+| **`2`** | `DONE` | Zero-Bias Ammeter Noise Elimination & 5-Slice Gaussian Band Flux CPU/WebGPU Parity | `docs/FIRST-PRINCIPLES-ROADMAP.md` §2 |
+| **`3`** | `DONE` | Unified Parameterized Material Model (`valenceElectrons`, `bondSlots`, `bindingEnergy`) | `docs/FIRST-PRINCIPLES-ROADMAP.md` §3 |
+| **`4`** | `DONE` | Canonical Lesson World Baseline & Inductor Flyback Deficit-Gate Preservation | `docs/FIRST-PRINCIPLES-ROADMAP.md` §4 |
+| **`4A`** | `DONE` | GPU-Native Diagnostics & Double-Buffered Staging Ring (`diagnosticRing`) | `docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md` |
+| **`4B`** | `DONE` | Isotropic 9-Point Mehrstellen Relaxation & Neutral Cell-Centered Initialization | `docs/adr/0019-isotropic-grid-operators-and-neutral-init.md` |
+| **`1–4B`** | `DONE` | Composite alias for all foundational physics & dual-engine parity phases (`1` through `4B`) | `docs/FIRST-PRINCIPLES-ROADMAP.md` |
+
+## Recommended Execution Order (owner-approved Elephant defaults, November 2026)
+
+**After the CPU retirement (`GPU-ONLY-7`, 2026-11-10):** the ADR-0021 phase gate is lifted. Every open phase now measures on `WebGPUEngine` only and states its targets through the ADR-0021 oracle hierarchy (discrete conservation, closed form, self-convergence) and test tiers: Tier 1 micro-scenarios in `tests/gpu/tier1-*.test.ts`, Tier 2 lesson contracts in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`. A rescoped phase still needs its own code-fit pass and Goldfish review before its handoff.
+
+**Gate time (owner decision, 2026-11-10):** no run in any gate exceeds 20 minutes. The long contract gate is `timeout 20m npm run test:long:rtx` (285 s at the `TOOLS-2` exit run), never the full `npm run test:long` on `llvmpipe` (18–22 minutes). A phase whose long targets do not fit splits them into named subsets; it never cuts steps, seeds or cases to fit.
+
+**Physics-first spine rescope (owner decision, 2026-11-11; `PHYS-1B` split into `PHYS-1B1` + `PHYS-1B2` approved 2026-11-15):** all open physics inconsistencies are pulled to the front of the ladder ahead of curriculum copy (`6A-R`), curriculum authoring (`6.0`, `6B`, `6C`, `6D`), UI/UX (`UX-0`, `UX-1`), suite speed (`PERF-1`), and release (`REL-0` → `7A`), and reorganized into a causal Hamiltonian spine: `PHYS-1A` (symplectic bulk electrodynamics, closed-box conservation & relativistic Boris) → `PHYS-1B1` (pad-buffered continuous Thevenin electrodes, exact full-pad CIC overlap, `F1`/`F2` & `L04` `padRatio`) → `PHYS-1B2` (rendered Poynting `1/mu0` + smooth temporal phase, `L03` neck conductance & `F3` Poynting energy balance, & legacy pump/Poisson scaffolding retirement) → `PHYS-1C` (physical switch gap, `L05` wide-turn inductor geometry & Mur ABC audit, folding `PHYS-0`) → `PHYS-2A` (conservative valence-bond Hamiltonian, `WGSL_BONDS` `@binding(7)` `rho`, `L04` dielectric integrity folding `PHYS-0B`, & `F7`/`L06` thermal ionization) → `PHYS-2B` (heterojunction Fermi alignment & `L01`/`L07`/`L08`/`L10` semiconductor devices) → `PHYS-3` (world regime unification, legacy `!dampedWall` retirement, `F6` metal `R(T)` & `F8` vacancy drift). Because `PHYS-3` completes upstream of `6B`, `6C`, `6D` and `7A`, v2.0 ships on the fully de-calibrated first-principles solver; post-release (`7A+`) retains `6C` (if held after `7A` or shipped after `6B`), `UX-2`, `UX-3`, `8.1` and `DOCS-3`.
+
+| Milestone | Target (estimate, updated 2026-11-15) |
+| :--- | :--- |
+| v2.0 | late December 2026 (`PHYS-1A`–`PHYS-3` spine followed by `6A-R`, `6B` → `6.0` → `6D`, `UX-0` → `UX-1`, `PERF-1`, `REL-0` → `7A`) |
+| v2.1 | not yet estimated (`UX-2`, `UX-3`, `6C` if post-`7A`) |
+| v3.0 | not yet estimated (`8.1`) |
+
+The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
+
+Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6` → `TOOLS-2` → `TOOLS-5` → `GPU-ONLY-7`, and `PHYS-0C` → `PHYS-0D` → `PHYS-1A`.
+
+1. **`PHYS-1A` → `PHYS-1B1` → `PHYS-1B2` → `PHYS-1C` → `PHYS-2A` → `PHYS-2B` → `PHYS-3`** (critical path, one at a time): the Hamiltonian physics spine.
+   **In parallel** with step 1, because they share no `src/` physics files with it (never overlap a `mutation:*` run): `TOOLS-4`, `CI-2`, and `DOCS-2` → `TOOLS-3` (run `TOOLS-3` between two physics phases, never during one).
+2. **`6A-R` → `6B` → `6.0` → `6D`**, **`UX-0` → `UX-1`**, and **`PERF-1`**: after `PHYS-3` is `DONE`, so every curriculum storyboard, UI review and suite-speed move runs once on the final physics. `6C` (`L10` MOSFET) unblocks once both `6B` and `PHYS-3` are `DONE`.
+3. **`REL-0` → `7A`**: v2.0 public release.
+4. **`UX-2`, `UX-3`, `8.1`, `DOCS-3`**: post-release (`7A+`).
+
+## Master Execution Matrix
+
+| Order | Phase ID | Status | Title & Scope | Upstream Deps | Downstream Deps | Model | Mode | Effort |
+| :---: | :---: | :---: | :--- | :--- | :--- | :--- | :---: | :---: |
+| **1** | **`5A`** | `DONE` | Shell, `#teacher-drawer`, HUD Safe-Frame, Live Material Sliders | `1–4B`, Spec `v2.2` | `5B`–`5F`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **2** | **`5B`** | `DONE` | Camera `safeRect`, `PointerArbiter`, Dynamic Grid (`36x20..140x80`), CAD Tools & Undo | `5A` | `5C`–`5F`, `6.0`–`6D` | Claude Sonnet 5.5 | `Normal` | `High` |
+| **3** | **`5C`** | `DONE` | Dopant vs. Ring Hole Hierarchy, De-Collided Multi-Probes, `surfaceCharge` & `currentDensity` | `5A`, `5B` | `5D`–`5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **4** | **`5D`** | `DONE` | Multi-Trace Scope (`Y-T`/`X-Y`, Peak/Min, Ghost) & Live `1D Band & Potential Profile` | `5A`–`5C` | `5E`, `5F`, `6.0`–`6D` | Gemini Argon | `Normal` | `High` |
+| **5** | **`5E`** | `DONE` | "On-Rails" Storyboard Player, `morphSceneCells`, Callouts & Teacher Keyframe Recorder | `5A`–`5D` | `5F`, `6.0`, `6A`–`6D` | Gemini Argon | `Normal` | `High` |
+| **6** | **`5F`** | `DONE` | Voltmeter Over-Voltage & Longitudinal Field Ratchet Calibration | `5A`–`5E` | `6.0`, `6A`–`6D`, `PHYS-1C`, `VER-5F`, `7A` | Gemini Argon | `Normal` | `High` |
+| **7** | **`6A`** | `DONE` | Curriculum Block A: Electrodynamics Foundations (`Lessons L01–L05`) | `5A`–`5F` | `6B`–`6D` | Gemini Argon | `Normal` | `High` |
+| **8** | **`HOTFIX-1`** | `DONE` | Restore Green Main — PSU Test Sign & Cross-Lesson Material Reset | `6A` | `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `VER-5F`, `DOCS-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **9** | **`DOCS-1`** | `DONE` | Agent-Facing Docs Reconciliation — Skills, AGENTS.md, Known Inconsistencies & Elephant Workflow | `6A`, `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **10** | **`CI-1`** | `DONE` | Continuous Integration on Push to main | `HOTFIX-1` | `7A` | Gemini Argon | `Normal` | `High` |
+| **11** | **`UI-1`** | `DONE` | Modified-Canvas Indicator, Snapshot Versioning & Pristine-Lesson Loading | `6A`, `HOTFIX-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **12** | **`HOTFIX-2`** | `DONE` | Snapshot Restore Safety — Unknown Preset Fallback, Step State Round-Trip & Share-Link Isolation | `UI-1` | `UX-1`, `7A` | Gemini Argon | `Normal` | `Medium` |
+| **13** | **`VER-5F`** | `DONE` | Voltmeter Verification Hardening — Analytical Oracles, Result Slots & Parity Pins | `5F`, `HOTFIX-1` | `FIX-5F`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `Medium` |
+| **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-1C`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
+| **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
+| **16** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **17** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
+| **18** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
+| **19** | **`GPU-ONLY-2`** | `DONE` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
+| **20** | **`GPU-ONLY-3`** | `DONE` | Tier-1 First-Principles Micro-Scenarios & Stage Test Rewrite | `GPU-ONLY-2` | `GPU-ONLY-4A` | Gemini Argon | `Normal` | `High` |
+| **21** | **`GPU-ONLY-4A`** | `DONE` | Session Decoupling, Live-State Lesson Patches & UI Test Migration | `GPU-ONLY-3` | `GPU-ONLY-4B` | Gemini Argon | `Normal` | `High` |
+| **22** | **`GPU-ONLY-4B`** | `DONE` | Browser Host, Snapshot Export & GPU-Only Measurement | `GPU-ONLY-4A` | `GPU-ONLY-5` | Gemini Argon | `Normal` | `High` |
+| **23** | **`GPU-ONLY-5`** | `DONE` | Scoped Tier-2 Lesson Contracts & CI Evaluation | `GPU-ONLY-4B` | `GPU-ONLY-6` | Gemini Argon | `Normal` | `High` |
+| **24** | **`GPU-ONLY-6`** | `DONE` | Delete the CPU Solver & Legacy Suites, Unify Test Routing | `GPU-ONLY-5` | `TOOLS-2` | Gemini Argon | `Normal` | `High` |
+| **25** | **`TOOLS-2`** | `DONE` | On-Demand RTX Chrome Backend for measure and test:long | `GPU-ONLY-6` | `GPU-ONLY-7`, `CI-2`, `DOCS-2`, `TOOLS-3`, `TOOLS-4`, `TOOLS-5`, `TOOLS-6` | Gemini Argon | `Normal` | `High` |
+| **26** | **`TOOLS-5`** | `DONE` | Flat (Task, Seed) Worker Pool in the RTX Long Suite | `TOOLS-2` | None | Gemini Argon | `Normal` | `High` |
+| **27** | **`GPU-ONLY-7`** | `DONE` | Open-Phase Rescope After CPU Retirement | `TOOLS-2` | `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1` | Claude Opus 5.5 | `Normal` | `High` |
+| **28** | **`PHYS-0C`** | `DONE` | Contact-Edge Charge Bunching & PSU Emission Waves | `PARITY-1`, `GPU-ONLY-7` | `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A` | Gemini Argon | `Normal` | `High` |
+| **29** | **`PHYS-0D`** | `DONE` | Energy-Consistent Fermi Pressure | `PHYS-0C` | `PHYS-1A`, `7A` | Gemini Carbon | `Normal` | `High` |
+| **30** | **`PHYS-1A`** | `DONE` | Symplectic Bulk Electrodynamics, Closed-Box Conservation & Relativistic Boris Kinematics | `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D` | `PHYS-1B1` | Gemini Carbon | `Normal` | `High` |
+| **31** | **`PHYS-1B1`** | `DONE` | Clean First-Principles Electrodes — Pad-Buffered Continuous Thevenin Closure, Full-Pad CIC Overlap & `F1`/`F2`/`L04` | `PHYS-1A` | `PHYS-1B2` | Gemini Carbon | `Normal` | `High` |
+| **32** | **`PHYS-1B2`** | `DONE` | Poynting Rendering Fix, `L03` Constriction Conductance, `F3` Poynting Energy Balance & Legacy Electrode Retirement | `PHYS-1B1` | `PHYS-1C` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **33** | **`PHYS-1C`** | `DONE` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **34** | **`PHYS-2A`** | `DONE` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Carbon | `Normal` | `High` |
+| **35** | **`PHYS-2B`** | `DONE` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
+| **36** | **`PHYS-3`** | `DONE` | World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Carbon | `Normal` | `High` |
+| **37** | **`6A-R`** | `DONE` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini 4 Neon | `Normal` | `Medium` |
+| **38** | **`6.0`** | `DONE` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini 4 Neon | `Normal` | `High` |
+| **39** | **`6B`** | `DONE` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **40** | **`6C`** | `READY` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
+| **41** | **`6D`** | `DONE` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **42** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
+| **43** | **`UX-0`** | `READY` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Argon | `Normal` | `High` |
+| **44** | **`UX-1`** | `BLOCKED` | Guided-Lesson Chrome & Information Design (Visual Review) | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A` | Gemini Argon | `Normal` | `High` |
+| **45** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **46** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **47** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **49** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
+| **50** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **51** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2`, `TOOLS-7` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **52** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **53** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6` | `7A` | Claude Opus 5.5 | `Normal` | `High` |
+| **54** | **`7A`** | `BLOCKED` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3` | Gemini 3.8 Flash | `Normal` | `High` |
+| **55** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **56** | **`DOCS-3`** | `BLOCKED` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.5 | `Normal` | `High` |
+
+## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
+
+````markdown
+## Phase `<ID>`: <Concise Phase Title>
+
+* **Phase ID:** `<ID>`
+* **Status:** BLOCKED (<Upstream IDs>)
+* **Depends On (Upstream):** `<Upstream ID 1>`, `<Upstream ID 2>`
+* **Depended On By (Downstream):** `<Downstream ID>`
+* **Functional Description:**
+  * <User-visible behavior and physics/UX deliverables.>
+* **Architectural / Design Description:**
+  * <Exact module hook points, struct/buffer layouts, and invariants.>
+* **Prompt Metadata:**
+  * **Model:** `<Model Name>` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< N tasks`
+* **Prompt for the Implementation Agent:**
+  ```markdown
+  Using this handoff file, implement **Phase <ID>: <Concise Phase Title>**.
+  1. <Phase-specific steps only. The Worker Contract covers measuring, gates, notes, logging and commits.>
+  ```
+* **Missing Information / TODOs:**
+  * **Checkpoint `<ID>-1`:** <Verification checkpoint or downstream handoff note.>
+  * **Goldfish Focus:** <Optional phase-specific review direction; only the generated Goldfish prompt shows it.>
+````

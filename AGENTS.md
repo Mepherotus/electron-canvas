@@ -18,7 +18,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - `src/sim/`: shared schema and setup (no time-stepping solver; ADR-0021).
 - `src/ui/`: browser shell, session controller, probes, HUD. Keep `SimulationSession`, `flipBatteryPolarity` and `mountApp` exported from `src/ui/app.ts`.
 - `lessons/`: generated from `src/ui/experiments.ts`; edit the TypeScript, never the JSON.
-- `tests/`: Vitest (`sim`, `ui`, `webgpu`, `gpu`, `scripts`, `long`). `bench/`: throughput runners. `scripts/`: tooling. `docs/`: `architecture.md`, `adr/`, `UI-UX-SPEC.md`, `IMPLEMENTATION-LADDER.md`.
+- `tests/`: Vitest (`sim`, `ui`, `webgpu`, `gpu`, `scripts`, `long`). `bench/`: throughput runners. `scripts/`: tooling. `docs/`: `architecture.md`, `adr/`, `UI-UX-SPEC.md`, `ladder/` (`INDEX.md` + `phases/*.md`).
 - Coordinates are continuous and y-up: `j = 0` is the bottom row; cell `(i, j)` spans `[i, i+1) x [j, j+1)`.
 
 ## 3. Code Invariants

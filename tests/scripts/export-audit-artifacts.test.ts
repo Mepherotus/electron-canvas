@@ -55,7 +55,21 @@ describe('audit:export', () => {
     const log = Array.from({ length: 60 }, (_, i) => `log line ${i}`).join('\n');
     const { r, dir } = setup({
       'AGENTS.md': '# rules\n',
-      'docs/IMPLEMENTATION-LADDER.md': '# ladder\n',
+      'docs/ladder/INDEX.md': [
+        '# Ladder Index',
+        '',
+        '## Master Execution Matrix',
+        '',
+        '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+        '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+        '| **1** | **`D1`** | `DONE` | Done One | — | — | M | `Normal` | `Low` |',
+        '| **2** | **`D2`** | `DONE` | Done Two | — | — | M | `Normal` | `Low` |',
+        '| **3** | **`O1`** | `READY` | Open One | — | — | M | `Normal` | `Low` |',
+        '',
+      ].join('\n'),
+      'docs/ladder/phases/D1.md': '## Phase `D1`: Done One\n\n* **Status:** DONE\n\ndone-one-body\n',
+      'docs/ladder/phases/D2.md': '## Phase `D2`: Done Two\n\n* **Status:** DONE\n\ndone-two-body\n',
+      'docs/ladder/phases/O1.md': '## Phase `O1`: Open One\n\n* **Status:** READY\n\nopen-one-body\n',
       'docs/logs/ELEPHANT-LOG.md': `${log}\n`,
       'docs/adr/0001-x.md': '# adr one\n',
       'src/a.ts': 'export const a = 1;\n',
@@ -74,10 +88,22 @@ describe('audit:export', () => {
 
     const governance = read(dir, GOVERNANCE);
     expect(governance).toContain('# rules');
-    expect(governance).toContain('# ladder');
+    expect(governance).toContain('# Ladder Index');
+    expect(governance).toContain('open-one-body');
+    expect(governance).not.toContain('done-one-body');
+    expect(governance).not.toContain('done-two-body');
+    expect(governance).toContain('<!-- omitted 2 DONE phase file(s) from docs/ladder/phases/ -->');
     expect(governance).toContain('(last 50 of 60 lines)');
     expect(governance).toContain('log line 59');
     expect(governance).not.toContain('log line 9\n');
+
+    // Requesting --phase D1 includes D1 even though it is DONE, while still omitting D2.
+    expect(run(r, dir, '--phase', 'D1').status).toBe(0);
+    const govWithDone = read(dir, GOVERNANCE);
+    expect(govWithDone).toContain('done-one-body');
+    expect(govWithDone).not.toContain('done-two-body');
+    expect(govWithDone).toContain('open-one-body');
+    expect(govWithDone).toContain('<!-- omitted 1 DONE phase file(s) from docs/ladder/phases/ -->');
 
     const graph = read(dir, GRAPH);
     expect(graph).toContain('# graph');
@@ -125,7 +151,7 @@ describe('audit:export', () => {
   });
 
   it('shortens finding labels in the digest and keeps the text after each label byte-for-byte', () => {
-    const { r, dir } = setup({ ...PHASE_FILES, 'docs/IMPLEMENTATION-LADDER.md': '# ladder\n' });
+    const { r, dir } = setup({ ...PHASE_FILES, 'docs/ladder/INDEX.md': '# ladder\n' });
     const body = [
       '- **Slice location:** `src/a.ts:9` — **Evidence:** stays here',
       '- **Evidence:** `src/a.ts:1` — `const a = 1; // - **Why it matters:** quoted`',
@@ -294,6 +320,7 @@ describe('audit:export', () => {
     expect(read(dir, SLICE)).toContain('(no phase slice found)');
     for (const name of ALL) expect(existsSync(join(dir, name)), name).toBe(true);
     expect(read(dir, GOVERNANCE)).toContain('# FILE: AGENTS.md\n\n(missing when this bundle was exported)');
+    expect(read(dir, GOVERNANCE)).toContain('# FILE: docs/ladder/INDEX.md\n\n(missing when this bundle was exported)');
   });
 
   it('refuses a --review path that does not exist, and writes nothing', () => {

@@ -35,6 +35,7 @@ const CLAUDE_SPILLED_OUTPUT = /(?:^|\/)\.claude\/projects\/[^/]+\/([A-Za-z0-9_-]
 
 const FORBIDDEN_STEMS = [
   [/IMPLEMENTATION-?LADDER/i, 'the ladder'],
+  [/(?:^|[^A-Za-z0-9_-])docs(?:\/|\\\\)ladder(?=(?:\/|\\\\|["'\s,;:]|$))/i, 'the ladder'],
   [/ELEPHANT-LOG/i, 'the Elephant log'],
   [/WORKER-LOG/i, 'the Worker log'],
   [/elephant-contract/i, 'the Elephant Contract'],

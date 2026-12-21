@@ -43,7 +43,8 @@ export function scoreModel(id: string, model: Json, demand: Json, role: Role, el
 export function rankModels(input: { role: Role; demand: Json; models?: Json; preferredHost: string; elephantFamily?: string | null }): Json;
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
-export function verifyLadderFirewall(root: string, baseHead: string): { ladderFirewallClean: boolean; ladderFirewallViolations: string[] };
+export function expandPhaseRefs(spec: string, orderedIds: readonly string[]): string[];
+export function verifyLadderFirewall(root: string, baseHead: string, activePhaseId?: string | null): { ladderFirewallClean: boolean; ladderFirewallViolations: string[] };
 export function isDshWebArgv(tokens: readonly string[]): boolean;
 export function detectRunningDshWeb(procDir?: string, selfPid?: number): { running: boolean; pid: number | null };
 export function extractRemoteUrl(paneText: string | null | undefined): string | null;

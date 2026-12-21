@@ -13,6 +13,7 @@
  * - WHEN `--review` names a missing file, THE exporter SHALL exit non-zero and write nothing.
  * - THE codebase snapshot SHALL hold tracked text files only, each under a `# FILE: <path>` heading, with its lines unchanged so citations stay checkable.
  * - WHEN a file is fenced, THE exporter SHALL make `// FILE: <path>`, or `# FILE: <path>` for a `CONFIG.hashCommentFile` path, the first line inside the fence, so a retrieved code chunk names its file; the file's own lines follow it, one line lower.
+ * - THE governance snapshot SHALL include `docs/ladder/INDEX.md`, every non-`DONE` `docs/ladder/phases/*.md` file, plus `docs/ladder/phases/<phaseId>.md` when `--phase` names a `DONE` phase, and a 1-line comment tallying omitted `DONE` phase files.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
  */
 
@@ -47,7 +48,6 @@ const CONFIG = {
     `${REFERENCES}/elephant-contract.md`,
     `${REFERENCES}/goldfish-contract.md`,
     `${REFERENCES}/worker-contract.md`,
-    'docs/IMPLEMENTATION-LADDER.md',
     'docs/KNOWN-INCONSISTENCIES.md',
   ],
   logFiles: ['docs/logs/ELEPHANT-LOG.md', 'docs/logs/GOLDFISH-LOG.md', 'docs/logs/WORKER-LOG.md'],
@@ -236,6 +236,56 @@ function sliceFiles(phaseId, head) {
   return pagedFiles(CONFIG.reviewFiles.slice, body, `<!-- ${CONFIG.reviewFiles.slice} at ${head}: phase ${phaseId ?? 'none'} -->\n\n`, CONFIG.sliceBoundary, phaseId, head);
 }
 
+/** Emits `docs/ladder/INDEX.md`, every non-`DONE` phase file, plus `--phase <DONE_ID>` when requested, and tallies omitted `DONE` files. */
+function ladderGovernanceSections(phaseId) {
+  const indexRel = 'docs/ladder/INDEX.md';
+  const phasesRel = 'docs/ladder/phases';
+  const sections = [fileSection(indexRel)];
+  const phasesDir = absolute(phasesRel);
+  if (!fs.existsSync(phasesDir) || !fs.statSync(phasesDir).isDirectory()) return sections;
+
+  const files = fs.readdirSync(phasesDir).filter((name) => name.endsWith('.md')).sort();
+  const byId = new Map(files.map((name) => [name.slice(0, -3), name]));
+  const orderedIds = [];
+  const seen = new Set();
+
+  const indexText = readIfPresent(indexRel);
+  if (indexText) {
+    const matrixBlock = indexText.match(
+      /^## Master Execution Matrix\r?\n[\s\S]*?\r?\n\|?\s*:?---+:?\s*\|[^\r\n]*\r?\n((?:\|[^\r\n]*\r?\n)+)/m,
+    )?.[1];
+    if (matrixBlock) {
+      for (const line of matrixBlock.trimEnd().split(/\r?\n/)) {
+        const id = line.match(/^\|\s*\*\*\d+\*\*\s*\|\s*\*\*`([^`]+)`\*\*/)?.[1]?.trim();
+        if (id && byId.has(id) && !seen.has(id)) {
+          orderedIds.push(id);
+          seen.add(id);
+        }
+      }
+    }
+  }
+  for (const id of byId.keys()) {
+    if (!seen.has(id)) orderedIds.push(id);
+  }
+
+  let omittedDone = 0;
+  const requestedLower = phaseId ? phaseId.toLowerCase() : null;
+  for (const id of orderedIds) {
+    const rel = `${phasesRel}/${byId.get(id)}`;
+    const text = fs.readFileSync(absolute(rel), 'utf8').replace(/\n$/, '');
+    const isDone = /^\* \*\*Status:\*\*\s*DONE\b/im.test(text);
+    if (!isDone || (requestedLower && id.toLowerCase() === requestedLower)) {
+      sections.push(section(rel, text));
+    } else {
+      omittedDone += 1;
+    }
+  }
+  if (omittedDone > 0) {
+    sections.push(`<!-- omitted ${omittedDone} DONE phase file(s) from ${phasesRel}/ -->\n`);
+  }
+  return sections;
+}
+
 function snapshotBundle() {
   const tracked = git('ls-files', '-z', '--', ...CONFIG.snapshotRoots).split('\0').filter(Boolean).sort();
   const parts = [];
@@ -279,7 +329,7 @@ function main() {
   const { governance, codebase, graph } = CONFIG.snapshotFiles;
   const files = [
     ...[...digests, ...slices].map((f) => [path.join(reviewDir, f.name), f.text]),
-    [path.join(snapshotDir, governance), stamp(governance, 'governance and ladder', [...CONFIG.governanceFiles.map(fileSection), ...CONFIG.logFiles.map((rel) => tailSection(rel, CONFIG.logTailLines))])],
+    [path.join(snapshotDir, governance), stamp(governance, 'governance and ladder', [...CONFIG.governanceFiles.map(fileSection), ...ladderGovernanceSections(phaseId), ...CONFIG.logFiles.map((rel) => tailSection(rel, CONFIG.logTailLines))])],
     [path.join(snapshotDir, codebase), stamp(codebase, `tracked files in ${CONFIG.snapshotRoots.join(', ')}`, snapshotBundle())],
     [path.join(snapshotDir, graph), stamp(graph, 'graph report and generated indexes', CONFIG.graphFiles.map(fileSection))],
   ];
