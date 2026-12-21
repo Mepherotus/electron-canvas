@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PERF-1",
+  "description": "Semantic mutation specification for Phase PERF-1 (Test Suite Speed & DEBT-12 Closeout): single-buffer packed GpuState.readBuffersPacked() byte-offset accumulation and slice unpacking (src/webgpu/state.ts), single-stall WebGPUEngine.flushDiagnostics() fresh-map await and unavailable-slot onSubmittedWorkDone() fallback (src/webgpu/engine.ts), and compact branchless solveBranchElliptic() 1e-12 residual convergence and freeIdx scatter-back (src/sim/psu.ts). All 6 targetFile paths live under src/ (mutation-precheck isUnder('src') invariant); L2 scripts/measure-core.ts warmup-batching and L7 scripts/mutation-runner.mjs config-cache invariants are verified by dedicated deterministic unit tests in tests/scripts/measure.test.ts and tests/scripts/mutation-runner.test.ts. Each originalSnippet is pinned verbatim in this JSON manifest (copy byte-for-byte into src/) and touches 0 upstream mutant snippets across 6.0, 6A-R, PHYS-0D, PHYS-1A, PHYS-1B1, PHYS-1B2, PHYS-1C, PHYS-2A, and PHYS-2B.",
+  "mutants": [
+    {
+      "id": "P1",
+      "targetFile": "src/webgpu/state.ts",
+      "targetTest": "tests/gpu/state.test.ts",
+      "archetype": "packed-read-snapshot-byte-offsets",
+      "originalSnippet": "    for (let i = 0; i < buffers.length; i++) {\n      offsets[i] = totalSize;\n      totalSize += (buffers[i]!.size + 3) & ~3;\n    }",
+      "mutatedSnippet": "    for (let i = 0; i < buffers.length; i++) {\n      offsets[i] = 0;\n      totalSize = Math.max(totalSize, (buffers[i]!.size + 3) & ~3);\n    }",
+      "failureMode": "GpuState.readBuffersPacked() copies every snapshot buffer to byte offset 0 of the shared staging buffer instead of accumulating 4-byte-aligned disjoint offsets, causing later buffer copies (counterAcc/stepState) to overwrite earlier particle and field buffers.",
+      "analyticalOracle": "tests/gpu/state.test.ts f32-exact upload/readback oracle (and packed readSnapshot test): distinct non-zero ex, ey, bz, jx, jy, electron, nucleus, and stepState arrays round-trip f32-exact through single-buffer readSnapshot()."
+    },
+    {
+      "id": "P2",
+      "targetFile": "src/webgpu/state.ts",
+      "targetTest": "tests/gpu/state.test.ts",
+      "archetype": "packed-read-snapshot-slice-offset",
+      "originalSnippet": "      for (let i = 0; i < buffers.length; i++) {\n        const off = offsets[i]!;\n        out[i] = mapped.slice(off, off + buffers[i]!.size);\n      }",
+      "mutatedSnippet": "      for (let i = 0; i < buffers.length; i++) {\n        const off = offsets[i]!;\n        out[i] = mapped.slice(0, buffers[i]!.size + (off & 0));\n      }",
+      "failureMode": "GpuState.readBuffersPacked() slices every returned ArrayBuffer from byte offset 0 of the mapped staging buffer instead of offsets[i], corrupting nuclei, slotOccupant, fieldEB, fieldJ, rho, phi, stepState, and counterAcc with electron buffer bytes.",
+      "analyticalOracle": "tests/gpu/state.test.ts f32-exact upload/readback oracle: every buffer after electrons unpacks exact uploaded values rather than offset-0 bytes."
+    },
+    {
+      "id": "P3",
+      "targetFile": "src/webgpu/engine.ts",
+      "targetTest": "tests/gpu/engine.test.ts",
+      "archetype": "flush-diagnostics-awaits-fresh-map",
+      "originalSnippet": "    for (const s of this.state.diagnosticRing.slots) {\n      if (s.pendingPromise !== undefined) {\n        mapped = true;\n        await s.pendingPromise;\n      }\n    }",
+      "mutatedSnippet": "    for (const s of this.state.diagnosticRing.slots) {\n      if (s.pendingPromise !== undefined) {\n        mapped = true;\n      }\n    }",
+      "failureMode": "WebGPUEngine.flushDiagnostics() submits pollDiagnostics() without awaiting its newly created staging mapAsync promise, returning stale cachedDiagnostics before the FIFO GPU diagnostic copy resolves.",
+      "analyticalOracle": "tests/gpu/engine.test.ts flushDiagnostics oracle: after stepping with an active voltmeter probe on a driven scene, await gpu.flushDiagnostics() returns an updated non-zero probeResults[0] with incremented seq and zero remaining pendingPromise slots."
+    },
+    {
+      "id": "P4",
+      "targetFile": "src/webgpu/engine.ts",
+      "targetTest": "tests/gpu/engine.test.ts",
+      "archetype": "flush-diagnostics-noop-fallback-drain",
+      "originalSnippet": "    if (!mapped || this.diagnosticSeq === seqBefore) {\n      await this.state.device.queue.onSubmittedWorkDone();\n    }",
+      "mutatedSnippet": "    if (!mapped || this.diagnosticSeq === seqBefore) {\n      void seqBefore;\n    }",
+      "failureMode": "WebGPUEngine.flushDiagnostics() omits the device.queue.onSubmittedWorkDone() fallback when pollDiagnostics() cannot map a diagnostic staging slot (empty/unavailable ring), returning before submitted GPU work completes.",
+      "analyticalOracle": "tests/gpu/engine.test.ts flushDiagnostics unavailable-slot fallback oracle: when every diagnosticRing slot is marked inFlight with pendingPromise = undefined (so pollDiagnostics() finds no free slot and does not increment diagnosticSeq), await gpu.flushDiagnostics() invokes device.queue.onSubmittedWorkDone() exactly once."
+    },
+    {
+      "id": "P5",
+      "targetFile": "src/sim/psu.ts",
+      "targetTest": "tests/sim/psu.test.ts",
+      "archetype": "branch-elliptic-fused-residual-tol",
+      "originalSnippet": "    if (maxR <= 1e-12) {\n      applyA(uF, ap);\n      let trueMax = 0.0;\n      for (let k = 0; k < nFree; k++) {\n        const rv = rhsF[k]! - ap[k]!;\n        r[k] = rv;\n        const a = Math.abs(rv);\n        if (a > trueMax) trueMax = a;\n      }\n      if (trueMax <= 1e-12) break;",
+      "mutatedSnippet": "    if (maxR <= 1e-3) {\n      applyA(uF, ap);\n      let trueMax = 0.0;\n      for (let k = 0; k < nFree; k++) {\n        const rv = rhsF[k]! - ap[k]!;\n        r[k] = rv;\n        const a = Math.abs(rv);\n        if (a > trueMax) trueMax = a;\n      }\n      if (trueMax <= 1e-3) break;",
+      "failureMode": "solveBranchElliptic() relaxes its fused-loop maxR and true-residual stopping criterion from 1e-12 to 1e-3, terminating Jacobi-PCG prematurely with residual > 1e-10 and breaking discrete exterior bridge conservation.",
+      "analyticalOracle": "tests/sim/psu.test.ts B4 oracle: every branch of buildElectrodeDriveData across uniformStrip, all interior STAGE1_EXPERIMENTS presets, corner fallbacks, and single-pad grounded mode achieves br.maxResidual < 1e-10."
+    },
+    {
+      "id": "P6",
+      "targetFile": "src/sim/psu.ts",
+      "targetTest": "tests/sim/psu.test.ts",
+      "archetype": "branch-elliptic-compact-scatter-back",
+      "originalSnippet": "  for (let k = 0; k < nFree; k++) {\n    u[freeIdx[k]!] = uF[k]!;\n  }",
+      "mutatedSnippet": "  for (let k = 0; k < nFree; k++) {\n    u[k] = uF[k]!;\n  }",
+      "failureMode": "solveBranchElliptic() writes compact free-node potentials uF[k] into flat indices u[k] instead of scattering back to grid indices u[freeIdx[k]], scrambling edge gradients gx/gy whenever boundary or sponge nodes are excluded.",
+      "analyticalOracle": "tests/sim/psu.test.ts B4 oracle: buildElectrodeDriveData produces br.maxResidual < 1e-10 and strictly sponge-disjoint non-zero bridge weights on every interior-pad scene and grounded single-pad scene."
+    }
+  ]
+}
