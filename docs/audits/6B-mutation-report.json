@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/6B-mutants.json",
   "mutantsSha256": "6ecaa106146aa5f64339e001b3d221b2196b55adf9bc8245dfe367d594eee885",
-  "gitHead": "b7ea400c0fc24fb5bd0eda4ab5609bbf1edcad1c",
-  "updatedAt": "2026-12-20T21:47:51.752Z",
+  "gitHead": "3cdbe1c27b6959b08c64c8589f1498737b11af39",
+  "updatedAt": "2026-12-21T02:57:37.146Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -75,7 +75,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-20T21:47:51.752Z",
+      "timestamp": "2026-12-21T02:57:37.146Z",
       "typecheckRan": true,
       "counts": {
         "total": 5,
@@ -92,8 +92,8 @@
           "diffHash": "bc82d99854a0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 'rho' to be 'potential' // Object.is equality | at tests/ui/storyboard.test.ts:246:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3786
+          "failingAssertion": "AssertionError: expected 'rho' to be 'potential' // Object.is equality | at tests/ui/storyboard.test.ts:248:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 7075
         },
         {
           "id": "B2",
@@ -103,8 +103,8 @@
           "diffHash": "860936b2c2a1",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 'potential' to be 'rho' // Object.is equality | at tests/ui/storyboard.test.ts:256:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3873
+          "failingAssertion": "AssertionError: expected 'potential' to be 'rho' // Object.is equality | at tests/ui/storyboard.test.ts:258:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 7121
         },
         {
           "id": "B3",
@@ -114,8 +114,8 @@
           "diffHash": "9f08e4c943b0",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:740:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2158
+          "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:741:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3196
         },
         {
           "id": "B4",
@@ -125,8 +125,8 @@
           "diffHash": "1923e125aede",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 1.1 to be 0.02 // Object.is equality | at tests/ui/experiments.test.ts:520:88 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3580
+          "failingAssertion": "AssertionError: expected 1.1 to be 0.02 // Object.is equality | at tests/ui/experiments.test.ts:544:88 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4999
         },
         {
           "id": "B5",
@@ -136,8 +136,8 @@
           "diffHash": "5b11a584d580",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:621:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2182
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:645:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3314
         }
       ]
     }

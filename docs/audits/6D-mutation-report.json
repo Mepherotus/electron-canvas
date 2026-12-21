@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/6D-mutants.json",
+  "mutantsSha256": "1a9cbb66f2a4f506f6751639bbcbb9c8d3b3ee4fdfab1c0599cc03b89954dc13",
+  "gitHead": "3cdbe1c27b6959b08c64c8589f1498737b11af39",
+  "updatedAt": "2026-12-21T02:45:25.499Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-21T02:44:56.083Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "D1",
+          "archetype": "scope-ring-capacity-8192",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "326ed5b3640c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 4096 to be 8192 // Object.is equality | at tests/ui/probes.test.ts:1043:41 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2476
+        },
+        {
+          "id": "D2",
+          "archetype": "lesson-step-scope-avg-and-timediv-apply-and-reset",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "468913e4d3b8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 64 to be 512 // Object.is equality | at tests/ui/storyboard.test.ts:331:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5532
+        },
+        {
+          "id": "D3",
+          "archetype": "from-serialized-scope-avg-and-timediv-restore-and-fallback",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "55e0afdd0710",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 512 to be 64 // Object.is equality | at tests/ui/storyboard.test.ts:316:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5556
+        },
+        {
+          "id": "D4",
+          "archetype": "validate-step-scope-avg-and-timediv-bounds",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "1bc21794e1ac",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { Object (v, presetId, ...) } to be null | at tests/ui/share.test.ts:797:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2501
+        },
+        {
+          "id": "D5",
+          "archetype": "rc-ac-overrides-antiphase-differential",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "bc3c0b9306a5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:754:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3241
+        },
+        {
+          "id": "D6",
+          "archetype": "l12-locked-vertical-gap-insulator",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "e83f89309aef",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 96 // Object.is equality | at tests/ui/experiments.test.ts:815:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3260
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-21T02:45:25.499Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "D1",
+          "archetype": "scope-ring-capacity-8192",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "326ed5b3640c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 4096 to be 8192 // Object.is equality | at tests/ui/probes.test.ts:1043:41 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2930
+        },
+        {
+          "id": "D2",
+          "archetype": "lesson-step-scope-avg-and-timediv-apply-and-reset",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "468913e4d3b8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 64 to be 512 // Object.is equality | at tests/ui/storyboard.test.ts:331:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 6021
+        },
+        {
+          "id": "D3",
+          "archetype": "from-serialized-scope-avg-and-timediv-restore-and-fallback",
+          "targetFile": "src/ui/sessionController.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "55e0afdd0710",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 512 to be 64 // Object.is equality | at tests/ui/storyboard.test.ts:316:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 6167
+        },
+        {
+          "id": "D4",
+          "archetype": "validate-step-scope-avg-and-timediv-bounds",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "1bc21794e1ac",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { Object (v, presetId, ...) } to be null | at tests/ui/share.test.ts:797:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3104
+        },
+        {
+          "id": "D5",
+          "archetype": "rc-ac-overrides-antiphase-differential",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "bc3c0b9306a5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:754:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3332
+        },
+        {
+          "id": "D6",
+          "archetype": "l12-locked-vertical-gap-insulator",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "e83f89309aef",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 96 // Object.is equality | at tests/ui/experiments.test.ts:815:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3200
+        }
+      ]
+    }
+  }
+}

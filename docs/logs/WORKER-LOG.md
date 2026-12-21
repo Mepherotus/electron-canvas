@@ -697,3 +697,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `.agent/tmp/phase-6B-handoff.md` visual review bullet does not distinguish layout verification (clean load) from steady-state measurement (`W_dep` after warmup).
 - **Proposed fix:** `.agent/tmp/phase-6B-handoff.md` visual review bullet → state that clean-load screenshots verify `Charge rho`/Band/`X-Y` layout and `W_dep` badge presence, while `W_dep` widening is verified by `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts` (or add a post-load warmup/step hook to `runVisualCheck`).
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/{elephant,worker}-contract.md` (distinguish clean-load paused `t = 0` layout/badge captures from steady-state numeric GPU/long contracts)
+
+### 2026-12-21 | 6D | minor | tooling
+- **Agent:** Worker · DeepSeek Harness / deepseek-flash
+- **Task:** Starting fresh Phase `6D` at `W1_START_AND_BASELINE` after `npx tsx scripts/ladder.ts start 6D --no-clip`.
+- **Friction:** `ladder_query: worker_checkpoint` immediately returned `checkpoint: "W3_MUTATION_GATE"` with failures for the missing `docs/audits/6D-mutation-report.json` and stale `6.0-mutation-report.json`, even though the working tree contained only the ladder status change and the dispatch prompt named `W1_START_AND_BASELINE`. The checkpoint heuristic appears to infer a late checkpoint from uncommitted ladder state alone.
+- **Impact:** Made the resume checkpoint ambiguous; required cross-checking `git --no-optional-locks status --porcelain`, `git log`, and the dispatch prompt before proceeding with Step 1.
+- **Workaround:** Followed the dispatch prompt's explicit `W1_START_AND_BASELINE` and the handoff's resume rule; treated the checkpoint output as advisory.
+- **Suspected cause:** `mcp__repo-tools__ladder_query` `worker_checkpoint` reports failure-driven checkpoint without checking whether any `W2`–`W4` implementation work exists.
+- **Proposed fix:** `repo-tools` worker checkpoint heuristic → require dirty `src/`/`tests/` or an existing mutation report before reporting `W3_MUTATION_GATE`; otherwise return `W1_START_AND_BASELINE`.
+- **Status:** open
