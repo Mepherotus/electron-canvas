@@ -46,6 +46,7 @@ import {
   openDebtForPhase,
   parseDebtLedger,
   parseLadder,
+  parsePackCommand,
   roleContractRelPath,
   saveLadder,
   sliceRelPath,
@@ -1136,4 +1137,28 @@ describe('ladder CLI writes', () => {
       process.chdir(prevCwd);
     }
   }, 60_000);
+
+  it('parsePackCommand preserves hyphenated phase IDs while excluding CLI flags', () => {
+    expect(parsePackCommand(['pack', 'elephant', 'phase', 'TOOLS-7', '--no-clip'])).toEqual({
+      phaseId: 'TOOLS-7',
+      extraFlags: [],
+    });
+    expect(parsePackCommand(['pack', 'for', 'elephant', 'phase', '6A-R', '--diff-only', '--no-clip'])).toEqual({
+      phaseId: '6A-R',
+      extraFlags: ['--diff-only'],
+    });
+    expect(parsePackCommand(['checkpoint', 'GPU-ONLY-4A', '--smart'])).toEqual({
+      phaseId: 'GPU-ONLY-4A',
+      extraFlags: ['--smart'],
+    });
+    expect(parsePackCommand(['pack', 'elephant', '--diff-only', '--no-clip'])).toEqual({
+      phaseId: undefined,
+      extraFlags: ['--diff-only'],
+    });
+    expect(parsePackCommand(['checkpoint'])).toEqual({
+      phaseId: undefined,
+      extraFlags: [],
+    });
+    expect(parsePackCommand(['status'])).toBeNull();
+  });
 });

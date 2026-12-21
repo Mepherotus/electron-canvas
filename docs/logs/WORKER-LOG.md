@@ -766,4 +766,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Used `git rm -f docs/IMPLEMENTATION-LADDER.md` after confirming parity proof, and ran `/tmp/ec-tools7-parity/{capture,split,compare}.ts` via `npx tsx`.
 - **Suspected cause:** Expected dirty-file check on `git rm` after `ladder start`; `pack` CLI natural-phrase routing regex in `scripts/ladder.ts` (`pack elephant phase <ID>`).
 - **Proposed fix:** `scripts/ladder.ts` (`packMatch`) → Check why `pack elephant phase <ID>` falls back to a timestamp slug instead of `<ID>` (and update the handoff smoke command to `pack for elephant phase <ID>` if needed).
-- **Status:** open
+- **Status:** adopted → `scripts/ladder.ts` (`parsePackCommand`: changed `packMatch` token group `([^\s-]+)` to `((?!-)[^\s]+)` so hyphenated phase IDs like `TOOLS-7` resolve as `--phase <ID>` instead of a timestamp slug) + `tests/scripts/ladder-cli.test.ts`

@@ -2314,6 +2314,32 @@ describe('goldfishDecision on Claude Code tools', () => {
     expect(verdict('Grep', { pattern: 'x', path: 'docs/audits', glob: '../IMPLEMENTATION-LADDER.md' })).toBe('deny');
   });
 
+  it('allows forbidden stems in Grep/grep_search content regexes on allowed roots while keeping path, glob, Includes and Glob pattern guarded', () => {
+    const stageLock = { phaseId: 'PX-1', sessionId: 'sess-1', stages: ['G1'] };
+    const stageVerdict = (name: string, args: Record<string, unknown>) =>
+      goldfishDecision({ name, args }, stageLock, REPO_ROOT, 'sess-1', 'goldfish-g1').decision;
+    const coordVerdict = (name: string, args: Record<string, unknown>) =>
+      goldfishDecision({ name, args }, stageLock, REPO_ROOT, 'sess-1', null).decision;
+
+    expect(verdict('Grep', { pattern: 'IMPLEMENTATION-LADDER|docs/ladder|elephant-pack', path: 'scripts/ladder.ts' })).toBe('allow');
+    expect(verdict('Grep', { pattern: 'goldfish-lock|GOLDFISH-LOG', path: 'scripts/goldfish-guard.mjs' })).toBe('allow');
+    expect(stageVerdict('Grep', { pattern: 'IMPLEMENTATION-LADDER|docs/ladder', path: 'tests/scripts' })).toBe('allow');
+    expect(stageVerdict('Grep', { pattern: 'GOLDFISH-LOG', path: 'scripts/goldfish-guard.mjs' })).toBe('allow');
+    expect(verdict('grep_search', { Query: 'docs/ladder/INDEX.md', SearchPath: join(REPO_ROOT, 'scripts') })).toBe('allow');
+
+    // Path, glob, Includes, Glob pattern and coordinator scope remain fail-closed.
+    expect(verdict('Grep', { pattern: 'IMPLEMENTATION-LADDER', path: 'docs/ladder/INDEX.md' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'IMPLEMENTATION-LADDER', path: 'docs' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'IMPLEMENTATION-LADDER' })).toBe('deny');
+    expect(verdict('Grep', { pattern: 'x', path: '.', glob: 'docs/ladder/**' })).toBe('deny');
+    expect(verdict('grep_search', { Query: 'x', SearchPath: join(REPO_ROOT, 'docs/ladder') })).toBe('deny');
+    expect(verdict('grep_search', { Query: 'x', SearchPath: join(REPO_ROOT, 'scripts'), Includes: ['../docs/ladder/**'] })).toBe('deny');
+    expect(stageVerdict('Grep', { pattern: 'x', path: 'docs/logs/GOLDFISH-LOG.md' })).toBe('deny');
+    expect(verdict('Glob', { pattern: 'docs/ladder/**' })).toBe('deny');
+    expect(verdict('Glob', { pattern: 'docs/IMPLEMENTATION-LADDER.md' })).toBe('deny');
+    expect(coordVerdict('Grep', { pattern: 'docs/ladder', path: 'scripts/ladder.ts' })).toBe('deny');
+  });
+
   it('expands bounded single-level brace globs only when every branch stays in the searchable roots', () => {
     for (const pattern of ['{src,tests}/**/*.ts', 'src/**/*.{ts,tsx}', '{src,tests,scripts}/**/*.{ts,mjs}', 'index.html']) {
       expect(verdict('Glob', { pattern }), pattern).toBe('allow');

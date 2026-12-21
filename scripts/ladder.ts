@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/ladder/`.
- * @scope Owns `LADDER_DIR_REL`, `LADDER_INDEX_REL`, `LADDER_PHASES_REL`, `LADDER_DIR`, `LADDER_INDEX_PATH`, `LADDER_PHASES_DIR`, `PHASE_ID_PATTERN`, `LadderDocument`, `loadLadder`, `saveLadder`, `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `formatOpenDebtSection`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `LADDER_DIR_REL`, `LADDER_INDEX_REL`, `LADDER_PHASES_REL`, `LADDER_DIR`, `LADDER_INDEX_PATH`, `LADDER_PHASES_DIR`, `PHASE_ID_PATTERN`, `LadderDocument`, `loadLadder`, `saveLadder`, `parsePackCommand`, `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `formatOpenDebtSection`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/ladder/phases/*.md` ordered canonically by `docs/ladder/INDEX.md` while ignoring fenced template placeholders (`<ID>`).
@@ -2281,6 +2281,24 @@ function scaffoldPhase(
   );
 }
 
+/** Parses `pack [for] elephant [phase <ID>] [flags]` and `checkpoint [<ID>] [flags]`, preserving hyphenated phase IDs while excluding `--flags`. */
+export function parsePackCommand(
+  rawArgs: readonly string[],
+): { phaseId: string | undefined; extraFlags: string[] } | null {
+  const args = rawArgs.filter((a) => a !== '--no-clip');
+  const joined = args.join(' ').trim();
+  const lower = joined.toLowerCase();
+  if (!lower.startsWith('pack') && !lower.startsWith('checkpoint')) return null;
+  const packMatch = joined.match(
+    /^(?:pack(?:\s+for)?(?:\s+elephant)?|checkpoint)(?:\s+phase)?(?:\s+((?!-)[^\s]+))?(?:\s+(.*))?$/i,
+  );
+  if (!packMatch) return null;
+  const phaseId = packMatch[1];
+  const flagIdx = args.findIndex((a) => a.startsWith('--'));
+  const extraFlags = flagIdx !== -1 ? args.slice(flagIdx) : [];
+  return { phaseId, extraFlags };
+}
+
 function invokeElephantPackSubcommand(
   phaseId: string | undefined,
   extraArgs: readonly string[],
@@ -2620,17 +2638,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
   }
 
   // 5. Pack for Elephant / Checkpoint: `pack [for] elephant [phase <ID>]` | `checkpoint [<ID>]`
-  const packMatch = joined.match(
-    /^(?:pack(?:\s+for)?(?:\s+elephant)?|checkpoint)(?:\s+phase)?(?:\s+([^\s-]+))?(?:\s+(.*))?$/i,
-  );
-  if (
-    packMatch &&
-    (lower.startsWith('pack') || lower.startsWith('checkpoint'))
-  ) {
-    const phaseArg = packMatch[1];
-    const flagIdx = args.findIndex((a) => a.startsWith('--'));
-    const extraFlags = flagIdx !== -1 ? args.slice(flagIdx) : [];
-    invokeElephantPackSubcommand(phaseArg, extraFlags, noClip);
+  const parsedPack = parsePackCommand(args);
+  if (parsedPack) {
+    invokeElephantPackSubcommand(parsedPack.phaseId, parsedPack.extraFlags, noClip);
     return;
   }
 

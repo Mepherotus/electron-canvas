@@ -11,7 +11,7 @@
  * - WHILE a Claude lock (`sessionId`) is active, THE guard SHALL allow an `Agent` call only from the coordinator (no `agent_type`), only with `subagent_type` among the lock's `stages` as `goldfish-g<k>`, and only with the keys `description`, `prompt`, `subagent_type`, `name` and `run_in_background`, so a `model` override, `isolation`, `resume`, `mode` or a nested spawn is denied.
  * - WHILE a Claude lock is active, THE guard SHALL key stage isolation on `agent_type`: `goldfish-g<k>` may write only `phase-<ID>-goldfish-G<k>.md` and may not name another stage's file, the joined report or `GOLDFISH-LOG.md`; the coordinator may write only `GOLDFISH-LOG.md`, may read only `COORDINATOR_READS` and the Goldfish prompt and slice, and may search only via `Grep` on `COORDINATOR_READS`; any other `agent_type` is denied.
  * - WHEN `EC_GOLDFISH_LOCK_ID` is set and differs from the lock's `sessionId`, THE guard SHALL deny the call without auditing it, so a Goldfish left over from an earlier dispatch cannot act under a newer lock.
- * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, any attempt to alter the lock, the audit log, the done marker or the model registry, and any write or shell command naming `goldfish-guard`, `hooks.json` or `.claude/settings`.
+ * - WHILE a lock is active, THE guard SHALL deny forbidden paths in any tool argument except free-text fields (`FREE_TEXT_ARGS`) and `Grep`/`grep_search` content search regex fields (`pattern`, `Query`, whose searched files remain independently confined by path/glob rules), git history inspection, recursive reads of `docs/`, Claude transcripts and memory, any attempt to alter the lock, the audit log, the done marker or the model registry, and any write or shell command naming `goldfish-guard`, `hooks.json` or `.claude/settings`.
  * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
  * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
@@ -126,6 +126,11 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
   const name = String(toolCall?.name ?? '');
   const args = { ...(toolCall?.args ?? {}) };
   for (const key of FREE_TEXT_ARGS) delete args[key];
+  // Content search regexes on Grep/grep_search never select files; path/glob/Includes stay guarded below.
+  if (GREP_TOOL.test(name)) {
+    delete args.pattern;
+    delete args.Query;
+  }
   const ownAntigravitySpill = name === 'read_file' && isOwnSpill(name, args.Path, conversationId);
   const ownClaudeSpill = name === 'Read' && isOwnSpill(name, args.file_path, conversationId);
   if (ownAntigravitySpill) delete args.Path;

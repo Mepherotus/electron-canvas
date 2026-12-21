@@ -381,4 +381,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Searched on the fragment `LADDER\.md` instead of the full file name.
 - **Suspected cause:** `scripts/goldfish-guard.mjs` matches forbidden file-name stems in Grep and Glob pattern text, not only in path arguments (same family as the GPU-ONLY-1 and TOOLS-6 entries).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → match forbidden stems against path arguments only, not Grep/Glob pattern text. `references/goldfish-contract.md §Inputs` → say that a `LADDER\.md` fragment search is allowed, or put the ladder line anchors and file counts in the slice.
-- **Status:** open
+- **Status:** adopted → `scripts/goldfish-guard.mjs` (exempt `Grep`/`grep_search` content regex fields `pattern`/`Query` from stem check while keeping `path`/`glob`/`Includes`, coordinator scope, and `Glob` `pattern` strictly guarded) + `tests/scripts/repo-tools.test.ts`
