@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "UX-1",
+  "description": "Semantic mutation specification for Phase UX-1 (Desktop UI Polish, LessonStep.shortLabel, bandProfile/overlay Fixes, and cdp-visual-check --audit-layout): leaf formatAcFrequencyLabel 3-decimal < 0.1 Hz threshold (src/ui/format.ts), off-screen PSU electrode badge suppression against camera.visibleGridRect (src/ui/overlay.ts), callout keep-out union preserving non-vacuum default protectRects alongside step.protectRects (src/ui/storyboard.ts), render-only P/N depletion shading gate in renderBandProfile preserving DEBT-06 sampleBandProfile (src/ui/bandProfile.ts), scope canvas 'Avg N steps' readout option (src/ui/probes.ts), and guided-lesson desktop left-chrome visibility in syncGuidedDesktopChrome (src/ui/app.ts -> dedicated behavioral test tests/ui/ux1-desktop.test.ts to avoid target_test_reads_source). Snippets are pinned verbatim in docs/ladder/phases/UX-1.md and touch 0 upstream mutant snippets across 6.0, 6A-R, 6B, 6D, PHYS-1C, PHYS-2B, and PHYS-3.",
+  "mutants": [
+    {
+      "id": "X1",
+      "targetFile": "src/ui/format.ts",
+      "targetTest": "tests/ui/app.test.ts",
+      "archetype": "ac-frequency-3-decimal-threshold",
+      "originalSnippet": "export function formatAcFrequencyLabel(freq: number): string {\n  return freq < 0.1 ? `${freq.toFixed(3)} Hz` : `${freq.toFixed(2)} Hz`;\n}",
+      "mutatedSnippet": "export function formatAcFrequencyLabel(freq: number): string {\n  return freq < 0.001 ? `${freq.toFixed(3)} Hz` : `${freq.toFixed(2)} Hz`;\n}",
+      "failureMode": "formatAcFrequencyLabel drops the 3-decimal precision threshold from 0.1 Hz down to 0.001 Hz, rounding slow RC filter frequencies such as 0.005 Hz to '0.01 Hz' in both the PSU popover and the canvas overlay badge.",
+      "analyticalOracle": "tests/ui/app.test.ts formatAcFrequencyLabel oracle: formatAcFrequencyLabel(0.005) === '0.005 Hz', formatAcFrequencyLabel(0.05) === '0.050 Hz', and formatAcFrequencyLabel(0.25) === '0.25 Hz' (re-exported cleanly from src/ui/app.ts without a circular import from src/ui/overlay.ts)."
+    },
+    {
+      "id": "X2",
+      "targetFile": "src/ui/overlay.ts",
+      "targetTest": "tests/ui/overlay.test.ts",
+      "archetype": "suppress-offscreen-electrode-badges",
+      "originalSnippet": "  return maxI + 1 > vis.x0 && minI < vis.x1 && maxJ + 1 > vis.y0 && minJ < vis.y1;",
+      "mutatedSnippet": "  return maxI >= -Infinity && minI <= Infinity && maxJ >= -Infinity && minJ <= Infinity && vis.x1 >= vis.x0 && vis.y1 >= vis.y0;",
+      "failureMode": "isElectrodeVisibleInRect returns true for electrodes whose site bounding boxes lie completely outside camera.visibleGridRect(cssSafe), emitting floating vacuum PSU badges on zoomed views such as L08 steps 0, 1, and 3.",
+      "analyticalOracle": "tests/ui/overlay.test.ts off-screen electrode badge oracle: when camera.fitToRect focuses on a zoomed upper sub-region excluding bottom-row PSU electrodes (e.g. L08 cameraRect { x0: 20, y0: 19, x1: 50, y1: 34 } with electrodes at y = 3..9), renderCanvasOverlay emits zero PSU badge fillText calls, while visible AC electrodes emit spaced '0.005 Hz' / '0.25 Hz' badges."
+    },
+    {
+      "id": "X3",
+      "targetFile": "src/ui/storyboard.ts",
+      "targetTest": "tests/ui/storyboard.test.ts",
+      "archetype": "callout-keepout-union-nonvacuum",
+      "originalSnippet": "  const defaultProtect = computeDefaultProtectRects(scene);\n  const rawProtect =\n    step.protectRects && step.protectRects.length > 0\n      ? [...defaultProtect, ...step.protectRects]\n      : defaultProtect;",
+      "mutatedSnippet": "  const defaultProtect = computeDefaultProtectRects(scene);\n  const rawProtect =\n    step.protectRects && step.protectRects.length > 0\n      ? step.protectRects\n      : defaultProtect;",
+      "failureMode": "buildCalloutKeepOutRects replaces computeDefaultProtectRects(scene) whenever a step declares explicit step.protectRects, leaving un-listed circuit leads, contacts, and dielectric Insulator cells unprotected from callout overlap (as on L04).",
+      "analyticalOracle": "tests/ui/storyboard.test.ts callout keep-out union oracle: on a scene containing Metal leads and an Insulator dielectric gap plus a step whose explicit step.protectRects covers only one small box, buildCalloutKeepOutRects returns protectScreenRects covering both the explicit box and the default non-vacuum circuit cells (including Insulator)."
+    },
+    {
+      "id": "X4",
+      "targetFile": "src/ui/bandProfile.ts",
+      "targetTest": "tests/ui/bandProfile.test.ts",
+      "archetype": "band-profile-render-gate-pn-depletion",
+      "originalSnippet": "  const showDepletionShading = hasP && hasN;\n\n  // 2. Shaded depletion zone(s) (render-only P/N gate; preserves sampleBandProfile DEBT-06)\n  if (showDepletionShading) {",
+      "mutatedSnippet": "  const showDepletionShading = hasP || hasN || hasSemi;\n\n  // 2. Shaded depletion zone(s) (render-only P/N gate; preserves sampleBandProfile DEBT-06)\n  if (showDepletionShading) {",
+      "failureMode": "renderBandProfile shades uniform intrinsic or single-dopant semiconductor bars (such as L06 Silicon or L07 N/P bars under +6 V bias) with amber depletion rectangles and non-zero W_dep instead of gating amber shading strictly to profiles with both P- and N-type samples.",
+      "analyticalOracle": "tests/ui/bandProfile.test.ts renderBandProfile P/N depletion gate oracle: uniform Silicon with |E_x| = 0.25 V/cell emits zero amber 'rgba(251, 191, 36, 0.14)' fillRect calls and renders muted 'W_dep = 0.0 cells'; metal-only omits 'W_dep' completely; P-N junction emits amber fillRect calls and positive W_dep while sampleBandProfile DEBT-06 fallback remains untouched."
+    },
+    {
+      "id": "X5",
+      "targetFile": "src/ui/probes.ts",
+      "targetTest": "tests/ui/probes.test.ts",
+      "archetype": "scope-avg-steps-badge-label",
+      "originalSnippet": "    if (avgSteps > 1) {\n      infoParts.push(`Avg ${avgSteps} steps`);\n    } else if (avgWindow > 1) {\n      infoParts.push(`Avg ${avgWindow}×`);\n    }",
+      "mutatedSnippet": "    if (avgSteps > 1 && avgWindow < 0) {\n      infoParts.push(`Avg ${avgSteps} steps`);\n    } else if (avgWindow > 1) {\n      infoParts.push(`Avg ${avgWindow}×`);\n    }",
+      "failureMode": "renderOscilloscope ignores options.avgSteps and prints the frame-divided 'Avg 16×' multiplier instead of 'Avg 64 steps', mismatching the '#scope-avg-select' dropdown label 'Light (64 steps)'.",
+      "analyticalOracle": "tests/ui/probes.test.ts scope avgSteps label oracle: renderOscilloscope(..., { timePerDiv: 50, averagingWindow: 16, avgSteps: 64 }) draws '50 t/div | Avg 64 steps' (not 'Avg 16×'), while omitting avgSteps preserves '1 t/div | Avg 4×'."
+    },
+    {
+      "id": "X6",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux1-desktop.test.ts",
+      "archetype": "guided-desktop-left-chrome-visibility",
+      "originalSnippet": "  const isGuidedStudent = session.steps.length > 0 && !session.unlockAllControls;\n  const hideBrushesCard =\n    !session.unlockAllControls && session.getEffectiveUIProfile().visibleBrushes.length === 0;",
+      "mutatedSnippet": "  const isGuidedStudent = session.steps.length > 0 && session.unlockAllControls;\n  const hideBrushesCard =\n    !session.unlockAllControls && session.getEffectiveUIProfile().visibleBrushes.length > 0;",
+      "failureMode": "syncGuidedDesktopChrome inverts guided Student Mode and brush-card visibility: Grid Size and destructive Clear Canvas leak into guided lessons while #lesson-mission-card disappears, and #card-brushes stays visible on L02 (visibleBrushes: []) while disappearing on brush-enabled lessons like L04/L08.",
+      "analyticalOracle": "tests/ui/ux1-desktop.test.ts guided desktop chrome oracle (without reading src/ui/app.ts source): in Student Mode on L02 (visibleBrushes: []), isGuidedStudent === true, #lesson-mission-card.hidden === false, #card-grid-size.hidden === true, #btn-clear-canvas.hidden === true, #card-brushes.hidden === true; on L04/L08, #card-brushes.hidden === false; in Teacher Mode or sandbox-editor, #card-grid-size/#btn-clear-canvas/#card-brushes are shown and #lesson-mission-card is hidden."
+    }
+  ]
+}
