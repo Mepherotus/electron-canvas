@@ -96,6 +96,7 @@
     {
       "id": "step-1",
       "label": "1. Current Continuity: Wide vs. Narrow",
+      "shortLabel": "1. Current Continuity",
       "cameraRect": {
         "x0": 10,
         "y0": 16,
@@ -142,6 +143,7 @@
     {
       "id": "step-2",
       "label": "2. Concentration of Voltage Drop & Electric Field",
+      "shortLabel": "2. Narrow-Neck Field",
       "cameraRect": {
         "x0": 10,
         "y0": 16,
@@ -187,6 +189,7 @@
     {
       "id": "step-3",
       "label": "3. Microscopic Collisions & Joule Heating",
+      "shortLabel": "3. Joule Heating",
       "cameraRect": {
         "x0": 28,
         "y0": 20,
@@ -233,6 +236,7 @@
     {
       "id": "step-4",
       "label": "4. Ohm's Law & Wire Cross-Section",
+      "shortLabel": "4. Ohm's Law & Width",
       "cameraRect": {
         "x0": 0,
         "y0": 0,

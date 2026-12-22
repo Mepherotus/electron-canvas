@@ -90,6 +90,7 @@
     {
       "id": "step-1",
       "label": "1. Intrinsic Silicon Baseline (+6 V)",
+      "shortLabel": "1. Intrinsic Si (+6 V)",
       "cameraRect": {
         "x0": 20,
         "y0": 14,
@@ -187,6 +188,7 @@
     {
       "id": "step-2",
       "label": "2. N-Type Doping: Donor Ions (+) & Majority Electrons",
+      "shortLabel": "2. N-Type Donors (+)",
       "cameraRect": {
         "x0": 21,
         "y0": 23,
@@ -285,6 +287,7 @@
     {
       "id": "step-3",
       "label": "3. P-Type Doping: Acceptor Ions (-) & Majority Holes",
+      "shortLabel": "3. P-Type Acceptors",
       "cameraRect": {
         "x0": 21,
         "y0": 13,
@@ -384,6 +387,7 @@
     {
       "id": "step-4",
       "label": "4. Macroscopic Charge Neutrality (rho = 0)",
+      "shortLabel": "4. Charge Neutrality",
       "cameraRect": {
         "x0": 12,
         "y0": 14,

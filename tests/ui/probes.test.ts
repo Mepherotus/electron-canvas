@@ -783,6 +783,62 @@ describe('renderOscilloscope', () => {
     );
   });
 
+  test('renders Avg N steps when options.avgSteps is provided instead of the frame-divided multiplier', () => {
+    const ctx = createMockContext();
+    const ring = new TimeSeriesRing(10);
+    ring.push(0, 1.0);
+    ring.push(1, 1.1);
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [{ label: 'V1', color: '#38BDF8', unit: 'V', ring }],
+      { timePerDiv: 50, averagingWindow: 16, avgSteps: 64 },
+    );
+    expect(ctx.fillText).toHaveBeenCalledWith(
+      '50 t/div | Avg 64 steps',
+      expect.any(Number),
+      expect.any(Number),
+    );
+    const texts = (ctx.fillText as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
+    expect(texts.some((t) => t.includes('Avg 16×'))).toBe(false);
+  });
+
+  test('offsets event marker labels clear of the left +V_max tick and formats paused t=0 latestValue without --', () => {
+    const ctx = createMockContext();
+    const ring = new TimeSeriesRing(10);
+    ring.push(0, 0);
+    ring.push(100, 5);
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [{ label: 'V_sw', color: '#38BDF8', unit: 'V', ring }],
+      { timePerDiv: 10, events: [{ time: 0, label: 'Step 1' }] },
+    );
+    const eventCall = (ctx.fillText as ReturnType<typeof vi.fn>).mock.calls.find(
+      (c) => String(c[0]) === 'Step 1',
+    );
+    expect(eventCall).toBeDefined();
+    expect(eventCall![1]).toBeGreaterThanOrEqual(56);
+    expect(eventCall![1]).toBe(56);
+
+    const pausedCtx = createMockContext();
+    const emptyRing = new TimeSeriesRing(10);
+    renderOscilloscope(
+      pausedCtx,
+      400,
+      200,
+      [{ label: 'V_sw', color: '#38BDF8', unit: 'V', ring: emptyRing, latestValue: 0 }],
+      { averagingWindow: 1 },
+    );
+    const pausedTexts = (pausedCtx.fillText as ReturnType<typeof vi.fn>).mock.calls.map((c) =>
+      String(c[0]),
+    );
+    expect(pausedTexts.some((t) => t.includes('V_sw: 0.00 V'))).toBe(true);
+    expect(pausedTexts.some((t) => t.includes('V_sw: --'))).toBe(false);
+  });
+
   test('renders vertical division gridlines for SCOPE_DIVISIONS = 10', () => {
     const ctx = createMockContext();
     renderOscilloscope(ctx, 400, 200, []);

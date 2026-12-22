@@ -8,11 +8,13 @@
  * - WHEN `layoutProbeBadges` positions probe and PSU badges, THE ui/overlay module SHALL offset voltmeter badges `18 * dpr` px normal to the `(-)->(+)` line, anchor ammeter badges `16 * dpr` px below the lower endpoint, anchor thermometer badges `12 * dpr` px above the sampling box, resolve overlaps via a 1-pass AABB repulsion pass, and clamp every badge inside `safeRect`.
  * - WHEN `resolveCanvasCursor` evaluates pointer state, THE ui/overlay module SHALL prioritize `'grabbing'` (active handle) > `'grab'` (hovered handle) > `'pointer'` (clickable switch/PSU) > `'crosshair'` (paintable site).
  * - WHEN discovering PSU electrodes for HUD badges, THE ui/overlay module SHALL memoize electrode discovery on sceneVersion so that the full material grid is not re-scanned when the scene is unchanged.
+ * - WHEN rendering PSU electrode badges, THE ui/overlay module SHALL suppress electrodes whose sites lie outside `camera.visibleGridRect(cssSafe)` via `isElectrodeVisibleInRect`, and format AC badge frequencies via `formatAcFrequencyLabel` with a space before `Hz`.
  * - WHEN `boxPreview` is active, THE ui/overlay module SHALL render a semi-transparent dashed rectangle preview with dimension badge and suppress the freehand brush hover footprint.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
 
-import { computeSafeRect, type ViewportCamera, type ScreenRect } from './camera.js';
+import { computeSafeRect, type ViewportCamera, type ScreenRect, type GridRect } from './camera.js';
+import { formatAcFrequencyLabel } from './format.js';
 import { resolveProbeColors, type Probe } from './probes.js';
 import { MaterialCode, siteMaterial, type Scene } from '../sim/scene.js';
 import {
@@ -87,6 +89,28 @@ export function discoverElectrodesCached(
 }
 
 export const getCachedElectrodes = discoverElectrodesCached;
+
+/**
+ * Returns whether any site of an electrode intersects the visible grid rectangle.
+ * Returns false for an electrode with zero sites.
+ */
+export function isElectrodeVisibleInRect(
+  sites: ReadonlyArray<{ i: number; j: number }>,
+  vis: GridRect,
+): boolean {
+  if (sites.length === 0) return false;
+  let minI = Infinity;
+  let maxI = -Infinity;
+  let minJ = Infinity;
+  let maxJ = -Infinity;
+  for (const site of sites) {
+    if (site.i < minI) minI = site.i;
+    if (site.i > maxI) maxI = site.i;
+    if (site.j < minJ) minJ = site.j;
+    if (site.j > maxJ) maxJ = site.j;
+  }
+  return maxI + 1 > vis.x0 && minI < vis.x1 && maxJ + 1 > vis.y0 && minJ < vis.y1;
+}
 
 function worldToCanvas(camera: ViewportCamera, wx: number, wy: number): [number, number] {
   const dpr = camera.dpr || 1;
@@ -710,6 +734,7 @@ export function renderCanvasOverlay(
 
   // 1.5. De-collided Probe & PSU electrode badges clamped to safeRect
   const { electrodes } = discoverElectrodesCached(state.scene, state.sceneVersion);
+  const visibleGrid = camera.visibleGridRect(cssSafe);
   const hoveredElectrodeId =
     state.hoverWorld && !state.activeHandle && !state.hoveredHandle
       ? hitTestElectrode(
@@ -719,25 +744,27 @@ export function renderCanvasOverlay(
         )
       : 0;
 
-  const electrodeBadgeInputs = electrodes.map((electrode) => {
-    const [cx, cy] = worldToCanvas(camera, electrode.centroid.x, electrode.centroid.y);
-    const cfg = electrode.config;
-    let badgeText: string;
-    if (cfg.mode === 'ac') {
-      badgeText = `⚡ ${cfg.label}: ${cfg.acAmplitude.toFixed(1)}V~ ${cfg.frequency.toFixed(2)}Hz`;
-    } else {
-      const sign = cfg.dcVoltage > 0 ? '+' : '';
-      badgeText = `⚡ ${cfg.label}: ${sign}${cfg.dcVoltage.toFixed(1)} V`;
-    }
-    return {
-      id: cfg.id,
-      cx,
-      cy,
-      text: badgeText,
-      color: '#eab308',
-      isHovered: hoveredElectrodeId === cfg.id,
-    };
-  });
+  const electrodeBadgeInputs = electrodes
+    .filter((electrode) => isElectrodeVisibleInRect(electrode.sites, visibleGrid))
+    .map((electrode) => {
+      const [cx, cy] = worldToCanvas(camera, electrode.centroid.x, electrode.centroid.y);
+      const cfg = electrode.config;
+      let badgeText: string;
+      if (cfg.mode === 'ac') {
+        badgeText = `⚡ ${cfg.label}: ${cfg.acAmplitude.toFixed(1)}V~ ${formatAcFrequencyLabel(cfg.frequency)}`;
+      } else {
+        const sign = cfg.dcVoltage > 0 ? '+' : '';
+        badgeText = `⚡ ${cfg.label}: ${sign}${cfg.dcVoltage.toFixed(1)} V`;
+      }
+      return {
+        id: cfg.id,
+        cx,
+        cy,
+        text: badgeText,
+        color: '#eab308',
+        isHovered: hoveredElectrodeId === cfg.id,
+      };
+    });
 
   const hoveredCenterProbeId =
     state.activeHandle?.handle === 'center'

@@ -108,6 +108,7 @@
     {
       "id": "step-1",
       "label": "1. Series R + Capacitor Topology & DC Pass-Through",
+      "shortLabel": "1. DC Pass-Through",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -173,6 +174,7 @@
     {
       "id": "step-2",
       "label": "2. Low-Frequency AC Passband (f < f_c)",
+      "shortLabel": "2. Low-f Passband",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -238,6 +240,7 @@
     {
       "id": "step-3",
       "label": "3. High-Frequency AC Attenuation (f > f_c)",
+      "shortLabel": "3. High-f Attenuation",
       "cameraRect": {
         "x0": 16,
         "y0": 10,
@@ -309,6 +312,7 @@
     {
       "id": "step-4",
       "label": "4. Interactive Corner Frequency Explorer",
+      "shortLabel": "4. Corner f_c Explorer",
       "cameraRect": {
         "x0": 0,
         "y0": 0,

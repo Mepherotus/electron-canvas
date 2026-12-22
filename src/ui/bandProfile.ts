@@ -12,6 +12,7 @@
  * - THE bandProfile module SHALL apply exponential moving average (EMA) temporal smoothing with `alpha = 0.15` to the 32 spatial `phi(x_k)` and `eTang(x_k)` samples when a persistent `BandProfileState` is supplied.
  * - AT each sample point `k`, THE bandProfile module SHALL compute `-q*phi(x_k) = -phi_ema(x_k)`, `E_C(x_k) = -phi_ema(x_k) + effectiveOffset(scene, matCode) + kFermi * deficit`, `E_V(x_k) = E_C(x_k) - E_bind(x_k)` when `E_bind > 0`, and a conductor/donor `E_F = E_C + kFermi * nRef` or otherwise `E_F = E_C - 0.5 * E_bind + dopingShift * 0.25`, with `kFermi = engine.world.fermiPressure ?? DEFAULT_FERMI_PRESSURE`.
  * - THE bandProfile module SHALL identify contiguous semiconductor depletion spans where `pnSign * E_t(x_k) < -0.08 V/cell`, deriving `pnSign` from the sample-weighted `E_F - midGap` sign over P- and N-type samples so reversing the voltmeter leaves `W_dep` invariant.
+ * - WHEN `renderBandProfile` renders a profile, THE bandProfile module SHALL shade amber depletion zones only when the profile contains both P- and N-type semiconductor samples, omit the `W_dep` badge when no semiconductor sample is present, and print muted `W_dep = 0.0 cells` for other semiconductor profiles while leaving `sampleBandProfile` unchanged.
  */
 
 import type { SimState } from '../sim/simState.js';
@@ -441,12 +442,26 @@ export function renderBandProfile(
     }
   }
 
-  // 2. Shaded depletion zone(s)
-  for (const span of data.depletionSpans) {
-    const x0 = leftMargin + span.startFrac * plotW;
-    const x1 = leftMargin + span.endFrac * plotW;
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
-    ctx.fillRect(x0, topMargin, Math.max(2, x1 - x0), plotH);
+  let hasSemi = false;
+  let hasP = false;
+  let hasN = false;
+  for (const s of data.samples) {
+    if (!isSemiconductorMaterial(s.matCode)) continue;
+    hasSemi = true;
+    const intrinsicShift = s.ef - (s.ec - 0.5 * (s.ec - s.ev));
+    if (intrinsicShift < -1e-4) hasP = true;
+    else if (intrinsicShift > 1e-4) hasN = true;
+  }
+  const showDepletionShading = hasP && hasN;
+
+  // 2. Shaded depletion zone(s) (render-only P/N gate; preserves sampleBandProfile DEBT-06)
+  if (showDepletionShading) {
+    for (const span of data.depletionSpans) {
+      const x0 = leftMargin + span.startFrac * plotW;
+      const x1 = leftMargin + span.endFrac * plotW;
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillRect(x0, topMargin, Math.max(2, x1 - x0), plotH);
+    }
   }
 
   // 3. Determine vertical energy scale [eMin, eMax]
@@ -565,8 +580,11 @@ export function renderBandProfile(
     lx += w + 14;
   }
 
-  const depBadge = `W_dep = ${data.depletionWidthCells.toFixed(1)} cells`;
-  ctx.fillStyle = data.depletionWidthCells > 0 ? '#fbbf24' : '#94A3B8';
-  const badgeW = ctx.measureText ? (ctx.measureText(depBadge)?.width || 95) : 95;
-  ctx.fillText(depBadge, width - rightMargin - badgeW, ly);
+  if (hasSemi) {
+    const depCells = showDepletionShading ? data.depletionWidthCells : 0;
+    const depBadge = `W_dep = ${depCells.toFixed(1)} cells`;
+    ctx.fillStyle = showDepletionShading && depCells > 0 ? '#fbbf24' : '#94A3B8';
+    const badgeW = ctx.measureText ? (ctx.measureText(depBadge)?.width || 95) : 95;
+    ctx.fillText(depBadge, width - rightMargin - badgeW, ly);
+  }
 }

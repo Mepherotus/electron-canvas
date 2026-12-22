@@ -845,3 +845,84 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(rcBreakdownVoltage(14)).toBeGreaterThanOrEqual(2.5 * 8.0);
   });
 });
+
+describe('UX-1 LessonStep.shortLabel table', () => {
+  const expected: Readonly<Record<string, readonly string[]>> = {
+    'f1-materials-first-principles': [
+      '1. Conductor (Metal)',
+      '2. Insulator Bandgap',
+      '3. Semimetal vs. Semi',
+      '4. Bandgap Explorer',
+    ],
+    'f2-field-before-flow': [
+      '1. Thermal vs. Drift',
+      '2. Surface Charges',
+      '3. Slow Drift, Fast E',
+      '4. Voltage & Polarity',
+    ],
+    'f1-wide-vs-narrow': [
+      '1. Current Continuity',
+      '2. Narrow-Neck Field',
+      '3. Joule Heating',
+      "4. Ohm's Law & Width",
+    ],
+    'f4-capacitor': [
+      '1. RC Charging Surge',
+      '2. Stored Gap Energy',
+      '3. Reverse Discharge',
+      '4. AC Displacement I',
+    ],
+    'f5-inductor': [
+      '1. Building B_z Flux',
+      '2. Steady B_z Energy',
+      '3. Flyback Kick Spike',
+      '4. Kick & Snubbing',
+    ],
+    'f7-silicon-temperature': [
+      '1. Cold Si (0.25 eV)',
+      '2. Warm Pairs (0.45)',
+      '3. Hot NTC (0.65 eV)',
+      '4. Semimetal Collapse',
+    ],
+    'f7b-extrinsic-doping': [
+      '1. Intrinsic Si (+6 V)',
+      '2. N-Type Donors (+)',
+      '3. P-Type Acceptors',
+      '4. Charge Neutrality',
+    ],
+    'f8-pn-diode': [
+      '1. Depletion Dipole',
+      '2. Band Bending qV_bi',
+      '3. Forward Bias (+13V)',
+      '4. Reverse Bias (-6V)',
+    ],
+    'f10-rc-lowpass': [
+      '1. DC Pass-Through',
+      '2. Low-f Passband',
+      '3. High-f Attenuation',
+      '4. Corner f_c Explorer',
+    ],
+    'f11-rc-highpass': [
+      '1. Series C Blocks DC',
+      '2. Step Edge Spike',
+      '3. High-f Passband',
+      '4. Low-f Roll-Off',
+    ],
+  };
+
+  it('pins the exact 40 shortLabel strings across all 10 four-step storyboards', () => {
+    let count = 0;
+    for (const [id, labels] of Object.entries(expected)) {
+      const preset = getExperimentById(id);
+      expect(preset.steps, id).toHaveLength(4);
+      expect(preset.steps!.map((s) => s.shortLabel), id).toEqual(labels);
+      for (const label of labels) {
+        expect(label.length).toBeLessThanOrEqual(24);
+        expect(label).not.toContain('<<');
+        expect(label).not.toContain('>>');
+        count++;
+      }
+    }
+    expect(count).toBe(40);
+  });
+});

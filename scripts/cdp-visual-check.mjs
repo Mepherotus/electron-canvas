@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
  * @module scripts/cdp-visual-check.mjs — Reusable Chrome DevTools Protocol (CDP) visual check helper for clean-origin dual-viewport screenshot verification with on-demand Chrome session and local dev server management.
- * @scope Owns `DEFAULT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`.
+ * @scope Owns `DEFAULT_VIEWPORTS`, `DEFAULT_AUDIT_PRESETS`, `AUDIT_LAYOUT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`.
  * @anti-scope Must never clear storage on `localhost` or any non-`127.0.0.1` origin, must never stop the operator's Chrome on port 9222 or a pre-existing dev server, must never add third-party npm dependencies (uses Node built-in `fetch` and `WebSocket`), and must never modify application source code.
  * @invariants
  * - WHEN `--url`, `--cdp`, or target `webSocketDebuggerUrl` does not have hostname `127.0.0.1`, THE helper SHALL refuse and throw before sending any request to that endpoint.
  * - WHEN running a visual check, THE helper SHALL open `about:blank` via `PUT /json/new?about:blank`, activate the tab via `GET /json/activate/<id>`, clear origin storage via `Storage.clearDataForOrigin` while still on `about:blank`, and only then navigate to `--url`.
- * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires, and WHEN `--settle-ms` / `settleMs > 0` is given SHALL wait `settleMs` after readiness so async startup steps (such as `cellPatches` GPU sync) finish before `Page.captureScreenshot`.
+ * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options AND `document.documentElement.dataset.appReady === '1'` or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires, and WHEN `--settle-ms` / `settleMs > 0` is given SHALL wait `settleMs` after readiness so async startup steps (such as `cellPatches` GPU sync) finish before `Page.captureScreenshot`.
+ * - WHEN `--audit-layout` is enabled, THE helper SHALL audit desktop viewports `1920x1080` and `1280x720` across the requested `--presets` with the desktop check matrix, write `${outDir}/${label}-audit.json`, print `{ ok, viewports, checks }` JSON to stdout, and exit non-zero if any check fails or any console error occurs.
+ * - WHEN `--audit-layout` drives Check 7, THE helper SHALL read `dataset.presetHash`, fetch `/lessons/f2-field-before-flow.json`, inject `STORAGE_KEY` `v: 2` edited/outdated and `v: 1` unknown payloads from the lesson JSON page, reload `/` with `waitForAppReady` per state, and clear origin storage on `about:blank` afterward.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
  * - WHEN the check finishes or throws after tab creation, THE helper SHALL always close the CDP session and invoke `GET /json/close/<id>` in `finally`.
  * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `intel`: screenshots are light work, so the RTX stays parked) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
@@ -29,6 +31,27 @@ export const DEFAULT_VIEWPORTS = Object.freeze([
   Object.freeze({ width: 390, height: 844 }),
 ]);
 
+const DEFAULT_AUDIT_PRESET = 'f2-field-before-flow';
+export const DEFAULT_AUDIT_PRESETS = Object.freeze([
+  'f2-field-before-flow',
+  'f4-capacitor',
+  'f8-pn-diode',
+  'f10-rc-lowpass',
+  'f11-rc-highpass',
+]);
+export const AUDIT_LAYOUT_VIEWPORTS = Object.freeze([
+  Object.freeze({ width: 1920, height: 1080 }),
+  Object.freeze({ width: 1280, height: 720 }),
+]);
+const AUDIT_CALLOUT_PRESETS = Object.freeze([
+  'f4-capacitor',
+  'f8-pn-diode',
+  'f10-rc-lowpass',
+  'f11-rc-highpass',
+]);
+const STORAGE_KEY = 'electron-canvas:experiment-state:v2';
+const LAST_PRESET_KEY = 'electron-canvas:last-preset';
+
 const DEFAULT_URL = 'http://127.0.0.1:8124/';
 const DEFAULT_CDP = 'http://127.0.0.1:9222';
 const DEFAULT_OUT = 'artifacts/visual';
@@ -49,7 +72,8 @@ const READINESS_EXPRESSION = `(() => {
   const fallbackDisplay = fallback ? window.getComputedStyle(fallback).display : 'none';
   const optionCount = select && select.options ? select.options.length : 0;
   const selectedPreset = select && typeof select.value === 'string' ? select.value : '';
-  return { optionCount, selectedPreset, fallbackDisplay };
+  const appReady = document.documentElement.dataset.appReady === '1';
+  return { optionCount, selectedPreset, fallbackDisplay, appReady };
 })()`;
 
 /**
@@ -72,7 +96,7 @@ export function assertLoopback127(rawUrl, flagName = '--url', allowWs = false) {
 }
 
 /**
- * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--settle-ms`, `--session`, `--adapter`).
+ * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--settle-ms`, `--session`, `--adapter`, `--audit-layout`, `--presets`).
  */
 export function parseArgs(argv = []) {
   const out = {
@@ -83,6 +107,8 @@ export function parseArgs(argv = []) {
     timeoutMs: DEFAULT_TIMEOUT_MS,
     settleMs: DEFAULT_SETTLE_MS,
     session: DEFAULT_SESSION_ADAPTER,
+    auditLayout: false,
+    presets: [...DEFAULT_AUDIT_PRESETS],
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -122,6 +148,25 @@ export function parseArgs(argv = []) {
         throw new Error(`Invalid ${key} value: ${val} (expected nvidia or intel)`);
       }
       out.session = val;
+    } else if (key === '--audit-layout') {
+      if (eqIdx >= 0) {
+        const val = arg.slice(eqIdx + 1);
+        if (val !== 'true' && val !== 'false') {
+          throw new Error(`Invalid --audit-layout value: ${val} (expected true or false)`);
+        }
+        out.auditLayout = val === 'true';
+      } else {
+        out.auditLayout = true;
+      }
+    } else if (key === '--presets') {
+      const parsed = nextVal()
+        .split(',')
+        .map((v) => v.trim())
+        .filter((v) => v.length > 0);
+      if (parsed.length === 0) {
+        throw new Error('Invalid --presets value: expected comma-separated preset IDs');
+      }
+      out.presets = parsed;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -158,6 +203,7 @@ export async function waitForAppReady(session, { timeoutMs, pollIntervalMs, slee
     const fallbackDisplay = typeof value?.fallbackDisplay === 'string' ? value.fallbackDisplay : 'none';
     const optionCount = typeof value?.optionCount === 'number' ? value.optionCount : 0;
     const selectedPreset = typeof value?.selectedPreset === 'string' ? value.selectedPreset : '';
+    const appReady = value?.appReady === true;
 
     if (fallbackDisplay !== 'none') {
       throw new Error(
@@ -165,18 +211,659 @@ export async function waitForAppReady(session, { timeoutMs, pollIntervalMs, slee
       );
     }
 
-    if (optionCount > 0) {
-      return { optionCount, selectedPreset, fallbackDisplay };
+    if (optionCount > 0 && appReady === true) {
+      return { optionCount, selectedPreset, fallbackDisplay, appReady };
     }
 
     if (now() - start >= timeoutMs) {
       throw new Error(
-        `Timed out after ${timeoutMs} ms waiting for #experiment-select options or #webgpu-fallback visibility`,
+        `Timed out after ${timeoutMs} ms waiting for #experiment-select options and dataset.appReady or #webgpu-fallback visibility`,
       );
     }
 
     await sleep(pollIntervalMs);
   }
+}
+
+
+async function evaluateAuditExpression(session, expression, awaitPromise = false) {
+  const params = { expression, returnByValue: true };
+  if (awaitPromise) params.awaitPromise = true;
+  const raw = await session.send('Runtime.evaluate', params);
+  if (raw?.exceptionDetails) {
+    const details = raw.exceptionDetails;
+    throw new Error(
+      `Runtime.evaluate failed: ${details.text || details.exception?.description || 'exception'}`,
+    );
+  }
+  return raw?.result?.value;
+}
+
+async function waitForAuditHref(session, expectedHref, timing) {
+  const { timeoutMs, pollIntervalMs, sleep, now } = timing;
+  const start = now();
+  while (true) {
+    const state = await evaluateAuditExpression(
+      session,
+      '({ href: location.href, readyState: document.readyState })',
+    );
+    if (
+      state &&
+      typeof state === 'object' &&
+      state.href === expectedHref &&
+      state.readyState === 'complete'
+    ) {
+      return state;
+    }
+    if (now() - start >= timeoutMs) {
+      throw new Error(
+        `Timed out after ${timeoutMs} ms waiting for location.href === ${expectedHref} (got ${String(state?.href)})`,
+      );
+    }
+    await sleep(pollIntervalMs);
+  }
+}
+
+async function navigateAuditPage(session, url, timing) {
+  const navRes = await session.send('Page.navigate', { url });
+  if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
+    throw new Error(`Page.navigate failed for ${url}: ${navRes.errorText}`);
+  }
+  await waitForAuditHref(session, url, timing);
+}
+
+async function clearOriginStorageOnAboutBlank(session, origin, timing) {
+  await navigateAuditPage(session, 'about:blank', timing);
+  await session.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+}
+
+const CHECK7_MEASURE_EXPRESSION = `(() => {
+  const bar = document.getElementById('top-bar');
+  const badge = document.getElementById('canvas-diff-badge');
+  const select = document.getElementById('experiment-select');
+  const barRect = bar ? bar.getBoundingClientRect() : null;
+  const selectRect = select ? select.getBoundingClientRect() : null;
+  const kids = [];
+  if (bar) {
+    for (const el of Array.from(bar.children)) {
+      const r = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      if (r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden') {
+        kids.push({ tag: el.tagName, id: el.id || null, left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      }
+    }
+  }
+  const overlaps = [];
+  for (let i = 0; i < kids.length; i++) {
+    for (let j = i + 1; j < kids.length; j++) {
+      const ox = Math.min(kids[i].right, kids[j].right) - Math.max(kids[i].left, kids[j].left);
+      const oy = Math.min(kids[i].bottom, kids[j].bottom) - Math.max(kids[i].top, kids[j].top);
+      if (ox > 1 && oy > 1) {
+        overlaps.push({ a: kids[i].id || kids[i].tag, b: kids[j].id || kids[j].tag, ox, oy });
+      }
+    }
+  }
+  let contained = Boolean(barRect);
+  if (barRect) {
+    for (const k of kids) {
+      if (k.left < barRect.left - 1 || k.right > barRect.right + 1 || k.top < barRect.top - 1 || k.bottom > barRect.bottom + 1) {
+        contained = false;
+      }
+    }
+  }
+  return {
+    diffState: badge ? (badge.dataset.diffState || '') : '',
+    badgeHidden: badge ? badge.hidden === true : false,
+    selectWidth: selectRect ? selectRect.width : 0,
+    barHeight: barRect ? barRect.height : 0,
+    childCount: kids.length,
+    overlaps,
+    contained,
+  };
+})()`;
+
+async function runLayoutAudit(session, options) {
+  const {
+    origin,
+    targetUrl,
+    presets,
+    initialPreset,
+    outDir,
+    label,
+    timeoutMs,
+    pollIntervalMs,
+    settleMs,
+    sleep,
+    now,
+    writeFile,
+    errors,
+  } = options;
+  const timing = { timeoutMs, pollIntervalMs, sleep, now };
+  const checks = [];
+  const screenshots = [];
+  let currentPreset = initialPreset || DEFAULT_AUDIT_PRESET;
+
+  const addCheck = (id, viewport, preset, pass, measured, limit) => {
+    const entry = { id, viewport: `${viewport.width}x${viewport.height}` };
+    if (preset) entry.preset = preset;
+    entry.pass = Boolean(pass);
+    entry.measured = measured;
+    entry.limit = limit;
+    checks.push(entry);
+  };
+
+  const switchPreset = async (presetId) => {
+    if (currentPreset === presetId) return;
+    const prevHash = await evaluateAuditExpression(
+      session,
+      "document.documentElement.dataset.presetHash || ''",
+    );
+    await evaluateAuditExpression(
+      session,
+      `(() => {
+        const select = document.querySelector('#experiment-select');
+        if (!select) return false;
+        select.value = ${JSON.stringify(presetId)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`,
+    );
+    const start = now();
+    while (true) {
+      const cur = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const select = document.querySelector('#experiment-select');
+          return {
+            preset: select && typeof select.value === 'string' ? select.value : '',
+            hash: document.documentElement.dataset.presetHash || '',
+          };
+        })()`,
+      );
+      if (
+        cur &&
+        cur.preset === presetId &&
+        typeof cur.hash === 'string' &&
+        cur.hash.length > 0 &&
+        cur.hash !== prevHash
+      ) {
+        currentPreset = presetId;
+        return;
+      }
+      if (now() - start >= timeoutMs) {
+        throw new Error(
+          `Timed out after ${timeoutMs} ms switching preset to ${presetId} (got ${String(cur?.preset)})`,
+        );
+      }
+      await sleep(pollIntervalMs);
+    }
+  };
+
+  const captureScreenshot = async (vp) => {
+    const shotRes = await session.send('Page.captureScreenshot', { format: 'png' });
+    const b64 = shotRes?.data;
+    if (typeof b64 !== 'string' || b64.length === 0) {
+      throw new Error(`Page.captureScreenshot returned empty data for ${vp.width}x${vp.height}`);
+    }
+    const outPath = path.posix.join(
+      outDir.replace(/\\/g, '/'),
+      `${label}-${vp.width}x${vp.height}.png`,
+    );
+    await writeFile(outPath, Buffer.from(b64, 'base64'));
+    screenshots.push(outPath);
+  };
+
+  for (const vp of AUDIT_LAYOUT_VIEWPORTS) {
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: vp.width,
+      height: vp.height,
+      deviceScaleFactor: 1,
+      mobile: vp.width < 600,
+    });
+    if (currentPreset !== DEFAULT_AUDIT_PRESET) {
+      await switchPreset(DEFAULT_AUDIT_PRESET);
+    }
+    if (settleMs > 0) await sleep(settleMs);
+    await captureScreenshot(vp);
+
+    // 1. app-ready
+    const appReadyVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const overlay = document.getElementById('boot-loading-overlay');
+        return {
+          appReady: document.documentElement.dataset.appReady === '1',
+          bootHidden: overlay ? overlay.hidden === true : false,
+        };
+      })()`,
+    );
+    addCheck(
+      'app-ready',
+      vp,
+      null,
+      appReadyVal?.appReady === true && appReadyVal?.bootHidden === true,
+      { appReady: Boolean(appReadyVal?.appReady), bootHidden: Boolean(appReadyVal?.bootHidden) },
+      "dataset.appReady === '1' && #boot-loading-overlay.hidden === true",
+    );
+
+    // 5. band-t1-inside-safe-rect (1920x1080 only)
+    if (vp.width === 1920) {
+      const bandVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const el = document.getElementById('band-t1');
+          if (!el) return { present: false, height: 0, top: 0, bottom: 0 };
+          const r = el.getBoundingClientRect();
+          return { present: true, height: r.height, top: r.top, bottom: r.bottom };
+        })()`,
+      );
+      addCheck(
+        'band-t1-inside-safe-rect',
+        vp,
+        null,
+        bandVal?.present === true &&
+          typeof bandVal.height === 'number' &&
+          bandVal.height <= 36,
+        {
+          present: Boolean(bandVal?.present),
+          height: bandVal?.height ?? null,
+          top: bandVal?.top ?? null,
+          bottom: bandVal?.bottom ?? null,
+        },
+        'height <= 36 px (expected 34 px)',
+      );
+    }
+
+    // 6. scope-dock-geometry (1920x1080 only)
+    if (vp.width === 1920) {
+      const scopeVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const dock = document.getElementById('scope-dock');
+          const bandBtn = document.getElementById('btn-dock-band');
+          const scopeBtn = document.getElementById('btn-dock-scope');
+          const height = dock ? dock.getBoundingClientRect().height : 0;
+          const ids = ['btn-scope-yt', 'btn-scope-xy', 'btn-scope-ghost', 'scope-avg-select', 'scope-timediv-select'];
+          const labels = Array.from(document.querySelectorAll('#scope-controls .scope-ctrl-label'));
+          if (bandBtn) bandBtn.click();
+          const bandEls = ids.map((id) => document.getElementById(id)).filter(Boolean);
+          const bandHidden = bandEls.length === ids.length && bandEls.every((el) => el.hidden === true);
+          const bandDisplayNone = bandEls.length === ids.length && [...bandEls, ...labels].every((el) => el.hidden === true && window.getComputedStyle(el).display === 'none');
+          const bandLabelsHidden = labels.length > 0 && labels.every((el) => el.hidden === true);
+          if (scopeBtn) scopeBtn.click();
+          const scopeEls = ids.map((id) => document.getElementById(id)).filter(Boolean);
+          const restoredHidden = scopeEls.length === ids.length && scopeEls.every((el) => el.hidden === false);
+          const labelsRestored = labels.length > 0 && labels.every((el) => el.hidden === false);
+          return { present: !!dock, height, bandHidden, bandDisplayNone, bandLabelsHidden, labelsCount: labels.length, restoredHidden, labelsRestored };
+        })()`,
+      );
+      const scopePass =
+        scopeVal?.present === true &&
+        typeof scopeVal.height === 'number' &&
+        scopeVal.height >= 167 &&
+        scopeVal.height <= 171 &&
+        scopeVal.bandHidden === true &&
+        scopeVal.bandDisplayNone === true &&
+        scopeVal.bandLabelsHidden === true &&
+        scopeVal.restoredHidden === true &&
+        scopeVal.labelsRestored === true;
+      addCheck(
+        'scope-dock-geometry',
+        vp,
+        null,
+        scopePass,
+        {
+          height: scopeVal?.height ?? null,
+          bandHidden: Boolean(scopeVal?.bandHidden),
+          bandDisplayNone: Boolean(scopeVal?.bandDisplayNone),
+          bandLabelsHidden: Boolean(scopeVal?.bandLabelsHidden),
+          labelsCount: scopeVal?.labelsCount ?? 0,
+          restoredHidden: Boolean(scopeVal?.restoredHidden),
+          labelsRestored: Boolean(scopeVal?.labelsRestored),
+        },
+        'height in [167, 171] and scope-only controls hidden on Band then restored on Scope',
+      );
+    }
+
+    // 8. mid-desktop-teacher-overlay (1280x720 only)
+    if (vp.width === 1280) {
+      const teacherVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const btn = document.getElementById('btn-teacher-toggle');
+          const drawer = document.getElementById('teacher-drawer');
+          const center = document.getElementById('center-column');
+          if (!btn) return { present: false, open: false, centerWidth: 0, closed: false };
+          btn.click();
+          const open = drawer ? drawer.hidden === false : false;
+          const centerWidth = center ? center.getBoundingClientRect().width : 0;
+          btn.click();
+          const closed = drawer ? drawer.hidden === true : false;
+          return { present: true, open, centerWidth, closed };
+        })()`,
+      );
+      addCheck(
+        'mid-desktop-teacher-overlay',
+        vp,
+        null,
+        teacherVal?.present === true &&
+          teacherVal.open === true &&
+          typeof teacherVal.centerWidth === 'number' &&
+          teacherVal.centerWidth >= 700 &&
+          teacherVal.closed === true,
+        {
+          open: Boolean(teacherVal?.open),
+          centerWidth: teacherVal?.centerWidth ?? null,
+          closed: Boolean(teacherVal?.closed),
+        },
+        '#teacher-drawer open && #center-column width >= 700 px',
+      );
+    }
+
+    // 7. top-bar-height-and-diff-states (1920x1080 only)
+    if (vp.width === 1920) {
+      const liveHashRaw = await evaluateAuditExpression(
+        session,
+        "document.documentElement.dataset.presetHash || ''",
+      );
+      const liveHash = typeof liveHashRaw === 'string' ? liveHashRaw : '';
+      const baseRaw = await evaluateAuditExpression(
+        session,
+        "fetch('/lessons/f2-field-before-flow.json').then((r) => r.json())",
+        true,
+      );
+      const base = baseRaw && typeof baseRaw === 'object' ? baseRaw : null;
+      const statesMeasured = {};
+      if (base) {
+        const baseTitle = typeof base.title === 'string' ? base.title : '';
+        const edited = {
+          ...base,
+          v: 2,
+          presetHash: liveHash,
+          title: `${baseTitle} (edited)`,
+        };
+        const outdated = {
+          ...base,
+          v: 2,
+          presetHash: '00000000',
+          title: `${baseTitle} (edited)`,
+        };
+        const unknown = {
+          ...base,
+          v: 1,
+          title: `${baseTitle} (edited)`,
+        };
+        delete unknown.presetHash;
+        const stateSpecs = [
+          { state: 'pristine', payload: null },
+          { state: 'edited', payload: edited },
+          { state: 'outdated', payload: outdated },
+          { state: 'unknown', payload: unknown },
+        ];
+        const jsonUrl = `${origin}/lessons/f2-field-before-flow.json`;
+        for (const spec of stateSpecs) {
+          await navigateAuditPage(session, jsonUrl, timing);
+          if (spec.payload) {
+            const payloadJson = JSON.stringify(spec.payload);
+            await evaluateAuditExpression(
+              session,
+              `(() => {
+                localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(payloadJson)});
+                return true;
+              })()`,
+            );
+          } else {
+            await evaluateAuditExpression(
+              session,
+              `(() => {
+                localStorage.removeItem(${JSON.stringify(STORAGE_KEY)});
+                localStorage.removeItem(${JSON.stringify(LAST_PRESET_KEY)});
+                return true;
+              })()`,
+            );
+          }
+          const navRes = await session.send('Page.navigate', { url: targetUrl.href });
+          if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
+            throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
+          }
+          await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+          if (settleMs > 0) await sleep(settleMs);
+          statesMeasured[spec.state] = await evaluateAuditExpression(
+            session,
+            CHECK7_MEASURE_EXPRESSION,
+          );
+        }
+      }
+      await clearOriginStorageOnAboutBlank(session, origin, timing);
+      const navRes = await session.send('Page.navigate', { url: targetUrl.href });
+      if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
+        throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
+      }
+      await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+      if (settleMs > 0) await sleep(settleMs);
+      currentPreset = DEFAULT_AUDIT_PRESET;
+
+      const heightValid = (v) =>
+        typeof v?.barHeight === 'number' && v.barHeight >= 43 && v.barHeight <= 45;
+      const liveHashValid = /^[0-9a-f]{8}$/.test(liveHash);
+      const pristine = statesMeasured.pristine;
+      const pristinePass =
+        pristine?.diffState === 'pristine' &&
+        pristine?.badgeHidden === true &&
+        typeof pristine?.selectWidth === 'number' &&
+        pristine.selectWidth >= 96;
+      const visiblePass = (stateName) => {
+        const m = statesMeasured[stateName];
+        return (
+          m?.diffState === stateName &&
+          m?.badgeHidden === false &&
+          typeof m?.selectWidth === 'number' &&
+          m.selectWidth >= 96 &&
+          m?.contained === true &&
+          Array.isArray(m?.overlaps) &&
+          m.overlaps.length === 0 &&
+          typeof m?.childCount === 'number' &&
+          m.childCount > 0
+        );
+      };
+      const statesPass =
+        Boolean(base) &&
+        liveHashValid &&
+        heightValid(pristine) &&
+        heightValid(statesMeasured.edited) &&
+        heightValid(statesMeasured.outdated) &&
+        heightValid(statesMeasured.unknown) &&
+        pristinePass &&
+        visiblePass('edited') &&
+        visiblePass('outdated') &&
+        visiblePass('unknown');
+      addCheck(
+        'top-bar-height-and-diff-states',
+        vp,
+        null,
+        statesPass,
+        {
+          liveHash,
+          liveHashValid,
+          topBarHeight: pristine?.barHeight ?? null,
+          states: statesMeasured,
+          baseFetched: Boolean(base),
+        },
+        '#top-bar height in [43, 45]; pristine hidden with select >= 96 px; edited/outdated/unknown non-overlapping, contained, select >= 96 px',
+      );
+    }
+
+    const presetOrder = [];
+    for (const p of [
+      DEFAULT_AUDIT_PRESET,
+      ...presets,
+      ...(vp.width === 1920 ? AUDIT_CALLOUT_PRESETS : []),
+    ]) {
+      if (!presetOrder.includes(p)) presetOrder.push(p);
+    }
+    for (const preset of presetOrder) {
+      if (currentPreset !== preset) await switchPreset(preset);
+      if (presets.includes(preset)) {
+        // 2. no-visible-hidden
+        const hiddenVal = await evaluateAuditExpression(
+          session,
+          `(() => {
+            const offenders = [];
+            for (const el of document.querySelectorAll('[hidden]')) {
+              const r = el.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0) {
+                offenders.push(el.id ? '#' + el.id : el.tagName.toLowerCase());
+              }
+            }
+            return { visibleHiddenCount: offenders.length, offenders: offenders.slice(0, 10) };
+          })()`,
+        );
+        addCheck(
+          'no-visible-hidden',
+          vp,
+          preset,
+          hiddenVal?.visibleHiddenCount === 0,
+          {
+            visibleHiddenCount: hiddenVal?.visibleHiddenCount ?? -1,
+            offenders: hiddenVal?.offenders ?? [],
+          },
+          '0 elements matching [hidden] have width > 0 and height > 0',
+        );
+
+        // 3. no-sidebar-overflow
+        const overflowVal = await evaluateAuditExpression(
+          session,
+          `(() => {
+            const params = document.getElementById('panel-params');
+            const brushes = document.getElementById('panel-brushes');
+            const p = params ? { scrollWidth: params.scrollWidth, clientWidth: params.clientWidth } : null;
+            const b = brushes ? { scrollWidth: brushes.scrollWidth, clientWidth: brushes.clientWidth } : null;
+            return { panelParams: p, panelBrushes: b };
+          })()`,
+        );
+        const overflowPass =
+          overflowVal?.panelParams &&
+          overflowVal.panelParams.scrollWidth <= overflowVal.panelParams.clientWidth &&
+          overflowVal?.panelBrushes &&
+          overflowVal.panelBrushes.scrollWidth <= overflowVal.panelBrushes.clientWidth;
+        addCheck(
+          'no-sidebar-overflow',
+          vp,
+          preset,
+          overflowPass,
+          {
+            panelParams: overflowVal?.panelParams ?? null,
+            panelBrushes: overflowVal?.panelBrushes ?? null,
+          },
+          'panel-params and panel-brushes scrollWidth <= clientWidth',
+        );
+
+        if (vp.width === 1920) {
+          // 4. no-clipped-step-pills
+          const pillsVal = await evaluateAuditExpression(
+            session,
+            `(() => {
+              const pills = Array.from(document.querySelectorAll('.step-pill'));
+              const visible = pills.filter((el) => {
+                const r = el.getBoundingClientRect();
+                const s = window.getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+              });
+              const offenders = [];
+              let maxOverflow = 0;
+              for (const el of visible) {
+                const overflow = el.scrollWidth - el.clientWidth;
+                if (overflow > maxOverflow) maxOverflow = overflow;
+                if (overflow > 1) {
+                  offenders.push({ text: el.textContent, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+                }
+              }
+              return { visibleCount: visible.length, maxOverflow, offenders };
+            })()`,
+          );
+          const pillsPass =
+            Array.isArray(pillsVal?.offenders) && pillsVal.offenders.length === 0;
+          addCheck(
+            'no-clipped-step-pills',
+            vp,
+            preset,
+            pillsPass,
+            {
+              visibleCount: pillsVal?.visibleCount ?? 0,
+              maxOverflow: pillsVal?.maxOverflow ?? null,
+              offenders: pillsVal?.offenders ?? [],
+            },
+            'every visible .step-pill scrollWidth <= clientWidth + 1',
+          );
+
+          // 10. no-gpu-status-placeholder
+          const statusVal = await evaluateAuditExpression(
+            session,
+            `(() => {
+              const el = document.getElementById('status-bar');
+              const text = el ? (el.textContent || '') : '';
+              return {
+                present: Boolean(el),
+                text,
+                hasPhi: text.includes('φ = — V'),
+                hasE: text.includes('|E| = — V/cell'),
+              };
+            })()`,
+          );
+          addCheck(
+            'no-gpu-status-placeholder',
+            vp,
+            preset,
+            statusVal?.present === true &&
+              statusVal.hasPhi !== true &&
+              statusVal.hasE !== true,
+            {
+              present: Boolean(statusVal?.present),
+              hasPhiPlaceholder: Boolean(statusVal?.hasPhi),
+              hasEPlaceholder: Boolean(statusVal?.hasE),
+              text: typeof statusVal?.text === 'string' ? statusVal.text : '',
+            },
+            "#status-bar does not contain 'φ = — V' or '|E| = — V/cell'",
+          );
+        }
+      }
+      if (vp.width === 1920 && AUDIT_CALLOUT_PRESETS.includes(preset)) {
+        // 9. callout-no-circuit-overlap
+        const calloutVal = await evaluateAuditExpression(
+          session,
+          `(() => {
+            const banner = document.getElementById('guidance-banner');
+            return {
+              present: Boolean(banner),
+              overlapsProtect: banner && banner.dataset ? (banner.dataset.overlapsProtect ?? null) : null,
+            };
+          })()`,
+        );
+        addCheck(
+          'callout-no-circuit-overlap',
+          vp,
+          preset,
+          calloutVal?.present === true && calloutVal.overlapsProtect === '0',
+          {
+            present: Boolean(calloutVal?.present),
+            overlapsProtect: calloutVal?.overlapsProtect ?? null,
+          },
+          "#guidance-banner.dataset.overlapsProtect === '0' on step 0",
+        );
+      }
+    }
+  }
+
+  await clearOriginStorageOnAboutBlank(session, origin, timing);
+  const ok = checks.every((c) => c.pass) && errors.length === 0;
+  return {
+    audit: {
+      ok,
+      viewports: AUDIT_LAYOUT_VIEWPORTS.map((v) => ({ width: v.width, height: v.height })),
+      checks,
+    },
+    screenshots,
+  };
 }
 
 /**
@@ -319,6 +1006,11 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
   }
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const viewports = options.viewports ?? DEFAULT_VIEWPORTS;
+  const auditLayout = Boolean(options.auditLayout);
+  const auditPresets =
+    Array.isArray(options.presets) && options.presets.length > 0
+      ? options.presets.map(String)
+      : [...DEFAULT_AUDIT_PRESETS];
 
   // Validate both hostnames strictly before touching the transport.
   const targetUrl = assertLoopback127(rawUrl, '--url');
@@ -347,7 +1039,8 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
   const errors = [];
   const warnings = [];
   const screenshots = [];
-  let readiness = { optionCount: 0, selectedPreset: '', fallbackDisplay: 'none' };
+  let readiness = { optionCount: 0, selectedPreset: '', fallbackDisplay: 'none', appReady: false };
+  let audit = null;
 
   try {
     assertLoopback127(wsUrl, 'webSocketDebuggerUrl', true);
@@ -408,23 +1101,43 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
       await sleep(settleMs);
     }
 
-    for (const vp of viewports) {
-      const width = Number(vp.width);
-      const height = Number(vp.height);
-      await session.send('Emulation.setDeviceMetricsOverride', {
-        width,
-        height,
-        deviceScaleFactor: 1,
-        mobile: width < 600,
+    if (auditLayout) {
+      const auditRun = await runLayoutAudit(session, {
+        origin,
+        targetUrl,
+        presets: auditPresets,
+        initialPreset: readiness.selectedPreset || DEFAULT_AUDIT_PRESET,
+        outDir,
+        label,
+        timeoutMs,
+        pollIntervalMs,
+        settleMs,
+        sleep,
+        now,
+        writeFile,
+        errors,
       });
-      const shotRes = await session.send('Page.captureScreenshot', { format: 'png' });
-      const b64 = shotRes?.data;
-      if (typeof b64 !== 'string' || b64.length === 0) {
-        throw new Error(`Page.captureScreenshot returned empty data for ${width}x${height}`);
+      audit = auditRun.audit;
+      screenshots.push(...auditRun.screenshots);
+    } else {
+      for (const vp of viewports) {
+        const width = Number(vp.width);
+        const height = Number(vp.height);
+        await session.send('Emulation.setDeviceMetricsOverride', {
+          width,
+          height,
+          deviceScaleFactor: 1,
+          mobile: width < 600,
+        });
+        const shotRes = await session.send('Page.captureScreenshot', { format: 'png' });
+        const b64 = shotRes?.data;
+        if (typeof b64 !== 'string' || b64.length === 0) {
+          throw new Error(`Page.captureScreenshot returned empty data for ${width}x${height}`);
+        }
+        const outPath = path.posix.join(outDir.replace(/\\/g, '/'), `${label}-${width}x${height}.png`);
+        await writeFile(outPath, Buffer.from(b64, 'base64'));
+        screenshots.push(outPath);
       }
-      const outPath = path.posix.join(outDir.replace(/\\/g, '/'), `${label}-${width}x${height}.png`);
-      await writeFile(outPath, Buffer.from(b64, 'base64'));
-      screenshots.push(outPath);
     }
   } finally {
     if (session) {
@@ -441,7 +1154,11 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
     }
   }
 
-  const ok = errors.length === 0;
+  if (auditLayout && audit) {
+    const auditPath = path.posix.join(outDir.replace(/\\/g, '/'), `${label}-audit.json`);
+    await writeFile(auditPath, `${JSON.stringify(audit, null, 2)}\n`);
+  }
+  const ok = errors.length === 0 && (!audit || audit.ok);
   const exitCode = ok ? 0 : 1;
   const summary = `${ok ? 'PASS' : 'FAIL'} url=${targetUrl.href} preset=${readiness.selectedPreset || 'unknown'} options=${readiness.optionCount} screenshots=${screenshots.length} errors=${errors.length} warnings=${warnings.length}`;
 
@@ -457,6 +1174,7 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
     errors,
     warnings,
     summary,
+    ...(audit ? { audit } : {}),
   };
 }
 
@@ -604,6 +1322,9 @@ export async function runCli(argv = process.argv.slice(2), deps = {}) {
     }
     for (const err of result.errors) {
       stderr(`ERROR: ${err}`);
+    }
+    if (result.audit) {
+      stdout(JSON.stringify(result.audit));
     }
     if (result.ok) {
       stdout(result.summary);

@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import {
   assertLoopback127,
+  AUDIT_LAYOUT_VIEWPORTS,
+  DEFAULT_AUDIT_PRESETS,
   DEFAULT_VIEWPORTS,
   parseArgs,
   runCli,
@@ -35,18 +37,32 @@ interface FakeHarnessOptions {
   navigateErrorText?: string;
   onNavigate?: (emit: (method: string, params: Record<string, unknown>) => void) => void;
   clockStepMs?: number;
+  evaluateHandler?: (
+    expression: string,
+    params: Record<string, unknown>,
+    ctx: { currentUrl: string; setCurrentUrl: (url: string) => void },
+  ) => unknown;
 }
 
 function createFakeTransport(opts: FakeHarnessOptions = {}) {
   const targetId = opts.targetId ?? 'TAB-42';
   const wsUrl = opts.wsUrl ?? `ws://127.0.0.1:9222/devtools/page/${targetId}`;
-  const readiness = [...(opts.readinessSequence ?? [{ optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none' }])];
+  const readiness = [...(opts.readinessSequence ?? [{ optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none', appReady: true }])];
   const steps: string[] = [];
   const sleepCalls: number[] = [];
   const writtenFiles = new Map<string, Buffer>();
   const listeners: CdpEventListener[] = [];
   let nowMs = 1000;
   const clockStep = opts.clockStepMs ?? 100;
+  let currentUrl = 'about:blank';
+  const evaluateCtx = {
+    get currentUrl() {
+      return currentUrl;
+    },
+    setCurrentUrl(url: string) {
+      currentUrl = url;
+    },
+  };
 
   const emit = (method: string, params: Record<string, unknown>): void => {
     for (const fn of listeners) fn(method, params);
@@ -79,11 +95,18 @@ function createFakeTransport(opts: FakeHarnessOptions = {}) {
 
       if (method === 'Page.navigate') {
         if (opts.navigateErrorText) return { frameId: 'F1', errorText: opts.navigateErrorText };
+        currentUrl = String(params.url);
         opts.onNavigate?.(emit);
         return { frameId: 'F1' };
       }
 
       if (method === 'Runtime.evaluate') {
+        if (opts.evaluateHandler) {
+          const handled = opts.evaluateHandler(String(params.expression ?? ''), params, evaluateCtx);
+          if (handled !== undefined) {
+            return { result: { type: 'object', value: handled } };
+          }
+        }
         const next = readiness.length > 1 ? readiness.shift()! : readiness[0];
         return { result: { type: 'object', value: next } };
       }
@@ -154,6 +177,8 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       timeoutMs: 20000,
       settleMs: 0,
       session: 'intel',
+      auditLayout: false,
+      presets: [...DEFAULT_AUDIT_PRESETS],
     });
 
     expect(
@@ -180,11 +205,23 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       timeoutMs: 15000,
       settleMs: 1200,
       session: 'intel',
+      auditLayout: false,
+      presets: [...DEFAULT_AUDIT_PRESETS],
     });
+
+    expect(
+      parseArgs(['--audit-layout', '--presets', 'f2-field-before-flow, f4-capacitor']),
+    ).toMatchObject({
+      auditLayout: true,
+      presets: ['f2-field-before-flow', 'f4-capacitor'],
+    });
+    expect(parseArgs(['--audit-layout=false'])).toMatchObject({ auditLayout: false });
 
     expect(() => parseArgs(['--session', 'bogus'])).toThrow(/expected nvidia or intel/);
     expect(() => parseArgs(['--settle-ms', '-1'])).toThrow(/Invalid --settle-ms/);
     expect(() => parseArgs(['--settle-ms', 'abc'])).toThrow(/Invalid --settle-ms/);
+    expect(() => parseArgs(['--audit-layout=maybe'])).toThrow(/Invalid --audit-layout/);
+    expect(() => parseArgs(['--presets', ' , '])).toThrow(/Invalid --presets/);
   });
 });
 
@@ -216,9 +253,9 @@ describe('cdp-visual-check: step order & readiness polling', () => {
   it('executes the exact CDP visual check sequence and tolerates non-error warnings', async () => {
     const { transport, steps, writtenFiles } = createFakeTransport({
       readinessSequence: [
-        { optionCount: 0, selectedPreset: '', fallbackDisplay: 'none' },
-        { optionCount: 0, selectedPreset: '', fallbackDisplay: 'none' },
-        { optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none' },
+        { optionCount: 0, selectedPreset: '', fallbackDisplay: 'none', appReady: false },
+        { optionCount: 0, selectedPreset: '', fallbackDisplay: 'none', appReady: false },
+        { optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none', appReady: true },
       ],
       onNavigate(emit) {
         emit('Log.entryAdded', {
@@ -280,9 +317,23 @@ describe('cdp-visual-check: step order & readiness polling', () => {
     ]);
   });
 
+  it('waits for dataset.appReady === true after optionCount becomes non-zero', async () => {
+    const { transport, steps, writtenFiles } = createFakeTransport({
+      readinessSequence: [
+        { optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none', appReady: false },
+        { optionCount: 12, selectedPreset: 'f2-field-before-flow', fallbackDisplay: 'none', appReady: true },
+      ],
+    });
+    const result = await runVisualCheck({ timeoutMs: 5000 }, transport);
+    expect(result.ok).toBe(true);
+    expect(steps.filter((s) => s === 'CDP Runtime.evaluate')).toHaveLength(2);
+    expect(steps).toContain('SLEEP 50');
+    expect(writtenFiles.size).toBe(2);
+  });
+
   it('fails on readiness poll timeout and still closes the tab in finally', async () => {
     const { transport, steps } = createFakeTransport({
-      readinessSequence: [{ optionCount: 0, selectedPreset: '', fallbackDisplay: 'none' }],
+      readinessSequence: [{ optionCount: 0, selectedPreset: '', fallbackDisplay: 'none', appReady: true }],
       clockStepMs: 250,
     });
 
@@ -296,7 +347,7 @@ describe('cdp-visual-check: step order & readiness polling', () => {
 
   it('fails immediately if #webgpu-fallback is visible (display !== "none") and closes the tab', async () => {
     const { transport, steps, writtenFiles } = createFakeTransport({
-      readinessSequence: [{ optionCount: 0, selectedPreset: '', fallbackDisplay: 'flex' }],
+      readinessSequence: [{ optionCount: 0, selectedPreset: '', fallbackDisplay: 'flex', appReady: false }],
     });
 
     await expect(runVisualCheck({}, transport)).rejects.toThrow(/#webgpu-fallback/i);
@@ -564,5 +615,219 @@ describe('cdp-visual-check: on-demand session and server management in runCli', 
 
     expect(code).toBe(0);
     expect(lifecycle).toEqual([]);
+  });
+});
+
+
+describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
+  it('runs the desktop audit matrix, writes <label>-audit.json, and reports ok', async () => {
+    const presetHashes: Record<string, string> = {
+      'f2-field-before-flow': 'a1b2c3d4',
+      'f4-capacitor': 'a1b2c3d5',
+      'f8-pn-diode': 'a1b2c3d6',
+      'f10-rc-lowpass': 'a1b2c3d7',
+      'f11-rc-highpass': 'a1b2c3d8',
+    };
+    let currentPreset = 'f2-field-before-flow';
+    let diffState = 'pristine';
+    const handler = (expression: string): unknown => {
+      if (expression.includes('const optionCount')) return undefined;
+      if (expression === 'location.href' || expression.includes('readyState: document.readyState')) {
+        return undefined;
+      }
+      if (expression.includes('location.href ===') || expression.includes("({ href: location.href, readyState: document.readyState })")) {
+        return undefined;
+      }
+      if (expression.includes('({ href: location.href, readyState: document.readyState })')) {
+        return undefined;
+      }
+      if (expression.includes('const badge = document.getElementById(\'canvas-diff-badge\');')) {
+        return {
+          diffState,
+          badgeHidden: diffState === 'pristine',
+          selectWidth: 140,
+          barHeight: 44,
+          childCount: 3,
+          overlaps: [],
+          contained: true,
+        };
+      }
+      if (expression === "document.documentElement.dataset.presetHash || ''") {
+        return presetHashes[currentPreset];
+      }
+      if (expression.includes('select.dispatchEvent')) {
+        const m = expression.match(/select\.value = ("(?:[^"\\]|\\.)*")/);
+        if (m) currentPreset = JSON.parse(m[1]);
+        return true;
+      }
+      if (expression.includes('preset: select && typeof select.value === \'string\'')) {
+        return { preset: currentPreset, hash: presetHashes[currentPreset] };
+      }
+      if (expression.includes("fetch('/lessons/f2-field-before-flow.json')")) {
+        return { v: 1, presetId: 'f2-field-before-flow', title: '1. Field Before Flow (First Lesson)', scene: {}, layers: 0, probes: [] };
+      }
+      if (expression.includes("localStorage.setItem(\"electron-canvas:experiment-state:v2\"")) {
+        const m = expression.match(/localStorage\.setItem\("electron-canvas:experiment-state:v2",\s*("(?:\\.|[^"\\])*")\)/);
+        if (m) {
+          const payload = JSON.parse(JSON.parse(m[1]));
+          if (payload.presetHash === presetHashes['f2-field-before-flow']) diffState = 'edited';
+          else if (payload.presetHash === '00000000') diffState = 'outdated';
+          else diffState = 'unknown';
+        }
+        return true;
+      }
+      if (expression.includes("localStorage.removeItem(\"electron-canvas:experiment-state:v2\"")) {
+        diffState = 'pristine';
+        return true;
+      }
+      if (expression.includes('boot-loading-overlay')) return { appReady: true, bootHidden: true };
+      if (expression.includes("getElementById('band-t1')")) {
+        return { present: true, height: 34, top: 48, bottom: 82 };
+      }
+      if (expression.includes("getElementById('btn-dock-band')")) {
+        return {
+          present: true,
+          height: 169,
+          bandHidden: true,
+          bandDisplayNone: true,
+          bandLabelsHidden: true,
+          labelsCount: 2,
+          restoredHidden: true,
+          labelsRestored: true,
+        };
+      }
+      if (expression.includes("getElementById('btn-teacher-toggle')")) {
+        return { present: true, open: true, centerWidth: 736, closed: true };
+      }
+      if (expression.includes("querySelectorAll('[hidden]')")) {
+        return { visibleHiddenCount: 0, offenders: [] };
+      }
+      if (expression.includes("getElementById('panel-params')")) {
+        return {
+          panelParams: { scrollWidth: 200, clientWidth: 200 },
+          panelBrushes: { scrollWidth: 200, clientWidth: 200 },
+        };
+      }
+      if (expression.includes("querySelectorAll('.step-pill')")) {
+        return { visibleCount: 4, maxOverflow: 0, offenders: [] };
+      }
+      if (expression.includes("text.includes('φ = — V')")) {
+        return { present: true, text: 'Grid 70×40 · Cell (—, —) · —', hasPhi: false, hasE: false };
+      }
+      if (expression.includes("getElementById('guidance-banner')")) {
+        return { present: true, overlapsProtect: '0' };
+      }
+      if (expression.includes('location.href') && expression.includes('readyState')) {
+        return { href: (handler as unknown as { __href?: string }).__href ?? 'http://127.0.0.1:8124/', readyState: 'complete' };
+      }
+      return undefined;
+    };
+    // Resolve navigation href polling from the transport's tracked URL.
+    const presetIds = Object.keys(presetHashes);
+    const { transport, writtenFiles } = createFakeTransport({
+      evaluateHandler: (expression, _params, ctx) => {
+        if (expression.includes('readyState: document.readyState')) {
+          return { href: ctx.currentUrl, readyState: 'complete' };
+        }
+        return handler(expression);
+      },
+    });
+
+    const result = await runVisualCheck(
+      {
+        auditLayout: true,
+        presets: presetIds,
+        out: 'artifacts/visual/ux1',
+        label: 'ux1-test',
+        timeoutMs: 5000,
+      },
+      transport,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.exitCode).toBe(0);
+    expect(result.audit).toBeDefined();
+    expect(result.audit!.ok).toBe(true);
+    expect(AUDIT_LAYOUT_VIEWPORTS).toEqual([
+      { width: 1920, height: 1080 },
+      { width: 1280, height: 720 },
+    ]);
+    expect(result.audit!.viewports).toEqual([
+      { width: 1920, height: 1080 },
+      { width: 1280, height: 720 },
+    ]);
+    const ids = new Set(result.audit!.checks.map((c) => c.id));
+    for (const id of [
+      'app-ready',
+      'no-visible-hidden',
+      'no-sidebar-overflow',
+      'no-clipped-step-pills',
+      'band-t1-inside-safe-rect',
+      'scope-dock-geometry',
+      'top-bar-height-and-diff-states',
+      'mid-desktop-teacher-overlay',
+      'callout-no-circuit-overlap',
+      'no-gpu-status-placeholder',
+    ]) {
+      expect(ids.has(id), id).toBe(true);
+    }
+    expect(result.audit!.checks.every((c) => c.pass)).toBe(true);
+    expect(result.screenshots).toEqual([
+      'artifacts/visual/ux1/ux1-test-1920x1080.png',
+      'artifacts/visual/ux1/ux1-test-1280x720.png',
+    ]);
+    expect(writtenFiles.has('artifacts/visual/ux1/ux1-test-audit.json')).toBe(true);
+    const writtenAudit = JSON.parse(
+      writtenFiles.get('artifacts/visual/ux1/ux1-test-audit.json')!.toString('utf8'),
+    );
+    expect(writtenAudit.ok).toBe(true);
+    expect(writtenAudit.checks.length).toBe(result.audit!.checks.length);
+  });
+
+  it('reports ok: false and exits non-zero when any audit check fails', async () => {
+    const { transport } = createFakeTransport({
+      evaluateHandler: (expression, _params, ctx) => {
+        if (expression.includes('const optionCount')) return undefined;
+        if (expression.includes('readyState: document.readyState')) {
+          return { href: ctx.currentUrl, readyState: 'complete' };
+        }
+        if (expression === 'location.href') return undefined;
+        if (expression.includes('boot-loading-overlay')) return { appReady: true, bootHidden: true };
+        if (expression.includes("getElementById('band-t1')")) {
+          return { present: true, height: 40, top: 48, bottom: 88 };
+        }
+        if (expression.includes("getElementById('btn-dock-scope')")) return { present: true };
+        if (expression.includes("querySelectorAll('[hidden]')")) return { visibleHiddenCount: 1, offenders: ['#btn-edit-lesson'] };
+        if (expression.includes("getElementById('panel-params')")) return { panelParams: { scrollWidth: 200, clientWidth: 200 }, panelBrushes: { scrollWidth: 200, clientWidth: 200 } };
+        if (expression.includes("querySelectorAll('.step-pill')")) return { visibleCount: 4, maxOverflow: 0, offenders: [] };
+        if (expression.includes("text.includes('φ = — V')")) return { present: true, text: '', hasPhi: false, hasE: false };
+        if (expression.includes('select.dispatchEvent')) {
+          const m = expression.match(/select\.value = ("(?:[^"\\]|\\.)*")/);
+          if (m) currentPresetName = JSON.parse(m[1]);
+          return true;
+        }
+        if (expression.includes("preset: select && typeof select.value === 'string'")) return { preset: currentPresetName, hash: 'bbbbbbbb' };
+        if (expression === "document.documentElement.dataset.presetHash || ''") return 'aaaaaaaa';
+        if (expression.includes("fetch('/lessons/f2-field-before-flow.json')")) return { v: 1, presetId: 'f2-field-before-flow', title: 'T', scene: {}, layers: 0, probes: [] };
+        if (expression.includes("localStorage.setItem(\"electron-canvas:experiment-state:v2\"")) return true;
+        if (expression.includes("localStorage.removeItem(\"electron-canvas:experiment-state:v2\"")) return true;
+        if (expression.includes("getElementById('canvas-diff-badge')")) {
+          return { diffState: 'pristine', badgeHidden: true, selectWidth: 140, barHeight: 44, childCount: 3, overlaps: [], contained: true };
+        }
+        if (expression.includes('btn-teacher-toggle')) return { present: true, open: true, centerWidth: 736, closed: true };
+        if (expression.includes('guidance-banner')) return { present: true, overlapsProtect: '0' };
+        return undefined;
+      },
+    });
+    let currentPresetName = 'f2-field-before-flow';
+    const result = await runVisualCheck(
+      { auditLayout: true, presets: ['f2-field-before-flow'], timeoutMs: 5000 },
+      transport,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.exitCode).toBe(1);
+    expect(result.audit?.ok).toBe(false);
+    const failedIds = result.audit!.checks.filter((c) => !c.pass).map((c) => c.id);
+    expect(failedIds).toContain('band-t1-inside-safe-rect');
+    expect(failedIds).toContain('no-visible-hidden');
   });
 });

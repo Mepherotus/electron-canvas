@@ -5,6 +5,7 @@ import {
   discoverElectrodesCached,
   clearElectrodeCache,
   layoutProbeBadges,
+  isElectrodeVisibleInRect,
   type OverlayRenderState,
 } from '../../src/ui/overlay.js';
 import * as psu from '../../src/sim/psu.js';
@@ -525,7 +526,81 @@ describe('resolveCanvasCursor', () => {
       .map((c) => c.args[0] as string);
 
     expect(filledTexts.some((t) => t.includes('⚡ PSU #1: +1.5 V'))).toBe(true);
-    expect(filledTexts.some((t) => t.includes('⚡ PSU #2: 3.0V~ 0.25Hz'))).toBe(true);
+    expect(filledTexts.some((t) => t.includes('⚡ PSU #2: 3.0V~ 0.25 Hz'))).toBe(true);
+  });
+
+  test('suppresses off-screen PSU electrode badges and formats visible slow AC badges with spaced 0.005 Hz', () => {
+    clearElectrodeCache();
+    const ctx = createMockContext();
+    const scene = createScene(70, 40, 100);
+    // Bottom-row electrodes outside the zoomed upper L08 sub-region.
+    applyBrushAtSite(scene, 10, 5, 'contactPlus', 2);
+    applyBrushAtSite(scene, 30, 5, 'contactMinus', 2);
+    scene.electrodes = [
+      {
+        id: 1,
+        label: 'PSU #1',
+        mode: 'dc',
+        dcVoltage: 1.5,
+        acAmplitude: 0,
+        frequency: 0.15,
+        phase: 0,
+        workFunction: 0.08,
+      },
+      {
+        id: 2,
+        label: 'PSU #2',
+        mode: 'ac',
+        dcVoltage: 0,
+        acAmplitude: 4.0,
+        frequency: 0.25,
+        phase: 0,
+        workFunction: 0.08,
+      },
+    ];
+    const offscreenCamera = new ViewportCamera(70, 40, 800, 600, 1.0);
+    const offscreenSafe = computeSafeRect(800, 600, false);
+    offscreenCamera.fitToRect({ x0: 20, y0: 19, x1: 50, y1: 34 }, offscreenSafe);
+    const offscreenVis = offscreenCamera.visibleGridRect(offscreenSafe);
+    const discovered = discoverElectrodesCached(scene, 1);
+    expect(discovered.electrodes).toHaveLength(2);
+    expect(
+      isElectrodeVisibleInRect(discovered.electrodes[0].sites, offscreenVis),
+    ).toBe(false);
+    expect(isElectrodeVisibleInRect([], offscreenVis)).toBe(false);
+
+    const state: OverlayRenderState = makeDefaultState({ scene, sceneVersion: 1 });
+    renderCanvasOverlay(ctx, 800, 600, offscreenCamera, state);
+    const offscreenTexts = ctx.calls
+      .filter((c) => c.method === 'fillText')
+      .map((c) => String(c.args[0]));
+    expect(offscreenTexts.some((t) => t.includes('⚡'))).toBe(false);
+
+    // Visible AC electrode with 0.005 Hz frequency emits the spaced three-decimal badge.
+    clearElectrodeCache();
+    const visibleScene = createScene(70, 40, 101);
+    applyBrushAtSite(visibleScene, 30, 26, 'contactPlus', 2);
+    visibleScene.electrodes = [
+      {
+        id: 1,
+        label: 'PSU #2',
+        mode: 'ac',
+        dcVoltage: 0,
+        acAmplitude: 4.0,
+        frequency: 0.005,
+        phase: 0,
+        workFunction: 0.08,
+      },
+    ];
+    const visibleCtx = createMockContext();
+    const visibleCamera = new ViewportCamera(70, 40, 800, 600, 1.0);
+    const visibleSafe = computeSafeRect(800, 600, false);
+    visibleCamera.fitToRect({ x0: 20, y0: 19, x1: 50, y1: 34 }, visibleSafe);
+    renderCanvasOverlay(visibleCtx, 800, 600, visibleCamera, makeDefaultState({ scene: visibleScene, sceneVersion: 1 }));
+    const visibleTexts = visibleCtx.calls
+      .filter((c) => c.method === 'fillText')
+      .map((c) => String(c.args[0]));
+    expect(visibleTexts.some((t) => t.includes('⚡ PSU #2: 4.0V~ 0.005 Hz'))).toBe(true);
   });
 
   describe('Electrode Discovery Memoization on sceneVersion', () => {

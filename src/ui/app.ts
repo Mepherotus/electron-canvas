@@ -1,6 +1,6 @@
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `formatAcFrequencyLabel`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -22,6 +22,11 @@
  * - THE ui/app module SHALL drive oscilloscope averaging and timebase strictly from `session.scopeAvgSteps` and `session.scopeTimePerDiv`: `initApp` SHALL construct `ProbeManager(session.scopeAvgSteps)`, sync `probeManager.averagingWindow` after `session.applyLessonStep(...)` and at the top of `updateUI()` before `refreshProbeValues()`, use `session.scopeAvgSteps` in `syncScopeLegend` and `frame()` (`Math.max(1, Math.round(session.scopeAvgSteps / session.stepsPerFrame))`) and `session.scopeTimePerDiv` in `frame()`, update and persist session fields/`probeManager.averagingWindow` on `#scope-avg-select`/`#scope-timediv-select` `'change'`, keep `getInitialScopeAveragingWindow` exported, and format AC frequency labels via `formatAcFrequencyLabel` (`.toFixed(3)` below `0.1 Hz`, `.toFixed(2)` otherwise) in `syncPopoverToActiveElectrode` and the `#slider-popover-ac-freq` input listener.
  * - WHEN `session.temperatureClampNotice` is pending after a lesson step, Undo/Redo, material reset, or engine rebuild, THE ui/app module SHALL flush it via `showToastMessage` into `#toast` (clearing the field to `null`), and `BrowserApp.undo`, `redo`, `applyLessonStep`, and `resetMaterialParameters` SHALL accept an optional `doc` defaulting to `document`; `rebuildEngines` SHALL clamp `session.syncTemperatureToStabilityFloor('rebuild')` before destroying or rebuilding the GPU engine.
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
+ * - WHEN `syncGuidedDesktopChrome` runs, THE ui/app module SHALL show `#lesson-mission-card` and hide `#card-grid-size`/`#btn-clear-canvas` in guided Student Mode, hide `#card-brushes` only when `!unlockAllControls && visibleBrushes.length === 0`, and restore Grid Size/Clear Canvas/Brushes outside guided Student Mode.
+ * - WHEN `syncDockTabControls` runs, THE ui/app module SHALL hide `#btn-scope-yt`, `#btn-scope-xy`, `#btn-scope-ghost`, `#scope-avg-select`, `#scope-timediv-select`, and `#scope-controls .scope-ctrl-label` while `session.activeDockTab === 'band'`.
+ * - WHEN `syncPredictionPlacement` runs, THE ui/app module SHALL move the single `#prediction-card` into `#lesson-mission-prediction-slot` in guided Student Mode or back into `#guidance-body` otherwise, set mission title/text, toggle `#lesson-mission-dismiss-pred`, and toggle prediction visibility via `shouldShowPredictionCard`.
+ * - WHEN `markAppReady` runs, THE ui/app module SHALL set `document.documentElement.dataset.appReady = '1'` and call `hideBootLoadingOverlay`; `updateUI` SHALL set `dataset.presetHash` to `computePresetHash(session.preset)` and pass `avgSteps: session.scopeAvgSteps` to `renderOscilloscope`.
+ * - WHEN `stripGpuHoverPlaceholder` runs, THE ui/app module SHALL remove `' · φ = — V · |E| = — V/cell'` from `#status-bar` text in GPU mode while preserving `SimulationSession.formatCellTelemetry`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -130,6 +135,7 @@ import {
   type StorageLike,
 } from './share.js';
 import { UI_STRINGS } from './strings.js';
+import { formatAcFrequencyLabel } from './format.js';
 import { renderCanvasOverlay, resolveCanvasCursor } from './overlay.js';
 import { SceneHistoryStack, type CanvasSnapshot } from './history.js';
 import { initHoverTooltips } from './tooltips.js';
@@ -140,6 +146,7 @@ import {
 
 export {
   UI_STRINGS,
+  formatAcFrequencyLabel,
   computePresetHash,
   clearStorageState,
   LAST_PRESET_KEY,
@@ -185,6 +192,7 @@ export {
 
 import {
   StoryboardUI,
+  shouldShowPredictionCard,
   scoreCalloutPlacement,
   computeDefaultProtectRects,
   buildCalloutKeepOutRects,
@@ -197,6 +205,7 @@ import {
 
 export {
   StoryboardUI,
+  shouldShowPredictionCard,
   scoreCalloutPlacement,
   computeDefaultProtectRects,
   buildCalloutKeepOutRects,
@@ -229,6 +238,7 @@ import {
   populateAuthoringModal,
   applyAuthoringModal,
   closeAuthoringModal,
+  hideBootLoadingOverlay,
   renderWebGpuDiagnostic,
 } from './modals.js';
 
@@ -244,6 +254,7 @@ export {
   populateAuthoringModal,
   applyAuthoringModal,
   closeAuthoringModal,
+  hideBootLoadingOverlay,
   renderWebGpuDiagnostic,
 };
 
@@ -500,14 +511,6 @@ export function applyTemperatureSliderInput(
   return { temperature: effectiveT, clamped, notice };
 }
 
-/**
- * Formats an AC frequency for the PSU electrode popover readout: three decimals below
- * `0.1 Hz` (`0.005 Hz`) and two decimals otherwise (`0.15 Hz`).
- */
-export function formatAcFrequencyLabel(freq: number): string {
-  return freq < 0.1 ? `${freq.toFixed(3)} Hz` : `${freq.toFixed(2)} Hz`;
-}
-
 type ScopeSelectElement = { value: string; options?: ArrayLike<{ value: string }> } | null;
 
 function syncScopeSelectValue(el: ScopeSelectElement, value: string): void {
@@ -515,6 +518,141 @@ function syncScopeSelectValue(el: ScopeSelectElement, value: string): void {
   if (!el.options || Array.from(el.options).some((o) => o.value === value)) {
     el.value = value;
   }
+}
+
+/**
+ * Synchronizes guided-lesson left-chrome visibility in Student Mode.
+ */
+export function syncGuidedDesktopChrome(
+  session: SimulationSession,
+  doc?: { getElementById(id: string): { hidden: boolean } | null } | null,
+): { isGuidedStudent: boolean; hideBrushesCard: boolean } {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  const isGuidedStudent = session.steps.length > 0 && !session.unlockAllControls;
+  const hideBrushesCard =
+    !session.unlockAllControls && session.getEffectiveUIProfile().visibleBrushes.length === 0;
+  if (targetDoc) {
+    const missionCard = targetDoc.getElementById('lesson-mission-card');
+    if (missionCard) missionCard.hidden = !isGuidedStudent;
+    const cardGridSize = targetDoc.getElementById('card-grid-size');
+    if (cardGridSize) cardGridSize.hidden = isGuidedStudent;
+    const btnClearCanvas = targetDoc.getElementById('btn-clear-canvas');
+    if (btnClearCanvas) btnClearCanvas.hidden = isGuidedStudent;
+    const cardBrushes = targetDoc.getElementById('card-brushes');
+    if (cardBrushes) cardBrushes.hidden = hideBrushesCard;
+  }
+  return { isGuidedStudent, hideBrushesCard };
+}
+
+/**
+ * Shows scope-only dock controls only while the Scope tab is active.
+ */
+export function syncDockTabControls(
+  session: SimulationSession,
+  doc?: {
+    getElementById(id: string): { hidden: boolean } | null;
+    querySelectorAll?(selector: string): Iterable<{ hidden: boolean }>;
+  } | null,
+): boolean {
+  const targetDoc = (
+    doc ?? (typeof document !== 'undefined' ? document : null)
+  ) as unknown as {
+    getElementById(id: string): { hidden: boolean } | null;
+    querySelectorAll?(selector: string): Iterable<{ hidden: boolean }>;
+  } | null;
+  const isBand = session.activeDockTab === 'band';
+  if (targetDoc) {
+    const ids = [
+      'btn-scope-yt',
+      'btn-scope-xy',
+      'btn-scope-ghost',
+      'scope-avg-select',
+      'scope-timediv-select',
+    ];
+    for (const id of ids) {
+      const el = targetDoc.getElementById(id);
+      if (el) el.hidden = isBand;
+    }
+    if (typeof targetDoc.querySelectorAll === 'function') {
+      for (const el of targetDoc.querySelectorAll('#scope-controls .scope-ctrl-label')) {
+        el.hidden = isBand;
+      }
+    }
+  }
+  return isBand;
+}
+
+interface PredictionCardElement {
+  hidden: boolean;
+  style: { display: string };
+  parentElement: PredictionContainerElement | null;
+}
+
+interface PredictionContainerElement {
+  appendChild(child: PredictionCardElement): unknown;
+}
+
+/**
+ * Keeps a single `#prediction-card` subtree in the mission slot during guided Student Mode
+ * and in `#guidance-body` otherwise, sharing visibility with `shouldShowPredictionCard`.
+ */
+export function syncPredictionPlacement(
+  session: SimulationSession,
+  doc: { getElementById(id: string): unknown } | null,
+  step0Dismissed: boolean,
+): { visible: boolean; inMissionSlot: boolean } {
+  const visible = shouldShowPredictionCard(session, step0Dismissed);
+  const inMissionSlot = session.steps.length > 0 && !session.unlockAllControls;
+  if (!doc) return { visible, inMissionSlot };
+  const predCard = doc.getElementById('prediction-card') as unknown as PredictionCardElement | null;
+  const missionSlot = doc.getElementById(
+    'lesson-mission-prediction-slot',
+  ) as unknown as PredictionContainerElement | null;
+  const guidanceBody = doc.getElementById('guidance-body') as unknown as PredictionContainerElement | null;
+  const titleEl = doc.getElementById('lesson-mission-title') as { textContent: string | null } | null;
+  const textEl = doc.getElementById('lesson-mission-text') as { textContent: string | null } | null;
+  const dismissBtn = doc.getElementById('lesson-mission-dismiss-pred') as { hidden: boolean } | null;
+  if (titleEl) titleEl.textContent = session.getEffectiveTitle();
+  if (textEl) textEl.textContent = session.getEffectiveGuidance();
+  const targetContainer = inMissionSlot ? missionSlot : guidanceBody;
+  if (predCard && targetContainer && predCard.parentElement !== targetContainer) {
+    targetContainer.appendChild(predCard);
+  }
+  if (predCard) {
+    predCard.hidden = !visible;
+    predCard.style.display = visible ? '' : 'none';
+  }
+  if (dismissBtn) {
+    dismissBtn.hidden = !(
+      inMissionSlot &&
+      visible &&
+      session.activeStepIndex === 0 &&
+      !session.steps[0]?.showPrediction
+    );
+  }
+  return { visible, inMissionSlot };
+}
+
+/**
+ * Marks startup complete and hides the boot loading overlay.
+ */
+export function markAppReady(
+  doc?: {
+    documentElement: { dataset: Record<string, string | undefined> };
+    getElementById(id: string): { hidden: boolean } | null;
+  } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+  targetDoc.documentElement.dataset.appReady = '1';
+  hideBootLoadingOverlay(targetDoc);
+}
+
+/**
+ * Removes the dead GPU hover telemetry placeholder suffix while the GPU engine is active.
+ */
+export function stripGpuHoverPlaceholder(text: string, isGpuMode: boolean): string {
+  return isGpuMode ? text.replace(' · φ = — V · |E| = — V/cell', '') : text;
 }
 
 /**
@@ -743,6 +881,8 @@ export class BrowserApp {
     }
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
     if (!targetDoc) return;
+    syncGuidedDesktopChrome(this.session, targetDoc as unknown as { getElementById(id: string): { hidden: boolean } | null });
+    syncDockTabControls(this.session, targetDoc as unknown as Parameters<typeof syncDockTabControls>[1]);
     syncTemperatureSliderBounds(this.session, targetDoc);
     const btnUndo = targetDoc.getElementById('btn-undo') as HTMLButtonElement | null;
     const btnRedo = targetDoc.getElementById('btn-redo') as HTMLButtonElement | null;
@@ -981,9 +1121,10 @@ export class BrowserApp {
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
   ): string {
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    const text = cell
+    const rawText = cell
       ? this.session.formatCellTelemetry(cell.i, cell.j, Boolean(this.gpuEngine))
       : this.session.formatCellTelemetry(null, null, Boolean(this.gpuEngine));
+    const text = stripGpuHoverPlaceholder(rawText, Boolean(this.gpuEngine));
     if (targetDoc) {
       const statusBar = targetDoc.getElementById('status-bar');
       if (statusBar) {
@@ -1321,6 +1462,7 @@ export async function initApp(): Promise<void> {
   const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement | null;
   const scopeCanvas = document.getElementById('scope-canvas') as HTMLCanvasElement | null;
   if (!canvas) {
+    hideBootLoadingOverlay(document);
     return;
   }
   const overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
@@ -1336,6 +1478,7 @@ export async function initApp(): Promise<void> {
   const shouldApplyStartupStep = startupResolved.shouldApplyStartupStep;
   const fromShareHash = startupResolved.fromShareHash;
   let suppressStartupPersist = fromShareHash;
+  let step0PredictionDismissed = false;
 
   // WebGPU availability check
   const fallbackEl = document.getElementById('webgpu-fallback');
@@ -1364,6 +1507,7 @@ export async function initApp(): Promise<void> {
   // WebGPU canvas context setup
   const context = canvas.getContext('webgpu');
   if (!context) {
+    hideBootLoadingOverlay(document);
     if (fallbackEl) fallbackEl.style.display = 'flex';
     return;
   }
@@ -1417,7 +1561,7 @@ export async function initApp(): Promise<void> {
     if (scopeCanvas) {
       const scopeRect = scopeCanvas.getBoundingClientRect();
       scopeCanvas.width = Math.max(1, Math.floor((scopeRect.width || 800) * curDpr));
-      scopeCanvas.height = Math.max(1, Math.floor((scopeRect.height || 110) * curDpr));
+      scopeCanvas.height = Math.max(1, Math.floor((scopeRect.height || 134) * curDpr));
     }
 
     browserApp?.storyboard?.layoutCalloutsAndLeaders();
@@ -1717,6 +1861,7 @@ export async function initApp(): Promise<void> {
       updateUI();
     },
     showToast,
+    isStep0PredictionDismissed: () => step0PredictionDismissed,
   });
   browserApp.storyboard = storyboard;
   browserApp.applyLessonStepFn = async (stepIndex: number) => {
@@ -1766,6 +1911,9 @@ export async function initApp(): Promise<void> {
       camera,
       safeRect: safe,
     });
+    if (stepIndex === 0) {
+      step0PredictionDismissed = false;
+    }
     probeManager.averagingWindow = session.scopeAvgSteps;
     if (session.temperatureClampNotice) {
       const notice = session.temperatureClampNotice;
@@ -1874,6 +2022,7 @@ export async function initApp(): Promise<void> {
     experimentSelect.value = session.preset.id;
     experimentSelect.addEventListener('change', async () => {
       if (popoverEl) popoverEl.style.display = 'none';
+      step0PredictionDismissed = false;
       await browserApp!.handleExperimentSelectChange(experimentSelect.value, document);
     });
   }
@@ -1883,6 +2032,9 @@ export async function initApp(): Promise<void> {
     probeManager.averagingWindow = session.scopeAvgSteps;
     syncScopeSelectValue(scopeAvgSelect, String(session.scopeAvgSteps));
     syncScopeSelectValue(scopeTimeDivSelect, String(session.scopeTimePerDiv));
+    document.documentElement.dataset.presetHash = computePresetHash(session.preset);
+    syncGuidedDesktopChrome(session, document);
+    syncDockTabControls(session, document as unknown as Parameters<typeof syncDockTabControls>[1]);
     refreshProbeValues();
     if (playBtn) {
       playBtn.textContent = session.running ? UI_STRINGS.controls.pause : UI_STRINGS.controls.run;
@@ -1910,50 +2062,43 @@ export async function initApp(): Promise<void> {
 
     // Prediction question
     const effectivePrediction = session.getEffectivePrediction();
-    const activeLessonStep = session.steps[session.activeStepIndex];
-    const showPredictionInStep =
-      session.steps.length === 0 || Boolean(activeLessonStep?.showPrediction);
-    if (predictionCard) {
-      if (effectivePrediction && showPredictionInStep) {
-        predictionCard.style.display = 'block';
-        if (predictionPrompt) predictionPrompt.textContent = effectivePrediction.prompt;
-        if (predictionOptions) {
-          predictionOptions.innerHTML = effectivePrediction.options
-            .map(
-              (opt, idx) => `
+    if (predictionCard && effectivePrediction) {
+      if (predictionPrompt) predictionPrompt.textContent = effectivePrediction.prompt;
+      if (predictionOptions) {
+        predictionOptions.innerHTML = effectivePrediction.options
+          .map(
+            (opt, idx) => `
               <label class="prediction-opt ${session.predictionChoice === idx ? 'selected' : ''}">
                 <input type="radio" name="prediction" value="${idx}" ${session.predictionChoice === idx ? 'checked' : ''} />
                 <span>${opt}</span>
               </label>
             `,
-            )
-            .join('');
-          predictionOptions.querySelectorAll('input').forEach((radio) => {
-            radio.addEventListener('change', () => {
-              session.selectPrediction(Number(radio.value));
-              updateUI();
-            });
+          )
+          .join('');
+        predictionOptions.querySelectorAll('input').forEach((radio) => {
+          radio.addEventListener('change', () => {
+            session.selectPrediction(Number(radio.value));
+            updateUI();
           });
-        }
+        });
+      }
 
-        if (predictionExplanation && predictionText) {
-          if (session.predictionRevealed) {
-            predictionExplanation.style.display = 'block';
-            const isCorrect = session.predictionChoice === effectivePrediction.correctIndex;
-            predictionText.innerHTML = `
+      if (predictionExplanation && predictionText) {
+        if (session.predictionRevealed) {
+          predictionExplanation.style.display = 'block';
+          const isCorrect = session.predictionChoice === effectivePrediction.correctIndex;
+          predictionText.innerHTML = `
               <p class="status ${isCorrect ? 'correct' : 'incorrect'}">
                 <strong>${isCorrect ? UI_STRINGS.predictions.correct : UI_STRINGS.predictions.incorrect}</strong>
               </p>
               <p>${effectivePrediction.explanation}</p>
             `;
-          } else {
-            predictionExplanation.style.display = 'none';
-          }
+        } else {
+          predictionExplanation.style.display = 'none';
         }
-      } else {
-        predictionCard.style.display = 'none';
       }
     }
+    syncPredictionPlacement(session, document, step0PredictionDismissed);
 
     storyboard.syncAll();
 
@@ -2108,6 +2253,17 @@ export async function initApp(): Promise<void> {
   }
   browserApp.updateUIFn = updateUI;
 
+  const btnDismissPrediction = document.getElementById(
+    'lesson-mission-dismiss-pred',
+  ) as HTMLButtonElement | null;
+  if (btnDismissPrediction) {
+    btnDismissPrediction.addEventListener('click', () => {
+      step0PredictionDismissed = true;
+      updateUI();
+      storyboard.syncAll();
+    });
+  }
+
   // Modified-canvas badge, popover, and confirmation dialog wiring
   const canvasDiffBadge = document.getElementById('canvas-diff-badge') as HTMLButtonElement | null;
   const canvasDiffPopover = document.getElementById('canvas-diff-popover') as HTMLElement | null;
@@ -2183,6 +2339,7 @@ export async function initApp(): Promise<void> {
   if (btnDiffConfirm) {
     btnDiffConfirm.addEventListener('click', async () => {
       if (popoverEl) popoverEl.style.display = 'none';
+      step0PredictionDismissed = false;
       await browserApp!.confirmDiffDialog(document);
     });
   }
@@ -2248,6 +2405,7 @@ export async function initApp(): Promise<void> {
   if (resetBtn) {
     resetBtn.addEventListener('click', async () => {
       if (popoverEl) popoverEl.style.display = 'none';
+      step0PredictionDismissed = false;
       await browserApp!.resetSimulation(document);
       refreshProbeValues();
     });
@@ -3273,6 +3431,7 @@ export async function initApp(): Promise<void> {
         }));
         renderOscilloscope(scopeCtx, scopeCanvas.width, scopeCanvas.height, series, {
           averagingWindow: Math.max(1, Math.round(session.scopeAvgSteps / session.stepsPerFrame)),
+          avgSteps: session.scopeAvgSteps,
           timePerDiv: session.scopeTimePerDiv,
           mode: session.scopeMode,
           events: scopeEvents,
@@ -3448,6 +3607,7 @@ export async function initApp(): Promise<void> {
     if (e.code === 'KeyR' && !isCtrlOrMeta) {
       e.preventDefault();
       if (popoverEl) popoverEl.style.display = 'none';
+      step0PredictionDismissed = false;
       await browserApp!.resetSimulation(document);
       refreshProbeValues();
       return;
@@ -3531,6 +3691,7 @@ export async function initApp(): Promise<void> {
   updateUI();
   resizeCanvas();
   fitCameraToSafeRect();
+  markAppReady(document);
   requestAnimationFrame(frame);
 }
 

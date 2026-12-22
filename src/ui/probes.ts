@@ -15,6 +15,7 @@
  * - THE probes module SHALL set `DEFAULT_SCOPE_RING_CAPACITY = 8192` samples (819.2 sim-time at `stepsPerFrame = 4`) so a `50 t/div` (`500` sim-time) slow-AC trace retains its full span without eviction.
  * - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
  * - WHEN `renderOscilloscope` is invoked, THE probes module SHALL support both `Y-T` time-domain (`mode === 'yt'`) and `X-Y` (`I-V` curve tracer, `mode === 'xy'`) modes, rendering left/right axis ticks (`0V`, `±V_max`, `0A`, `±I_max`), a primary voltage `Peak / Min` badge, vertical dashed event markers (`options.events`), and a dashed `Ghost Trace` overlay (`options.ghostSeries`, `alpha = 0.42`, `setLineDash([5, 4])`).
+ * - WHEN `renderOscilloscope` renders the compact info label, THE probes module SHALL print `Avg ${avgSteps} steps` when `options.avgSteps > 1` (falling back to `Avg ${avgWindow}×` when omitted), format a finite `latestValue` as unsigned `toFixed(2)` even with an empty ring, and clamp event-marker labels to `[leftMargin + 48, leftMargin + plotW - 44]`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -133,6 +134,8 @@ export interface OscilloscopeGhostSeries {
 export interface OscilloscopeOptions {
   /** Moving average window size in samples (e.g., 1 = Off, 4 = Light, 16 = Medium, 64 = Heavy). */
   averagingWindow?: number;
+  /** Scope averaging window in simulation steps for the compact `Avg N steps` readout. */
+  avgSteps?: number;
   /** Simulation time units per horizontal division (10 divisions total). If <= 0 or omitted, auto-fits full buffer time span. */
   timePerDiv?: number;
   /** Optional per-unit minimum vertical span overrides. */
@@ -734,6 +737,7 @@ export function renderOscilloscope(
   const plotH = Math.max(1, height - topMargin - bottomMargin);
 
   const avgWindow = Math.max(1, Math.round(options?.averagingWindow ?? 1));
+  const avgSteps = Math.max(1, Math.round(options?.avgSteps ?? 1));
   const timePerDiv = options?.timePerDiv && options.timePerDiv > 0 ? options.timePerDiv : 0;
 
   // Pre-extract series data and smoothed values
@@ -1167,7 +1171,7 @@ export function renderOscilloscope(
       ctx.stroke();
       ctx.setLineDash?.([]);
       ctx.fillStyle = ev.color ?? '#FBBF24';
-      ctx.fillText(ev.label, Math.min(leftMargin + plotW - 36, ex + 3), topMargin + 10);
+      ctx.fillText(ev.label, Math.max(leftMargin + 48, Math.min(leftMargin + plotW - 44, ex + 3)), topMargin + 10);
       ctx.restore?.();
     }
   }
@@ -1266,7 +1270,7 @@ export function renderOscilloscope(
 
   for (const { series: s, raw, latestSmoothed } of seriesData) {
     let valStr = '--';
-    if (raw.count > 0) {
+    if (raw.count > 0 || (s.latestValue !== undefined && Number.isFinite(s.latestValue))) {
       valStr = Number.isFinite(latestSmoothed) ? latestSmoothed.toFixed(2) : '--';
     }
     const unitScale = unitScales.get(s.unit || '');
@@ -1283,12 +1287,18 @@ export function renderOscilloscope(
   }
 
   // Draw compact right-aligned info label if configured
-  if (options?.timePerDiv !== undefined || (options?.averagingWindow !== undefined && options.averagingWindow > 1)) {
+  if (
+    options?.timePerDiv !== undefined ||
+    (options?.averagingWindow !== undefined && options.averagingWindow > 1) ||
+    avgSteps > 1
+  ) {
     const infoParts: string[] = [];
     if (timePerDiv > 0) {
       infoParts.push(`${timePerDiv} t/div`);
     }
-    if (avgWindow > 1) {
+    if (avgSteps > 1) {
+      infoParts.push(`Avg ${avgSteps} steps`);
+    } else if (avgWindow > 1) {
       infoParts.push(`Avg ${avgWindow}×`);
     }
     if (infoParts.length > 0) {

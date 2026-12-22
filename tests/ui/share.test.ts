@@ -708,6 +708,36 @@ describe('Experiment Share & Storage Codec', () => {
       }
     });
 
+    it('validates optional step.shortLabel as a string when present', () => {
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const base = {
+        v: 2 as const,
+        presetId: 'f10-rc-lowpass',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+      const valid = validateSerializedExperimentState({
+        ...base,
+        steps: [
+          { id: 'step-1', label: '1. Full Label', shortLabel: '1. Short', callouts: [] },
+        ],
+      });
+      expect(valid).not.toBeNull();
+      expect(validateSerializedExperimentState({
+        ...base,
+        steps: [
+          { id: 'step-1', label: '1. Full Label', shortLabel: 42, callouts: [] },
+        ],
+      })).toBeNull();
+      expect(validateSerializedExperimentState({
+        ...base,
+        steps: [
+          { id: 'step-1', label: '1. Full Label', shortLabel: null, callouts: [] },
+        ],
+      })).toBeNull();
+    });
+
     it('validates voltageMapMode enum on top-level state and per-step descriptors (B3)', () => {
       const baseScene = serializeScene(createScene(10, 10, 1));
       const base = {

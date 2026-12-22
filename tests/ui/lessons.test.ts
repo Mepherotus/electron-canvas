@@ -13,7 +13,7 @@
  * - THE storyboard stability lint SHALL replay every preset's steps sequentially via `applyLessonStep(k, { skipWarmup: true })`, assert `temperatureClampNotice === null`, and verify each step's raw authored temperature passes `checkStability` at `computeMaxFreeDensity(session.scene)`.
  * - THE Block A structural contracts SHALL assert `L01` `cellPatches` match inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }`, `L02` `stepIndex: 3` sets `sourceVoltage === -14.0`, and `L04` `stepIndex: 3` drives anti-phase `acPhaseDeg: 0/180` zero-DC differential AC (`V_peak = 8 V`, `f = 0.05`).
  * - THE Block B structural contracts SHALL verify `L06`–`L08` 4-step `70x40` storyboards, `L06`/`L07` left-to-right zero `y < 14` rails, `L07` 18-Donor vs 24-Acceptor dopant/ammeter clearance, and the Block B `voltageMapMode`/material-override pins.
- * - THE Block D structural contracts SHALL verify `L12`/`L13` 4-step `112x64` storyboards with explicit 10-key `layers`, `scopeAvgSteps: 64`, timebases `[20, 50, 5, 20]`/`[10, 10, 5, 50]`, `L13` `stepIndex 0` `warmupSteps: 160`, no `shortLabel`/`<<`/`>>`, and every `I_in` ammeter band `[-2..+2]` in pure `Metal`.
+ * - THE Block D structural contracts SHALL verify `L12`/`L13` 4-step `112x64` storyboards with explicit 10-key `layers`, `scopeAvgSteps: 64`, timebases `[20, 50, 5, 20]`/`[10, 10, 5, 50]`, `L13` `stepIndex 0` `warmupSteps: 160`, `shortLabel` present and `<= 24` chars on all 40 storyboard steps with zero `<<`/`>>`, and every `I_in` ammeter band `[-2..+2]` in pure `Metal`.
  * @see ../gpu/lessons-tier2.test.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
@@ -702,7 +702,10 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
           expect(step.scopeAvgSteps).toBe(64);
           expect(step.protectRects?.length).toBeGreaterThan(0);
           expect(Math.abs(step.sourceVoltage ?? 0)).toBe(8.0);
-          expect('shortLabel' in step).toBe(false);
+          expect(typeof step.shortLabel, id).toBe('string');
+          expect(step.shortLabel!.length, `${id} step ${idx} shortLabel`).toBeLessThanOrEqual(24);
+          expect(step.shortLabel, id).not.toContain('<<');
+          expect(step.shortLabel, id).not.toContain('>>');
         }
         expect(preset.steps![3]!.showPrediction).toBe(true);
       }
@@ -749,6 +752,34 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
         }
       }
     });
+  });
+
+  it('populates shortLabel (<= 24 chars, no << / >>) on all 40 storyboard steps across L01-L08, L12, and L13', () => {
+    const ids = [
+      'f1-materials-first-principles',
+      'f2-field-before-flow',
+      'f1-wide-vs-narrow',
+      'f4-capacitor',
+      'f5-inductor',
+      'f7-silicon-temperature',
+      'f7b-extrinsic-doping',
+      'f8-pn-diode',
+      'f10-rc-lowpass',
+      'f11-rc-highpass',
+    ] as const;
+    let total = 0;
+    for (const id of ids) {
+      const preset = getExperimentById(id);
+      expect(preset.steps, id).toHaveLength(4);
+      for (const step of preset.steps!) {
+        total++;
+        expect(typeof step.shortLabel, `${id} ${step.id}`).toBe('string');
+        expect(step.shortLabel!.length, `${id} ${step.id}`).toBeLessThanOrEqual(24);
+        expect(step.shortLabel, `${id} ${step.id}`).not.toContain('<<');
+        expect(step.shortLabel, `${id} ${step.id}`).not.toContain('>>');
+      }
+    }
+    expect(total).toBe(40);
   });
 });
 

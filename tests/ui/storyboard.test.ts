@@ -24,7 +24,10 @@ import {
   scoreCalloutPlacement,
   buildCalloutKeepOutRects,
   clipGridRectToScene,
+  computeDefaultProtectRects,
+  gridRectToScreenRect,
 } from '../../src/ui/app.js';
+import { StoryboardUI, shouldShowPredictionCard } from '../../src/ui/storyboard.js';
 import { resizeSceneNonDestructive } from '../../src/ui/sessionController.js';
 import { TimeSeriesRing } from '../../src/ui/probes.js';
 
@@ -471,5 +474,243 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     expect(session.deleteActiveStep()).toBe(true);
     expect(session.steps).toHaveLength(1);
     expect(session.deleteActiveStep()).toBe(false);
+  });
+
+  it('unions default non-vacuum protectRects (including Insulator) with explicit step.protectRects for callout keep-out', () => {
+    const scene = createScene(24, 12, 42);
+    paintRect(scene, 2, 2, 5, 5, MaterialCode.Metal);
+    paintRect(scene, 8, 2, 11, 5, MaterialCode.Insulator);
+    const defaultProtect = computeDefaultProtectRects(scene);
+    const insulatorRect = defaultProtect.find(
+      (r) => r.x0 === 8 && r.y0 === 2 && r.x1 === 10 && r.y1 === 4,
+    );
+    expect(insulatorRect).toBeDefined();
+    expect(defaultProtect.length).toBeGreaterThanOrEqual(2);
+
+    const step: LessonStep = {
+      id: 'union-step',
+      label: 'Union Step',
+      protectRects: [{ x0: 14, y0: 2, x1: 16, y1: 5 }],
+      callouts: [],
+    };
+    const safe = computeSafeRect(800, 600, false);
+    const camera = new ViewportCamera(24, 12, 800, 600, 1.0);
+    camera.fitToRect({ x0: 0, y0: 0, x1: 24, y1: 12 }, safe);
+    const { protectScreenRects, keepOutRects } = buildCalloutKeepOutRects(
+      scene,
+      step,
+      camera,
+      null,
+    );
+    const expectedRects = [...defaultProtect, ...step.protectRects!].map((r) =>
+      gridRectToScreenRect(r, camera),
+    );
+    expect(protectScreenRects).toEqual(expectedRects);
+    expect(keepOutRects.slice(0, protectScreenRects.length)).toEqual(protectScreenRects);
+  });
+
+  it('shouldShowPredictionCard enforces prediction presence, stepless lessons, explicit showPrediction, and guided Step-1 dismissal', () => {
+    const session = new SimulationSession('f4-capacitor');
+    expect(session.getEffectivePrediction()).toBeDefined();
+    expect(session.steps).toHaveLength(4);
+    expect(session.steps[0].showPrediction).not.toBe(true);
+    expect(session.steps[3].showPrediction).toBe(true);
+
+    session.activeStepIndex = 0;
+    session.unlockAllControls = false;
+    expect(shouldShowPredictionCard(session, false)).toBe(true);
+    expect(shouldShowPredictionCard(session, true)).toBe(false);
+
+    session.activeStepIndex = 1;
+    expect(shouldShowPredictionCard(session, false)).toBe(false);
+
+    session.activeStepIndex = 3;
+    expect(shouldShowPredictionCard(session, false)).toBe(true);
+    expect(shouldShowPredictionCard(session, true)).toBe(true);
+
+    session.activeStepIndex = 0;
+    session.unlockAllControls = true;
+    expect(shouldShowPredictionCard(session, false)).toBe(false);
+
+    const savedSteps = session.steps;
+    session.steps = [];
+    expect(shouldShowPredictionCard(session, true)).toBe(true);
+    session.steps = savedSteps;
+
+    session.setCustomLessonMetadata({ prediction: null });
+    expect(shouldShowPredictionCard(session, false)).toBe(false);
+  });
+
+  it('keeps callouts free of protectRects across all 16 steps of L04/L08/L12/L13 at 1920x1080 and step 0 at 1280x720', () => {
+    const ids = ['f4-capacitor', 'f8-pn-diode', 'f10-rc-lowpass', 'f11-rc-highpass'] as const;
+    const checkViewport = (vw: number, vh: number, onlyStep0: boolean) => {
+      const safe = computeSafeRect(vw, vh, false);
+      for (const id of ids) {
+        const preset = getExperimentById(id);
+        const scene = preset.buildScene();
+        const steps = preset.steps!;
+        expect(steps).toHaveLength(4);
+        const indices = onlyStep0 ? [0] : [0, 1, 2, 3];
+        for (const stepIndex of indices) {
+          const step = steps[stepIndex];
+          const camera = new ViewportCamera(scene.width, scene.height, vw, vh, 1.0);
+          camera.fitToRect(
+            step.cameraRect ?? { x0: 0, y0: 0, x1: scene.width, y1: scene.height },
+            safe,
+          );
+          const { keepOutRects, protectScreenRects } = buildCalloutKeepOutRects(
+            scene,
+            step,
+            camera,
+            null,
+          );
+          const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+          for (const co of step.callouts) {
+            const targetScreen = co.targetCell
+              ? camera.gridToScreen(co.targetCell.x + 0.5, co.targetCell.y + 0.5)
+              : null;
+            const placement = scoreCalloutPlacement({
+              safeRect: safe,
+              cardWidth: co.cardWidth ?? 300,
+              cardHeight: 110,
+              cardPos: co.cardPos,
+              targetScreen,
+              keepOutRects,
+              protectScreenRects,
+              placedCards: placed,
+            });
+            expect(
+              placement.overlapsProtectRect,
+              `${id} step ${stepIndex} at ${vw}x${vh}`,
+            ).toBe(false);
+            placed.push({
+              x: placement.x,
+              y: placement.y,
+              w: placement.w,
+              h: placement.h,
+            });
+          }
+        }
+      }
+    };
+    checkViewport(1376, 867, false);
+    checkViewport(736, 507, true);
+  });
+
+  it('renders shortLabel in step pills and clears shortLabel when a Teacher step label is edited', () => {
+    class FakeElement {
+      tagName: string;
+      id = '';
+      className = '';
+      type = '';
+      value = '';
+      title = '';
+      textContent = '';
+      innerHTML = '';
+      hidden = false;
+      disabled = false;
+      style: Record<string, string> = {};
+      dataset: Record<string, string> = {};
+      children: FakeElement[] = [];
+      listeners: Record<string, Array<(e?: unknown) => void>> = {};
+      classList = { toggle: () => {}, add: () => {}, remove: () => {}, contains: () => false };
+      constructor(tag: string) {
+        this.tagName = tag.toUpperCase();
+      }
+      appendChild(child: FakeElement): FakeElement {
+        this.children.push(child);
+        return child;
+      }
+      addEventListener(event: string, fn: (e?: unknown) => void): void {
+        (this.listeners[event] ??= []).push(fn);
+      }
+      querySelector(): FakeElement | null {
+        return null;
+      }
+      click(): void {
+        for (const fn of this.listeners.click ?? []) fn();
+      }
+      setAttribute(): void {}
+      getAttribute(): string | null {
+        return null;
+      }
+    }
+    const pane = new FakeElement('div');
+    const scrubberBar = new FakeElement('div');
+    const created: FakeElement[] = [];
+    const fakeDoc = {
+      getElementById(id: string): FakeElement | null {
+        if (id === 'step-scrubber-bar') return scrubberBar;
+        return null;
+      },
+      querySelector(selector: string): FakeElement | null {
+        if (selector === '[data-teacher-pane="steps"]') return pane;
+        return null;
+      },
+      createElement(tag: string): FakeElement {
+        const el = new FakeElement(tag);
+        created.push(el);
+        return el;
+      },
+    };
+    const globalObj = globalThis as unknown as { document?: unknown };
+    const prevDocument = globalObj.document;
+    globalObj.document = fakeDoc;
+    try {
+      const session = new SimulationSession('sandbox-editor');
+      session.steps = [
+        {
+          id: 'step-1',
+          label: '1. Original Full Label',
+          shortLabel: '1. Short Label',
+          callouts: [],
+        },
+        {
+          id: 'step-2',
+          label: '2. Second Step',
+          shortLabel: '2. Second Short',
+          callouts: [],
+        },
+      ];
+      const ui = new StoryboardUI({
+        getSession: () => session,
+        getCamera: () => null,
+        onSelectStep: () => {},
+        onStepsMutated: () => {},
+      });
+      ui.renderStepScrubber();
+      const pills = scrubberBar.children.filter((c) =>
+        c.className.split(' ').includes('step-pill'),
+      );
+      expect(pills).toHaveLength(2);
+      expect(pills[0].textContent).toBe('1. Short Label');
+      expect(pills[0].title).toBe('1. Original Full Label');
+
+      ui.renderTeacherStepsPane();
+      const labelInput = created.find(
+        (el) => el.className === 'teacher-step-label-input',
+      );
+      expect(labelInput).toBeDefined();
+      labelInput!.value = 'Renamed Step';
+      for (const fn of labelInput!.listeners.change ?? []) fn();
+      expect(session.steps[0].label).toBe('Renamed Step');
+      expect('shortLabel' in session.steps[0]).toBe(false);
+
+      // Without shortLabel the pill falls back to the renamed label, then numeric fallback when empty.
+      session.steps[0].label = '';
+      session.steps[0].shortLabel = undefined;
+      scrubberBar.children.length = 0;
+      ui.renderStepScrubber();
+      const fallbackPills = scrubberBar.children.filter((c) =>
+        c.className.split(' ').includes('step-pill'),
+      );
+      expect(fallbackPills[0].textContent).toBe('1');
+    } finally {
+      if (prevDocument === undefined) {
+        delete globalObj.document;
+      } else {
+        globalObj.document = prevDocument;
+      }
+    }
   });
 });

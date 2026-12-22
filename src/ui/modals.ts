@@ -1,11 +1,12 @@
 /**
  * @module src/ui/modals.ts — Dialog handlers, form bindings, and live numerical stability telemetry for World Settings, Lesson Authoring, and WebGPU diagnostics.
- * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, and `renderWebGpuDiagnostic`.
+ * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, and `renderWebGpuDiagnostic`.
  * @anti-scope Must never mutate physics state without stability validation (`checkStability`); must never bypass modal accessibility contracts (`aria-expanded`, `.showModal()`).
  * @invariants
  * - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
  * - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
  * - WHEN `populateWorldSettingsModal` binds `#setting-dx` (`HTMLSelectElement`), THE modals module SHALL include `<option value="0.125">` iff `session.world.dx === 0.125`.
+ * - WHEN `renderWebGpuDiagnostic` shows the WebGPU fallback, THE modals module SHALL call `hideBootLoadingOverlay(doc)` so the boot overlay never covers it.
  */
 
 import {
@@ -507,6 +508,15 @@ export function applyAuthoringModal(
   }
 }
 
+export function hideBootLoadingOverlay(
+  doc?: Document | { getElementById(id: string): { hidden: boolean } | null } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+  const overlay = targetDoc.getElementById('boot-loading-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
 export function renderWebGpuDiagnostic(
   detailText: string,
   doc?: Document | null,
@@ -514,6 +524,7 @@ export function renderWebGpuDiagnostic(
   const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
   if (!targetDoc) return;
 
+  hideBootLoadingOverlay(targetDoc);
   const fallbackEl = targetDoc.getElementById('webgpu-fallback');
   if (!fallbackEl) return;
   fallbackEl.style.display = 'flex';

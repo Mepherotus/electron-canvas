@@ -108,6 +108,7 @@
     {
       "id": "step-1",
       "label": "1. Series Capacitor Blocks Steady DC",
+      "shortLabel": "1. Series C Blocks DC",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -174,6 +175,7 @@
     {
       "id": "step-2",
       "label": "2. Edge Detection: Differentiating a Voltage Step",
+      "shortLabel": "2. Step Edge Spike",
       "cameraRect": {
         "x0": 10,
         "y0": 6,
@@ -245,6 +247,7 @@
     {
       "id": "step-3",
       "label": "3. High-Frequency AC Passband (f > f_c)",
+      "shortLabel": "3. High-f Passband",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -310,6 +313,7 @@
     {
       "id": "step-4",
       "label": "4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)",
+      "shortLabel": "4. Low-f Roll-Off",
       "cameraRect": {
         "x0": 0,
         "y0": 0,

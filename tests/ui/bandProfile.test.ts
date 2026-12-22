@@ -168,4 +168,77 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
     expect(texts.some((t) => t.includes('E_F (Fermi)'))).toBe(true);
     expect(texts.some((t) => t.includes('W_dep ='))).toBe(true);
   });
+
+  test('renderBandProfile gates amber depletion shading on P+N samples, omits W_dep for metal-only, and prints muted W_dep = 0.0 cells for uniform Silicon', () => {
+    const makeCaptureCtx = () => {
+      const fillRects: Array<{ fillStyle: string; x: number; y: number; w: number; h: number }> = [];
+      const texts: Array<{ fillStyle: string; text: string }> = [];
+      const ctx = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        font: '',
+        fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
+          fillRects.push({ fillStyle: String(ctx.fillStyle), x, y, w, h });
+        }),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        stroke: vi.fn(),
+        setLineDash: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        fillText: vi.fn((text: string) => {
+          texts.push({ fillStyle: String(ctx.fillStyle), text });
+        }),
+        measureText: vi.fn((t: string) => ({ width: t.length * 7 })),
+      } as unknown as CanvasRenderingContext2D;
+      return { ctx, fillRects, texts };
+    };
+
+    // 1. Metal-only profile omits W_dep entirely.
+    const metalScene = createScene(40, 20, 11);
+    paintRect(metalScene, 4, 2, 36, 18, MaterialCode.Metal);
+    const metalData = sampleBandProfile(metalScene, buildSimState(metalScene), []);
+    const metalCapture = makeCaptureCtx();
+    renderBandProfile(metalCapture.ctx, 600, 110, metalData);
+    expect(metalCapture.texts.some((t) => t.text.includes('W_dep'))).toBe(false);
+    expect(
+      metalCapture.fillRects.some((r) => r.fillStyle === 'rgba(251, 191, 36, 0.14)'),
+    ).toBe(false);
+
+    // 2. Uniform Silicon with strong field emits no amber shading and muted W_dep = 0.0 cells.
+    const siliconScene = createScene(40, 20, 11);
+    paintRect(siliconScene, 4, 2, 36, 18, MaterialCode.Silicon);
+    const siliconEngine = buildSimState(siliconScene);
+    siliconEngine.grid.ex.fill(-0.25);
+    const siliconData = sampleBandProfile(siliconScene, siliconEngine, []);
+    expect(siliconData.depletionWidthCells).toBeGreaterThan(0);
+    const siliconCapture = makeCaptureCtx();
+    renderBandProfile(siliconCapture.ctx, 600, 110, siliconData);
+    expect(
+      siliconCapture.fillRects.some((r) => r.fillStyle === 'rgba(251, 191, 36, 0.14)'),
+    ).toBe(false);
+    const siliconBadge = siliconCapture.texts.find((t) => t.text.includes('W_dep'));
+    expect(siliconBadge?.text).toBe('W_dep = 0.0 cells');
+    expect(siliconBadge?.fillStyle).toBe('#94A3B8');
+
+    // 3. P-N junction emits amber depletion shading and a positive W_dep badge.
+    const pnScene = createScene(40, 20, 13);
+    paintRect(pnScene, 4, 2, 20, 18, MaterialCode.Acceptor);
+    paintRect(pnScene, 20, 2, 36, 18, MaterialCode.Donor);
+    const pnEngine = buildSimState(pnScene);
+    pnEngine.grid.ex.fill(-0.25);
+    pnEngine.grid.ey.fill(0);
+    const pnData = sampleBandProfile(pnScene, pnEngine, []);
+    expect(pnData.depletionWidthCells).toBeGreaterThan(0);
+    const pnCapture = makeCaptureCtx();
+    renderBandProfile(pnCapture.ctx, 600, 110, pnData);
+    expect(
+      pnCapture.fillRects.some((r) => r.fillStyle === 'rgba(251, 191, 36, 0.14)'),
+    ).toBe(true);
+    const pnBadge = pnCapture.texts.find((t) => t.text.includes('W_dep'));
+    expect(pnBadge?.text).toBe(`W_dep = ${pnData.depletionWidthCells.toFixed(1)} cells`);
+    expect(pnBadge?.fillStyle).toBe('#fbbf24');
+  });
 });

@@ -54,6 +54,7 @@
     {
       "id": "step-1",
       "label": "1. Thermal Motion vs. Net Current (0 V)",
+      "shortLabel": "1. Thermal vs. Drift",
       "cameraRect": {
         "x0": 19,
         "y0": 16,
@@ -102,6 +103,7 @@
     {
       "id": "step-2",
       "label": "2. Surface Charges Steer the Interior Field",
+      "shortLabel": "2. Surface Charges",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -148,6 +150,7 @@
     {
       "id": "step-3",
       "label": "3. Slow Electron Drift Inside a Fast Field",
+      "shortLabel": "3. Slow Drift, Fast E",
       "cameraRect": {
         "x0": 10,
         "y0": 14,
@@ -190,6 +193,7 @@
     {
       "id": "step-4",
       "label": "4. Scaling Voltage & Reversing Polarity",
+      "shortLabel": "4. Voltage & Polarity",
       "cameraRect": {
         "x0": 0,
         "y0": 0,

@@ -82,6 +82,7 @@
     {
       "id": "step-1",
       "label": "1. Diffusion & Depletion Dipole (0 V)",
+      "shortLabel": "1. Depletion Dipole",
       "cameraRect": {
         "x0": 20,
         "y0": 19,
@@ -119,6 +120,7 @@
     {
       "id": "step-2",
       "label": "2. Built-In Potential Hill & Band Bending (qV_bi)",
+      "shortLabel": "2. Band Bending qV_bi",
       "cameraRect": {
         "x0": 20,
         "y0": 19,
@@ -142,6 +144,7 @@
     {
       "id": "step-3",
       "label": "3. Forward Bias (+13 V): Collapsing the Depletion Zone",
+      "shortLabel": "3. Forward Bias (+13V)",
       "cameraRect": {
         "x0": 0,
         "y0": 0,
@@ -173,6 +176,7 @@
     {
       "id": "step-4",
       "label": "4. Reverse Bias (-6 V): Widening the Depletion Barrier",
+      "shortLabel": "4. Reverse Bias (-6V)",
       "cameraRect": {
         "x0": 16,
         "y0": 16,

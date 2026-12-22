@@ -7,7 +7,7 @@
  * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `CANONICAL_LESSON_WORLD` with a 1-turn `45°`-chamfered hollow-core C-loop whose contacts sit outside the `258`-site Vacuum core.
  * - THE ui/experiments module SHALL set `L01` `stepIndex: 0` `temperature` to `0.25` eV, `L01` `stepIndex: 0..3` `cellPatches` to inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }` matching the half-open `[22, 47) x [24, 29)` body, `L02` `stepIndex: 3` `sourceVoltage` to `-14.0`, `L03` `stepIndex: 3` label/title to `"4. Ohm's Law & Wire Cross-Section"`, `L04` `stepIndex: 3` to zero-DC anti-phase AC (`dcOffset: 0`, `acAmp: 4.0`, `acFreq: 0.05`, `acPhaseDeg: 0 / 180`), and describe `f6-metal-temperature` as `displacementOnly` thermal nuclear-dipole / classical effusion scattering with `correctIndex: 0`.
  * - THE ui/experiments module SHALL author the locked `70x40` Block B (`L06`–`L08`) storyboards: `L06` `16x8` Silicon rail `[27, 43) x [22, 30)` at canonical `E_b = 2.70 eV` on `stepIndex 0..2` with `T = 0.25/0.45/0.65/0.25 eV` and `stepIndex 3` `bindingEnergy = 0.02 eV`; `L07` dual `13x7` pure-Silicon bars `[29, 42) x [27, 34)` and `[29, 42) x [16, 23)` with inclusive stride-2 `cellPatches` (`18` Donors top vs `24` Acceptors bottom, disclosed in guidance/callouts without "equally doped") and explicit per-step `probes`/`layers`; `L08` bottom-loop `+13 V`/`-6 V` geometry preserved with `voltageMapMode: 'rho'` on `L07` `stepIndex 3` and `L08` `stepIndex 0`/`3` omitted elsewhere so `applyLessonStep` resets to `'potential'`.
- * - THE ui/experiments module SHALL author the locked `112x64` Block D (`L12`–`L13`) storyboards: `L12` (`f10-rc-lowpass`, `lp-zsym-L16-d8W12`) `stepIndex 0..3` with `scopeAvgSteps: 64`, `scopeTimePerDiv` `[20, 50, 5, 20]`, DC `+8 V` on `stepIndex 0`, anti-phase AC `f = 0.005/0.05/0.01` on `stepIndex 1..3`, and `L13` (`f11-rc-highpass`, `hp-W2-L12-d14H10`) `stepIndex 0..3` with `scopeTimePerDiv` `[10, 10, 5, 50]`, `stepIndex 0` `warmupSteps: 160` DC `+8 V`, `stepIndex 1` DC `-8 V`, anti-phase AC `f = 0.05/0.005` on `stepIndex 2..3`, explicit 10-key `layers`, and zero `shortLabel`.
+ * - THE ui/experiments module SHALL author the locked `112x64` Block D (`L12`–`L13`) storyboards: `L12` (`f10-rc-lowpass`, `lp-zsym-L16-d8W12`) `stepIndex 0..3` with `scopeAvgSteps: 64`, `scopeTimePerDiv` `[20, 50, 5, 20]`, DC `+8 V` on `stepIndex 0`, anti-phase AC `f = 0.005/0.05/0.01` on `stepIndex 1..3`, and `L13` (`f11-rc-highpass`, `hp-W2-L12-d14H10`) `stepIndex 0..3` with `scopeTimePerDiv` `[10, 10, 5, 50]`, `stepIndex 0` `warmupSteps: 160` DC `+8 V`, `stepIndex 1` DC `-8 V`, anti-phase AC `f = 0.05/0.005` on `stepIndex 2..3`, explicit 10-key `layers`, and populated `shortLabel` (`<= 24` chars) on all 40 storyboard steps.
  * - THE ui/experiments module SHALL keep `RC_LOWPASS_RECTS` Insulator at `[53, 65) x [28, 36)` (`96` sites, `d = 8`), `RC_HIGHPASS_RECTS` Insulator at `[41, 55) x [27, 37)` (`140` sites, `d = 14`), drive anti-phase `acPhaseDeg` `0/180` with `dcOffset: 0` and `acAmp: peakVoltage / 2` in `buildRcAcOverrides`, explicit `+voltage/2`/`-voltage/2` DC configs in `buildRcDcOverrides`, and configure `scene.source`/`scene.switchOpen = false`/explicit `scene.electrodes` in `buildF10RcLowPassScene`/`buildF11RcHighPassScene` without calling scene validation.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -85,6 +85,7 @@ export interface CellPatch {
 export interface LessonStep {
   id: string;
   label: string;
+  shortLabel?: string;
   cameraRect?: { x0: number; y0: number; x1: number; y1: number };
   spotlightRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   protectRects?: Array<{ x0: number; y0: number; x1: number; y1: number }>;
@@ -711,6 +712,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Inside a Conductor (Metal)',
+        shortLabel: '1. Conductor (Metal)',
         cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
         spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
         protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
@@ -739,6 +741,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Inside an Insulator (Wide Bandgap)',
+        shortLabel: '2. Insulator Bandgap',
         cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
         spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
         protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
@@ -771,6 +774,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Semiconductor vs. Semimetal (Closing the Gap)',
+        shortLabel: '3. Semimetal vs. Semi',
         cameraRect: { x0: 20, y0: 20, x1: 50, y1: 33 },
         spotlightRect: { x0: 22, y0: 24, x1: 47, y1: 29 },
         protectRects: [{ x0: 22, y0: 24, x1: 47, y1: 29 }],
@@ -802,6 +806,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Interactive Bandgap Explorer',
+        shortLabel: '4. Bandgap Explorer',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
         cellPatches: [{ x0: 22, y0: 24, x1: 46, y1: 28, material: 'silicon' }],
@@ -885,6 +890,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Thermal Motion vs. Net Current (0 V)',
+        shortLabel: '1. Thermal vs. Drift',
         cameraRect: { x0: 19, y0: 16, x1: 51, y1: 32 },
         spotlightRect: { x0: 15, y0: 21, x1: 55, y1: 25 },
         protectRects: [{ x0: 15, y0: 21, x1: 55, y1: 25 }],
@@ -914,6 +920,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Surface Charges Steer the Interior Field',
+        shortLabel: '2. Surface Charges',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: { x0: 15, y0: 21, x1: 55, y1: 25 },
         protectRects: [{ x0: 15, y0: 21, x1: 55, y1: 25 }],
@@ -941,6 +948,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Slow Electron Drift Inside a Fast Field',
+        shortLabel: '3. Slow Drift, Fast E',
         cameraRect: { x0: 10, y0: 14, x1: 60, y1: 34 },
         spotlightRect: null,
         protectRects: [{ x0: 15, y0: 21, x1: 55, y1: 25 }],
@@ -969,6 +977,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Scaling Voltage & Reversing Polarity',
+        shortLabel: '4. Voltage & Polarity',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
         sourceVoltage: -14.0,
@@ -1061,6 +1070,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Current Continuity: Wide vs. Narrow',
+        shortLabel: '1. Current Continuity',
         cameraRect: { x0: 10, y0: 16, x1: 60, y1: 36 },
         spotlightRect: { x0: 12, y0: 23, x1: 52, y1: 29 },
         protectRects: [{ x0: 12, y0: 23, x1: 52, y1: 29 }],
@@ -1088,6 +1098,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Concentration of Voltage Drop & Electric Field',
+        shortLabel: '2. Narrow-Neck Field',
         cameraRect: { x0: 10, y0: 16, x1: 60, y1: 36 },
         spotlightRect: { x0: 32, y0: 25, x1: 52, y1: 28 },
         protectRects: [{ x0: 32, y0: 25, x1: 52, y1: 28 }],
@@ -1114,6 +1125,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Microscopic Collisions & Joule Heating',
+        shortLabel: '3. Joule Heating',
         cameraRect: { x0: 28, y0: 20, x1: 56, y1: 33 },
         spotlightRect: { x0: 32, y0: 25, x1: 52, y1: 28 },
         protectRects: [{ x0: 32, y0: 25, x1: 52, y1: 28 }],
@@ -1141,6 +1153,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: "4. Ohm's Law & Wire Cross-Section",
+        shortLabel: "4. Ohm's Law & Width",
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
         sourceVoltage: 8.0,
@@ -1268,6 +1281,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Transient Charging Surge (RC Exponential)',
+        shortLabel: '1. RC Charging Surge',
         cameraRect: { x0: 16, y0: 10, x1: 54, y1: 30 },
         spotlightRect: { x0: 32, y0: 15, x1: 38, y1: 25 },
         protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
@@ -1299,6 +1313,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Electrostatic Energy Stored in the Gap',
+        shortLabel: '2. Stored Gap Energy',
         cameraRect: { x0: 24, y0: 12, x1: 46, y1: 28 },
         spotlightRect: { x0: 32, y0: 15, x1: 38, y1: 25 },
         protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
@@ -1329,6 +1344,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Discharging & Polarity Reversal',
+        shortLabel: '3. Reverse Discharge',
         cameraRect: { x0: 16, y0: 10, x1: 54, y1: 30 },
         spotlightRect: null,
         protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
@@ -1360,6 +1376,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. AC Displacement Current Across an Insulator',
+        shortLabel: '4. AC Displacement I',
         cameraRect: { x0: 16, y0: 10, x1: 54, y1: 30 },
         spotlightRect: null,
         protectRects: [{ x0: 32, y0: 15, x1: 38, y1: 25 }],
@@ -1448,6 +1465,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Ramping Current & Building Magnetic Flux (B_z)',
+        shortLabel: '1. Building B_z Flux',
         cameraRect: { x0: 8, y0: 2, x1: 60, y1: 38 },
         spotlightRect: { x0: 14, y0: 6, x1: 54, y1: 34 },
         protectRects: [{ x0: 14, y0: 6, x1: 54, y1: 34 }],
@@ -1476,6 +1494,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Steady-State Magnetic Energy Storage',
+        shortLabel: '2. Steady B_z Energy',
         cameraRect: { x0: 12, y0: 4, x1: 58, y1: 36 },
         spotlightRect: { x0: 24, y0: 14, x1: 46, y1: 26 },
         protectRects: [{ x0: 14, y0: 6, x1: 54, y1: 34 }],
@@ -1504,6 +1523,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Opening the Switch: Faraday Flyback Spike',
+        shortLabel: '3. Flyback Kick Spike',
         cameraRect: { x0: 12, y0: 2, x1: 56, y1: 32 },
         spotlightRect: { x0: 27, y0: 5, x1: 35, y1: 15 },
         protectRects: [
@@ -1534,6 +1554,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Prediction: Inductive Kick & Snubbing',
+        shortLabel: '4. Kick & Snubbing',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
         protectRects: [{ x0: 14, y0: 6, x1: 54, y1: 34 }],
@@ -1658,6 +1679,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Cold Silicon: Few Free Carriers (T = 0.25 eV)',
+        shortLabel: '1. Cold Si (0.25 eV)',
         cameraRect: { x0: 20, y0: 19, x1: 50, y1: 33 },
         spotlightRect: { x0: 27, y0: 22, x1: 43, y1: 30 },
         protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }],
@@ -1684,6 +1706,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Thermal Bond Breaking & Electron-Hole Pairs (T = 0.45 eV)',
+        shortLabel: '2. Warm Pairs (0.45)',
         cameraRect: { x0: 18, y0: 18, x1: 52, y1: 34 },
         spotlightRect: { x0: 27, y0: 22, x1: 43, y1: 30 },
         protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }],
@@ -1710,6 +1733,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Hot Silicon: Exponential NTC Conduction (T = 0.65 eV)',
+        shortLabel: '3. Hot NTC (0.65 eV)',
         cameraRect: { x0: 4, y0: 14, x1: 66, y1: 38 },
         spotlightRect: null,
         sourceVoltage: 6.0,
@@ -1735,6 +1759,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Semiconductor vs. Semimetal Threshold',
+        shortLabel: '4. Semimetal Collapse',
         cameraRect: { x0: 18, y0: 18, x1: 52, y1: 34 },
         spotlightRect: { x0: 27, y0: 22, x1: 43, y1: 30 },
         protectRects: [{ x0: 27, y0: 22, x1: 43, y1: 30 }],
@@ -1823,6 +1848,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Intrinsic Silicon Baseline (+6 V)',
+        shortLabel: '1. Intrinsic Si (+6 V)',
         cameraRect: { x0: 20, y0: 14, x1: 50, y1: 36 },
         spotlightRect: { x0: 29, y0: 16, x1: 42, y1: 34 },
         protectRects: [
@@ -1862,6 +1888,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. N-Type Doping: Donor Ions (+) & Majority Electrons',
+        shortLabel: '2. N-Type Donors (+)',
         cameraRect: { x0: 21, y0: 23, x1: 49, y1: 37 },
         spotlightRect: { x0: 29, y0: 27, x1: 42, y1: 34 },
         protectRects: [
@@ -1901,6 +1928,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. P-Type Doping: Acceptor Ions (-) & Majority Holes',
+        shortLabel: '3. P-Type Acceptors',
         cameraRect: { x0: 21, y0: 13, x1: 49, y1: 27 },
         spotlightRect: { x0: 29, y0: 16, x1: 42, y1: 23 },
         protectRects: [
@@ -1940,6 +1968,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Macroscopic Charge Neutrality (rho = 0)',
+        shortLabel: '4. Charge Neutrality',
         cameraRect: { x0: 12, y0: 14, x1: 58, y1: 36 },
         spotlightRect: null,
         protectRects: [
@@ -2038,6 +2067,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Diffusion & Depletion Dipole (0 V)',
+        shortLabel: '1. Depletion Dipole',
         cameraRect: { x0: 20, y0: 19, x1: 50, y1: 34 },
         spotlightRect: { x0: 25, y0: 23, x1: 45, y1: 30 },
         sourceVoltage: 0.0,
@@ -2063,6 +2093,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Built-In Potential Hill & Band Bending (qV_bi)',
+        shortLabel: '2. Band Bending qV_bi',
         cameraRect: { x0: 20, y0: 19, x1: 50, y1: 34 },
         sourceVoltage: 0.0,
         activeDockTab: 'band',
@@ -2079,6 +2110,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. Forward Bias (+13 V): Collapsing the Depletion Zone',
+        shortLabel: '3. Forward Bias (+13V)',
         cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
         spotlightRect: null,
         sourceVoltage: 13.0,
@@ -2103,6 +2135,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Reverse Bias (-6 V): Widening the Depletion Barrier',
+        shortLabel: '4. Reverse Bias (-6V)',
         cameraRect: { x0: 16, y0: 16, x1: 54, y1: 36 },
         sourceVoltage: -6.0,
         layers: {
@@ -2253,6 +2286,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Series R + Capacitor Topology & DC Pass-Through',
+        shortLabel: '1. DC Pass-Through',
         cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
         spotlightRect: null,
         protectRects: [{ x0: 25, y0: 22, x1: 87, y1: 40 }],
@@ -2287,6 +2321,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Low-Frequency AC Passband (f < f_c)',
+        shortLabel: '2. Low-f Passband',
         cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
         spotlightRect: null,
         protectRects: [{ x0: 25, y0: 22, x1: 87, y1: 40 }],
@@ -2321,6 +2356,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. High-Frequency AC Attenuation (f > f_c)',
+        shortLabel: '3. High-f Attenuation',
         cameraRect: { x0: 16, y0: 10, x1: 96, y1: 56 },
         spotlightRect: { x0: 37, y0: 24, x1: 65, y1: 40 },
         protectRects: [{ x0: 37, y0: 24, x1: 65, y1: 40 }],
@@ -2356,6 +2392,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Interactive Corner Frequency Explorer',
+        shortLabel: '4. Corner f_c Explorer',
         cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
         spotlightRect: null,
         protectRects: [{ x0: 25, y0: 22, x1: 87, y1: 40 }],
@@ -2448,6 +2485,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-1',
         label: '1. Series Capacitor Blocks Steady DC',
+        shortLabel: '1. Series C Blocks DC',
         cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
         spotlightRect: null,
         protectRects: [{ x0: 27, y0: 27, x1: 85, y1: 37 }],
@@ -2483,6 +2521,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-2',
         label: '2. Edge Detection: Differentiating a Voltage Step',
+        shortLabel: '2. Step Edge Spike',
         cameraRect: { x0: 10, y0: 6, x1: 102, y1: 58 },
         spotlightRect: { x0: 39, y0: 27, x1: 75, y1: 37 },
         protectRects: [{ x0: 39, y0: 27, x1: 75, y1: 37 }],
@@ -2518,6 +2557,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-3',
         label: '3. High-Frequency AC Passband (f > f_c)',
+        shortLabel: '3. High-f Passband',
         cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
         spotlightRect: null,
         protectRects: [{ x0: 27, y0: 27, x1: 85, y1: 37 }],
@@ -2552,6 +2592,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       {
         id: 'step-4',
         label: '4. Low-Frequency Roll-Off & Filter Comparison (f < f_c)',
+        shortLabel: '4. Low-f Roll-Off',
         cameraRect: { x0: 0, y0: 0, x1: 112, y1: 64 },
         spotlightRect: null,
         protectRects: [{ x0: 27, y0: 27, x1: 85, y1: 37 }],

@@ -9,6 +9,7 @@ export interface ReadinessState {
   optionCount: number;
   selectedPreset: string;
   fallbackDisplay: string;
+  appReady: boolean;
 }
 
 export type CdpEventListener = (method: string, params: Record<string, unknown>) => void;
@@ -46,6 +47,8 @@ export interface VisualCheckOptions {
   viewports?: readonly Viewport[];
   reload?: boolean;
   session?: 'nvidia' | 'intel';
+  auditLayout?: boolean;
+  presets?: readonly string[];
 }
 
 export interface ParsedCliArgs {
@@ -56,6 +59,23 @@ export interface ParsedCliArgs {
   timeoutMs: number;
   settleMs: number;
   session: 'nvidia' | 'intel';
+  auditLayout: boolean;
+  presets: string[];
+}
+
+export interface LayoutAuditCheck {
+  id: string;
+  viewport: string;
+  preset?: string;
+  pass: boolean;
+  measured: unknown;
+  limit: string;
+}
+
+export interface LayoutAuditResult {
+  ok: boolean;
+  viewports: Viewport[];
+  checks: LayoutAuditCheck[];
 }
 
 export interface VisualCheckResult {
@@ -70,6 +90,7 @@ export interface VisualCheckResult {
   errors: string[];
   warnings: string[];
   summary: string;
+  audit?: LayoutAuditResult;
 }
 
 export interface OnDemandServerHandle {
@@ -91,6 +112,8 @@ export interface CliRunDependencies {
 }
 
 export const DEFAULT_VIEWPORTS: readonly Viewport[];
+export const DEFAULT_AUDIT_PRESETS: readonly string[];
+export const AUDIT_LAYOUT_VIEWPORTS: readonly Viewport[];
 
 export function assertLoopback127(rawUrl: string, flagName?: string, allowWs?: boolean): URL;
 export function parseArgs(argv?: readonly string[]): ParsedCliArgs;

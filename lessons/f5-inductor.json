@@ -77,6 +77,7 @@
     {
       "id": "step-1",
       "label": "1. Ramping Current & Building Magnetic Flux (B_z)",
+      "shortLabel": "1. Building B_z Flux",
       "cameraRect": {
         "x0": 8,
         "y0": 2,
@@ -124,6 +125,7 @@
     {
       "id": "step-2",
       "label": "2. Steady-State Magnetic Energy Storage",
+      "shortLabel": "2. Steady B_z Energy",
       "cameraRect": {
         "x0": 12,
         "y0": 4,
@@ -171,6 +173,7 @@
     {
       "id": "step-3",
       "label": "3. Opening the Switch: Faraday Flyback Spike",
+      "shortLabel": "3. Flyback Kick Spike",
       "cameraRect": {
         "x0": 12,
         "y0": 2,
@@ -223,6 +226,7 @@
     {
       "id": "step-4",
       "label": "4. Prediction: Inductive Kick & Snubbing",
+      "shortLabel": "4. Kick & Snubbing",
       "cameraRect": {
         "x0": 0,
         "y0": 0,

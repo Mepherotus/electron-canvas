@@ -5,10 +5,13 @@
  * - `StoryboardUI`: DOM controller for `#step-scrubber-bar` (HUD band T1), `#teacher-keyframe-bar` (HUD band T2), `#callout-layer` + `<svg id="callout-leaders-svg">`, and the paginated `Steps` tab inside `#teacher-drawer`.
  * @anti-scope Must never import WebGPU modules directly; must never re-run auto-callout scoring on every animation frame while the camera is stationary.
  * @invariants
- * - WHEN `step.protectRects` is omitted, THE ui/storyboard module SHALL derive default `protectRects` from the bounding boxes of active circuit branches (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`, `Silicon`, `Donor`, `Acceptor` rows) and clip all `protectRects` to `[0, scene.width - 1] x [0, scene.height - 1]`.
+ * - THE ui/storyboard module SHALL derive default `protectRects` from the bounding boxes of non-vacuum cells (including `Insulator`) and union them with any explicit `step.protectRects`, clipping all `protectRects` to `[0, scene.width - 1] x [0, scene.height - 1]`.
  * - WHEN `callout.cardPos` is defined, THE ui/storyboard module SHALL place the callout at `left = safe.left + cardPos.x * (safe.width - cardW)`, `top = safe.top + cardPos.y * (safe.height - cardH)` clamped inside `safeRect`.
  * - WHEN `callout.cardPos` is omitted, THE ui/storyboard module SHALL evaluate the 12 candidate slots (`{left, center, right} x {top, 1/3, 2/3, bottom}` of `safeRect`, inset `8px`) and select the slot minimizing `sum(overlapArea) + 0.002 * leaderLength`.
  * - WHEN Teacher Mode (`session.unlockAllControls`) is active, THE ui/storyboard module SHALL allow dragging callout headers (`cardPos` normalized to `[0, 1]`), dragging `↘` resize grips (`cardWidth` clamped to `[220, 360]`), and dragging `🎯` target pins (`targetCell` snapped to `camera.screenToGrid().cell`), highlighting cards overlapping a `protectRect` with `⚠ covers circuit`.
+ * - WHEN `layoutCalloutsAndLeaders` places a callout, THE ui/storyboard module SHALL stamp `el.dataset.overlapsProtect` with `'1'` or `'0'` so protect-rect overlap is observable in Student Mode as well as Teacher Mode.
+ * - WHEN `renderStepScrubber` renders step pills, THE ui/storyboard module SHALL display `step.shortLabel || step.label || `${idx + 1}`` while keeping the full `step.label` in `pill.title`.
+ * - WHEN `shouldShowPredictionCard` evaluates a session, THE ui/storyboard module SHALL return false without a prediction, true for a stepless lesson, and otherwise `Boolean(step.showPrediction)` or an undismissed guided Student-Mode Step 1 card.
  * @see ../../docs/UI-UX-SPEC.md
  * @see ../../docs/ladder/INDEX.md
  */
@@ -52,15 +55,7 @@ export interface CalloutPlacementResult {
 }
 
 function isActiveCircuitMaterial(code: number): boolean {
-  return (
-    code === MaterialCode.Metal ||
-    code === MaterialCode.ContactPlus ||
-    code === MaterialCode.ContactMinus ||
-    code === MaterialCode.Switch ||
-    code === MaterialCode.Silicon ||
-    code === MaterialCode.Donor ||
-    code === MaterialCode.Acceptor
-  );
+  return code !== MaterialCode.Vacuum;
 }
 
 /**
@@ -81,9 +76,8 @@ export function clipGridRectToScene(
 }
 
 /**
- * Computes default `protectRects` from the bounding boxes of active circuit branches
- * (`Metal`, `ContactPlus`, `ContactMinus`, `Switch`, `Silicon`, `Donor`, `Acceptor` rows),
- * clipped to `[0, scene.width - 1] x [0, scene.height - 1]`.
+ * Computes default `protectRects` from the bounding boxes of non-vacuum rows
+ * (including `Insulator`), clipped to `[0, scene.width - 1] x [0, scene.height - 1]`.
  */
 export function computeDefaultProtectRects(scene: Scene): GridRect[] {
   const w = scene.width;
@@ -157,10 +151,11 @@ export function buildCalloutKeepOutRects(
   camera: ViewportCamera,
   activeSpotlightRect?: GridRect | null,
 ): { keepOutRects: ScreenBox[]; protectScreenRects: ScreenBox[] } {
+  const defaultProtect = computeDefaultProtectRects(scene);
   const rawProtect =
     step.protectRects && step.protectRects.length > 0
-      ? step.protectRects
-      : computeDefaultProtectRects(scene);
+      ? [...defaultProtect, ...step.protectRects]
+      : defaultProtect;
 
   const protectScreenRects: ScreenBox[] = rawProtect.map((r) =>
     gridRectToScreenRect(
@@ -189,6 +184,21 @@ export function buildCalloutKeepOutRects(
   }
 
   return { keepOutRects, protectScreenRects };
+}
+
+/**
+ * Resolves whether the single `#prediction-card` should be visible for the active session.
+ */
+export function shouldShowPredictionCard(
+  session: SimulationSession,
+  step0Dismissed: boolean,
+): boolean {
+  if (!session.getEffectivePrediction()) return false;
+  if (session.steps.length === 0) return true;
+  return (
+    Boolean(session.steps[session.activeStepIndex]?.showPrediction) ||
+    (session.activeStepIndex === 0 && !session.unlockAllControls && !step0Dismissed)
+  );
 }
 
 /**
@@ -313,6 +323,7 @@ export interface StoryboardCallbacks {
   onSelectStep: (stepIndex: number) => void;
   onStepsMutated: () => void;
   showToast?: (msg: string) => void;
+  isStep0PredictionDismissed?: () => boolean;
 }
 
 const STEPS_PER_PAGE = 10;
@@ -458,7 +469,6 @@ export class StoryboardUI {
     });
     bar.appendChild(prevBtn);
 
-    const compact = steps.length > 6;
     steps.forEach((step, idx) => {
       const pill = document.createElement('button');
       pill.type = 'button';
@@ -467,7 +477,7 @@ export class StoryboardUI {
         (idx === activeIdx ? ' active' : '') +
         (session.visitedSteps.has(idx) ? ' visited' : '');
       pill.dataset.stepIndex = String(idx);
-      pill.textContent = compact ? String(idx + 1) : step.label || `${idx + 1}`;
+      pill.textContent = step.shortLabel || step.label || `${idx + 1}`;
       pill.title = step.label || `Step ${idx + 1}`;
       pill.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -580,10 +590,13 @@ export class StoryboardUI {
       card.style.width = `${Math.max(220, Math.min(360, co.cardWidth ?? 280))}px`;
     });
 
-    // Prediction visibility: shown if 1-step lesson has prediction OR step.showPrediction === true
+    // Prediction visibility: shared with updateUI() via shouldShowPredictionCard
     const predCard = document.getElementById('prediction-card');
-    if (predCard && session.steps.length > 0) {
-      const showPred = Boolean(step.showPrediction && session.getEffectivePrediction());
+    if (predCard) {
+      const showPred = shouldShowPredictionCard(
+        session,
+        this.callbacks.isStep0PredictionDismissed?.() ?? false,
+      );
       predCard.hidden = !showPred;
       predCard.style.display = showPred ? '' : 'none';
     }
@@ -644,6 +657,7 @@ export class StoryboardUI {
         h: placement.h,
       });
 
+      el.dataset.overlapsProtect = placement.overlapsProtectRect ? '1' : '0';
       const showWarn = session.unlockAllControls && placement.overlapsProtectRect;
       el.classList.toggle('callout-warn', showWarn);
       const warnTag = el.querySelector('.callout-warn-tag') as HTMLElement | null;
@@ -939,6 +953,7 @@ export class StoryboardUI {
         const editable = session.ensureEditableSteps();
         if (editable[k]) {
           editable[k].label = labelInput.value.trim() || `${k + 1}. Step ${k + 1}`;
+          delete editable[k].shortLabel;
           this.renderStepScrubber();
           this.callbacks.onStepsMutated();
         }

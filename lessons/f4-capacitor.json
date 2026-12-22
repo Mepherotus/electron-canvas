@@ -76,6 +76,7 @@
     {
       "id": "step-1",
       "label": "1. Transient Charging Surge (RC Exponential)",
+      "shortLabel": "1. RC Charging Surge",
       "cameraRect": {
         "x0": 16,
         "y0": 10,
@@ -132,6 +133,7 @@
     {
       "id": "step-2",
       "label": "2. Electrostatic Energy Stored in the Gap",
+      "shortLabel": "2. Stored Gap Energy",
       "cameraRect": {
         "x0": 24,
         "y0": 12,
@@ -187,6 +189,7 @@
     {
       "id": "step-3",
       "label": "3. Discharging & Polarity Reversal",
+      "shortLabel": "3. Reverse Discharge",
       "cameraRect": {
         "x0": 16,
         "y0": 10,
@@ -238,6 +241,7 @@
     {
       "id": "step-4",
       "label": "4. AC Displacement Current Across an Insulator",
+      "shortLabel": "4. AC Displacement I",
       "cameraRect": {
         "x0": 16,
         "y0": 10,

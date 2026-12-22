@@ -1147,12 +1147,18 @@ describe('SimulationSession sceneVersion Counter (Task 2.4)', () => {
 });
 
 describe('Undo / Redo UI Controls, Buttons, and Keyboard Shortcuts (Task 4)', () => {
-  it('index.html contains #btn-undo and #btn-redo buttons with min 48px touch targets', () => {
+  it('index.html styles #btn-undo and #btn-redo for 48px coarse/phone targets and 28px fine-pointer desktop', () => {
     const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
     expect(html).toContain('id="btn-undo"');
     expect(html).toContain('id="btn-redo"');
-    expect(html).toMatch(/id="btn-undo"[^>]*min-height:\s*48px/);
-    expect(html).toMatch(/id="btn-redo"[^>]*min-height:\s*48px/);
+    expect(html).not.toMatch(/id="btn-undo"[^>]*min-height:\s*48px/);
+    expect(html).not.toMatch(/id="btn-redo"[^>]*min-height:\s*48px/);
+    expect(html).toMatch(
+      /#workspace-shell #history-pills button\s*\{[^}]*min-height:\s*var\(--touch-min\);[^}]*height:\s*var\(--touch-min\);/,
+    );
+    expect(html).toMatch(
+      /@media \(hover: hover\) and \(pointer: fine\) and \(min-width: 769px\)\s*\{[\s\S]*?#workspace-shell #history-pills button\s*\{[^}]*min-height:\s*28px;[^}]*height:\s*28px;/,
+    );
   });
 
   it('defines UI_STRINGS.tooltips for btn-undo and btn-redo', () => {
