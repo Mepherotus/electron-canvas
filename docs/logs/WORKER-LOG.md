@@ -777,3 +777,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Shorthand in handoff summary counting visible brush buttons rather than raw `visibleBrushes` entries.
 - **Proposed fix:** `docs/UI-UX-SPEC.md` §1.1 → keep both the raw `visibleBrushes` list and visible button count explicit (done in `v3.0`).
 - **Status:** adopted → `docs/UI-UX-SPEC.md` §1.1 (`26ab4c8`: both raw `visibleBrushes` entries including hidden legacy `contactPlus`/`contactMinus` and visible button counts `7`/`8` recorded explicitly for `f9-mosfet-transistor` and `sandbox-editor`)
+
+### 2026-12-22 | UX-1 | minor | environment
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Run the UX-1 `npm test` (`<= 44 s`) and `npm run test:gpu:ci` (`<= 100 s`) wall-time gates during Step 3.
+- **Friction:** Both gates exited `0` with `0` failed assertions (`npm test` 57 files/1151 tests, `test:gpu:ci` 20 files/139 tests) but wall time was `51 s`/`46 s` and `108 s` versus the PERF-1 gates `<= 44 s`/`<= 100 s`; the slow core test files were pre-existing `tests/ui/canvas-divergence.test.ts` (~45 s) and `tests/scripts/mutation-runner.test.ts` (~36 s) on a host reporting load average `1.7–5.1`, not the UX-1 additions (`tests/ui/ux1-desktop.test.ts` 0.6 s).
+- **Impact:** Two extra full `npm test` runs (~100 s) and one extra `test:gpu:ci` (~108 s) to confirm no failed assertions or implementation regression.
+- **Workaround:** Confirmed every run exited `0` with zero failed assertions and recorded the measured wall times in the UX-1 ladder note; did not weaken or skip any gate.
+- **Suspected cause:** Host CPU contention / PERF-1 wall-time headroom (`~10%` on `test:gpu:ci`) on the shared WSL2 host.
+- **Proposed fix:** `AGENTS.md §1` → state that PERF-1 wall-time gates are measured on an idle `4c/8t` host and report host load with the timing; or re-baseline the timing gate if shared-host runs persist.
+- **Status:** open
+
+### 2026-12-22 | UX-1 | minor | tooling
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Run the Step 4 mutation-hardened batch 2 (6.0, 6A-R, PHYS-1C, PHYS-3) with an explicit `timeout: 1200000` bash tool call.
+- **Friction:** The bash tool returned `[still running after 600000ms; moved to background job ...]` at 10 minutes despite the requested 20-minute timeout; the fourth spec (`PHYS-3`) was still running in the background and had to be collected with `job_output`.
+- **Impact:** One background-job wait (~2 min) with no lost work; all four reports still matched Commit 1 `gitHead` and summed to `70/70 KILLED`.
+- **Workaround:** Tracked the returned background job id and waited via `job_output` until it exited `0` with `12/12 KILLED`.
+- **Suspected cause:** Harness bash tool hard cap at 600 s overriding the requested `timeoutMs`.
+- **Proposed fix:** `docs/AGENT-COMMANDS.md` → note the 600 s foreground cap and recommend splitting mutation batches to <= 1–2 specs or collecting the background job id.
+- **Status:** open

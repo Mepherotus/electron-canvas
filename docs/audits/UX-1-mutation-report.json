@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/UX-1-mutants.json",
+  "mutantsSha256": "405f59775a0a15aa6cd7543840b60fa17d11efa282c3534c2b3528698184640c",
+  "gitHead": "9d1b39871216e5a16fe266bb832fa0d5369858b0",
+  "updatedAt": "2026-12-22T14:33:13.107Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-22T14:32:37.666Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "X1",
+          "archetype": "ac-frequency-3-decimal-threshold",
+          "targetFile": "src/ui/format.ts",
+          "targetTest": "tests/ui/app.test.ts",
+          "diffHash": "c019d9240d69",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '0.01 Hz' to be '0.005 Hz' // Object.is equality | at tests/ui/app.test.ts:449:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 7749
+        },
+        {
+          "id": "X2",
+          "archetype": "suppress-offscreen-electrode-badges",
+          "targetFile": "src/ui/overlay.ts",
+          "targetTest": "tests/ui/overlay.test.ts",
+          "diffHash": "e40b8954ef39",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/overlay.test.ts:569:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2357
+        },
+        {
+          "id": "X3",
+          "archetype": "callout-keepout-union-nonvacuum",
+          "targetFile": "src/ui/storyboard.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "9adb37c95e93",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ { x: 460.7866666666667, …(3) } ] to deeply equal [ Array(3) ] | at tests/ui/storyboard.test.ts:508:32 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 6382
+        },
+        {
+          "id": "X4",
+          "archetype": "band-profile-render-gate-pn-depletion",
+          "targetFile": "src/ui/bandProfile.ts",
+          "targetTest": "tests/ui/bandProfile.test.ts",
+          "diffHash": "0e60796b3262",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/bandProfile.test.ts:221:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2403
+        },
+        {
+          "id": "X5",
+          "archetype": "scope-avg-steps-badge-label",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "1e7b6e9e99d9",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected \"spy\" to be called with arguments: [ '50 t/div | Avg 64 steps', …(2) ] | | Received: |",
+          "durationMs": 2017
+        },
+        {
+          "id": "X6",
+          "archetype": "guided-desktop-left-chrome-visibility",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux1-desktop.test.ts",
+          "diffHash": "62920a3d960d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { isGuidedStudent: false, …(1) } to deeply equal { isGuidedStudent: true, …(1) } | at tests/ui/ux1-desktop.test.ts:50:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2914
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-22T14:33:13.107Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "X1",
+          "archetype": "ac-frequency-3-decimal-threshold",
+          "targetFile": "src/ui/format.ts",
+          "targetTest": "tests/ui/app.test.ts",
+          "diffHash": "c019d9240d69",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '0.01 Hz' to be '0.005 Hz' // Object.is equality | at tests/ui/app.test.ts:449:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 7765
+        },
+        {
+          "id": "X2",
+          "archetype": "suppress-offscreen-electrode-badges",
+          "targetFile": "src/ui/overlay.ts",
+          "targetTest": "tests/ui/overlay.test.ts",
+          "diffHash": "e40b8954ef39",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/overlay.test.ts:569:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2425
+        },
+        {
+          "id": "X3",
+          "archetype": "callout-keepout-union-nonvacuum",
+          "targetFile": "src/ui/storyboard.ts",
+          "targetTest": "tests/ui/storyboard.test.ts",
+          "diffHash": "9adb37c95e93",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ { x: 460.7866666666667, …(3) } ] to deeply equal [ Array(3) ] | at tests/ui/storyboard.test.ts:508:32 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 6399
+        },
+        {
+          "id": "X4",
+          "archetype": "band-profile-render-gate-pn-depletion",
+          "targetFile": "src/ui/bandProfile.ts",
+          "targetTest": "tests/ui/bandProfile.test.ts",
+          "diffHash": "0e60796b3262",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/bandProfile.test.ts:221:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2416
+        },
+        {
+          "id": "X5",
+          "archetype": "scope-avg-steps-badge-label",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "1e7b6e9e99d9",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected \"spy\" to be called with arguments: [ '50 t/div | Avg 64 steps', …(2) ] | | Received: |",
+          "durationMs": 2007
+        },
+        {
+          "id": "X6",
+          "archetype": "guided-desktop-left-chrome-visibility",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux1-desktop.test.ts",
+          "diffHash": "62920a3d960d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { isGuidedStudent: false, …(1) } to deeply equal { isGuidedStudent: true, …(1) } | at tests/ui/ux1-desktop.test.ts:50:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2885
+        }
+      ]
+    }
+  }
+}

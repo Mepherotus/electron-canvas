@@ -3,12 +3,12 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-2B-mutants.json",
   "mutantsSha256": "495baa6e8117f60040708b70a652ce1ea05dde38ca54299d69dd436a7ce6eab0",
-  "gitHead": "44a4feff02819d9ef21de343229b8719f5130341",
-  "updatedAt": "2026-12-21T22:19:57.546Z",
+  "gitHead": "9d1b39871216e5a16fe266bb832fa0d5369858b0",
+  "updatedAt": "2026-12-22T14:53:09.657Z",
   "srcTreeClean": true,
   "stages": {
     "hardened": {
-      "timestamp": "2026-12-21T22:19:57.546Z",
+      "timestamp": "2026-12-22T14:53:09.657Z",
       "typecheckRan": true,
       "counts": {
         "total": 18,
@@ -26,7 +26,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ +0, 1 ] to have a length of 1 but got 2 | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1339:22) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWrapper (file://node_modules/chai",
-          "durationMs": 27295
+          "durationMs": 26193
         },
         {
           "id": "P2",
@@ -37,7 +37,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.449999418206497 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:551:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:529:5",
-          "durationMs": 23626
+          "durationMs": 26066
         },
         {
           "id": "P3",
@@ -48,7 +48,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:473:42 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:458:5",
-          "durationMs": 23253
+          "durationMs": 26831
         },
         {
           "id": "P4",
@@ -59,7 +59,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 5 to be 4 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:597:51 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:583:5",
-          "durationMs": 23691
+          "durationMs": 26615
         },
         {
           "id": "P5",
@@ -70,7 +70,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 20 to be 18 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:519:58 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:517:5",
-          "durationMs": 24656
+          "durationMs": 27275
         },
         {
           "id": "P6",
@@ -81,7 +81,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be close to 30.967741935483872, received difference is 30.967741935483872, but expected 5e-10 | at tests/ui/bandProfile.test.ts:119:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js",
-          "durationMs": 1954
+          "durationMs": 2186
         },
         {
           "id": "P7",
@@ -92,7 +92,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.6 to be close to 0.8, received difference is 0.20000000000000007, but expected 5e-10 | at tests/ui/bandProfile.test.ts:133:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1968
+          "durationMs": 2092
         },
         {
           "id": "P8",
@@ -103,7 +103,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: nucleus 8 at (2, 2): expected -1 to be greater than or equal to 0 | at tests/sim/bonds.test.ts:154:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2032
+          "durationMs": 2132
         },
         {
           "id": "P9",
@@ -114,7 +114,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:549:44 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:529:5",
-          "durationMs": 24662
+          "durationMs": 27323
         },
         {
           "id": "P10",
@@ -125,7 +125,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.5976551530305168 to be less than 0.0001 | at tests/gpu/tier1-bonds.test.ts:710:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:685:5",
-          "durationMs": 23229
+          "durationMs": 27325
         },
         {
           "id": "P11",
@@ -136,7 +136,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.7685981802642345 to be less than 0.000001 | at tests/gpu/tier1-bonds.test.ts:740:42 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
-          "durationMs": 23561
+          "durationMs": 27497
         },
         {
           "id": "P12",
@@ -147,7 +147,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.6 to be 1 // Object.is equality | at tests/sim/scene.test.ts:245:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1641
+          "durationMs": 1789
         },
         {
           "id": "P13",
@@ -158,7 +158,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.5059983730316162 to be less than 0 | at tests/gpu/tier1-bonds.test.ts:577:30 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:576:5",
-          "durationMs": 24576
+          "durationMs": 26644
         },
         {
           "id": "P14",
@@ -169,7 +169,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: P14 Silicon fermi: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/webgpu/evaluators.test.ts:454:5 | at file://node_modules/@vitest/runner/dist/index.js:146:14",
-          "durationMs": 1201
+          "durationMs": 1385
         },
         {
           "id": "P15",
@@ -180,7 +180,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2.7 to be close to 0.75, received difference is 1.9500000000000002, but expected 5e-13 | at tests/webgpu/evaluators.test.ts:479:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1122
+          "durationMs": 1316
         },
         {
           "id": "P16",
@@ -191,7 +191,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.5615655303001403 to be less than 0.25 | at tests/gpu/sessionController.test.ts:665:41 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/sessionController.test.ts:646:5",
-          "durationMs": 130914
+          "durationMs": 143247
         },
         {
           "id": "P17",
@@ -202,7 +202,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/gpu/tier1-bonds.test.ts:778:44 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
-          "durationMs": 24954
+          "durationMs": 27207
         },
         {
           "id": "P18",
@@ -213,7 +213,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 2.600000263155173 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:822:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:789:5",
-          "durationMs": 23862
+          "durationMs": 26602
         }
       ]
     }
