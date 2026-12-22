@@ -382,3 +382,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `scripts/goldfish-guard.mjs` matches forbidden file-name stems in Grep and Glob pattern text, not only in path arguments (same family as the GPU-ONLY-1 and TOOLS-6 entries).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → match forbidden stems against path arguments only, not Grep/Glob pattern text. `references/goldfish-contract.md §Inputs` → say that a `LADDER\.md` fragment search is allowed, or put the ladder line anchors and file counts in the slice.
 - **Status:** adopted → `scripts/goldfish-guard.mjs` (exempt `Grep`/`grep_search` content regex fields `pattern`/`Query` from stem check while keeping `path`/`glob`/`Includes`, coordinator scope, and `Glob` `pattern` strictly guarded) + `tests/scripts/repo-tools.test.ts`
+
+### 2026-12-22 | UX-0 | minor | spec
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-5
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase UX-0.
+- **Friction:** G1 reported "Grep was blocked for docs/UI-UX-SPEC.md, the mockup, AGENT-COMMANDS.md and the roadmap, so I used Read only", and that the mockup `#selftest` count (70/70) and the spec text after line 388 stayed unverified. G2 reported "the slice has no Stage headings and uses L-codes it never defines", and that `docs/ladder/` is out of bounds, so it could not check the 1-hop set or whether 6A-R is DONE. G3, G4 and G5 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/12/1, G2 0/14/3, G3 0/0/0, G4 0/9/3, G5 0/6/2 (Blocker/Major/Nit).
+- **Impact:** No restarts. G1 had to use Read only, and the `#selftest` count and the spec text after line 388 are unverified. G2 could not check the 1-hop set or the 6A-R status.
+- **Workaround:** G1 used Read instead of Grep on the blocked files. G2 reviewed without the ladder files.
+- **Suspected cause:** The goldfish-guard blocks Grep on spec and doc files that the review needs. The UX-0 slice has no Stage headings, uses undefined L-codes, and `docs/ladder/` is out of bounds for stages.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on `docs/UI-UX-SPEC.md`, `docs/AGENT-COMMANDS.md` and the mockup, or put their anchors in the slice. `references/goldfish-contract.md §Inputs` → define the L-codes and Stage headings in the slice, and include the 1-hop set and the 6A-R status.
+- **Status:** open
