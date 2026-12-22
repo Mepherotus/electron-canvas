@@ -93,6 +93,6 @@ A comprehensive audit of the CPU simulation core (`src/sim/`), WebGPU compute pi
 
 With Phases 1–4 complete, all subsequent UI/UX, Metrology, CAD Painter, Storyboard Engine (`5A`–`5E`), and 15-Lesson First-Principles Curriculum (`6.0`, `6A`–`6D`) work is tracked in:
 - **Execution DAG & Agent Prompts:** [`docs/ladder/INDEX.md`](./ladder/INDEX.md) (per-phase files in `docs/ladder/phases/`)
-- **UI/UX Architecture Specification (`v2.2`):** [`docs/UI-UX-SPEC.md`](./UI-UX-SPEC.md)
-- **Interactive Reference Mockup (`66/66` `#selftest`):** [`docs/mockups/ui-v2-mockup.html`](./mockups/ui-v2-mockup.html)
+- **UI/UX Architecture Specification (`v3.0`):** [`docs/UI-UX-SPEC.md`](./UI-UX-SPEC.md)
+- **Interactive Reference Mockup (historical `v2.2` archive, `70/70` `#selftest`):** [`docs/mockups/ui-v2-mockup.html`](./mockups/ui-v2-mockup.html)
 - **CLI & `/ladder` Workflow (`scripts/ladder.ts`):** `npm run ladder status | ready | next | validate | brief <ID> | prompt <ID> | copy <ID> | start <ID> | done <ID> | note <ID> "<text>"` (or `/ladder get dag`, `/ladder get implementable nodes`, `/ladder get prompt for phase <ID>`, `/ladder execute phase <ID>`)

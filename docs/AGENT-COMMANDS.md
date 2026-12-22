@@ -114,4 +114,4 @@ Three tools; with `wgsl-tools` that is six across the repo's servers. `codegraph
 ## Agent Configuration
 `.agents/`, `.agent/skills/`, `.claude/skills/` and `.claude/settings.json` are tracked. Scratch state is ignored (`.agent/tmp/`, `.agents/scratch/`, `.agents/teamwork/`, `.claude/worktrees/`, `.claude/settings.local.json`). Define each skill once: `.claude/skills/` links to the plugin's skills and never copies them.
 
-Long-lived specs: `docs/UI-UX-SPEC.md` (`v2.2`, shell layout, `#teacher-drawer`, HUD `safeRect`, `PointerArbiter`, `screenToGrid` / `gridToScreen`) and `docs/mockups/ui-v2-mockup.html` (`#selftest`).
+Long-lived specs: `docs/UI-UX-SPEC.md` (`v3.0`, shell layout, `#teacher-drawer`, HUD `safeRect`, `PointerArbiter`, `screenToGrid` / `gridToScreen`) and `docs/mockups/ui-v2-mockup.html` (historical `v2.2` archive, `#selftest`).

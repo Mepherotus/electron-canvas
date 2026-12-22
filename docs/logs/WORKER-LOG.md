@@ -767,3 +767,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Expected dirty-file check on `git rm` after `ladder start`; `pack` CLI natural-phrase routing regex in `scripts/ladder.ts` (`pack elephant phase <ID>`).
 - **Proposed fix:** `scripts/ladder.ts` (`packMatch`) → Check why `pack elephant phase <ID>` falls back to a timestamp slug instead of `<ID>` (and update the handoff smoke command to `pack for elephant phase <ID>` if needed).
 - **Status:** adopted → `scripts/ladder.ts` (`parsePackCommand`: changed `packMatch` token group `([^\s-]+)` to `((?!-)[^\s]+)` so hyphenated phase IDs like `TOOLS-7` resolve as `--phase <ID>` instead of a timestamp slug) + `tests/scripts/ladder-cli.test.ts`
+
+### 2026-12-22 | UX-0 | none | stale-doc
+- **Agent:** worker · Antigravity / Gemini Helium (XHigh)
+- **Task:** Promote `docs/UI-UX-SPEC.md` from `v2.2` to binding `v3.0`, archive `docs/mockups/ui-v2-mockup.html` lines `6–13`, update `docs/AGENT-COMMANDS.md:117` and `docs/FIRST-PRINCIPLES-ROADMAP.md:96-97`, verify gates `(a)–(e)`, record the 1-hop `UX-1` handoff note, and commit.
+- **Friction:** None — all handoff instructions, line numbers, test pins, and gate scripts matched the live repo on the first pass (`npm test` 56/56 files, 1132/1132 tests; `graph:semantic` finalized). Minor factual note: the handoff summarized `f9-mosfet-transistor` and `sandbox-editor` as `7 brushes` / `all 8 brushes`, while `docs/generated/LESSON-INDEX.md:202,250` lists `9` / `10` `visibleBrushes` entries (including hidden legacy `contactPlus`/`contactMinus` alongside visible `psu`). Recorded the exact arrays and visible button counts in `docs/UI-UX-SPEC.md` §1.1.
+- **Impact:** 0 retries.
+- **Workaround:** Verified exact `visibleBrushes` arrays from `docs/generated/LESSON-INDEX.md` and noted hidden legacy `contactPlus`/`contactMinus`.
+- **Suspected cause:** Shorthand in handoff summary counting visible brush buttons rather than raw `visibleBrushes` entries.
+- **Proposed fix:** `docs/UI-UX-SPEC.md` §1.1 → keep both the raw `visibleBrushes` list and visible button count explicit (done in `v3.0`).
+- **Status:** open

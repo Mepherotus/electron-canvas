@@ -1,7 +1,7 @@
 ## Phase `UX-0`: UI/UX Spec Design Review & Phone Layout Contract
 
 * **Phase ID:** `UX-0`
-* **Status:** READY
+* **Status:** DONE
 * **Depends On (Upstream):** `PARITY-1`, `TOOLS-4`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**
