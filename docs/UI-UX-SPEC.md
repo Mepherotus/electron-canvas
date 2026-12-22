@@ -563,8 +563,8 @@ $$
 
 | `v2.2` Section / External Citation | `v3.0` Disposition | Live Code / Test Citations |
 | :--- | :--- | :--- |
-| `v2.2 §0` (Pass 2 findings `P2-1`–`P2-14`) | Archived in **Appendix A.2** | Historical only |
-| `v2.2 §1.1` (Phase 5 parity matrix) | Archived in **Appendix A.3**; replaced by **`v3.0 §1.1`** | `docs/generated/LESSON-INDEX.md:9-22` |
+| `v2.2 §0` (Pass 2 findings `P2-1`–`P2-14`) | Archived in **Appendix A.3** | Historical only |
+| `v2.2 §1.1` (Phase 5 parity matrix) | Archived in **Appendix A.4**; replaced by **`v3.0 §1.1`** | `docs/generated/LESSON-INDEX.md:9-22` |
 | `v2.2 §1.2` (selector preservation) | Retained & cleaned in **`v3.0 §1.2`** | Dead mockup IDs removed |
 | `v2.2 §1.3` (Phase `UI-1` diff badge) | Retained & updated in **`v3.0 §1.3`** | `src/ui/app.ts:250` (`CanvasDiffState`) |
 | `v2.2 §2.1` (buffer bloat proof) | Rebuilt for GPU-only in **`v3.0 §2.1`** | `docs/generated/WGSL-INDEX.md:10-24` |
@@ -576,7 +576,7 @@ $$
 | `v2.2 §4` (Phase `5A`–`5E` hook points) | Archived in **Appendix A.4**; **`v3.0 §4`** holds `--audit-layout`, `UX-1` `3A`, and pinned tests | `UX-1`, `UX-3` |
 | `v2.2 §5.1`–`§5.3` | Updated to 6-tier priority & 2-layer split in **`v3.0 §5.1`–`§5.3`** | `§5.1`: `sessionController.ts:1549`, `app.test.ts:196`; `§5.2`: `workspaceEvents.ts:54,262`, `sessionController.ts:152`, `app.ts:3310`, `app.test.ts:349` |
 | `v2.2 §6.1`–`§6.5` | Updated (`zoomRel` readout-only) in **`v3.0 §6.1`–`§6.5`** | `§6.2`/`§6.3`/`§6.5`: `camera.ts:80,121,171,243,328,507,520` |
-| Pre-v2.0 `§4.2`, `§5.5` citations | Historical pre-v2.0 section numbers (already absent in `v2.2`) | `tests/ui/app.test.ts:46,341,385`, `tests/ui/tooltips.test.ts:281` |
+| Pre-v2.0 `§4.2`, `§5.4`, `§5.5` citations | Historical pre-v2.0 section numbers (already absent in `v2.2`) | `tests/ui/app.test.ts:46,341,385`, `tests/ui/tooltips.test.ts:281` |
 
 ### A.2 Retired Token Changelog (Sole Record)
 

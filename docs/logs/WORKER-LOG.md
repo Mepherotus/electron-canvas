@@ -776,4 +776,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Verified exact `visibleBrushes` arrays from `docs/generated/LESSON-INDEX.md` and noted hidden legacy `contactPlus`/`contactMinus`.
 - **Suspected cause:** Shorthand in handoff summary counting visible brush buttons rather than raw `visibleBrushes` entries.
 - **Proposed fix:** `docs/UI-UX-SPEC.md` §1.1 → keep both the raw `visibleBrushes` list and visible button count explicit (done in `v3.0`).
-- **Status:** open
+- **Status:** adopted → `docs/UI-UX-SPEC.md` §1.1 (`26ab4c8`: both raw `visibleBrushes` entries including hidden legacy `contactPlus`/`contactMinus` and visible button counts `7`/`8` recorded explicitly for `f9-mosfet-transistor` and `sandbox-editor`)

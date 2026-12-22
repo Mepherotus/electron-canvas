@@ -391,4 +391,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G1 used Read instead of Grep on the blocked files. G2 reviewed without the ladder files.
 - **Suspected cause:** The goldfish-guard blocks Grep on spec and doc files that the review needs. The UX-0 slice has no Stage headings, uses undefined L-codes, and `docs/ladder/` is out of bounds for stages.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow Grep on `docs/UI-UX-SPEC.md`, `docs/AGENT-COMMANDS.md` and the mockup, or put their anchors in the slice. `references/goldfish-contract.md §Inputs` → define the L-codes and Stage headings in the slice, and include the 1-hop set and the 6A-R status.
-- **Status:** open
+- **Status:** adopted → `docs/ladder/phases/UX-0.md` (`9d46ff7`, canonical 14-preset `L`-code map); scheduled → `TOOLS-3` (non-ladder doc `SEARCHABLE_ROOT` expansion, matching `PHYS-1C` triage; `Read` already works); duplicate of `6.0`/`6A-R`/`6D` (Stage-heading fallback already in `references/goldfish-contract.md`); wontfix (`docs/ladder/` stays off-limits to Goldfish by design)
