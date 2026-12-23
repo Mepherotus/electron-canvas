@@ -38,7 +38,7 @@ const NIT_REPORT = '### G1-1 🟢 Nit — x\n\n0 🔴 Blocker | 0 🟡 Major | 1
 describe('requireAllowlisted', () => {
   it('accepts only allowlisted overrides, so agentapi never receives a Claude or dsh id', () => {
     expect(requireAllowlisted('gemini-3.8-flash-medium')).toBe('gemini-3.8-flash-medium');
-    for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'deepseek-flash', 'gpt-oss-120b-medium']) expect(() => requireAllowlisted(model)).toThrow(/not allowlisted/);
+    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6', 'deepseek-flash', 'gpt-oss-120b-medium']) expect(() => requireAllowlisted(model)).toThrow(/not allowlisted/);
   });
 });
 
@@ -56,8 +56,8 @@ const gate = (phaseId: string, text: string, claude5h: number, weekly: number, e
 
 describe('model matcher', () => {
   it('does not over-provision: Sonnet beats Opus on a session phase, Opus beats Sonnet on physics', () => {
-    expect(goldfishMatch('GPU-ONLY-4A', SESSION_SPEC).primaryMatch.id).toBe('claude-sonnet-5-5');
-    expect(goldfishMatch('PHYS-0', PHYSICS_SPEC).primaryMatch.id).toBe('claude-opus-5-5');
+    expect(goldfishMatch('GPU-ONLY-4A', SESSION_SPEC).primaryMatch.id).toBe('claude-sonnet-5-6');
+    expect(goldfishMatch('PHYS-0', PHYSICS_SPEC).primaryMatch.id).toBe('claude-opus-5-6');
   });
 
   it('classifies from the spec, not from test names, handoff notes or the Worker Contract', () => {
@@ -83,14 +83,14 @@ describe('model matcher', () => {
     const { fullScorecard, primaryMatch } = rankModels({ role: 'goldfish', demand, preferredHost: 'antigravity', elephantFamily: 'claude' });
     expect(primaryMatch.host).toBe('antigravity');
     expect(new Set(fullScorecard.map((e: { host: string }) => e.host))).toEqual(new Set(['antigravity', 'claude', 'dsh']));
-    expect(fullScorecard.find((e: { id: string }) => e.id === 'claude-opus-5-5').diversityBonus).toBe(0);
+    expect(fullScorecard.find((e: { id: string }) => e.id === 'claude-opus-5-6').diversityBonus).toBe(0);
     expect(primaryMatch.diversityBonus).toBe(0.18);
     expect(rankModels({ role: 'worker', demand, preferredHost: 'claude', elephantFamily: 'argon' }).primaryMatch.diversityBonus).toBe(0);
   });
 });
 
 describe('quota evaluation', () => {
-  const opus = CONFIG.modelCapabilities['claude-opus-5-5'];
+  const opus = CONFIG.modelCapabilities['claude-opus-5-6'];
   const pool = () => pools(100, 100).claude_pro;
 
   it('takes the worse window, and counts the burn this dispatch would add', () => {
@@ -115,7 +115,7 @@ describe('quota evaluation', () => {
   it('deducts once per dispatchId, and starts each reset clock at the first deduction', () => {
     const registry = defaultRegistry();
     const now = Date.parse('2026-11-07T12:00:00Z');
-    const entry = { dispatchId: 'PX-1:goldfish:STAGE_2:0', modelId: 'claude-sonnet-5-5', role: 'goldfish' as const, now };
+    const entry = { dispatchId: 'PX-1:goldfish:STAGE_2:0', modelId: 'claude-sonnet-5-6', role: 'goldfish' as const, now };
     expect(recordDispatchBurn(registry, entry)).toBe(true);
     expect(recordDispatchBurn(registry, entry)).toBe(false);
     expect(registry.quotaPools.claude_pro.window5h).toMatchObject({ remainingPct: 91.5, resetsAt: '2026-11-07T17:00:00.000Z' });
@@ -125,8 +125,8 @@ describe('quota evaluation', () => {
 
 describe('quota approval gate', () => {
   it('Case 1 and 2: dispatches automatically with quota in hand', () => {
-    expect(gate('GPU-ONLY-4A', SESSION_SPEC, 85, 80)).toMatchObject({ allowed: true, decision: 'automatic', selected: { id: 'claude-sonnet-5-5' } });
-    expect(gate('PHYS-0', PHYSICS_SPEC, 85, 80)).toMatchObject({ allowed: true, decision: 'automatic', selected: { id: 'claude-opus-5-5' } });
+    expect(gate('GPU-ONLY-4A', SESSION_SPEC, 85, 80)).toMatchObject({ allowed: true, decision: 'automatic', selected: { id: 'claude-sonnet-5-6' } });
+    expect(gate('PHYS-0', PHYSICS_SPEC, 85, 80)).toMatchObject({ allowed: true, decision: 'automatic', selected: { id: 'claude-opus-5-6' } });
   });
 
   it('Case 3: stops on the weekly window despite a full 5h window', () => {
@@ -137,7 +137,7 @@ describe('quota approval gate', () => {
         status: 'QUOTA_APPROVAL_REQUIRED',
         requiresOperatorApproval: true,
         limitingWindows: ['weekly'],
-        options: { downgrade: { model: 'claude-sonnet-5-5', viable: true }, switchProvider: { model: 'gemini-4-carbon-high', viable: true, homoModelWarning: true }, forcePrimary: { viable: true } },
+        options: { downgrade: { model: 'claude-sonnet-5-6', viable: true }, switchProvider: { model: 'gemini-4-carbon-high', viable: true, homoModelWarning: true }, forcePrimary: { viable: true } },
       },
     });
   });
@@ -150,12 +150,12 @@ describe('quota approval gate', () => {
   });
 
   it('resumes on a confirmed decision and refuses one that is not viable', () => {
-    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { confirmQuotaDecision: 'downgrade' })).toMatchObject({ allowed: true, decision: 'downgrade', selected: { id: 'claude-sonnet-5-5' } });
-    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { confirmQuotaDecision: 'force_primary' })).toMatchObject({ allowed: true, selected: { id: 'claude-opus-5-5' } });
+    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { confirmQuotaDecision: 'downgrade' })).toMatchObject({ allowed: true, decision: 'downgrade', selected: { id: 'claude-sonnet-5-6' } });
+    expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { confirmQuotaDecision: 'force_primary' })).toMatchObject({ allowed: true, selected: { id: 'claude-opus-5-6' } });
     expect(gate('PHYS-0', PHYSICS_SPEC, 90, 15, { approvedModel: 'gemini-3.8-flash-high' })).toMatchObject({ allowed: true, decision: 'approved_model', selected: { id: 'gemini-3.8-flash-high' } });
     expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { confirmQuotaDecision: 'force_primary' })).toThrow(/not viable/);
     expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { confirmQuotaDecision: 'downgrade' })).toThrow(/not viable/);
-    expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { approvedModel: 'claude-sonnet-5-5' })).toThrow(/no quota left/);
+    expect(() => gate('GPU-ONLY-4A', SESSION_SPEC, 0, 50, { approvedModel: 'claude-sonnet-5-6' })).toThrow(/no quota left/);
   });
 
   it('offers no switch when the other provider has less quota', () => {
@@ -210,7 +210,7 @@ describe('quotaFromUserStatus', () => {
     const status = { userStatus: { cascadeModelConfigData: { clientModelConfigs: [
       { label: 'Gemini 4 Argon (High)', quotaInfo: { remainingFraction: 0.5, resetTime: 'T' } },
       { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 1 } },
-      { label: 'Claude Opus 5.5 (High)', quotaInfo: { remainingFraction: 1 } },
+      { label: 'Claude Opus 5.6 (High)', quotaInfo: { remainingFraction: 1 } },
     ] } } };
     expect(quotaFromUserStatus(status)).toEqual([
       { model: 'gemini-4-argon-high', remainingFraction: 0.5, resetTime: 'T' },
@@ -335,7 +335,7 @@ describe('repo tools', () => {
 
   it('refuses a model outside the allowlist before locking', async () => {
     const e = setup();
-    await expect(dispatch(e, { model: 'claude-opus-5-5-high' })).rejects.toThrow(/not allowlisted/);
+    await expect(dispatch(e, { model: 'claude-opus-5-6-high' })).rejects.toThrow(/not allowlisted/);
     expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
   });
 
@@ -894,7 +894,7 @@ describe('repo tools', () => {
 
     it('deletes nothing when the dispatch is refused', async () => {
       const e = seeded();
-      await expect(dispatch(e, { model: 'claude-opus-5-5' })).rejects.toThrow();
+      await expect(dispatch(e, { model: 'claude-opus-5-6' })).rejects.toThrow();
       expect(existsSync(e.tmp('phase-PX-4-slice.md'))).toBe(true);
     });
   });
@@ -1046,7 +1046,7 @@ describe('repo tools', () => {
 
     it('treats a per-minute 429 burst as an ordinary failure that leaves both plan windows unmarked', async () => {
       const e = setup();
-      await claude(e, { approvedModel: 'claude-opus-5-5' });
+      await claude(e, { approvedModel: 'claude-opus-5-6' });
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '1\n');
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.log`, 'API Error: 429 Too Many Requests (rate limit exceeded)\n');
       const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
@@ -1099,20 +1099,20 @@ describe('repo tools', () => {
 
     it('never sends a Claude model to the Hub: approvedModel takes the Claude path', async () => {
       const e = setup();
-      await dispatch(e, { approvedModel: 'claude-sonnet-5-5' });
+      await dispatch(e, { approvedModel: 'claude-sonnet-5-6' });
       expect(e.spawned).toHaveLength(1);
       expect(stubCalls(e)).toEqual([]);
     });
 
     it('deducts for a launch, charges a later re-review, and charges nothing for a prompt or a Hub failure', async () => {
       const e = setup();
-      await claude(e, { approvedModel: 'claude-sonnet-5-5' });
+      await claude(e, { approvedModel: 'claude-sonnet-5-6' });
       expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(91.5);
       await e.tools.ladderAction({ action: 'restore_locks' });
-      await claude(e, { approvedModel: 'claude-sonnet-5-5' });
+      await claude(e, { approvedModel: 'claude-sonnet-5-6' });
       expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(83);
       await e.tools.ladderAction({ action: 'restore_locks' });
-      await claude(e, { approvedModel: 'claude-sonnet-5-5', mode: 'prompt_only' });
+      await claude(e, { approvedModel: 'claude-sonnet-5-6', mode: 'prompt_only' });
       expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(83);
       expect(e.spawned).toHaveLength(2);
       const offline = setup({ hub: false });
@@ -1122,11 +1122,11 @@ describe('repo tools', () => {
 
     it('marks the window, clears the lock and asks the operator when a Claude Goldfish hits a limit', async () => {
       const e = setup();
-      await claude(e, { approvedModel: 'claude-opus-5-5' });
+      await claude(e, { approvedModel: 'claude-opus-5-6' });
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.exit`, '1\n');
       e.r.write(`.agent/tmp/phase-${ID}-goldfish-claude.log`, 'Claude usage limit reached.\n');
       const res = await e.tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
-      expect(res).toMatchObject({ status: 'QUOTA_APPROVAL_REQUIRED', dispatched: false, lockActive: false, limitingWindows: ['window5h'], primaryMatch: { id: 'claude-opus-5-5' } });
+      expect(res).toMatchObject({ status: 'QUOTA_APPROVAL_REQUIRED', dispatched: false, lockActive: false, limitingWindows: ['window5h'], primaryMatch: { id: 'claude-opus-5-6' } });
       expect(registry(e).quotaPools.claude_pro.window5h.state).toBe('exhausted');
       expect(existsSync(e.tmp('goldfish-lock.json'))).toBe(false);
     });
@@ -1135,7 +1135,7 @@ describe('repo tools', () => {
       const e = setup();
       mkdirSync(join(e.home, '.local', 'bin'), { recursive: true });
       writeFileSync(join(e.home, '.local', 'bin', 'claude'), '#!/bin/sh\n');
-      await claude(e, { approvedModel: 'claude-opus-5-5' });
+      await claude(e, { approvedModel: 'claude-opus-5-6' });
       expect(e.spawned[0]).toContain(`'${join(e.home, '.local', 'bin', 'claude')}'`);
       expect(e.spawned[0]).toContain(`PATH='${join(e.home, '.local', 'bin')}:`);
       expect(registry(e).quotaPools.claude_pro.window5h.remainingPct).toBe(85);
@@ -1642,9 +1642,9 @@ describe('repo tools', () => {
     it('gives a new Elephant its checkpoint on either host', async () => {
       const e = setup();
       await expect(e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'antigravity' })).resolves.toMatchObject({ dispatched: true, mode: 'desktop', checkpoint: 'STAGE_1_SPEC_AND_CODEFIT' });
-      const claudeElephant = await e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'claude', approvedModel: 'claude-sonnet-5-5' });
+      const claudeElephant = await e.tools.ladderAction({ action: 'dispatch_elephant', phaseId: ID, preferredHost: 'claude', approvedModel: 'claude-sonnet-5-6' });
       expect(claudeElephant).toMatchObject({ dispatched: true, mode: 'prompt_only', host: 'claude' });
-      expect(claudeElephant.command).toMatch(/^claude --remote-control 'Elephant PX-1' --model claude-sonnet-5-5/);
+      expect(claudeElephant.command).toMatch(/^claude --remote-control 'Elephant PX-1' --model claude-sonnet-5-6/);
     });
   });
 
@@ -1831,7 +1831,7 @@ describe('repo tools', () => {
     });
 
     it('passes --effort and asymmetric per-stage efforts for Claude Goldfish, hard-caps Opus <= high, and supports goldfishEffort overrides', async () => {
-      expect(resolveGoldfishEffort({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'physics', model: 'claude-opus-5-5' })).toEqual({
+      expect(resolveGoldfishEffort({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'physics', model: 'claude-opus-5-6' })).toEqual({
         coordinator: 'low',
         G1: 'medium',
         G2: 'high',
@@ -1839,7 +1839,7 @@ describe('repo tools', () => {
         G4: 'high',
         G5: 'medium',
       });
-      expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-opus-5-5' })).toEqual({
+      expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-opus-5-6' })).toEqual({
         coordinator: 'low',
         G1: 'medium',
         G2: 'high',
@@ -1851,7 +1851,7 @@ describe('repo tools', () => {
         id: 'PHYS-2A',
         stages: ['G1', 'G2', 'G3', 'G4', 'G5'],
         profile: 'physics',
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         goldfishEffort: { coordinator: 'max', G1: 'low', G2: 'xhigh', G3: 'max', G4: 'max', G5: 'xhigh' },
       })).toEqual({
         coordinator: 'high',
@@ -1861,12 +1861,12 @@ describe('repo tools', () => {
         G4: 'high',
         G5: 'high',
       });
-      expect(capClaudeEffort('max', 'claude-opus-5-5')).toBe('high');
-      expect(capClaudeEffort('xhigh', 'claude-opus-5-5')).toBe('high');
+      expect(capClaudeEffort('max', 'claude-opus-5-6')).toBe('high');
+      expect(capClaudeEffort('xhigh', 'claude-opus-5-6')).toBe('high');
       expect(capClaudeEffort('max', 'claude-opus-custom')).toBe('high');
-      expect(capClaudeEffort('low', 'claude-opus-5-5')).toBe('low');
+      expect(capClaudeEffort('low', 'claude-opus-5-6')).toBe('low');
 
-      expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-sonnet-5-5' })).toEqual({
+      expect(resolveGoldfishEffort({ id: 'PX-1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], profile: 'standard', model: 'claude-sonnet-5-6' })).toEqual({
         coordinator: 'medium',
         G1: 'high',
         G2: 'xhigh',
@@ -1878,12 +1878,12 @@ describe('repo tools', () => {
         id: 'PX-1',
         stages: ['G1', 'G2', 'G3', 'G4', 'G5'],
         profile: 'standard',
-        model: 'claude-sonnet-5-5',
+        model: 'claude-sonnet-5-6',
         goldfishEffort: { coordinator: 'high', G3: 'max' },
       })).toMatchObject({ coordinator: 'high', G1: 'high', G2: 'xhigh', G3: 'max' });
-      expect(capClaudeEffort('max', 'claude-sonnet-5-5')).toBe('max');
+      expect(capClaudeEffort('max', 'claude-sonnet-5-6')).toBe('max');
 
-      const agents = goldfishAgents({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], root: '/tmp/ec', profile: 'physics', model: 'claude-opus-5-5' });
+      const agents = goldfishAgents({ id: 'PHYS-1B', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], root: '/tmp/ec', profile: 'physics', model: 'claude-opus-5-6' });
       expect(agents['goldfish-g1'].effort).toBe('medium');
       expect(agents['goldfish-g2'].effort).toBe('high');
       expect(agents['goldfish-g3'].effort).toBe('high');
@@ -1893,7 +1893,7 @@ describe('repo tools', () => {
       const opusE = setup();
       const opusRes = await dispatch(opusE, {
         preferredHost: 'claude',
-        approvedModel: 'claude-opus-5-5',
+        approvedModel: 'claude-opus-5-6',
         goldfishEffort: { coordinator: 'max', G2: 'xhigh', G3: 'max', G4: 'max' },
       });
       expect(opusRes.efforts).toEqual({
@@ -2834,7 +2834,7 @@ describe('zero-429 claude_pro live quota sync', () => {
     const regWithDispatch = JSON.parse(readFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), 'utf8'));
     regWithDispatch.quotaPools.claude_pro.lastSyncedAt = new Date(Date.now() - 60_000).toISOString();
     regWithDispatch.dispatches['PX-9:goldfish:STAGE_2_DISPATCH_GOLDFISH:0'] = {
-      modelId: 'claude-opus-5-5',
+      modelId: 'claude-opus-5-6',
       role: 'goldfish',
       ts: new Date(Date.now() - 10_000).toISOString(),
     };
@@ -2842,6 +2842,19 @@ describe('zero-429 claude_pro live quota sync', () => {
     writeFileSync(join(env1.r.root, '.agent/tmp/agy-usage-ledger.json'), JSON.stringify({ kind: 'dispatches', entries: [] }));
     await env1.tools.ladderQuery({ query: 'model_capabilities' });
     expect(calls).toHaveLength(4);
+
+    // 2c. Historical retired claude-* dispatch entries still trigger a fresh probe.
+    regWithDispatch.quotaPools.claude_pro.lastSyncedAt = new Date(Date.now() - 60_000).toISOString();
+    regWithDispatch.dispatches = {
+      'PX-8:goldfish:STAGE_2_DISPATCH_GOLDFISH:0': {
+        modelId: 'claude-legacy-model',
+        role: 'goldfish',
+        ts: new Date(Date.now() - 5_000).toISOString(),
+      },
+    };
+    writeFileSync(join(env1.r.root, '.agent/tmp/model-registry.json'), JSON.stringify(regWithDispatch));
+    await env1.tools.ladderQuery({ query: 'model_capabilities' });
+    expect(calls).toHaveLength(5);
 
     // 3. Expired OAuth (<= now + 60_000) without ANTHROPIC_API_KEY skips without calling fetchImpl or mutating credentials.
     let skippedCalls = 0;

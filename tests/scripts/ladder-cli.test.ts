@@ -366,6 +366,10 @@ describe('validateLadder', () => {
     expect(canonicalizeMetadataModel('deepseek-flash')).toBe('DeepSeek 4.1 Flash');
     expect(canonicalizeMetadataModel('DeepSeek 4.1 Flash')).toBe('DeepSeek 4.1 Flash');
     expect(canonicalizeMetadataModel('`deepseek-flash`')).toBe('DeepSeek 4.1 Flash');
+    expect(canonicalizeMetadataModel('claude-opus-5-6')).toBe('Claude Opus 5.6');
+    expect(canonicalizeMetadataModel('Claude Opus 5.6')).toBe('Claude Opus 5.6');
+    expect(canonicalizeMetadataModel('claude-sonnet-5-6')).toBe('Claude Sonnet 5.6');
+    expect(canonicalizeMetadataModel('Claude Sonnet 5.6')).toBe('Claude Sonnet 5.6');
     expect(canonicalizeMetadataModel('Custom Fixture Model')).toBe('Custom Fixture Model');
     expect([...ALLOWED_EFFORTS]).toEqual(['Low', 'Medium', 'High', 'XHigh', 'Extra', 'Max']);
     expect(loadWorkerContract(REPO_ROOT)).toContain('Zero-red-assertion closeout invariant');

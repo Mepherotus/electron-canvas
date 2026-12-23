@@ -168,7 +168,7 @@ export const CONFIG = {
   graphFinalizerModel: 'gemini-helium-low',
   windows: { window5h: { burnKey: 'window5hPct', durationMs: 5 * 3_600_000 }, weekly: { burnKey: 'weeklyPct', durationMs: 7 * 86_400_000 } },
   capabilityKeys: ['physicsMath', 'adversarialAudit', 'codebaseBreadth', 'toolEndurance', 'speed'],
-  /** `claude-sonnet-5-5` / `claude-opus-5-5` Goldfish burns are calibrated from PHYS-1A (125k out / 8.1M cacheRead, 5 stages) and TOOLS-5 (55k out / 4.85M cacheRead, 3 stages) with High/Max subagent thinking effort; other rows are estimates. */
+  /** `claude-sonnet-5-6` / `claude-opus-5-6` Goldfish burns carry initial `5-5` priors calibrated from PHYS-1A (125k out / 8.1M cacheRead, 5 stages) and TOOLS-5 (55k out / 4.85M cacheRead, 3 stages) with High/Max subagent thinking effort until recalibrated on live 5.6 runs; other rows are estimates. */
   modelCapabilities: {
     'gemini-4-carbon-high': {
       host: 'antigravity', family: 'argon', quotaPool: 'antigravity_ultra', tierRank: 3,
@@ -300,7 +300,7 @@ export const CONFIG = {
       capabilities: { physicsMath: 0.99, adversarialAudit: 0.99, codebaseBreadth: 0.92, toolEndurance: 0.6, speed: 0.55 },
       semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'stencil-conservation', 'tautology-detection', 'macro-dag', 'adr-synthesis', 'wgsl', 'electrostatics', 'boundary-conditions'],
     },
-    'claude-opus-5-5': {
+    'claude-opus-5-6': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 2,
       supportedEfforts: ['low', 'medium', 'high'],
       roleSuitability: { elephant: 0.96, goldfish: 1.0, worker: 0.72 },
@@ -308,7 +308,7 @@ export const CONFIG = {
       capabilities: { physicsMath: 0.98, adversarialAudit: 0.99, codebaseBreadth: 0.85, toolEndurance: 0.55, speed: 0.6 },
       semanticTags: ['adversarial-g1-g5', 'physics-invariants', 'stencil-conservation', 'tautology-detection', 'macro-dag', 'adr-synthesis', 'wgsl', 'electrostatics', 'boundary-conditions'],
     },
-    'claude-sonnet-5-5': {
+    'claude-sonnet-5-6': {
       host: 'claude', family: 'claude', quotaPool: 'claude_pro', tierRank: 1,
       supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       roleSuitability: { elephant: 0.88, goldfish: 0.96, worker: 0.8 },
@@ -352,7 +352,7 @@ export const CONFIG = {
     deepseek_api: { window5h: { remainingPct: 100, state: 'normal', lowThresholdPct: 10, resetsAt: null }, weekly: { remainingPct: 100, state: 'normal', lowThresholdPct: 10, resetsAt: null } },
   },
   roleHostPreferences: { elephant: 'claude', goldfish: 'antigravity', worker: 'antigravity' },
-  hostElephants: { claude: 'claude-opus-5-5', antigravity: 'gemini-4-carbon-high' },
+  hostElephants: { claude: 'claude-opus-5-6', antigravity: 'gemini-4-carbon-high' },
   /** Text that makes a phase physics work. Test file names and the embedded Worker Contract must not match. */
   physicsWork: /\.wgsl\b|src\/webgpu\/stages\/|\b(?:Poisson|Mehrstellen|Boris)\b|\bFermi pressure\b|\bconservation (?:law|formula|budget)/,
   specEnd: /^(?:## Open Checkpoints|\* \*\*Missing Information)/m,
@@ -682,7 +682,7 @@ export function capClaudeEffort(level, modelId) {
 }
 
 /** Resolves coordinator + per-stage Claude Goldfish efforts (hard-capping `/opus/i` at `'high'` with `{ coordinator: 'low', G1: 'medium', G2: 'high', G3: 'high', G4: 'high', G5: 'medium' }` on physics phases). */
-export function resolveGoldfishEffort({ id, stages = STAGES, profile, model = 'claude-opus-5-5', goldfishEffort } = {}) {
+export function resolveGoldfishEffort({ id, stages = STAGES, profile, model = 'claude-opus-5-6', goldfishEffort } = {}) {
   const effectiveProfile = profile ?? (/^PHYS-/.test(String(id ?? '')) ? 'physics' : 'standard');
   const isOpus = /opus/i.test(String(model ?? ''));
   const defaults = isOpus
@@ -715,7 +715,7 @@ export function extractRemoteUrl(paneText) {
 }
 
 /** The `--agents` JSON for a Claude Goldfish: one `goldfish-g<k>` per stage, read-and-write-own-file tools only, the coordinator's model and asymmetric stage effort. */
-export function goldfishAgents({ id, stages, root, profile, model = 'claude-opus-5-5', goldfishEffort }) {
+export function goldfishAgents({ id, stages, root, profile, model = 'claude-opus-5-6', goldfishEffort }) {
   const resolved = resolveGoldfishEffort({ id, stages, profile, model, goldfishEffort });
   const agents = {};
   for (const stage of stages) {
@@ -1318,7 +1318,7 @@ export function createRepoTools(options) {
       if (entry?.mode === 'claude') bump(entry.ts);
     }
     for (const entry of Object.values(registry?.dispatches ?? {})) {
-      const host = CONFIG.modelCapabilities[entry?.modelId]?.host;
+      const host = CONFIG.modelCapabilities[entry?.modelId]?.host ?? (/^claude-/i.test(String(entry?.modelId ?? '')) ? 'claude' : null);
       if (host === 'claude') bump(entry.ts);
     }
     return latest;

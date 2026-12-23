@@ -16,7 +16,7 @@
   * The release rule for `7A` (shipped lessons pass their Tier-2 contracts with no `it.fails`) is checked here once, so a failing lesson is held back before the repository goes public, not after.
   * Stages C and D are outward-facing and irreversible in practice (a public repository can be cloned immediately): the worker stops at each and waits for explicit owner approval in the session.
 * **Prompt Metadata:**
-  * **Model:** `Claude Opus 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
+  * **Model:** `Claude Opus 5.6` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 60 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Run **Phase REL-0: Pre-Release AGPL Compliance & Public Hosting** according to this handoff file.

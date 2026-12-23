@@ -10,7 +10,7 @@
 * **Architectural / Design Description:**
   * If adopted: a follow-up phase specifies the sync (idempotent, creates and closes issues by phase status, never deletes user comments, runs only on explicit owner command since it publishes to GitHub).
 * **Prompt Metadata:**
-  * **Model:** `Claude Opus 5.5` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 20 tasks`
+  * **Model:** `Claude Opus 5.6` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 20 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
   Run **Phase DOCS-3** as the elephant: gather the inputs above, present the owner with adopt / defer / reject, record the decision with `npm run ladder note DOCS-3`, scaffold a follow-up phase if adopted, then `npm run ladder done DOCS-3`.

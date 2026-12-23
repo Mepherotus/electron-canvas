@@ -1,7 +1,7 @@
 # Graph Report - Electron Canvas  (2026-12-23)
 
 ## Corpus Check
-- 240 files · ~497,472 words
+- 240 files · ~497,531 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 4 file(s) not represented in the graph (top: (none) 3, .bat 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `44ee34b8`; this report already includes the changes of the commit that contains it.
+- Built by the pre-commit hook on top of `a7eebfe1`; this report already includes the changes of the commit that contains it.
 - It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
 - Run `graphify update .` after code changes (no API cost).
 
