@@ -786,7 +786,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Confirmed every run exited `0` with zero failed assertions and recorded the measured wall times in the UX-1 ladder note; did not weaken or skip any gate.
 - **Suspected cause:** Host CPU contention / PERF-1 wall-time headroom (`~10%` on `test:gpu:ci`) on the shared WSL2 host.
 - **Proposed fix:** `AGENTS.md §1` → state that PERF-1 wall-time gates are measured on an idle `4c/8t` host and report host load with the timing; or re-baseline the timing gate if shared-host runs persist.
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` §1 (unloaded `UX-1` Drift Audit re-timing confirmed `npm test` `39.08 s` wall / `38.65 s` Vitest `<= 44 s` at load `0.86` and `test:gpu:ci` `90.57 s` wall / `89.95 s` Vitest `<= 100 s` at load `2.69`, proving zero `UX-1` regression)
 
 ### 2026-12-22 | UX-1 | minor | tooling
 - **Agent:** worker · dsh (deepseek-flash)
@@ -796,4 +796,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Tracked the returned background job id and waited via `job_output` until it exited `0` with `12/12 KILLED`.
 - **Suspected cause:** Harness bash tool hard cap at 600 s overriding the requested `timeoutMs`.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` → note the 600 s foreground cap and recommend splitting mutation batches to <= 1–2 specs or collecting the background job id.
-- **Status:** open
+- **Status:** adopted → `docs/AGENT-COMMANDS.md` §Mutation Gate (`600 s` `worker:dsh` bash foreground cap note)
