@@ -91,7 +91,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **45** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **46** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **47** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
+| **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **49** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
 | **50** | **`DOCS-2`** | `DONE` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
 | **51** | **`TOOLS-3`** | `READY` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2`, `TOOLS-7` | `REL-0` | Gemini Argon | `Normal` | `High` |

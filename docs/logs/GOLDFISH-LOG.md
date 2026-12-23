@@ -412,3 +412,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The Goldfish guard's search roots omit root files this phase edits (same family as the UX-0 and UX-1 entries), and it denies the `!ladder.ts` glob and the `docs/audits` listing. The slice has no Stage headings (also reported under 6.0, 6D, PERF-1 and UX-1).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `README.md` and `.graphifyignore` to the searchable roots, and allow a Glob for `<ID>-mutants.json` under `docs/audits`. `scripts/goldfish-guard.mjs` → do not deny negated globs such as `!ladder.ts`. `docs/ladder/phases/DOCS-2.md` → state the milestone and dependency statuses in the slice, and whether a mutants spec exists.
 - **Status:** adopted → `docs/ladder/phases/DOCS-2.md` (`b886e20`, verbatim live `INDEX.md` milestone table and `Mutation Regression: none`); scheduled → `TOOLS-3` (`SEARCHABLE_ROOT` expansion for `README.md`/`.graphifyignore`, `docs/audits` `<ID>-mutants.json` Glob, and negated glob handling in `scripts/goldfish-guard.mjs`); duplicate of `6.0`/`6A-R`/`6D` (Stage-heading fallback already in `references/goldfish-contract.md`)
+
+### 2026-12-23 | CI-2 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-6
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase CI-2.
+- **Friction:** G2 reported that the search guard blocked a Grep on `.graphifyignore` and a Glob for `CI-2*` under `docs/audits/`. G4 reported the same `docs/audits` Glob denial. G5 reported a denied Grep on `.gitignore`, which the slice references, and the same Glob denial. G1 and G3 reported none. All five stages returned a stage file path on the first launch with no restarts. Counts returned: G1 0/1/5, G2 0/2/5, G3 0/2/0, G4 1/7/2, G5 0/2/1 (Blocker/Major/Nit).
+- **Impact:** No restarts. G2 and G5 used Read in place of the denied Grep, and G4 used an exact-filename Glob.
+- **Workaround:** Read `.graphifyignore` and `.gitignore` directly; Glob the exact mutants-spec filename.
+- **Suspected cause:** The Goldfish guard's search roots omit `.gitignore` and `.graphifyignore`, and it denies a `<ID>*` Glob under `docs/audits` (same family as the DOCS-2 entry, scheduled to `TOOLS-3`).
+- **Proposed fix:** `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `.gitignore` and `.graphifyignore` to the searchable roots, and allow a `<ID>*` Glob under `docs/audits`.
+- **Status:** open
