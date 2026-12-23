@@ -806,4 +806,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Re-ran `stripMdDecorations` after stripping trailing parentheticals, passed `maxBoxes = 0` to verify the impossible-budget throw, and invoked `node_modules/.bin/tsx` directly in `roadmap.test.ts`.
 - **Suspected cause:** New script/test oversight; no repo doc or tooling defect.
 - **Proposed fix:** `none` — fixed cleanly within `DOCS-2` scope; consider keeping `node_modules/.bin/tsx` as the documented pattern for CLI subprocess tests under Node 24.
-- **Status:** open
+- **Status:** adopted → `70a4e26` (`scripts/roadmap.ts`, `tests/scripts/roadmap.test.ts`)
