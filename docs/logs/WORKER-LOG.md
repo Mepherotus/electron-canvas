@@ -826,4 +826,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Limited the copied fixture tree to `LICENSE`, manifests/lockfiles, `src/`, `scripts/`, `bench/`, `index.html`, `lessons/index.json`, and the CLA/companion docs; kept live-repo coverage unchanged.
 - **Suspected cause:** `scripts/audit-release.mjs` requires `git ls-files` over a full tree and the handoff requires one planted-violation fixture per check class, so a naive per-test full-tree clone multiplies I/O and scan cost.
 - **Proposed fix:** `tests/scripts/release-hygiene.test.ts` / future handoff templates -> document a minimal check-relevant fixture file set instead of cloning the full repository for every planted-violation case.
-- **Status:** open
+- **Status:** adopted → `b10216e` (`tests/scripts/release-hygiene.test.ts` trimmed fixture copy reduced standalone runtime from `13.9 s` to `3.1 s`, keeping `npm test` Vitest duration `43.89 s <= 44 s` at unloaded `loadavg 0.21 -> 4.56`)

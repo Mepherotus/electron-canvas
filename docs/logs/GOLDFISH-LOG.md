@@ -431,4 +431,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G5 inferred the release status from the README; none reported for the unverified claims.
 - **Suspected cause:** Goldfish search roots and tool set (Read, Grep, Glob, Write) do not cover a phase whose claims concern logs, audit receipts and git tracked state; the slice omits the `Release` field; the dispatch has no skip marking for G3.
 - **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` and the phase slice builder → include the `Release` field in the slice, attach precomputed tracked/ignored and PII-scan results for release or licensing phases, and let the dispatch mark G3 skippable when no `src/` logic, ADR or oracle is touched.
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (include `Release` field in phase slice, attach precomputed tracked/PII scans for release/licensing phases, and support non-physics G3 skip flag in `.agents/tools/repo-tools/src/core.mjs`, aligned with `UX-1`/`DOCS-2`/`CI-2` triage)
