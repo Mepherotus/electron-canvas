@@ -1,16 +1,16 @@
 ## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
 
 * **Phase ID:** `REL-0`
-* **Status:** BLOCKED (CI-2, DOCS-2, PHYS-3)
+* **Status:** READY
 * **Release:** v2.0
 * **Roadmap:** AGPL-3.0 licensing, source disclosure notice, pre-release privacy audit, and public hosting
-* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6`
+* **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-6`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**
   * **Goal:** nothing becomes public before it is legally and hygienically clean; then the repository and the hosted app go public together.
-  * **Stage A, AGPL-3.0 compliance (absorbs the licensing items formerly in `7A`):** canonical AGPLv3 text in `LICENSE`; `"license": "AGPL-3.0-or-later"` in `package.json`; `SPDX-License-Identifier: AGPL-3.0-or-later` in the entry points (`src/webgpu/engine.ts`, `src/ui/app.ts`, `index.html`); `THIRD-PARTY-NOTICES.md` listing every dependency that ships in `dist/app.js`, with its license verified compatible (dev-only tools listed separately); the §13 notice `#agpl-source-notice` inside `#dialog-why-world` linking to `https://github.com/Mepherotus/electron-canvas` and naming the commit SHA of the deployed build (from `CI-2`).
+  * **Stage A, AGPLv3 compliance & FSFE `FLA-2.0` contributor governance (absorbs the licensing items formerly in `7A`):** full GNU AGPLv3 compliance (Sections 0, 1, 4, 5, 6, 13): canonical AGPLv3 text in `LICENSE`; verified `"license"` field in `package.json`; `SPDX-License-Identifier` coverage across source/script/entry files; `THIRD-PARTY-NOTICES.md` listing every dependency that ships in `dist/app.js` (confirming `0` bundled runtime npm deps, with dev-only tools listed separately); the interactive/deployed §6 & §13 notice (`#agpl-source-notice` / build-script banners in `scripts/build-pages.mjs` and `scripts/build-singlefile.mjs`) linking to `https://github.com/Mepherotus/electron-canvas` and naming the commit SHA of the deployed build (from `CI-2`); and **FSFE Fiduciary Licence Agreement 2.0 (`FLA-2.0`)** contributor governance (`CLA.md`, git-backed `CLA-SIGNATURES.md`, and a fork-safe read-only `cla-check` job in `.github/workflows/ci.yml`; see `docs/KNOWN-INCONSISTENCIES.md` §4 `D3`).
   * **Stage B, leak check:** no tracked file or `_site/` file contains `.agent/`, `artifacts/`, `.graphify_*`, `graphify-out/` caches, personal paths (`/home/<user>`, `C:\\Users\\<user>`), e-mail addresses or tokens; scan the full git history for secrets (e.g. `gitleaks` run in a disposable clone); confirm `.gitignore` covers agent scratch. Findings are fixed (or history rewritten only with the owner's explicit decision) before Stage C.
-  * **Stage C, go public (owner action, stop and ask first):** make `Mepherotus/electron-canvas` public, and on the same day the pipeline repository from `TOOLS-3`. Stages A and B also run on the pipeline repository, with MIT in place of AGPL (MIT `LICENSE`, dependency licenses, leak and secret scan of its history).
+  * **Stage C, go public (owner action, stop and ask first):** make `Mepherotus/electron-canvas` public (`TOOLS-3` is deferred behind `7A`, so no standalone pipeline repository is published or cross-linked here).
   * **Stage D, enable Pages (owner approval, stop and ask first):** `gh api -X POST repos/Mepherotus/electron-canvas/pages -f build_type=workflow`; run the `CI-2` workflow once; verify the site root and `/preview/` load in a WebGPU browser (`scripts/cdp-visual-check.mjs` cannot target a non-`127.0.0.1` host, so the owner or a manual Chrome check confirms the live URLs).
   * **Exit criteria:** Stage A tests pass; Stage B report is empty; the repo is public; both Pages URLs load the app with no fallback overlay; `npm run ladder note REL-0` records the URLs.
 * **Architectural / Design Description:**
@@ -23,7 +23,7 @@
   ```markdown
   Run **Phase REL-0: Pre-Release AGPL Compliance & Public Hosting** according to this handoff file.
 
-  1. Stage A: licensing files, SPDX headers, `THIRD-PARTY-NOTICES.md`, the §13 notice with commit SHA, and the release-readiness test.
+  1. Stage A: AGPLv3 licensing files, SPDX headers, `THIRD-PARTY-NOTICES.md`, §6/§13 interactive notice and build-script banners with commit SHA, FSFE `FLA-2.0` governance (`CLA.md`, `CLA-SIGNATURES.md`, fork-safe `cla-check` in `ci.yml`), and the release-readiness test.
   2. Stage B: leak and secret scan of the tree, `_site/` and git history; fix findings; record the report with `npm run ladder note REL-0`.
   3. Verify the `7A` release rule: list every lesson in `lessons/index.json` and its Tier-2 contract status; any lesson with an `it.fails` contract is reported to the owner for a hold-back decision.
   4. Stage C: STOP. Ask the owner to make the repository public (or to approve doing it). Continue only after the answer.

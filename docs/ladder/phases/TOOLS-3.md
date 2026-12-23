@@ -1,12 +1,12 @@
 ## Phase `TOOLS-3`: Extract the Elephant Ladder Pipeline into a Separate MIT Repository
 
 * **Phase ID:** `TOOLS-3`
-* **Status:** READY
+* **Status:** BLOCKED (7A)
 * **Release:** internal
-* **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`, `TOOLS-7`
-* **Depended On By (Downstream):** `REL-0`
+* **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A`
+* **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**
-  * **Goal (owner decision, 2026-11-10):** publish the Elephant / Goldfish / Worker ladder pipeline as its own MIT-licensed repository, released on the same day as Electron Canvas v2.0. Electron Canvas then consumes it as a dependency instead of carrying its own copy.
+  * **Goal (owner decision, 2026-11-10; paused behind `7A` on 2026-12-23):** publish the Elephant / Goldfish / Worker ladder pipeline as its own MIT-licensed repository after Electron Canvas v2.0 ships (`7A`). Electron Canvas then consumes it as a dependency instead of carrying its own copy.
   * **Deliver:**
     * A new repository (working name `Mepherotus/elephant-ladder`; owner confirms the name) containing the generic pipeline, an MIT `LICENSE`, a README with a quickstart on a toy project, and its own CI (typecheck, tests).
     * Electron Canvas wired to it (npm package from the git URL or a tagged release; git submodule only if packaging fails) with its project rules supplied as configuration, and every existing command (`npm run ladder`, `elephant:pack`, `mutation:*`, `models:*`, `goldfish:*`, `worker:*`, `elephant:*`) still working.
@@ -19,7 +19,7 @@
   * **Licensing:** the owner is the sole copyright holder, so the extracted files can be relicensed MIT in the new repository while their copies in Electron Canvas history stay AGPL. Confirm at the code-fit pass that no file to be extracted contains third-party code under a copyleft license, and record each dependency's license in the new repository.
   * **History:** extract with `git filter-repo --path ...` in a disposable clone so the new repository keeps the pipeline's history; run the same secret and personal-path scan as `REL-0` Stage B on the extracted history before anything is pushed. If the scan cannot be made clean, start the new repository from a single squashed commit instead.
   * **Genericization:** strip hard-coded Electron Canvas names, paths (`/home/...`, `C:\\temp\\...`), the `electron-canvas` plugin namespace and physics vocabulary from the extracted code and docs; replace them with config keys and neutral examples. Electron Canvas keeps a thin config file (e.g. `ladder.config.ts`) holding its rules.
-  * **Sequenced after `TOOLS-2` and `DOCS-2`** because both edit `scripts/ladder.ts`, and before `REL-0`, which checks and publishes both repositories together. Creating the GitHub repository is outward-facing: the worker stops and asks the owner before `gh repo create` and before the first push, and the new repository stays private until `REL-0` Stage C.
+  * **Sequenced after `TOOLS-2`, `DOCS-2`, `TOOLS-7`, and `7A`** (paused behind `7A` on 2026-12-23 so v2.0 ships directly via `REL-0` → `7A`). Creating the GitHub repository is outward-facing: the worker stops and asks the owner before `gh repo create` and before the first push.
 * **Prompt Metadata:**
   * **Model:** `Gemini Argon` | **Mode:** `Normal` | **Effort:** `High` | **Budget:** `< 120 tasks`
 * **Prompt for the Implementation Agent:**
@@ -36,3 +36,4 @@
 * **Missing Information / TODOs:**
   * **Checkpoint `TOOLS-3-1`:** Owner confirms the new repository name and that the shared ladder tooling (the Hub, Antigravity and Claude dispatch) may be documented publicly; any part the owner wants private stays in Electron Canvas.
   * **[Handoff Note]:** DOCS-2 DONE: scripts/ladder.ts adds CONFIG.requireRelease (true) & CONFIG.allowedReleases, PhaseNode.release/roadmap, validateLadder options override, and scaffold --release/--roadmap; keep scripts/roadmap.ts project-specific or optional.
+  * **[Handoff Note]:** Paused by operator decision (2026-12-23): deferred behind 7A so Electron Canvas ships v2.0.0 directly via REL-0 -> 7A without blocking on standalone Elephant-Ladder extraction.
