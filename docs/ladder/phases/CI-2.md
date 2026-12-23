@@ -1,7 +1,7 @@
 ## Phase `CI-2`: GitHub Pages Deployment Workflow & Preview Channel
 
 * **Phase ID:** `CI-2`
-* **Status:** READY
+* **Status:** DONE
 * **Release:** v2.0
 * **Roadmap:** Hosted GitHub Pages web app with stable release and live preview channels
 * **Depends On (Upstream):** `TOOLS-2`

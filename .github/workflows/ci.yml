@@ -1,4 +1,4 @@
-# Continuous Integration on push to main and on pull requests.
+# Continuous Integration on push to main, release tags (v*), and pull requests.
 #
 # Local-only suites NOT run in CI:
 # - Full GPU suite (`bash scripts/test-gpu.sh` / `npm run test:gpu`): CI runs `npm run test:gpu:ci` via headless Dawn + Mesa `llvmpipe` (`gpu-smoke`), while the full `npm run test:gpu` suite stays local-only.
@@ -9,6 +9,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:

@@ -102,18 +102,17 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **47 of 56 phases done** (24/31 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **48 of 56 phases done** (25/31 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD
   classDef done fill:#1a7f37,stroke:#116329,color:#ffffff
   classDef in_progress fill:#9a6700,stroke:#7d4e00,color:#ffffff
   classDef planned fill:#0969da,stroke:#0550ae,color:#ffffff
-  subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 24/27 done"]
-    v2_0_done["Completed: 24 user-facing features"]:::done
-    v2_0_1["Hosted GitHub Pages web app with stable release and…"]:::planned
-    v2_0_2["AGPL-3.0 licensing, source disclosure notice,…"]:::planned
-    v2_0_3["Public v2.0 documentation, release notes, and…"]:::planned
+  subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 25/27 done"]
+    v2_0_done["Completed: 25 user-facing features"]:::done
+    v2_0_1["AGPL-3.0 licensing, source disclosure notice,…"]:::planned
+    v2_0_2["Public v2.0 documentation, release notes, and…"]:::planned
   end
   subgraph v2_1["v2.1 — Target: TBD (estimate) · 0/3 done"]
     v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
@@ -129,7 +128,7 @@ flowchart TD
 
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
-| v2.0 | January 2027 | 24/27 done |
+| v2.0 | January 2027 | 25/27 done |
 | v2.1 | TBD | 0/3 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->

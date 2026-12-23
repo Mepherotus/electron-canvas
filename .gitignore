@@ -8,6 +8,7 @@ dist/
 build/
 .vite/
 bench/dist/
+_site/
 
 # Environment files
 .env.local

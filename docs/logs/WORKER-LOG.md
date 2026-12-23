@@ -807,3 +807,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** New script/test oversight; no repo doc or tooling defect.
 - **Proposed fix:** `none` — fixed cleanly within `DOCS-2` scope; consider keeping `node_modules/.bin/tsx` as the documented pattern for CLI subprocess tests under Node 24.
 - **Status:** adopted → `70a4e26` (`scripts/roadmap.ts`, `tests/scripts/roadmap.test.ts`)
+
+### 2026-12-23 | CI-2 | minor | workflow
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Implement dual-channel GitHub Pages staging (`scripts/build-pages.mjs`), local Intel Chrome smoke (`scripts/smoke-pages.mjs`), CI/Pages workflows, tests and the Step 3 verification gate.
+- **Friction:** `npm run roadmap -- --check` in the Step 3 gate failed before `ladder done CI-2` with `docs/ROADMAP.md is out of date; run npm run roadmap` and `README.md is out of date; run npm run roadmap`, because `ladder start CI-2` changed the phase from READY to IN_PROGRESS and `scripts/roadmap.ts` renders IN_PROGRESS as `In Progress`, while the committed generated roadmap was produced while CI-2 was still READY.
+- **Impact:** One gate retry (~1 min); no code change was needed.
+- **Workaround:** Ran `npm run roadmap` to sync the generated roadmap with the IN_PROGRESS ladder state, then reran the full Step 3 gate green; the post-`done` refresh regenerates it for DONE.
+- **Suspected cause:** Phase handoff Step 3 lists `npm run roadmap -- --check` before the post-closeout `npm run roadmap` refresh; any phase whose `start` changes READY to IN_PROGRESS invalidates the generated roadmap.
+- **Proposed fix:** `phase handoff Step 3` / phase template → run `npm run roadmap` immediately after `ladder start <ID>` (or move `roadmap -- --check` to post-`done` only) so the pre-done gate checks a synchronized generated roadmap.
+- **Status:** open

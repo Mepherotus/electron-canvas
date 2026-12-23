@@ -869,7 +869,7 @@ describe('graphify daemon', () => {
       'docs/IMPLEMENTATION-LADDER.md', 'docs/ladder/INDEX.md', 'docs/ladder/phases/7A.md', 'docs/ROADMAP.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
       'docs/EXTERNAL-ELEPHANT-WORKFLOW.md', 'docs/AGENT-COMMANDS.md', 'docs/ELEPHANT-LADDER-DOGFOOD-LOG.md', 'artifacts/elephant-pack-6B.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
       '.agents/plugins/electron-canvas/rules/AGENTS.md', '.agent/skills/x/SKILL.md', '.claude/settings.json',
-      '.mutation-lock.json', '.mutation-backup/x.orig', '.graphify-watch.log', '.graphify-watch.pid', 'node_modules/a/b.js', 'dist/app.js', 'graphify-out/graph.json',
+      '.mutation-lock.json', '.mutation-backup/x.orig', '.graphify-watch.log', '.graphify-watch.pid', 'node_modules/a/b.js', 'dist/app.js', '_site/probe.md', '_site/index.html', 'graphify-out/graph.json',
       'src/a.ts.tmp.123', 'src/.hidden/a.ts', 'src/types.d.ts', 'LICENSE', 'feasibility/results/q.json', 'feasibility/run.ts', 'lessons/l01.json', '',
     ];
     for (const p of skipped) expect(isRelevant(p), p).toBe(false);

@@ -32,6 +32,7 @@ node_modules/
 dist/
 build/
 bench/dist/
+_site/
 coverage/
 .git/
 .codegraph/
