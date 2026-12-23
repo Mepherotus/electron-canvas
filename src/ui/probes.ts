@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window signal smoothing, and real-time oscilloscope time plot.
  * @scope

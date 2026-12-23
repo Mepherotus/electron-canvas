@@ -15,8 +15,10 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import {
+  BUILD_SHA_META_NAME,
   DEFAULT_SHARE_OUT_DIR,
   assertSelfContainedHtml,
+  buildAgplBanner,
   buildSingleFile,
   escapeInlineScript,
   inlineAppBundle,
@@ -44,6 +46,16 @@ describe('build-singlefile contract header & CLI parsing', () => {
   it('passes auditHeaderSource with zero findings', () => {
     const src = readFileSync(resolve('scripts/build-singlefile.mjs'), 'utf8');
     expect(auditHeaderSource('scripts/build-singlefile.mjs', src)).toEqual([]);
+  });
+
+  it('builds the preserved AGPL banner for hex SHAs and falls back to the repository root for non-hex SHAs', () => {
+    expect(buildAgplBanner('abc1234')).toBe(
+      '/*! Electron Canvas (abc1234) | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: https://github.com/Mepherotus/electron-canvas/tree/abc1234 */',
+    );
+    expect(buildAgplBanner('unknown')).toBe(
+      '/*! Electron Canvas | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: https://github.com/Mepherotus/electron-canvas */',
+    );
+    expect(buildAgplBanner('unknown')).not.toContain('/tree/unknown');
   });
 
   it('parses --phase, --out-dir, and EC_SHARE_OUT_DIR defaults, and rejects invalid arguments', () => {
@@ -122,6 +134,27 @@ describe('HTML inlining, escaping, title stamping, and fail-closed guards', () =
     expect(closingTags).toHaveLength(2);
   });
 
+  it('stamps AGPL notice slots on real index.html with hex pinning, non-hex fallbacks, ec-build-sha meta, and fails closed on missing slots', () => {
+    const realHtml = readFileSync(resolve('index.html'), 'utf8');
+    const out = inlineAppBundle(realHtml, '(()=>{})();', { phase: null, shortSha: 'abc1234' });
+    expect(out).toContain('id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas/tree/abc1234"');
+    expect(out).toContain('id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/abc1234/LICENSE"');
+    expect(out).toContain('<code id="agpl-build-sha">abc1234</code>');
+    expect(out).toContain(`<meta name="${BUILD_SHA_META_NAME}" content="abc1234" />`);
+    expect(out.indexOf(`name="${BUILD_SHA_META_NAME}"`)).toBeLessThan(out.indexOf('</head>'));
+
+    const fallback = inlineAppBundle(realHtml, '(()=>{})();', { phase: null, shortSha: 'unknown' });
+    expect(fallback).toContain('id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas"');
+    expect(fallback).toContain('id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/main/LICENSE"');
+    expect(fallback).toContain('<code id="agpl-build-sha">unknown</code>');
+    expect(fallback).not.toContain('/tree/unknown');
+    expect(fallback).toContain(`<meta name="${BUILD_SHA_META_NAME}" content="unknown" />`);
+
+    expect(() => inlineAppBundle(realHtml.replace('id="agpl-build-sha"', 'id="other-build-sha"'), '(()=>{})();', { phase: null, shortSha: 'abc1234' })).toThrow(/agpl-build-sha/);
+    expect(() => inlineAppBundle(realHtml.replace('id="agpl-source-link"', 'id="other-source-link"'), '(()=>{})();', { phase: null, shortSha: 'abc1234' })).toThrow(/agpl-source-link/);
+    expect(() => inlineAppBundle(realHtml.replace('id="agpl-license-link"', 'id="other-license-link"'), '(()=>{})();', { phase: null, shortSha: 'abc1234' })).toThrow(/agpl-license-link/);
+  });
+
   it('fails closed when external <script src=...>, <script type="module">, or <link rel="stylesheet" href=...> remains', () => {
     const withExtScript = MINIMAL_HTML.replace('</body>', '  <script src="./vendor.js"></script>\n</body>');
     expect(() => inlineAppBundle(withExtScript, '(()=>{})();', { phase: 'TOOLS-4', shortSha: '222d3cb' })).toThrow(
@@ -178,6 +211,7 @@ describe('HTML inlining, escaping, title stamping, and fail-closed guards', () =
       target: 'es2022',
       write: false,
     });
+    expect((capturedOptions as { banner?: { js?: string } } | null)?.banner?.js).toBe(buildAgplBanner('222d3cb'));
     expect(result).toMatchObject({
       ok: true,
       phase: 'TOOLS-4',

@@ -53,6 +53,31 @@ jobs:
       - name: Build bundle
         run: npm run build
 
+  cla-check:
+    name: CLA Check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check CLA signature against the base-branch checker
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:scripts/check-cla.mjs" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/check-cla.mjs" > /tmp/check-cla-base.mjs
+            node /tmp/check-cla-base.mjs --author "$PR_AUTHOR" --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            node scripts/check-cla.mjs --author "$PR_AUTHOR" --base "$BASE_SHA" --head "$HEAD_SHA"
+          fi
+
   gpu-smoke:
     name: Headless Dawn + llvmpipe GPU Smoke Suite
     runs-on: ubuntu-latest

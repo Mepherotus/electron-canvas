@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/server-info.js — CLI utility for querying the active LAN server's PID liveness, port, local URL, and LAN network URLs from `.server-info.json`.
  * @scope

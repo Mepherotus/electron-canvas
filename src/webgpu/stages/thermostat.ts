@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/thermostat.ts — Executes GPU compute passes for Newtonian nuclear Langevin thermalization, Dunkel–Hänggi relativistic electron Langevin thermalization, step counter advancement, and diagnostic probe reductions.
  * @scope Owns `WGSL_THERMOSTAT` (`thermostatNuclei`, `thermostatElectrons`, `finishStep`, `reduceDiagnostics`) and `ThermostatStage`.

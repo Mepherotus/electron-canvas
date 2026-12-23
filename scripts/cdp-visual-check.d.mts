@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for `scripts/cdp-visual-check.mjs`. */
 
 export interface Viewport {

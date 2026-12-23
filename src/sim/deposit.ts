@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/deposit.ts — Deposits initial and morphed particle charges onto the 2D `SetupGrid` charge-density array (`rho`).
  * @scope Owns Cloud-in-Cell bilinear charge deposition (`depositCharge`).

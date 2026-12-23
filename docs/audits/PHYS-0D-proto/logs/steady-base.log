@@ -1,5 +1,0 @@
-STEADY base seed=1 L03 T_wire(step2)=0.4281 T_wire(step0)=0.3701 | L04 V_cap(step1)=3.834 V_cap(step0)=3.524 I_in(step0)=-0.299 | L05 |mean V_switch|=0.742 mean|V_switch|=0.742 mean|I_coil|=1.088
-STEADY base seed=2 L03 T_wire(step2)=0.5116 T_wire(step0)=0.3493 | L04 V_cap(step1)=3.948 V_cap(step0)=3.605 I_in(step0)=-0.201 | L05 |mean V_switch|=0.762 mean|V_switch|=0.762 mean|I_coil|=1.255
-STEADY base seed=3 L03 T_wire(step2)=0.4909 T_wire(step0)=0.3679 | L04 V_cap(step1)=3.836 V_cap(step0)=3.185 I_in(step0)=-0.440 | L05 |mean V_switch|=0.833 mean|V_switch|=0.833 mean|I_coil|=1.375
-STEADY base seed=4 L03 T_wire(step2)=0.5485 T_wire(step0)=0.4315 | L04 V_cap(step1)=3.835 V_cap(step0)=3.341 I_in(step0)=-0.149 | L05 |mean V_switch|=0.815 mean|V_switch|=0.815 mean|I_coil|=1.304
-STEADY base seed=5 L03 T_wire(step2)=0.4767 T_wire(step0)=0.3635 | L04 V_cap(step1)=3.884 V_cap(step0)=3.431 I_in(step0)=-0.341 | L05 |mean V_switch|=0.757 mean|V_switch|=0.757 mean|I_coil|=1.162

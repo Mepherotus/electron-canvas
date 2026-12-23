@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/bandProfile.ts — Live 1D Band & Potential Profile sampler and renderer for the bottom oscilloscope dock.
  * @scope

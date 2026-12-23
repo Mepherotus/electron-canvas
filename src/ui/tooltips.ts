@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/tooltips.ts — 1-second stationary hover tooltip controller displaying didactic plain-language explanations for UI controls without canvas occlusion during active pointer movement.
  * @scope

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/renderer.ts — Renders material grids, smoothed potential maps, electromagnetic vector/scalar fields, bond springs, hole rings, and cometed particles directly from GPU storage buffers with zero CPU readback.
  * @scope Re-exports `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` from `./wgsl/renderShaders.js`; owns `CanvasRenderer` (`create`, `rebindState`, `renderToView`, `destroy`).

@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/export-wgsl-index.ts — Generates `docs/generated/WGSL-INDEX.md`, a Markdown index of every WGSL module embedded in TypeScript template literals.
  * @scope Owns `collectWgslModules` (with an optional `readSource` override, so a caller can scan text that is not on disk), `parseWgsl`, `renderWgslIndex`, and a standalone entry point; normally invoked through `scripts/export-graph-docs.ts` (`npm run graph:docs`). Finds top-level `WGSL_*` template-literal constants under `src/webgpu/` with the TypeScript compiler API, records their `${WGSL_*}` composition, and extracts entry points, bindings, structs (with offset comments), module constants, workgroup memory and functions. It exists so the Graphify knowledge graph can index the shader layer, which neither Graphify nor CodeGraph parse inside template literals.

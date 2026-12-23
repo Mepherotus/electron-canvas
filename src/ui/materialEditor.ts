@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/materialEditor.ts — DOM injection, event wiring, and telemetry synchronization for the Teacher Material Editor drawer.
  * @scope Owns `MATERIAL_EDITOR_LABELS`, `ensureMaterialEditorDOM`, and `syncMaterialEditorUI`.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module bench/browser.ts — Browser UI harness for running F7 and F5 WebGPU throughput benchmarks and exporting JSON results.
  * @scope

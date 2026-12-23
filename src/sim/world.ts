@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/world.ts — Defines simulation world physical parameters, default constants, and the triple numerical stability verification gate.
  * @scope Owns `WorldSettings`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, `StabilityReport`, `StabilityError`, `computeMinStableTemperature`, `checkStability`, and `resolveWorldSettings`.

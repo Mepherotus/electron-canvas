@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/poisson.ts — Solves the 2D electrostatic Poisson equation for Gauss-consistent field initialization and full-domain Dirichlet potential relaxation.
  * @scope Owns `PoissonResult`, `solvePoissonInit`, `solvePoissonDelta`, `relaxDirichletPhi`, and `gaussError` over `SetupGrid`.

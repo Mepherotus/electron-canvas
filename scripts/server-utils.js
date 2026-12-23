@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/server-utils.js — Shared OS network interface discovery, `.server-info.json` persistence, and POSIX PID liveness probing utilities.
  * @scope

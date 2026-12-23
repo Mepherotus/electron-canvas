@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for conservative valence-bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping with exact total energy + relativistic momentum conservation including local nuclear core and Fermi chemical potentials.
  * @scope Owns `WGSL_BOND_HELPERS` (`isConductorCode`, `isSemiconductorCode`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `fermiSitePass`, `fermiNodeInvA`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `wonNeighborhood3x3`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`), `WGSL_BONDS` (`resetClaims`, `freeingChoose`, `freeingApply`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`) and `BondStage`.

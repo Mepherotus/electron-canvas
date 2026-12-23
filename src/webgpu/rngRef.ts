@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/rngRef.ts — Implements the CPU TypeScript reference for the counter-based `pcg4d` hash, `uniform01` float conversion, and Box-Muller `normalPair` Gaussian sampling used in WGSL compute shaders.
  * @scope Owns `pcg4d`, `uniform01`, and `normalPair` pure functions.

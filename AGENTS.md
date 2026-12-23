@@ -22,7 +22,7 @@ Rules for every agent on every turn. Role rules: `.agents/plugins/electron-canva
 - Coordinates are continuous and y-up: `j = 0` is the bottom row; cell `(i, j)` spans `[i, i+1) x [j, j+1)`.
 
 ## 3. Code Invariants
-- **Headers:** every source file opens with `@module <repo-relative path> — <description>`, `@scope`, `@anti-scope`, `@invariants` (one line each: `- WHEN … THE <module> SHALL …`), one `@see <relative path>` per line. Read it before editing. A change that alters a contract updates the header in the same step.
+- **Headers:** every source file opens with `// SPDX-License-Identifier: AGPL-3.0-only` on line 1 (line 2 immediately after `#!...` for shebang scripts), followed by `/** @module <repo-relative path> — <description>`, `@scope`, `@anti-scope`, `@invariants` (one line each: `- WHEN … THE <module> SHALL …`), one `@see <relative path>` per line. Read it before editing. A change that alters a contract updates the header in the same step.
 - **ADRs:** never rewrite; append `## Amendment (<Month YYYY>) — <topic>` and say what it supersedes. Cite the symbol and file of a tuned constant, not its value.
 - **Operator locality:** `push`, `bondEvents`, `pump`, `deposit`, `advanceE` and `thermostat` read only local fields, particle state and site materials (carve-out: the 1-workgroup `solveTheveninDrive` boundary-circuit scalar reduction in `src/webgpu/stages/fields.ts` reduces collocated exterior bridge EMF in VRAM with zero CPU readback).
 - **Zero readback:** no GPU-to-CPU staging readback in playback. Diagnostics reduce in VRAM and are sampled through double-buffered staging (ADR-0017).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
  * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `yeeSubBoxMagneticFlux`, `yeeSubBoxMagneticEnergy`, `yeeSubBoxElectricCirculation`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.

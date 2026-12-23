@@ -1,4 +1,0 @@
-K=0 | I mean -0.1049 seeds [-0.039, -0.166, -0.109]
-K=0.6 base | I mean -0.0045 seeds [-0.002, 0.053, -0.064]
-K=0.6 force only | I mean -0.0469 seeds [-0.036, -0.077, -0.027]
-K=0.6 no force, gates on | I mean -0.0387 seeds [0.014, -0.150, 0.020]

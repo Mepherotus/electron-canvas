@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/export-audit-artifacts.mjs — Writes Markdown for an external reviewer: `review/` files that each fit its retrieval window, and large reference bundles in `snapshots/`.
  * @scope Owns `CONFIG`, the `npm run audit:export` entry point and its `--review <path>` and `--phase <ID>` options.

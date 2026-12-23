@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/measure.ts — Headless multi-seed GPU-only measurement CLI and CDP browser runner (single-tab and persistent LPT worker-tab pool) for lesson presets through `SimulationController` and `WebGPUEngine`.
  * @scope Owns `DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`, `DEFAULT_WORKER_POLL_MS`, `BrowserRunnerOptions`, `ChromeLessonContractsPoolOptions`, `parseRtxWorkers`, `bundleBrowserEntry`, `runInChromeTab`, `runChromeMeasurement`, `runChromeLessonContracts`, `runMainWithEngine`, `main`, and re-exports the browser-safe measurement core (`MeasureOptions`, `MeasureReport`, `MEASURE_USAGE`, `getAdapterInfo`, `getAdapterString`, `parseMeasureArgs`, `runAppMeasurement`, `formatMeasureReport`, `stringifyWithNonFinite`, `parseWithNonFinite`, and replay/report types) from `scripts/measure-core.ts`.

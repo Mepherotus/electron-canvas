@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/diagnostics.ts — Evaluates static setup observables over `SetupGrid` and `Nuclei` (`regionTemperature`, `voltmeterSampleCount`, `voltageBetween`, `lineCurrent`, and `CrossingCounter`).
  * @scope Owns `Rect`, `regionTemperature`, `voltmeterSampleCount`, `voltageBetween`, `CrossingCounter`, and `lineCurrent`.

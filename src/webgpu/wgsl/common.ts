@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/wgsl/common.ts — Provides shared WGSL struct definitions, fixed-point atomic scaling constants, and grid/slot helper snippets for compute stages.
  * @scope Owns `WGSL_STRUCTS` (`CHARGE_SCALE`, `FORCE_SCALE`, `DEPOSIT_SNAP`, `SimParams`, `Electron`, `Nucleus`, `Spot`, `StepState`, `ProbeDef`, `ProbeDefs`), `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE` (`sampleE`, `sampleForceE`, `sampleB`), and `WGSL_SLOT_ANCHOR`.

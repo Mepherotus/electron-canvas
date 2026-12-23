@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/simState.ts — Constructs and maintains the solver-free TypeScript simulation setup state (`SimState`) for GPU upload, electrode refreshing, and cell morphing.
  * @scope Owns `SimState`, `initSimState`, `buildSimState`, `syncElectrodes`, `refreshElectrodes`, `setSource`, `setSwitchOpen`, `hasInsulatedGate`, `getGateVoltage`, `setGateVoltage`, `setSurroundingsTemperature`, `syncWorldParams`, and `advanceClock`; re-exports `computeMaxFreeDensity` from `scene.ts`.

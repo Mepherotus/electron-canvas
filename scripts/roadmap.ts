@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/roadmap.ts — Deterministic, strictly redacted public release roadmap generator backed by `docs/ladder/`.
  * @scope Owns `ROADMAP_START_MARKER`, `ROADMAP_END_MARKER`, `ROADMAP_DOC_REL`, `README_REL`, `PUBLIC_RELEASES`, `MAX_README_MERMAID_BOXES`, `RoadmapResult`, `parseMilestoneTargets`, `normalizePublicStatus`, `escapeMermaidLabel`, `renderMermaidRoadmap`, `renderReadmeRoadmapBlock`, `injectReadmeRoadmap`, `renderRoadmapDoc`, `runRoadmap`, and `main`.

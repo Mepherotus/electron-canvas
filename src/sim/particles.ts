@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/particles.ts — Provides Structure-of-Arrays (SoA) TypedArray storage containers for simulation electrons and lattice nuclei.
  * @scope Owns `ElectronBoundState`, `Electrons` (`x`, `y`, `vx`, `vy`, `bound`, `slot`) and `Nuclei` (`x`, `y`, `vx`, `vy`, `siteX`, `siteY`, `charge`, `mass`, `site`, `contactShielded`) classes and capacity doubling growth logic.

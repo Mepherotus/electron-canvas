@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/lessonExport.ts — Lossless experiment preset serialization, manifest indexing, and disk export engine.
  * @scope

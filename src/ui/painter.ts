@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/painter.ts — Grid-paint brush engine, Bresenham stroke interpolation, CAD box/wire/loop/stamp rasterization, material/doping placement, and interactive switch/electrode hit-testing.
  * @scope

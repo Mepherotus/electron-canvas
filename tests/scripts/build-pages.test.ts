@@ -40,6 +40,7 @@ import {
   PREVIEW_STORAGE_KEY,
   STABLE_LAST_PRESET_KEY,
   STABLE_STORAGE_KEY,
+  buildAgplBanner,
   buildPagesSite,
   createPreviewStoragePlugin,
   injectPagesHtml,
@@ -91,7 +92,19 @@ function gitIn(root: string, ...args: string[]): string {
   ).trim();
 }
 
-function fixtureHtml(marker: string): string {
+function fixtureHtml(marker: string, options: { notice?: boolean } = {}): string {
+  const notice = options.notice === true
+    ? [
+        '  <dialog id="dialog-why-world">',
+        '    <div id="liberties-list"></div>',
+        '    <div id="agpl-source-notice">',
+        '      <a id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/main/LICENSE">GNU AGPL-3.0-only</a>',
+        '      <a id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas">Corresponding Source</a>',
+        '      <code id="agpl-build-sha">dev</code>',
+        '    </div>',
+        '  </dialog>',
+      ].join('\n')
+    : '';
   return [
     '<!DOCTYPE html>',
     '<html lang="en">',
@@ -102,6 +115,7 @@ function fixtureHtml(marker: string): string {
     '</head>',
     '<body>',
     `  <div id="top-bar" data-marker="${marker}">${marker}</div>`,
+    ...(notice ? [notice] : []),
     '  <script type="module" src="./dist/app.js"></script>',
     '</body>',
     '</html>',
@@ -121,7 +135,7 @@ const FIXTURE_APP_TS = [
   '',
 ].join('\n');
 
-function createFixtureRepo(options: { marker?: string; register?: boolean } = {}): {
+function createFixtureRepo(options: { marker?: string; register?: boolean; notice?: boolean } = {}): {
   repo: TmpRepo;
   headCommit: string;
   headShort: string;
@@ -130,7 +144,7 @@ function createFixtureRepo(options: { marker?: string; register?: boolean } = {}
     scripts: ['scripts/build-pages.mjs'],
     nodeModules: true,
     files: {
-      'index.html': fixtureHtml(options.marker ?? 'head-v1'),
+      'index.html': fixtureHtml(options.marker ?? 'head-v1', { notice: options.notice === true }),
       'src/ui/share.ts': FIXTURE_SHARE_TS,
       'src/ui/app.ts': FIXTURE_APP_TS,
     },
@@ -171,6 +185,18 @@ describe('build-pages: contract header, CLI parsing & helpers', () => {
     expect(smokeSrc).toContain('@see ./build-pages.mjs');
     expect(smokeSrc).toContain('@see ./cdp-visual-check.mjs');
     expect(smokeSrc).toContain('@see ./gpu-session.mjs');
+  });
+
+  it('builds the preserved AGPL banner for hex SHAs and falls back to the repository root for non-hex SHAs', () => {
+    const pinned = buildAgplBanner('abc1234');
+    expect(pinned).toBe(
+      '/*! Electron Canvas (abc1234) | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: https://github.com/Mepherotus/electron-canvas/tree/abc1234 */',
+    );
+    const fallback = buildAgplBanner('unknown');
+    expect(fallback).toBe(
+      '/*! Electron Canvas | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: https://github.com/Mepherotus/electron-canvas */',
+    );
+    expect(fallback).not.toContain('/tree/unknown');
   });
 
   it('parses --out-dir and --check, defaults to _site, and rejects invalid arguments', () => {
@@ -317,6 +343,18 @@ describe('build-pages: injectPagesHtml contract', () => {
     expect(out).toContain('<div id="marker">price $& and $$</div>');
   });
 
+  it('stamps commit-pinned AGPL notice slots on the real index.html template and fails closed on missing slots', () => {
+    const realHtml = readFileSync(resolve('index.html'), 'utf8');
+    const out = injectPagesHtml(realHtml, { sha: 'abc1234', preview: false });
+    expect(out).toContain('id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas/tree/abc1234"');
+    expect(out).toContain('id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/abc1234/LICENSE"');
+    expect(out).toContain('<code id="agpl-build-sha">abc1234</code>');
+    expect(out).toContain('<meta name="ec-build-sha" content="abc1234" />');
+    expect(() => injectPagesHtml(realHtml.replace('id="agpl-build-sha"', 'id="other-build-sha"'), { sha: 'abc1234', preview: false })).toThrow(/agpl-build-sha/);
+    expect(() => injectPagesHtml(realHtml.replace('id="agpl-source-link"', 'id="other-source-link"'), { sha: 'abc1234', preview: false })).toThrow(/agpl-source-link/);
+    expect(() => injectPagesHtml(realHtml.replace('id="agpl-license-link"', 'id="other-license-link"'), { sha: 'abc1234', preview: false })).toThrow(/agpl-license-link/);
+  });
+
   it('fails closed on malformed templates, invalid SHAs, and double injection', () => {
     expect(() => injectPagesHtml(template, { sha: 'not-a-sha', preview: false })).toThrow(/Invalid build SHA/);
     expect(() => injectPagesHtml(template, { sha: 'abc12', preview: false })).toThrow(/Invalid build SHA/);
@@ -412,6 +450,10 @@ describe('build-pages: dual-channel staging in disposable git repos', () => {
     expect(previewJs).toContain(PREVIEW_LAST_PRESET_KEY);
     expect(previewJs).not.toContain(STABLE_STORAGE_KEY);
     expect(previewJs).not.toContain(STABLE_LAST_PRESET_KEY);
+    expect(rootJs).toContain(buildAgplBanner(headShort));
+    expect(previewJs).toContain(buildAgplBanner(headShort));
+    expect(rootJs).toContain('SPDX-License-Identifier: AGPL-3.0-only');
+    expect(previewJs).toContain(`/tree/${headShort}`);
 
     await expect(buildPagesSite({ root: repo.root, outDir: '.' })).rejects.toThrow(/protected/);
     await expect(buildPagesSite({ root: repo.root, outDir: 'src' })).rejects.toThrow(/protected/);
@@ -646,6 +688,46 @@ describe('verifyPagesSite: fail-closed rejections', () => {
       writeFileSync(file, readFileSync(file, 'utf8').split(PREVIEW_BANNER_TEXT).join('Preview'), 'utf8');
     });
     expectVerifyFailure(missingText, 'missing preview banner text');
+  });
+
+  it('rejects missing bundle AGPL banners, wrong commit-pinned URLs, and mismatched stamped notice links', async () => {
+    const noBanner = mutateSite((siteDir) => {
+      const file = join(siteDir, 'dist', 'app.js');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('SPDX-License-Identifier: AGPL-3.0-only', 'SPDX-License-Identifier: MIT'), 'utf8');
+    });
+    expectVerifyFailure(noBanner, 'missing AGPL-3.0-only SPDX banner');
+
+    const wrongTree = mutateSite((siteDir) => {
+      const file = join(siteDir, 'preview', 'dist', 'app.js');
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/\/tree\/[0-9a-f]{7,40}/i, '/tree/0000000'), 'utf8');
+    });
+    expectVerifyFailure(wrongTree, 'missing commit-pinned /tree/', 'preview/dist/app.js');
+
+    const created = createFixtureRepo({ marker: 'agpl-notice', notice: true });
+    await buildPagesSite({ root: created.repo.root });
+    const builtSite = join(created.repo.root, '_site');
+    expect(verifyPagesSite(builtSite).ok).toBe(true);
+    const builtRootHtml = readFileSync(join(builtSite, 'index.html'), 'utf8');
+    expect(builtRootHtml).toContain(`id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas/tree/${created.headShort}"`);
+    expect(builtRootHtml).toContain(`<code id="agpl-build-sha">${created.headShort}</code>`);
+
+    const badSourceLink = makeTempDir('ec-pages-agpl-source-');
+    cpSync(builtSite, badSourceLink, { recursive: true });
+    const sourceFile = join(badSourceLink, 'index.html');
+    writeFileSync(sourceFile, readFileSync(sourceFile, 'utf8').replace(`/tree/${created.headShort}`, '/tree/0000000'), 'utf8');
+    expectVerifyFailure(badSourceLink, 'agpl-source-link', 'expected');
+
+    const badLicenseLink = makeTempDir('ec-pages-agpl-license-');
+    cpSync(builtSite, badLicenseLink, { recursive: true });
+    const licenseFile = join(badLicenseLink, 'preview', 'index.html');
+    writeFileSync(licenseFile, readFileSync(licenseFile, 'utf8').replace(`/blob/${created.headShort}/LICENSE`, '/blob/main/LICENSE'), 'utf8');
+    expectVerifyFailure(badLicenseLink, 'agpl-license-link', 'expected');
+
+    const badSha = makeTempDir('ec-pages-agpl-sha-');
+    cpSync(builtSite, badSha, { recursive: true });
+    const shaFile = join(badSha, 'index.html');
+    writeFileSync(shaFile, readFileSync(shaFile, 'utf8').replace(`<code id="agpl-build-sha">${created.headShort}</code>`, '<code id="agpl-build-sha">deadbeef</code>'), 'utf8');
+    expectVerifyFailure(badSha, 'agpl-build-sha', 'expected');
   });
 
   it('rejects stable storage keys leaking into preview/dist/app.js and missing preview keys', () => {
@@ -1725,6 +1807,27 @@ describe('workflow YAML parser and CI/Pages contracts', () => {
     expect(asArray(push.branches, 'ci.on.push.branches')).toContain('main');
     expect(asArray(push.tags, 'ci.on.push.tags')).toContain('v*');
     expect('pull_request' in on).toBe(true);
+  });
+
+  it('validates ci.yml cla-check job permissions, fetch-depth, and base-branch checker execution', () => {
+    const ci = asMapping(parseBlockYaml(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')), 'ci');
+    const jobs = asMapping(ci.jobs, 'ci.jobs');
+    const cla = asMapping(jobs['cla-check'], 'ci.jobs.cla-check');
+    expect(asString(cla.if, 'cla-check.if').replace(/\s+/g, ' ').trim()).toContain("github.event_name == 'pull_request'");
+    expect(asMapping(cla.permissions, 'cla-check.permissions').contents).toBe('read');
+    const steps = asArray(cla.steps, 'cla-check.steps').map((step, idx) =>
+      asMapping(step, `cla-check.steps[${idx}]`),
+    );
+    const checkout = steps.find((step) => step.uses === 'actions/checkout@v4');
+    expect(checkout).toBeDefined();
+    expect(asMapping(checkout?.with, 'cla-check.checkout.with')['fetch-depth']).toBe(0);
+    const runStep = steps.find((step) => typeof step.run === 'string' && step.run.includes('check-cla'));
+    expect(runStep).toBeDefined();
+    const run = asString(runStep?.run, 'cla-check.run');
+    expect(run).toContain('git cat-file -e "$BASE_SHA:scripts/check-cla.mjs" 2>/dev/null');
+    expect(run).toContain('git show "$BASE_SHA:scripts/check-cla.mjs" > /tmp/check-cla-base.mjs');
+    expect(run).toContain('node /tmp/check-cla-base.mjs --author "$PR_AUTHOR" --base "$BASE_SHA" --head "$HEAD_SHA"');
+    expect(run).toContain('node scripts/check-cla.mjs --author "$PR_AUTHOR" --base "$BASE_SHA" --head "$HEAD_SHA"');
   });
 
   it('validates pages.yml triggers, guards, checks, deploy concurrency/permissions and artifact wiring', () => {

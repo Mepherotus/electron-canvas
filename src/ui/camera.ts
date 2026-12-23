@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/camera.ts — Manages viewport pan/zoom state, screen-to-world coordinate transforms, safe-rect framing, WebGPU NDC matrices, and high-DPI render buffer clamping.
  * @scope Owns `CameraState`, `GridRect`, `ScreenRect`, `GridPointResult`, `MIN_ZOOM`, `MAX_ZOOM`, `computeSafeRect`, `fitZoomForRect`, `screenToGrid`, `gridToScreen`, `wheelZoomFactor`, `ViewportCamera` (`setViewport`, `fitToScene`, `fitToRect`, `visibleGridRect`, `zoomRel`, `animateToRect`, `stepAnimation`, `cancelAnimation`, `resizeViewport`, `screenToWorld`, `worldToScreen`, `screenToGrid`, `gridToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`), and re-exports `CameraTransform`.

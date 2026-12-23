@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/materials.ts — Defines the material codes and parameterized microscopic physical property table for all 2D lattice species.
  * @scope Owns `MaterialCode`, `Material`, `DEFAULT_MATERIALS`, `MATERIALS`, `isBonded`, `updateMaterialSpec`, and `resetMaterialsToDefault`, including the F4-A homojunction energy-offset co-update.

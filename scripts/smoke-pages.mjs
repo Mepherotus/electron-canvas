@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/smoke-pages.mjs — Local pre-deploy Intel Chrome smoke test for the dual-channel GitHub Pages artifact (`/` and `/preview/`).
  * @scope Owns `parseSmokePagesArgs`, `startStaticSiteServer`, `checkPagesRouteDom`, `runPagesSmoke`, and `runCli`.

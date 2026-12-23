@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/fields.ts — Evolves the 2D staggered Yee electromagnetic fields (`Ex`, `Ey`, `Bz`), continuous multi-branch Thevenin electrode bridge closure (`solveTheveninDrive`, `applyBridgeDrive`), Mur absorbing boundaries, outer magnetic sponge, and diagnostic 4-color 9-point Mehrstellen potential relaxation.
  * @scope Owns `WGSL_FIELDS` (`halfB`, `murSnapshot`, `updateE`, `solveTheveninDrive`, `applyBridgeDrive`, `boundaryE`, `relaxPhiColor0`, `relaxPhiColor1`, `relaxPhiColor2`, `relaxPhiColor3`), `FIELDS_WGSL`, and `FieldStage`.

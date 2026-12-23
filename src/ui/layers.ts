@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/layers.ts — Encodes and decodes visualization layer bitmasks and packs 64-byte std140 `RenderUniforms` buffers for the WebGPU renderer.
  * @scope Re-exports `LayerVisibility`, `DEFAULT_LAYERS`, `LayerBit`, `VoltageMapMode`, `RenderUniformValues`, `RENDER_UNIFORMS_BYTES`, `packLayerFlags`, `unpackLayerFlags`, and `packRenderUniforms` from `src/webgpu/renderContracts.ts`.

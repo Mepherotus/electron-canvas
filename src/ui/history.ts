@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/history.ts — Implements bounded undo/redo history stack for canvas scene dimensions, materials, electrodes, and probes.
  * @scope Owns `CanvasSnapshot`, `SceneHistoryStack`, and `UndoRedoStack` (`createSnapshot`, `pushSnapshot`, `pushCurrent`, `undo`, `redo`, `restoreSnapshot`, `canUndo`, `canRedo`, `clear`).

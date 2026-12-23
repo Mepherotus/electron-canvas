@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/pump.ts — Executes single-workgroup local carrier thermalization (`PadReservoirStage` / `PumpStage`) between continuous pad reservoir charge `rho_pad` and discrete active electrons (`bound: 2u <-> 0u`).
  * @scope Owns `WGSL_PUMP` (`runPadReservoir` with `@workgroup_size(64)` and `788` bytes of `var<workgroup>` shared memory), `PadReservoirStage`, and `PumpStage`.

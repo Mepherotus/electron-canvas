@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, adjoint Esirkepov electric gather, relativistic Boris velocity integration, and 4-momentum material boundary crossings.
  * @scope Owns `WGSL_PUSH` (`effectiveHostCode`, `isSparseDopantIon`, `isEmbeddedDopantIon`, `effectiveSiteOffset`, `fermiSiteDeficit`, `contactSaddleBoost`, `isBoundImpassable`, `spotOrbitalParams`, `pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.

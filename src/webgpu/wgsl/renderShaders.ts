@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/wgsl/renderShaders.ts — Embedded WGSL vertex and fragment shaders for the multi-layer WebGPU canvas renderer.
  * @scope Owns `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES`.

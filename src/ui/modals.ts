@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/modals.ts — Dialog handlers, form bindings, and live numerical stability telemetry for World Settings, Lesson Authoring, and WebGPU diagnostics.
  * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, and `renderWebGpuDiagnostic`.

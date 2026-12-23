@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/export-lessons.ts — CLI entry point (`npm run export:lessons`) that regenerates the lesson corpus `lessons/*.json` and `lessons/index.json` from `STAGE1_EXPERIMENTS`.
  * @scope Thin wrapper that calls `exportAllLessonsToDirectory` (`src/ui/lessonExport.ts`) for the repository `lessons/` directory and prints the written paths.

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/build-pages.mjs — Dual-channel GitHub Pages staging and fail-closed static verification for the stable `/` release and the `/preview/` development channel.
- * @scope Owns `DEFAULT_PAGES_OUT_DIR`, `PREVIEW_BANNER_ID`, `PREVIEW_BANNER_STYLE_ID`, `PREVIEW_BANNER_TEXT`, `BUILD_SHA_META_NAME`, `STABLE_STORAGE_KEY`, `STABLE_LAST_PRESET_KEY`, `PREVIEW_STORAGE_KEY`, `PREVIEW_LAST_PRESET_KEY`, `STABLE_RELEASE_TAG_RE`, `ALLOWED_SITE_FILES`, `parseBuildPagesArgs`, `createPreviewStoragePlugin`, `injectPagesHtml`, `selectLatestStableTag`, `resolveLatestReleaseTag`, `buildPagesSite`, `verifyPagesSite`, and `runCli`.
+ * @scope Owns `DEFAULT_PAGES_OUT_DIR`, `PREVIEW_BANNER_ID`, `PREVIEW_BANNER_STYLE_ID`, `PREVIEW_BANNER_TEXT`, `BUILD_SHA_META_NAME`, `STABLE_STORAGE_KEY`, `STABLE_LAST_PRESET_KEY`, `PREVIEW_STORAGE_KEY`, `PREVIEW_LAST_PRESET_KEY`, `STABLE_RELEASE_TAG_RE`, `ALLOWED_SITE_FILES`, `buildAgplBanner`, `parseBuildPagesArgs`, `createPreviewStoragePlugin`, `injectPagesHtml`, `selectLatestStableTag`, `resolveLatestReleaseTag`, `buildPagesSite`, `verifyPagesSite`, and `runCli`.
  * @anti-scope Must never deploy or publish to GitHub Pages, never enable Pages or mutate git refs or tags, never edit application source or tracked `index.html`, never emit a file outside `ALLOWED_SITE_FILES`, and never apply the preview storage plugin to the stable root `/` channel.
  * @invariants
  * - WHEN staging the Pages site, THE builder SHALL emit only `ALLOWED_SITE_FILES` (`.nojekyll`, `index.html`, `dist/app.js`, `preview/index.html`, `preview/dist/app.js`) and refuse to write into the repository root, `src/`, or the filesystem root.
  * - WHEN bundling the `/preview/` channel, THE builder SHALL replace `STABLE_STORAGE_KEY` and `STABLE_LAST_PRESET_KEY` in memory with `PREVIEW_STORAGE_KEY` and `PREVIEW_LAST_PRESET_KEY` via `createPreviewStoragePlugin()` so browser `localStorage` is isolated from the stable `/` channel.
  * - WHEN injecting channel metadata with `injectPagesHtml`, THE builder SHALL fail closed unless `sha` matches `/^[0-9a-f]{7,40}$/i` and the template contains exactly one `</head>`, one `<body>`, and one external app script tag, and SHALL use function replacers free of `$` replacement hazards.
  * - WHEN a stable `v<major>.<minor>.<patch>` release tag differs from `HEAD`, THE builder SHALL bundle the tagged commit from a detached temporary `git worktree` created with `core.hooksPath=/dev/null` and remove that worktree in `finally`.
- * - WHEN verifying a staged Pages site, THE verifier SHALL fail closed on any allowlist mismatch, empty site file, root-absolute or unresolved asset URL, missing build SHA or data favicon, preview banner leakage into root or absence from `/preview/`, or stable storage keys leaking into the preview bundle.
+ * - WHEN verifying a staged Pages site, THE verifier SHALL fail closed on any allowlist mismatch, empty site file, root-absolute or unresolved asset URL, missing build SHA or data favicon, preview banner leakage into root or absence from `/preview/`, stable storage keys leaking into the preview bundle, missing `SPDX-License-Identifier: AGPL-3.0-only` or commit-pinned `/tree/<sha>` Corresponding Source banner in either app bundle, or mismatched `#agpl-source-notice` stamped links/build SHA whenever the notice is present.
+ * - WHEN bundling either Pages channel, THE builder SHALL prepend `buildAgplBanner(sha)` and stamp `#agpl-source-link`, `#agpl-license-link`, and `#agpl-build-sha` whenever `#agpl-source-notice` is present, failing closed if any slot is missing.
  * @see ../index.html
  * @see ../src/ui/app.ts
  * @see ./build-singlefile.mjs
@@ -26,6 +28,57 @@ import * as esbuild from 'esbuild';
 const THIS_FILE = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(THIS_FILE), '..');
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
+const AGPL_REPO_URL = 'https://github.com/Mepherotus/electron-canvas';
+
+/**
+ * Returns the preserved AGPL-3.0-only banner for an esbuild bundle, commit-pinned when `sha` is a 7–40 character hex SHA.
+ */
+export function buildAgplBanner(sha) {
+  const pinned = typeof sha === 'string' && SHA_RE.test(sha);
+  const source = pinned ? `${AGPL_REPO_URL}/tree/${sha}` : AGPL_REPO_URL;
+  const label = pinned ? `Electron Canvas (${sha})` : 'Electron Canvas';
+  return `/*! ${label} | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: ${source} */`;
+}
+
+function agplNoticeUrls(sha) {
+  if (typeof sha === 'string' && SHA_RE.test(sha)) {
+    return {
+      source: `${AGPL_REPO_URL}/tree/${sha}`,
+      license: `${AGPL_REPO_URL}/blob/${sha}/LICENSE`,
+    };
+  }
+  return {
+    source: AGPL_REPO_URL,
+    license: `${AGPL_REPO_URL}/blob/main/LICENSE`,
+  };
+}
+
+function replaceTagAttributeById(html, id, attr, value) {
+  const tagRe = new RegExp(`<[a-zA-Z][^>]*\\bid\\s*=\\s*["']${id}["'][^>]*>`, 'i');
+  const tag = tagRe.exec(html);
+  if (!tag) throw new Error(`HTML template has #agpl-source-notice but is missing #${id}.`);
+  const attrRe = new RegExp(`(\\s)${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>]+))`, 'i');
+  if (!attrRe.test(tag[0])) throw new Error(`HTML template #${id} is missing its ${attr} attribute.`);
+  const updated = tag[0].replace(attrRe, (match, ws) => {
+    const quote = match.includes('"') ? '"' : match.includes("'") ? "'" : '';
+    return quote ? `${ws}${attr}=${quote}${value}${quote}` : `${ws}${attr}=${value}`;
+  });
+  return html.slice(0, tag.index) + updated + html.slice(tag.index + tag[0].length);
+}
+
+function stampAgplNotice(html, sha) {
+  if (!/\bid\s*=\s*["']agpl-source-notice["']/i.test(html)) return html;
+  const urls = agplNoticeUrls(sha);
+  let out = replaceTagAttributeById(html, 'agpl-source-link', 'href', urls.source);
+  out = replaceTagAttributeById(out, 'agpl-license-link', 'href', urls.license);
+  const shaTagRe = /<([a-zA-Z][\w-]*)\b[^>]*\bid\s*=\s*["']agpl-build-sha["'][^>]*>([\s\S]*?)<\/\1\s*>/i;
+  const shaTag = shaTagRe.exec(out);
+  if (!shaTag) throw new Error('HTML template has #agpl-source-notice but is missing #agpl-build-sha.');
+  const open = shaTag[0].slice(0, shaTag[0].indexOf('>') + 1);
+  const close = shaTag[0].slice(shaTag[0].lastIndexOf('</'));
+  out = out.slice(0, shaTag.index) + `${open}${sha}${close}` + out.slice(shaTag.index + shaTag[0].length);
+  return out;
+}
 
 export const DEFAULT_PAGES_OUT_DIR = '_site';
 export const PREVIEW_BANNER_ID = 'ec-preview-banner';
@@ -222,6 +275,7 @@ export function injectPagesHtml(templateHtml, { sha, preview }) {
     const banner = `  <div id="${PREVIEW_BANNER_ID}" role="status">${PREVIEW_BANNER_TEXT}</div>`;
     out = out.replace(/<body\b[^>]*>/i, (match) => `${match}\n${banner}`);
   }
+  out = stampAgplNotice(out, sha);
   return out;
 }
 
@@ -316,6 +370,32 @@ function isInsideDir(parentDir, targetAbs) {
   if (targetAbs === parentDir) return false;
   const rel = path.relative(parentDir, targetAbs);
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function verifyAgplNoticeHtml(html, sha, rel, violations) {
+  if (!/\bid\s*=\s*["']agpl-source-notice["']/i.test(html)) return;
+  const urls = agplNoticeUrls(sha);
+  for (const [id, attr, expected] of [
+    ['agpl-source-link', 'href', urls.source],
+    ['agpl-license-link', 'href', urls.license],
+  ]) {
+    const tagRe = new RegExp(`<[a-zA-Z][^>]*\\bid\\s*=\\s*["']${id}["'][^>]*>`, 'i');
+    const tag = tagRe.exec(html);
+    if (!tag) {
+      violations.push(`${rel}: #agpl-source-notice is missing #${id}`);
+      continue;
+    }
+    const attrRe = new RegExp(`\\s${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>]+))`, 'i');
+    const attrMatch = attrRe.exec(tag[0]);
+    const actual = attrMatch ? (attrMatch[1] ?? attrMatch[2] ?? attrMatch[3] ?? null) : null;
+    if (actual !== expected) {
+      violations.push(`${rel}: #${id} ${attr} is ${String(actual)} expected ${expected}`);
+    }
+  }
+  const shaTagRe = /<([a-zA-Z][\w-]*)\b[^>]*\bid\s*=\s*["']agpl-build-sha["'][^>]*>([\s\S]*?)<\/\1\s*>/i;
+  const shaTag = shaTagRe.exec(html);
+  if (!shaTag) violations.push(`${rel}: #agpl-source-notice is missing #agpl-build-sha`);
+  else if (shaTag[2].trim() !== sha) violations.push(`${rel}: #agpl-build-sha is ${shaTag[2].trim()} expected ${sha}`);
 }
 
 function extractBuildSha(html) {
@@ -426,6 +506,7 @@ export function verifyPagesSite(siteDir) {
     if (rootHtml.includes(PREVIEW_BANNER_TEXT)) {
       violations.push('index.html: preview banner text leaked into root channel');
     }
+    if (rootMeta.ok) verifyAgplNoticeHtml(rootHtml, rootMeta.sha, 'index.html', violations);
   }
   if (previewHtml !== null) {
     checkAssetUrls(previewHtml, 'preview/index.html', path.join(siteDirAbs, 'preview/index.html'), siteDirAbs, violations);
@@ -441,10 +522,27 @@ export function verifyPagesSite(siteDir) {
     if (!previewHtml.includes(PREVIEW_BANNER_TEXT)) {
       violations.push('preview/index.html: missing preview banner text');
     }
+    if (previewMeta.ok) verifyAgplNoticeHtml(previewHtml, previewMeta.sha, 'preview/index.html', violations);
   }
 
   const rootJs = readIfExists('dist/app.js');
   const previewJs = readIfExists('preview/dist/app.js');
+  if (rootJs !== null) {
+    if (!rootJs.includes('SPDX-License-Identifier: AGPL-3.0-only')) {
+      violations.push('dist/app.js: missing AGPL-3.0-only SPDX banner');
+    }
+    if (rootMeta.ok && !rootJs.includes(`/tree/${rootMeta.sha}`)) {
+      violations.push(`dist/app.js: missing commit-pinned /tree/${rootMeta.sha} Corresponding Source URL`);
+    }
+  }
+  if (previewJs !== null) {
+    if (!previewJs.includes('SPDX-License-Identifier: AGPL-3.0-only')) {
+      violations.push('preview/dist/app.js: missing AGPL-3.0-only SPDX banner');
+    }
+    if (previewMeta.ok && !previewJs.includes(`/tree/${previewMeta.sha}`)) {
+      violations.push(`preview/dist/app.js: missing commit-pinned /tree/${previewMeta.sha} Corresponding Source URL`);
+    }
+  }
   if (rootJs !== null && previewJs !== null && rootJs.includes(STABLE_STORAGE_KEY)) {
     if (!previewJs.includes(PREVIEW_STORAGE_KEY)) {
       violations.push('preview/dist/app.js: missing isolated preview storage key');
@@ -529,6 +627,7 @@ export async function buildPagesSite(options = {}) {
     format: 'esm',
     minify: true,
     target: 'es2022',
+    banner: { js: buildAgplBanner(previewSha) },
     plugins: [createPreviewStoragePlugin()],
     outfile: previewOutfile,
   });
@@ -546,6 +645,7 @@ export async function buildPagesSite(options = {}) {
       format: 'esm',
       minify: true,
       target: 'es2022',
+      banner: { js: buildAgplBanner(sha) },
       outfile,
     });
     const releaseHtml = injectPagesHtml(templateHtml, { sha, preview: false });

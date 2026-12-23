@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/deposit.ts — Executes exact fixed-point charge-conserving Cloud-in-Cell, Esirkepov current, and free-electron density deposition on the GPU.
  * @scope Owns `WGSL_DEPOSIT` (`depositParticles`, `depositConvert`, `depositFreeOnly`, `convertFreeOnly`) and `DepositStage` (including `encodeFreeRefresh`).

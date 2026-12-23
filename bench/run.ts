@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module bench/run.ts — WebGPU simulation throughput benchmark runner for F7 (silicon temperature) and F5 (spiral inductor) scenes.
  * @scope

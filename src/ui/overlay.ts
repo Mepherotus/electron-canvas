@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/overlay.ts — Renders the high-DPI 2D Canvas HUD overlay for interactive voltmeter/ammeter/thermometer probes, PSU badges, and grid-snapped brush footprints.
  * @scope Owns `OverlayRenderState`, `renderCanvasOverlay`, `discoverElectrodesCached`, and `resolveCanvasCursor`.

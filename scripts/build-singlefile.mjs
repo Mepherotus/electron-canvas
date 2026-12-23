@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/build-singlefile.mjs — Zero-dependency esbuild single-file HTML collaborator bundler for offline `file://` WebGPU sharing.
- * @scope Owns `DEFAULT_SHARE_OUT_DIR`, `parseBuildSingleArgs`, `escapeInlineScript`, `stampHtmlTitle`, `assertSelfContainedHtml`, `inlineAppBundle`, `buildSingleFile`, and `runCli`.
+ * @scope Owns `DEFAULT_SHARE_OUT_DIR`, `buildAgplBanner`, `parseBuildSingleArgs`, `escapeInlineScript`, `stampHtmlTitle`, `assertSelfContainedHtml`, `inlineAppBundle`, `buildSingleFile`, and `runCli`.
  * @anti-scope Must never emit `<script type="module">`, never leave external `<script src=...>` or `<link rel="stylesheet" href=...>` references, never pass a replacement string to `String.prototype.replace` when injecting bundled JS (which corrupts `$&` and `$$`), and never modify `index.html` or `dist/`.
  * @invariants
- * - WHEN bundling the application entry point, THE bundler SHALL compile `src/ui/app.ts` in memory via `esbuild.build` with `bundle: true`, `format: 'iife'`, `minify: true`, `target: 'es2022'`, and `write: false`.
+ * - WHEN bundling the application entry point, THE bundler SHALL compile `src/ui/app.ts` in memory via `esbuild.build` with `bundle: true`, `format: 'iife'`, `minify: true`, `target: 'es2022'`, `write: false`, and `banner: { js: buildAgplBanner(shortSha) }`, commit-pinned only for a 7–40 character hex SHA and otherwise using the repository-root Corresponding Source URL.
+ * - WHEN inlining bundled JavaScript, THE bundler SHALL stamp `#agpl-source-link`, `#agpl-license-link`, and `#agpl-build-sha` whenever `#agpl-source-notice` is present (failing closed if any slot is missing), using repo-root and `/blob/main/LICENSE` fallbacks for a non-hex `shortSha`, and SHALL inject `<meta name="ec-build-sha" content="<shortSha>" />` when absent.
  * - WHEN injecting bundled JavaScript into `index.html`, THE bundler SHALL escape closing `</script` sequences via `js.replace(/<\/(script)/gi, '<\\/$1')` and replace `<script type="module" src="./dist/app.js"></script>` using a function replacer (`() => ...`) inside a plain `<script>...</script>` tag.
  * - WHEN stamping `<title>`, THE bundler SHALL append `(<phase>@<shortSha>)` when `--phase <ID>` is provided, or `(<shortSha>)` when `--phase` is omitted.
  * - IF the resulting HTML lacks the target `<script type="module" src="./dist/app.js"></script>` slot or `<title>` tag, or still contains any external `<script ... src=...>`, `<script ... type="module">`, or `<link ... rel="stylesheet" ... href=...>` tag, THEN THE bundler SHALL throw an `Error` without writing output files.
@@ -27,8 +29,71 @@ const REPO_ROOT = path.resolve(path.dirname(THIS_FILE), '..');
 const PHASE_ID_RE = /^[A-Za-z0-9._-]+$/;
 const APP_SCRIPT_RE = /<script\s+type="module"\s+src="\.\/dist\/app\.js"\s*><\/script>/gi;
 const TITLE_RE = /<title>([\s\S]*?)<\/title>/i;
+const SHA_RE = /^[0-9a-f]{7,40}$/i;
+const AGPL_REPO_URL = 'https://github.com/Mepherotus/electron-canvas';
+export const BUILD_SHA_META_NAME = 'ec-build-sha';
 
 export const DEFAULT_SHARE_OUT_DIR = 'artifacts/share';
+
+/**
+ * Returns the preserved AGPL-3.0-only banner for an esbuild bundle, commit-pinned when `sha` is a 7–40 character hex SHA.
+ */
+export function buildAgplBanner(sha) {
+  const pinned = typeof sha === 'string' && SHA_RE.test(sha);
+  const source = pinned ? `${AGPL_REPO_URL}/tree/${sha}` : AGPL_REPO_URL;
+  const label = pinned ? `Electron Canvas (${sha})` : 'Electron Canvas';
+  return `/*! ${label} | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: ${source} */`;
+}
+
+function agplNoticeUrls(sha) {
+  if (typeof sha === 'string' && SHA_RE.test(sha)) {
+    return {
+      source: `${AGPL_REPO_URL}/tree/${sha}`,
+      license: `${AGPL_REPO_URL}/blob/${sha}/LICENSE`,
+    };
+  }
+  return {
+    source: AGPL_REPO_URL,
+    license: `${AGPL_REPO_URL}/blob/main/LICENSE`,
+  };
+}
+
+function replaceTagAttributeById(html, id, attr, value) {
+  const tagRe = new RegExp(`<[a-zA-Z][^>]*\\bid\\s*=\\s*["']${id}["'][^>]*>`, 'i');
+  const tag = tagRe.exec(html);
+  if (!tag) throw new Error(`HTML template has #agpl-source-notice but is missing #${id}.`);
+  const attrRe = new RegExp(`(\\s)${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>]+))`, 'i');
+  if (!attrRe.test(tag[0])) throw new Error(`HTML template #${id} is missing its ${attr} attribute.`);
+  const updated = tag[0].replace(attrRe, (match, ws) => {
+    const quote = match.includes('"') ? '"' : match.includes("'") ? "'" : '';
+    return quote ? `${ws}${attr}=${quote}${value}${quote}` : `${ws}${attr}=${value}`;
+  });
+  return html.slice(0, tag.index) + updated + html.slice(tag.index + tag[0].length);
+}
+
+function stampAgplNotice(html, sha) {
+  if (!/\bid\s*=\s*["']agpl-source-notice["']/i.test(html)) return html;
+  const urls = agplNoticeUrls(sha);
+  let out = replaceTagAttributeById(html, 'agpl-source-link', 'href', urls.source);
+  out = replaceTagAttributeById(out, 'agpl-license-link', 'href', urls.license);
+  const shaTagRe = /<([a-zA-Z][\w-]*)\b[^>]*\bid\s*=\s*["']agpl-build-sha["'][^>]*>([\s\S]*?)<\/\1\s*>/i;
+  const shaTag = shaTagRe.exec(out);
+  if (!shaTag) throw new Error('HTML template has #agpl-source-notice but is missing #agpl-build-sha.');
+  const open = shaTag[0].slice(0, shaTag[0].indexOf('>') + 1);
+  const close = shaTag[0].slice(shaTag[0].lastIndexOf('</'));
+  out = out.slice(0, shaTag.index) + `${open}${sha}${close}` + out.slice(shaTag.index + shaTag[0].length);
+  return out;
+}
+
+function injectBuildShaMeta(html, shortSha) {
+  if (/\bname\s*=\s*["']ec-build-sha["']/i.test(html)) return html;
+  const headMatches = html.match(/<\/head\s*>/gi);
+  if (!headMatches || headMatches.length !== 1) {
+    throw new Error('Expected exactly one </head> tag in HTML template.');
+  }
+  const meta = `  <meta name="${BUILD_SHA_META_NAME}" content="${shortSha}" />`;
+  return html.replace(/<\/head\s*>/i, (match) => `${meta}\n${match}`);
+}
 
 function writeTextAtomic(filePath, content) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -142,7 +207,9 @@ export function inlineAppBundle(templateHtml, bundledJs, { phase = null, shortSh
     throw new Error('Expected exactly one <script type="module" src="./dist/app.js"></script> tag in HTML template.');
   }
   const escapedJs = escapeInlineScript(bundledJs);
-  const stampedHtml = stampHtmlTitle(String(templateHtml), { phase, shortSha });
+  let stampedHtml = stampHtmlTitle(String(templateHtml), { phase, shortSha });
+  stampedHtml = stampAgplNotice(stampedHtml, shortSha);
+  stampedHtml = injectBuildShaMeta(stampedHtml, shortSha);
   const inlinedHtml = stampedHtml.replace(APP_SCRIPT_RE, () => `<script>\n${escapedJs}\n</script>`);
   assertSelfContainedHtml(inlinedHtml);
   return inlinedHtml;
@@ -175,6 +242,7 @@ export async function buildSingleFile(options = {}) {
     format: 'iife',
     minify: true,
     target: 'es2022',
+    banner: { js: buildAgplBanner(shortSha) },
     write: false,
   });
 

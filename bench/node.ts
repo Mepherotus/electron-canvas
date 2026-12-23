@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module bench/node.ts — Headless Node/Dawn CLI entry point for running F7 and F5 WebGPU throughput benchmarks.
  * @scope

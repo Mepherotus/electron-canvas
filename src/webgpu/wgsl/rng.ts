@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/wgsl/rng.ts — Provides the counter-based `pcg4d` WGSL random number generator and Box-Muller Gaussian sampling functions for parallel GPU threads.
  * @scope Owns stream ID constants (`STREAM_THERMO_NUCLEUS`, `STREAM_THERMO_BOUND`, `STREAM_PUMP`, `STREAM_THERMO_FREE`) and `WGSL_RNG` (`pcg4d`, `uniform01`, `randPair`, `normalPair`).

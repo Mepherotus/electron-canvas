@@ -817,3 +817,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Phase handoff Step 3 lists `npm run roadmap -- --check` before the post-closeout `npm run roadmap` refresh; any phase whose `start` changes READY to IN_PROGRESS invalidates the generated roadmap.
 - **Proposed fix:** `phase handoff Step 3` / phase template → run `npm run roadmap` immediately after `ladder start <ID>` (or move `roadmap -- --check` to post-`done` only) so the pre-done gate checks a synchronized generated roadmap.
 - **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` item 7 (`npm run roadmap` sync before pre-`done` `roadmap -- --check` and after `ladder done <ID>`)
+
+### 2026-12-24 | REL-0 | minor | tests
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Implement REL-0 Stages A+B (AGPL-3.0-only compliance, SPDX headers, UI/build conveyance, FLA-2.0 governance, release hygiene audit) and run the verification gates.
+- **Friction:** The first `tests/scripts/release-hygiene.test.ts` implementation cloned the whole working tree (about 460 files) for each of 12 planted-violation fixtures; under parallel Vitest load the file took `13.9 s` and `npm test` reached `44.34 s` (`61` files, `1225` tests) at host loadavg `3–4.8`, just above the PERF-1 `<= 44 s` reference. Trimming the fixture copy to the release-audit-relevant files cut the standalone file to `3.1 s`; the rerun `npm test` passed in `42.38 s` at loadavg `1.72 -> 5.95`.
+- **Impact:** One extra full `npm test` run (~42 s) and minor CPU contention while validating the new negative tests.
+- **Workaround:** Limited the copied fixture tree to `LICENSE`, manifests/lockfiles, `src/`, `scripts/`, `bench/`, `index.html`, `lessons/index.json`, and the CLA/companion docs; kept live-repo coverage unchanged.
+- **Suspected cause:** `scripts/audit-release.mjs` requires `git ls-files` over a full tree and the handoff requires one planted-violation fixture per check class, so a naive per-test full-tree clone multiplies I/O and scan cost.
+- **Proposed fix:** `tests/scripts/release-hygiene.test.ts` / future handoff templates -> document a minimal check-relevant fixture file set instead of cloning the full repository for every planted-violation case.
+- **Status:** open

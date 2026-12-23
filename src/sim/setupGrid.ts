@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/setupGrid.ts — Owns the staggered 2D Yee / potential setup grid arrays and electrode node masks used by host initialization and potential relaxation.
  * @scope Owns `SetupGrid` (`ex`, `ey`, `bz`, `jx`, `jy`, `rho`, `phi`, `phiPrev`, `electrodeId`, `nodeElectrodeId`, `electrodeVoltages`, `sourceOn`, `indexEx`, `indexEy`, `indexBz`, `indexJx`, `indexJy`, `indexRho`, `setElectrodes`, `samplePhi`, `sampleE`).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/pump.ts — Discovers and tracks PSU electrode terminal geometry, active sink/source terminal sets, instantaneous electrode voltages, and contact-shielded nucleus flags for `SimState` and `WebGPUEngine`.
  * @scope Owns `PumpState` and `ElectronPump` (`rebuild`, `getState`, `setState`, `updateActiveTerminals`, `syncFromScene`, `computeVoltages`, `syncContactShielded`) plus the `minusSiteCount`, `plusSiteCount`, `minusCentroid`, and `plusCentroid` terminal summaries.

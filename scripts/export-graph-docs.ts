@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/export-graph-docs.ts — Generates the Markdown indexes under `docs/generated/` that give the Graphify knowledge graph the project layers CodeGraph does not index.
  * @scope Owns `renderLessonIndex`, `renderDomIndex`, `parseModuleHeader`, `CONTRACT_SOURCE_DIRS`, `listContractFiles`, `renderContractsIndex`, `GRAPH_DOCS`, and the `npm run graph:docs` entry point. Writes `WGSL-INDEX.md` (shader modules embedded in template literals, via `export-wgsl-index.ts`), `LESSON-INDEX.md` (every shipped preset and storyboard step, read from `STAGE1_EXPERIMENTS`, plus drift of the exported `lessons/*.json` corpus), `DOM-INDEX.md` (every `id` in `index.html`, grouped by its nearest identified container) and `MODULE-CONTRACTS.md` (the `@module` / `@scope` / `@anti-scope` / `@invariants` / `@see` header of every TypeScript file in `CONTRACT_SOURCE_DIRS`). Graphify deliberately excludes code files, which CodeGraph indexes in real time, so these indexes are how the knowledge graph links docs and ADRs to code.
@@ -7,6 +8,7 @@
  * - THE exporter SHALL write each index only when its rendered content differs from the file on disk.
  * - WHEN invoked with `--check`, THE exporter SHALL exit non-zero if any index is out of date, without writing.
  * - THE exporter SHALL render lessons in `STAGE1_EXPERIMENTS` order and DOM ids in document order.
+ * - WHEN parsing a module header, THE exporter SHALL accept an optional leading shebang and `// SPDX-License-Identifier: ...` line before the contract block while continuing to parse legacy headers that omit them.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -185,7 +187,7 @@ function listFiles(dir: string, ext: string): string[] {
 
 /** Parses the leading `/** ... *\/` header block of a TypeScript file into its tagged sections. */
 export function parseModuleHeader(file: string, source: string): ModuleHeader | null {
-  const m = /^(?:#![^\n]*\n)?\s*\/\*\*([\s\S]*?)\*\//.exec(source);
+  const m = /^(?:#![^\n]*\n)?(?:\/\/\s*SPDX-License-Identifier:\s*[^\n]+\r?\n)?\s*\/\*\*([\s\S]*?)\*\//.exec(source);
   if (!m || !m[1].includes('@module')) return null;
   const body = m[1].split('\n').map((l) => l.replace(/^\s*\* ?/, '').trimEnd());
   const sections: Array<{ tag: string; lines: string[] }> = [];

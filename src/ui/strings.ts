@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/strings.ts — Centralized English didactic copy, UI labels, layer descriptions, brush tooltips, WebGPU fallback messaging, and plain-language physics explanations.
  * @scope

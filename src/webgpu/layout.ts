@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/layout.ts — Packs and unpacks host TypedArrays to and from 16-byte aligned std430/std140 WebGPU buffer layouts.
  * @scope Owns byte stride constants (`ELECTRON_STRIDE = 32`, `NUCLEUS_STRIDE = 64`, `SPOT_STRIDE = 32`, `SIM_PARAMS_SIZE = 144`, `STEP_STATE_SIZE = 32`, `MAX_PROBES = 16`, `PROBE_DEF_STRIDE = 32`, `PROBE_DEFS_SIZE = 512`, `PROBE_RESULTS_SIZE = 512`, `DIAGNOSTIC_STAGING_SIZE = 544`), `SIM_FLAG_HAS_AC_ELECTRODE`, `hasActiveAcElectrode`, `fieldLayout`, and binary packing/unpacking functions.

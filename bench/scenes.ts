@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module bench/scenes.ts — Deterministic benchmark scene builders for `bench/run.ts` (`createF5SpiralScene` and `createF7Scene`).
  * @scope Owns `createF5SpiralScene` and `createF7Scene`.

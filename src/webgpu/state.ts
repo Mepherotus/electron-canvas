@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/state.ts — Manages WebGPU uniform and storage buffer allocations, host-to-device state uploads, and sequential staging buffer readbacks.
  * @scope Owns `ELECTRODE_DRIVE_PAD_CONFIG_OFFSET`, `ELECTRODE_STATE_SIZE`, `ELECTRODE_TARGET_PHI_BYTES`, `GpuBuffers`, `GpuSnapshot`, `GpuState` (`create`, `writeParams`, `readBuffer`, `readBuffersPacked`, `readSnapshot`, `uploadPhi`, `uploadElectrodePhi`, `syncUnpinnedSourceVoltage`, `updatePumpContacts`, `updateSiteMaterials`, `updateMaterialTable`, `syncMorphedState`, `destroy`), and `applySnapshot`.

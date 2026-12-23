@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -1773,6 +1774,42 @@
       font-size: 0.94rem;
     }
 
+    #agpl-source-notice {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    #agpl-source-notice p {
+      margin: 0 0 4px 0;
+    }
+
+    #agpl-source-notice a,
+    #webgpu-fallback-legal a {
+      color: var(--accent-cyan);
+      text-decoration: underline;
+    }
+
+    #webgpu-fallback-legal {
+      margin-top: 12px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    @media (pointer: coarse), (max-width: 768px) {
+      #agpl-source-notice a,
+      #webgpu-fallback-legal a {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--touch-min);
+        min-width: var(--touch-min);
+        padding: 0 6px;
+      }
+    }
+
     /* Mobile Bottom Tab Bar (max-width: 899px) */
     .mobile-tab-bar {
       display: none;
@@ -2308,6 +2345,7 @@
         <div class="fallback-box">
           <h2>WebGPU Required</h2>
           <p class="fallback-msg">WebGPU is not supported in this browser. Please use Chrome 113+, Edge 113+, Safari 18+, or Firefox Nightly.</p>
+          <p id="webgpu-fallback-legal">GNU AGPL-3.0-only · No warranty · <a href="https://github.com/Mepherotus/electron-canvas">https://github.com/Mepherotus/electron-canvas</a></p>
         </div>
       </div>
 
@@ -2542,6 +2580,10 @@
       <button class="btn-close-dialog btn-secondary">✕</button>
     </div>
     <div class="liberties-container" id="liberties-list"></div>
+    <div id="agpl-source-notice">
+      <p>Copyright © 2026 Electron Canvas Contributors</p>
+      <p><a id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/main/LICENSE">GNU AGPL-3.0-only</a> · Provided "AS IS" without warranty of any kind · <a id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas">Corresponding Source</a> · Build commit <code id="agpl-build-sha">dev</code></p>
+    </div>
   </dialog>
 
   <!-- World Settings Modal Dialog -->

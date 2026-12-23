@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/elephant-pack.ts — External Elephant context artifact generator for Electron Canvas.
  * @scope Assembles a self-contained Markdown artifact (`artifacts/elephant-pack-<phase-or-YYYYMMDD-HHMM>.md` and `artifacts/elephant-pack-latest.md`) containing the External Elephant bootstrap prompt, live DAG state, 1-hop phase brief(s), recent git activity (`--no-optional-locks`), and production code / context extracts.

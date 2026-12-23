@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/claude-statusline-quota.mjs — Passive Claude Code `statusLine` hook that syncs `rate_limits` into `.agent/tmp/model-registry.json` with zero extra API calls.
  * @scope Owns `parseStatuslineRateLimits`, `syncStatuslineQuota`, and `runStatusline`.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for the exported helpers of `scripts/gpu-session.mjs`. */
 
 export interface SessionOptions {

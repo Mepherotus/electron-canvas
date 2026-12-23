@@ -944,7 +944,7 @@ Checks every `@module` contract header for the format the generated contracts in
 
 **Invariants:**
 
-- THE audit SHALL report an `error` for a missing header, a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.
+- THE audit SHALL report an `error` for a missing header, a missing leading `// SPDX-License-Identifier: AGPL-3.0-only` line (`MISSING-SPDX`) or any other SPDX identifier (`INVALID-SPDX`), a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.
 - THE audit SHALL report a `warn` for an invariant without `SHALL` (not EARS) and for a backticked identifier in `@scope` that appears nowhere in the file body (a renamed or removed symbol).
 - WHEN invoked from the command line, THE audit SHALL print one line per finding as `<file>: <level> <code> <detail>` and exit non-zero only if at least one `error` exists.
 - **See:** [.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md](../../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md)
@@ -974,6 +974,7 @@ Generates the Markdown indexes under `docs/generated/` that give the Graphify kn
 - THE exporter SHALL write each index only when its rendered content differs from the file on disk.
 - WHEN invoked with `--check`, THE exporter SHALL exit non-zero if any index is out of date, without writing.
 - THE exporter SHALL render lessons in `STAGE1_EXPERIMENTS` order and DOM ids in document order.
+- WHEN parsing a module header, THE exporter SHALL accept an optional leading shebang and `// SPDX-License-Identifier: ...` line before the contract block while continuing to parse legacy headers that omit them.
 
 ## Module `scripts/export-lessons.ts`
 

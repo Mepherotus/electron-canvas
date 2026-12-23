@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for `scripts/smoke-pages.mjs`. */
 
 import type { VisualCheckResult, VisualCheckTransport } from './cdp-visual-check.mjs';

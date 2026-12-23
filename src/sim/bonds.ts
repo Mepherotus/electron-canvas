@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/bonds.ts — Constructs valence bond slot topology, evaluates dynamic slot anchors, and populates initial lattice nuclei and subluminal Maxwell–Jüttner electrons.
  * @scope Owns `BondTopology`, `buildBondTopology`, `slotAnchor`, `sampleThermalElectronVel`, `addProperVel2D`, `sampleBoundOrbitalVel`, `populate`, `vacancySlots`, `isDopantIon`, `isHostSilicon`, `isSparseDopantSite`, `resolveSparseHostCode`, and `hasHostSiliconNeighbor8` initialization routines for `Scene` materials.

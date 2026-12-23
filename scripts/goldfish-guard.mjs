@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/goldfish-guard.mjs — `PreToolUse` and `Stop` hook for Antigravity and Claude Code that denies a Goldfish session the files its contract forbids, audits every decision, and records Claude turn completion.
  * @scope Owns `goldfishDecision`, `expandSafeBraces`, `hookCall`, `readLock`, the forbidden-path and git-inspection rules, the `.agent/tmp/phase-<ID>-goldfish-audit.jsonl` log, and the `.agent/tmp/phase-<ID>-goldfish-done.json` Stop marker. Registered by `.agents/hooks.json` and `.claude/settings.json`; active only while a live `.agent/tmp/goldfish-lock.json` exists.

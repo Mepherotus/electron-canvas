@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/graph-semantic.mjs — `npm run graph:semantic` gate: semantic (LLM) Graphify refresh for Antigravity, with a deterministic zero-token fallback so a keyless OAuth shell never fails the gate.
  * @scope Owns the `--step prepare|merge|finalize` pipeline around `scripts/graph_update_steps.py`, the headless `agy` spawn on `gemini-helium-low` (`EC_GRAPH_MODEL` override, automatic fallback to `gemini-3.8-flash-medium` or `gemini-helium-medium` when Flash is absent), the guard order (Claude Code firewall, mutation-lock pause), backend selection (Gemini API key, then `GRAPHIFY_OLLAMA_MODEL`, then `agy`, then the AST + WGSL fallback) and the step sequence `graph:docs` → `graphify extract` → `pruneGeneratedSemantic` → `graphify update .` → `graphify label --missing-only`.

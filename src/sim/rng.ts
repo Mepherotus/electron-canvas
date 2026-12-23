@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/rng.ts — Provides a deterministic seeded pseudo-random number generator for deterministic scene setup.
  * @scope Owns `Rng` state (`state`, `hasNormal`, `nextNormal`) implementing Mulberry32 uniform generation and Box-Muller Gaussian sampling.

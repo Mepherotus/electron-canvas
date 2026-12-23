@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/wgsl-check.ts — Compiles the embedded WGSL modules of `src/webgpu/` with headless Dawn (Tint) so the mutation runner can tell a shader-breaking mutant (INVALID) from one a test kills.
  * @scope Owns `composeWgsl`, `affectedModules`, `checkWgsl`, `checkWgslBatch` and the command-line entry point. Reads `WGSL_*` template literals through `collectWgslModules`, from disk or from a batch item's in-memory source, inlines every `${WGSL_*}` include in place, and compiles each composed module that declares an entry point: `createShaderModule` + `getCompilationInfo`, plus `createComputePipelineAsync` with `layout: 'auto'` for every `@compute` entry point (workgroup-size, workgroup-memory and storage-buffer limits).

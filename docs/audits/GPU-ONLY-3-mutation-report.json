@@ -145,7 +145,7 @@
           "diffHash": "ba655a2d01ac",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.0018742275981235915 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:287:49 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/",
+          "failingAssertion": "AssertionError: expected 0.0018742275981235915 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:287:49 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 2815
         },
         {
@@ -156,7 +156,7 @@
           "diffHash": "68723f9aff87",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.00009849826015595475 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:80:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/",
+          "failingAssertion": "AssertionError: expected 0.00009849826015595475 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:80:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 2722
         },
         {
@@ -211,7 +211,7 @@
           "diffHash": "46bb65233dfe",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.050000011920928955 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:181:54 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/m",
+          "failingAssertion": "AssertionError: expected 0.050000011920928955 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:181:54 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 2880
         },
         {
@@ -222,7 +222,7 @@
           "diffHash": "0797075c3ceb",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.014899864196777912 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:182:59 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/m",
+          "failingAssertion": "AssertionError: expected 0.014899864196777912 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:182:59 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 2944
         },
         {
@@ -564,7 +564,7 @@
           "diffHash": "ba655a2d01ac",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.0018742275981235915 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:287:49 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/",
+          "failingAssertion": "AssertionError: expected 0.0018742275981235915 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:287:49 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 3864
         },
         {
@@ -575,7 +575,7 @@
           "diffHash": "68723f9aff87",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.00009849826015595475 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:80:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/",
+          "failingAssertion": "AssertionError: expected 0.00009849826015595475 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:80:38 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 3304
         },
         {
@@ -630,7 +630,7 @@
           "diffHash": "46bb65233dfe",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.050000011920928955 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:181:54 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/m",
+          "failingAssertion": "AssertionError: expected 0.050000011920928955 to be less than 0.000001 | at tests/gpu/tier1-particles.test.ts:181:54 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 3496
         },
         {
@@ -641,7 +641,7 @@
           "diffHash": "0797075c3ceb",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 0.014899864196777912 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:182:59 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at /home/m",
+          "failingAssertion": "AssertionError: expected 0.014899864196777912 to be less than 0.000002 | at tests/gpu/tier1-particles.test.ts:182:59 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at <home>",
           "durationMs": 3331
         },
         {

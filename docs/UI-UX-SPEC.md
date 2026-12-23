@@ -90,10 +90,12 @@ All future changes in `index.html` and `src/ui/` **MUST** preserve these live pr
    - `#canvas-hud`, `#band-t1`, `#step-scrubber-bar`, `#history-pills`, `#btn-undo`, `#btn-redo`, `#band-t2`, `#teacher-keyframe-bar`, `#btn-step-update`, `#btn-step-record`, `#btn-step-spotlight`, `#btn-step-add-callout`, `#btn-step-delete`, `#toast`, `#band-b`, `#status-bar`, `#hud-right`, `#hud-zoom`, `#backend-badge`
    - `#psu-electrode-popover`, `#popover-title`, `#btn-close-popover`, `#popover-mode`, `#slider-popover-dc`, `#slider-popover-ac-amp`, `#slider-popover-ac-freq`, `#slider-popover-ac-phase`, `#slider-popover-workfunc`
    - `#scope-dock`, `#scope-header`, `#btn-dock-scope`, `#btn-dock-band`, `#scope-legend`, `#scope-controls`, `#btn-scope-yt`, `#btn-scope-xy`, `#btn-scope-ghost`, `#scope-avg-select`, `#scope-timediv-select`, `#btn-toggle-scope`, `#scope-body`, `#scope-canvas`
-   - `#dialog-why-world`, `.btn-close-dialog`, `#liberties-list`
+   - `#dialog-why-world`, `.btn-close-dialog`, `#liberties-list`, `#agpl-source-notice`, `#agpl-license-link`, `#agpl-source-link`, `#agpl-build-sha`
    - `#dialog-world-settings`, `#world-settings-live-status`, `#metric-courant`, `#metric-debye`, `#metric-plasma`, `#metric-cfl`, `#setting-c`, `#setting-heat`, `#setting-fermi`, `#setting-dx`, `#setting-dt`, `#setting-repulsion`, `#btn-apply-world-settings`, `#btn-reset-world-settings`, `.btn-close-dialog`
    - `#dialog-author-lesson`, `#author-title`, `#author-guidance`, `#author-prediction-enabled`, `#author-prediction-fields`, `#author-prediction-prompt`, `#author-opt-0`, `#author-opt-1`, `#author-opt-2`, `#author-correct-idx`, `#author-prediction-explanation`, `#author-show-voltage`, `#author-show-gate-voltage`, `#author-show-temp`, `#author-show-switch`, `#author-show-probes`, `#btn-author-apply`, `#btn-author-close`
    - `#canvas-diff-dialog`, `#canvas-diff-dialog-title`, `#canvas-diff-dialog-desc`, `#btn-diff-dialog-close`, `#btn-diff-download`, `#btn-diff-confirm`, `#btn-diff-cancel`
+
+6. **Interactive AGPL source notice (`REL-0`):** `#agpl-source-notice` sits inside `#dialog-why-world` as a sibling below `#liberties-list` (never overwritten by `libertiesList.innerHTML`), and `#webgpu-fallback-legal` sits inside `#webgpu-fallback .fallback-box`. Under `@media (pointer: coarse), (max-width: 768px)`, `#agpl-source-notice a, #webgpu-fallback-legal a` receive `display: inline-flex; align-items: center; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 6px;` so all notice links meet the `48 × 48 px` touch-target contract.
 
 ---
 

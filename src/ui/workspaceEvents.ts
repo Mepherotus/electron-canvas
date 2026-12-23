@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/workspaceEvents.ts — Unified 6-tier PointerArbiter for canvas pointer gestures, multi-touch pinch-to-zoom, camera pan/zoom, CAD painting (pen/box/wire/loop/stamp), eyedropper, probe dragging, and cursor management.
  * @scope

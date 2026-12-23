@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/mutation-precheck.mjs — Short-lived, in-memory pre-flight for mutant specs: snippet matching, TypeScript diagnostics and WGSL compilation without writing to `src/`.
  * @scope Owns `CONFIG`, `validateSpec`, `phaseIdFromSpec`, `isUnder`, `buildMutatedFileContent`, `maskWgslLiterals`, `precheckSpec` and the `npm run mutation:verify` entry point. `scripts/mutation-runner.mjs` runs this file as a child process and reads its `--json` output and `--overlay-dir` files.

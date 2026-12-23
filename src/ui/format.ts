@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/format.ts — Zero-import leaf formatting helpers shared by UI modules.
  * @scope Owns `formatAcFrequencyLabel`.

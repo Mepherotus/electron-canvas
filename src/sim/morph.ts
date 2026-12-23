@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/morph.ts — Surgical charge-neutral cell morphing (`morphSceneCells`) and patch painting (`applyPatchMaterials`) for live multi-step storyboards.
  * @scope Owns `MorphPatch`, `MorphSceneResult`, `applyPatchMaterials(scene, patches)`, and `morphSceneCells(state, patches)`.

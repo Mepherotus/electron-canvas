@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/mutation-runner.mjs — Zero-dependency 3-state semantic mutation runner (INVALID | SURVIVED | KILLED) for the Elephant-Ladder verification workflow.
  * @scope Owns the run-level `.mutation-lock.json` lifecycle, crash and signal recovery (`--recover`, including version 2 `.mutation-backup/` state), Vitest config routing (`vitest.config.ts` vs `vitest.gpu.config.ts`), the unmutated control run, the generated Vitest wrapper config whose Vite `load` hook serves mutant bytes, bounded Node and Dawn pools, mutant classification, and the `docs/audits/<PHASE_ID>-mutation-report.json` receipt that the ladder `done` gate reads. Snippet, TypeScript and WGSL checks run in `scripts/mutation-precheck.mjs`.

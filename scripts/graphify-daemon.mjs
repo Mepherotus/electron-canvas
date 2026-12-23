@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/graphify-daemon.mjs — Idempotent background watch daemon that keeps `graphify-out/graph.json` and `GRAPH_REPORT.md` current at zero LLM cost, paused while a mutation run holds `.mutation-lock.json`.
  * @scope Owns the `start | stop | status | run | prune-generated-semantic | prune-ignored` subcommands, `.graphify-watch.pid`, `.graphify-watch.log`, the debounced rebuild (`scripts/export-graph-docs.ts` then `graphify update .`), `compileIgnore` (the `.graphifyignore` matcher the watch filter `isRelevant` applies), `pruneGeneratedSemantic`, which keeps the machine-generated `docs/generated/*.md` indexes on the AST tier so `graphify update` re-scans them, and `pruneIgnoredSources`, which drops nodes and edges whose source file `.graphifyignore` excludes.

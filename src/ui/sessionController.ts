@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/sessionController.ts — Headless simulation session coordinator, state machine, step-aware divergence detector, GPU engine lifecycle, and undo/redo history manager.
  * @scope

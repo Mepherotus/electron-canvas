@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/psu.ts — Discovers contiguous power supply unit (PSU) electrode regions via flood-fill, evaluates terminal waveforms, and builds exact dual-cell CIC overlap weights and sponge-disjoint Thevenin bridge operators.
  * @scope Owns `MAX_ELECTRODES`, `MAX_BRANCHES`, `BoundaryEdge`, `DiscoveredElectrode`, `ElectrodeDiscoveryResult`, `BranchDescriptorInfo`, `ElectrodeDriveData`, `discoverElectrodes`, `syncElectrodesFromSourceVoltage`, `evaluateElectrodeVoltage`, `padOverlapWeights`, and `buildElectrodeDriveData`.

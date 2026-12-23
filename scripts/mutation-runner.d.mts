@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for the exported, side-effect-free helpers of `scripts/mutation-runner.mjs`. */
 
 export type MutantStatus = 'INVALID' | 'SURVIVED' | 'KILLED';

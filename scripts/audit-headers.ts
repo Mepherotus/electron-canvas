@@ -1,10 +1,11 @@
 #!/usr/bin/env tsx
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/audit-headers.ts — Checks every `@module` contract header for the format the generated contracts index and agents rely on, and flags header claims that no longer match the code.
  * @scope Owns `HeaderFinding`, `auditHeaderSource`, `auditHeaders`, and the `npm run headers:audit` entry point over `listContractFiles()` (`src/`, `scripts/`, `bench/`).
  * @anti-scope Must never rewrite source files; it only reports. Must never treat a heuristic warning as proof: a `warn` finding means "verify against the code", and fixing it is the auditor's job.
  * @invariants
- * - THE audit SHALL report an `error` for a missing header, a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.
+ * - THE audit SHALL report an `error` for a missing header, a missing leading `// SPDX-License-Identifier: AGPL-3.0-only` line (`MISSING-SPDX`) or any other SPDX identifier (`INVALID-SPDX`), a header that is not the first block comment, a `@module` line that is not `@module <repo-relative path> — <description>` or names another file, an unknown or duplicated tag, a missing `@scope` / `@anti-scope` / `@invariants`, an invariant line that does not start with `- ` (it would be split into a separate bullet), a `@see` line with no target or more than one token, and a `@see` target that does not exist.
  * - THE audit SHALL report a `warn` for an invariant without `SHALL` (not EARS) and for a backticked identifier in `@scope` that appears nowhere in the file body (a renamed or removed symbol).
  * - WHEN invoked from the command line, THE audit SHALL print one line per finding as `<file>: <level> <code> <detail>` and exit non-zero only if at least one `error` exists.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md
@@ -32,13 +33,16 @@ export function auditHeaderSource(file: string, source: string, exists: (p: stri
   const add = (level: HeaderFinding['level'], code: string, detail = ''): void => {
     out.push({ file, level, code, detail });
   };
-  const m = /^(?:#![^\n]*\n)?\s*\/\*\*([\s\S]*?)\*\//.exec(source);
-  if (!m || !m[1].includes('@module')) {
+  const m = /^(?:#![^\n]*\n)?(?:\/\/\s*SPDX-License-Identifier:\s*([^\r\n]+)\r?\n)?\s*\/\*\*([\s\S]*?)\*\//.exec(source);
+  if (!m || !m[2].includes('@module')) {
     add('error', source.slice(0, 4000).includes('@module') ? 'HEADER-NOT-FIRST' : 'NO-HEADER');
     return out;
   }
+  const spdx = (m[1] ?? '').trim();
+  if (!spdx) add('error', 'MISSING-SPDX');
+  else if (spdx !== 'AGPL-3.0-only') add('error', 'INVALID-SPDX', spdx);
   const body = source.slice(m.index + m[0].length);
-  const lines = m[1].split('\n').map((l) => l.replace(/^\s*\* ?/, '').trimEnd());
+  const lines = m[2].split('\n').map((l) => l.replace(/^\s*\* ?/, '').trimEnd());
   const seen: string[] = [];
   let current: string | null = null;
   let scopeText = '';

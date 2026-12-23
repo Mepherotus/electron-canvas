@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for `scripts/build-pages.mjs`. */
 
 import type { BuildOptions, BuildResult, Plugin } from 'esbuild';
@@ -64,6 +65,7 @@ export interface VerifyPagesSiteResult {
   previewSha: string;
 }
 
+export function buildAgplBanner(sha: string): string;
 export function parseBuildPagesArgs(argv?: readonly string[]): ParsedBuildPagesArgs;
 export function createPreviewStoragePlugin(): Plugin;
 export function injectPagesHtml(

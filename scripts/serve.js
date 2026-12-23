@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/serve.js — Local and LAN classroom HTTP server with esbuild hot-rebuilding, port auto-fallback, and `.server-info.json` runtime state management.
  * @scope
  * - `startServer` esbuild context creation (`src/ui/app.ts` -> `dist/app.js`), file watching (`ctx.watch()`), and HTTP serving (`ctx.serve()`).
- * - CLI flag parsing (`--lan`, `--local-only`, `--host`, `--port`), port auto-increment retry loop (`START_PORT = 8124`, `MAX_ATTEMPTS = 10`), and `.server-info.json` lifecycle hooks (`SIGINT`, `SIGTERM`, `exit`).
+ * - CLI flag parsing (`--lan`, `--local-only`, `--host`, `--port`), port auto-increment retry loop (`START_PORT = 8124`, `MAX_ATTEMPTS = 10`), `.server-info.json` lifecycle hooks (`SIGINT`, `SIGTERM`, `exit`), and the preserved `buildAgplBanner` esbuild banner.
  * @anti-scope
  * - Must never import application runtime modules (`src/sim/`, `src/webgpu/`, `src/ui/`) directly at the Node process level.
  * - Must never leave a stale `.server-info.json` file on disk after clean process termination (`SIGINT`, `SIGTERM`, `exit`).
@@ -11,6 +12,7 @@
  * - WHEN the requested port (default `8124`) is already in use THE serve script SHALL increment the port number and retry up to `MAX_ATTEMPTS` (`10`) times before failing.
  * - WHEN the HTTP server starts listening THE serve script SHALL write the active PID, bound host, port, local URL, and LAN network URLs to `.server-info.json` via `writeServerInfo`.
  * - WHEN the server process exits or receives `SIGINT`/`SIGTERM` THE serve script SHALL remove `.server-info.json` via `removeServerInfo` and dispose the esbuild context.
+ * - WHEN creating the esbuild context, THE serve script SHALL prepend the preserved `buildAgplBanner` notice with `SPDX-License-Identifier: AGPL-3.0-only`, `NO WARRANTY`, and the repository-root Corresponding Source URL to every served bundle.
  * @see ../docs/adr/0016-lan-serving-protocol-and-runtime-state-cli.md
  */
 
@@ -123,6 +125,13 @@ const START_PORT = parseInt(
 );
 const MAX_ATTEMPTS = 10;
 
+const AGPL_REPO_URL = 'https://github.com/Mepherotus/electron-canvas';
+
+/** Preserved AGPL-3.0-only banner for the dev server bundle (repository-root Corresponding Source URL). */
+function buildAgplBanner() {
+  return `/*! Electron Canvas | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: ${AGPL_REPO_URL} */`;
+}
+
 async function startServer() {
   const ctx = await esbuild.context({
     entryPoints: ['src/ui/app.ts'],
@@ -130,6 +139,7 @@ async function startServer() {
     format: 'esm',
     outfile: 'dist/app.js',
     sourcemap: true,
+    banner: { js: buildAgplBanner() },
   });
 
   await ctx.watch();

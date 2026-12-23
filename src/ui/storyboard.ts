@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/storyboard.ts — Multi-step "on-rails" storyboard player, 12-slot `protectRects` callout placement scorer, SVG leader arrows, and Teacher Keyframe Recorder UI.
  * @scope

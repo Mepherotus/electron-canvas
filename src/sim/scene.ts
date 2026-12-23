@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/sim/scene.ts — Defines the 2D lattice scene grid, material painting primitives, switch barrier offsets, and PSU electrode configurations.
  * @scope Owns `Scene`, `ElectrodeConfig`, `createScene`, `paintRect`, `siteMaterial`, `materialAt`, `computeMaxFreeDensity`, and `effectiveOffset`.

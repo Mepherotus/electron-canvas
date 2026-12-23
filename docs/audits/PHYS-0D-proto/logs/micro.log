@@ -1,3 +1,0 @@
-MICRO self-force: 240 single-electron runs, max |F| = 0, per group {"interior":0,"wall":0,"convexCorner":0,"concaveCorner":0,"insulatorCrossing":0,"vacuumOutside":0}, max |U_F| = 0
-ORACLE affine: 120 electrons, max |F - F_exact| = 4.441e-7 (max |F_exact| 1.342e-2), max |F - F_bilinear| = 4.441e-7
-ORACLE gauss: 120 electrons, max |F - F_exact| = 1.376e-2 (max |F_exact| 9.098e-2), max |F - F_bilinear| = 4.243e-7

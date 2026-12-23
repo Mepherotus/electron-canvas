@@ -84,6 +84,21 @@ describe('DOM and lesson indexes', () => {
     expect(renderContractsIndex()).toMatch(/\*\*See:\*\* \[docs\/adr\/[^\]]+\.md\]\(\.\.\/adr\//);
   });
 
+  it('parses a module header preceded by a shebang and leading SPDX line', () => {
+    const header = parseModuleHeader('/x/scripts/demo.ts', [
+      '#!/usr/bin/env tsx',
+      '// SPDX-License-Identifier: AGPL-3.0-only',
+      '/**',
+      ' * @module scripts/demo.ts — Demo module.',
+      ' * @scope Owns `demo`.',
+      ' * @invariants',
+      ' * - THE demo module SHALL demo.',
+      ' */',
+    ].join('\n'));
+    expect(header?.module).toBe('Demo module.');
+    expect(header?.sections.map((s) => s.tag)).toEqual(['scope', 'invariants']);
+  });
+
   it('lists every shipped preset in the lesson index', () => {
     const md = renderLessonIndex();
     for (const p of STAGE1_EXPERIMENTS) expect(md).toContain(`## Lesson \`${p.id}\``);

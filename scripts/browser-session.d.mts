@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for `scripts/browser-session.mjs`. */
 
 import type { OnDemandServerHandle } from './cdp-visual-check.mjs';

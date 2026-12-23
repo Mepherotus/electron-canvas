@@ -1,6 +1,7 @@
 {
   "name": "wgsl-tools-mcp",
   "version": "1.0.0",
+  "license": "AGPL-3.0-only",
   "description": "Local MCP server for WGSL shader parsing, reflection, and memory layout validation",
   "type": "module",
   "main": "dist/index.js",

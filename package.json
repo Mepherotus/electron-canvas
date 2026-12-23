@@ -1,7 +1,11 @@
 {
   "name": "electron-canvas",
   "version": "0.1.0",
-  "license": "AGPL-3.0-or-later",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mepherotus/electron-canvas.git"
+  },
   "type": "module",
   "scripts": {
     "test": "vitest run",
@@ -16,8 +20,8 @@
     "browser:down": "node scripts/browser-session.mjs down",
     "browser:status": "node scripts/browser-session.mjs status",
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js",
-    "build:app": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js",
+    "build": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js --banner:js=\"/*! Electron Canvas | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: https://github.com/Mepherotus/electron-canvas */\"",
+    "build:app": "esbuild src/ui/app.ts --bundle --format=esm --outfile=dist/app.js --banner:js=\"/*! Electron Canvas | SPDX-License-Identifier: AGPL-3.0-only | Copyright (c) 2026 Electron Canvas Contributors | NO WARRANTY | Corresponding Source: https://github.com/Mepherotus/electron-canvas */\"",
     "build:single": "node scripts/build-singlefile.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "smoke:pages": "node scripts/smoke-pages.mjs",

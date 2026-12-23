@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/measure-core.ts — Browser-safe GPU measurement core for lesson presets through `SimulationController` and `WebGPUEngine`.
  * @scope Owns `AdapterInfoSummary`, `MaterialOverride`, `PaintOverride`, `SegmentChannel`, `MeasureOptions`, `ChannelStats`, `TransientStats`, `EdgeStats`, `PumpSample`, `ComboReport`, `MeasureReport`, `StepWindow`, `AppMeasureContext`, `MEASURE_USAGE`, `getAdapterInfo`, `getAdapterString`, `isConductorMaterialCode`, `isSemiconductorMaterialCode`, `parseMeasureArgs`, `replayLessonSteps`, `runAppMeasurement`, `formatMeasureReport`, `stringifyWithNonFinite`, and `parseWithNonFinite`.

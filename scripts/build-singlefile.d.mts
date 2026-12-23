@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Type declarations for `scripts/build-singlefile.mjs`. */
 
 import type { BuildOptions, BuildResult } from 'esbuild';
 
 export const DEFAULT_SHARE_OUT_DIR: string;
+export const BUILD_SHA_META_NAME: string;
+export function buildAgplBanner(sha: string): string;
 
 export interface ParsedBuildSingleArgs {
   phase: string | null;

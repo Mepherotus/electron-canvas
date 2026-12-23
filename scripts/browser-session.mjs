@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/browser-session.mjs — Manages the long-running headless Intel Chrome CDP session on `127.0.0.1:9222` and on-demand local server via `browser:up`, `browser:down`, and `browser:status`.
  * @scope Owns `BROWSER_SESSION_FILE`, `BROWSER_PROFILE`, `BROWSER_LOCK_KEY`, `parseBrowserArgs`, `readBrowserSession`, `browserUp`, `browserDown`, `browserStatus`, `runHolder`, and `runCli`.

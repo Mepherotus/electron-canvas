@@ -1,5 +1,0 @@
-STEADY B seed=1 L03 T_wire(step2)=0.5842 T_wire(step0)=0.3287 | L04 V_cap(step1)=3.746 V_cap(step0)=3.158 I_in(step0)=-0.337 | L05 |mean V_switch|=0.570 mean|V_switch|=0.577 mean|I_coil|=0.954
-STEADY B seed=2 L03 T_wire(step2)=0.5103 T_wire(step0)=0.3092 | L04 V_cap(step1)=3.787 V_cap(step0)=3.167 I_in(step0)=-0.215 | L05 |mean V_switch|=0.800 mean|V_switch|=0.800 mean|I_coil|=1.090
-STEADY B seed=3 L03 T_wire(step2)=0.5475 T_wire(step0)=0.3153 | L04 V_cap(step1)=3.843 V_cap(step0)=3.125 I_in(step0)=-0.323 | L05 |mean V_switch|=0.604 mean|V_switch|=0.604 mean|I_coil|=1.045
-STEADY B seed=4 L03 T_wire(step2)=0.4761 T_wire(step0)=0.3159 | L04 V_cap(step1)=3.628 V_cap(step0)=3.133 I_in(step0)=-0.234 | L05 |mean V_switch|=0.711 mean|V_switch|=0.711 mean|I_coil|=1.097
-STEADY B seed=5 L03 T_wire(step2)=0.5064 T_wire(step0)=0.3067 | L04 V_cap(step1)=3.736 V_cap(step0)=3.313 I_in(step0)=-0.299 | L05 |mean V_switch|=0.580 mean|V_switch|=0.582 mean|I_coil|=1.083

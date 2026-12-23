@@ -200,5 +200,5 @@ This repository is set up for work by human developers and AI agents (Claude Cod
 
 ## License
 
-Electron Canvas is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`).
+Electron Canvas is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
 Copyright (c) 2026 Electron Canvas Contributors. If you run a modified version as a network service, AGPL section 13 requires you to offer its source code to users.

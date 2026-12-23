@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/device.ts — Requests high-performance WebGPU adapters and initializes simulation `GPUDevice` instances using mobile-safe baseline limits.
  * @scope Owns `WebGpuUnavailableError` and `requestSimDevice`.

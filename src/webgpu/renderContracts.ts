@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/renderContracts.ts — Shared contracts, layer bitmasks, uniform structures, and camera interfaces for WebGPU rendering pipelines.
  * @scope Owns `LayerVisibility`, `DEFAULT_LAYERS`, `LayerBit`, `VoltageMapMode`, `RenderUniformValues`, `RENDER_UNIFORMS_BYTES`, `packLayerFlags`, `unpackLayerFlags`, `packRenderUniforms`, and `CameraTransform`.

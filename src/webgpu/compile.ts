@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/compile.ts — Compiles WGSL compute shader modules and validates asynchronous compilation diagnostics.
  * @scope Owns `ShaderCompileError` and `createComputePipelines`.
