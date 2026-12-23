@@ -421,4 +421,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Read `.graphifyignore` and `.gitignore` directly; Glob the exact mutants-spec filename.
 - **Suspected cause:** The Goldfish guard's search roots omit `.gitignore` and `.graphifyignore`, and it denies a `<ID>*` Glob under `docs/audits` (same family as the DOCS-2 entry, scheduled to `TOOLS-3`).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `.gitignore` and `.graphifyignore` to the searchable roots, and allow a `<ID>*` Glob under `docs/audits`.
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (`SEARCHABLE_ROOT` expansion for `.gitignore`/`.graphifyignore` and `<ID>*` Glob under `docs/audits` in `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs`, matching `DOCS-2` triage)

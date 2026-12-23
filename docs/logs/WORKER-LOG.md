@@ -816,4 +816,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran `npm run roadmap` to sync the generated roadmap with the IN_PROGRESS ladder state, then reran the full Step 3 gate green; the post-`done` refresh regenerates it for DONE.
 - **Suspected cause:** Phase handoff Step 3 lists `npm run roadmap -- --check` before the post-closeout `npm run roadmap` refresh; any phase whose `start` changes READY to IN_PROGRESS invalidates the generated roadmap.
 - **Proposed fix:** `phase handoff Step 3` / phase template → run `npm run roadmap` immediately after `ladder start <ID>` (or move `roadmap -- --check` to post-`done` only) so the pre-done gate checks a synchronized generated roadmap.
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` item 7 (`npm run roadmap` sync before pre-`done` `roadmap -- --check` and after `ladder done <ID>`)
