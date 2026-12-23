@@ -10,7 +10,7 @@
 
 ## Reporting a Vulnerability
 
-Please report security vulnerabilities privately through GitHub Security Advisories or by emailing [PUBLIC_CONTACT_EMAIL]. Do not open public issues for security vulnerabilities.
+Please report security vulnerabilities privately through GitHub Security Advisories or by emailing pd.entropy@gmail.com. Do not open public issues for security vulnerabilities.
 
 ## Response Timeline
 

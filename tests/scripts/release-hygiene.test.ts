@@ -98,13 +98,19 @@ beforeAll(() => {
 });
 
 describe('audit-release: live repository and fixture baseline', () => {
-  it('passes the live repo and the copied base fixture with zero findings', () => {
+  it('passes the live repo and the copied base fixture with zero findings (Stages A+B and Stage C)', () => {
     const live = runReleaseAudit({ stageC: false });
     expect(live.findings).toEqual([]);
     expect(live.ok).toBe(true);
+    const liveStageC = runReleaseAudit({ stageC: true });
+    expect(liveStageC.findings).toEqual([]);
+    expect(liveStageC.ok).toBe(true);
     const fixture = runReleaseAudit({ root: baseRoot, stageC: false });
     expect(fixture.findings).toEqual([]);
     expect(fixture.ok).toBe(true);
+    const fixtureStageC = runReleaseAudit({ root: baseRoot, stageC: true });
+    expect(fixtureStageC.findings).toEqual([]);
+    expect(fixtureStageC.ok).toBe(true);
   });
 });
 
@@ -220,6 +226,14 @@ describe('audit-release: planted violations by check class', () => {
     writeFixture(email, 'docs/leak-email.txt', `${['person', '@', 'gmail', '.', 'com'].join('')}\n`);
     findCode(email, 'PII_EMAIL');
 
+    const contactOutside = cloneFixture();
+    writeFixture(contactOutside, 'docs/leak-contact.txt', `${['pd', '.', 'entropy', '@', 'gmail', '.', 'com'].join('')}\n`);
+    findCode(contactOutside, 'PII_EMAIL');
+
+    const unexpectedInSecurity = cloneFixture();
+    editFixture(unexpectedInSecurity, 'SECURITY.md', (text) => `${text}\nBackup: ${['other', '@', 'gmail', '.', 'com'].join('')}\n`);
+    findCode(unexpectedInSecurity, 'PII_EMAIL');
+
     const truncated = cloneFixture();
     writeFixture(truncated, 'docs/leak-home.txt', `${['/', 'home', '/', 'm', '/repo'].join('')}\n`);
     findCode(truncated, 'HOME_PATH');
@@ -243,16 +257,16 @@ describe('audit-release: planted violations by check class', () => {
     findCode(failing, 'TEST_IT_FAILS');
   });
 
-  it('rejects unresolved Stage C placeholders and accepts a filled fixture', () => {
-    const unresolved = cloneFixture();
-    findCode(unresolved, 'STAGE_C_PLACEHOLDER', true);
+  it('rejects unresolved Stage C placeholders and accepts the filled contacts', () => {
+    const unresolvedCla = cloneFixture();
+    editFixture(unresolvedCla, 'CLA.md', (text) => text.replace('Przemyslaw Drewnowski', '[FIDUCIARY_LEGAL_NAME]'));
+    findCode(unresolvedCla, 'STAGE_C_PLACEHOLDER', true);
 
-    const filled = cloneFixture();
-    editFixture(filled, 'CLA.md', (text) => text
-      .split('[FIDUCIARY_LEGAL_NAME]').join('Example Foundation')
-      .split('[PUBLIC_CONTACT_EMAIL]').join('contact@example.invalid'));
-    editFixture(filled, 'SECURITY.md', (text) => text.split('[PUBLIC_CONTACT_EMAIL]').join('contact@example.invalid'));
-    const result = runReleaseAudit({ root: filled, stageC: true });
+    const unresolvedSecurity = cloneFixture();
+    editFixture(unresolvedSecurity, 'SECURITY.md', (text) => text.replace(/by emailing [^\s.]+\.[^\s.]+\.[^\s.]+/, 'by emailing [PUBLIC_CONTACT_EMAIL]'));
+    findCode(unresolvedSecurity, 'STAGE_C_PLACEHOLDER', true);
+
+    const result = runReleaseAudit({ root: baseRoot, stageC: true });
     expect(result.findings).toEqual([]);
     expect(result.ok).toBe(true);
   });

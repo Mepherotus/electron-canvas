@@ -1,7 +1,7 @@
 ## Phase `REL-0`: Pre-Release AGPL Compliance & Public Hosting
 
 * **Phase ID:** `REL-0`
-* **Status:** BLOCKED (Stage C/D operator sign-off)
+* **Status:** DONE
 * **Release:** v2.0
 * **Roadmap:** AGPL-3.0 licensing, source disclosure notice, pre-release privacy audit, and public hosting
 * **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-6`

@@ -48,6 +48,8 @@ const WSL_PROFILE_RE = new RegExp(['/', 'mnt', '/', '[a-z]', '/', 'Users', '/'].
 const WINDOWS_PROFILE_RE = new RegExp(['[A-Za-z]', ':', '\\\\', 'Users', '\\\\'].join(''));
 const LOCAL_USERNAME_RE = new RegExp(['p', 'dent'].join(''), 'i');
 const PERSONAL_EMAIL_RE = new RegExp(['[A-Za-z0-9._%+-]+', '@', 'gmail', '\\.', 'com'].join(''), 'i');
+const PUBLIC_CONTACT_EMAIL_FILES = new Set(['CLA.md', 'SECURITY.md']);
+const PUBLIC_CONTACT_EMAIL = ['pd', '.', 'entropy', '@', 'gmail', '.', 'com'].join('');
 const HOME_PATH_RE = new RegExp(['/', 'home', '/', '([A-Za-z0-9._-]+)'].join(''), 'g');
 const SYNTHETIC_HOME_SEGMENTS = new Set(['...', 'alice', 'u']);
 const IT_FAILS_RE = /^\s*(?:it|test)\.fails\b/;
@@ -423,11 +425,22 @@ export function runReleaseAudit(options = {}) {
       [WSL_PROFILE_RE, 'PII_PATH', 'WSL/Windows user-profile mount path found'],
       [WINDOWS_PROFILE_RE, 'PII_PATH', 'Windows user-profile path found'],
       [LOCAL_USERNAME_RE, 'PII_USERNAME', 'Local Windows username literal found'],
-      [PERSONAL_EMAIL_RE, 'PII_EMAIL', 'Personal email address found'],
     ]) {
       const regex = new RegExp(pattern.source, pattern.flags.includes('i') ? 'gi' : 'g');
       const match = regex.exec(file.text);
       if (match) add(code, message, file.rel, lineAt(file.text, match.index));
+    }
+    const emailRegex = new RegExp(PERSONAL_EMAIL_RE.source, 'gi');
+    let emailMatch;
+    let emailReported = false;
+    while ((emailMatch = emailRegex.exec(file.text)) !== null) {
+      const allowedContact = PUBLIC_CONTACT_EMAIL_FILES.has(file.rel)
+        && emailMatch[0].toLowerCase() === PUBLIC_CONTACT_EMAIL;
+      if (!allowedContact && !emailReported) {
+        add('PII_EMAIL', 'Personal email address found', file.rel, lineAt(file.text, emailMatch.index));
+        emailReported = true;
+      }
+      if (emailMatch[0].length === 0) emailRegex.lastIndex++;
     }
     const homeRegex = new RegExp(HOME_PATH_RE.source, 'g');
     let homeMatch;

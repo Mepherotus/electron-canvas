@@ -6,7 +6,7 @@ based on the
 
 ## (including the Traditional Patent License OPTION)
 
-Thank you for your interest in contributing to [FIDUCIARY_LEGAL_NAME]'s Electron Canvas ("We" or "Us").
+Thank you for your interest in contributing to Przemyslaw Drewnowski's Electron Canvas ("We" or "Us").
 
 The purpose of this contributor agreement ("Agreement") is to clarify and document the rights granted by contributors to Us. To make this document effective, please follow the instructions at https://github.com/Mepherotus/electron-canvas/blob/main/CLA-SIGNATURES.md.
 
@@ -24,7 +24,7 @@ This process only serves for the transfer of economic rights. So-called moral ri
 
 ### How to use this FLA
 
-If You are an employee and have created the Contribution as part of your employment, You need to have Your employer approve this Agreement or sign the Entity version of this document. If You do not own the Copyright in the entire work of authorship, any other author of the Contribution should also sign this – in any event, please contact Us at [PUBLIC_CONTACT_EMAIL]
+If You are an employee and have created the Contribution as part of your employment, You need to have Your employer approve this Agreement or sign the Entity version of this document. If You do not own the Copyright in the entire work of authorship, any other author of the Contribution should also sign this – in any event, please contact Us at pd.entropy@gmail.com
 
 ### 1\. Definitions
 
@@ -134,13 +134,13 @@ Address:
 
 Date:
 
-Name: [FIDUCIARY_LEGAL_NAME] (GitHub: @Mepherotus)
+Name: Przemyslaw Drewnowski (GitHub: @Mepherotus)
 
 Title:
 
 Address: Berlin, Federal Republic of Germany
 
-Email: [PUBLIC_CONTACT_EMAIL]
+Email: pd.entropy@gmail.com
 
 ---
 
