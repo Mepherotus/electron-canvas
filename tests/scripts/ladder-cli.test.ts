@@ -56,12 +56,22 @@ import {
 } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
 
-const phaseBlock = (id: string, status: string, todos: string[], up = '—', down = '—'): string =>
+const phaseBlock = (
+  id: string,
+  status: string,
+  todos: string[],
+  up = '—',
+  down = '—',
+  release: string | null = 'internal',
+  roadmap?: string,
+): string =>
   [
     `## Phase \`${id}\`: Title of ${id}`,
     '',
     `* **Phase ID:** \`${id}\``,
     `* **Status:** ${status}`,
+    ...(release !== null ? [`* **Release:** ${release}`] : []),
+    ...(roadmap !== undefined ? [`* **Roadmap:** ${roadmap}`] : []),
     `* **Depends On (Upstream):** ${up}`,
     `* **Depended On By (Downstream):** ${down}`,
     '* **Functional Description:**',
@@ -169,6 +179,19 @@ describe('parseLadder TODO section', () => {
   it('captures the section of the last phase up to the end of the file', () => {
     const phases = parseLadder(fixture('READY', ['**[Handoff Note]:** tail note.']));
     expect(phases[1]!.todos).toContain('tail note.');
+  });
+
+  it('parses Release and Roadmap without crossing newlines on empty fields', () => {
+    const emptyRelease = phaseBlock('P1', 'READY', ['Entry.'], '`P0`', '—', '', '');
+    const parsedEmpty = parseLadder(emptyRelease)[0]!;
+    expect(parsedEmpty.release).toBeUndefined();
+    expect(parsedEmpty.roadmap).toBeUndefined();
+    expect(parsedEmpty.dependsOn).toBe('`P0`');
+
+    const withValues = phaseBlock('P2', 'READY', ['Entry.'], '—', '—', '`v2.0`', 'Public feature summary');
+    const parsedWithValues = parseLadder(withValues)[0]!;
+    expect(parsedWithValues.release).toBe('v2.0');
+    expect(parsedWithValues.roadmap).toBe('Public feature summary');
   });
 
   it('keeps every handoff note of the real ladder in its brief', () => {
@@ -381,6 +404,36 @@ describe('validateLadder', () => {
     }
     const invalidEffort = fixture().replace('**Effort:** `Low`', '**Effort:** `Turbo`');
     expect(errors(invalidEffort).join('\n')).toMatch(/invalid Effort "Turbo"/);
+  });
+
+  it('validates Release and Roadmap with requireRelease override', () => {
+    const missingRelease = fixture().replace(/\* \*\*Release:\*\* internal\n/, '');
+    expect(errors(missingRelease)).toContain('Phase P1: missing "* **Release:**" field.');
+    expect(
+      validateLadder(missingRelease, parseLadder(missingRelease), null, [], { requireRelease: false }).errors,
+    ).toEqual([]);
+
+    const invalidRelease = fixture().replace('* **Release:** internal', '* **Release:** v9.9');
+    expect(errors(invalidRelease)).toContain(
+      'Phase P1: invalid Release "v9.9". Allowed: v2.0 | v2.1 | v3.0 | internal.',
+    );
+    expect(
+      validateLadder(invalidRelease, parseLadder(invalidRelease), null, [], { requireRelease: false }).errors,
+    ).toContain('Phase P1: invalid Release "v9.9". Allowed: v2.0 | v2.1 | v3.0 | internal.');
+
+    const missingRoadmap = fixture().replace('* **Release:** internal', '* **Release:** v2.0');
+    expect(errors(missingRoadmap)).toContain(
+      'Phase P1: missing "* **Roadmap:**" summary (required when Release is "v2.0").',
+    );
+    expect(
+      validateLadder(missingRoadmap, parseLadder(missingRoadmap), null, [], { requireRelease: false }).errors,
+    ).toEqual([]);
+
+    const validPublic = fixture().replace(
+      '* **Release:** internal',
+      '* **Release:** v2.0\n* **Roadmap:** Public summary line',
+    );
+    expect(errors(validPublic)).toEqual([]);
   });
 });
 
@@ -803,6 +856,29 @@ describe('ladder CLI writes', () => {
     expect(out).toContain('* **Model:** `DeepSeek 4.1 Flash` | **Mode:** `Normal` | **Effort:** `Max` |');
     const doc = loadLadder(r.root);
     expect(validateLadder(doc.indexMd, doc.phases, null, doc.dirErrors).errors).toEqual([]);
+  }, 30_000);
+
+  it('scaffold defaults to internal release, accepts --release/--roadmap, and rejects invalid release args', () => {
+    const r = setup();
+    const def = ladder(r, 'scaffold', 'P3', 'Internal Work', '--after', 'P1');
+    expect(def.status, def.stderr).toBe(0);
+    expect(phaseText(r, 'P3')).toContain('* **Release:** internal');
+    expect(phaseText(r, 'P3')).not.toContain('* **Roadmap:**');
+
+    const pub = ladder(r, 'scaffold', 'P4', 'Public Feature', '--after', 'P3', '--release', 'v2.0', '--roadmap', 'Cool user feature');
+    expect(pub.status, pub.stderr).toBe(0);
+    expect(phaseText(r, 'P4')).toContain('* **Release:** v2.0');
+    expect(phaseText(r, 'P4')).toContain('* **Roadmap:** Cool user feature');
+    const doc = loadLadder(r.root);
+    expect(validateLadder(doc.indexMd, doc.phases, null, doc.dirErrors).errors).toEqual([]);
+
+    const badRel = ladder(r, 'scaffold', 'P5', 'Bad Rel', '--release', 'v9.9');
+    expect(badRel.status).toBe(1);
+    expect(badRel.stderr).toMatch(/Invalid --release "v9.9"/);
+
+    const noRoadmap = ladder(r, 'scaffold', 'P6', 'No Roadmap', '--release', 'v2.1');
+    expect(noRoadmap.status).toBe(1);
+    expect(noRoadmap.stderr).toMatch(/requires a non-empty --roadmap/);
   }, 30_000);
 
   it('next skips an explicitly BLOCKED phase in favor of a genuinely READY one', () => {

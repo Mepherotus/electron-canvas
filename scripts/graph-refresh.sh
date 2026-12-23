@@ -38,7 +38,7 @@ REPORT="graphify-out/GRAPH_REPORT.md"
 GENERATED_DIR="docs/generated"
 MUTATION_LOCK=".mutation-lock.json"
 # Staged paths the graph does not index (.graphifyignore), plus the files this hook itself writes.
-OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/ladder/|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
+OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/ladder/|docs/ROADMAP\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
 
 daemon_running() {
   pid="$(cat .graphify-watch.pid 2>/dev/null)" || return 1
@@ -75,7 +75,7 @@ mode="${1:-post}"
 case "$mode" in
   pre-commit)
     # Skip when only the generated files themselves are staged.
-    if ! git diff --cached --name-only | grep -v -e "^$REPORT\$" -e "^$GENERATED_DIR/" | grep -q .; then
+    if ! git diff --cached --name-only | grep -v -e "^$REPORT\$" -e "^$GENERATED_DIR/" -e "^docs/ROADMAP\.md\$" | grep -q .; then
       exit 0
     fi
     if command -v node >/dev/null 2>&1 && [ -x node_modules/.bin/tsx ]; then
@@ -100,9 +100,29 @@ case "$mode" in
         echo "graph hook: 'graphify update .' failed; $REPORT not refreshed" >&2
       fi
     fi
+    # Refresh the generated public roadmap AFTER the GRAPH_REPORT.md freshness block so
+    # report_covers_staged_files never sees a rewritten doc as newer than graph.json.
+    if [ -f scripts/roadmap.ts ] && [ -f docs/ladder/INDEX.md ] && git diff --cached --name-only | grep -q -E '^docs/ladder/'; then
+      if command -v node >/dev/null 2>&1 && [ -x node_modules/.bin/tsx ]; then
+        readme_clean=0
+        git diff --quiet -- README.md && readme_clean=1
+        if node_modules/.bin/tsx scripts/roadmap.ts; then
+          git add docs/ROADMAP.md
+          if [ "$readme_clean" -eq 1 ]; then
+            git add README.md
+          else
+            echo "graph hook: README.md has unstaged edits; skipping git add README.md" >&2
+          fi
+        else
+          echo "graph hook: roadmap export failed; committing without refreshing it" >&2
+        fi
+      else
+        echo "graph hook: node/tsx not found; roadmap not refreshed" >&2
+      fi
+    fi
     # Only docs that are in the graph; the ladder, audits, logs and agent instructions are excluded.
     if git diff --cached --name-only | grep -E '^docs/.*\.md$' \
-      | grep -v -E '^docs/(IMPLEMENTATION-LADDER\.md|ladder/|audits/|logs/|generated/|EXTERNAL-ELEPHANT-WORKFLOW\.md|AGENT-COMMANDS\.md|ELEPHANT-LADDER-DOGFOOD-LOG\.md)' | grep -q .; then
+      | grep -v -E '^docs/(IMPLEMENTATION-LADDER\.md|ladder/|ROADMAP\.md|audits/|logs/|generated/|EXTERNAL-ELEPHANT-WORKFLOW\.md|AGENT-COMMANDS\.md|ELEPHANT-LADDER-DOGFOOD-LOG\.md)' | grep -q .; then
       echo "graph hook: documentation changed. The structural graph is refreshed. Semantic (LLM) extraction is Antigravity's job at the end of the phase: '/graphify --update' in agy, or 'npm run graph:semantic' with GEMINI_API_KEY set. Claude never runs it." >&2
     fi
     ;;

@@ -5,7 +5,7 @@
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/ladder/phases/*.md` ordered canonically by `docs/ladder/INDEX.md` while ignoring fenced template placeholders (`<ID>`).
- * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), any present `Release` token belongs to `allowedReleases` (and when `requireRelease` is enabled, every phase declares `Release` and every non-`internal` phase declares a non-empty `Roadmap`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
  * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `gemini-4-neon-*` / `Gemini 4 Neon`, `gemini-helium-*` / `Gemini Helium`, `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`, `deepseek-flash` / `DeepSeek 4.1 Flash`, and legacy `Gemini Argon`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
  * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
@@ -68,6 +68,10 @@ export const CONFIG = {
   ] as readonly ForbiddenImportRule[],
   /** Pathspecs that can change what `tsc --noEmit` reports. */
   typecheckInputs: ['*.ts', '*.tsx', '*.mts', '*.cts', 'tsconfig.json', 'package-lock.json'] as readonly string[],
+  /** Require `* **Release:**` on every phase (and `* **Roadmap:**` on non-`internal` phases) during `validateLadder`. */
+  requireRelease: true,
+  /** Allowed values for `* **Release:**` metadata. */
+  allowedReleases: ['v2.0', 'v2.1', 'v3.0', 'internal'] as readonly string[],
 } as const;
 
 export const LADDER_DIR_REL = 'docs/ladder';
@@ -672,6 +676,8 @@ export interface PhaseNode {
   declaredId: string;
   title: string;
   status: string;
+  release?: string;
+  roadmap?: string;
   dependsOn: string;
   dependedOnBy: string;
   functionalDesc: string;
@@ -762,6 +768,10 @@ export function parseLadder(md: string): PhaseNode[] {
     const declaredId =
       rawBlock.match(/^\* \*\*Phase ID:\*\*\s*`([^`]+)`/m)?.[1]?.trim() ?? '';
     const statusMatch = rawBlock.match(/^\* \*\*Status:\*\*\s*(.+)$/m);
+    const releaseRaw = rawBlock.match(/^\* \*\*Release:\*\*[ \t]*(.*)$/m)?.[1];
+    const release = releaseRaw !== undefined ? releaseRaw.trim().replace(/^`|`$/g, '').trim() || undefined : undefined;
+    const roadmapRaw = rawBlock.match(/^\* \*\*Roadmap:\*\*[ \t]*(.*)$/m)?.[1];
+    const roadmap = roadmapRaw !== undefined ? roadmapRaw.trim() || undefined : undefined;
     const dependsOnMatch = rawBlock.match(
       /^\* \*\*Depends On \(Upstream\):\*\*\s*(.+)$/m,
     );
@@ -789,6 +799,8 @@ export function parseLadder(md: string): PhaseNode[] {
       declaredId,
       title,
       status: statusMatch?.[1]?.trim() ?? 'READY',
+      release,
+      roadmap,
       dependsOn: dependsOnMatch?.[1]?.trim() ?? '—',
       dependedOnBy: dependedOnByMatch?.[1]?.trim() ?? '—',
       functionalDesc: functionalMatch?.[1] ? dedentBlock(functionalMatch[1], 2) : '',
@@ -984,6 +996,7 @@ export function validateLadder(
   phases: readonly PhaseNode[],
   debtMarkdown: string | null = null,
   dirErrors: readonly string[] = [],
+  options?: { requireRelease?: boolean; allowedReleases?: readonly string[] },
 ): ValidationResult {
   const errors: string[] = [...dirErrors];
   if (phases.length === 0) {
@@ -991,6 +1004,9 @@ export function validateLadder(
     return { valid: false, errors };
   }
 
+  const requireRelease = options?.requireRelease ?? CONFIG.requireRelease;
+  const allowedReleases = options?.allowedReleases ?? CONFIG.allowedReleases;
+  const allowedReleaseSet = new Set(allowedReleases);
   const baselineIds = extractHistoricalBaselineIds(md);
   const phaseMap = new Map<string, PhaseNode>();
 
@@ -1014,6 +1030,19 @@ export function validateLadder(
       errors.push(
         `Phase ${p.id}: invalid Status "${p.status}". Allowed first token: ${Array.from(ALLOWED_STATUSES).join(' | ')}.`,
       );
+    }
+    if (p.release !== undefined) {
+      if (!allowedReleaseSet.has(p.release)) {
+        errors.push(
+          `Phase ${p.id}: invalid Release "${p.release}". Allowed: ${allowedReleases.join(' | ')}.`,
+        );
+      } else if (requireRelease && p.release !== 'internal' && !p.roadmap) {
+        errors.push(
+          `Phase ${p.id}: missing "* **Roadmap:**" summary (required when Release is "${p.release}").`,
+        );
+      }
+    } else if (requireRelease) {
+      errors.push(`Phase ${p.id}: missing "* **Release:**" field.`);
     }
     if (!p.hasDependsOnField || !p.dependsOn) {
       errors.push(`Phase ${p.id}: missing "* **Depends On (Upstream):**" section.`);
@@ -1938,6 +1967,8 @@ interface ScaffoldOptions {
   beforeIds: string[];
   model: string;
   effort: string;
+  release: string;
+  roadmap?: string;
 }
 
 function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
@@ -1960,6 +1991,8 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
   const beforeIds: string[] = [];
   let model = 'Gemini Argon';
   let explicitEffort: string | undefined;
+  let release = 'internal';
+  let roadmap: string | undefined;
 
   while (idx < args.length) {
     const token = args[idx]!;
@@ -1993,6 +2026,25 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
       idx += 2;
       continue;
     }
+    if (token === '--release') {
+      if (idx + 1 >= args.length) {
+        console.error(`Missing value for --release. Allowed: ${CONFIG.allowedReleases.join(' | ')}.`);
+        process.exit(1);
+      }
+      release = args[idx + 1]!.replace(/^["'`]|["'`]$/g, '').trim();
+      idx += 2;
+      continue;
+    }
+    if (token === '--roadmap') {
+      if (idx + 1 >= args.length) {
+        console.error('Missing value for --roadmap.');
+        process.exit(1);
+      }
+      const rawRoadmap = args[idx + 1]!.replace(/^["']|["']$/g, '').trim();
+      roadmap = rawRoadmap || undefined;
+      idx += 2;
+      continue;
+    }
     titleParts.push(token);
     idx++;
   }
@@ -2001,7 +2053,7 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
   const title = titleParts.join(' ').replace(/^["']|["']$/g, '').trim();
   if (!rawId || !title) {
     console.error(
-      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"] [--effort "<Effort>"]',
+      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"] [--effort "<Effort>"] [--release <v2.0|v2.1|v3.0|internal>] [--roadmap "<summary>"]',
     );
     process.exit(1);
   }
@@ -2011,8 +2063,20 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
     );
     process.exit(1);
   }
+  if (!CONFIG.allowedReleases.includes(release)) {
+    console.error(
+      `Invalid --release "${release}". Allowed: ${CONFIG.allowedReleases.join(' | ')}.`,
+    );
+    process.exit(1);
+  }
+  if (release !== 'internal' && !roadmap) {
+    console.error(
+      `--release "${release}" requires a non-empty --roadmap "<summary>".`,
+    );
+    process.exit(1);
+  }
 
-  return { id: rawId, title, afterIds, beforeIds, model, effort };
+  return { id: rawId, title, afterIds, beforeIds, model, effort, release, roadmap };
 }
 
 function appendDependencyToken(currentVal: string, newTokenId: string): string {
@@ -2217,6 +2281,8 @@ function scaffoldPhase(
     '',
     `* **Phase ID:** \`${opts.id}\``,
     `* **Status:** ${blockStatus}`,
+    `* **Release:** ${opts.release}`,
+    ...(opts.roadmap ? [`* **Roadmap:** ${opts.roadmap}`] : []),
     `* **Depends On (Upstream):** ${dependsOnSpec}`,
     `* **Depended On By (Downstream):** ${dependedOnBySpec}`,
     `* **Functional Description:**`,
@@ -2351,7 +2417,7 @@ State changes (docs/ladder/)
   debt list [--phase <ID>] [--status OPEN|CLOSED] [--json]
   debt add <ID> --category "<cat>" --summary "<sum>" --owner <PHASE> [--release <rel>] --verification "<verif>"
   debt close <ID> [--verification "<verif>"]
-  scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"]
+  scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"] [--effort "<Effort>"] [--release <v2.0|v2.1|v3.0|internal>] [--roadmap "<summary>"]
                                          Or: add phase <ID> ...
 
 Flags

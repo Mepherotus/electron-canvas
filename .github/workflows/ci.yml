@@ -41,6 +41,9 @@ jobs:
       - name: Check generated knowledge-graph indexes
         run: npm run graph:docs -- --check
 
+      - name: Check generated public roadmap
+        run: npm run roadmap -- --check
+
       - name: Verify exported lesson JSON corpus is in sync
         run: |
           npm run export:lessons

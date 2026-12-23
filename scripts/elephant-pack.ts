@@ -444,7 +444,7 @@ function buildBootstrapPromptSection(): string {
     '- **Ready-to-Run Local Agent Execution Prompt:** Self-contained implementation or remediation instructions ready to paste into the local agent (`/ladder execute phase <ID>`).',
     '- **Downstream Handoff Notes:** Exact CLI commands to log cross-phase constraints into `docs/ladder/`:',
     '  - `/ladder add note to <ID> "<concise architectural or interface handoff note>"` (or `npm run ladder -- note <ID> "<note>"`)',
-    '- **Validated 9-Section Phase Blocks:** Complete `## Phase `<ID>`: <Title>` Markdown blocks (containing `* **Phase ID:**`, `* **Status:**`, `* **Depends On (Upstream):**`, `* **Depended On By (Downstream):**`, `* **Functional Description:**`, `* **Architectural / Design Description:**`, `* **Prompt Metadata:**`, `* **Prompt for the Implementation Agent:**`, and `* **Missing Information / TODOs:**`) compatible with `npx tsx scripts/ladder.ts validate` or `/ladder add phase <ID> "<Title>" --after <UPSTREAM> --before <DOWNSTREAM>`.',
+    '- **Validated 9-Section Phase Blocks:** Complete `## Phase `<ID>`: <Title>` Markdown blocks (containing `* **Phase ID:**`, `* **Status:**`, `* **Release:**`, `* **Roadmap:**` (required when `Release` is not `internal`), `* **Depends On (Upstream):**`, `* **Depended On By (Downstream):**`, `* **Functional Description:**`, `* **Architectural / Design Description:**`, `* **Prompt Metadata:**`, `* **Prompt for the Implementation Agent:**`, and `* **Missing Information / TODOs:**`) compatible with `npx tsx scripts/ladder.ts validate` or `/ladder add phase <ID> "<Title>" --after <UPSTREAM> --before <DOWNSTREAM> --release <v2.0|v2.1|v3.0|internal> [--roadmap "<summary>"]`.',
   ].join('\n');
 }
 

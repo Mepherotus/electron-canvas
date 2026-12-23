@@ -1,7 +1,7 @@
 ## Phase `TOOLS-3`: Extract the Elephant Ladder Pipeline into a Separate MIT Repository
 
 * **Phase ID:** `TOOLS-3`
-* **Status:** BLOCKED (DOCS-2, TOOLS-7)
+* **Status:** READY
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`, `TOOLS-7`
 * **Depended On By (Downstream):** `REL-0`
@@ -35,3 +35,4 @@
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `TOOLS-3-1`:** Owner confirms the new repository name and that the shared ladder tooling (the Hub, Antigravity and Claude dispatch) may be documented publicly; any part the owner wants private stays in Electron Canvas.
+  * **[Handoff Note]:** DOCS-2 DONE: scripts/ladder.ts adds CONFIG.requireRelease (true) & CONFIG.allowedReleases, PhaseNode.release/roadmap, validateLadder options override, and scaffold --release/--roadmap; keep scripts/roadmap.ts project-specific or optional.

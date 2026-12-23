@@ -694,6 +694,88 @@ describe('pre-commit hook and the graph report', () => {
     expect(hook(r, log, false).status).toBe(0);
     expect(report()).toBe(STAMPED);
   });
+
+  const stagedFiles = (r: TmpRepo): string[] =>
+    (spawnSync('git', ['diff', '--cached', '--name-only'], { cwd: r.root, encoding: 'utf8' }).stdout ?? '')
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+
+  const setupRoadmapHook = (r: TmpRepo, tsxBehavior: string): void => {
+    r.write('scripts/roadmap.ts', '// stub\n');
+    r.write('docs/ladder/INDEX.md', '# index\n');
+    r.write('docs/ROADMAP.md', 'old roadmap\n');
+    r.write('README.md', 'old readme\n');
+    const tsxPath = join(r.root, 'node_modules/.bin/tsx');
+    r.write('node_modules/.bin/tsx', `#!/bin/sh\n${tsxBehavior}\n`);
+    chmodSync(tsxPath, 0o755);
+  };
+
+  it('treats docs/ROADMAP.md as OUTSIDE_GRAPH and skips graphify update', () => {
+    const { r, log, stage, report } = repo();
+    r.write('docs/ROADMAP.md', 'new roadmap\n');
+    r.commit('with roadmap');
+    writeFileSync(log, '');
+    r.write('docs/ROADMAP.md', 'updated roadmap\n');
+    stage('docs/ROADMAP.md');
+    expect(hook(r, log, true).status).toBe(0);
+    expect(calls(log)).toEqual([]);
+    expect(report()).toBe(STAMPED);
+  });
+
+  it('refreshes and stages roadmap + clean README after report restamp when docs/ladder/ is staged', () => {
+    const { r, log, stage, report } = repo();
+    setupRoadmapHook(
+      r,
+      'if [ "$1" = "scripts/roadmap.ts" ]; then echo "new roadmap" > docs/ROADMAP.md; echo "new readme" > README.md; fi; exit 0',
+    );
+    r.commit('with roadmap fixture');
+    writeFileSync(log, '');
+    r.write('graphify-out/GRAPH_REPORT.md', `${STAMPED}labelled\n`);
+    r.write('docs/ladder/INDEX.md', '# index updated\n');
+    stage('graphify-out/GRAPH_REPORT.md', 'docs/ladder/INDEX.md');
+    const res = hook(r, log, true);
+    expect(res.status, res.stderr).toBe(0);
+    expect(calls(log)).toEqual([]);
+    expect(report()).toMatch(/Built by the pre-commit hook/);
+    expect(stagedFiles(r)).toContain('docs/ROADMAP.md');
+    expect(stagedFiles(r)).toContain('README.md');
+  });
+
+  it('does not stage README.md when it has unstaged hand edits', () => {
+    const { r, log, stage } = repo();
+    setupRoadmapHook(
+      r,
+      'if [ "$1" = "scripts/roadmap.ts" ]; then echo "new roadmap" > docs/ROADMAP.md; fi; exit 0',
+    );
+    r.commit('with roadmap fixture');
+    writeFileSync(log, '');
+    r.write('README.md', 'unstaged hand edit\n');
+    r.write('docs/ladder/INDEX.md', '# index updated\n');
+    stage('docs/ladder/INDEX.md');
+    const res = hook(r, log, false);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stderr).toContain('README.md has unstaged edits; skipping git add README.md');
+    expect(stagedFiles(r)).toContain('docs/ROADMAP.md');
+    expect(stagedFiles(r)).not.toContain('README.md');
+  });
+
+  it('warns, stages nothing, and exits 0 when roadmap.ts fails', () => {
+    const { r, log, stage } = repo();
+    setupRoadmapHook(
+      r,
+      'if [ "$1" = "scripts/roadmap.ts" ]; then echo "new roadmap" > docs/ROADMAP.md; exit 1; fi; exit 0',
+    );
+    r.commit('with roadmap fixture');
+    writeFileSync(log, '');
+    r.write('docs/ladder/INDEX.md', '# index updated\n');
+    stage('docs/ladder/INDEX.md');
+    const res = hook(r, log, false);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stderr).toContain('roadmap export failed; committing without refreshing it');
+    expect(stagedFiles(r)).not.toContain('docs/ROADMAP.md');
+    expect(stagedFiles(r)).not.toContain('README.md');
+  });
 });
 
 describe('label carryover', () => {
@@ -784,7 +866,7 @@ describe('graphify daemon', () => {
     const watched = ['src/sim/world.ts', 'tests/a.test.ts', 'scripts/ladder.ts', 'scripts/graphify-daemon.mjs', 'docs/adr/0001.md', 'docs/architecture.md', 'docs/UI-UX-SPEC.md', 'docs/generated/WGSL-INDEX.md', 'README.md', '.graphifyignore'];
     for (const p of watched) expect(isRelevant(p), p).toBe(true);
     const skipped = [
-      'docs/IMPLEMENTATION-LADDER.md', 'docs/ladder/INDEX.md', 'docs/ladder/phases/7A.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
+      'docs/IMPLEMENTATION-LADDER.md', 'docs/ladder/INDEX.md', 'docs/ladder/phases/7A.md', 'docs/ROADMAP.md', 'docs/audits/7A-mutants.json', 'docs/audits/7A-mutation-report.json', 'docs/logs/WORKER-LOG.md',
       'docs/EXTERNAL-ELEPHANT-WORKFLOW.md', 'docs/AGENT-COMMANDS.md', 'docs/ELEPHANT-LADDER-DOGFOOD-LOG.md', 'artifacts/elephant-pack-6B.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
       '.agents/plugins/electron-canvas/rules/AGENTS.md', '.agent/skills/x/SKILL.md', '.claude/settings.json',
       '.mutation-lock.json', '.mutation-backup/x.orig', '.graphify-watch.log', '.graphify-watch.pid', 'node_modules/a/b.js', 'dist/app.js', 'graphify-out/graph.json',

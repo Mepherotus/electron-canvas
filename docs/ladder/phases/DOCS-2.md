@@ -1,7 +1,7 @@
 ## Phase `DOCS-2`: Public Roadmap Generated from the Ladder
 
 * **Phase ID:** `DOCS-2`
-* **Status:** READY
+* **Status:** DONE
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`, `TOOLS-7`
 * **Depended On By (Downstream):** `REL-0`, `TOOLS-3`

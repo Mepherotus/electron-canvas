@@ -97,6 +97,45 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 
 ---
 
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
+
+<!-- roadmap:start -->
+Overall progress: **47 of 56 phases done** (24/31 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+```mermaid
+flowchart TD
+  classDef done fill:#1a7f37,stroke:#116329,color:#ffffff
+  classDef in_progress fill:#9a6700,stroke:#7d4e00,color:#ffffff
+  classDef planned fill:#0969da,stroke:#0550ae,color:#ffffff
+  subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 24/27 done"]
+    v2_0_done["Completed: 24 user-facing features"]:::done
+    v2_0_1["Hosted GitHub Pages web app with stable release and…"]:::planned
+    v2_0_2["AGPL-3.0 licensing, source disclosure notice,…"]:::planned
+    v2_0_3["Public v2.0 documentation, release notes, and…"]:::planned
+  end
+  subgraph v2_1["v2.1 — Target: TBD (estimate) · 0/3 done"]
+    v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
+    v2_1_2["MOSFET transistor curriculum (L10) with…"]:::planned
+    v2_1_3["Mobile phone and tablet responsive layout with 48…"]:::planned
+  end
+  subgraph v3_0["v3.0 — Target: TBD (estimate) · 0/1 done"]
+    v3_0_1["Advanced semiconductor and digital curriculum: BJT,…"]:::planned
+  end
+  v2_0 --> v2_1
+  v2_1 --> v3_0
+```
+
+| Milestone | Target (estimate) | Progress |
+| :--- | :--- | :--- |
+| v2.0 | January 2027 | 24/27 done |
+| v2.1 | TBD | 0/3 done |
+| v3.0 | TBD | 0/1 done |
+<!-- roadmap:end -->
+
+---
+
 ## Architecture Summary
 
 Imports point strictly inward: `src/ui/` → `src/webgpu/` → `src/sim/`.
@@ -141,6 +180,7 @@ For module boundaries and data-flow diagrams see [docs/architecture.md](docs/arc
 | [docs/architecture.md](docs/architecture.md) | System topology, stage pipeline and subsystem constraints. |
 | [docs/adr/](docs/adr/) | Architecture Decision Records; [docs/llms.txt](docs/llms.txt) indexes them. |
 | [docs/KNOWN-INCONSISTENCIES.md](docs/KNOWN-INCONSISTENCIES.md) | Where prose and code are known to disagree. Code and passing tests win. |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Generated public release roadmap (milestones, targets, and user-facing feature status). Do not edit; `npm run roadmap` rewrites it. |
 | [docs/ladder/](docs/ladder/INDEX.md) | The living phase DAG: what is done, ready, blocked, and per-phase specs (`docs/ladder/phases/*.md`). |
 | [Ladder workflow skill](.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md) | How phases are specified, goldfish-reviewed, executed and audited. |
 | [docs/logs/](docs/logs/README.md) | Elephant, goldfish and worker friction logs used to improve the skills and directives. |

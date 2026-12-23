@@ -7,6 +7,7 @@ All links below are relative to this `docs/` directory.
 - [Agent Manifest](../AGENTS.md): Build commands, module map, global invariants and the hard "Never" list.
 - [Architecture Overview](architecture.md): System topology, Mermaid data-flow graph, module boundaries, curriculum presets, and teacher authoring.
 - [Known Inconsistencies](KNOWN-INCONSISTENCIES.md): READ before trusting ADRs or file headers; code and passing tests win over prose.
+- [Public Roadmap](ROADMAP.md): Generated public release roadmap and milestone targets (`npm run roadmap`; never edit by hand).
 - [Implementation Ladder](ladder/INDEX.md): Living phase DAG with status, specs (`ladder/phases/*.md`) and agent prompts (`npm run ladder status`).
 - [Agent Commands](AGENT-COMMANDS.md): On-demand command reference: RTX worker-pool contracts (`test:long:rtx`), browser checks, `Carbon`/`Argon`/`Helium`/`Orchestrator` routing, asymmetric Claude Goldfish effort, `Helium` `graph:semantic`, and mutation gates.
 - [Elephant–Goldfish Workflow](../.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md): Routes each role to its contract. The Worker Contract binds every phase: handoff notes override spec text, measure with `--engine gpu` over 3 seeds, never weaken tests or tune constants to pass.

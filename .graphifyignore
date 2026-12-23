@@ -57,6 +57,7 @@ artifacts/
 # ADRs, architecture.md, UI-UX-SPEC.md, KNOWN-INCONSISTENCIES.md, the roadmap and design spec.
 **/IMPLEMENTATION-LADDER.md
 docs/ladder/
+docs/ROADMAP.md
 docs/audits/
 docs/logs/
 docs/ELEPHANT-LADDER-DOGFOOD-LOG.md

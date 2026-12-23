@@ -26,6 +26,8 @@
     "bench:node": "tsx bench/node.ts",
     "bench:serve": "esbuild bench=bench/browser.ts bench/browser.ts --bundle --format=esm --outdir=bench/dist --servedir=bench --serve=8123",
     "export:lessons": "tsx scripts/export-lessons.ts",
+    "roadmap": "tsx scripts/roadmap.ts",
+    "roadmap:export": "tsx scripts/roadmap.ts",
     "ladder": "tsx scripts/ladder.ts",
     "ladder:next": "tsx scripts/ladder.ts next",
     "ladder:ready": "tsx scripts/ladder.ts get implementable nodes",

@@ -797,3 +797,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Harness bash tool hard cap at 600 s overriding the requested `timeoutMs`.
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` → note the 600 s foreground cap and recommend splitting mutation batches to <= 1–2 specs or collecting the background job id.
 - **Status:** adopted → `docs/AGENT-COMMANDS.md` §Mutation Gate (`600 s` `worker:dsh` bash foreground cap note)
+
+### 2026-12-23 | DOCS-2 | minor | tests
+- **Agent:** worker · agy (gemini-helium-high)
+- **Task:** Implement `DOCS-2` public roadmap generator (`scripts/roadmap.ts`), ladder `Release`/`Roadmap` schema & validation, CI/hook wiring, and run the full pre-closeout gate.
+- **Friction:** First gate run caught 3 self-introduced issues in `scripts/roadmap.ts` / `tests/scripts/roadmap.test.ts`: (1) `parseMilestoneTargets` stripped `` ` `` before stripping trailing `(tentative)`, leaving a trailing backtick; (2) single-milestone `inProgress` overflow fit in `maxBoxes = 1` instead of throwing; (3) spawning `scripts/roadmap.ts` with `process.execPath` under Node 24 failed with `ERR_MODULE_NOT_FOUND` for `./ladder.js` instead of invoking `node_modules/.bin/tsx`.
+- **Impact:** One extra 45 s full gate run (`EXIT=0`, `58/58` files, `1168/1168` tests).
+- **Workaround:** Re-ran `stripMdDecorations` after stripping trailing parentheticals, passed `maxBoxes = 0` to verify the impossible-budget throw, and invoked `node_modules/.bin/tsx` directly in `roadmap.test.ts`.
+- **Suspected cause:** New script/test oversight; no repo doc or tooling defect.
+- **Proposed fix:** `none` — fixed cleanly within `DOCS-2` scope; consider keeping `node_modules/.bin/tsx` as the documented pattern for CLI subprocess tests under Node 24.
+- **Status:** open
