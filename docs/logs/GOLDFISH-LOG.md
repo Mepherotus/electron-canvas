@@ -422,3 +422,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The Goldfish guard's search roots omit `.gitignore` and `.graphifyignore`, and it denies a `<ID>*` Glob under `docs/audits` (same family as the DOCS-2 entry, scheduled to `TOOLS-3`).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` → add `.gitignore` and `.graphifyignore` to the searchable roots, and allow a `<ID>*` Glob under `docs/audits`.
 - **Status:** scheduled → `TOOLS-3` (`SEARCHABLE_ROOT` expansion for `.gitignore`/`.graphifyignore` and `<ID>*` Glob under `docs/audits` in `scripts/goldfish-guard.mjs` and `.agents/tools/repo-tools/src/core.mjs`, matching `DOCS-2` triage)
+
+### 2026-12-23 | REL-0 | major | context
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-6
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase REL-0.
+- **Friction:** G1, G2 and G4 could not verify some claims: G1 the PII-scrub claims (`docs/logs/` and mutation reports outside search roots; one `docs/audits/` Grep denied); G2 the PHYS-0C/0D dump claims and most PII hit files (outside roots or forbidden; guard also denied two globs); G4 tracked/ignored state and the mutation precheck (no shell or git), plus scanner hits in `docs/ladder/`, mutation-report receipts and `docs/logs/`. G5 reported that the slice omits REL-0's `Release` field and `docs/ladder/` is off limits. G3 reported little to check on a licensing and tooling phase (no `src/` logic, ADRs or physics oracles) that was not marked skippable. All five stages returned a stage file path on the first launch. Counts returned (Blocker/Major/Nit): G1 1/6/4, G2 1/3/5, G3 0/3/0, G4 1/9/1, G5 1/2/0.
+- **Impact:** No restarts. Claims listed above remain unverified by the stages; G5 inferred from the README that the phase is public (finding G5-2).
+- **Workaround:** G5 inferred the release status from the README; none reported for the unverified claims.
+- **Suspected cause:** Goldfish search roots and tool set (Read, Grep, Glob, Write) do not cover a phase whose claims concern logs, audit receipts and git tracked state; the slice omits the `Release` field; the dispatch has no skip marking for G3.
+- **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` and the phase slice builder → include the `Release` field in the slice, attach precomputed tracked/ignored and PII-scan results for release or licensing phases, and let the dispatch mark G3 skippable when no `src/` logic, ADR or oracle is touched.
+- **Status:** open
