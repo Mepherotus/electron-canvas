@@ -24,11 +24,11 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **Physics-first spine rescope (owner decision, 2026-11-11; `PHYS-1B` split into `PHYS-1B1` + `PHYS-1B2` approved 2026-11-15):** all open physics inconsistencies are pulled to the front of the ladder ahead of curriculum copy (`6A-R`), curriculum authoring (`6.0`, `6B`, `6C`, `6D`), UI/UX (`UX-0`, `UX-1`), suite speed (`PERF-1`), and release (`REL-0` → `7A`), and reorganized into a causal Hamiltonian spine: `PHYS-1A` (symplectic bulk electrodynamics, closed-box conservation & relativistic Boris) → `PHYS-1B1` (pad-buffered continuous Thevenin electrodes, exact full-pad CIC overlap, `F1`/`F2` & `L04` `padRatio`) → `PHYS-1B2` (rendered Poynting `1/mu0` + smooth temporal phase, `L03` neck conductance & `F3` Poynting energy balance, & legacy pump/Poisson scaffolding retirement) → `PHYS-1C` (physical switch gap, `L05` wide-turn inductor geometry & Mur ABC audit, folding `PHYS-0`) → `PHYS-2A` (conservative valence-bond Hamiltonian, `WGSL_BONDS` `@binding(7)` `rho`, `L04` dielectric integrity folding `PHYS-0B`, & `F7`/`L06` thermal ionization) → `PHYS-2B` (heterojunction Fermi alignment & `L01`/`L07`/`L08`/`L10` semiconductor devices) → `PHYS-3` (world regime unification, legacy `!dampedWall` retirement, `F6` metal `R(T)` & `F8` vacancy drift). Because `PHYS-3` completes upstream of `6B`, `6C`, `6D` and `7A`, v2.0 ships on the fully de-calibrated first-principles solver; post-release (`7A+`) retains `6C` (if held after `7A` or shipped after `6B`), `UX-2`, `UX-3`, `8.1` and `DOCS-3`.
 
-| Milestone | Target (estimate, updated 2026-11-15) |
-| :--- | :--- |
-| v2.0 | late December 2026 (`PHYS-1A`–`PHYS-3` spine followed by `6A-R`, `6B` → `6.0` → `6D`, `UX-0` → `UX-1`, `PERF-1`, `REL-0` → `7A`) |
-| v2.1 | not yet estimated (`UX-2`, `UX-3`, `6C` if post-`7A`) |
-| v3.0 | not yet estimated (`8.1`) |
+| Milestone | Target (estimate, updated 2026-12-23) | Notes |
+| :--- | :--- | :--- |
+| v2.0 | January 2027 | `PHYS-1A`–`PHYS-3` spine, `6A-R`, `6B`, `6D`, `UX-1`, `CI-2`, `REL-0`, `7A` |
+| v2.1 | TBD | `6C` (MOSFET), `UX-2`, `UX-3` |
+| v3.0 | TBD | `8.1` |
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
@@ -93,7 +93,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **47** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **48** | **`CI-2`** | `READY` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **49** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
-| **50** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Argon | `Normal` | `High` |
+| **50** | **`DOCS-2`** | `READY` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
 | **51** | **`TOOLS-3`** | `BLOCKED` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2`, `TOOLS-7` | `REL-0` | Gemini Argon | `Normal` | `High` |
 | **52** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **53** | **`REL-0`** | `BLOCKED` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6` | `7A` | Claude Opus 5.6 | `Normal` | `High` |
@@ -108,6 +108,8 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 
 * **Phase ID:** `<ID>`
 * **Status:** BLOCKED (<Upstream IDs>)
+* **Release:** <v2.0|v2.1|v3.0|internal>
+* **Roadmap:** <One-line public summary (required unless Release is internal)>
 * **Depends On (Upstream):** `<Upstream ID 1>`, `<Upstream ID 2>`
 * **Depended On By (Downstream):** `<Downstream ID>`
 * **Functional Description:**

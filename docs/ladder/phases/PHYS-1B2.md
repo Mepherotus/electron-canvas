@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-1B2`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Physical Poynting energy-flow rendering and wire constriction conductance scaling
 * **Depends On (Upstream):** `PHYS-1B1`
 * **Depended On By (Downstream):** `PHYS-1C`
 * **Functional Description:**

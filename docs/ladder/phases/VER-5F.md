@@ -2,6 +2,7 @@
 
 * **Phase ID:** `VER-5F`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `5F`, `HOTFIX-1`
 * **Depended On By (Downstream):** `FIX-5F`, `7A`
 * **Functional Description:**

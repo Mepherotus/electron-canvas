@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-2B`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Semiconductor heterojunction alignment, ohmic contacts, diode rectification, and insulated MOSFET gate
 * **Depends On (Upstream):** `PHYS-2A`
 * **Depended On By (Downstream):** `PHYS-3`
 * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2A`

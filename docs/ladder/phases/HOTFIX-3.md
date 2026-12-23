@@ -2,6 +2,8 @@
 
 * **Phase ID:** `HOTFIX-3`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Continuous live simulation state across guided lesson circuit patches
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `7A`, `REL-0`
 * **Functional Description:**

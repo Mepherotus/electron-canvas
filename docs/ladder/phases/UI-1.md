@@ -2,6 +2,8 @@
 
 * **Phase ID:** `UI-1`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Modified-canvas indicator, versioned saved snapshots, and pristine lesson resets
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`, `HOTFIX-2`
 * **Functional Description:**

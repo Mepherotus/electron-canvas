@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-2A`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Conservative covalent-bond Hamiltonian, capacitor dielectric integrity, and thermal ionization
 * **Depends On (Upstream):** `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C`
 * **Depended On By (Downstream):** `PHYS-2B`
 * **Functional Description:**

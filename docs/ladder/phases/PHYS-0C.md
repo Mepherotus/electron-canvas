@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-0C`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Smooth contact-edge charge distribution and clean power-supply emission
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`
 * **Depended On By (Downstream):** `PHYS-1C`, `6A-R`, `PHYS-0D`, `PHYS-1A`, `7A`
 * **Functional Description:**

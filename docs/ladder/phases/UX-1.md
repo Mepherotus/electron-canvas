@@ -2,6 +2,8 @@
 
 * **Phase ID:** `UX-1`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Desktop UI polish, compact step labels, clean band profiles, and responsive layout checks
 * **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-3`, `7A`
 * **Mutation Regression:** `6.0`, `6A-R`, `6B`, `6D`, `PHYS-1C`, `PHYS-2B`, `PHYS-3`

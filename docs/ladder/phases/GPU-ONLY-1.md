@@ -2,6 +2,7 @@
 
 * **Phase ID:** `GPU-ONLY-1`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `PARITY-1`
 * **Depended On By (Downstream):** `GPU-ONLY-2`
 * **Functional Description:**

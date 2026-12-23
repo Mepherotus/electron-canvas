@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-3`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Unified first-principles world physics and classical metallic temperature response
 * **Depends On (Upstream):** `PHYS-2B`
 * **Depended On By (Downstream):** `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A`
 * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2A`, `PHYS-2B`

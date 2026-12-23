@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-1A`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Symplectic bulk electrodynamics, closed-box conservation, and relativistic electron kinematics
 * **Depends On (Upstream):** `PARITY-1`, `GPU-ONLY-7`, `PHYS-0C`, `PHYS-0D`
 * **Depended On By (Downstream):** `PHYS-1B1`
 * **Functional Description:**

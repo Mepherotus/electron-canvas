@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-1C`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Impassable physical open switches and hollow-core inductive Faraday flyback
 * **Depends On (Upstream):** `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2`
 * **Depended On By (Downstream):** `PHYS-2A`
 * **Functional Description:**

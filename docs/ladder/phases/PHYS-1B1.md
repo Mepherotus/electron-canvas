@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-1B1`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Continuous pad-buffered Thevenin electrodes and local ohmic carrier reservoirs
 * **Depends On (Upstream):** `PHYS-1A`
 * **Depended On By (Downstream):** `PHYS-1B2`
 * **Functional Description:**

@@ -2,6 +2,7 @@
 
 * **Phase ID:** `UX-0`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `PARITY-1`, `TOOLS-4`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`
 * **Functional Description:**

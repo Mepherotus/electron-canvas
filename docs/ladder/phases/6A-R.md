@@ -2,6 +2,8 @@
 
 * **Phase ID:** `6A-R`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Updated electrodynamics storyboards with stability-floor temperature guards and AC capacitor drive
 * **Depends On (Upstream):** `PARITY-1`, `PHYS-0C`, `PHYS-3`
 * **Depended On By (Downstream):** `UX-1`, `7A`, `REL-0`
 * **Mutation Regression:** `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2B`, `PHYS-3`, `6.0`

@@ -2,6 +2,7 @@
 
 * **Phase ID:** `GPU-ONLY-7`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `PHYS-0C`, `PHYS-1A`, `PHYS-2A`, `HOTFIX-3`, `6.0`, `6B`, `PERF-1`
 * **Functional Description:**

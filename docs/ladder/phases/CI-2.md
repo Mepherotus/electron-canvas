@@ -2,6 +2,8 @@
 
 * **Phase ID:** `CI-2`
 * **Status:** READY
+* **Release:** v2.0
+* **Roadmap:** Hosted GitHub Pages web app with stable release and live preview channels
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `REL-0`
 * **Functional Description:**

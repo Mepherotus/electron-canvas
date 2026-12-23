@@ -2,6 +2,7 @@
 
 * **Phase ID:** `GPU-ONLY-5`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `GPU-ONLY-4B`
 * **Depended On By (Downstream):** `GPU-ONLY-6`
 * **Functional Description:**

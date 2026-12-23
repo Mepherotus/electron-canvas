@@ -2,6 +2,8 @@
 
 * **Phase ID:** `HOTFIX-2`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Safe snapshot restoration, step-state round-trips, and isolated share links
 * **Depends On (Upstream):** `UI-1`
 * **Depended On By (Downstream):** `UX-1`, `7A`, `TOOLS-1`
 * **Functional Description:**

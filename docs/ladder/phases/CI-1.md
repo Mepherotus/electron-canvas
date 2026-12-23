@@ -2,6 +2,7 @@
 
 * **Phase ID:** `CI-1`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**

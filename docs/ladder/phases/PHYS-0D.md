@@ -2,6 +2,8 @@
 
 * **Phase ID:** `PHYS-0D`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Energy-consistent 2D Fermi degeneracy pressure in conductors
 * **Depends On (Upstream):** `PHYS-0C`
 * **Depended On By (Downstream):** `PHYS-1A`, `7A`
 * **Functional Description:**

@@ -2,6 +2,8 @@
 
 * **Phase ID:** `HOTFIX-1`
 * **Status:** DONE
+* **Release:** v2.0
+* **Roadmap:** Clean cross-lesson material reset between interactive presets
 * **Depends On (Upstream):** `6A`
 * **Depended On By (Downstream):** `PARITY-1`, `UI-1`, `UX-2`, `CI-1`, `6B`, `7A`, `VER-5F`, `DOCS-1`
 * **Functional Description:**

@@ -2,6 +2,7 @@
 
 * **Phase ID:** `TOOLS-6`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`
 * **Depended On By (Downstream):** `REL-0`, `7A`, `TOOLS-7`
 * **Functional Description:**

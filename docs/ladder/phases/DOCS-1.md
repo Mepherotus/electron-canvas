@@ -2,6 +2,7 @@
 
 * **Phase ID:** `DOCS-1`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**

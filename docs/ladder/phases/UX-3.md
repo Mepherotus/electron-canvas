@@ -2,6 +2,8 @@
 
 * **Phase ID:** `UX-3`
 * **Status:** BLOCKED
+* **Release:** v2.1
+* **Roadmap:** Mobile phone and tablet responsive layout with 48 px touch targets and touch gestures
 * **Depends On (Upstream):** `UX-1`, `7A`
 * **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**

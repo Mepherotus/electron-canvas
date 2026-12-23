@@ -2,6 +2,8 @@
 
 * **Phase ID:** `REL-0`
 * **Status:** BLOCKED (CI-2, DOCS-2, PHYS-3)
+* **Release:** v2.0
+* **Roadmap:** AGPL-3.0 licensing, source disclosure notice, pre-release privacy audit, and public hosting
 * **Depends On (Upstream):** `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-3`, `TOOLS-6`
 * **Depended On By (Downstream):** `7A`
 * **Functional Description:**

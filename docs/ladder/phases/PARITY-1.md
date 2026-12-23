@@ -2,6 +2,7 @@
 
 * **Phase ID:** `PARITY-1`
 * **Status:** DONE
+* **Release:** internal
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `FIX-5F`
 * **Depended On By (Downstream):** `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1`
 * **Functional Description:**
