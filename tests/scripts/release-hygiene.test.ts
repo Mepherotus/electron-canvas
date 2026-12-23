@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/release-hygiene.test.ts — Live and planted-violation tests for the deterministic release auditor (`scripts/audit-release.mjs`).
- * @scope Verifies the live repository passes `runReleaseAudit({ stageC: false })` and covers each check class with disposable `os.tmpdir()` fixtures (`LICENSE`, manifests, SPDX, esbuild metafile, lockfiles, FLA hashes, signatures/companions, index notices/CSS, secrets/PII/home paths/retired audit dirs, lessons/it.fails, and `stageC` placeholder rejection).
+ * @scope Verifies the live repository passes `runReleaseAudit({ stageC: false })`, validates project funding links (`.github/FUNDING.yml`, `README.md`, `#support-project-notice`), and covers each check class with disposable `os.tmpdir()` fixtures (`LICENSE`, manifests, SPDX, esbuild metafile, lockfiles, FLA hashes, signatures/companions, index notices/CSS, secrets/PII/home paths/retired audit dirs, lessons/it.fails, and `stageC` placeholder rejection).
  * @anti-scope Must never modify the real repository or touch `docs/audits/`; every mutated fixture is a disposable git-initialized copy under `os.tmpdir()`.
  * @invariants
  * - THE tests SHALL fail if the live repository has any release-audit finding or if a planted fixture violation is not reported with its finding code.
@@ -255,5 +255,55 @@ describe('audit-release: planted violations by check class', () => {
     const result = runReleaseAudit({ root: filled, stageC: true });
     expect(result.findings).toEqual([]);
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('project funding CTA configuration', () => {
+  const BMC_URL = 'https://buymeacoffee.com/mepherotus';
+  const PATREON_URL = 'https://www.patreon.com/c/PrzemyslawDrewnowski';
+
+  it('keeps .github/FUNDING.yml valid block YAML with Buy Me a Coffee and Patreon', () => {
+    const fundingPath = join(REPO_ROOT, '.github/FUNDING.yml');
+    expect(existsSync(fundingPath)).toBe(true);
+    const raw = readFileSync(fundingPath, 'utf8');
+    expect(raw).not.toContain('\t');
+
+    const parsed: Record<string, string> = {};
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+      const match = /^([a-z_]+):\s*(.+)$/.exec(trimmed);
+      expect(match, `expected block YAML key:value line, got: ${line}`).not.toBeNull();
+      const [, key, rawVal] = match!;
+      expect(rawVal.startsWith('{') || rawVal.startsWith('['), `inline flow syntax disallowed: ${line}`).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(parsed, key), `duplicate key: ${key}`).toBe(false);
+      parsed[key] = rawVal.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+    }
+
+    expect(parsed.buy_me_a_coffee).toBe('mepherotus');
+    expect(raw).toContain('mepherotus');
+    expect(raw).toContain('PrzemyslawDrewnowski');
+    expect(parsed.patreon === 'PrzemyslawDrewnowski' || parsed.custom === PATREON_URL).toBe(true);
+  });
+
+  it('exposes Buy Me a Coffee and Patreon links in README.md and #support-project-notice in index.html', () => {
+    const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+    expect(readme).toContain(BMC_URL);
+    expect(readme).toContain(PATREON_URL);
+    expect(readme).toContain('## Support Electron Canvas');
+
+    const indexHtml = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
+    const dialogMatch = /<dialog\b[^>]*\bid="dialog-why-world"[^>]*>([\s\S]*?)<\/dialog>/i.exec(indexHtml);
+    expect(dialogMatch).not.toBeNull();
+    const dialogBody = dialogMatch![1];
+    const libertiesIdx = dialogBody.indexOf('id="liberties-list"');
+    const agplIdx = dialogBody.indexOf('id="agpl-source-notice"');
+    const supportMatch = /<section\b[^>]*\bid="support-project-notice"[^>]*>([\s\S]*?)<\/section>/i.exec(dialogBody);
+    expect(supportMatch).not.toBeNull();
+    expect(supportMatch!.index).toBeGreaterThan(libertiesIdx);
+    expect(supportMatch!.index).toBeGreaterThan(agplIdx);
+    expect(supportMatch![1]).toContain(BMC_URL);
+    expect(supportMatch![1]).toContain(PATREON_URL);
+    expect(supportMatch![1]).toContain('rel="noopener noreferrer"');
   });
 });

@@ -1,6 +1,8 @@
 # Electron Canvas
 
 [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/mepherotus)
+[![Patreon](https://img.shields.io/badge/Patreon-support-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/c/PrzemyslawDrewnowski)
 
 > An interactive real-time 2D Particle-in-Cell (PIC) semiconductor and electrodynamics laboratory that runs on WebGPU.
 
@@ -195,6 +197,17 @@ This repository is set up for work by human developers and AI agents (Claude Cod
 - **Locality of Context**: Every primary source file begins with a structured header documenting `@scope`, `@anti-scope`, EARS `@invariants`, and `@see` ADR links. Read a file's header before modifying it.
 - **Architecture Decision Records**: Non-obvious engineering decisions live in [docs/adr/](docs/adr/). ADRs are never rewritten; changes are appended as dated amendments.
 - **Phase Workflow**: Larger changes go through the ladder (`npm run ladder status`) and the elephant–goldfish review loop described in the [ladder workflow skill](.agents/plugins/electron-canvas/skills/external-elephant-ladder/SKILL.md).
+
+---
+
+## Support Electron Canvas
+
+Electron Canvas is an independent, self-financed, ad-free, open-source educational project with no corporate sponsors, grants, or paywalls.
+
+- **One-time tip:** [Buy Me a Coffee](https://buymeacoffee.com/mepherotus)
+- **Monthly support:** [Patreon](https://www.patreon.com/c/PrzemyslawDrewnowski) — supports upcoming physics modules (MOSFETs, op-amps) and mobile/tablet support.
+
+Contributions support independent open-source development (not a tax-deductible charitable donation). Starring the repository, reporting bugs, and sharing Electron Canvas with educators and students help just as much.
 
 ---
 

@@ -1799,9 +1799,35 @@
       color: var(--text-muted);
     }
 
+    .modal-legal-note {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .modal-legal-note p {
+      margin: 0 0 4px 0;
+    }
+
+    .modal-legal-note a {
+      color: var(--accent-cyan);
+      text-decoration: underline;
+    }
+
     @media (pointer: coarse), (max-width: 768px) {
       #agpl-source-notice a,
       #webgpu-fallback-legal a {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--touch-min);
+        min-width: var(--touch-min);
+        padding: 0 6px;
+      }
+
+      .modal-legal-note a {
         display: inline-flex;
         align-items: center;
         min-height: var(--touch-min);
@@ -2584,6 +2610,10 @@
       <p>Copyright © 2026 Electron Canvas Contributors</p>
       <p><a id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/main/LICENSE">GNU AGPL-3.0-only</a> · Provided "AS IS" without warranty of any kind · <a id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas">Corresponding Source</a> · Build commit <code id="agpl-build-sha">dev</code></p>
     </div>
+    <section id="support-project-notice" class="modal-legal-note" aria-label="Support Electron Canvas">
+      <p><strong>Support Electron Canvas</strong> — Independent, ad-free, open-source educational physics. Help fund future modules and mobile support:</p>
+      <p><a id="support-bmc-link" href="https://buymeacoffee.com/mepherotus" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a> · <a id="support-patreon-link" href="https://www.patreon.com/c/PrzemyslawDrewnowski" target="_blank" rel="noopener noreferrer">Patreon</a></p>
+    </section>
   </dialog>
 
   <!-- World Settings Modal Dialog -->
