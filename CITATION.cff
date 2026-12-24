@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use Electron Canvas in teaching or research, please cite it using these metadata."
+title: Electron Canvas
+type: software
+authors:
+  - given-names: Przemyslaw
+    family-names: Drewnowski
+    alias: Mepherotus
+repository-code: https://github.com/Mepherotus/electron-canvas
+url: https://mepherotus.github.io/electron-canvas/
+license: AGPL-3.0-only
+version: 2.0.0
+date-released: '2026-12-24'
+abstract: "An interactive, first-principles 2D Particle-in-Cell semiconductor and electrodynamics laboratory that runs on WebGPU, simulating electrons, electromagnetic fields, covalent bonds and circuit behavior in real time."
+keywords:
+  - physics-simulation
+  - particle-in-cell
+  - webgpu
+  - electrodynamics
+  - semiconductor
+  - education

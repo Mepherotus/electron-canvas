@@ -1,7 +1,7 @@
 ## Phase `DOCS-3`: Decide on GitHub Milestones & Issues Sync (Post-Release)
 
 * **Phase ID:** `DOCS-3`
-* **Status:** BLOCKED (7A)
+* **Status:** READY
 * **Release:** internal
 * **Depends On (Upstream):** `7A`
 * **Depended On By (Downstream):** None (post-release)

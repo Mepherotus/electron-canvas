@@ -827,3 +827,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `scripts/audit-release.mjs` requires `git ls-files` over a full tree and the handoff requires one planted-violation fixture per check class, so a naive per-test full-tree clone multiplies I/O and scan cost.
 - **Proposed fix:** `tests/scripts/release-hygiene.test.ts` / future handoff templates -> document a minimal check-relevant fixture file set instead of cloning the full repository for every planted-violation case.
 - **Status:** adopted → `b10216e` (`tests/scripts/release-hygiene.test.ts` trimmed fixture copy reduced standalone runtime from `13.9 s` to `3.1 s`, keeping `npm test` Vitest duration `43.89 s <= 44 s` at unloaded `loadavg 0.21 -> 4.56`)
+
+### 2026-12-24 | 7A | minor | spec
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Implement Phase 7A v2.0.0 release packaging, docs, `copyRealLadder()` fixture fix, deterministic release-hygiene assertions, and all pre/post-`done` gates.
+- **Friction:** The Agent Prompt Step 2.3 lists `npm run roadmap -- --check` before `ladder done 7A`, but `ladder start 7A` changes the phase from READY to IN_PROGRESS and invalidates the committed generated roadmap (`docs/ROADMAP.md`, `README.md` markers); the Step 2 command list omits the `npm run roadmap` sync required by Worker Contract item 7.
+- **Impact:** 0 retries (recognized the existing Worker Contract rule and ran `npm run roadmap` before the check); a worker following the phase prompt literally would hit one failed `roadmap -- --check` gate (~1 min).
+- **Workaround:** Ran `npm run roadmap` then `npm run roadmap -- --check` before Step 2 verification; re-ran both after `ladder done 7A` for the DONE state.
+- **Suspected cause:** Phase 7A Agent Prompt Step 2.3 was generated before the CI-2 friction adoption added the pre-`done` roadmap sync to Worker Contract item 7.
+- **Proposed fix:** `phase handoff Agent Prompt Step 2.3` (or the prompt template) → include `npm run roadmap` before any pre-`done` `npm run roadmap -- --check` so the prompt matches Worker Contract item 7.
+- **Status:** open

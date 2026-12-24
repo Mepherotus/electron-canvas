@@ -256,14 +256,26 @@ describe('ladder CLI in a disposable repo', () => {
   });
   const PHASE = '7A';
   const copyRealLadder = (): Record<string, string> => {
-    const files: Record<string, string> = {
-      [LADDER_INDEX_REL]: readFileSync(join(REPO_ROOT, LADDER_INDEX_REL), 'utf8'),
-    };
+    const rowRegex = new RegExp(
+      '^(\\|\\s*\\*\\*\\d+\\*\\*\\s*\\|\\s*\\*\\*`' + PHASE + '`\\*\\*\\s*\\|\\s*)`[^`]+`(\\s*\\|)',
+      'm',
+    );
+    const rawIndex = readFileSync(join(REPO_ROOT, LADDER_INDEX_REL), 'utf8');
+    const indexMd = rawIndex.replace(rowRegex, '$1`READY`$2');
+    if (indexMd === rawIndex && !new RegExp('\\*\\*`' + PHASE + '`\\*\\*\\s*\\|\\s*`READY`').test(rawIndex)) {
+      throw new Error(`copyRealLadder: could not reset the ${PHASE} row in ${LADDER_INDEX_REL}`);
+    }
+    const files: Record<string, string> = { [LADDER_INDEX_REL]: indexMd };
     const phasesDir = join(REPO_ROOT, LADDER_PHASES_REL);
     for (const name of readdirSync(phasesDir)) {
-      if (name.endsWith('.md')) {
-        files[`${LADDER_PHASES_REL}/${name}`] = readFileSync(join(phasesDir, name), 'utf8');
+      if (!name.endsWith('.md')) continue;
+      let text = readFileSync(join(phasesDir, name), 'utf8');
+      if (name === `${PHASE}.md`) {
+        text = text
+          .replace(/^\* \*\*Status:\*\*\s*.+$/m, '* **Status:** READY')
+          .replace(/^[ \t]*\* \*\*Mutation Regression:\*\*.*(?:\r?\n|$)/gm, '');
       }
+      files[`${LADDER_PHASES_REL}/${name}`] = text;
     }
     return files;
   };

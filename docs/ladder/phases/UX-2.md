@@ -1,7 +1,7 @@
 ## Phase `UX-2`: Canvas Visual Hierarchy (Visual Review)
 
 * **Phase ID:** `UX-2`
-* **Status:** BLOCKED
+* **Status:** READY
 * **Release:** v2.1
 * **Roadmap:** Canvas visual hierarchy polish for dopants, voltage maps, tails, field arrows, and camera framing
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`

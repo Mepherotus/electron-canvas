@@ -1,6 +1,7 @@
 # Electron Canvas
 
 [![CI](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/Mepherotus/electron-canvas/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-electron--canvas-0969da)](https://mepherotus.github.io/electron-canvas/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/mepherotus)
 [![Patreon](https://img.shields.io/badge/Patreon-support-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/c/PrzemyslawDrewnowski)
 
@@ -33,11 +34,20 @@ Electron Canvas lets students, educators, and engineers explore circuit theory a
 
 ---
 
+## Try It in Your Browser
+
+- **Stable release:** [https://mepherotus.github.io/electron-canvas/](https://mepherotus.github.io/electron-canvas/) — the latest tagged release.
+- **Development preview:** [https://mepherotus.github.io/electron-canvas/preview/](https://mepherotus.github.io/electron-canvas/preview/) — the latest `main` build with isolated browser storage (so preview experiments never overwrite your saved canvases).
+
+**Browser compatibility (late 2026):** Electron Canvas needs WebGPU on a desktop or laptop GPU, served over HTTPS or `localhost`. Use Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled. A phone/tablet layout is scheduled for v2.1, so use a desktop or laptop browser for now.
+
+---
+
 ## Quickstart
 
 ### Prerequisites
 - **Node.js**: v20 or higher.
-- **Web Browser**: a WebGPU-capable browser (Chrome/Edge 113+, Safari 18+, or Firefox Nightly with WebGPU enabled). WebGPU requires a secure context, so open the app on `localhost` or over HTTPS; plain-HTTP LAN addresses need a browser flag (the in-app notice explains how).
+- **Web Browser**: a WebGPU-capable desktop/laptop browser over HTTPS or `localhost`: Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled (mobile/tablet layout scheduled for v2.1). On plain-HTTP LAN addresses WebGPU needs a browser flag (the in-app notice explains how).
 
 ### Installation & Setup
 
@@ -104,16 +114,15 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **49 of 56 phases done** (26/31 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **50 of 56 phases done** (27/31 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD
   classDef done fill:#1a7f37,stroke:#116329,color:#ffffff
   classDef in_progress fill:#9a6700,stroke:#7d4e00,color:#ffffff
   classDef planned fill:#0969da,stroke:#0550ae,color:#ffffff
-  subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 26/27 done"]
-    v2_0_done["Completed: 26 user-facing features"]:::done
-    v2_0_1["Public v2.0 documentation, release notes, and…"]:::planned
+  subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 27/27 done"]
+    v2_0_done["Completed: 27 user-facing features"]:::done
   end
   subgraph v2_1["v2.1 — Target: TBD (estimate) · 0/3 done"]
     v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
@@ -129,7 +138,7 @@ flowchart TD
 
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
-| v2.0 | January 2027 | 26/27 done |
+| v2.0 | January 2027 | 27/27 done |
 | v2.1 | TBD | 0/3 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->

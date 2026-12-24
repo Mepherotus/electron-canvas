@@ -1,7 +1,7 @@
 ## Phase `TOOLS-3`: Extract the Elephant Ladder Pipeline into a Separate MIT Repository
 
 * **Phase ID:** `TOOLS-3`
-* **Status:** BLOCKED (7A)
+* **Status:** READY
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A`
 * **Depended On By (Downstream):** None (post-release)
