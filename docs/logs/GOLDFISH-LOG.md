@@ -432,3 +432,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Goldfish search roots and tool set (Read, Grep, Glob, Write) do not cover a phase whose claims concern logs, audit receipts and git tracked state; the slice omits the `Release` field; the dispatch has no skip marking for G3.
 - **Proposed fix:** `.agents/tools/repo-tools/src/core.mjs § SEARCH_ROOTS` and the phase slice builder → include the `Release` field in the slice, attach precomputed tracked/ignored and PII-scan results for release or licensing phases, and let the dispatch mark G3 skippable when no `src/` logic, ADR or oracle is touched.
 - **Status:** scheduled → `TOOLS-3` (include `Release` field in phase slice, attach precomputed tracked/PII scans for release/licensing phases, and support non-physics G3 skip flag in `.agents/tools/repo-tools/src/core.mjs`, aligned with `UX-1`/`DOCS-2`/`CI-2` triage)
+
+### 2026-12-24 | 7A | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-6
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase 7A.
+- **Friction:** The search guard denied a Glob under `docs/audits/`: G1 and G5 reported a Glob rooted at `docs/audits`, G2 and G3 a `7A*` Glob. G4 reported that `docs/ladder/` is closed to its stage, so which downstream phases `done 7A` promotes could not be verified. All five stages returned a stage file path on the first launch. Counts returned (Blocker/Major/Nit): G1 0/2/3, G2 0/1/4, G3 0/0/3, G4 1/1/3, G5 0/0/1.
+- **Impact:** No restarts. One claim (downstream promotion by `done 7A`) remains unverified by the stages; G2 and G3 reported no effect on coverage or findings.
+- **Workaround:** G1, G2 and G5 used the root pattern `docs/audits/*-mutants.json`; none reported for the G4 claim.
+- **Suspected cause:** The guard allows only the `docs/audits/*-mutants.json` pattern form under `docs/audits` (recurs from `CI-2`, `DOCS-2`); G4 has no view of ladder dependencies.
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → allow a `<ID>*` Glob and a `path`-rooted mutants Glob under `docs/audits`, or state the permitted form in the stage prompt; phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → list the phases that `done <ID>` promotes.
+- **Status:** open
