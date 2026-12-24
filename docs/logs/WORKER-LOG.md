@@ -836,4 +836,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran `npm run roadmap` then `npm run roadmap -- --check` before Step 2 verification; re-ran both after `ladder done 7A` for the DONE state.
 - **Suspected cause:** Phase 7A Agent Prompt Step 2.3 was generated before the CI-2 friction adoption added the pre-`done` roadmap sync to Worker Contract item 7.
 - **Proposed fix:** `phase handoff Agent Prompt Step 2.3` (or the prompt template) → include `npm run roadmap` before any pre-`done` `npm run roadmap -- --check` so the prompt matches Worker Contract item 7.
-- **Status:** open
+- **Status:** duplicate of `2026-12-23 | CI-2 | minor | workflow` (pre-`done` `npm run roadmap` sync rule already adopted in `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` item 7)

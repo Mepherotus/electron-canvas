@@ -441,4 +441,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G1, G2 and G5 used the root pattern `docs/audits/*-mutants.json`; none reported for the G4 claim.
 - **Suspected cause:** The guard allows only the `docs/audits/*-mutants.json` pattern form under `docs/audits` (recurs from `CI-2`, `DOCS-2`); G4 has no view of ladder dependencies.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow a `<ID>*` Glob and a `path`-rooted mutants Glob under `docs/audits`, or state the permitted form in the stage prompt; phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → list the phases that `done <ID>` promotes.
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (allow `<ID>*` and path-rooted mutants Glob under `docs/audits` in `scripts/goldfish-guard.mjs` and list `done <ID>`-promoted phases in `.agents/tools/repo-tools/src/core.mjs`, aligned with `DOCS-2`/`CI-2`/`REL-0` triage)
