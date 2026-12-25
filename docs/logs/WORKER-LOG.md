@@ -846,4 +846,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Collected the backgrounded RTX gate with `job_output`; used the handoff-noted 1-2 spec mutation batches.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of PHYS-4)

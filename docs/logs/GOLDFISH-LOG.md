@@ -451,4 +451,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** G1, G2, G5 cited the session-start snapshot; G3 computed oracles by hand; G4 re-read the specs. The coordinator did not use the injected source.
 - **Suspected cause:** `GOLDFISH_STAGE_TOOLS` (`.agents/tools/repo-tools/src/core.mjs:126`) gives stages no shell (recurs from `PHYS-1B1`, `PHYS-2A`, `PHYS-3`); the CodeGraph prompt hook does not exempt coordinator sessions.
 - **Proposed fix:** phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → record file tracking state, measured run artifacts and the regression mutant snippets in the slice; CodeGraph `UserPromptSubmit` hook → skip injection for Goldfish coordinator sessions.
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (summarize git tracking state and touched regression mutant snippets in `.agents/tools/repo-tools/src/core.mjs` slice builder, and exempt Goldfish coordinator sessions from the `UserPromptSubmit` CodeGraph prompt hook)
