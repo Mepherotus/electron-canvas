@@ -79,27 +79,28 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **33** | **`PHYS-1C`** | `DONE` | Physical Switches, Inductive Flyback, `L05` Wide-Turn Geometry & Open-Boundary Audit | `5F`, `6A`, `PARITY-1`, `FIX-5F`, `PHYS-0C`, `PHYS-1B2` | `PHYS-2A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **34** | **`PHYS-2A`** | `DONE` | Conservative Valence-Bond Hamiltonian, Dielectric Integrity (`L04`) & Thermal Ionization (`F7` / `L06`) | `6A`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-1C` | `PHYS-2B` | Gemini Carbon | `Normal` | `High` |
 | **35** | **`PHYS-2B`** | `DONE` | Heterojunction Fermi Alignment, Ohmic Contacts & Semiconductor Devices (`L01`, `L07`, `L08`, `L10`) | `PHYS-2A` | `PHYS-3` | Gemini Carbon | `Normal` | `High` |
-| **36** | **`PHYS-3`** | `DONE` | World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A` | Gemini Carbon | `Normal` | `High` |
+| **36** | **`PHYS-3`** | `DONE` | World Regime Unification, Legacy Branch Retirement, Classical `F6` Effusion & Final Physics Sign-Off | `PHYS-2B` | `6.0`, `6B`, `6C`, `6D`, `6A-R`, `UX-0`, `UX-1`, `PERF-1`, `REL-0`, `7A`, `PHYS-4` | Gemini Carbon | `Normal` | `High` |
 | **37** | **`6A-R`** | `DONE` | Block A Storyboard Corrections — Stability-Floor Temperatures, L02 Claims & Runtime Temperature Guard | `PARITY-1`, `PHYS-0C`, `PHYS-3` | `UX-1`, `7A`, `REL-0` | Gemini 4 Neon | `Normal` | `Medium` |
 | **38** | **`6.0`** | `DONE` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini 4 Neon | `Normal` | `High` |
-| **39** | **`6B`** | `DONE` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **40** | **`6C`** | `READY` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3` | `8.1` | Gemini Argon | `Normal` | `High` |
-| **41** | **`6D`** | `DONE` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **42** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
-| **43** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |
-| **44** | **`UX-1`** | `DONE` | Desktop UI Polish, `LessonStep.shortLabel`, `bandProfile`/`overlay` Fixes & `--audit-layout` | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **45** | **`UX-3`** | `READY` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **46** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
-| **47** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **48** | **`CI-2`** | `DONE` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **49** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
-| **50** | **`DOCS-2`** | `DONE` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
-| **51** | **`TOOLS-3`** | `READY` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **52** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **53** | **`REL-0`** | `DONE` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-6` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **54** | **`7A`** | `DONE` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`, `TOOLS-3` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **55** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **56** | **`DOCS-3`** | `READY` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
+| **39** | **`6B`** | `DONE` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **40** | **`PHYS-4`** | `READY` | Reverse-Bias PN Diode Depletion Visualization, Sublattice Band Filtering & Polarity UX | `PHYS-3`, `6B`, `UX-1`, `7A` | `6C`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **41** | **`6C`** | `READY` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3`, `PHYS-4` | `8.1` | Gemini Argon | `Normal` | `High` |
+| **42** | **`6D`** | `DONE` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **43** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
+| **44** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |
+| **45** | **`UX-1`** | `DONE` | Desktop UI Polish, `LessonStep.shortLabel`, `bandProfile`/`overlay` Fixes & `--audit-layout` | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **46** | **`UX-3`** | `READY` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **47** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
+| **48** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **49** | **`CI-2`** | `DONE` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **50** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
+| **51** | **`DOCS-2`** | `DONE` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
+| **52** | **`TOOLS-3`** | `READY` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **53** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **54** | **`REL-0`** | `DONE` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-6` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **55** | **`7A`** | `DONE` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`, `TOOLS-3`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **56** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A`, `PHYS-4` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **57** | **`DOCS-3`** | `READY` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 

@@ -442,3 +442,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** The guard allows only the `docs/audits/*-mutants.json` pattern form under `docs/audits` (recurs from `CI-2`, `DOCS-2`); G4 has no view of ladder dependencies.
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow a `<ID>*` Glob and a `path`-rooted mutants Glob under `docs/audits`, or state the permitted form in the stage prompt; phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → list the phases that `done <ID>` promotes.
 - **Status:** scheduled → `TOOLS-3` (allow `<ID>*` and path-rooted mutants Glob under `docs/audits` in `scripts/goldfish-guard.mjs` and list `done <ID>`-promoted phases in `.agents/tools/repo-tools/src/core.mjs`, aligned with `DOCS-2`/`CI-2`/`REL-0` triage)
+
+### 2026-12-25 | PHYS-4 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-6
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase PHYS-4.
+- **Friction:** Stages have no shell: G1, G2 and G5 rested their untracked-mutant-spec evidence on the session-start git status snapshot; G3 hand-computed pixel and band-filter oracles and left Dawn/RTX measured values unverified. G4 hit context compaction mid-run and re-read the mutant specs to quote 8 own and 26 touched regression snippets verbatim. The coordinator's `UserPromptSubmit` CodeGraph hook injected `.agents/tools/repo-tools/src/core.mjs` source although the prompt forbids reading code. All five stages returned a stage file path on the first launch. Counts returned (Blocker/Major/Nit): G1 0/3/2, G2 0/1/5, G3 0/1/2, G4 0/3/3, G5 0/2/1.
+- **Impact:** No restarts. Git tracking state was not freshly checked and measured values remain unverified; G4 spent extra reads (run took about 17 min).
+- **Workaround:** G1, G2, G5 cited the session-start snapshot; G3 computed oracles by hand; G4 re-read the specs. The coordinator did not use the injected source.
+- **Suspected cause:** `GOLDFISH_STAGE_TOOLS` (`.agents/tools/repo-tools/src/core.mjs:126`) gives stages no shell (recurs from `PHYS-1B1`, `PHYS-2A`, `PHYS-3`); the CodeGraph prompt hook does not exempt coordinator sessions.
+- **Proposed fix:** phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → record file tracking state, measured run artifacts and the regression mutant snippets in the slice; CodeGraph `UserPromptSubmit` hook → skip injection for Goldfish coordinator sessions.
+- **Status:** open

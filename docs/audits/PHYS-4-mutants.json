@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PHYS-4",
+  "description": "Semantic mutation specification for Phase PHYS-4 (Reverse-Bias PN Diode Depletion Visualization, Sublattice Band Filtering & Polarity UX, closing DEBT-16): Charge-rho voltage-invariant gain decoupling (src/webgpu/wgsl/renderShaders.ts), Yee-pitch 3-sigma lattice-cell Gaussian convolution kernel in sampleConvolvedVoltage (src/webgpu/wgsl/renderShaders.ts), exact free-electron strideE = 1u (<= 4096 electrons) on vsNuclei Donor (+) glyphs (src/webgpu/wgsl/renderShaders.ts), semiconductor-clamped orientation-invariant 2.0-site spatial low-pass filter and non-semiconductor contact exclusion in sampleBandProfile (src/ui/bandProfile.ts), canonical contact-polarity restoration on unedited pads in applyLessonStep (src/ui/sessionController.ts), Student-Mode voltageRange clamping and flipped-polarity slider mapping in applyVoltageSliderInput (src/ui/app.ts -> dedicated behavioral test tests/ui/phys4-polarity.test.ts with zero source reads), and uiProfile.voltageRange schema bounds validation in validateSerializedExperimentState (src/ui/share.ts). Snippets are pinned verbatim in docs/ladder/phases/PHYS-4.md and touch 0 upstream mutant snippets across 6A-R, 6B, 6D, PHYS-1B2, PHYS-1C, PHYS-2B, PHYS-3, and UX-1.",
+  "mutants": [
+    {
+      "id": "D1",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "charge-rho-voltage-invariant-gain",
+      "originalSnippet": "  if (((flags >> 6u) & 1u) == 1u) {\n    let isRhoMode = renderParams.voltageMapMode == 1u;\n    let mapGain = select(renderParams.fieldGain, 1.0, isRhoMode);\n    let vVal = sampleConvolvedVoltage(vec2<f32>(wx, wy)) * mapGain;\n    let scale = select(0.85, 2.5, isRhoMode);",
+      "mutatedSnippet": "  if (((flags >> 6u) & 1u) == 1u) {\n    let isRhoMode = renderParams.voltageMapMode == 1u;\n    let mapGain = renderParams.fieldGain;\n    let vVal = sampleConvolvedVoltage(vec2<f32>(wx, wy)) * mapGain;\n    let scale = select(0.85, 1.5, isRhoMode);",
+      "failureMode": "DEBT-16: fsGrid multiplies Charge rho (voltageMapMode == 1u) by adaptive renderParams.fieldGain = baseGain / max(1, |V|)^0.35 and uses 1.5 gain, dimming identical uncovered dopant charge density by 50%-65% as |sourceVoltage| increases from 1 V to 20 V.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts Charge-rho voltage-invariance pixel oracle: uniform rho = +0.35 (written to buffers.rho[0..nRho)) on a Silicon block [2, 14) x [2, 14) renders identical red-channel luminance (red = 147, red - baseRed >= 60, maxAbsChannelDiff === 0) at sourceVoltage = 1.0 V (fieldGain = 1.0) and sourceVoltage = 20.0 V (fieldGain = 20^-0.35), while potential mode (voltageMapMode == 0u) with uniform phi = +0.80 V (written to buffers.phi[0..nRho)) preserves adaptive |V|^-0.35 scaling (red(1 V) = 131 vs red(20 V) = 82, red(1 V) - red(20 V) >= 35)."
+    },
+    {
+      "id": "D2",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "yee-pitch-3sigma-lattice-cell-kernel",
+      "originalSnippet": "  let sub = max(1, i32(round(1.0 / params.dx)));\n  let isRho = renderParams.voltageMapMode == 1u;\n  let rTaps = select(R * sub, min(R * sub, 16), isRho);\n  let stepK = select(max(1, (rTaps + 11) / 12), 1, isRho);\n  let sigma = max(0.5 * f32(sub), f32(rTaps) / 3.0);",
+      "mutatedSnippet": "  let sub = 1;\n  let isRho = renderParams.voltageMapMode == 1u;\n  let rTaps = select(R, min(R, 16), isRho);\n  let stepK = select(1, 2, R > 6);\n  let sigma = max(0.5, 0.5 * f32(rTaps));",
+      "failureMode": "DEBT-16: sampleConvolvedVoltage reverts rTaps from R * (1/dx) Yee steps (3-sigma lattice-cell window) back to R Yee sub-steps (2-sigma window = 0.75 cells at R = 3, dx = 0.5) and permits stepK = 2 nuclear-sublattice aliasing in Charge rho mode, leaving strong intra-cell nuclear checkerboard across neutral covalent Silicon.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts synthetic periodic neutral Yee checkerboard oracle at default voltageKernelRadius = 3, dx = 0.5: accumulating += +16.0 at odd-odd Yee nodes (2i+1, 2j+1) and -= 4.0 onto each of the 4 adjacent Yee nodes (2i+2, 2j+1), (2i, 2j+1), (2i+1, 2j+2), (2i+1, 2j) per cell (i, j) in [2, 14) x [2, 14) (shared interior nodes sum to -8.0, net cell charge 0) renders interior [6, 10) x [6, 10) Charge rho with maxRed - minRed <= 6 and maxBlue - minBlue <= 6 (measured 2 on Dawn, vs >= 15 under mutant)."
+    },
+    {
+      "id": "D3",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "vs-nuclei-donor-exact-electron-stride",
+      "originalSnippet": "    let nElec = params.electronCount;\n    let strideE = select(1u, (nElec + 4095u) / 4096u, nElec > 4096u);\n    for (var ei: u32 = 0u; ei < nElec; ei = ei + strideE) {",
+      "mutatedSnippet": "    let nElec = params.electronCount;\n    let strideE = max(1u, nElec / 64u);\n    for (var ei: u32 = 0u; ei < nElec; ei = ei + strideE) {",
+      "failureMode": "DEBT-16: vsNuclei decimates the Donor (+) free-electron screening loop by strideE = max(1u, nElec / 64u) (stride 12-17 on L08), skipping >90% of N-bar free electrons so neutral Donor ions render unscreened (alpha = 0.95) identically to reverse-bias depleted Donor ions.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts Donor (+) free-electron screening pixel oracle (36x36 scene with Metal [2, 34) x [12, 36) + 16 Donor row [10, 26) x [5, 6), nElec >= 750, vacancies: true and all other optional layers false): moving all free electrons (including each Donor's own initial free electron) to y = 25 (> 1.65 cells away) vs placing 16 free electrons at indices i % floor(nElec / 64) !== 0 at (10.5 + m + 0.15, 5.5) dims Donor (+) glyph red-channel delta sum(max(0, red - baseGridRed)) over the Donor row relative to the evacuated state (sumDeltaRed(depleted) > 1.8 * sumDeltaRed(screened), measured 2.27x vs 1.00x under mutant)."
+    },
+    {
+      "id": "D4a",
+      "targetFile": "src/ui/bandProfile.ts",
+      "targetTest": "tests/ui/bandProfile.test.ts",
+      "archetype": "band-field-filter-radius-2-sites",
+      "originalSnippet": "export const BAND_FIELD_FILTER_RADIUS_CELLS = 2.0;",
+      "mutatedSnippet": "export const BAND_FIELD_FILTER_RADIUS_CELLS = 0.25;",
+      "failureMode": "DEBT-16: collapses the 2.0-site spatial tent low-pass radius below the 32-sample spacing (~0.71 cells on L08), leaving stride = 2 dopant-sublattice E_x ripples unattenuated so neutral P/N bulk breaks into false multi-span picket-fence depletion zones.",
+      "analyticalOracle": "tests/ui/bandProfile.test.ts stride = 2 dopant-sublattice ripple oracle on a 70x40 P-N bar (Acceptor [25, 35) x [23, 30), Donor [35, 45) x [23, 30), voltmeter (24, 26) -> (46, 26)) with synthetic gpuDiagnostics.bandProfile eTang(x) = 0.22 * Math.sin(Math.PI * x) + (x >= 33.5 && x <= 36.5 ? -0.30 : 0.0) inside x in [25, 45) (0 outside): produces a single central depletion span (depletionSpans.length === 1, W_dep = 4.26 < 5.5 cells) at radius 2.0, vs 9 fragmented spans and W_dep = 9.94 > 8 cells at radius 0.25."
+    },
+    {
+      "id": "D4b",
+      "targetFile": "src/ui/bandProfile.ts",
+      "targetTest": "tests/ui/bandProfile.test.ts",
+      "archetype": "band-field-filter-excludes-non-semiconductor-contacts",
+      "originalSnippet": "      const leftSemi = left !== undefined && isSemiconductorMaterial(left.matCode);\n      const rightSemi = right !== undefined && isSemiconductorMaterial(right.matCode);",
+      "mutatedSnippet": "      const leftSemi = left !== undefined;\n      const rightSemi = right !== undefined;",
+      "failureMode": "filterSemiconductorTangentialField averages neighboring non-semiconductor Metal/contact tangential field spikes across the Metal | Semiconductor interface into boundary semiconductor samples, creating false contact-edge depletion spans.",
+      "analyticalOracle": "tests/ui/bandProfile.test.ts Metal-contact edge isolation oracle: a Metal | Acceptor | Donor | Metal profile with strong -0.90 V/cell spikes confined to the flanking Metal samples (x < 25, x >= 45) and 0.0 V/cell across all semiconductor samples yields depletionWidthCells === 0 and depletionSpans.length === 0 (vs > 0 under mutant), while W_dep(P -> N) === W_dep(N -> P) holds to 0 ULP."
+    },
+    {
+      "id": "D5",
+      "targetFile": "src/ui/sessionController.ts",
+      "targetTest": "tests/ui/canvas-divergence.test.ts",
+      "archetype": "apply-lesson-step-restores-canonical-contact-polarity",
+      "originalSnippet": "    const restoredPolarity = this.restoreCanonicalContactPolarity(idx, {\n      gpuEngine: options?.gpuEngine,\n      structuralMaterialChange,\n    });",
+      "mutatedSnippet": "    const restoredPolarity = Boolean(idx < -1 && options?.gpuEngine && structuralMaterialChange);",
+      "failureMode": "SimulationSession.applyLessonStep leaves flipped ContactPlus/ContactMinus cells inverted when transitioning onto a storyboard step with signed step.sourceVoltage (e.g. L08 Step 3 +13 V -> Flip Polarity -> Step 4 -6 V), landing Step 4 in +6 V forward conduction instead of -6 V reverse depletion.",
+      "analyticalOracle": "tests/ui/canvas-divergence.test.ts flipPolarity + applyLessonStep restoration oracle: on f8-pn-diode, applyLessonStep(2) (+13 V) -> flipPolarity() (isContactPolarityFlipped() === true, getCanvasDivergence().structural === []) -> applyLessonStep(3) (-6 V) restores canonical ContactPlus/ContactMinus cells (isContactPolarityFlipped() === false, getSignedSourceVoltage() === -6.0, P-side terminal voltage < 0 < N-side terminal voltage, structural === []), while custom-painted PSU pads are NOT overwritten."
+    },
+    {
+      "id": "D6",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/phys4-polarity.test.ts",
+      "archetype": "voltage-slider-bounds-and-flipped-polarity-mapping",
+      "originalSnippet": "  const clampedDisplay = Math.max(range.min, Math.min(range.max, cleanReq));\n  const clamped = clampedDisplay !== cleanReq;\n  const normalizedDisplay = Object.is(clampedDisplay, -0) ? 0 : clampedDisplay;\n  const rawSourceVoltage = session.isContactPolarityFlipped()\n    ? (Object.is(-normalizedDisplay, -0) ? 0 : -normalizedDisplay)\n    : normalizedDisplay;",
+      "mutatedSnippet": "  const clampedDisplay = Math.max(-20, Math.min(20, cleanReq));\n  const clamped = clampedDisplay !== cleanReq;\n  const normalizedDisplay = Object.is(clampedDisplay, -0) ? 0 : clampedDisplay;\n  const rawSourceVoltage = normalizedDisplay;",
+      "failureMode": "applyVoltageSliderInput bypasses Student-Mode getEffectiveVoltageRange() bounds (allowing L08 students to drag into -14 V..-20 V Zener breakdown) and ignores isContactPolarityFlipped(), so dragging #slider-voltage after clicking #btn-flip-polarity silently applies opposite-sign circuit bias.",
+      "analyticalOracle": "tests/ui/phys4-polarity.test.ts behavioral polarity & Student-Mode voltageRange oracle (zero source-file reads): on f8-pn-diode in Student Mode, syncVoltageSliderBounds sets min='-8', max='15'; applyVoltageSliderInput(session, -14) clamps displayVoltage === -8 (vs -14 unclipped in Teacher Mode); after session.flipPolarity(), syncVoltageSliderBounds sets aria-pressed='true', clampSessionVoltageToEffectiveRange clamps +13 V flip to -8 V in Student Mode (-13 V in Teacher Mode), and applyVoltageSliderInput(session, -6) sets rawSourceVoltage === +6 so session.getSignedSourceVoltage() === -6."
+    },
+    {
+      "id": "D7",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "validate-ui-profile-voltage-range-bounds",
+      "originalSnippet": "      if (\n        typeof min !== 'number' ||\n        typeof max !== 'number' ||\n        !Number.isFinite(min) ||\n        !Number.isFinite(max) ||\n        min < -20 ||\n        max > 20 ||\n        min >= max\n      ) {\n        return null;\n      }",
+      "mutatedSnippet": "      if (\n        typeof min !== 'number' ||\n        typeof max !== 'number' ||\n        !Number.isFinite(min) ||\n        !Number.isFinite(max)\n      ) {\n        void min;\n        void max;\n      }",
+      "failureMode": "validateSerializedExperimentState accepts malformed, inverted, NaN, or out-of-[-20, 20] uiProfile.voltageRange payloads instead of rejecting them with null.",
+      "analyticalOracle": "tests/ui/share.test.ts uiProfile.voltageRange validation & round-trip oracle: exportLessonPresetToJson(f8-pn-diode) exports voltageRange { min: -8, max: 15 } and round-trips through validateSerializedExperimentState and SimulationSession.fromSerializedState, while { min: -25, max: 15 }, { min: -8, max: 25 }, { min: 5, max: 5 }, { min: 10, max: -2 }, and { min: NaN, max: 15 } return null."
+    }
+  ]
+}

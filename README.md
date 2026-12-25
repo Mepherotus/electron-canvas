@@ -114,7 +114,7 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **50 of 56 phases done** (27/31 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **50 of 57 phases done** (27/32 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD
@@ -124,10 +124,11 @@ flowchart TD
   subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 0/3 done"]
+  subgraph v2_1["v2.1 — Target: TBD (estimate) · 0/4 done"]
     v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
-    v2_1_2["MOSFET transistor curriculum (L10) with…"]:::planned
-    v2_1_3["Mobile phone and tablet responsive layout with 48…"]:::planned
+    v2_1_2["Reverse-bias PN diode depletion visualization,…"]:::planned
+    v2_1_3["MOSFET transistor curriculum (L10) with…"]:::planned
+    v2_1_4["Mobile phone and tablet responsive layout with 48…"]:::planned
   end
   subgraph v3_0["v3.0 — Target: TBD (estimate) · 0/1 done"]
     v3_0_1["Advanced semiconductor and digital curriculum: BJT,…"]:::planned
@@ -139,7 +140,7 @@ flowchart TD
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
 | v2.0 | January 2027 | 27/27 done |
-| v2.1 | TBD | 0/3 done |
+| v2.1 | TBD | 0/4 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->
 

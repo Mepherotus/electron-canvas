@@ -5,7 +5,7 @@
 * **Release:** v2.0
 * **Roadmap:** Desktop UI polish, compact step labels, clean band profiles, and responsive layout checks
 * **Depends On (Upstream):** `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3`
-* **Depended On By (Downstream):** `UX-3`, `7A`
+* **Depended On By (Downstream):** `UX-3`, `7A`, `PHYS-4`
 * **Mutation Regression:** `6.0`, `6A-R`, `6B`, `6D`, `PHYS-1C`, `PHYS-2B`, `PHYS-3`
 * **Functional Description:**
   * **Authoritative Scope (`docs/UI-UX-SPEC.md` `v3.0`, operator-approved `1A`/`2A`/`3A`/`4A`):** Desktop (`>= 1280 px`, ref `1920×1080` and `1280×720`) polish, `LessonStep.shortLabel`, `overlay`/`bandProfile`/`probes`/`storyboard` fixes, and mechanical desktop `--audit-layout` checks `1`–`8` (plus 2 named desktop sanity checks) in `scripts/cdp-visual-check.mjs`. All tablet (`769–1279 px`, `1024×768`) and mobile (`<= 768 px`, `390×844`) layout/touch-target work (`--audit-layout` checks `9`–`10` and the `390×844` half of check `7`) is owned by `UX-3`, not `UX-1`. Zero physics, WGSL, or lesson-claim changes. Touch-target sizing follows `docs/UI-UX-SPEC.md` §3.1's Touch-Target Precedence Clause (Operator Decision `2A` from `UX-0`: `48 × 48 px` unconditional on coarse pointers and `<= 768 px` phone viewports; compact fine-pointer desktop carve-out strictly under `@media (hover: hover) and (pointer: fine) and (min-width: 769px)`; Elephant reconciles `AGENTS.md` §5 wording at Drift Audit).
