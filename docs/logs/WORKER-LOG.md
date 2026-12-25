@@ -837,3 +837,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Phase 7A Agent Prompt Step 2.3 was generated before the CI-2 friction adoption added the pre-`done` roadmap sync to Worker Contract item 7.
 - **Proposed fix:** `phase handoff Agent Prompt Step 2.3` (or the prompt template) → include `npm run roadmap` before any pre-`done` `npm run roadmap -- --check` so the prompt matches Worker Contract item 7.
 - **Status:** duplicate of `2026-12-23 | CI-2 | minor | workflow` (pre-`done` `npm run roadmap` sync rule already adopted in `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` item 7)
+
+### 2026-12-25 | PHYS-4 | none | other
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Implement PHYS-4 reverse-bias diode depletion rendering, sublattice band filter, and polarity UX; run all pre-/post-done gates and mutation reports.
+- **Friction:** No new friction. All source edits matched the handoff snippets on first pass: `mutation:verify` 8/8 OK (`24084 ms`, `0 INVALID`), `npm test` 62 files/1241 passed, `bash scripts/test-gpu.sh` 33 files/240 passed (`263.28 s`), `timeout 20m npm run test:long:rtx` 126 jobs/77 tests passed (`elapsedMs=972586` <= `1,100 s`), `headers:audit` 65 files/0 errors, `build`/`graph:docs --check`/`export:lessons` (only `lessons/f8-pn-diode.json` changed)/`audit-release --stage-c` (0 findings) all exit 0; hardened mutation 8/8 PHYS-4 and 76/76 regression mutants KILLED (`0 SURVIVED`, `0 INVALID`) at Commit 1 `5b6d0e1`. The RTX bash call moved to background after the known `600 s` harness foreground cap and completed exit 0; collected via `job_output`.
+- **Impact:** None.
+- **Workaround:** Collected the backgrounded RTX gate with `job_output`; used the handoff-noted 1-2 spec mutation batches.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open

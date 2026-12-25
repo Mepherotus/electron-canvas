@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/6D-mutants.json",
   "mutantsSha256": "1a9cbb66f2a4f506f6751639bbcbb9c8d3b3ee4fdfab1c0599cc03b89954dc13",
-  "gitHead": "9d1b39871216e5a16fe266bb832fa0d5369858b0",
-  "updatedAt": "2026-12-22T14:33:59.510Z",
+  "gitHead": "5b6d0e1e5b7bc98b722199e974ed6355f5ff0bce",
+  "updatedAt": "2026-12-25T02:52:41.283Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -86,7 +86,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-22T14:33:59.510Z",
+      "timestamp": "2026-12-25T02:52:41.283Z",
       "typecheckRan": true,
       "counts": {
         "total": 6,
@@ -104,7 +104,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4096 to be 8192 // Object.is equality | at tests/ui/probes.test.ts:1099:41 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2489
+          "durationMs": 2799
         },
         {
           "id": "D2",
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 64 to be 512 // Object.is equality | at tests/ui/storyboard.test.ts:334:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 6208
+          "durationMs": 5927
         },
         {
           "id": "D3",
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 512 to be 64 // Object.is equality | at tests/ui/storyboard.test.ts:319:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 6191
+          "durationMs": 5900
         },
         {
           "id": "D4",
@@ -136,8 +136,8 @@
           "diffHash": "1bc21794e1ac",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected { Object (v, presetId, ...) } to be null | at tests/ui/share.test.ts:827:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2292
+          "failingAssertion": "AssertionError: expected { Object (v, presetId, ...) } to be null | at tests/ui/share.test.ts:884:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3685
         },
         {
           "id": "D5",
@@ -147,8 +147,8 @@
           "diffHash": "bc3c0b9306a5",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:754:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3712
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:784:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3261
         },
         {
           "id": "D6",
@@ -158,8 +158,8 @@
           "diffHash": "e83f89309aef",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be 96 // Object.is equality | at tests/ui/experiments.test.ts:815:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3807
+          "failingAssertion": "AssertionError: expected +0 to be 96 // Object.is equality | at tests/ui/experiments.test.ts:845:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2726
         }
       ]
     }
