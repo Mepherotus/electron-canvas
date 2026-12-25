@@ -6,6 +6,7 @@
  * - THE experiments tests SHALL verify `L06` steps `0..2` omit Silicon `bindingEnergy` overrides (`2.70 eV`) and step `3` sets `0.02 eV` at `T = 0.25 eV`.
  * - THE experiments tests SHALL verify `L07` steps `1..3` use inclusive `x1 = 41` stride-2 patches producing `18` Donor sites at even `(x, y)` clear of Metal `x = 28/42`, and that `L08` sets `voltageMapMode: 'rho'` only on steps `0` and `3`.
  * - THE experiments tests SHALL verify Block D `f10-rc-lowpass` steps `1..3` and `f11-rc-highpass` steps `2..3` carry anti-phase (`|Δphase| = 180 deg`) zero-DC `acAmp = 4.0` AC overrides and `buildScene()` yields `96`/`140` pure Insulator sites with `V_bd >= 2.5 * 8.0` (D5/D6).
+ * - THE experiments tests SHALL verify `f8-pn-diode.uiProfile.voltageRange` is `{ min: -8, max: 15 }` and its guidance and Step 4 callout direct sweeping `+13 V` to `-8 V` while observing `Charge rho`, `Band`, `W_dep`, `🔓 Teacher`, and Zener breakdown alongside `'⚡ PSU'`.
  * @see ../../src/ui/experiments.ts
  */
 import { describe, it, expect } from 'vitest';
@@ -692,6 +693,35 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(preset.steps![3]!.sourceVoltage).toBe(-6.0);
     expect(preset.steps![3]!.scopeMode).toBe('xy');
     expect(preset.steps![3]!.showPrediction).toBe(true);
+  });
+
+  it('PHYS-4: sets f8 voltageRange [-8, 15] and reverse-bias guidance with Charge rho, Band, W_dep, Teacher Unlock, and Zener tokens', () => {
+    const preset = getExperimentById('f8-pn-diode');
+    expect(preset.uiProfile.voltageRange).toEqual({ min: -8, max: 15 });
+    expect(preset.guidance).toContain('⚡ PSU');
+    for (const token of [
+      '+13 V',
+      '-8 V',
+      'Charge rho',
+      'Band',
+      'W_dep',
+      '🔓 Teacher',
+      'Zener',
+    ]) {
+      expect(preset.guidance, `guidance token ${token}`).toContain(token);
+    }
+    const callout = preset.steps![3]!.callouts[0]!.bodyHtml;
+    for (const token of [
+      '+13 V',
+      '-8 V',
+      'Charge rho',
+      'Band',
+      'W_dep',
+      '🔓 Teacher',
+      'Zener',
+    ]) {
+      expect(callout, `callout token ${token}`).toContain(token);
+    }
   });
 
   it('builds f9-mosfet-transistor scene and discovers 3 electrodes with insulated Gate', () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -28,6 +28,7 @@
  * - WHEN `syncPredictionPlacement` runs, THE ui/app module SHALL move the single `#prediction-card` into `#lesson-mission-prediction-slot` in guided Student Mode or back into `#guidance-body` otherwise, set mission title/text, toggle `#lesson-mission-dismiss-pred`, and toggle prediction visibility via `shouldShowPredictionCard`.
  * - WHEN `markAppReady` runs, THE ui/app module SHALL set `document.documentElement.dataset.appReady = '1'` and call `hideBootLoadingOverlay`; `updateUI` SHALL set `dataset.presetHash` to `computePresetHash(session.preset)` and pass `avgSteps: session.scopeAvgSteps` to `renderOscilloscope`.
  * - WHEN `stripGpuHoverPlaceholder` runs, THE ui/app module SHALL remove `' · φ = — V · |E| = — V/cell'` from `#status-bar` text in GPU mode while preserving `SimulationSession.formatCellTelemetry`.
+ * - WHEN `syncVoltageSliderBounds`, `applyVoltageSliderInput`, or `clampSessionVoltageToEffectiveRange` runs, THE ui/app module SHALL map `#slider-voltage` and `#val-voltage` through `session.getSignedSourceVoltage()` (canonical `+` forward / `-` reverse bias regardless of contact flip), clamp input and post-flip/Teacher-relock values into `session.getEffectiveVoltageRange()`, and synchronize `#btn-flip-polarity` `aria-pressed` to `session.isContactPolarityFlipped()`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -443,6 +444,84 @@ export function showToastMessage(
     toastEl.classList.remove('visible');
   }, 1800);
   return true;
+}
+
+export function syncVoltageSliderBounds(
+  session: SimulationSession,
+  doc?: ToastDocument | { getElementById(id: string): unknown } | null,
+): { min: number; max: number; displayVoltage: number; flipped: boolean } {
+  const range = session.getEffectiveVoltageRange();
+  const flipped = session.isContactPolarityFlipped();
+  const displayVoltage = session.getSignedSourceVoltage();
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (targetDoc) {
+    const slider = targetDoc.getElementById('slider-voltage') as {
+      min: string;
+      max: string;
+      value: string;
+    } | null;
+    const valEl = targetDoc.getElementById('val-voltage') as {
+      textContent: string | null;
+    } | null;
+    const flipBtn = targetDoc.getElementById('btn-flip-polarity') as {
+      setAttribute?(name: string, value: string): void;
+    } | null;
+    if (slider) {
+      slider.min = String(range.min);
+      slider.max = String(range.max);
+      slider.value = String(displayVoltage);
+    }
+    if (valEl) {
+      valEl.textContent = `${displayVoltage.toFixed(1)} V`;
+    }
+    flipBtn?.setAttribute?.('aria-pressed', flipped ? 'true' : 'false');
+  }
+  return { min: range.min, max: range.max, displayVoltage, flipped };
+}
+
+export function applyVoltageSliderInput(
+  session: SimulationSession,
+  requestedDisplayVolts: number,
+  opts?: {
+    voltageSlider?: { value: string } | null;
+    voltageVal?: { textContent: string | null } | null;
+  },
+): { displayVoltage: number; rawSourceVoltage: number; clamped: boolean } {
+  const range = session.getEffectiveVoltageRange();
+  const cleanReq = Number.isFinite(requestedDisplayVolts) ? requestedDisplayVolts : 0;
+  const clampedDisplay = Math.max(range.min, Math.min(range.max, cleanReq));
+  const clamped = clampedDisplay !== cleanReq;
+  const normalizedDisplay = Object.is(clampedDisplay, -0) ? 0 : clampedDisplay;
+  const rawSourceVoltage = session.isContactPolarityFlipped()
+    ? (Object.is(-normalizedDisplay, -0) ? 0 : -normalizedDisplay)
+    : normalizedDisplay;
+  session.setSourceVoltage(rawSourceVoltage);
+  if (opts?.voltageSlider) {
+    opts.voltageSlider.value = String(normalizedDisplay);
+  }
+  if (opts?.voltageVal) {
+    opts.voltageVal.textContent = `${normalizedDisplay.toFixed(1)} V`;
+  }
+  return { displayVoltage: normalizedDisplay, rawSourceVoltage, clamped };
+}
+
+export function clampSessionVoltageToEffectiveRange(
+  session: SimulationSession,
+  opts?: {
+    voltageSlider?: { value: string } | null;
+    voltageVal?: { textContent: string | null } | null;
+  },
+): { displayVoltage: number; rawSourceVoltage: number; clamped: boolean } {
+  const signedV = session.getSignedSourceVoltage();
+  const range = session.getEffectiveVoltageRange();
+  if (signedV < range.min || signedV > range.max) {
+    return applyVoltageSliderInput(session, signedV, opts);
+  }
+  return {
+    displayVoltage: signedV,
+    rawSourceVoltage: session.scene.source.voltage,
+    clamped: false,
+  };
 }
 
 /**
@@ -2105,10 +2184,7 @@ export async function initApp(): Promise<void> {
 
     // Sliders visibility & values
     if (voltageGroup) voltageGroup.style.display = session.showVoltageSlider() ? 'block' : 'none';
-    if (voltageSlider) {
-      voltageSlider.value = session.scene.source.voltage.toString();
-      if (voltageVal) voltageVal.textContent = `${session.scene.source.voltage.toFixed(1)} V`;
-    }
+    syncVoltageSliderBounds(session, document);
     browserApp!.applyUIProfile();
 
     if (tempGroup) tempGroup.style.display = session.showTemperatureSlider() ? 'block' : 'none';
@@ -2421,6 +2497,12 @@ export async function initApp(): Promise<void> {
   if (teacherToggleBtn) {
     teacherToggleBtn.addEventListener('click', () => {
       session.setTeacherUnlock(!session.unlockAllControls);
+      if (
+        !session.unlockAllControls &&
+        clampSessionVoltageToEffectiveRange(session, { voltageSlider, voltageVal }).clamped
+      ) {
+        syncGpuParams();
+      }
       updateUI();
       resizeCanvas();
     });
@@ -2848,9 +2930,10 @@ export async function initApp(): Promise<void> {
   // Sliders input events
   if (voltageSlider) {
     voltageSlider.addEventListener('input', () => {
-      const val = parseFloat(voltageSlider.value);
-      session.setSourceVoltage(val);
-      if (voltageVal) voltageVal.textContent = `${session.scene.source.voltage.toFixed(1)} V`;
+      applyVoltageSliderInput(session, parseFloat(voltageSlider.value), {
+        voltageSlider,
+        voltageVal,
+      });
       syncGpuParams();
     });
   }
@@ -2869,6 +2952,7 @@ export async function initApp(): Promise<void> {
   if (flipPolarityBtn) {
     flipPolarityBtn.addEventListener('click', () => {
       if (session.flipPolarity()) {
+        clampSessionVoltageToEffectiveRange(session, { voltageSlider, voltageVal });
         gpuEngine.updateSiteMaterials(session.scene.materials);
         pushGpuElectrodeState(true);
         recordScopeEvent('Flip ±', '#f59e0b');

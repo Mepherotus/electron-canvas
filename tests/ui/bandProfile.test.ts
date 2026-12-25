@@ -1,5 +1,15 @@
+/**
+ * @module tests/ui/bandProfile.test.ts — Unit oracles for `sampleBandProfile` and `renderBandProfile`, including the PHYS-4 semiconductor-clamped 2.0-site spatial tent filter and contact-edge isolation.
+ * @scope Covers 32-point sampling, EMA smoothing, live binding-energy updates, P/N depletion span classification, `E_F` Fermi alignment, renderer curves/badges, and `BAND_FIELD_FILTER_RADIUS_CELLS` reversal symmetry.
+ * @anti-scope Must never issue GPU readbacks or depend on lesson presets.
+ * @invariants
+ * - THE bandProfile suite SHALL verify that the 2.0-site tent filter collapses stride-2 dopant-sublattice field ripples to a single central depletion span and excludes non-semiconductor Metal contact spikes.
+ * - THE bandProfile suite SHALL assert exact reversal symmetry (`W_dep(P -> N) === W_dep(N -> P)`) with strict equality.
+ * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
+ */
 import { describe, test, expect, vi } from 'vitest';
 import {
+  BAND_FIELD_FILTER_RADIUS_CELLS,
   BAND_PROFILE_SAMPLE_COUNT,
   BAND_PROFILE_EMA_ALPHA,
   createBandProfileState,
@@ -9,6 +19,7 @@ import {
 import { createScene, paintRect, MaterialCode, MATERIALS } from '../../src/sim/scene.js';
 import { updateMaterialSpec, resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import { siteMaterial } from '../../src/sim/scene.js';
 import type { VoltmeterProbe } from '../../src/ui/probes.js';
 
 describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
@@ -132,6 +143,119 @@ describe('sampleBandProfile & renderBandProfile (Phase 5D)', () => {
     expect(donor).toBeDefined();
     expect(metal!.ef - metal!.ec).toBeCloseTo(0.8, 9);
     expect(donor!.ef - donor!.ec).toBeCloseTo(0.2, 9);
+  });
+
+  test('D4a: 2.0-site tent filter collapses stride-2 dopant-sublattice ripples into one central depletion span', () => {
+    expect(BAND_FIELD_FILTER_RADIUS_CELLS).toBe(2.0);
+    const scene = createScene(70, 40, 1);
+    paintRect(scene, 25, 23, 35, 30, MaterialCode.Acceptor);
+    paintRect(scene, 35, 23, 45, 30, MaterialCode.Donor);
+    const engine = buildSimState(scene);
+
+    const ax = 24;
+    const ay = 26;
+    const bx = 46;
+    const by = 26;
+    const bandProfile = new Float32Array(BAND_PROFILE_SAMPLE_COUNT * 2);
+    for (let k = 0; k < BAND_PROFILE_SAMPLE_COUNT; k++) {
+      const x = ((BAND_PROFILE_SAMPLE_COUNT - 1 - k) * ax + k * bx) / (BAND_PROFILE_SAMPLE_COUNT - 1);
+      let eTang = 0;
+      if (x >= 25 && x < 45) {
+        eTang =
+          0.22 * Math.sin(Math.PI * x) +
+          (x >= 33.5 && x <= 36.5 ? -0.30 : 0.0);
+      }
+      bandProfile[2 * k] = 0;
+      bandProfile[2 * k + 1] = eTang;
+    }
+    const probe: VoltmeterProbe = {
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V_diode',
+      ax,
+      ay,
+      bx,
+      by,
+    };
+    const data = sampleBandProfile(scene, engine, [probe], {
+      probeResults: new Float32Array(16),
+      rawResults: new Float32Array(128),
+      counters: new Int32Array(8),
+      bandProfile,
+    });
+
+    expect(data.depletionSpans).toHaveLength(1);
+    expect(data.depletionWidthCells).toBeLessThan(5.5);
+  });
+
+  test('D4b: Metal contact spikes are excluded from semiconductor samples and reversal symmetry is exact', () => {
+    const scene = createScene(70, 40, 1);
+    paintRect(scene, 20, 23, 25, 30, MaterialCode.Metal);
+    paintRect(scene, 25, 23, 35, 30, MaterialCode.Acceptor);
+    paintRect(scene, 35, 23, 45, 30, MaterialCode.Donor);
+    paintRect(scene, 45, 23, 50, 30, MaterialCode.Metal);
+    const engine = buildSimState(scene);
+
+    const buildProfile = (
+      ax: number,
+      bx: number,
+      fieldAt: (x: number) => number,
+    ): Float32Array => {
+      const bandProfile = new Float32Array(BAND_PROFILE_SAMPLE_COUNT * 2);
+      for (let k = 0; k < BAND_PROFILE_SAMPLE_COUNT; k++) {
+        const x = ((BAND_PROFILE_SAMPLE_COUNT - 1 - k) * ax + k * bx) / (BAND_PROFILE_SAMPLE_COUNT - 1);
+        bandProfile[2 * k] = 0;
+        bandProfile[2 * k + 1] = fieldAt(x);
+      }
+      return bandProfile;
+    };
+    const asProbe = (ax: number, bx: number): VoltmeterProbe => ({
+      id: 'v1',
+      type: 'voltmeter',
+      label: 'V_diode',
+      ax,
+      ay: 26,
+      bx,
+      by: 26,
+    });
+    const diagnostics = (bandProfile: Float32Array) => ({
+      probeResults: new Float32Array(16),
+      rawResults: new Float32Array(128),
+      counters: new Int32Array(8),
+      bandProfile,
+    });
+
+    const metalSpikeProfile = buildProfile(22, 48, (x) =>
+      siteMaterial(scene, Math.floor(x), 26) === MaterialCode.Metal ? -0.90 : 0.0,
+    );
+    const zeroData = sampleBandProfile(
+      scene,
+      engine,
+      [asProbe(22, 48)],
+      diagnostics(metalSpikeProfile),
+    );
+    expect(zeroData.depletionWidthCells).toBe(0);
+    expect(zeroData.depletionSpans).toHaveLength(0);
+
+    const symmetricField = (x: number): number => {
+      if (siteMaterial(scene, Math.floor(x), 26) === MaterialCode.Metal) return 0;
+      return x >= 32 && x <= 38 ? -0.30 : 0.0;
+    };
+    const forward = sampleBandProfile(
+      scene,
+      engine,
+      [asProbe(22, 48)],
+      diagnostics(buildProfile(22, 48, symmetricField)),
+    );
+    const reverse = sampleBandProfile(
+      scene,
+      engine,
+      [asProbe(48, 22)],
+      diagnostics(buildProfile(48, 22, (x) => -symmetricField(x))),
+    );
+    expect(forward.depletionWidthCells).toBeGreaterThan(0);
+    expect(reverse.depletionWidthCells).toBe(forward.depletionWidthCells);
+    expect(reverse.depletionSpans.length).toBe(forward.depletionSpans.length);
   });
 
   test('renderBandProfile draws E_C, E_V, E_F, -q*phi curves and W_dep badge onto canvas context', () => {

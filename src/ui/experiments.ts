@@ -8,6 +8,7 @@
  * - THE ui/experiments module SHALL standardize interactive presets (`STAGE1_EXPERIMENTS`) onto `CANONICAL_LESSON_WORLD` (`latticeScattering: 'displacementOnly'`, `coreRepulsion: 0.45`, `coreRadius: 0.50`, `heatExchangeRate: 0.10`) so `>98%` of conduction electrons delocalize with zero static core barrier between contacts and wires, while `f1-wide-vs-narrow` uses `latticeScattering: 'full'` (`coreRepulsion: 0.55`, `nucleusMass: 0.9`, `nucleusSpring: 25`, `heatExchangeRate: 0.01`) for constriction Joule heating and `f5-inductor` uses `CANONICAL_LESSON_WORLD` with a 1-turn `45°`-chamfered hollow-core C-loop whose contacts sit outside the `258`-site Vacuum core.
  * - THE ui/experiments module SHALL set `L01` `stepIndex: 0` `temperature` to `0.25` eV, `L01` `stepIndex: 0..3` `cellPatches` to inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }` matching the half-open `[22, 47) x [24, 29)` body, `L02` `stepIndex: 3` `sourceVoltage` to `-14.0`, `L03` `stepIndex: 3` label/title to `"4. Ohm's Law & Wire Cross-Section"`, `L04` `stepIndex: 3` to zero-DC anti-phase AC (`dcOffset: 0`, `acAmp: 4.0`, `acFreq: 0.05`, `acPhaseDeg: 0 / 180`), and describe `f6-metal-temperature` as `displacementOnly` thermal nuclear-dipole / classical effusion scattering with `correctIndex: 0`.
  * - THE ui/experiments module SHALL author the locked `70x40` Block B (`L06`–`L08`) storyboards: `L06` `16x8` Silicon rail `[27, 43) x [22, 30)` at canonical `E_b = 2.70 eV` on `stepIndex 0..2` with `T = 0.25/0.45/0.65/0.25 eV` and `stepIndex 3` `bindingEnergy = 0.02 eV`; `L07` dual `13x7` pure-Silicon bars `[29, 42) x [27, 34)` and `[29, 42) x [16, 23)` with inclusive stride-2 `cellPatches` (`18` Donors top vs `24` Acceptors bottom, disclosed in guidance/callouts without "equally doped") and explicit per-step `probes`/`layers`; `L08` bottom-loop `+13 V`/`-6 V` geometry preserved with `voltageMapMode: 'rho'` on `L07` `stepIndex 3` and `L08` `stepIndex 0`/`3` omitted elsewhere so `applyLessonStep` resets to `'potential'`.
+ * - THE ui/experiments module SHALL set `f8-pn-diode.uiProfile.voltageRange` to `{ min: -8, max: 15 }` so Student Mode stays inside the blocking reverse-bias regime, while guidance and the Step 4 callout direct sweeping voltage from `+13 V` to `-8 V` to observe `Charge rho` and `Band` `W_dep` widening and Teacher Unlock (`🔓 Teacher`) Zener breakdown beyond `-8 V`.
  * - THE ui/experiments module SHALL author the locked `112x64` Block D (`L12`–`L13`) storyboards: `L12` (`f10-rc-lowpass`, `lp-zsym-L16-d8W12`) `stepIndex 0..3` with `scopeAvgSteps: 64`, `scopeTimePerDiv` `[20, 50, 5, 20]`, DC `+8 V` on `stepIndex 0`, anti-phase AC `f = 0.005/0.05/0.01` on `stepIndex 1..3`, and `L13` (`f11-rc-highpass`, `hp-W2-L12-d14H10`) `stepIndex 0..3` with `scopeTimePerDiv` `[10, 10, 5, 50]`, `stepIndex 0` `warmupSteps: 160` DC `+8 V`, `stepIndex 1` DC `-8 V`, anti-phase AC `f = 0.05/0.005` on `stepIndex 2..3`, explicit 10-key `layers`, and populated `shortLabel` (`<= 24` chars) on all 40 storyboard steps.
  * - THE ui/experiments module SHALL keep `RC_LOWPASS_RECTS` Insulator at `[53, 65) x [28, 36)` (`96` sites, `d = 8`), `RC_HIGHPASS_RECTS` Insulator at `[41, 55) x [27, 37)` (`140` sites, `d = 14`), drive anti-phase `acPhaseDeg` `0/180` with `dcOffset: 0` and `acAmp: peakVoltage / 2` in `buildRcAcOverrides`, explicit `+voltage/2`/`-voltage/2` DC configs in `buildRcDcOverrides`, and configure `scene.source`/`scene.switchOpen = false`/explicit `scene.electrodes` in `buildF10RcLowPassScene`/`buildF11RcHighPassScene` without calling scene validation.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
@@ -52,6 +53,7 @@ export interface ExperimentUIProfile {
   visibleLayers: ReadonlyArray<keyof LayerVisibility>;
   allowProbes: boolean;
   readonly showGateVoltageSlider?: boolean;
+  readonly voltageRange?: { readonly min: number; readonly max: number };
 }
 
 export interface LessonCallout {
@@ -2015,7 +2017,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '9. PN Junction & Diode (Depletion & Rectification)',
     subtitle: 'Carrier diffusion forms a built-in depletion barrier that conducts in forward bias and blocks in reverse bias',
     guidance:
-      'Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). In Forward Bias (+ on P, − on N), the external voltage compresses the central depletion zone and drives electrons and holes together across the junction where they recombine to sustain steady current (I_diode). Click "⇄ Flip Polarity (+ / −)" (or drag voltage negative) for Reverse Bias: mobile carriers are pulled away from the interface, widening the insulating depletion barrier and shutting off steady current! You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.',
+      'Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). Sweep Voltage from +13 V (forward bias: + on P, − on N) down to -8 V (reverse bias) and watch Charge rho alongside the Band dock: forward bias compresses the central depletion zone and drives electrons and holes together across the junction to sustain steady current (I_diode), while reverse bias pulls mobile carriers away from the interface, widening the insulating depletion barrier (W_dep) and shutting off steady current. Click "⇄ Flip Polarity (+ / −)" for an instant polarity flip, or unlock Teacher Mode (🔓 Teacher) to sweep beyond -8 V and observe Zener breakdown. You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.',
     prediction: {
       prompt:
         'What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?',
@@ -2059,6 +2061,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
         'currentDensity',
       ],
       allowProbes: true,
+      voltageRange: { min: -8, max: 15 },
     },
     defaultProbes: [
       { id: 'v1', type: 'voltmeter', label: 'V_diode', ax: 24, ay: 26, bx: 46, by: 26 },
@@ -2154,7 +2157,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c4-reverse',
             title: '4. Reverse Bias (-6 V): Widening the Depletion Barrier',
             bodyHtml:
-              'Reversing polarity to <b>−6 V</b> pulls free electrons and holes away from <code>x = 35</code>, widening the insulating depletion zone and shutting off steady current on the <b>X-Y (I-V)</b> curve.',
+              'Reversing polarity to <b>−6 V</b> (sweep Voltage from <b>+13 V</b> to <b>-8 V</b>) pulls free electrons and holes away from <code>x = 35</code>, widening the insulating depletion zone <b>W_dep</b> in the <b>Band</b> dock as the <b>Charge rho</b> overlay shows uncovered Acceptor (−) and Donor (+) ions, and shutting off steady current on the <b>X-Y (I-V)</b> curve. Unlock <b>Teacher Mode (🔓 Teacher)</b> to sweep beyond -8 V and observe Zener breakdown.',
             targetCell: { x: 35, y: 26 },
           },
         ],

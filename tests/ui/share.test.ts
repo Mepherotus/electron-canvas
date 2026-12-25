@@ -1,17 +1,20 @@
 /**
  * @module tests/ui/share.test.ts — Share hash/storage codec, scene serialization, and serialized-state schema validation tests.
- * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum and Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` bound validation.
+ * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum, Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` bound validation, and PHYS-4 `uiProfile.voltageRange` bounds/round-trip validation.
  * @anti-scope Must never mutate simulation state or perform GPU stepping.
  * @invariants
  * - THE share tests SHALL accept `undefined`, `'potential'`, and `'rho'` on top-level `voltageMapMode` and per-step `step.voltageMapMode`, and return `null` for unknown strings or non-string values.
  * - THE share tests SHALL accept `undefined` or positive integer `scopeAvgSteps` and `undefined` or finite positive `scopeTimePerDiv` on both top-level state and per-step descriptors, and return `null` for out-of-bounds or wrong-type values on either level (D4).
+ * - THE share tests SHALL verify `exportLessonPresetToJson(f8-pn-diode)` exports `voltageRange: { min: -8, max: 15 }` that round-trips through validation and `SimulationSession.fromSerializedState`, while non-object, array, non-finite, inverted, or out-of-`[-20, 20]` ranges return `null`.
  * @see ../../src/ui/share.ts
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { MaterialCode, createScene, paintRect } from '../../src/sim/scene.js';
-import { STAGE1_EXPERIMENTS } from '../../src/ui/experiments.js';
+import { STAGE1_EXPERIMENTS, getExperimentById } from '../../src/ui/experiments.js';
+import { exportLessonPresetToJson } from '../../src/ui/lessonExport.js';
+import { SimulationSession } from '../../src/ui/sessionController.js';
 import {
   STORAGE_KEY,
   LAST_PRESET_KEY,
@@ -509,6 +512,60 @@ describe('Experiment Share & Storage Codec', () => {
           uiProfile: { allowedBrushes: [1, 2, 3] },
         }),
       ).toBeNull();
+    });
+
+    it('D7: validates uiProfile.voltageRange bounds and round-trips the exported f8-pn-diode range', () => {
+      const exported = exportLessonPresetToJson(getExperimentById('f8-pn-diode'));
+      expect(exported.uiProfile?.voltageRange).toEqual({ min: -8, max: 15 });
+      const validated = validateSerializedExperimentState(exported);
+      expect(validated).not.toBeNull();
+      const restored = SimulationSession.fromSerializedState(validated!);
+      expect(restored.getEffectiveUIProfile().voltageRange).toEqual({
+        min: -8,
+        max: 15,
+      });
+      expect(restored.getEffectiveVoltageRange()).toEqual({ min: -8, max: 15 });
+      expect(restored.toSerializedState().uiProfile?.voltageRange).toEqual({
+        min: -8,
+        max: 15,
+      });
+
+      const baseScene = serializeScene(createScene(10, 10, 1));
+      const baseState: SerializedExperimentState = {
+        v: 1,
+        presetId: 'f8-pn-diode',
+        scene: baseScene,
+        layers: 1,
+        probes: [],
+      };
+      const badRanges: unknown[] = [
+        { min: -25, max: 15 },
+        { min: -8, max: 25 },
+        { min: 5, max: 5 },
+        { min: 10, max: -2 },
+        { min: Number.NaN, max: 15 },
+        { min: -8, max: Number.POSITIVE_INFINITY },
+        { min: '-8', max: 15 },
+        { min: -8 },
+        null,
+        [],
+        42,
+      ];
+      for (const voltageRange of badRanges) {
+        expect(
+          validateSerializedExperimentState({
+            ...baseState,
+            uiProfile: { voltageRange },
+          }),
+          `voltageRange ${JSON.stringify(voltageRange)}`,
+        ).toBeNull();
+      }
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          uiProfile: { voltageRange: { min: -8, max: 15 } },
+        }),
+      ).not.toBeNull();
     });
 
     it('round-trips thermometer probe with rectangular extents rx and ry and rejects invalid extents', () => {

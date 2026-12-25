@@ -17,6 +17,7 @@
  * - EVERY closed `PHYS-2B` heterojunction contract SHALL read scalars whose positive finite companion norms (`Number.isFinite(val) && Math.abs(val) > 0`) are verified in the same `it(...)` test, and all GPU simulation SHALL execute in `beforeAll` with `0` async work inside `it` bodies (`G3-2`).
  * - WHEN `inductorTransient` is populated, THE lesson-contracts module SHALL assert `steadyClosedI > 0.50`, `steadyClosedVSwitch < 1.20`, `openTailI < 0.15 * steadyClosedI`, `phiClosed > 10.0`, `phiClosed / steadyClosedI` in `[7.296, 10.944]`, `phiOpen < 0.50 * phiClosed`, `maxOpenVSwitch > 8.0`, and `minSignedVCoil < -0.50` on every seed.
  * - THE lesson-contracts module SHALL assert `L06` NTC ratio `>= 5.0` with monotonic step `0..2` currents and thermometer rise plus step `3` semimetal collapse, `L07` steady `rN >= 5.0`, `rP >= 3.0`, `|I_N| > 2.5 |I_P|` with full-bar `meanRhoSites` bounds and positive companion norms plus sequential storyboard bounds, and `L08` Checkpoint `6B-1` `W_dep(3)/W_dep(0) >= 1.6` alongside `W_dep(3)/W_dep(2) >= 1.6`.
+ * - THE lesson-contracts module SHALL assert on 3-seed `L08` that forward-bias Step 2 collapses depletion (`W_dep(2) < 1.5`), reverse-bias Step 3 widens depletion (`W_dep(3) >= 8.0`), and `W_dep(3)/max(1.0, W_dep(2)) >= 1.6`.
  * - THE lesson-contracts module SHALL enforce the relocated 1-to-1 `PERF-1` bounds: `L06` `T(2) > T(0) + 0.25`, 3-seed `F3`/`L02` Poynting, `L07` `l07StoryboardGauss` morph/end-Gauss/bar-neutrality, `L12`/`L13` 1,920/2,200-step storyboards, `V14`/`F4`/`F7`/`F1`/`F2`/`F3` bonds and relations jobs, `sessionF2Polarity20V`, `tier1ConservationF63`, and `l08SteadyDc` `fwdFreeInVacuum === 0`, `revFreeInVacuum === 0`, and `mean(fwdNetCrossings) >= 6 * max(1, |mean(revNetCrossings)|)`, plus RTX-calibrated `tier1BondsF7` `r2 >= 0.90`.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -1037,6 +1038,9 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
     expect(step0.depletionWidthCells).toBeDefined();
     expect(step2.depletionWidthCells).toBeDefined();
     expect(step3.depletionWidthCells).toBeDefined();
+    expect(step2.depletionWidthCells!).toBeLessThan(1.5);
+    expect(step3.depletionWidthCells!).toBeGreaterThanOrEqual(8.0);
+    expect(step3.depletionWidthCells! / Math.max(1.0, step2.depletionWidthCells!)).toBeGreaterThanOrEqual(1.6);
     expect(step3.depletionWidthCells! / step0.depletionWidthCells!).toBeGreaterThanOrEqual(1.6);
     expect(step3.depletionWidthCells! / step2.depletionWidthCells!).toBeGreaterThanOrEqual(1.6);
     expect(

@@ -4,6 +4,7 @@
  * @scope
  * - `BandProfileSample`, `BandProfileState`, `DepletionSpan`, and `BandProfileData` types for 32-point spatial cross-sections along the primary voltmeter probe (or horizontal scene midline).
  * - `sampleBandProfile` consuming zero-stall GPU `DecodedDiagnostics.bandProfile` (or host `SetupGrid.samplePhi` / `sampleE` fallback) with EMA temporal smoothing (`alpha = 0.15`).
+ * - `BAND_FIELD_FILTER_RADIUS_CELLS` and `filterSemiconductorTangentialField` applying a semiconductor-clamped 2.0-site orientation-invariant spatial tent low-pass filter to tangential field samples before depletion classification.
  * - `renderBandProfile` rendering background material regions, shaded depletion zone(s) with `W_dep` width badge, `-q*phi(x)`, `E_C(x)`, `E_V(x)`, and `E_F(x)` curves on `#scope-canvas`.
  * @anti-scope
  * - Must never mutate simulation physics state, grid fields, or particle arrays.
@@ -12,7 +13,7 @@
  * - THE bandProfile module SHALL sample 32 equidistant points (`k = 0..31`, `t_k = k / 31`) along the first active voltmeter `(ax, ay) -> (bx, by)` or default horizontal midline `(0.15 * W, 0.5 * H) -> (0.85 * W, 0.5 * H)`.
  * - THE bandProfile module SHALL apply exponential moving average (EMA) temporal smoothing with `alpha = 0.15` to the 32 spatial `phi(x_k)` and `eTang(x_k)` samples when a persistent `BandProfileState` is supplied.
  * - AT each sample point `k`, THE bandProfile module SHALL compute `-q*phi(x_k) = -phi_ema(x_k)`, `E_C(x_k) = -phi_ema(x_k) + effectiveOffset(scene, matCode) + kFermi * deficit`, `E_V(x_k) = E_C(x_k) - E_bind(x_k)` when `E_bind > 0`, and a conductor/donor `E_F = E_C + kFermi * nRef` or otherwise `E_F = E_C - 0.5 * E_bind + dopingShift * 0.25`, with `kFermi = engine.world.fermiPressure ?? DEFAULT_FERMI_PRESSURE`.
- * - THE bandProfile module SHALL identify contiguous semiconductor depletion spans where `pnSign * E_t(x_k) < -0.08 V/cell`, deriving `pnSign` from the sample-weighted `E_F - midGap` sign over P- and N-type samples so reversing the voltmeter leaves `W_dep` invariant.
+ * - THE bandProfile module SHALL identify contiguous semiconductor depletion spans after applying a semiconductor-clamped, orientation-invariant `2.0`-site spatial tent low-pass filter (`BAND_FIELD_FILTER_RADIUS_CELLS`) to `eTangential`, classifying `pnSign * filtered_E_t(x_k) < -0.08 V/cell` when both P- and N-type samples exist (otherwise `|filtered_E_t(x_k)| > 0.08 V/cell`), deriving `pnSign` from the sample-weighted `E_F - midGap` sign over P- and N-type samples so reversing the voltmeter leaves `W_dep` invariant.
  * - WHEN `renderBandProfile` renders a profile, THE bandProfile module SHALL shade amber depletion zones only when the profile contains both P- and N-type semiconductor samples, omit the `W_dep` badge when no semiconductor sample is present, and print muted `W_dep = 0.0 cells` for other semiconductor profiles while leaving `sampleBandProfile` unchanged.
  */
 
@@ -31,6 +32,7 @@ import { DEFAULT_FERMI_PRESSURE } from '../sim/world.js';
 export const BAND_PROFILE_SAMPLE_COUNT = 32;
 export const BAND_PROFILE_EMA_ALPHA = 0.15;
 export const DEPLETION_FIELD_THRESHOLD = 0.08;
+export const BAND_FIELD_FILTER_RADIUS_CELLS = 2.0;
 
 export interface BandProfileSample {
   index: number;
@@ -96,6 +98,42 @@ function isSemiconductorMaterial(m: MaterialCode): boolean {
     m === MaterialCode.Donor ||
     m === MaterialCode.Acceptor
   );
+}
+
+function filterSemiconductorTangentialField(
+  samples: readonly BandProfileSample[],
+  stepCells: number,
+): Float64Array {
+  const safeStep = stepCells > 0 ? stepCells : 1;
+  const out = new Float64Array(samples.length);
+  for (let k = 0; k < samples.length; k++) {
+    const center = samples[k]!;
+    if (!isSemiconductorMaterial(center.matCode)) {
+      out[k] = center.eTangential;
+      continue;
+    }
+    let weightedSum = center.eTangential;
+    let weightSum = 1.0;
+    for (let m = 1; m * safeStep < BAND_FIELD_FILTER_RADIUS_CELLS; m++) {
+      const w = 1.0 - (m * safeStep) / BAND_FIELD_FILTER_RADIUS_CELLS;
+      const left = samples[k - m];
+      const right = samples[k + m];
+      const leftSemi = left !== undefined && isSemiconductorMaterial(left.matCode);
+      const rightSemi = right !== undefined && isSemiconductorMaterial(right.matCode);
+      if (leftSemi && rightSemi) {
+        weightedSum += w * (left.eTangential + right.eTangential);
+        weightSum += 2.0 * w;
+      } else if (leftSemi && left !== undefined) {
+        weightedSum += w * left.eTangential;
+        weightSum += w;
+      } else if (rightSemi && right !== undefined) {
+        weightedSum += w * right.eTangential;
+        weightSum += w;
+      }
+    }
+    out[k] = weightedSum / weightSum;
+  }
+  return out;
 }
 
 function resolveEffectiveSemiconductorMaterial(
@@ -272,9 +310,6 @@ export function sampleBandProfile(
       : matCode === MaterialCode.Donor
         ? ec + kFermi * nRef
         : ec - 0.5 * bindingEnergy + dopingShift * 0.25;
-    const isDepleted =
-      isSemi && Math.abs(eTangEma) > DEPLETION_FIELD_THRESHOLD;
-
     samples.push({
       index: k,
       t,
@@ -288,9 +323,13 @@ export function sampleBandProfile(
       ev,
       ef,
       bindingEnergy,
-      isDepleted,
+      isDepleted: false,
     });
   }
+
+  const stepCells =
+    segmentLength / Math.max(1, BAND_PROFILE_SAMPLE_COUNT - 1);
+  const filteredETang = filterSemiconductorTangentialField(samples, stepCells);
 
   let pSumT = 0;
   let pCnt = 0;
@@ -315,7 +354,14 @@ export function sampleBandProfile(
       const sample = samples[k];
       sample.isDepleted =
         isSemiconductorMaterial(sample.matCode) &&
-        pnSign * sample.eTangential < -DEPLETION_FIELD_THRESHOLD;
+        pnSign * filteredETang[k]! < -DEPLETION_FIELD_THRESHOLD;
+    }
+  } else {
+    for (let k = 0; k < samples.length; k++) {
+      const sample = samples[k];
+      sample.isDepleted =
+        isSemiconductorMaterial(sample.matCode) &&
+        Math.abs(filteredETang[k]!) > DEPLETION_FIELD_THRESHOLD;
     }
   }
 
@@ -329,8 +375,6 @@ export function sampleBandProfile(
 
   // Extract contiguous depletion spans where isDepleted is true
   const depletionSpans: DepletionSpan[] = [];
-  const stepCells =
-    segmentLength / Math.max(1, BAND_PROFILE_SAMPLE_COUNT - 1);
   let totalDepletionCells = 0;
 
   let spanStart = -1;

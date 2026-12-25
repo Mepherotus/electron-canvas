@@ -19,9 +19,9 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_FIELD_SAMPLE` | `src/webgpu/wgsl/common.ts:200` | 0 | 0 |
 | `WGSL_SLOT_ANCHOR` | `src/webgpu/wgsl/common.ts:347` | 0 | 0 |
 | `WGSL_FIXED` | `src/webgpu/wgsl/common.ts:398` | 0 | 0 |
-| `WGSL_RENDER_GRID` | `src/webgpu/wgsl/renderShaders.ts:15` | 2 | 4 |
-| `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:443` | 2 | 3 |
-| `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:817` | 4 | 4 |
+| `WGSL_RENDER_GRID` | `src/webgpu/wgsl/renderShaders.ts:16` | 2 | 4 |
+| `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:449` | 2 | 3 |
+| `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:823` | 4 | 4 |
 | `WGSL_RNG` | `src/webgpu/wgsl/rng.ts:18` | 0 | 0 |
 
 ## `WGSL_BOND_HELPERS` — `src/webgpu/stages/bonds.ts:28`
@@ -419,7 +419,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `toFixed`
 
-## `WGSL_RENDER_GRID` — `src/webgpu/wgsl/renderShaders.ts:15`
+## `WGSL_RENDER_GRID` — `src/webgpu/wgsl/renderShaders.ts:16`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_GRID` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 
@@ -498,7 +498,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleE`, `sampleB`, `sampleRho`, `samplePhi`, `sampleRawVoltageSource`, `sampleConvolvedVoltage`, `siteAt`, `isNonConductingAt`
 
-## `WGSL_RENDER_VECTORS` — `src/webgpu/wgsl/renderShaders.ts:443`
+## `WGSL_RENDER_VECTORS` — `src/webgpu/wgsl/renderShaders.ts:449`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_VECTORS` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 
@@ -576,7 +576,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleJ`, `sampleE`, `sampleB`, `degenerateVector`
 
-## `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:817`
+## `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:823`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_PARTICLES` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 

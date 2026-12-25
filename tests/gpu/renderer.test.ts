@@ -1,10 +1,11 @@
 /**
  * @module tests/gpu/renderer.test.ts — Headless Dawn WebGPU verification for `CanvasRenderer` zero-readback render passes (`WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, `WGSL_RENDER_PARTICLES`).
- * @scope Verifies material grid rendering, default particle/field layers, `rebindState`, dipole tether rendering (`mode == 3u`), dual-mode convolved voltage maps (`potential` and `rho`), `invMu0 = eps0 * c^2` Poynting luminance/arrow oracles, and `surfaceCharge`/`currentDensity` layers on `buildSimState` scenes.
+ * @scope Verifies material grid rendering, default particle/field layers, `rebindState`, dipole tether rendering (`mode == 3u`), dual-mode convolved voltage maps (`potential` and `rho`), `invMu0 = eps0 * c^2` Poynting luminance/arrow oracles, `surfaceCharge`/`currentDensity` layers on `buildSimState` scenes, and the PHYS-4 Charge-rho gain, Yee-pitch 3-sigma convolution, and `Donor (+)` free-electron stride oracles.
  * @anti-scope Must never import `Engine`.
  * @invariants
  * - EVERY GPU render test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY pixel comparison SHALL verify non-zero rendered output via `expectPositiveNorm`.
+ * - THE PHYS-4 renderer oracles SHALL assert voltage-invariant Charge-rho gain (`red(1 V) === red(20 V)`), bounded intra-cell checkerboard luminance (`<= 6`), and exact free-electron donor screening (`sumDeltaRed(depleted) > 1.8 * sumDeltaRed(screened)`).
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -14,6 +15,7 @@ import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
 import { mixedScene, siliconStripScene } from './helpers/scenes.js';
 import { vacuumBox } from './helpers/microScenes.js';
 import { buildSimState } from '../../src/sim/simState.js';
+import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
 import { CANONICAL_LESSON_WORLD } from '../../src/sim/world.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { ViewportCamera } from '../../src/ui/camera.js';
@@ -336,6 +338,265 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
     expect(WGSL_RENDER_PARTICLES).toContain('sp.freeingEnergy >= 5.0');
     expect(WGSL_RENDER_PARTICLES).toContain('abs(q - 2.0) < 0.1');
     expect(WGSL_RENDER_PARTICLES).toContain('abs(q - 0.0) < 0.1');
+  });
+
+  describe('PHYS-4 Voltage-Map & Donor-Screening Render Oracles', () => {
+    const allLayersOff: LayerVisibility = {
+      freeElectrons: false,
+      bondingElectrons: false,
+      vacancies: false,
+      nucleiVibration: false,
+      electricField: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
+    };
+    const voltageLayerOnly: LayerVisibility = {
+      ...allLayersOff,
+      voltageMap: true,
+    };
+
+    it('D1: Charge rho gain is voltage-invariant while potential mode keeps adaptive fieldGain scaling', async () => {
+      await withValidationScope(device, async () => {
+        const width = 160;
+        const height = 160;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(16, 16, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 2, 2, 14, 14, MaterialCode.Silicon);
+        const state = buildSimState(scene);
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(16, 16, width, height, 1.0);
+        const nRho = gpu.state.layout.nRho;
+        device.queue.writeBuffer(
+          gpu.state.buffers.rho,
+          0,
+          new Float32Array(nRho).fill(0.35),
+        );
+        device.queue.writeBuffer(
+          gpu.state.buffers.phi,
+          0,
+          new Float32Array(nRho).fill(0.80),
+        );
+
+        renderer.renderToView(texture.createView(), camera, allLayersOff);
+        const basePixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('basePixels', basePixels);
+        const center = (80 * width + 80) * 4;
+        const baseRed = basePixels[center]!;
+
+        gpu.setSource(1.0, true);
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'rho',
+          voltageKernelRadius: 3,
+        });
+        const rho1Pixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('rho1Pixels', rho1Pixels);
+        const rho1Red = rho1Pixels[center]!;
+
+        gpu.setSource(20.0, true);
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'rho',
+          voltageKernelRadius: 3,
+        });
+        const rho20Pixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('rho20Pixels', rho20Pixels);
+        const rho20Red = rho20Pixels[center]!;
+
+        expect(rho20Red).toBe(rho1Red);
+        expect(rho1Red - baseRed).toBeGreaterThanOrEqual(60);
+        let maxAbsChannelDiff = 0;
+        for (let i = 0; i < rho1Pixels.length; i++) {
+          const diff = Math.abs(rho1Pixels[i]! - rho20Pixels[i]!);
+          if (diff > maxAbsChannelDiff) maxAbsChannelDiff = diff;
+        }
+        expect(maxAbsChannelDiff).toBe(0);
+
+        gpu.setSource(1.0, true);
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'potential',
+          voltageKernelRadius: 3,
+        });
+        const pot1Pixels = await readTexturePixels(texture, width, height);
+        const pot1Red = pot1Pixels[center]!;
+
+        gpu.setSource(20.0, true);
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'potential',
+          voltageKernelRadius: 3,
+        });
+        const pot20Pixels = await readTexturePixels(texture, width, height);
+        const pot20Red = pot20Pixels[center]!;
+        expect(pot1Red - pot20Red).toBeGreaterThanOrEqual(35);
+
+        renderer.destroy();
+        gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+
+    it('D2: Yee-pitch 3-sigma lattice-cell convolution damps synthetic odd-Yee checkerboard in Charge rho mode', async () => {
+      await withValidationScope(device, async () => {
+        const width = 160;
+        const height = 160;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(16, 16, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 2, 2, 14, 14, MaterialCode.Silicon);
+        const state = buildSimState(scene);
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(16, 16, width, height, 1.0);
+        const nx1 = gpu.state.layout.nx + 1;
+        const rho = new Float32Array(gpu.state.layout.nRho);
+        for (let j = 2; j < 14; j++) {
+          for (let i = 2; i < 14; i++) {
+            rho[(2 * j + 1) * nx1 + (2 * i + 1)] += 16.0;
+            rho[(2 * j + 1) * nx1 + (2 * i + 2)] -= 4.0;
+            rho[(2 * j + 1) * nx1 + (2 * i)] -= 4.0;
+            rho[(2 * j + 2) * nx1 + (2 * i + 1)] -= 4.0;
+            rho[(2 * j) * nx1 + (2 * i + 1)] -= 4.0;
+          }
+        }
+        device.queue.writeBuffer(gpu.state.buffers.rho, 0, rho);
+
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'rho',
+          voltageKernelRadius: 3,
+        });
+        const pixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('pixels', pixels);
+
+        let minRed = 255;
+        let maxRed = 0;
+        let minBlue = 255;
+        let maxBlue = 0;
+        for (let y = 60; y < 100; y++) {
+          for (let x = 60; x < 100; x++) {
+            const idx = (y * width + x) * 4;
+            const red = pixels[idx]!;
+            const blue = pixels[idx + 2]!;
+            if (red < minRed) minRed = red;
+            if (red > maxRed) maxRed = red;
+            if (blue < minBlue) minBlue = blue;
+            if (blue > maxBlue) maxBlue = blue;
+          }
+        }
+        expect(maxRed - minRed).toBeLessThanOrEqual(6);
+        expect(maxBlue - minBlue).toBeLessThanOrEqual(6);
+
+        renderer.destroy();
+        gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+
+    it('D3: Donor (+) glyph screening scans every free electron up to 4096 electrons', async () => {
+      await withValidationScope(device, async () => {
+        const width = 360;
+        const height = 360;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(36, 36, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 2, 12, 34, 36, MaterialCode.Metal);
+        paintRect(scene, 10, 5, 26, 6, MaterialCode.Donor);
+        const camera = new ViewportCamera(36, 36, width, height, 1.0);
+        const vacanciesOnly: LayerVisibility = {
+          ...allLayersOff,
+          vacancies: true,
+        };
+
+        const basePixels = await (async () => {
+          const baseState = buildSimState(scene);
+          expect(baseState.electrons.count).toBeGreaterThanOrEqual(750);
+          const baseGpu = await WebGPUEngine.create(device, baseState);
+          const baseRenderer = await CanvasRenderer.create(baseGpu.state, 'rgba8unorm');
+          baseRenderer.renderToView(texture.createView(), camera, allLayersOff);
+          const pixels = await readTexturePixels(texture, width, height);
+          baseRenderer.destroy();
+          baseGpu.state.destroy();
+          return pixels;
+        })();
+        expectPositiveNorm('basePixels', basePixels);
+
+        const renderVacancies = async (
+          moveElectrons: (state: ReturnType<typeof buildSimState>) => void,
+        ): Promise<Uint8Array> => {
+          const state = buildSimState(scene);
+          moveElectrons(state);
+          const gpu = await WebGPUEngine.create(device, state);
+          const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+          renderer.renderToView(texture.createView(), camera, vacanciesOnly);
+          const pixels = await readTexturePixels(texture, width, height);
+          renderer.destroy();
+          gpu.state.destroy();
+          return pixels;
+        };
+
+        const depletedPixels = await renderVacancies((state) => {
+          for (let i = 0; i < state.electrons.count; i++) {
+            if (state.electrons.bound[i] === 0) {
+              state.electrons.x[i] = 18;
+              state.electrons.y[i] = 25;
+            }
+          }
+        });
+        expectPositiveNorm('depletedPixels', depletedPixels);
+
+        const screenedPixels = await renderVacancies((state) => {
+          const stride = Math.floor(state.electrons.count / 64);
+          let moved = 0;
+          for (let i = 0; i < state.electrons.count && moved < 16; i++) {
+            if (state.electrons.bound[i] !== 0) continue;
+            if (i % stride === 0) continue;
+            state.electrons.x[i] = 10.5 + moved + 0.15;
+            state.electrons.y[i] = 5.5;
+            moved++;
+          }
+          expect(moved).toBe(16);
+        });
+        expectPositiveNorm('screenedPixels', screenedPixels);
+
+        const topLeft = camera.worldToScreen(9.8, 6.8);
+        const bottomRight = camera.worldToScreen(26.2, 4.2);
+        const x0 = Math.max(0, Math.floor(topLeft.x));
+        const x1 = Math.min(width - 1, Math.ceil(bottomRight.x));
+        const y0 = Math.max(0, Math.floor(topLeft.y));
+        const y1 = Math.min(height - 1, Math.ceil(bottomRight.y));
+        const sumDeltaRed = (pixels: Uint8Array): number => {
+          let sum = 0;
+          for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) {
+              const idx = (y * width + x) * 4;
+              sum += Math.max(0, pixels[idx]! - basePixels[idx]!);
+            }
+          }
+          return sum;
+        };
+        const depletedDelta = sumDeltaRed(depletedPixels);
+        const screenedDelta = sumDeltaRed(screenedPixels);
+        expect(depletedDelta).toBeGreaterThan(0);
+        expect(screenedDelta).toBeGreaterThan(0);
+        expect(depletedDelta).toBeGreaterThan(1.8 * screenedDelta);
+
+        texture.destroy();
+      });
+    });
   });
 
   describe('Poynting Energy Flow Perceptual Transfer Function & Shader Verification', () => {

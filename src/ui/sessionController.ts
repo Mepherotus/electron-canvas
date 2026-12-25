@@ -4,7 +4,7 @@
  * @scope
  * - `SimulationSession`: headless simulation state machine, scene configuration, preset loading, material paint delegates, runtime Debye stability-floor temperature guard (`getMinStableTemperature`, `temperatureClampNotice`, `syncTemperatureToStabilityFloor`), electrode management, undo/redo history stack, and URL hash / JSON serialization.
  * - `SimulationController`: GPU simulation execution coordinator, engine rebuild lifecycle (`rebuildEngines`), source voltage, gate voltage, switch state, polarity flipping, world settings synchronization, and frame stepping (`stepFrame`, `stepFrameSettled`).
- * - `getCanvasDivergence`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, `buildGpuWarmupHooks`, `GpuWarmupHookContext`, and `resizeSceneNonDestructive`.
+ * - `getCanvasDivergence`, `hasInvertedBaselineContacts`, `persistSession`, `computeEffectivePSUVoltage`, `getInitialScopeAveragingWindow`, `applyElectrodeConfigPatch`, `flipBatteryPolarity`, `buildGpuWarmupHooks`, `GpuWarmupHookContext`, and `resizeSceneNonDestructive`.
  * @anti-scope
  * - Must never query or bind to DOM elements directly (`document.getElementById`, `document.querySelector`, `window`, `HTMLElement`);
  * - Must never import the Node-only `webgpu` npm package;
@@ -24,6 +24,8 @@
  * - WHEN `SimulationController` is constructed, applies a lesson step, or rebuilds engines (`doRebuildEngines`), THE sessionController module SHALL sync `scopeAveragingWindow` and `probeManager.averagingWindow` to `session.scopeAvgSteps` (reset to `512` by `loadPreset`/`reset`/omitted-step defaults) before refreshing probe values.
  * - WHEN `SimulationController.applyLessonStep` transitions to a storyboard step with `cellPatches` while `gpuEngine` is active, THE sessionController module SHALL pull the live GPU state into `session.state` via `prepareLessonStep` (`gpuEngine.syncTo(this.state)`) before `morphSceneCells`, reject concurrent `applyLessonStep` calls and skip `stepFrame`, `stepFrameSettled`, and `singleStep` while `pendingLessonPreparation` is active, and leave the step unapplied if preparation rejects or if `session.state` or `gpuEngine` is replaced while awaiting.
  * - WHEN `getCanvasDivergence(session)` is called, THE sessionController module SHALL compare the session against the cached step-aware baseline at `session.appliedStepIndex` and return `{ structural, stale }` where `stale` is `false` whenever `structural` is empty.
+ * - WHEN `applyLessonStep` transitions onto a step whose baseline contact pads are inverted, THE sessionController module SHALL restore canonical `ContactPlus`/`ContactMinus` pads and non-gate electrode polarities only when every baseline contact pad is swapped and no non-baseline cell holds a contact, increment `sceneVersion`, refresh electrodes, update site materials when the change is non-structural, and push the effective signed source voltage and pinned electrode potentials to an active `gpuEngine`.
+ * - WHEN `isContactPolarityFlipped`, `getSignedSourceVoltage`, or `getEffectiveVoltageRange` is queried, THE sessionController module SHALL report polarity from baseline contact inversion (with `-0` normalized to `0`), map `#slider-voltage` feedback through the preset-canonical signed source voltage, and bound the range to the effective `uiProfile.voltageRange` clamped within `[-20, 20]` except full `[-20, 20]` in Teacher Unlock.
  * - WHEN `flipPolarity` has swapped the contact cells, THE sessionController module SHALL count only cells that differ from the baseline with its contacts swapped and SHALL compare AC phase modulo a half turn, so Flip Polarity alone stays pristine.
  * - WHEN `persistSession(session)` is called, THE sessionController module SHALL return immediately when `session.snapshotDetached` is `true`, and otherwise write `session.toSerializedState()` (`v: 2`, calling `discoverElectrodes(this.scene)` first when `sceneDirtyForRebuild` is `true`, and including `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, `scopeAvgSteps`, `scopeTimePerDiv`, and `spotlightRect`) to storage only when `structural` is non-empty or `stale` is truthy, calling `clearStorageState()` otherwise while always saving `session.preset.id` under `LAST_PRESET_KEY`; and WHEN `SimulationSession.fromSerializedState(state)` restores a session, IT SHALL sanitize any `world.dx` outside `[0.1, 0.125, 0.2, 0.25, 0.5]` before `buildEngine()` (recording a one-line `startupNotice`), clamp `world.surroundingsTemperature` (and `worldOverrides.surroundingsTemperature` when lower) up to `getMinStableTemperature()` appending a floor notice to `startupNotice` before `buildEngine()`, restore `voltageMapMode` from `state.voltageMapMode` or `fallbackStep?.voltageMapMode` and `scopeAvgSteps`/`scopeTimePerDiv` from `state` or `fallbackStep` (captured alongside `scopeMode`/`voltageMapMode` by `recordStepFromView`/`updateActiveStepFromView`), preserve saved per-electrode configurations across `buildEngine()`, and call `refreshElectrodes(session.state)`.
  * - WHEN `SimulationSession.buildEngine()` constructs `SimState`, THE sessionController module SHALL call `buildSimState(this.scene, this.world)` directly with no sub-floor temperature bypass (so forcing `world.surroundingsTemperature` below the Debye floor throws `StabilityError`), and call `setGateVoltage(this.state, gateVoltage)` when a gate voltage is configured.
@@ -419,11 +421,12 @@ export function applyElectrodeConfigPatch(
     session.scene.source.voltage,
   );
   session.scene.source.voltage = effectiveV;
+  const displayV = session.getSignedSourceVoltage();
   if (feedback?.voltageVal) {
-    feedback.voltageVal.textContent = `${effectiveV.toFixed(1)} V`;
+    feedback.voltageVal.textContent = `${displayV.toFixed(1)} V`;
   }
   if (feedback?.voltageSlider) {
-    feedback.voltageSlider.value = effectiveV.toString();
+    feedback.voltageSlider.value = displayV.toString();
   }
 
   // Order matters: setSource clears the pinned flag, uploadPhi(…, true) re-arms
@@ -769,6 +772,36 @@ export function getCanvasDivergence(session: SimulationSession): CanvasDivergenc
 }
 
 /**
+ * Returns true iff every baseline `ContactPlus`/`ContactMinus` site holds the opposite
+ * contact material, baseline has at least one contact pad, and no non-baseline cell holds
+ * a contact material.
+ */
+export function hasInvertedBaselineContacts(
+  curMats: Uint8Array,
+  baseMats: Uint8Array,
+): boolean {
+  if (curMats.length !== baseMats.length) return false;
+  let baseContactCount = 0;
+  for (let i = 0; i < baseMats.length; i++) {
+    const base = baseMats[i];
+    const cur = curMats[i];
+    if (base === MaterialCode.ContactPlus) {
+      baseContactCount++;
+      if (cur !== MaterialCode.ContactMinus) return false;
+    } else if (base === MaterialCode.ContactMinus) {
+      baseContactCount++;
+      if (cur !== MaterialCode.ContactPlus) return false;
+    } else if (
+      cur === MaterialCode.ContactPlus ||
+      cur === MaterialCode.ContactMinus
+    ) {
+      return false;
+    }
+  }
+  return baseContactCount > 0;
+}
+
+/**
  * Persists `session` to localStorage only when `structural` is non-empty or `stale` is truthy,
  * clearing `STORAGE_KEY` otherwise, while always recording `session.preset.id` under `LAST_PRESET_KEY`.
  */
@@ -905,6 +938,10 @@ export class SimulationSession {
         this.customUIProfile.showGateVoltageSlider !== undefined
           ? this.customUIProfile.showGateVoltageSlider
           : base.showGateVoltageSlider,
+      voltageRange:
+        this.customUIProfile.voltageRange !== undefined
+          ? this.customUIProfile.voltageRange
+          : base.voltageRange,
     };
   }
 
@@ -1636,6 +1673,69 @@ export class SimulationSession {
     return swapped;
   }
 
+  isContactPolarityFlipped(stepIndex: number | null = this.appliedStepIndex): boolean {
+    return hasInvertedBaselineContacts(
+      this.scene.materials,
+      getStepBaseline(this.preset, stepIndex).scene.materials,
+    );
+  }
+
+  getEffectiveVoltageRange(): { min: number; max: number } {
+    if (this.unlockAllControls) {
+      return { min: -20, max: 20 };
+    }
+    const vr = this.getEffectiveUIProfile().voltageRange;
+    if (!vr) {
+      return { min: -20, max: 20 };
+    }
+    const min = Math.max(-20, Math.min(20, vr.min));
+    const max = Math.max(min, Math.min(20, vr.max));
+    return { min, max };
+  }
+
+  getSignedSourceVoltage(): number {
+    const signed = this.isContactPolarityFlipped()
+      ? -this.scene.source.voltage
+      : this.scene.source.voltage;
+    return Object.is(signed, -0) ? 0 : signed;
+  }
+
+  private restoreCanonicalContactPolarity(
+    stepIdx: number,
+    opts?: { gpuEngine?: WebGPUEngine | null; structuralMaterialChange?: boolean },
+  ): boolean {
+    if (
+      !hasInvertedBaselineContacts(
+        this.scene.materials,
+        getStepBaseline(this.preset, stepIdx).scene.materials,
+      )
+    ) {
+      return false;
+    }
+    const mats = this.scene.materials;
+    for (let i = 0; i < mats.length; i++) {
+      if (mats[i] === MaterialCode.ContactPlus) {
+        mats[i] = MaterialCode.ContactMinus;
+      } else if (mats[i] === MaterialCode.ContactMinus) {
+        mats[i] = MaterialCode.ContactPlus;
+      }
+    }
+    for (const cfg of this.scene.electrodes ?? []) {
+      if (!this.state.pump.electrodes.find((e) => e.config.id === cfg.id)?.isInsulatedGate) {
+        cfg.dcVoltage = Object.is(-cfg.dcVoltage, -0) ? 0 : -cfg.dcVoltage;
+        if (cfg.mode === 'ac') {
+          cfg.phase = ((cfg.phase ?? 0) + Math.PI) % (2 * Math.PI);
+        }
+      }
+    }
+    this.sceneVersion++;
+    refreshElectrodes(this.state, false);
+    if (!opts?.structuralMaterialChange) {
+      opts?.gpuEngine?.updateSiteMaterials?.(this.scene.materials);
+    }
+    return true;
+  }
+
   setDopantStride(stride: 1 | 2 | 3): void {
     if (stride === 1 || stride === 2 || stride === 3) {
       this.dopantStride = stride;
@@ -2059,6 +2159,11 @@ export class SimulationSession {
       }
     }
 
+    const restoredPolarity = this.restoreCanonicalContactPolarity(idx, {
+      gpuEngine: options?.gpuEngine,
+      structuralMaterialChange,
+    });
+
     // Restore preset electrode configs before setSourceVoltage when step defines electrodeOverrides
     if (step.electrodeOverrides && step.electrodeOverrides.length > 0) {
       const bareBaseline = getStepBaseline(this.preset, null);
@@ -2149,6 +2254,16 @@ export class SimulationSession {
       }
     }
 
+    if (restoredPolarity && !structuralMaterialChange && options?.gpuEngine) {
+      const effectiveV = computeEffectivePSUVoltage(
+        this.state,
+        this.scene.source.voltage,
+      );
+      options.gpuEngine.setSource?.(effectiveV, this.scene.source.on);
+      options.gpuEngine.uploadPhi?.(this.state.grid.phi, true);
+      options.gpuEngine.updatePumpContacts?.(this.state.pump);
+    }
+
     // 6. Probes & Layers & Dock / Scope mode & Spotlight
     if (step.probes) {
       this.probes = step.probes.map((p) => ({ ...p }));
@@ -2228,7 +2343,7 @@ export class SimulationSession {
       x1: clampX(Math.max(visibleRect.x0, visibleRect.x1)),
       y1: clampY(Math.max(visibleRect.y0, visibleRect.y1)),
     };
-    step.sourceVoltage = this.scene.source.voltage;
+    step.sourceVoltage = this.getSignedSourceVoltage();
     if (this.lastGateVoltage !== undefined) {
       step.gateVoltage = this.lastGateVoltage;
     }
@@ -2264,7 +2379,7 @@ export class SimulationSession {
       spotlightRect: this.activeSpotlightRect
         ? { ...this.activeSpotlightRect }
         : null,
-      sourceVoltage: this.scene.source.voltage,
+      sourceVoltage: this.getSignedSourceVoltage(),
       ...(this.lastGateVoltage !== undefined
         ? { gateVoltage: this.lastGateVoltage }
         : {}),
@@ -2481,6 +2596,14 @@ export class SimulationSession {
         ...(p.allowProbes !== undefined ? { showProbes: p.allowProbes } : {}),
         ...(p.visibleBrushes !== undefined ? { allowedBrushes: p.visibleBrushes } : {}),
         ...(p.visibleLayers !== undefined ? { allowedLayers: p.visibleLayers } : {}),
+        ...(p.voltageRange !== undefined
+          ? {
+              voltageRange: {
+                min: p.voltageRange.min,
+                max: p.voltageRange.max,
+              },
+            }
+          : {}),
       };
     }
     if (this.worldOverrides !== undefined) {
@@ -2545,6 +2668,14 @@ export class SimulationSession {
           : {}),
         ...(p.allowedLayers !== undefined
           ? { visibleLayers: p.allowedLayers as Array<keyof LayerVisibility> }
+          : {}),
+        ...(p.voltageRange !== undefined
+          ? {
+              voltageRange: {
+                min: p.voltageRange.min,
+                max: p.voltageRange.max,
+              },
+            }
           : {}),
       };
     }

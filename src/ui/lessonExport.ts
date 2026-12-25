@@ -8,7 +8,7 @@
  * - Must never mutate simulation engines or modify preset configurations in-place during export.
  * - Must never allow malformed or partial experiment payloads to bypass schema validation during export.
  * @invariants
- * - THE lessonExport module SHALL serialize every preset with `v = 1`, preserving full RLE scene grid data, probes, worldOverrides, and guidance.
+ * - THE lessonExport module SHALL serialize every preset with `v = 1`, preserving full RLE scene grid data, probes, worldOverrides, and guidance, and include `uiProfile.voltageRange` only when the preset defines it.
  * - THE lessonExport module SHALL write `index.json` containing an ordered manifest of all exported lessons matching the presets in `STAGE1_EXPERIMENTS`.
  * - WHEN `exportAllLessonsToDirectory` executes, THE lessonExport module SHALL return the complete list of written file paths and the manifest object.
  * @see ../../docs/adr/0009-pseudopotential-grid-matching-for-conductor-delocalization.md
@@ -84,6 +84,14 @@ export function exportLessonPresetToJson(preset: ExperimentPreset): SerializedEx
       showProbes: prof.allowProbes,
       allowedBrushes: [...prof.visibleBrushes],
       allowedLayers: [...prof.visibleLayers],
+      ...(prof.voltageRange !== undefined
+        ? {
+            voltageRange: {
+              min: prof.voltageRange.min,
+              max: prof.voltageRange.max,
+            },
+          }
+        : {}),
     };
   }
 

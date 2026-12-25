@@ -10,7 +10,7 @@
  * @invariants
  * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
  * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
- * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, `scopeAvgSteps`, `scopeTimePerDiv`, and `spotlightRect`), require any top-level or per-step `voltageMapMode` to be `undefined | 'potential' | 'rho'`, validate optional `step.shortLabel` as a string when present (returning `null` for invalid strings/types), require any top-level or per-step `scopeAvgSteps` to be `undefined` or an integer `>= 1` and any top-level or per-step `scopeTimePerDiv` to be `undefined` or finite `> 0`, coerce non-finite `worldOverrides.dx` values (`null`, `NaN`, `Infinity`, strings) to `NaN` so `fromSerializedState` can sanitize stale `dx` payloads without dropping the saved canvas, and strip every `KNOWN_LEGACY_WORLD_KEYS` entry from `worldOverrides` before validating it, and reject any other version or malformed field.
+ * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, `scopeAvgSteps`, `scopeTimePerDiv`, and `spotlightRect`), require any top-level or per-step `voltageMapMode` to be `undefined | 'potential' | 'rho'`, validate optional `step.shortLabel` as a string when present (returning `null` for invalid strings/types), require any top-level or per-step `scopeAvgSteps` to be `undefined` or an integer `>= 1` and any top-level or per-step `scopeTimePerDiv` to be `undefined` or finite `> 0`, validate optional `uiProfile.voltageRange` as a non-array object with finite `-20 <= min < max <= 20` (returning `null` otherwise), coerce non-finite `worldOverrides.dx` values (`null`, `NaN`, `Infinity`, strings) to `NaN` so `fromSerializedState` can sanitize stale `dx` payloads without dropping the saved canvas, and strip every `KNOWN_LEGACY_WORLD_KEYS` entry from `worldOverrides` before validating it, and reject any other version or malformed field.
  * - WHEN `computePresetHash(preset)` is called, THE share module SHALL return a deterministic 8-character lowercase hex 32-bit FNV-1a hash over the recursively key-sorted JSON of the preset's scene, probes, steps, guidance, prediction, UI profile, `worldOverrides`, title, and subtitle.
  * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -50,6 +50,7 @@ export interface SerializedUIProfileOverride {
   showProbes?: boolean;
   allowedBrushes?: readonly string[];
   allowedLayers?: readonly string[];
+  voltageRange?: { min: number; max: number };
 }
 
 export interface SerializedExperimentState {
@@ -555,6 +556,28 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
         !prof.allowedLayers.every((l) => typeof l === 'string'))
     ) {
       return null;
+    }
+    if (prof.voltageRange !== undefined) {
+      const rawRange: unknown = prof.voltageRange;
+      if (
+        !rawRange ||
+        typeof rawRange !== 'object' ||
+        Array.isArray(rawRange)
+      ) {
+        return null;
+      }
+      const { min, max } = rawRange as { min?: unknown; max?: unknown };
+      if (
+        typeof min !== 'number' ||
+        typeof max !== 'number' ||
+        !Number.isFinite(min) ||
+        !Number.isFinite(max) ||
+        min < -20 ||
+        max > 20 ||
+        min >= max
+      ) {
+        return null;
+      }
     }
   }
 

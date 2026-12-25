@@ -34,7 +34,7 @@
       "y1": 31
     }
   ],
-  "guidance": "Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). In Forward Bias (+ on P, − on N), the external voltage compresses the central depletion zone and drives electrons and holes together across the junction where they recombine to sustain steady current (I_diode). Click \"⇄ Flip Polarity (+ / −)\" (or drag voltage negative) for Reverse Bias: mobile carriers are pulled away from the interface, widening the insulating depletion barrier and shutting off steady current! You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.",
+  "guidance": "Examine the continuous Silicon crystal bar at the top, doped with P-type Acceptor ions on the left (creating mobile bond vacancies) and N-type Donor ions on the right (donating free electrons). Sweep Voltage from +13 V (forward bias: + on P, − on N) down to -8 V (reverse bias) and watch Charge rho alongside the Band dock: forward bias compresses the central depletion zone and drives electrons and holes together across the junction to sustain steady current (I_diode), while reverse bias pulls mobile carriers away from the interface, widening the insulating depletion barrier (W_dep) and shutting off steady current. Click \"⇄ Flip Polarity (+ / −)\" for an instant polarity flip, or unlock Teacher Mode (🔓 Teacher) to sweep beyond -8 V and observe Zener breakdown. You can also click a battery contact with the ⚡ PSU tool to switch to AC mode and watch half-wave rectification in action.",
   "prediction": {
     "prompt": "What happens when you flip the battery polarity on a P-N junction from forward bias (+ on P, − on N) to reverse bias (− on P, + on N)?",
     "options": [
@@ -67,7 +67,11 @@
       "voltageMap",
       "surfaceCharge",
       "currentDensity"
-    ]
+    ],
+    "voltageRange": {
+      "min": -8,
+      "max": 15
+    }
   },
   "worldOverrides": {
     "c": 5,
@@ -198,7 +202,7 @@
         {
           "id": "c4-reverse",
           "title": "4. Reverse Bias (-6 V): Widening the Depletion Barrier",
-          "bodyHtml": "Reversing polarity to <b>−6 V</b> pulls free electrons and holes away from <code>x = 35</code>, widening the insulating depletion zone and shutting off steady current on the <b>X-Y (I-V)</b> curve.",
+          "bodyHtml": "Reversing polarity to <b>−6 V</b> (sweep Voltage from <b>+13 V</b> to <b>-8 V</b>) pulls free electrons and holes away from <code>x = 35</code>, widening the insulating depletion zone <b>W_dep</b> in the <b>Band</b> dock as the <b>Charge rho</b> overlay shows uncovered Acceptor (−) and Donor (+) ions, and shutting off steady current on the <b>X-Y (I-V)</b> curve. Unlock <b>Teacher Mode (🔓 Teacher)</b> to sweep beyond -8 V and observe Zener breakdown.",
           "targetCell": {
             "x": 35,
             "y": 26

@@ -1,11 +1,12 @@
 /**
  * @module tests/ui/canvas-divergence.test.ts — Canvas divergence, snapshot versioning, startup restore, and runtime temperature-floor regression tests.
- * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, `HOTFIX-2` bypass retirement, Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` snapshot round-trip fields, and the single-session sequential Defect 2 walk restoring the edited Vacuum cell after `persistSession`.
+ * @scope Covers `getCanvasDivergence`, `applyPatchMaterials`, snapshot round-trips, `#e=` detached sessions, `resolveLoadedSession`, Phase 6A-R A3/A4 clamp oracles, `HOTFIX-2` bypass retirement, Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` snapshot round-trip fields, the single-session sequential Defect 2 walk restoring the edited Vacuum cell after `persistSession`, and the PHYS-4 D5 canonical contact restoration after `flipPolarity`.
  * @anti-scope Must never launch a browser or Dawn GPU.
  * @invariants
  * - THE canvas-divergence suite SHALL verify sub-floor snapshot restore wraps `fromSerializedState` in `not.toThrow()`, clamps to `0.25 eV`, records `startupNotice`, and preserves storage via `resolveStartupSession`.
  * - THE canvas-divergence suite SHALL verify sub-floor custom `applyLessonStep` and live-morphed steps omitting `temperature` clamp to `0.25 eV`, record `temperatureClampNotice`, and notify `gpuEngine.setSurroundingsTemperature`, while forced sub-floor `buildEngine()` throws `StabilityError`.
  * - THE canvas-divergence suite SHALL verify Defect 2 round-trips `scopeAvgSteps`/`scopeTimePerDiv` across every shipped preset and step and Defect 5 runs under a `15_000` ms timeout.
+ * - THE canvas-divergence suite SHALL verify PHYS-4 D5: `applyLessonStep(3)` on `f8-pn-diode` after `flipPolarity()` restores canonical contacts, lands `getSignedSourceVoltage() === -6` with P-electrode `< 0 <` N-electrode and empty structural divergence, and leaves custom-painted PSU pads untouched.
  * @see ../../src/ui/sessionController.ts
  * @see ../../src/ui/app.ts
  */
@@ -424,6 +425,64 @@ describe('Phase UI-1: Canvas Divergence, Snapshot Versioning & Pristine-Lesson L
 
       session.updateElectrodeConfig(1, { phase: 1 });
       expect(getCanvasDivergence(session).structural).toEqual(['Electrodes changed']);
+    });
+
+    it('D5: restores canonical contact polarity on applyLessonStep after Flip Polarity and preserves custom-painted PSU pads', () => {
+      const session = new SimulationSession('f8-pn-diode');
+      session.applyLessonStep(2, { skipWarmup: true });
+      expect(session.getSignedSourceVoltage()).toBe(13);
+      expect(session.flipPolarity()).toBe(true);
+      expect(session.isContactPolarityFlipped()).toBe(true);
+      expect(session.getSignedSourceVoltage()).toBe(-13);
+      expect(getCanvasDivergence(session)).toEqual({ structural: [], stale: false });
+
+      const fake = createFakeGpuEngine();
+      const restored = session.applyLessonStep(3, {
+        skipWarmup: true,
+        gpuEngine: fake.engine,
+      });
+      expect(restored).not.toBeNull();
+      expect(session.isContactPolarityFlipped()).toBe(false);
+      expect(session.getSignedSourceVoltage()).toBe(-6);
+      expect(getCanvasDivergence(session)).toEqual({ structural: [], stale: false });
+      const plusElectrode = session.state.pump.electrodes.find(
+        (e) => e.isPlusSeed && !e.isInsulatedGate,
+      );
+      const minusElectrode = session.state.pump.electrodes.find(
+        (e) => !e.isPlusSeed && !e.isInsulatedGate,
+      );
+      expect(plusElectrode).toBeDefined();
+      expect(minusElectrode).toBeDefined();
+      const plusV = session.state.grid.electrodeVoltages[plusElectrode!.config.id] ?? 0;
+      const minusV = session.state.grid.electrodeVoltages[minusElectrode!.config.id] ?? 0;
+      expect(plusV).toBeLessThan(0);
+      expect(plusV).toBeLessThan(minusV);
+
+      const custom = new SimulationSession('f8-pn-diode');
+      custom.applyLessonStep(2, { skipWarmup: true });
+      expect(custom.flipPolarity()).toBe(true);
+      const customIdx = custom.scene.materials.findIndex(
+        (m) => m === MaterialCode.Vacuum,
+      );
+      expect(customIdx).toBeGreaterThanOrEqual(0);
+      custom.scene.materials[customIdx] = MaterialCode.ContactPlus;
+      const before = new Uint8Array(custom.scene.materials);
+      expect(custom.isContactPolarityFlipped()).toBe(false);
+      custom.applyLessonStep(3, { skipWarmup: true });
+      expect(custom.scene.materials[customIdx]).toBe(MaterialCode.ContactPlus);
+      expect(Array.from(custom.scene.materials)).toEqual(Array.from(before));
+
+      const editedSemi = new SimulationSession('f8-pn-diode');
+      editedSemi.applyLessonStep(2, { skipWarmup: true });
+      expect(editedSemi.flipPolarity()).toBe(true);
+      const semiIdx = editedSemi.scene.materials.findIndex(
+        (m) => m === MaterialCode.Vacuum,
+      );
+      editedSemi.scene.materials[semiIdx] = MaterialCode.Silicon;
+      expect(editedSemi.isContactPolarityFlipped()).toBe(true);
+      editedSemi.applyLessonStep(3, { skipWarmup: true });
+      expect(editedSemi.isContactPolarityFlipped()).toBe(false);
+      expect(editedSemi.scene.materials[semiIdx]).toBe(MaterialCode.Silicon);
     });
 
     it('reports only the real edit when a flip and a painted cell are combined', () => {

@@ -7,6 +7,7 @@
  * - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
  * - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold comet tails at `speed > 0.35` and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
  * - WHEN rendering the `energyFlow` layer, THE module SHALL form `S = renderParams.invMu0 * (E x B)` from `fieldGain`-scaled fields and compress `|S|` through the monotone `sComp / (1.0 + sComp)` transfer with `sComp = pow(max(0.0, |S| * 2.0), 0.35)`.
+ * - WHEN rendering the `voltageMap` layer, THE renderShaders module SHALL sample its convolution at `stepDist = params.dx` with `rTaps = R * (1/dx)` Yee steps and a `3*sigma` lattice-cell window capped at `16` Yee steps in Charge-rho mode, keep Charge-rho gain voltage-invariant (`mapGain = select(renderParams.fieldGain, 1.0, isRhoMode)` and `scale = select(0.85, 2.5, isRhoMode)`), and use `strideE = select(1u, (nElec + 4095u) / 4096u, nElec > 4096u)` when screening `Donor (+)` glyphs.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -230,16 +231,19 @@ fn sampleConvolvedVoltage(p: vec2<f32>) -> f32 {
   if (R <= 0) {
     return sampleRawVoltageSource(p);
   }
-  let sigma = max(0.5, 0.5 * f32(R));
+  let sub = max(1, i32(round(1.0 / params.dx)));
+  let isRho = renderParams.voltageMapMode == 1u;
+  let rTaps = select(R * sub, min(R * sub, 16), isRho);
+  let stepK = select(max(1, (rTaps + 11) / 12), 1, isRho);
+  let sigma = max(0.5 * f32(sub), f32(rTaps) / 3.0);
   let inv2Sigma2 = 1.0 / (2.0 * sigma * sigma);
   let stepDist = params.dx;
   let maxX = f32(params.sceneW);
   let maxY = f32(params.sceneH);
   var sumVal: f32 = 0.0;
   var sumW: f32 = 0.0;
-  let stepK = select(1, 2, R > 6);
-  for (var dj: i32 = -R; dj <= R; dj = dj + stepK) {
-    for (var di: i32 = -R; di <= R; di = di + stepK) {
+  for (var dj: i32 = -rTaps; dj <= rTaps; dj = dj + stepK) {
+    for (var di: i32 = -rTaps; di <= rTaps; di = di + stepK) {
       let d2 = f32(di * di + dj * dj);
       let w = exp(-d2 * inv2Sigma2);
       let qx = clamp(p.x + f32(di) * stepDist, 0.0, maxX);
@@ -344,8 +348,10 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
 
   let flags = renderParams.layerFlags;
   if (((flags >> 6u) & 1u) == 1u) {
-    let vVal = sampleConvolvedVoltage(vec2<f32>(wx, wy)) * renderParams.fieldGain;
-    let scale = select(0.85, 1.5, renderParams.voltageMapMode == 1u);
+    let isRhoMode = renderParams.voltageMapMode == 1u;
+    let mapGain = select(renderParams.fieldGain, 1.0, isRhoMode);
+    let vVal = sampleConvolvedVoltage(vec2<f32>(wx, wy)) * mapGain;
+    let scale = select(0.85, 2.5, isRhoMode);
     let t = tanh(abs(vVal) * scale);
     if (vVal > 0.0) {
       color = mix(color, vec3<f32>(0.95, 0.25, 0.15), t * 0.72);
@@ -1033,7 +1039,7 @@ fn vsNuclei(
     mode = 4u;
     var hasNearbyFree = false;
     let nElec = params.electronCount;
-    let strideE = max(1u, nElec / 64u);
+    let strideE = select(1u, (nElec + 4095u) / 4096u, nElec > 4096u);
     for (var ei: u32 = 0u; ei < nElec; ei = ei + strideE) {
       let el = electrons[ei];
       if (el.bound == 0u && distance(el.pos, nuc.pos) < 1.65) {
