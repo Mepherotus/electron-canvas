@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "SEC-1",
+  "note": "Pre-authored SEC-1 behavioral mutants covering zero-dep inline HTML sanitization, pre-allocation RLE and pre-JSON.parse payload caps, storyboard render-time defense-in-depth, and WebGPU device.lost destroyed-guard/stepping-halt invariants.",
+  "mutants": [
+    {
+      "id": "S1",
+      "targetFile": "src/ui/sanitizeHtml.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "sanitizer-strips-script-content",
+      "originalSnippet": "export const STRIP_CONTENT_TAGS: ReadonlySet<string> = new Set([\n  'script',",
+      "mutatedSnippet": "export const STRIP_CONTENT_TAGS: ReadonlySet<string> = new Set([\n  'x-script-disabled',",
+      "failureMode": "sanitizeInlineHtml stops discarding <script> inner text, leaking raw script bodies into callout HTML.",
+      "analyticalOracle": "sanitizeInlineHtml('<script>alert(1)</script>Safe') === 'Safe'."
+    },
+    {
+      "id": "S2",
+      "targetFile": "src/ui/sanitizeHtml.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "sanitizer-strips-allowed-tag-attributes",
+      "originalSnippet": "        out += `<${tagName}>`;",
+      "mutatedSnippet": "        out += `<${tagName}${rawInside}>`;",
+      "failureMode": "sanitizeInlineHtml preserves attributes (such as onclick or style) on allowlisted inline tags like <b>.",
+      "analyticalOracle": "sanitizeInlineHtml('<b onclick=\"alert(1)\" style=\"color:red\">Bold</b>') === '<b>Bold</b>'."
+    },
+    {
+      "id": "S3",
+      "targetFile": "src/ui/sanitizeHtml.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "sanitizer-escapes-bare-less-than",
+      "originalSnippet": "      if (skipStack.length === 0) {\n        out += '&lt;';\n      }",
+      "mutatedSnippet": "      if (skipStack.length === 0) {\n        out += '<';\n      }",
+      "failureMode": "sanitizeInlineHtml leaves bare non-tag '<' characters unescaped in text nodes.",
+      "analyticalOracle": "sanitizeInlineHtml('f < f_c and |I| < 0.01 A and |H| >= 0.70') === 'f &lt; f_c and |I| &lt; 0.01 A and |H| >= 0.70'."
+    },
+    {
+      "id": "S4",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "rle-prealloc-cell-cap",
+      "originalSnippet": "    expectedLength > MAX_SCENE_CELLS",
+      "mutatedSnippet": "    expectedLength > 1_000_000",
+      "failureMode": "decodeRleBase64Url allows expectedLength above MAX_SCENE_CELLS (11,200) to allocate arbitrary buffers.",
+      "analyticalOracle": "decodeRleBase64Url('AQE', MAX_SCENE_CELLS + 1) throws."
+    },
+    {
+      "id": "S5",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "validate-probes-array-cap",
+      "originalSnippet": "  if (!Array.isArray(s.probes) || s.probes.length > MAX_PROBES) return null;",
+      "mutatedSnippet": "  if (!Array.isArray(s.probes) || s.probes.length > MAX_PROBES * 100) return null;",
+      "failureMode": "validateSerializedExperimentState accepts unbounded probe arrays beyond MAX_PROBES (16).",
+      "analyticalOracle": "validateSerializedExperimentState with MAX_PROBES + 1 valid probes returns null."
+    },
+    {
+      "id": "S6",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "share-hash-pre-parse-cap",
+      "originalSnippet": "  if (typeof hash !== 'string' || hash.length === 0 || hash.length > MAX_SHARE_HASH_CHARS) {",
+      "mutatedSnippet": "  if (typeof hash !== 'string' || hash.length === 0) {",
+      "failureMode": "decodeExperimentHash omits the pre-JSON.parse MAX_SHARE_HASH_CHARS length bound.",
+      "analyticalOracle": "decodeExperimentHash('#e=' + 'A'.repeat(MAX_SHARE_HASH_CHARS + 4)) === null."
+    },
+    {
+      "id": "S7",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "json-pre-parse-byte-cap",
+      "originalSnippet": "  if (rawBytes > MAX_EXPERIMENT_JSON_BYTES) return null;",
+      "mutatedSnippet": "  if (rawBytes > MAX_EXPERIMENT_JSON_BYTES * 100) return null;",
+      "failureMode": "parseExperimentJson accepts oversized JSON strings beyond MAX_EXPERIMENT_JSON_BYTES before JSON.parse.",
+      "analyticalOracle": "parseExperimentJson with space-padded valid JSON > MAX_EXPERIMENT_JSON_BYTES returns null."
+    },
+    {
+      "id": "S8",
+      "targetFile": "src/ui/share.ts",
+      "targetTest": "tests/ui/share.test.ts",
+      "archetype": "validate-sanitizes-callout-bodyhtml",
+      "originalSnippet": "        const cleanBody = sanitizeInlineHtml(c.bodyHtml);",
+      "mutatedSnippet": "        const cleanBody = c.bodyHtml;",
+      "failureMode": "validateSerializedExperimentState stops sanitizing imported step callout bodyHtml.",
+      "analyticalOracle": "validateSerializedExperimentState strips onclick/script/img from imported callout bodyHtml."
+    },
+    {
+      "id": "S9",
+      "targetFile": "src/ui/storyboard.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "storyboard-render-sanitizes-bodyhtml",
+      "originalSnippet": "            primaryText.innerHTML = sanitizeInlineHtml(c0.bodyHtml);",
+      "mutatedSnippet": "            primaryText.innerHTML = c0.bodyHtml;",
+      "failureMode": "StoryboardUI.renderCalloutCards writes unsanitized callout bodyHtml directly to innerHTML.",
+      "analyticalOracle": "StoryboardUI.renderCalloutCards strips onclick/script/img even if state was mutated directly."
+    },
+    {
+      "id": "S10",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "device-lost-ignores-intentional-destroy",
+      "originalSnippet": "    if (info.reason === 'destroyed' || opts?.isCurrentDevice === false) {",
+      "mutatedSnippet": "    if (opts?.isCurrentDevice === false) {",
+      "failureMode": "BrowserApp.handleDeviceLost triggers false device-loss UI during intentional destroy()/rebuildEngines() teardown.",
+      "analyticalOracle": "handleDeviceLost({ reason: 'destroyed', message: '' }) returns false and leaves deviceLost === false."
+    },
+    {
+      "id": "S11",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "stepframe-halts-when-device-lost",
+      "originalSnippet": "    if (\n      this.deviceLost ||\n      !this.session.running ||\n      this.session.pendingLessonPreparation ||\n      !this.gpuEngine\n    ) {",
+      "mutatedSnippet": "    if (\n      !this.session.running ||\n      this.session.pendingLessonPreparation ||\n      !this.gpuEngine\n    ) {",
+      "failureMode": "BrowserApp.stepFrame continues dispatching GPU commands while deviceLost === true.",
+      "analyticalOracle": "stepFrame() returns false and never calls gpuEngine.step when deviceLost === true."
+    },
+    {
+      "id": "S12",
+      "targetFile": "src/webgpu/device.ts",
+      "targetTest": "tests/ui/sec1-resilience.test.ts",
+      "archetype": "device-forwards-lost-callback",
+      "originalSnippet": "    options?.onDeviceLost?.(info);",
+      "mutatedSnippet": "    void info;",
+      "failureMode": "requestSimDevice drops options.onDeviceLost notifications when device.lost resolves.",
+      "analyticalOracle": "requestSimDevice forwards resolved GPUDeviceLostInfo to options.onDeviceLost."
+    }
+  ]
+}
