@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from 'vitest';
+import { describe, test, expect, beforeEach, vi } from 'vitest';
 import {
   type BrushTool,
   type BrushId,
@@ -16,6 +16,7 @@ import {
   BRUSH_OVERLAY_STYLES,
 } from '../../src/ui/painter.js';
 import { createScene, siteMaterial, MaterialCode, type Scene } from '../../src/sim/scene.js';
+import * as psu from '../../src/sim/psu.js';
 
 describe('BrushTool & STAGE1_BRUSHES', () => {
   test('STAGE1_BRUSHES contains the expected stage-1 tools including psu', () => {
@@ -433,6 +434,42 @@ describe('hitTestElectrode', () => {
     expect(hitTestElectrode(scene, -5, -5)).toBe(0);
     expect(hitTestElectrode(scene, 100, 100)).toBe(0);
     expect(hitTestElectrode(scene, 0, 0)).toBe(0);
+  });
+
+  test('4-arg hitTestElectrode with cached electrodeIdOfSite matches 3-arg results without calling discoverElectrodes', () => {
+    applyBrushAtSite(scene, 10, 10, 'contactPlus', 1);
+    applyBrushAtSite(scene, 25, 25, 'contactMinus', 1);
+    const samples: Array<[number, number]> = [
+      [10, 10],
+      [11, 10],
+      [9, 10],
+      [10, 11],
+      [10, 9],
+      [10.2, 9.8],
+      [12, 12],
+      [25, 25],
+      [24, 25],
+      [26, 25],
+      [25, 24],
+      [25, 26],
+      [15, 15],
+      [-5, -5],
+      [100, 100],
+    ];
+    const expected = samples.map(([i, j]) => hitTestElectrode(scene, i, j));
+    const cachedMap = psu.discoverElectrodes(scene).electrodeIdOfSite;
+    const spy = vi.spyOn(psu, 'discoverElectrodes');
+    try {
+      const cachedResults = samples.map(([i, j]) =>
+        hitTestElectrode(scene, i, j, cachedMap),
+      );
+      expect(cachedResults).toEqual(expected);
+      expect(cachedResults).toContain(1);
+      expect(cachedResults).toContain(2);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

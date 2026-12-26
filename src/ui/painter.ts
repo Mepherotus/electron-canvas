@@ -14,7 +14,7 @@
  * - WHEN a cell's material or doping is modified by a brush stroke, box, wire, loop, or stamp, THE painter module SHALL return `true` (`changed`) so the caller can rebuild bond/electrode topology and re-equilibrate electrostatics.
  * - WHEN `donor` or `acceptor` is painted with `dopantStride > 1` across `paintStroke`, `paintBox`, `paintWire`, `paintLoop`, or `paintStamp`, THE painter module SHALL place the dopant on `(x % stride === 0 && y % stride === 0)` and fill non-dopant parity sites with host `MaterialCode.Silicon`.
  * - WHEN `paintLoop` or the `hollow-coil` stamp is applied, THE painter module SHALL force the interior core cells to `MaterialCode.Vacuum` so magnetic flux `Bz` can build without conductor or terminal interference.
- * - WHEN `hitTestSwitch` or `hitTestElectrode` is queried THE painter module SHALL discover contiguous 4-connected switch or electrode islands around the target grid cell.
+ * - WHEN `hitTestSwitch` or `hitTestElectrode` is queried THE painter module SHALL discover contiguous 4-connected switch or electrode islands around the target grid cell; WHEN `hitTestElectrode(scene, i, j, electrodeIdOfSite)` receives a valid cached site map matching `scene.width * scene.height`, THE painter module SHALL index it directly without calling `discoverElectrodes(scene)`.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
@@ -853,25 +853,51 @@ export function hitTestSwitch(scene: Scene, i: number, j: number): boolean {
   return false;
 }
 
+const ELECTRODE_HIT_OFFSETS: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
 /**
  * Returns the 1-based contiguous electrode ID (1..K) if (round(i), round(j)) or a 4-neighbor
  * is a PSU electrode cell (ContactPlus or ContactMinus), or 0 if none.
+ * When a cached `electrodeIdOfSite` map matches the scene grid size, indexes it directly
+ * without calling `discoverElectrodes(scene)`.
  */
-export function hitTestElectrode(scene: Scene, i: number, j: number): number {
+export function hitTestElectrode(
+  scene: Scene,
+  i: number,
+  j: number,
+  electrodeIdOfSite?: Int32Array,
+): number {
   const ci = Math.round(i);
   const cj = Math.round(j);
-  const candidates: readonly [number, number][] = [
-    [ci, cj],
-    [ci + 1, cj],
-    [ci - 1, cj],
-    [ci, cj + 1],
-    [ci, cj - 1],
-  ];
+  const width = scene.width;
+  const height = scene.height;
+
+  if (electrodeIdOfSite && electrodeIdOfSite.length === width * height) {
+    for (let k = 0; k < ELECTRODE_HIT_OFFSETS.length; k++) {
+      const off = ELECTRODE_HIT_OFFSETS[k];
+      const x = ci + off[0];
+      const y = cj + off[1];
+      if (x >= 0 && x < width && y >= 0 && y < height) {
+        const id = electrodeIdOfSite[y * width + x];
+        if (id > 0) {
+          return id;
+        }
+      }
+    }
+    return 0;
+  }
 
   // Quick check: does any candidate site have contact material?
   let hasContact = false;
-  for (const [x, y] of candidates) {
-    const m = siteMaterial(scene, x, y);
+  for (let k = 0; k < ELECTRODE_HIT_OFFSETS.length; k++) {
+    const off = ELECTRODE_HIT_OFFSETS[k];
+    const m = siteMaterial(scene, ci + off[0], cj + off[1]);
     if (m === MaterialCode.ContactPlus || m === MaterialCode.ContactMinus) {
       hasContact = true;
       break;
@@ -881,10 +907,14 @@ export function hitTestElectrode(scene: Scene, i: number, j: number): number {
     return 0;
   }
 
-  const { electrodeIdOfSite } = discoverElectrodes(scene);
-  for (const [x, y] of candidates) {
-    if (x >= 0 && x < scene.width && y >= 0 && y < scene.height) {
-      const id = electrodeIdOfSite[y * scene.width + x];
+  const discovered = discoverElectrodes(scene);
+  const discoveredMap = discovered.electrodeIdOfSite;
+  for (let k = 0; k < ELECTRODE_HIT_OFFSETS.length; k++) {
+    const off = ELECTRODE_HIT_OFFSETS[k];
+    const x = ci + off[0];
+    const y = cj + off[1];
+    if (x >= 0 && x < width && y >= 0 && y < height) {
+      const id = discoveredMap[y * width + x];
       if (id > 0) {
         return id;
       }

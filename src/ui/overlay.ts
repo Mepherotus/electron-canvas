@@ -5,7 +5,7 @@
  * @anti-scope Must never mutate `Scene` materials, `Probe` coordinates, or simulation engine state; must never import WebGPU modules.
  * @invariants
  * - THE ui/overlay module SHALL scale all 2D canvas drawing coordinates by `camera.dpr` (`<= 2.0`) after clearing the full physical buffer (`ctx.canvas.width x ctx.canvas.height`).
- * - WHEN rendering a brush preview at `(hoverSite.i, hoverSite.j)`, THE ui/overlay module SHALL floor-quantize `state.hoverWorld` (`Math.floor`) before calling `computeBrushFootprint`, `hitTestSwitch`, and `hitTestElectrode` so the Ghost Brush preview matches `PointerArbiter` (`screenToGrid().cell`) and `paintStroke` 1-for-1.
+ * - WHEN rendering a brush preview at `(hoverSite.i, hoverSite.j)`, THE ui/overlay module SHALL floor-quantize `state.hoverWorld` (`Math.floor`) before calling `computeBrushFootprint`, `hitTestSwitch`, and `hitTestElectrode` so the Ghost Brush preview matches `PointerArbiter` (`screenToGrid().cell`) and `paintStroke` 1-for-1, and SHALL pass the memoized `discoverElectrodesCached(...).electrodeIdOfSite` map to `hitTestElectrode` so hovering an electrode never rescans the grid.
  * - WHEN `layoutProbeBadges` positions probe and PSU badges, THE ui/overlay module SHALL offset voltmeter badges `18 * dpr` px normal to the `(-)->(+)` line, anchor ammeter badges `16 * dpr` px below the lower endpoint, anchor thermometer badges `12 * dpr` px above the sampling box, resolve overlaps via a 1-pass AABB repulsion pass, and clamp every badge inside `safeRect`.
  * - WHEN `resolveCanvasCursor` evaluates pointer state, THE ui/overlay module SHALL prioritize `'grabbing'` (active handle) > `'grab'` (hovered handle) > `'pointer'` (clickable switch/PSU) > `'crosshair'` (paintable site).
  * - WHEN discovering PSU electrodes for HUD badges, THE ui/overlay module SHALL memoize electrode discovery on sceneVersion so that the full material grid is not re-scanned when the scene is unchanged.
@@ -734,7 +734,10 @@ export function renderCanvasOverlay(
   }
 
   // 1.5. De-collided Probe & PSU electrode badges clamped to safeRect
-  const { electrodes } = discoverElectrodesCached(state.scene, state.sceneVersion);
+  const { electrodes, electrodeIdOfSite } = discoverElectrodesCached(
+    state.scene,
+    state.sceneVersion,
+  );
   const visibleGrid = camera.visibleGridRect(cssSafe);
   const hoveredElectrodeId =
     state.hoverWorld && !state.activeHandle && !state.hoveredHandle
@@ -742,6 +745,7 @@ export function renderCanvasOverlay(
           state.scene,
           Math.floor(state.hoverWorld.x),
           Math.floor(state.hoverWorld.y),
+          electrodeIdOfSite,
         )
       : 0;
 

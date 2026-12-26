@@ -894,6 +894,74 @@ describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0
     expect(uploadPhiIdx).toBeGreaterThan(setSourceIdx);
     expect(stepIdx).toBeGreaterThan(uploadPhiIdx);
   });
+
+  it('PERF-2: frame() wires fast electrode refresh, in-flight pacing, upload tracking, dirty latches, legend throttle, and queue tracking', () => {
+    const frameMatch = appTs.match(/function frame\(\)\s*\{([\s\S]*?)\n  \}/);
+    expect(frameMatch).not.toBeNull();
+    const frameBody = frameMatch![1];
+
+    for (const token of [
+      'refreshElectrodesFast(',
+      'framePacer.canAdvanceSim()',
+      'gpuUploadTracker.shouldUpload(',
+      'framePacer.consumeSimViewDirty()',
+      'framePacer.consumeOverlayDirty()',
+      'framePacer.consumeDockDirty()',
+      'framePacer.shouldSyncLegend(',
+      'framePacer.trackQueueWork(',
+    ]) {
+      expect(frameBody).toContain(token);
+    }
+
+    const gateIdx = frameBody.indexOf('framePacer.consumeSimViewDirty()');
+    const viewIdx = frameBody.indexOf(
+      'const view = context!.getCurrentTexture().createView();',
+    );
+    const renderIdx = frameBody.indexOf('renderer.renderToView(');
+    expect(gateIdx).toBeGreaterThan(0);
+    expect(viewIdx).toBeGreaterThan(gateIdx);
+    expect(renderIdx).toBeGreaterThan(viewIdx);
+
+    const bandIdx = frameBody.indexOf("session.activeDockTab === 'band'");
+    expect(bandIdx).toBeGreaterThan(0);
+    const bandEndIdx = frameBody.indexOf('} else {', bandIdx);
+    expect(bandEndIdx).toBeGreaterThan(bandIdx);
+    const bandBranch = frameBody.slice(bandIdx, bandEndIdx);
+    expect(bandBranch).not.toContain('pollDiagnostics(');
+    expect(bandBranch).toContain('if (!session.running) {');
+    expect(bandBranch).toContain('bandProfileState.initialized = false;');
+    expect(bandBranch).toContain('latestGpuDiagnostics');
+  });
+
+  it('PERF-2: paused diagnostics settle is a one-shot flushDiagnostics drain with no per-frame pollDiagnostics', () => {
+    const settleStart = appTs.indexOf('function settlePausedDiagnostics(');
+    expect(settleStart).toBeGreaterThan(0);
+    const refreshProbeIdx = appTs.indexOf('function refreshProbeValues(', settleStart);
+    expect(refreshProbeIdx).toBeGreaterThan(settleStart);
+    const settleBody = appTs.slice(settleStart, refreshProbeIdx);
+    expect(settleBody).toContain('typeof engine.runDiagnostics === \'function\'');
+    expect(settleBody).toContain('flushDiagnostics()');
+    expect(settleBody).toContain('latestGpuDiagnostics = settled;');
+    expect(settleBody).toContain('bandProfileState.initialized = false;');
+    expect(settleBody).toContain('framePacer.markDockDirty();');
+    expect(settleBody).toContain('framePacer.markOverlayDirty();');
+    expect(settleBody).not.toContain('pollDiagnostics(');
+
+    const refreshBody = appTs.slice(
+      refreshProbeIdx,
+      appTs.indexOf('refreshProbeValues();', refreshProbeIdx),
+    );
+    expect(refreshBody).toContain('void settlePausedDiagnostics(true);');
+    expect(refreshBody).toContain('latestGpuDiagnostics');
+
+    const stepStart = appTs.indexOf('browserApp.stepSingleFn = async () => {');
+    expect(stepStart).toBeGreaterThan(0);
+    const stepEnd = appTs.indexOf('\n  };', stepStart);
+    expect(stepEnd).toBeGreaterThan(stepStart);
+    const stepBody = appTs.slice(stepStart, stepEnd);
+    expect(stepBody).toContain('const diag = await gpuEngine.flushDiagnostics();');
+    expect(stepBody).not.toContain('gpuEngine.pollDiagnostics()');
+  });
 });
 
 describe('Phase 6.0 Option A1: AC electrode live sync across lesson steps and refresh sites', () => {

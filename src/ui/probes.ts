@@ -2,9 +2,9 @@
 /**
  * @module src/ui/probes.ts — Interactive diagnostic probes (voltmeter, ammeter, thermometer), sliding-window signal smoothing, and real-time oscilloscope time plot.
  * @scope
- * - `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `ProbeHost`, `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 8192`), and `ProbeManager` state for placed voltmeter, ammeter, and thermometer probes.
+ * - `ProbeType`, `Probe` (`VoltmeterProbe`, `AmmeterProbe`, `ThermometerProbe`), `ProbeHost`, `TimeSeriesRing` (`DEFAULT_SCOPE_RING_CAPACITY = 8192`, `version`, `timeAt`, `valueAt`, `lowerBoundTime`, `upperBoundTime`, `getSmoothedView`), and `ProbeManager` state (including `pruneToProbes`) for placed voltmeter, ammeter, and thermometer probes.
  * - `evaluateProbe`, `computeAveragedSeries`, and `computeLatestAveragedValue` for probe sampling and temporal moving-average filtering.
- * - `renderOscilloscope` 2D HUD DSO plotting and pointer hit-testing/dragging (`hitTestProbeHandle`, `moveProbeHandle`).
+ * - `renderOscilloscope` 2D HUD DSO plotting (including pixel-column Y-T envelope and `< 0.5 px` X-Y/ghost decimation) and pointer hit-testing/dragging (`hitTestProbeHandle`, `moveProbeHandle`).
  * @anti-scope
  * - Must never mutate simulation physics state, grid fields, or particle kinematics (strictly a read-only diagnostic observer).
  * - Must never issue blocking GPU buffer readbacks directly; consumes the non-blocking cached GPU diagnostics passed to `ProbeManager.sample` / `refresh`, or evaluates host `SimState` (`ProbeHost`) state via `evaluateProbe`.
@@ -17,6 +17,8 @@
  * - THE probes module SHALL assign per-type ordinal colors (`resolveProbeColor` / `resolveProbeColors`: Voltmeter `V_1=#38bdf8`, `V_2=#34d399`, `V_3+=#818cf8`; Ammeter `I_1=#fb7185`, `I_2=#f59e0b`, `I_3+=#f472b6`; Thermometer `T_1=#a855f7`, `T_2+=#eab308`) across canvas badges, `#scope-legend`, and `renderOscilloscope`.
  * - WHEN `renderOscilloscope` is invoked, THE probes module SHALL support both `Y-T` time-domain (`mode === 'yt'`) and `X-Y` (`I-V` curve tracer, `mode === 'xy'`) modes, rendering left/right axis ticks (`0V`, `±V_max`, `0A`, `±I_max`), a primary voltage `Peak / Min` badge, vertical dashed event markers (`options.events`), and a dashed `Ghost Trace` overlay (`options.ghostSeries`, `alpha = 0.42`, `setLineDash([5, 4])`).
  * - WHEN `renderOscilloscope` renders the compact info label, THE probes module SHALL print `Avg ${avgSteps} steps` when `options.avgSteps > 1` (falling back to `Avg ${avgWindow}×` when omitted), format a finite `latestValue` as unsigned `toFixed(2)` even with an empty ring, and clamp event-marker labels to `[leftMargin + 48, leftMargin + plotW - 44]`.
+ * - WHEN `renderOscilloscope` reads a `TimeSeriesRing`, THE probes module SHALL use the preallocated `getSmoothedView(avgWindow)` cache (`0` ULP identical to `computeAveragedSeries` across wraparound and live window changes, direct raw copy for `w <= 1`, causal raw running sum for `w > 1`), scan the exact `[lowerBoundTime(tStart), upperBoundTime(tEnd))` visible domain for unit auto-scale and the `Peak / Min` badge when `timePerDiv > 0`, decimate `Y-T` traces above `2 * cols` visible samples via integer pixel-column entry/min/max/exit envelopes (`<= 4 * cols` vertices), decimate `X-Y`/ghost polylines at `< 0.5 px` screen distance while preserving the exact final operating-point disc, and cache ghost smoothing in a `WeakMap` so steady-state playback allocates `0 B`.
+ * - WHEN `ProbeManager.pruneToProbes(probes)` runs, THE probes module SHALL evict ring buffers, latest values, and EMA entries for probe IDs absent from `probes` without allocating a `Set`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -158,6 +160,13 @@ export class TimeSeriesRing {
   private readonly _values: Float64Array;
   private _head: number = 0;
   private _count: number = 0;
+  private _version: number = 0;
+  private _smoothTimes?: Float64Array;
+  private _smoothValues?: Float64Array;
+  private _smoothVersion = -1;
+  private _smoothWindow = -1;
+  private _smoothCount = -1;
+  private _smoothView?: { times: Float64Array; smoothed: Float64Array; count: number };
 
   constructor(capacity: number = 300) {
     this.capacity = Math.max(1, capacity);
@@ -172,10 +181,111 @@ export class TimeSeriesRing {
     if (this._count < this.capacity) {
       this._count++;
     }
+    this._version++;
   }
 
   get count(): number {
     return this._count;
+  }
+
+  get version(): number {
+    return this._version;
+  }
+
+  timeAt(i: number): number {
+    if (i < 0 || i >= this._count) return 0;
+    const oldest = this._count === this.capacity ? this._head : 0;
+    return this._times[(oldest + i) % this.capacity];
+  }
+
+  valueAt(i: number): number {
+    if (i < 0 || i >= this._count) return 0;
+    const oldest = this._count === this.capacity ? this._head : 0;
+    return this._values[(oldest + i) % this.capacity];
+  }
+
+  lowerBoundTime(tMin: number): number {
+    const oldest = this._count === this.capacity ? this._head : 0;
+    let lo = 0;
+    let hi = this._count;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this._times[(oldest + mid) % this.capacity] < tMin) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  upperBoundTime(tMax: number): number {
+    const oldest = this._count === this.capacity ? this._head : 0;
+    let lo = 0;
+    let hi = this._count;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this._times[(oldest + mid) % this.capacity] <= tMax) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  getSmoothedView(windowSize: number): {
+    readonly times: Float64Array;
+    readonly smoothed: Float64Array;
+    readonly count: number;
+  } {
+    const w = Math.max(1, Math.round(windowSize || 1));
+    const count = this._count;
+    if (this._smoothTimes === undefined || this._smoothValues === undefined) {
+      this._smoothTimes = new Float64Array(this.capacity);
+      this._smoothValues = new Float64Array(this.capacity);
+    }
+    if (this._smoothVersion === this._version && this._smoothWindow === w && this._smoothCount === count) {
+      if (!this._smoothView) {
+        this._smoothView = {
+          times: this._smoothTimes,
+          smoothed: this._smoothValues,
+          count,
+        };
+      }
+      this._smoothView.count = count;
+      return this._smoothView;
+    }
+    const oldest = this._count === this.capacity ? this._head : 0;
+    const smoothTimes = this._smoothTimes;
+    const smoothValues = this._smoothValues;
+    for (let i = 0; i < count; i++) {
+      smoothTimes[i] = this._times[(oldest + i) % this.capacity];
+    }
+    if (w <= 1) {
+      for (let i = 0; i < count; i++) {
+        smoothValues[i] = this._values[(oldest + i) % this.capacity];
+      }
+    } else {
+      let runningSum = 0;
+      for (let i = 0; i < count; i++) {
+        runningSum += this._values[(oldest + i) % this.capacity];
+        if (i >= w) {
+          runningSum -= this._values[(oldest + i - w) % this.capacity];
+          smoothValues[i] = runningSum / w;
+        } else {
+          smoothValues[i] = runningSum / (i + 1);
+        }
+      }
+    }
+    this._smoothVersion = this._version;
+    this._smoothWindow = w;
+    this._smoothCount = count;
+    if (!this._smoothView || this._smoothView.times !== smoothTimes) {
+      this._smoothView = { times: smoothTimes, smoothed: smoothValues, count };
+    }
+    this._smoothView.count = count;
+    return this._smoothView;
   }
 
   latestAverage(windowSteps: number = 1, dt: number = 1): number {
@@ -203,6 +313,7 @@ export class TimeSeriesRing {
   clear(): void {
     this._head = 0;
     this._count = 0;
+    this._version++;
   }
 
   values(): {
@@ -294,6 +405,23 @@ export function computeLatestAveragedValue(
   dt: number = 1,
 ): number {
   return ring.latestAverage(windowSteps, dt);
+}
+
+const ghostSmoothCache = new WeakMap<
+  Float64Array,
+  { w: number; len: number; out: Float64Array }
+>();
+
+function getCachedGhostSmoothed(values: Float64Array, avgWindow: number): Float64Array {
+  const w = Math.max(1, Math.round(avgWindow || 1));
+  const len = values.length;
+  const cached = ghostSmoothCache.get(values);
+  if (cached && cached.w === w && cached.len === len) {
+    return cached.out;
+  }
+  const out = computeAveragedSeries(values, w);
+  ghostSmoothCache.set(values, { w, len, out });
+  return out;
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -415,6 +543,18 @@ export class ProbeManager {
     this.emaValues.clear();
     this.lastSampledSeq = 0;
     this.lastSampleTime = null;
+  }
+
+  pruneToProbes(probes: readonly Probe[]): void {
+    for (const id of this.rings.keys()) {
+      if (!probes.some((p) => p.id === id)) { this.rings.delete(id); }
+    }
+    for (const id of this.latestValues.keys()) {
+      if (!probes.some((p) => p.id === id)) { this.latestValues.delete(id); }
+    }
+    for (const id of this.emaValues.keys()) {
+      if (!probes.some((p) => p.id === id)) { this.emaValues.delete(id); }
+    }
   }
 
   private smoothAmmeterValue(
@@ -741,20 +881,19 @@ export function renderOscilloscope(
   const avgSteps = Math.max(1, Math.round(options?.avgSteps ?? 1));
   const timePerDiv = options?.timePerDiv && options.timePerDiv > 0 ? options.timePerDiv : 0;
 
-  // Pre-extract series data and smoothed values
+  // Pre-extract series data and preallocated smoothed views
   const seriesData = series.map((s) => {
-    const raw = s.ring.values();
-    const smoothedValues = computeAveragedSeries(raw.values, avgWindow);
+    const view = s.ring.getSmoothedView(avgWindow);
     const latestSmoothed =
       s.latestValue !== undefined && Number.isFinite(s.latestValue)
         ? s.latestValue
-        : raw.count > 0
-          ? smoothedValues[raw.count - 1]
+        : view.count > 0
+          ? view.smoothed[view.count - 1]
           : 0;
     return {
       series: s,
-      raw,
-      smoothedValues,
+      view,
+      smoothedValues: view.smoothed,
       latestSmoothed,
     };
   });
@@ -764,11 +903,12 @@ export function renderOscilloscope(
   let globalTMax = -Infinity;
   let hasTimeData = false;
 
-  for (const { raw } of seriesData) {
-    if (raw.count > 0) {
+  for (const item of seriesData) {
+    const view = item.view;
+    if (view.count > 0) {
       hasTimeData = true;
-      const firstT = raw.times[0];
-      const lastT = raw.times[raw.count - 1];
+      const firstT = view.times[0];
+      const lastT = view.times[view.count - 1];
       if (firstT < globalTMin) globalTMin = firstT;
       if (lastT > globalTMax) globalTMax = lastT;
     }
@@ -818,12 +958,12 @@ export function renderOscilloscope(
     let uMax = -Infinity;
     let uHasData = false;
 
-    for (const { raw, smoothedValues } of groupItems) {
-      for (let i = 0; i < raw.count; i++) {
-        const t = raw.times[i];
-        if (timePerDiv > 0 && (t < tStart || t > tEnd)) {
-          continue;
-        }
+    for (const item of groupItems) {
+      const view = item.view;
+      const smoothedValues = item.smoothedValues;
+      const visStart = timePerDiv > 0 ? item.series.ring.lowerBoundTime(tStart) : 0;
+      const visEnd = timePerDiv > 0 ? item.series.ring.upperBoundTime(tEnd) : view.count;
+      for (let i = visStart; i < visEnd; i++) {
         uHasData = true;
         const v = smoothedValues[i];
         if (v < uMin) uMin = v;
@@ -834,7 +974,7 @@ export function renderOscilloscope(
     if (options?.ghostSeries) {
       for (const gs of options.ghostSeries) {
         if ((gs.unit || '') !== unit) continue;
-        const gValues = computeAveragedSeries(gs.values, avgWindow);
+        const gValues = getCachedGhostSmoothed(gs.values, avgWindow);
         for (let i = 0; i < gValues.length; i++) {
           const v = gValues[i];
           if (!Number.isFinite(v)) continue;
@@ -954,8 +1094,8 @@ export function renderOscilloscope(
       const ghostI = options.ghostSeries.filter((g) => g.unit === 'A');
       const ghostPairs = Math.min(ghostV.length, ghostI.length);
       for (let p = 0; p < ghostPairs; p++) {
-        const gv = computeAveragedSeries(ghostV[p].values, avgWindow);
-        const gi = computeAveragedSeries(ghostI[p].values, avgWindow);
+        const gv = getCachedGhostSmoothed(ghostV[p].values, avgWindow);
+        const gi = getCachedGhostSmoothed(ghostI[p].values, avgWindow);
         const n = Math.min(gv.length, gi.length);
         if (n > 0) {
           ctx.save?.();
@@ -964,11 +1104,32 @@ export function renderOscilloscope(
           ctx.strokeStyle = ghostI[p].color || '#38bdf8';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
+          let started = false;
+          let emittedX = 0;
+          let emittedY = 0;
+          let lastX = 0;
+          let lastY = 0;
           for (let k = 0; k < n; k++) {
             const x = leftMargin + ((gv[k] - vScale.min) / vSpan) * plotW;
             const y = topMargin + plotH * (1 - (gi[k] - iScale.min) / iSpan);
-            if (k === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
+            lastX = x;
+            lastY = y;
+            if (!started) {
+              ctx.moveTo(x, y);
+              emittedX = x;
+              emittedY = y;
+              started = true;
+              continue;
+            }
+            const dx = x - emittedX;
+            const dy = y - emittedY;
+            if (dx * dx + dy * dy < 0.25) continue;
+            ctx.lineTo(x, y);
+            emittedX = x;
+            emittedY = y;
+          }
+          if (started && (emittedX !== lastX || emittedY !== lastY)) {
+            ctx.lineTo(lastX, lastY);
           }
           ctx.stroke();
           ctx.setLineDash?.([]);
@@ -983,18 +1144,20 @@ export function renderOscilloscope(
     for (let p = 0; p < pairCount; p++) {
       const vItem = vGroup[p];
       const iItem = iGroup[p];
-      const n = Math.min(vItem.raw.count, iItem.raw.count);
+      const n = Math.min(vItem.view.count, iItem.view.count);
       if (n === 0) continue;
 
       ctx.strokeStyle = iItem.series.color || vItem.series.color;
       ctx.lineWidth = 1.75;
       ctx.beginPath();
       let started = false;
+      let emittedX = zeroX;
+      let emittedY = zeroY;
       let lastX = zeroX;
       let lastY = zeroY;
 
       for (let k = 0; k < n; k++) {
-        const t = vItem.raw.times[k];
+        const t = vItem.view.times[k];
         if (timePerDiv > 0 && t < tStart) continue;
         const vVal = vItem.smoothedValues[k];
         const iVal = iItem.smoothedValues[k];
@@ -1004,12 +1167,22 @@ export function renderOscilloscope(
         lastY = y;
         if (!started) {
           ctx.moveTo(x, y);
+          emittedX = x;
+          emittedY = y;
           started = true;
-        } else {
-          ctx.lineTo(x, y);
+          continue;
         }
+        const dx = x - emittedX;
+        const dy = y - emittedY;
+        if (dx * dx + dy * dy < 0.25) continue;
+        ctx.lineTo(x, y);
+        emittedX = x;
+        emittedY = y;
       }
       if (started) {
+        if (emittedX !== lastX || emittedY !== lastY) {
+          ctx.lineTo(lastX, lastY);
+        }
         ctx.stroke();
         // Glowing operating-point disc at latest (V, I)
         ctx.fillStyle = vItem.series.color;
@@ -1037,8 +1210,8 @@ export function renderOscilloscope(
     ctx.font = '11px sans-serif';
     let lx = leftMargin;
     const ly = 15;
-    for (const { series: s, raw, latestSmoothed } of seriesData) {
-      const valStr = raw.count > 0 && Number.isFinite(latestSmoothed) ? latestSmoothed.toFixed(2) : '--';
+    for (const { series: s, view, latestSmoothed } of seriesData) {
+      const valStr = view.count > 0 && Number.isFinite(latestSmoothed) ? latestSmoothed.toFixed(2) : '--';
       const text = `${s.label}: ${valStr} ${s.unit}`;
       ctx.fillStyle = s.color;
       ctx.fillText(text, lx, ly);
@@ -1126,7 +1299,7 @@ export function renderOscilloscope(
     for (const gs of options.ghostSeries) {
       const gCount = Math.min(gs.times.length, gs.values.length);
       if (gCount === 0) continue;
-      const gSmoothed = computeAveragedSeries(gs.values, avgWindow);
+      const gSmoothed = getCachedGhostSmoothed(gs.values, avgWindow);
       const scale = unitScales.get(gs.unit || '');
       const gMin = scale ? scale.min : -1;
       const gMax = scale ? scale.max : 1;
@@ -1141,13 +1314,34 @@ export function renderOscilloscope(
       ctx.strokeStyle = gs.color;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
+      let started = false;
+      let emittedX = 0;
+      let emittedY = 0;
+      let lastX = 0;
+      let lastY = 0;
       for (let i = 0; i < gCount; i++) {
         const relT = gs.times[i] - gT0;
         if (timePerDiv > 0 && relT > gTSpan) continue;
         const x = leftMargin + Math.min(1, Math.max(0, relT / gTSpan)) * plotW;
         const y = topMargin + plotH * (1 - (gSmoothed[i] - gMin) / gSpan);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        lastX = x;
+        lastY = y;
+        if (!started) {
+          ctx.moveTo(x, y);
+          emittedX = x;
+          emittedY = y;
+          started = true;
+          continue;
+        }
+        const dx = x - emittedX;
+        const dy = y - emittedY;
+        if (dx * dx + dy * dy < 0.25) continue;
+        ctx.lineTo(x, y);
+        emittedX = x;
+        emittedY = y;
+      }
+      if (started && (emittedX !== lastX || emittedY !== lastY)) {
+        ctx.lineTo(lastX, lastY);
       }
       ctx.stroke();
       ctx.setLineDash?.([]);
@@ -1178,8 +1372,10 @@ export function renderOscilloscope(
   }
 
   // Plot series aligned to shared global time axis and per-unit vertical scale
-  for (const { series: s, raw, smoothedValues } of seriesData) {
-    if (raw.count === 0) continue;
+  for (const item of seriesData) {
+    const s = item.series;
+    const view = item.view;
+    if (view.count === 0) continue;
 
     const scale = unitScales.get(s.unit || '');
     const gMin = scale ? scale.min : -1;
@@ -1190,24 +1386,101 @@ export function renderOscilloscope(
     ctx.lineWidth = 1.5;
     ctx.beginPath();
 
+    const plotStart = timePerDiv > 0 ? s.ring.lowerBoundTime(tStart) : 0;
+    const visibleCount = view.count - plotStart;
+    const cols = Math.max(1, Math.floor(plotW));
+    const maxDirectPoints = 2 * cols;
     let started = false;
-    for (let i = 0; i < raw.count; i++) {
-      const t = raw.times[i];
-      if (timePerDiv > 0 && t < tStart) {
-        continue;
-      }
-      const v = smoothedValues[i];
-      const x = tSpan > 0
-        ? leftMargin + ((t - tStart) / tSpan) * plotW
-        : leftMargin + plotW;
-      const y = topMargin + plotH * (1 - (v - gMin) / gSpan);
 
-      if (!started) {
-        ctx.moveTo(x, y);
-        started = true;
-      } else {
-        ctx.lineTo(x, y);
+    if (visibleCount <= maxDirectPoints || tSpan <= 0 || cols <= 1) {
+      for (let i = plotStart; i < view.count; i++) {
+        const t = view.times[i];
+        const v = item.smoothedValues[i];
+        const x = tSpan > 0
+          ? leftMargin + ((t - tStart) / tSpan) * plotW
+          : leftMargin + plotW;
+        const y = topMargin + plotH * (1 - (v - gMin) / gSpan);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
       }
+    } else {
+      let activeCol = -1;
+      let colFirstX = 0;
+      let colFirstY = 0;
+      let colMinX = 0;
+      let colMinY = 0;
+      let colMinIdx = 0;
+      let colMaxX = 0;
+      let colMaxY = 0;
+      let colMaxIdx = 0;
+      let colLastX = 0;
+      let colLastY = 0;
+      let colCount = 0;
+      let lastEmitX = 0;
+      let lastEmitY = 0;
+      const emitVertex = (x: number, y: number): void => {
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+          lastEmitX = x;
+          lastEmitY = y;
+          return;
+        }
+        if (x === lastEmitX && y === lastEmitY) return;
+        ctx.lineTo(x, y);
+        lastEmitX = x;
+        lastEmitY = y;
+      };
+      const flushColumn = (): void => {
+        if (colCount <= 0) return;
+        emitVertex(colFirstX, colFirstY);
+        if (colCount > 1) {
+          if (colMinIdx <= colMaxIdx) {
+            emitVertex(colMinX, colMinY);
+            emitVertex(colMaxX, colMaxY);
+          } else {
+            emitVertex(colMaxX, colMaxY);
+            emitVertex(colMinX, colMinY);
+          }
+        }
+        if (colCount > 2) {
+          emitVertex(colLastX, colLastY);
+        }
+      };
+
+      for (let i = plotStart; i < view.count; i++) {
+        const t = view.times[i];
+        const v = item.smoothedValues[i];
+        const x = leftMargin + ((t - tStart) / tSpan) * plotW;
+        const y = topMargin + plotH * (1 - (v - gMin) / gSpan);
+        const col = Math.max(0, Math.min(cols - 1, Math.floor(((t - tStart) / tSpan) * cols)));
+        if (col !== activeCol) {
+          flushColumn();
+          activeCol = col;
+          colFirstX = x;
+          colFirstY = y;
+          colMinX = x;
+          colMinY = y;
+          colMinIdx = i;
+          colMaxX = x;
+          colMaxY = y;
+          colMaxIdx = i;
+          colLastX = x;
+          colLastY = y;
+          colCount = 1;
+        } else {
+          if (y < colMinY) { colMinY = y; colMinX = x; colMinIdx = i; }
+          if (y > colMaxY) { colMaxY = y; colMaxX = x; colMaxIdx = i; }
+          colLastX = x;
+          colLastY = y;
+          colCount++;
+        }
+      }
+      flushColumn();
     }
     if (started) {
       ctx.stroke();
@@ -1242,13 +1515,17 @@ export function renderOscilloscope(
   }
 
   // Transient Peak / Min Badge on primary voltage trace
-  const primaryV = seriesData.find((item) => item.series.unit === 'V' && item.raw.count > 0);
+  const primaryV = seriesData.find((item) => item.series.unit === 'V' && item.view.count > 0);
   if (primaryV) {
+    const primaryVisStart =
+      timePerDiv > 0 ? primaryV.series.ring.lowerBoundTime(tStart) : 0;
+    const primaryVisEnd =
+      timePerDiv > 0
+        ? primaryV.series.ring.upperBoundTime(tEnd)
+        : primaryV.view.count;
     let vPeak = -Infinity;
     let vMin = Infinity;
-    for (let i = 0; i < primaryV.raw.count; i++) {
-      const t = primaryV.raw.times[i];
-      if (timePerDiv > 0 && (t < tStart || t > tEnd)) continue;
+    for (let i = primaryVisStart; i < primaryVisEnd; i++) {
       const v = primaryV.smoothedValues[i];
       if (v > vPeak) vPeak = v;
       if (v < vMin) vMin = v;
@@ -1269,9 +1546,9 @@ export function renderOscilloscope(
   let lx = leftMargin;
   const ly = 15;
 
-  for (const { series: s, raw, latestSmoothed } of seriesData) {
+  for (const { series: s, view, latestSmoothed } of seriesData) {
     let valStr = '--';
-    if (raw.count > 0 || (s.latestValue !== undefined && Number.isFinite(s.latestValue))) {
+    if (view.count > 0 || (s.latestValue !== undefined && Number.isFinite(s.latestValue))) {
       valStr = Number.isFinite(latestSmoothed) ? latestSmoothed.toFixed(2) : '--';
     }
     const unitScale = unitScales.get(s.unit || '');

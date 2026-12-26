@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -34,6 +34,9 @@
  * - WHEN `createGpuRecoveryController` recovers a lost GPU device, THE ui/app module SHALL advance the active token before `try/catch` teardown, acquire a fresh device, reconfigure the canvas context, run full rebuild invariants (await pending lesson preparation, clamp temperature, clear probe/scope/band/diagnostic/clock state, `session.buildEngine()`, rebuild `WebGPUEngine` + `CanvasRenderer`, clear `sceneDirtyForRebuild`), coalesce concurrent calls with mid-recovery session/sceneVersion re-sync, stay paused, clear `deviceLost` only if the new token was not lost mid-rebuild, hide the banner, and on failure keep `deviceLost = true` while updating the banner detail without rethrowing.
  * - WHEN `#btn-share` runs, THE ui/app module SHALL refuse copy/prompt with `evaluateShareLink` when the hash exceeds `MAX_SHARE_HASH_CHARS` and otherwise toast via `formatShareLinkToast`; `#btn-share` and `#file-load-json` SHALL use `showToast` instead of `alert`, and `#file-load-json` SHALL reject files larger than `MAX_EXPERIMENT_JSON_BYTES` before reading.
  * - WHEN `initApp` renders `#scope-legend`, `#prediction-options`, or `#prediction-text`, THE ui/app module SHALL use DOM `createElement`/`textContent` helpers (`renderScopeLegend`, `renderPredictionOptions`, `renderPredictionExplanation`) with zero user-string `innerHTML` interpolation.
+ * - WHEN `renderScopeLegend` is called with an unchanged probe structural signature `(id, type, label, resolvedColor, scopeAvgSteps)` and container child count, THE ui/app module SHALL reuse existing `.scope-legend-item` DOM nodes and mutate only changed label text nodes in-place (`CharacterData.data` when present, else `textContent`), while staying synchronous and deterministic for every call; continuous-playback legend refreshes SHALL be throttled to `100 ms` only at the `frame()` call site via `framePacer.shouldSyncLegend(nowMs)`, with `framePacer.resetLegendThrottle()` on play/pause/step/`updateUI()`/`refreshProbeValues()`.
+ * - WHEN the animation frame loop runs in `initApp()`, THE ui/app module SHALL gate simulation stepping on `framePacer.canAdvanceSim()` (`MAX_IN_FLIGHT_GPU_FRAMES = 3` unawaited `queue.onSubmittedWorkDone()` submissions), skip the step/clock/poll/sample block atomically when at the cap, reuse `refreshElectrodesFast` with `electrodeFastCache`, run caller-side `gpuUploadTracker.shouldUpload` dirty checks around `gpuEngine.setSource` + `gpuEngine.uploadPhi(phi, true)` for static-DC frames, gate swapchain `context!.getCurrentTexture().createView()` + `renderer.renderToView` on `framePacer.consumeSimViewDirty()`, gate `renderCanvasOverlay` + `updateHoverStatusBar` on `consumeOverlayDirty()` (paused hover marks only overlay dirty), gate bottom-dock renders on `consumeDockDirty()`, dirty-check `#status-bar`/`#top-grid-badge`/`#grid-badge-label`/`#hud-zoom` `.textContent` writes, and track submitted GPU work with `framePacer.trackQueueWork(gpuEngine.state.device.queue)`.
+ * - WHEN the simulation transitions from running to paused, or `refreshProbeValues()` is called without diagnostics while paused, THE ui/app module SHALL run a coalesced one-shot `settlePausedDiagnostics` drain using `gpuEngine.flushDiagnostics()` (with `gpuEngine.runDiagnostics()` only when `typeof === 'function'` and requested), set `bandProfileState.initialized = false` before paused Band redraws, never call `gpuEngine.pollDiagnostics()` in a paused per-frame path or in `frame()`'s `'band'` branch, and leave both diagnostic ring slots `'free'` with zero further polls until the next pause/single-step/edit edge.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -41,7 +44,9 @@
 
 import {
   advanceClock,
+  createElectrodeFastCache,
   refreshElectrodes,
+  refreshElectrodesFast,
   setSource,
   setSurroundingsTemperature,
   setSwitchOpen,
@@ -568,8 +573,18 @@ function clearDomContainer(container: DomElementLike): void {
   container.textContent = '';
 }
 
+type ScopeLegendCacheEntry = {
+  signature: string;
+  items: DomElementLike[];
+  valueNodes: Array<{ data?: string; textContent?: string | null }>;
+  lastTexts: string[];
+};
+
+const scopeLegendCache = new WeakMap<object, ScopeLegendCacheEntry>();
+
 /**
- * Renders the `#scope-legend` probe legend using DOM nodes and `textContent` (no user-string `innerHTML`).
+ * Renders the `#scope-legend` probe legend using DOM nodes and `textContent` (no user-string `innerHTML`),
+ * reusing existing item nodes and updating text nodes in place while the structural signature is unchanged.
  */
 export function renderScopeLegend(
   container: unknown,
@@ -582,8 +597,62 @@ export function renderScopeLegend(
   const targetDoc = resolveDomDocument(doc, container);
   if (!targetDoc) return;
   const containerEl = container as DomElementLike;
-  clearDomContainer(containerEl);
+  const cacheKey: object | null =
+    (typeof container === 'object' && container !== null) || typeof container === 'function'
+      ? (container as object)
+      : null;
   const colors = resolveProbeColors(probes);
+  let signature = `${scopeAvgSteps}`;
+  for (let idx = 0; idx < probes.length; idx++) {
+    const p = probes[idx];
+    const color = colors[idx] ?? resolveProbeColor(p, probes);
+    signature += `|${p.id}\u0001${p.type}\u0001${p.label}\u0001${color}`;
+  }
+  const inspectChildren = (containerEl as { children?: { length?: number } }).children;
+  const inspectChildNodes = (containerEl as { childNodes?: { length?: number } }).childNodes;
+  const hasChildrenLength =
+    inspectChildren !== undefined &&
+    inspectChildren !== null &&
+    typeof inspectChildren.length === 'number';
+  const hasChildNodesLength =
+    inspectChildNodes !== undefined &&
+    inspectChildNodes !== null &&
+    typeof inspectChildNodes.length === 'number';
+  const containerMatchesProbes =
+    (!hasChildrenLength || inspectChildren!.length === probes.length) &&
+    (!hasChildNodesLength || inspectChildNodes!.length === probes.length);
+  let cached = cacheKey ? scopeLegendCache.get(cacheKey) : undefined;
+  if (cached && !containerMatchesProbes) {
+    cached = undefined;
+  }
+  if (cached && cached.signature === signature && cached.items.length === probes.length) {
+    for (let idx = 0; idx < probes.length; idx++) {
+      const p = probes[idx];
+      const val = latestValues.get(p.id) ?? 0;
+      const unit = p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°';
+      const formatted =
+        p.type === 'voltmeter'
+          ? `${val >= 0 ? '+' : ''}${val.toFixed(2)} ${unit}`
+          : p.type === 'ammeter'
+            ? `${val >= 0 ? '+' : ''}${val.toFixed(3)} ${unit}`
+            : `${val.toFixed(2)} ${unit}`;
+      const labelText = `${p.label}: ${formatted}`;
+      if (cached.lastTexts[idx] !== labelText) {
+        cached.lastTexts[idx] = labelText;
+        const node = cached.valueNodes[idx];
+        if ('data' in node && typeof node.data === 'string') {
+          node.data = labelText;
+        } else {
+          node.textContent = labelText;
+        }
+      }
+    }
+    return;
+  }
+  clearDomContainer(containerEl);
+  const items: DomElementLike[] = [];
+  const valueNodes: Array<{ data?: string; textContent?: string | null }> = [];
+  const lastTexts: string[] = [];
   probes.forEach((p, idx) => {
     const color = colors[idx] ?? resolveProbeColor(p, probes);
     const val = latestValues.get(p.id) ?? 0;
@@ -611,15 +680,184 @@ export function renderScopeLegend(
     if (dot.style) dot.style.background = color;
     item.appendChild?.(dot);
     const labelText = `${p.label}: ${formatted}`;
+    let textNode: unknown;
     if (typeof targetDoc.createTextNode === 'function') {
-      item.appendChild?.(targetDoc.createTextNode(labelText));
+      textNode = targetDoc.createTextNode(labelText);
+      item.appendChild?.(textNode);
     } else {
       const textSpan = targetDoc.createElement('span');
       textSpan.textContent = labelText;
       item.appendChild?.(textSpan);
+      textNode = textSpan;
     }
     containerEl.appendChild?.(item);
+    items.push(item);
+    valueNodes.push(textNode as { data?: string; textContent?: string | null });
+    lastTexts.push(labelText);
   });
+  if (cacheKey) {
+    scopeLegendCache.set(cacheKey, { signature, items, valueNodes, lastTexts });
+  }
+}
+
+export const MAX_IN_FLIGHT_GPU_FRAMES = 3;
+export const SCOPE_LEGEND_SYNC_INTERVAL_MS = 100;
+
+export interface FramePacer {
+  getInFlightFrames(): number;
+  canAdvanceSim(): boolean;
+  trackQueueWork(queue?: { onSubmittedWorkDone?: () => Promise<undefined> } | null): void;
+  resetQueueTracking(): void;
+  markAllDirty(): void;
+  markViewAndOverlayDirty(): void;
+  markOverlayDirty(): void;
+  markDockDirty(): void;
+  consumeSimViewDirty(): boolean;
+  consumeOverlayDirty(): boolean;
+  consumeDockDirty(): boolean;
+  shouldSyncLegend(nowMs: number): boolean;
+  resetLegendThrottle(): void;
+}
+
+export function createFramePacer(options?: {
+  maxInFlightFrames?: number;
+  legendIntervalMs?: number;
+}): FramePacer {
+  const maxInFlight = Math.max(
+    1,
+    Math.floor(options?.maxInFlightFrames ?? MAX_IN_FLIGHT_GPU_FRAMES),
+  );
+  const legendInterval = Math.max(
+    0,
+    options?.legendIntervalMs ?? SCOPE_LEGEND_SYNC_INTERVAL_MS,
+  );
+  let inFlightFrames = 0;
+  let queueGeneration = 0;
+  let simViewDirty = true;
+  let overlayDirty = true;
+  let dockDirty = true;
+  let lastLegendSyncMs = -Infinity;
+
+  return {
+    getInFlightFrames(): number { return inFlightFrames; },
+    canAdvanceSim(): boolean { return inFlightFrames < maxInFlight; },
+    trackQueueWork(queue?: { onSubmittedWorkDone?: () => Promise<undefined> } | null): void {
+      if (typeof queue?.onSubmittedWorkDone !== 'function') return;
+      const generation = queueGeneration;
+      inFlightFrames++;
+      const onSettled = () => {
+        if (generation !== queueGeneration) return;
+        if (inFlightFrames > 0) inFlightFrames--;
+      };
+      try {
+        const pending = queue.onSubmittedWorkDone();
+        if (pending && typeof pending.then === 'function') {
+          void pending.then(onSettled, onSettled);
+        } else {
+          onSettled();
+        }
+      } catch {
+        onSettled();
+      }
+    },
+    resetQueueTracking(): void {
+      queueGeneration++;
+      inFlightFrames = 0;
+    },
+    markAllDirty(): void {
+      simViewDirty = true;
+      overlayDirty = true;
+      dockDirty = true;
+    },
+    markViewAndOverlayDirty(): void {
+      simViewDirty = true;
+      overlayDirty = true;
+    },
+    markOverlayDirty(): void { overlayDirty = true; },
+    markDockDirty(): void { dockDirty = true; },
+    consumeSimViewDirty(): boolean {
+      const dirty = simViewDirty;
+      simViewDirty = false;
+      return dirty;
+    },
+    consumeOverlayDirty(): boolean {
+      const dirty = overlayDirty;
+      overlayDirty = false;
+      return dirty;
+    },
+    consumeDockDirty(): boolean {
+      const dirty = dockDirty;
+      dockDirty = false;
+      return dirty;
+    },
+    shouldSyncLegend(nowMs: number): boolean {
+      if (nowMs - lastLegendSyncMs >= legendInterval) {
+        lastLegendSyncMs = nowMs;
+        return true;
+      }
+      return false;
+    },
+    resetLegendThrottle(): void {
+      lastLegendSyncMs = -Infinity;
+    },
+  };
+}
+
+export interface ElectrodeGpuUploadInput {
+  readonly wasPinned: boolean;
+  readonly effectiveV: number;
+  readonly sourceOn: boolean;
+  readonly switchOpen: boolean;
+  readonly hasAc: boolean;
+  readonly electrodeVoltages: ArrayLike<number>;
+}
+
+export interface ElectrodeGpuUploadTracker {
+  shouldUpload(input: ElectrodeGpuUploadInput): boolean;
+  invalidate(): void;
+}
+
+export function createElectrodeGpuUploadTracker(): ElectrodeGpuUploadTracker {
+  const lastEv = new Float64Array(16);
+  let hasLast = false;
+  let invalidated = true;
+  let lastEffectiveV = Number.NaN;
+  let lastSourceOn = false;
+  let lastSwitchOpen = false;
+  let lastHasAc = false;
+
+  return {
+    shouldUpload(input: ElectrodeGpuUploadInput): boolean {
+      let same =
+        !invalidated &&
+        hasLast &&
+        input.wasPinned === true &&
+        !input.hasAc &&
+        !lastHasAc &&
+        Object.is(input.effectiveV, lastEffectiveV) &&
+        input.sourceOn === lastSourceOn &&
+        input.switchOpen === lastSwitchOpen;
+      for (let k = 0; k < 16; k++) {
+        const v = Number(input.electrodeVoltages[k] ?? 0);
+        if (!Object.is(v, lastEv[k])) {
+          same = false;
+        }
+      }
+      hasLast = true;
+      invalidated = false;
+      lastEffectiveV = input.effectiveV;
+      lastSourceOn = input.sourceOn;
+      lastSwitchOpen = input.switchOpen;
+      lastHasAc = input.hasAc;
+      for (let k = 0; k < 16; k++) {
+        lastEv[k] = Number(input.electrodeVoltages[k] ?? 0);
+      }
+      return !same;
+    },
+    invalidate(): void {
+      invalidated = true;
+    },
+  };
 }
 
 /**
@@ -1842,16 +2080,17 @@ export class BrowserApp {
     const text = stripGpuHoverPlaceholder(rawText, Boolean(this.gpuEngine));
     if (targetDoc) {
       const statusBar = targetDoc.getElementById('status-bar');
-      if (statusBar) {
+      if (statusBar && statusBar.textContent !== text) {
         statusBar.textContent = text;
       }
+      const gridSizeText = `${this.session.scene.width}×${this.session.scene.height}`;
       const topGridBadge = targetDoc.getElementById('top-grid-badge');
-      if (topGridBadge) {
-        topGridBadge.textContent = `${this.session.scene.width}×${this.session.scene.height}`;
+      if (topGridBadge && topGridBadge.textContent !== gridSizeText) {
+        topGridBadge.textContent = gridSizeText;
       }
       const gridBadgeLabel = targetDoc.getElementById('grid-badge-label');
-      if (gridBadgeLabel) {
-        gridBadgeLabel.textContent = `${this.session.scene.width}×${this.session.scene.height}`;
+      if (gridBadgeLabel && gridBadgeLabel.textContent !== gridSizeText) {
+        gridBadgeLabel.textContent = gridSizeText;
       }
     }
     return text;
@@ -2190,6 +2429,9 @@ export async function initApp(): Promise<void> {
   let recoveryController: GpuRecoveryController | undefined;
   const pendingStartupLosses: GPUDeviceLostInfo[] = [];
   const pendingStartupGpuErrors: GPUError[] = [];
+  const framePacer = createFramePacer();
+  const gpuUploadTracker = createElectrodeGpuUploadTracker();
+  const electrodeFastCache = createElectrodeFastCache();
 
   // Check URL hash for shared experiment or load from localStorage
   const startupResolved = resolveStartupSession(window.location.hash);
@@ -2216,6 +2458,7 @@ export async function initApp(): Promise<void> {
   try {
     device = await requestSimDevice(navigator.gpu, {
       onDeviceLost: (info) => {
+        framePacer.resetQueueTracking();
         if (recoveryController) {
           recoveryController.notifyDeviceLost(info, 1);
         } else {
@@ -2302,6 +2545,7 @@ export async function initApp(): Promise<void> {
     }
 
     browserApp?.storyboard?.layoutCalloutsAndLeaders();
+    framePacer.markAllDirty();
   }
   window.addEventListener('resize', resizeCanvas);
   const canvasContainerEl =
@@ -2363,26 +2607,90 @@ export async function initApp(): Promise<void> {
   }
 
   function syncGpuProbes() {
+    probeManager.pruneToProbes(session.probes);
     if (gpuEngine) {
       gpuEngine.updateProbes(session.probes);
     }
+    framePacer.markAllDirty();
   }
 
   function getProbeRing(probeId: string): TimeSeriesRing {
     return probeManager.getRing(probeId);
   }
 
+  let pausedSettleToken = 0;
+  let pausedSettlePromise: Promise<void> | null = null;
+  let pausedSettleNeedsDiagPass = false;
+
+  function settlePausedDiagnostics(runDiagPass = false): Promise<void> {
+    if (
+      session.running ||
+      !gpuEngine ||
+      browserApp?.deviceLost ||
+      rebuildingEngines
+    ) {
+      return Promise.resolve();
+    }
+    if (runDiagPass) pausedSettleNeedsDiagPass = true;
+    if (pausedSettlePromise) return pausedSettlePromise;
+    const engine = gpuEngine;
+    const token = ++pausedSettleToken;
+    pausedSettlePromise = (async () => {
+      try {
+        while (true) {
+          const doPass = pausedSettleNeedsDiagPass;
+          pausedSettleNeedsDiagPass = false;
+          if (doPass && typeof engine.runDiagnostics === 'function') {
+            engine.runDiagnostics();
+          }
+          const settled = await engine.flushDiagnostics();
+          if (
+            token !== pausedSettleToken ||
+            session.running ||
+            gpuEngine !== engine ||
+            browserApp?.deviceLost ||
+            rebuildingEngines
+          ) {
+            return;
+          }
+          latestGpuDiagnostics = settled;
+          bandProfileState.initialized = false;
+          probeManager.refresh(session.probes, session.state, settled);
+          syncScopeLegend();
+          framePacer.resetLegendThrottle();
+          framePacer.markDockDirty();
+          framePacer.markOverlayDirty();
+          if (!pausedSettleNeedsDiagPass) break;
+        }
+      } finally {
+        pausedSettlePromise = null;
+      }
+    })();
+    return pausedSettlePromise;
+  }
+
   function refreshProbeValues(diag?: DecodedDiagnostics | null) {
+    if (diag === undefined && !session.running) {
+      probeManager.refresh(session.probes, session.state, latestGpuDiagnostics);
+      syncScopeLegend();
+      framePacer.resetLegendThrottle();
+      framePacer.markAllDirty();
+      void settlePausedDiagnostics(true);
+      return;
+    }
     const d =
-      diag ??
-      (gpuEngine && !browserApp?.deviceLost && !rebuildingEngines
-        ? gpuEngine.pollDiagnostics()
-        : null);
+      diag !== undefined
+        ? diag
+        : gpuEngine && !browserApp?.deviceLost && !rebuildingEngines
+          ? gpuEngine.pollDiagnostics()
+          : null;
     if (d) {
       latestGpuDiagnostics = d;
     }
     probeManager.refresh(session.probes, session.state, d);
     syncScopeLegend();
+    framePacer.resetLegendThrottle();
+    framePacer.markAllDirty();
   }
   refreshProbeValues();
 
@@ -2473,12 +2781,16 @@ export async function initApp(): Promise<void> {
   const dialogWorldSettings = document.getElementById('dialog-world-settings') as HTMLDialogElement | null;
 
   function resetTransientRecoveryState() {
+    framePacer.resetQueueTracking();
+    gpuUploadTracker.invalidate();
+    electrodeFastCache.populated = false;
     probeRings.clear();
     probeManager.clear();
     scopeEvents.length = 0;
     bandProfileState.initialized = false;
     latestGpuDiagnostics = null;
     simTime = 0;
+    framePacer.markAllDirty();
   }
 
   recoveryController = createGpuRecoveryController({
@@ -2549,6 +2861,9 @@ export async function initApp(): Promise<void> {
     if (session.pendingLessonPreparation) {
       await session.pendingLessonPreparation.catch(() => {});
     }
+    framePacer.resetQueueTracking();
+    gpuUploadTracker.invalidate();
+    electrodeFastCache.populated = false;
     session.syncTemperatureToStabilityFloor('rebuild');
     probeRings.clear();
     probeManager.clear();
@@ -2580,11 +2895,14 @@ export async function initApp(): Promise<void> {
       showToastMessage(notice, document, (fn, ms) => window.setTimeout(fn, ms));
     }
     refreshProbeValues();
+    framePacer.markAllDirty();
     updateUI();
   }
 
   // Synchronize GPU uniforms and host state for live controls without rebuilding
   function syncGpuParams() {
+    gpuUploadTracker.invalidate();
+    framePacer.markAllDirty();
     setSource(session.state, session.scene.source.voltage, session.scene.source.on);
     setSwitchOpen(session.state, session.scene.switchOpen);
     setSurroundingsTemperature(session.state, session.world.surroundingsTemperature);
@@ -2744,12 +3062,16 @@ export async function initApp(): Promise<void> {
       }
     }
     updateUI();
+    framePacer.markAllDirty();
+    framePacer.resetLegendThrottle();
     storyboard.syncAll();
     return step;
   };
   storyboard.bindControls();
 
   function applyElectrodeConfigPatch(id: number, patch: Partial<ElectrodeConfig>) {
+    gpuUploadTracker.invalidate();
+    framePacer.markAllDirty();
     browserApp!.applyElectrodeConfigPatch(id, patch, { voltageVal, voltageSlider });
   }
 
@@ -2838,6 +3160,8 @@ export async function initApp(): Promise<void> {
 
   // Update full UI according to session and progressive disclosure state
   function updateUI() {
+    framePacer.markAllDirty();
+    framePacer.resetLegendThrottle();
     probeManager.averagingWindow = session.scopeAvgSteps;
     syncScopeSelectValue(scopeAvgSelect, String(session.scopeAvgSteps));
     syncScopeSelectValue(scopeTimeDivSelect, String(session.scopeTimePerDiv));
@@ -3004,12 +3328,13 @@ export async function initApp(): Promise<void> {
       }
     }
     const topGridBadge = document.getElementById('top-grid-badge');
-    if (topGridBadge) {
-      topGridBadge.textContent = `${session.scene.width}×${session.scene.height}`;
+    const gridSizeText = `${session.scene.width}×${session.scene.height}`;
+    if (topGridBadge && topGridBadge.textContent !== gridSizeText) {
+      topGridBadge.textContent = gridSizeText;
     }
     const gridBadgeLabel = document.getElementById('grid-badge-label');
-    if (gridBadgeLabel) {
-      gridBadgeLabel.textContent = `${session.scene.width}×${session.scene.height}`;
+    if (gridBadgeLabel && gridBadgeLabel.textContent !== gridSizeText) {
+      gridBadgeLabel.textContent = gridSizeText;
     }
 
     const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement | null;
@@ -3188,9 +3513,10 @@ export async function initApp(): Promise<void> {
     gpuEngine.step(1);
     simTime += session.state.world.dt;
     advanceClock(session.state, 1);
-    await gpuEngine.flushDiagnostics();
-    const diag = gpuEngine.pollDiagnostics();
+    const diag = await gpuEngine.flushDiagnostics();
     refreshProbeValues(diag);
+    framePacer.markAllDirty();
+    framePacer.resetLegendThrottle();
     recordScopeEvent('Step', '#38bdf8');
     updateUI();
     return true;
@@ -3736,6 +4062,7 @@ export async function initApp(): Promise<void> {
       const layerKey = cb.getAttribute('data-layer') as keyof LayerVisibility;
       session.layers[layerKey] = cb.checked;
       persistSession(session);
+      framePacer.markAllDirty();
       updateUI();
     });
   });
@@ -3745,6 +4072,7 @@ export async function initApp(): Promise<void> {
     selectVoltageMode.addEventListener('change', () => {
       session.voltageMapMode = selectVoltageMode.value === 'rho' ? 'rho' : 'potential';
       persistSession(session);
+      framePacer.markAllDirty();
       if (!session.layers.voltageMap && session.isLayerVisible('voltageMap')) {
         session.layers.voltageMap = true;
         updateUI();
@@ -3757,6 +4085,7 @@ export async function initApp(): Promise<void> {
       const val = parseInt(sliderVoltageBlur.value, 10);
       session.voltageKernelRadius = Number.isFinite(val) ? val : 3;
       if (valVoltageBlur) valVoltageBlur.textContent = `${session.voltageKernelRadius} cells`;
+      framePacer.markAllDirty();
       if (!session.layers.voltageMap && session.isLayerVisible('voltageMap')) {
         session.layers.voltageMap = true;
         updateUI();
@@ -3929,24 +4258,28 @@ export async function initApp(): Promise<void> {
   if (btnDockScope) {
     btnDockScope.addEventListener('click', () => {
       session.setDockTab('scope');
+      framePacer.markAllDirty();
       updateUI();
     });
   }
   if (btnDockBand) {
     btnDockBand.addEventListener('click', () => {
       session.setDockTab('band');
+      framePacer.markAllDirty();
       updateUI();
     });
   }
   if (btnScopeYt) {
     btnScopeYt.addEventListener('click', () => {
       session.setScopeMode('yt');
+      framePacer.markAllDirty();
       updateUI();
     });
   }
   if (btnScopeXy) {
     btnScopeXy.addEventListener('click', () => {
       session.setScopeMode('xy');
+      framePacer.markAllDirty();
       updateUI();
     });
   }
@@ -3968,6 +4301,7 @@ export async function initApp(): Promise<void> {
         });
         session.snapshotGhostTrace(snap);
       }
+      framePacer.markAllDirty();
       updateUI();
     });
   }
@@ -3978,6 +4312,8 @@ export async function initApp(): Promise<void> {
       session.scopeAvgSteps = !isNaN(parsed) && parsed > 0 ? parsed : 512;
       probeManager.averagingWindow = session.scopeAvgSteps;
       refreshProbeValues();
+      framePacer.markAllDirty();
+      framePacer.resetLegendThrottle();
       persistSession(session);
     });
   }
@@ -3987,6 +4323,8 @@ export async function initApp(): Promise<void> {
       session.scopeTimePerDiv = Math.max(0.1, Number(scopeTimeDivSelect.value) || 1.0);
       probeManager.averagingWindow = session.scopeAvgSteps;
       refreshProbeValues();
+      framePacer.markAllDirty();
+      framePacer.resetLegendThrottle();
       persistSession(session);
     });
   }
@@ -4001,6 +4339,7 @@ export async function initApp(): Promise<void> {
         isCollapsed ? 'Expand oscilloscope' : 'Minimize oscilloscope',
       );
       btnToggleScope.textContent = isCollapsed ? '+' : '−';
+      framePacer.markAllDirty();
       resizeCanvas();
     });
   }
@@ -4046,6 +4385,7 @@ export async function initApp(): Promise<void> {
       const isCollapsed = appMain.classList.toggle('left-collapsed');
       document.body?.classList.toggle('left-collapsed', isCollapsed);
       btnToggleLeftSidebar.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      framePacer.markAllDirty();
       resizeCanvas();
     });
   }
@@ -4055,6 +4395,7 @@ export async function initApp(): Promise<void> {
       const isCollapsed = appMain.classList.toggle('right-collapsed');
       document.body?.classList.toggle('right-collapsed', isCollapsed);
       btnToggleRightSidebar.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      framePacer.markAllDirty();
       resizeCanvas();
     });
   }
@@ -4115,7 +4456,27 @@ export async function initApp(): Promise<void> {
   const scopeCtx = scopeCanvas ? scopeCanvas.getContext('2d') : null;
 
   // Main animation / render loop
+  let wasRunningLastFrame = false;
+  let lastRenderedCamCenterX = Number.NaN;
+  let lastRenderedCamCenterY = Number.NaN;
+  let lastRenderedCamZoom = Number.NaN;
+  let lastRenderedHoverX: number | null = null;
+  let lastRenderedHoverY: number | null = null;
+  let lastRenderedHoveredProbeId: string | null = null;
+  let lastRenderedHoveredProbeHandle: string | null = null;
+  let lastRenderedActiveProbeId: string | null = null;
+  let lastRenderedActiveProbeHandle: string | null = null;
+  let lastRenderedBoxX0: number | null = null;
+  let lastRenderedBoxY0: number | null = null;
+  let lastRenderedBoxX1: number | null = null;
+  let lastRenderedBoxY1: number | null = null;
+  let lastRenderedWireElbow: string | null = null;
+
   function frame() {
+    const nowMs = performance.now();
+    if (wasRunningLastFrame && !session.running) {
+      void settlePausedDiagnostics(false);
+    }
     if (
       canvas &&
       canvas.clientWidth > 0 &&
@@ -4126,25 +4487,39 @@ export async function initApp(): Promise<void> {
       resizeCanvas();
     }
     const wasAnimating = camera.isAnimating();
-    camera.stepAnimation(performance.now());
     if (wasAnimating) {
+      camera.stepAnimation(nowMs);
       storyboard.layoutCalloutsAndLeaders();
     }
+    if (
+      wasAnimating ||
+      camera.isAnimating() ||
+      lastRenderedCamCenterX !== camera.state.centerX ||
+      lastRenderedCamCenterY !== camera.state.centerY ||
+      lastRenderedCamZoom !== camera.state.zoom
+    ) {
+      framePacer.markViewAndOverlayDirty();
+    }
+
+    let submittedGpuWork = false;
 
     if (
       session.running &&
       !session.pendingLessonPreparation &&
       !browserApp?.deviceLost &&
       !rebuildingEngines &&
-      gpuEngine
+      gpuEngine &&
+      framePacer.canAdvanceSim()
     ) {
+      framePacer.markAllDirty();
       const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
       const prevLowId = session.state.pump.activeLowId;
       const prevHighId = session.state.pump.activeHighId;
+      const hasAc = hasActiveAcElectrode(session.state.pump.electrodes);
 
       // Evaluate the electrode drive at the frame's first sub-step time.
       // Electrode nodes only: host rho is frozen while the GPU steps.
-      refreshElectrodes(session.state, false);
+      refreshElectrodesFast(session.state, session.sceneVersion, electrodeFastCache);
       const effectiveV = computeEffectivePSUVoltage(
         session.state,
         session.scene.source.voltage,
@@ -4152,8 +4527,19 @@ export async function initApp(): Promise<void> {
       // setSource clears the pinned flag; uploadPhi(…, true) re-arms it with
       // electrode pin targets only (the GPU's live interior phi is kept);
       // updatePumpContacts then packs the active pinned terminals.
-      gpuEngine.setSource(effectiveV, session.scene.source.on);
-      gpuEngine.uploadPhi(session.state.grid.phi, true);
+      if (
+        gpuUploadTracker.shouldUpload({
+          wasPinned,
+          effectiveV,
+          sourceOn: session.scene.source.on,
+          switchOpen: session.scene.switchOpen,
+          hasAc,
+          electrodeVoltages: session.state.grid.electrodeVoltages,
+        })
+      ) {
+        gpuEngine.setSource(effectiveV, session.scene.source.on);
+        gpuEngine.uploadPhi(session.state.grid.phi, true);
+      }
       if (
         !wasPinned ||
         session.state.pump.activeLowId !== prevLowId ||
@@ -4173,29 +4559,59 @@ export async function initApp(): Promise<void> {
 
       // Feed ProbeManager from cached GPU diagnostic results
       probeManager.sample(session.probes, simTime, session.state, diag);
+      submittedGpuWork = true;
     }
 
     // Render WebGPU scene view
-    if (!browserApp?.deviceLost && !rebuildingEngines) {
+    if (
+      !browserApp?.deviceLost &&
+      !rebuildingEngines &&
+      framePacer.consumeSimViewDirty()
+    ) {
       const view = context!.getCurrentTexture().createView();
       renderer.renderToView(view, camera, session.layers, {
         time: simTime,
         voltageKernelRadius: session.voltageKernelRadius,
         voltageMapMode: session.voltageMapMode,
       });
+      lastRenderedCamCenterX = camera.state.centerX;
+      lastRenderedCamCenterY = camera.state.centerY;
+      lastRenderedCamZoom = camera.state.zoom;
+      submittedGpuWork = true;
     }
 
-    const activeProbeColors = resolveProbeColors(session.probes);
-    if (session.running) {
+    if (session.running && framePacer.shouldSyncLegend(nowMs)) {
       syncScopeLegend();
     }
 
+    let activeProbeColors: string[] | undefined;
+    const hoveredProbeHandle = workspaceController!.getHoveredProbeHandle();
+    const activeProbeHandle = workspaceController!.getActiveProbeHandle();
+    const hoverWorldPos = workspaceController!.getHoverWorldPos();
+    const boxPreview = workspaceController!.getBoxPreview();
+    const wireElbow = workspaceController!.getWireElbow();
+    if (
+      (hoverWorldPos?.x ?? null) !== lastRenderedHoverX ||
+      (hoverWorldPos?.y ?? null) !== lastRenderedHoverY ||
+      (hoveredProbeHandle?.probeId ?? null) !== lastRenderedHoveredProbeId ||
+      (hoveredProbeHandle?.handle ?? null) !== lastRenderedHoveredProbeHandle ||
+      (activeProbeHandle?.probeId ?? null) !== lastRenderedActiveProbeId ||
+      (activeProbeHandle?.handle ?? null) !== lastRenderedActiveProbeHandle ||
+      (boxPreview?.x0 ?? null) !== lastRenderedBoxX0 ||
+      (boxPreview?.y0 ?? null) !== lastRenderedBoxY0 ||
+      (boxPreview?.x1 ?? null) !== lastRenderedBoxX1 ||
+      (boxPreview?.y1 ?? null) !== lastRenderedBoxY1 ||
+      wireElbow !== lastRenderedWireElbow
+    ) {
+      framePacer.markOverlayDirty();
+    }
+
     // Render Canvas 2D overlay (probes HUD, handles, badges, brush footprint)
-    if (overlayCtx && overlayCanvas) {
-      const hoveredProbeHandle = workspaceController!.getHoveredProbeHandle();
-      const activeProbeHandle = workspaceController!.getActiveProbeHandle();
-      const hoverWorldPos = workspaceController!.getHoverWorldPos();
-      const boxPreview = workspaceController!.getBoxPreview();
+    let renderedOverlay = false;
+    if (overlayCtx && overlayCanvas && framePacer.consumeOverlayDirty()) {
+      renderedOverlay = true;
+      const overlayColors = resolveProbeColors(session.probes);
+      activeProbeColors = overlayColors;
       renderCanvasOverlay(
         overlayCtx,
         overlayCanvas.width,
@@ -4208,7 +4624,7 @@ export async function initApp(): Promise<void> {
           allowProbes: session.allowProbes(),
           probes: session.probes,
           probeValues: latestProbeValues,
-          probeColors: activeProbeColors,
+          probeColors: overlayColors,
           hoveredHandle: hoveredProbeHandle,
           activeHandle: activeProbeHandle,
           hoverWorld: hoverWorldPos,
@@ -4216,7 +4632,7 @@ export async function initApp(): Promise<void> {
           brushSize: session.brushSize,
           brushVisible: session.allowBrushes().length > 0,
           paintMode: session.paintMode,
-          wireElbow: workspaceController!.getWireElbow(),
+          wireElbow,
           selectedStamp: session.selectedStamp,
           dopantStride: session.dopantStride,
           spotlightRect: session.activeSpotlightRect,
@@ -4233,27 +4649,46 @@ export async function initApp(): Promise<void> {
         hoverWorldPos ? { i: Math.floor(hoverWorldPos.x), j: Math.floor(hoverWorldPos.y) } : null,
         document,
       );
+      lastRenderedHoverX = hoverWorldPos?.x ?? null;
+      lastRenderedHoverY = hoverWorldPos?.y ?? null;
+      lastRenderedHoveredProbeId = hoveredProbeHandle?.probeId ?? null;
+      lastRenderedHoveredProbeHandle = hoveredProbeHandle?.handle ?? null;
+      lastRenderedActiveProbeId = activeProbeHandle?.probeId ?? null;
+      lastRenderedActiveProbeHandle = activeProbeHandle?.handle ?? null;
+      lastRenderedBoxX0 = boxPreview?.x0 ?? null;
+      lastRenderedBoxY0 = boxPreview?.y0 ?? null;
+      lastRenderedBoxX1 = boxPreview?.x1 ?? null;
+      lastRenderedBoxY1 = boxPreview?.y1 ?? null;
+      lastRenderedWireElbow = wireElbow;
     }
 
-    const hudZoomEl = document.getElementById('hud-zoom');
-    if (hudZoomEl) {
-      const safe = computeSafeRect(
-        camera.viewportWidth,
-        camera.viewportHeight,
-        session.unlockAllControls && session.teacherDrawerOpen,
-      );
-      const rel = camera.zoomRel(safe, session.scene.width, session.scene.height);
-      hudZoomEl.textContent = `${Math.round(rel * 100)}%`;
+    if (renderedOverlay || submittedGpuWork) {
+      const hudZoomEl = document.getElementById('hud-zoom');
+      if (hudZoomEl) {
+        const safe = computeSafeRect(
+          camera.viewportWidth,
+          camera.viewportHeight,
+          session.unlockAllControls && session.teacherDrawerOpen,
+        );
+        const rel = camera.zoomRel(safe, session.scene.width, session.scene.height);
+        const nextZoomText = `${Math.round(rel * 100)}%`;
+        if (hudZoomEl.textContent !== nextZoomText) {
+          hudZoomEl.textContent = nextZoomText;
+        }
+      }
     }
 
     // Render Bottom Dock (Oscilloscope or 1D Band & Potential Profile; skip when collapsed)
-    if (scopeCtx && scopeCanvas && !scopeDock?.classList.contains('collapsed')) {
+    if (
+      scopeCtx &&
+      scopeCanvas &&
+      !scopeDock?.classList.contains('collapsed') &&
+      framePacer.consumeDockDirty()
+    ) {
       if (session.activeDockTab === 'band') {
-        const diag =
-          gpuEngine && !browserApp?.deviceLost && !rebuildingEngines
-            ? gpuEngine.pollDiagnostics()
-            : latestGpuDiagnostics;
-        if (diag) latestGpuDiagnostics = diag;
+        if (!session.running) {
+          bandProfileState.initialized = false;
+        }
         const bandData = sampleBandProfile(
           session.scene,
           session.state,
@@ -4263,9 +4698,11 @@ export async function initApp(): Promise<void> {
         );
         renderBandProfile(scopeCtx, scopeCanvas.width, scopeCanvas.height, bandData);
       } else {
+        const probeColors = activeProbeColors ?? resolveProbeColors(session.probes);
+        activeProbeColors = probeColors;
         const series = session.probes.map((p, idx) => ({
           label: p.label,
-          color: activeProbeColors[idx] ?? '#38bdf8',
+          color: probeColors[idx] ?? '#38bdf8',
           unit: p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°',
           ring: getProbeRing(p.id),
           latestValue: latestProbeValues.get(p.id),
@@ -4281,6 +4718,10 @@ export async function initApp(): Promise<void> {
       }
     }
 
+    if (submittedGpuWork && gpuEngine) {
+      framePacer.trackQueueWork(gpuEngine.state.device.queue);
+    }
+    wasRunningLastFrame = session.running;
     requestAnimationFrame(frame);
   }
 
@@ -4511,9 +4952,14 @@ export async function initApp(): Promise<void> {
   window.addEventListener('pagehide', () => {
     persistSession(session);
   });
+  window.addEventListener('focus', () => {
+    framePacer.markAllDirty();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       persistSession(session);
+    } else {
+      framePacer.markAllDirty();
     }
   });
 

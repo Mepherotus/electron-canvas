@@ -1392,4 +1392,290 @@ describe('ProbeManager and GPU Diagnostic Feeding', () => {
   });
 });
 
+describe('PERF-2 D1: TimeSeriesRing smoothed view, decimation, and probe pruning', () => {
+  function createRecordingContext() {
+    const calls: { method: string; args: unknown[] }[] = [];
+    const record = (method: string) => (...args: unknown[]) =>
+      calls.push({ method, args });
+    const ctx = {
+      calls,
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 0,
+      font: '',
+      globalAlpha: 1,
+      fillRect: vi.fn(record('fillRect')),
+      beginPath: vi.fn(record('beginPath')),
+      moveTo: vi.fn(record('moveTo')),
+      lineTo: vi.fn(record('lineTo')),
+      stroke: vi.fn(record('stroke')),
+      fillText: vi.fn(record('fillText')),
+      measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+      save: vi.fn(record('save')),
+      restore: vi.fn(record('restore')),
+      setLineDash: vi.fn(record('setLineDash')),
+      arc: vi.fn(record('arc')),
+      fill: vi.fn(record('fill')),
+    };
+    return ctx as unknown as CanvasRenderingContext2D & {
+      calls: { method: string; args: unknown[] }[];
+    };
+  }
+
+  function extractStrokedPaths(calls: { method: string; args: unknown[] }[]) {
+    const paths: { method: string; args: unknown[] }[][] = [];
+    let current: { method: string; args: unknown[] }[] | null = null;
+    for (const call of calls) {
+      if (call.method === 'beginPath') {
+        current = [];
+        continue;
+      }
+      if (!current) continue;
+      if (call.method === 'moveTo' || call.method === 'lineTo') {
+        current.push(call);
+      } else if (call.method === 'stroke') {
+        paths.push(current);
+        current = null;
+      }
+    }
+    return paths;
+  }
+
+  test('PF1: getSmoothedView is 0 ULP identical to computeAveragedSeries across w=1, w=16, w=128, wraparound, and live 16 -> 128 window change without push', () => {
+    const ring = new TimeSeriesRing(64);
+    for (let i = 0; i < 150; i++) {
+      const value = Math.sin(i * 0.37) * 7.25 + (i % 5) * 0.13;
+      ring.push(i * 0.1, value);
+    }
+    const raw = ring.values();
+    expect(raw.count).toBe(64);
+
+    for (const w of [1, 16, 128]) {
+      const expected = computeAveragedSeries(raw.values, w);
+      const view = ring.getSmoothedView(w);
+      expect(view.count).toBe(raw.count);
+      for (let i = 0; i < view.count; i++) {
+        expect(Object.is(view.smoothed[i], expected[i])).toBe(true);
+        expect(Object.is(view.times[i], raw.times[i])).toBe(true);
+      }
+    }
+
+    const view16 = ring.getSmoothedView(16);
+    const snapshot16 = Float64Array.from(view16.smoothed.subarray(0, view16.count));
+    const view128 = ring.getSmoothedView(128);
+    const expected128 = computeAveragedSeries(raw.values, 128);
+    let differs = false;
+    for (let i = 0; i < view128.count; i++) {
+      expect(Object.is(view128.smoothed[i], expected128[i])).toBe(true);
+      if (!Object.is(snapshot16[i], expected128[i])) differs = true;
+    }
+    expect(differs).toBe(true);
+
+    const zeroRing = new TimeSeriesRing(4);
+    zeroRing.push(0, -0);
+    zeroRing.push(1, 0);
+    const zeroView = zeroRing.getSmoothedView(1);
+    expect(Object.is(zeroView.smoothed[0], -0)).toBe(true);
+
+    const versionBefore = zeroRing.version;
+    zeroRing.push(2, 3);
+    expect(zeroRing.version).toBe(versionBefore + 1);
+    zeroRing.clear();
+    expect(zeroRing.version).toBe(versionBefore + 2);
+  });
+
+  test('TimeSeriesRing timeAt/valueAt/lowerBoundTime/upperBoundTime preserve the closed [tStart, tEnd] visible domain', () => {
+    const ring = new TimeSeriesRing(8);
+    for (let i = 0; i < 10; i++) {
+      ring.push(i * 0.5, i * 10);
+    }
+    expect(ring.count).toBe(8);
+    expect(ring.timeAt(-1)).toBe(0);
+    expect(ring.timeAt(8)).toBe(0);
+    expect(ring.valueAt(0)).toBe(20);
+    expect(ring.timeAt(0)).toBe(1);
+    expect(ring.timeAt(7)).toBe(4.5);
+    expect(ring.lowerBoundTime(1)).toBe(0);
+    expect(ring.lowerBoundTime(2)).toBe(2);
+    expect(ring.lowerBoundTime(2.1)).toBe(3);
+    expect(ring.upperBoundTime(2)).toBe(3);
+    expect(ring.upperBoundTime(4.4)).toBe(7);
+    expect(ring.upperBoundTime(4.5)).toBe(8);
+  });
+
+  test('PF2: 8,192-sample Y-T trace at plotW=200 decimates to <= 4*plotW vertices while retaining strictly interior single-sample +12 V / -12 V spike y coordinates', () => {
+    const ctx = createRecordingContext();
+    const ring = new TimeSeriesRing(8192);
+    const spikeIndex = 4110;
+    const troughIndex = 4117;
+    for (let i = 0; i < 8192; i++) {
+      let v = 0;
+      if (i === spikeIndex) v = 12;
+      else if (i === troughIndex) v = -12;
+      ring.push(i, v);
+    }
+    const plotW = 200;
+    const width = plotW + 16;
+    const height = 120;
+    const plotH = height - 22 - 8;
+    expect(Math.floor((spikeIndex / 8191) * plotW)).toBe(100);
+    expect(Math.floor((troughIndex / 8191) * plotW)).toBe(100);
+
+    renderOscilloscope(
+      ctx,
+      width,
+      height,
+      [{ label: 'V_1', color: '#38bdf8', unit: 'V', ring }],
+      { averagingWindow: 1 },
+    );
+
+    const paths = extractStrokedPaths(ctx.calls);
+    const tracePath = paths.reduce(
+      (best, path) => (path.length > best.length ? path : best),
+      [] as { method: string; args: unknown[] }[],
+    );
+    const vertexCount = tracePath.length;
+    const lineToCount = tracePath.filter((c) => c.method === 'lineTo').length;
+    expect(lineToCount).toBeLessThanOrEqual(4 * plotW);
+    expect(vertexCount).toBeLessThanOrEqual(4 * plotW);
+
+    const gMin = -14.4;
+    const gMax = 14.4;
+    const expectedTopY = 22 + plotH * (1 - (12 - gMin) / (gMax - gMin));
+    const expectedBottomY = 22 + plotH * (1 - (-12 - gMin) / (gMax - gMin));
+    const ys = tracePath.map((c) => c.args[1] as number);
+    expect(Math.min(...ys)).toBeCloseTo(expectedTopY, 9);
+    expect(Math.max(...ys)).toBeCloseTo(expectedBottomY, 9);
+  });
+
+  test('X-Y (I-V) and ghostSeries polylines decimate at < 0.5 px while preserving the exact final operating-point disc', () => {
+    const ctx = createRecordingContext();
+    const n = 200;
+    const ringV = new TimeSeriesRing(n);
+    const ringI = new TimeSeriesRing(n);
+    for (let k = 0; k < n - 1; k++) {
+      ringV.push(k, 0);
+      ringI.push(k, 0);
+    }
+    ringV.push(n - 1, 2);
+    ringI.push(n - 1, 0.5);
+
+    const ghostTimes = new Float64Array(n);
+    const ghostV = new Float64Array(n);
+    const ghostI = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      ghostTimes[k] = k;
+      ghostV[k] = 0;
+      ghostI[k] = 0;
+    }
+    ghostV[n - 1] = 2;
+    ghostI[n - 1] = 0.5;
+
+    renderOscilloscope(
+      ctx,
+      400,
+      200,
+      [
+        { label: 'V_1', color: '#38bdf8', unit: 'V', ring: ringV },
+        { label: 'I_1', color: '#fb7185', unit: 'A', ring: ringI },
+      ],
+      {
+        averagingWindow: 1,
+        mode: 'xy',
+        ghostSeries: [
+          { label: 'V_1', color: '#38bdf8', unit: 'V', times: ghostTimes, values: ghostV },
+          { label: 'I_1', color: '#fb7185', unit: 'A', times: ghostTimes, values: ghostI },
+        ],
+      },
+    );
+
+    const totalLineTo = ctx.calls.filter((c) => c.method === 'lineTo').length;
+    expect(totalLineTo).toBeLessThan(80);
+    const arcs = ctx.calls.filter((c) => c.method === 'arc');
+    expect(arcs.length).toBeGreaterThan(0);
+    const lastArc = arcs[arcs.length - 1];
+    const expectedX = 8 + ((2 - -0.2) / 2.4) * 384;
+    const expectedY = 22 + 170 * (1 - (0.5 - -0.05) / 0.6);
+    expect(lastArc.args[0]).toBeCloseTo(expectedX, 9);
+    expect(lastArc.args[1]).toBeCloseTo(expectedY, 9);
+    const finalLineToCount = ctx.calls.filter(
+      (c) =>
+        c.method === 'lineTo' &&
+        Math.abs((c.args[0] as number) - expectedX) < 1e-9 &&
+        Math.abs((c.args[1] as number) - expectedY) < 1e-9,
+    ).length;
+    expect(finalLineToCount).toBeGreaterThanOrEqual(2);
+
+    const ytCtx = createRecordingContext();
+    const ytRing = new TimeSeriesRing(16);
+    ytRing.push(0, 0);
+    ytRing.push(1, 0);
+    const ytGhostTimes = new Float64Array(1000);
+    const ytGhostValues = new Float64Array(1000);
+    for (let k = 0; k < 1000; k++) {
+      ytGhostTimes[k] = k * 1e-6;
+      ytGhostValues[k] = k === 999 ? 2 : 0;
+    }
+    renderOscilloscope(
+      ytCtx,
+      400,
+      200,
+      [{ label: 'V_1', color: '#38bdf8', unit: 'V', ring: ytRing }],
+      {
+        averagingWindow: 1,
+        ghostSeries: [
+          {
+            label: 'V_1',
+            color: '#38bdf8',
+            unit: 'V',
+            times: ytGhostTimes,
+            values: ytGhostValues,
+          },
+        ],
+      },
+    );
+    expect(ytCtx.calls.filter((c) => c.method === 'lineTo').length).toBeLessThan(50);
+  });
+
+  test('PF3: pruneToProbes evicts rings, latestValues, and emaValues for deleted probe IDs', () => {
+    const scene = createScene(16, 16, 42);
+    const engine = buildSimState(scene);
+    const manager = new ProbeManager(4);
+    const p1: AmmeterProbe = {
+      id: 'p1',
+      type: 'ammeter',
+      label: 'I1',
+      x0: 2,
+      y0: 2,
+      x1: 2,
+      y1: 8,
+    };
+    const p2: AmmeterProbe = {
+      id: 'p2',
+      type: 'ammeter',
+      label: 'I2',
+      x0: 8,
+      y0: 2,
+      x1: 8,
+      y1: 8,
+    };
+    const diag = {
+      probeResults: new Float32Array([1.0, 2.0]),
+      rawResults: new Float32Array(64),
+      counters: new Int32Array(8),
+      seq: 1,
+    };
+    manager.sample([p1, p2], 0.1, engine, diag);
+    expect(manager.rings.has('p2')).toBe(true);
+    expect(manager.latestValues.has('p2')).toBe(true);
+    expect(manager.emaValues.has('p2')).toBe(true);
+
+    manager.pruneToProbes([p1]);
+    expect(manager.rings.has('p2')).toBe(false);
+    expect(manager.latestValues.has('p2')).toBe(false);
+    expect(manager.emaValues.has('p2')).toBe(false);
+    expect(manager.rings.has('p1')).toBe(true);
+  });
+});
+
 

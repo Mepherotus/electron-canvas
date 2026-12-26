@@ -20,6 +20,7 @@
  * - WHEN `Escape` or `pointercancel` occurs during an active stroke or preview, THE PointerArbiter SHALL revert uncommitted scene modifications via `session.cancelStroke()`, clear ghost previews, and return to `IDLE` without pushing an undo snapshot.
  * - WHEN a probe drag or a scene-modifying stroke (`pen | box | wire | loop | stamp`) finishes on `pointerup`, THE workspaceEvents module SHALL persist the session via `persistSession(session)` (or `options.saveStorageState`).
  * - WHEN wheel events fire on the canvas, THE workspaceEvents module SHALL calculate `wheelZoomFactor` with `preventDefault()` and scale camera zoom around the cursor world position.
+ * - WHEN pointer hover or PRESS_PENDING hit-testing calls `hitTestElectrode`, THE workspaceEvents module SHALL pass the memoized `discoverElectrodesCached(scene, sceneVersion).electrodeIdOfSite` map instead of rescanning electrodes.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
@@ -38,7 +39,7 @@ import {
   hitTestProbeHandle,
   moveProbeHandle,
 } from './probes.js';
-import { resolveCanvasCursor } from './overlay.js';
+import { discoverElectrodesCached, resolveCanvasCursor } from './overlay.js';
 
 export type ArbiterMode =
   | 'IDLE'
@@ -182,7 +183,12 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     const isElectrodeHover = Boolean(
       hoverWorldPos &&
         session.selectedBrush !== 'eraser' &&
-        hitTestElectrode(session.scene, hoverWorldPos.x, hoverWorldPos.y) > 0,
+        hitTestElectrode(
+          session.scene,
+          hoverWorldPos.x,
+          hoverWorldPos.y,
+          discoverElectrodesCached(session.scene, session.sceneVersion).electrodeIdOfSite,
+        ) > 0,
     );
     const cursor = resolveCanvasCursor({
       isPanning,
@@ -362,7 +368,12 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       session.paintMode !== 'stamp'
     ) {
       const isSwitch = hitTestSwitch(session.scene, cell.i, cell.j);
-      const electrodeId = hitTestElectrode(session.scene, cell.i, cell.j);
+      const electrodeId = hitTestElectrode(
+        session.scene,
+        cell.i,
+        cell.j,
+        discoverElectrodesCached(session.scene, session.sceneVersion).electrodeIdOfSite,
+      );
       if (isSwitch || electrodeId > 0) {
         mode = 'PRESS_PENDING';
         isPointerDown = true;
