@@ -462,3 +462,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** `scripts/goldfish-guard.mjs` denies negated globs (recurs from `DOCS-2`) and omits `lessons/` from the search roots (recurs from `UX-1`, `PHYS-1C`); stages have no shell (recurs from `PHYS-4`); the CodeGraph prompt hook does not exempt coordinator sessions (recurs from `PHYS-4`).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → allow negated globs and add `lessons/` to the searchable roots. Phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → record measured hash sizes, test counts, the `audit-release --stage-c` baseline and the relevant Dawn API support in the slice. CodeGraph `UserPromptSubmit` hook → skip injection for Goldfish coordinator sessions.
 - **Status:** scheduled → `TOOLS-3` (allow negated globs and `lessons/` search root in `scripts/goldfish-guard.mjs`, record slice telemetry in `.agents/tools/repo-tools/src/core.mjs`, and exempt Goldfish coordinator sessions from the `UserPromptSubmit` CodeGraph hook)
+
+### 2026-12-26 | PERF-2 | minor | tooling
+- **Agent:** Goldfish coordinator · Claude Code / claude-sonnet-5-6
+- **Task:** Coordinated five fresh subagent stages (G1–G5) for the Goldfish review of phase PERF-2.
+- **Friction:** G2 reported that the Goldfish lock denied a search in `lessons/`, so it could not check the slice's `14`-file `lessons/*.json` count. G5 reported that with no shell or git, the dirty-tree claim in finding G5-2 rests on the session-start git status snapshot. G1, G3 and G4 reported none. The coordinator's `UserPromptSubmit` CodeGraph hook injected `.agents/tools/repo-tools/src/core.mjs` source although the prompt forbids reading code. All five stages returned a stage file path on the first launch. Counts returned (Blocker/Major/Nit): G1 1/4/2, G2 2/3/3, G3 1/4/1, G4 1/3/2, G5 1/3/1.
+- **Impact:** No restarts. The `lessons/*.json` count is unverified, and G5-2 rests on a snapshot.
+- **Workaround:** None reported for the `lessons/` count; G5 used the session-start git status. The coordinator did not use the injected source.
+- **Suspected cause:** The Goldfish guard omits `lessons/` from the search roots (recurs from `SEC-1`, `UX-1`, `PHYS-1C`); stages have no shell or git (recurs from `SEC-1`, `PHYS-4`); the CodeGraph prompt hook does not exempt coordinator sessions (recurs from `SEC-1`, `PHYS-4`).
+- **Proposed fix:** `scripts/goldfish-guard.mjs` → add `lessons/` to the searchable roots. Phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → record file counts and working-tree status in the slice. CodeGraph `UserPromptSubmit` hook → skip injection for Goldfish coordinator sessions.
+- **Status:** open

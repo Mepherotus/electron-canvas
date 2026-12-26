@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "PERF-2",
+  "note": "Pre-authored PERF-2 behavioral mutants covering cached TimeSeriesRing dynamic-window re-smoothing, Y-T column-envelope single-sample spike retention, deleted-probe ring pruning, fast electrode cache switchOpen/sourceVoltage invalidation, in-place scope legend DOM node reuse, and 3-frame GPU queue backpressure pacing.",
+  "mutants": [
+    {
+      "id": "PF1",
+      "targetFile": "src/ui/probes.ts",
+      "targetTest": "tests/ui/probes.test.ts",
+      "archetype": "ring-smooth-window-cache-key",
+      "originalSnippet": "if (this._smoothVersion === this._version && this._smoothWindow === w && this._smoothCount === count) {",
+      "mutatedSnippet": "if (this._smoothVersion === this._version && this._smoothWindow >= 0 && this._smoothCount === count) {",
+      "failureMode": "TimeSeriesRing.getSmoothedView ignores averagingWindow changes on an existing ring, returning stale smoothed samples when #scope-avg-select or applyLessonStep changes scopeAvgSteps without pushing new samples.",
+      "analyticalOracle": "Changing averagingWindow (e.g. 16 -> 128) on an existing non-empty TimeSeriesRing without push() recomputes smoothed values and Peak/Min readout to match computeAveragedSeries(ring.values().values, 128) within 0 ULP."
+    },
+    {
+      "id": "PF2",
+      "targetFile": "src/ui/probes.ts",
+      "targetTest": "tests/ui/probes.test.ts",
+      "archetype": "yt-column-envelope-spike-retention",
+      "originalSnippet": "if (y < colMinY) { colMinY = y; colMinX = x; colMinIdx = i; }",
+      "mutatedSnippet": "if (y < -1e9) { colMinY = y; colMinX = x; colMinIdx = i; }",
+      "failureMode": "Y-T pixel-column decimation drops the minimum-canvas-y (peak positive signal) extremum inside a multi-sample column bucket, hiding narrow 1-sample transient spikes on filled 8,192-sample rings.",
+      "analyticalOracle": "Rendering an 8,192-sample Y-T trace (averagingWindow = 1) into plotW = 200 (visibleCount > 2 * plotW) emits <= 4 * plotW vertices while drawing the exact top-most canvas y coordinate of a single-sample positive voltage spike placed strictly interior to a multi-sample pixel column (e.g. sample i = 4110 inside column 100)."
+    },
+    {
+      "id": "PF3",
+      "targetFile": "src/ui/probes.ts",
+      "targetTest": "tests/ui/probes.test.ts",
+      "archetype": "prune-deleted-probe-rings",
+      "originalSnippet": "if (!probes.some((p) => p.id === id)) { this.rings.delete(id); }",
+      "mutatedSnippet": "if (!probes.some((p) => p.id === id)) { void id; }",
+      "failureMode": "ProbeManager.pruneToProbes fails to evict TimeSeriesRing instances for deleted probe IDs, leaking 8,192-sample Float64Array ring buffers across probe add/delete cycles.",
+      "analyticalOracle": "After sampling [p1, p2] and calling probeManager.pruneToProbes([p1]), probeManager.rings.has(p2.id) === false."
+    },
+    {
+      "id": "PF4",
+      "targetFile": "src/sim/simState.ts",
+      "targetTest": "tests/sim/simState.test.ts",
+      "archetype": "fast-electrode-topology-invalidation",
+      "originalSnippet": "cache.switchOpen === scene.switchOpen && Object.is(cache.sourceVoltage, scene.source.voltage)",
+      "mutatedSnippet": "Boolean(scene) && Object.is(cache.sourceVoltage, cache.sourceVoltage)",
+      "failureMode": "refreshElectrodesFast reuses stale electrode topology and DC configs when scene.switchOpen toggles or scene.source.voltage mutates directly on SimState without incrementing SimulationSession.sceneVersion.",
+      "analyticalOracle": "On separate cloned Scene/SimState twins: (1) mutating sim.scene.source.voltage directly without changing sceneVersion runs syncElectrodesFromSourceVoltage inside !topologyValid and updates grid.phi pins to match syncElectrodesFromSourceVoltage(ref.scene) + refreshElectrodes(ref, false); (2) toggling sim.scene.switchOpen without changing sceneVersion on a Switch-adjacent contact pad reclassifies isInsulatedGate and updates sim.pump.electrodes and grid.phi pins to match refreshElectrodes(ref, false)."
+    },
+    {
+      "id": "PF5",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/perf2-loop.test.ts",
+      "archetype": "scope-legend-dom-reuse-and-invalidation",
+      "originalSnippet": "if (cached && cached.signature === signature && cached.items.length === probes.length) {",
+      "mutatedSnippet": "if (cached && cached.items.length < 0) {",
+      "failureMode": "renderScopeLegend tears down and recreates .scope-legend-item DOM nodes on every value refresh even when the probe tuple and scopeAvgSteps signature is unchanged, forcing synchronous style/layout thrash.",
+      "analyticalOracle": "Calling renderScopeLegend twice with unchanged probe structure and updated latestValues preserves identical .scope-legend-item element references while updating formatted value text in-place."
+    },
+    {
+      "id": "PF6",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/perf2-loop.test.ts",
+      "archetype": "gpu-inflight-frame-backpressure-threshold",
+      "originalSnippet": "canAdvanceSim(): boolean { return inFlightFrames < maxInFlight; },",
+      "mutatedSnippet": "canAdvanceSim(): boolean { return inFlightFrames < 1; },",
+      "failureMode": "FramePacer throttles simulation stepping whenever 1 or 2 GPU frame submissions remain in flight, cutting healthy 60 Hz 2-frame-pipelined playback speed in half.",
+      "analyticalOracle": "createFramePacer() returns canAdvanceSim() === true at inFlightFrames = 0, 1, 2, returns false at inFlightFrames >= 3, and returns true again once an in-flight queue.onSubmittedWorkDone() promise settles."
+    }
+  ]
+}

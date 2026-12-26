@@ -5,7 +5,7 @@
 * **Release:** v2.1
 * **Roadmap:** WebGPU device-loss recovery, sanitized lesson imports, and share payload bounds
 * **Depends On (Upstream):** `PHYS-4`
-* **Depended On By (Downstream):** `6C`, `UX-2`, `UX-4`, `6E`, `PHYS-5`
+* **Depended On By (Downstream):** `6C`, `UX-2`, `UX-4`, `6E`, `PHYS-5`, `PERF-2`
 * **Mutation Regression:** `6A-R`, `6B`, `6D`, `PHYS-3`, `PHYS-4`, `UX-1`
 * **Functional Description:**
   * **Hard scope boundary (`0` physics / compute / lesson diffs):** keep `src/sim/`, `src/webgpu/stages/`, `src/webgpu/wgsl/`, `src/webgpu/engine.ts`, `src/ui/experiments.ts`, and `lessons/*.json` at **`0` diff lines** (`npm run export:lessons` must produce `0` diff across all `14` `lessons/*.json` files and `0` `computePresetHash` drift). Keep all `14` shipped `STAGE1_EXPERIMENTS` presets, `40/40` callout `bodyHtml` strings, and existing WebGPU/Dawn tests passing without altering simulation trajectories.
